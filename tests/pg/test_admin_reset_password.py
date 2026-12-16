@@ -17,6 +17,7 @@ from backend.domain.identity import admin, members, passwords, sessions, setup_c
 from backend.domain.identity.root_pairing import OwnerSpec
 from tests.pg.harness import fetch_one
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
+from tests.software_authenticator import SoftwareAuthenticator
 
 NEW = "the holder chose this long passphrase"
 
@@ -26,6 +27,13 @@ class ResetPasswordTests(RootPairingTestCase):
         super().setUp()
         self.name, self.root = self.database(), self.new_root("lib")
         self.bootstrap(self.name, self.root, owner=OwnerSpec("Owner", "Owner", "Library", OWNER.password_hash))
+        # The owner registered a passkey with their setup code; a reset keeps it.
+        self.authenticator = SoftwareAuthenticator("https://prks.test")
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            conn.execute("SELECT set_config('prks.scope', 'instance', true)")
+            conn.execute("INSERT INTO prks.passkeys (user_id, credential_id, public_key, name)"
+                         " SELECT id, %s, %s, 'Laptop' FROM prks.users",
+                         (self.authenticator.credential_id, self.authenticator.cose_key))
 
     def open_db(self) -> Database:
         db = Database(DatabaseConfig(conninfo=self.harness.conninfo(self.name), role="test", pool_min=0))
@@ -40,10 +48,10 @@ class ResetPasswordTests(RootPairingTestCase):
     def events(self, logs: Any) -> list[dict[str, Any]]:
         return [json.loads(record.getMessage()) for record in logs.records]
 
-    def run_cli(self, login: str) -> tuple[int, str, str]:
+    def run_cli(self, login: str, command: str = "reset-password") -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         code = admin.main(
-            ["reset-password", login, "--root", self.root, "--testing"], environ={}, stdin=io.StringIO(),
+            [command, login, "--root", self.root, "--testing"], environ={}, stdin=io.StringIO(),
             stdout=out, stderr=err, open_database=lambda _env: self.open_db(),
         )
         return code, out.getvalue(), err.getvalue()
@@ -80,7 +88,7 @@ class ResetPasswordTests(RootPairingTestCase):
                          {"event": "account.setup_code", "outcome": "success", "process": "admin",
                           "reason": "operator", "target": user_id})
         self.assertNotIn(printed, logs.records[0].getMessage())
-        self.assertIn("Set a password with a code", out)
+        self.assertIn("Set up with a code", out)
         self.assertEqual(self.sql("SELECT password_hash FROM prks.users")[0], before)
         self.assertEqual(self.sql("SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL")[0], 1)
         self.assertEqual(self.limiter_keys(), seeded)
@@ -159,3 +167,48 @@ class ResetPasswordTests(RootPairingTestCase):
         self.assertIn(("account.setup_code", "refused", "account_disabled"),
                       [(line["event"], line["outcome"], line["reason"])
                        for line in map(json.loads, (record.getMessage() for record in logs.records))])
+
+    def test_reset_passkeys_forgets_them_signs_out_and_prints_a_code(self) -> None:
+        self.open_session()
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            conn.execute("SELECT set_config('prks.scope', 'instance', true)")
+            conn.execute("INSERT INTO prks.recovery_codes (user_id, code_sha256) SELECT id, %s FROM prks.users",
+                         (b"r" * 32,))
+        user_id = self.sql("SELECT id FROM prks.users")[0]
+        with self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("owner", "reset-passkeys")
+        self.assertEqual((code, err), (admin.EXIT_OK, ""))
+        printed = self.printed_code(out)
+        self.assertIn("register a new passkey", out)
+        self.assertEqual(self.sql("SELECT (SELECT count(*) FROM prks.passkeys), (SELECT count(*) FROM"
+                                  " prks.recovery_codes), (SELECT count(*) FROM prks.sessions WHERE revoked_at IS NULL)"),
+                         (0, 0, 0))
+        (event,) = self.events(logs)
+        self.assertEqual({k: v for k, v in event.items() if k != "time"},
+                         {"event": "account.setup_code", "outcome": "success", "process": "admin",
+                          "reason": "passkeys_reset", "target": user_id})
+        self.assertNotIn(printed, logs.output[0])
+        refused = setup_codes.set_password(self.open_db(), printed, NEW)
+        self.assertIs(refused.outcome, setup_codes.SetOutcome.PASSKEY_REQUIRED)
+        for login, text in (("nobody", "No account has that login.\n"),):
+            with self.subTest(login=login):
+                self.assertEqual(self.run_cli(login, "reset-passkeys")[2], f"reset-passkeys: {text}")
+
+    def test_reset_passkeys_that_keeps_meeting_new_sessions_changes_nothing(self) -> None:
+        self.open_session()
+        before = self.sql("SELECT (SELECT count(*) FROM prks.passkeys), (SELECT count(*) FROM prks.sessions"
+                          " WHERE revoked_at IS NULL), (SELECT count(*) FROM prks.account_setup_codes)")
+        # Every attempt finds a session it did not lock, as a sign-in committed in between would add.
+        outgrown = "SELECT id FROM prks.sessions WHERE user_id = %s UNION ALL SELECT gen_random_uuid()"
+        with mock.patch.object(members, "_LIVE_SESSIONS_SQL", outgrown), \
+                self.assertLogs("prks.security", level="INFO") as logs:
+            code, out, err = self.run_cli("owner", "reset-passkeys")
+        self.assertEqual((code, out), (admin.EXIT_REFUSED, ""))
+        self.assertEqual(err, "reset-passkeys: The account signed in again while it was being reset;"
+                              " nothing was changed. Run the command again.\n")
+        self.assertEqual([(e["event"], e["outcome"], e["reason"]) for e in self.events(logs)],
+                         [("account.setup_code", "refused", "membership_changed")])
+        self.assertEqual(self.sql("SELECT (SELECT count(*) FROM prks.passkeys), (SELECT count(*) FROM prks.sessions"
+                                  " WHERE revoked_at IS NULL), (SELECT count(*) FROM prks.account_setup_codes)"),
+                         before)
+

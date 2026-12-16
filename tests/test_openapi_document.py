@@ -63,9 +63,11 @@ class OpenApiDocumentTests(unittest.TestCase):
 
     def test_the_paths_admission_answers_are_not_routed(self) -> None:
         self.assertFalse(_ADMISSION & {(r.method, r.pattern) for r in ROUTES})
-        self.assertEqual(_ADMISSION, {("POST", "/api/login"), ("POST", "/api/logout"), ("GET", "/api/session"),
+        self.assertEqual(_ADMISSION, {("POST", "/api/login"), ("POST", "/api/login/passkey"),
+                                      ("POST", "/api/login/recovery"), ("POST", "/api/logout"), ("GET", "/api/session"),
                                       ("POST", "/api/account/password"), ("GET", "/api/account/sessions"),
                                       ("POST", "/api/account/sessions/end"), ("POST", "/api/account/setup"),
+                                      ("POST", "/api/account/setup/passkey"),
                                       ("GET", "/api/members/{user_id}/sessions"),
                                       ("POST", "/api/members/{user_id}/sessions/end"),
                                       ("HEAD", "/api/session"), ("GET", "/api/setup"), ("HEAD", "/api/setup"),
@@ -83,12 +85,17 @@ class OpenApiDocumentTests(unittest.TestCase):
         self.assertEqual({name: (s["type"], s["in"], s["name"]) for name, s in schemes.items()}, {
             "session": ("apiKey", "cookie", "prks_session"),
             "httpsSession": ("apiKey", "cookie", "__Host-prks_session"),
+            "signIn": ("apiKey", "cookie", "prks_sign_in"),
+            "httpsSignIn": ("apiKey", "cookie", "__Host-prks_sign_in"),
         })
         either = [{"session": []}, {"httpsSession": []}]
         optional = {("POST", "/api/logout"), ("GET", "/api/session"), ("HEAD", "/api/session")}
+        second_step = {("POST", "/api/login/passkey"), ("POST", "/api/login/recovery")}
         for (method, path), op in _operations(self.document).items():
             with self.subTest(method=method, path=path):
-                if (method, path) in optional:
+                if (method, path) in second_step:
+                    self.assertEqual(op["security"], [{"signIn": []}, {"httpsSignIn": []}])
+                elif (method, path) in optional:
                     self.assertEqual(op["security"], [*either, {}])
                 elif (method, path) in _ACCOUNT:
                     self.assertEqual(op["security"], either)

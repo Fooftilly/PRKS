@@ -12,6 +12,10 @@
 GRANT USAGE ON SCHEMA prks, derived, ext TO prks_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA prks, derived TO prks_runtime;
 REVOKE INSERT, UPDATE, DELETE ON prks.schema_migrations FROM prks_runtime;
+-- A passkey's key and owner never change after registration; a sign-in only
+-- records the signature counter and the time of use.
+REVOKE UPDATE ON prks.passkeys FROM prks_runtime;
+GRANT UPDATE (sign_count, last_used_at) ON prks.passkeys TO prks_runtime;
 -- Restore staging takes fresh identity values from the live sequences.
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA prks, derived TO prks_runtime;
 

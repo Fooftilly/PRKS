@@ -2,12 +2,12 @@
 
 A session is a row of ``prks.sessions`` for one user in one Library. The
 session cookie holds a 256-bit token; the row holds only its SHA-256. A
-session ends after an idle period (``PRKS_SESSION_IDLE_DAYS``, 7 by
+session ends after an idle period (``PRKS_SESSION_IDLE_MINUTES``, 60 by
 default) and at the latest a maximum lifetime after its creation
-(``PRKS_SESSION_MAX_DAYS``, 30 by default). Every use that is at least
-:data:`RENEW_AFTER` after the last renewal moves ``expires_at`` to now plus
+(``PRKS_SESSION_MAX_HOURS``, 24 by default). Every use that is at least
+:attr:`SessionLifetime.renew_after` after the last renewal moves ``expires_at`` to now plus
 the idle period, never past the maximum. Lookup checks the maximum against
-``created_at`` too, so a lower ``PRKS_SESSION_MAX_DAYS`` also ends older
+``created_at`` too, so a lower ``PRKS_SESSION_MAX_HOURS`` also ends older
 sessions. Sign-out revokes the row; an expired or revoked session,
 one whose user is disabled, and one whose membership is gone (the foreign
 key deletes it) are refused.
@@ -31,10 +31,11 @@ from backend.db.database import Database, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.secret_tokens import SessionToken
 
-IDLE_ENV = "PRKS_SESSION_IDLE_DAYS"
-MAX_ENV = "PRKS_SESSION_MAX_DAYS"
-# NIST SP 800-63B-4 AAL1: reauthenticate at least every 30 days.
-LONGEST_DAYS = 30
+IDLE_ENV = "PRKS_SESSION_IDLE_MINUTES"
+MAX_ENV = "PRKS_SESSION_MAX_HOURS"
+# NIST SP 800-63B-4 AAL2: at most 1 hour idle, reauthenticate at least every 24 hours.
+LONGEST_IDLE_MINUTES = 60
+LONGEST_MAX_HOURS = 24
 
 # A session used again within this much of its last renewal is not written:
 # sliding expiry costs at most one write per session per minute.
@@ -54,27 +55,33 @@ class SessionLifetime:
         if not timedelta(0) < self.idle <= self.maximum:
             raise SessionConfigError(f"{IDLE_ENV} must not be longer than {MAX_ENV}.")
 
+    @property
+    def renew_after(self) -> timedelta:
+        """Well inside the idle period, so a session in use is renewed before it ends."""
+        return min(RENEW_AFTER, self.idle / 2)
 
-DEFAULT_LIFETIME = SessionLifetime(idle=timedelta(days=7), maximum=timedelta(days=30))
+
+DEFAULT_LIFETIME = SessionLifetime(idle=timedelta(minutes=LONGEST_IDLE_MINUTES),
+                                   maximum=timedelta(hours=LONGEST_MAX_HOURS))
 
 
-def _days(environ: Mapping[str, str], name: str, default: timedelta) -> timedelta:
+def _setting(environ: Mapping[str, str], name: str, unit: str, longest: int) -> timedelta:
     text = (environ.get(name) or "").strip()
     if not text:
-        return default
+        return timedelta(**{unit: longest})
     try:
-        days = int(text, 10)
+        count = int(text, 10)
     except ValueError:
-        raise SessionConfigError(f"{name} must be a whole number of days.") from None
-    if not 1 <= days <= LONGEST_DAYS:
-        raise SessionConfigError(f"{name} must be from 1 to {LONGEST_DAYS}.")
-    return timedelta(days=days)
+        raise SessionConfigError(f"{name} must be a whole number of {unit}.") from None
+    if not 1 <= count <= longest:
+        raise SessionConfigError(f"{name} must be from 1 to {longest}.")
+    return timedelta(**{unit: count})
 
 
 def lifetime_from_env(environ: Mapping[str, str]) -> SessionLifetime:
     return SessionLifetime(
-        idle=_days(environ, IDLE_ENV, DEFAULT_LIFETIME.idle),
-        maximum=_days(environ, MAX_ENV, DEFAULT_LIFETIME.maximum),
+        idle=_setting(environ, IDLE_ENV, "minutes", LONGEST_IDLE_MINUTES),
+        maximum=_setting(environ, MAX_ENV, "hours", LONGEST_MAX_HOURS),
     )
 
 
@@ -203,7 +210,7 @@ def resolve_session(
     def _resolve(tx: Transaction) -> Optional[ValidSession]:
         row = tx.execute(
             _LOOKUP_SQL,
-            {"digest": token.digest, "renew_after": RENEW_AFTER, **limit_params(lifetime)},
+            {"digest": token.digest, "renew_after": lifetime.renew_after, **limit_params(lifetime)},
         ).fetchone()
         if row is None or (library_id is not None and row["library_id"] != library_id):
             return None
@@ -286,6 +293,25 @@ def revoke_session(
         return RevokedSession(row["user_id"], row["library_id"], bool(live and live["live"] and row["enabled"]))
 
     return db.command(run)
+
+
+def lock_presented_session(tx: Transaction, cookie: object) -> Optional[uuid.UUID]:
+    """The id of the unrevoked session a cookie value names, locked for :func:`revoke_session_id`."""
+    token = SessionToken.parse(cookie)
+    if token is None:
+        return None
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        row = tx.execute(
+            "SELECT id FROM prks.sessions WHERE token_sha256 = %s AND revoked_at IS NULL FOR NO KEY UPDATE",
+            (token.digest,),
+        ).fetchone()
+    return None if row is None else row["id"]
+
+
+def revoke_session_id(tx: Transaction, session_id: uuid.UUID) -> None:
+    """Revoke one session, inside the caller's transaction."""
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        tx.execute("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s AND revoked_at IS NULL", (session_id,))
 
 
 def revoke_user_sessions(tx: Transaction, user_id: str) -> int:

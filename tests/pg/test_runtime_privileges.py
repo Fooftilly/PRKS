@@ -38,7 +38,7 @@ class RuntimePrivilegeTests(PostgresTestCase):
             for table, owner in tables:
                 with self.subTest(table=table):
                     self.assertEqual(owner, self.harness.owner)
-                    expected = (True, False) if table == "prks.schema_migrations" else (True, True)
+                    expected = (True, False) if table in ("prks.schema_migrations", "prks.passkeys") else (True, True)
                     row = conn.execute(
                         "SELECT has_table_privilege(%s, 'SELECT'), "
                         "has_table_privilege(%s, 'INSERT, UPDATE, DELETE')"
@@ -51,6 +51,17 @@ class RuntimePrivilegeTests(PostgresTestCase):
                         "OR has_table_privilege(%s, 'REFERENCES') OR has_table_privilege(%s, 'MAINTAIN')",
                         (table,) * 4).fetchone()
                     self.assertEqual(row, (False,))
+
+    def test_a_passkey_keeps_its_key_and_owner(self) -> None:
+        with psycopg.connect(self.database_conninfo) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT has_table_privilege('prks.passkeys', 'INSERT'), has_table_privilege('prks.passkeys', 'DELETE'),"
+                " has_column_privilege('prks.passkeys', 'sign_count', 'UPDATE'),"
+                " has_column_privilege('prks.passkeys', 'last_used_at', 'UPDATE')").fetchone(),
+                (True, True, True, True))
+        for column in ("public_key", "credential_id", "user_id", "name", "created_at", "id"):
+            self.refused(sql.SQL("UPDATE prks.passkeys SET {} = {}").format(
+                sql.Identifier(column), sql.Identifier(column)))
 
     def test_the_runtime_role_cannot_turn_off_row_level_security_or_change_the_schema(self) -> None:
         for statement in (

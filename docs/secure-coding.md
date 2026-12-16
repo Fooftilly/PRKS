@@ -101,6 +101,7 @@ its own tests, and names it in this table.
 | Host, Origin, body size, JSON parsing, security headers, CSP | `backend/web/dispatch.py`, `backend/web/hosts.py` | `tests/pg/test_http_admission.py`, `tests/test_web_asgi.py` |
 | Route table, mutation outcome class | `backend/web/routing.py` | `tests/test_web_routing.py` |
 | Sign-in, sessions, setup tokens | `backend/domain/identity/` (`login.py`, `sessions.py`, `login_limiter.py`, `web_setup.py`) | `tests/pg/test_login.py`, `tests/pg/test_login_limiter.py`, `tests/pg/test_sessions.py`, `tests/pg/test_http_session.py` |
+| Passkeys and recovery codes | `backend/domain/identity/passkeys.py` (`fido2`; user verification required, origin and relying party checked, counter checked by PRKS), `recovery_codes.py` | `tests/pg/test_passkeys.py`, `tests/pg/test_runtime_privileges.py` |
 | Actor, capability, epoch | `authorize()`, `library_command`, `library_query`, `instance_command` | `tests/pg/test_authorization.py`, `tests/pg/test_http_authorization_matrix.py` |
 | Library row scope | `LibraryScope.execute`, `backend/db/library_isolation.py` (forced RLS) | `INV-RLS-001`, `tests/pg/test_library_isolation.py`, `.agents/checks/library-row-scope.md` |
 | Passwords | `backend/domain/identity/passwords.py` (Argon2id), `password_policy.py` (every new password), `credentials.py` (change and reset) | `tests/pg/test_identity_passwords.py`, `tests/test_password_policy.py`, `tests/pg/test_password_change.py` |

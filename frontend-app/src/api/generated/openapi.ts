@@ -81,6 +81,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/setup/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start registering the first passkey with a one-time setup code */
+        post: operations["setupPasskeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/argument-verdicts": {
         parameters: {
             query?: never;
@@ -732,8 +749,42 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign in to the Library this server serves */
+        /** Check the password of a sign-in to the Library this server serves */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/login/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish a sign-in with a passkey */
+        post: operations["loginPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/login/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish a sign-in with a recovery code instead of a passkey */
+        post: operations["loginRecoveryCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5229,6 +5280,52 @@ export interface components {
             /** Title */
             title?: string;
         };
+        /** @description ``PublicKeyCredentialCreationOptionsJSON`` for ``navigator.credentials.create``. */
+        PasskeyCreationOptions: {
+            /** Challenge */
+            challenge: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description A ``PublicKeyCredential`` as ``toJSON()`` gives it. */
+        PasskeyCredential: {
+            /** Id */
+            id: string;
+            /** Rawid */
+            rawId: string;
+            /**
+             * Type
+             * @constant
+             */
+            type: "public-key";
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description ``PublicKeyCredentialRequestOptionsJSON`` for ``navigator.credentials.get``. */
+        PasskeyRequestOptions: {
+            /** Challenge */
+            challenge: string;
+            /** Rpid */
+            rpId: string;
+            /**
+             * Userverification
+             * @constant
+             */
+            userVerification: "required";
+        } & {
+            [key: string]: unknown;
+        };
+        PasskeySignInRequest: {
+            credential: components["schemas"]["PasskeyCredential"];
+        };
+        PasskeyStep: {
+            passkey: components["schemas"]["PasskeyRequestOptions"];
+            /**
+             * Signed In
+             * @constant
+             */
+            signed_in: false;
+        };
         PasswordChanged: {
             /**
              * Changed
@@ -5264,6 +5361,11 @@ export interface components {
              * @constant
              */
             password_set: true;
+            /**
+             * Recovery Codes
+             * @description When the spend registered the account's first passkey: its recovery codes, shown once.
+             */
+            recovery_codes: string[] | null;
         };
         PasswordSetupRequest: {
             /**
@@ -5276,6 +5378,17 @@ export interface components {
              * @description At least 15 characters; checked against the password policy.
              */
             new_password: string;
+            /**
+             * @description The answer to the setup passkey options; needed when the account has no passkey.
+             * @default null
+             */
+            passkey?: components["schemas"]["PasskeyCredential"] | null;
+            /**
+             * Passkey Name
+             * @description A name for the new passkey, up to 100 characters.
+             * @default null
+             */
+            passkey_name?: string | null;
         };
         /** @description One stored annotation as the viewer creates it: the canonical columns and its geometry keys. */
         PdfAnnotation: {
@@ -7196,6 +7309,13 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        RecoverySignInRequest: {
+            /**
+             * Code
+             * @description One unused recovery code; spaces and hyphens are ignored.
+             */
+            code: string;
+        };
         /** @description The final outcome of a keyed request: ``closed`` (it never runs) or ``committed`` with its answer. */
         RequestOutcome: {
             /**
@@ -7494,15 +7614,36 @@ export interface components {
              */
             created: boolean;
             /**
-             * Signed In
-             * @description Whether the answer sets a session cookie for the owner.
+             * Setup Code
+             * @description The owner's one-time setup code, to register a passkey on the sign-in page; null when no account was created, the server has no sign-in, or no code could be issued.
              */
-            signed_in: boolean;
+            setup_code: string | null;
+            /**
+             * Setup Code Unavailable
+             * @description True when setup created the owner but could not issue the code: the host operator issues one with admin reset-passkeys before the owner can sign in.
+             */
+            setup_code_unavailable: boolean;
             /**
              * State
              * @constant
              */
             state: "ready";
+        };
+        SetupPasskeyOptions: {
+            /** @description Registration options, or null when the account has a passkey already. */
+            passkey: components["schemas"]["PasskeyCreationOptions"] | null;
+        };
+        SetupPasskeyRequest: {
+            /**
+             * Code
+             * @description The one-time setup code.
+             */
+            code: string;
+            /**
+             * New Password
+             * @description The password the spend will set; the policy checks it first.
+             */
+            new_password: string;
         };
         /** @description A refused setup step: ``error``, and for a bad field or a refused pairing what was wrong. */
         SetupRefusal: {
@@ -7559,6 +7700,11 @@ export interface components {
             storage: "choosable" | "fixed" | "restart_required";
         };
         SignedIn: {
+            /**
+             * Recovery Codes Left
+             * @description After a recovery code: how many unused codes the account has left.
+             */
+            recovery_codes_left?: number;
             session: components["schemas"]["SessionState"];
             /**
              * Signed In
@@ -9039,6 +9185,11 @@ export type PassageCreateRequest = components['schemas']['PassageCreateRequest']
 export type PassageDeleted = components['schemas']['PassageDeleted'];
 export type PassageGeometryPage = components['schemas']['PassageGeometryPage'];
 export type PassageUpdateRequest = components['schemas']['PassageUpdateRequest'];
+export type PasskeyCreationOptions = components['schemas']['PasskeyCreationOptions'];
+export type PasskeyCredential = components['schemas']['PasskeyCredential'];
+export type PasskeyRequestOptions = components['schemas']['PasskeyRequestOptions'];
+export type PasskeySignInRequest = components['schemas']['PasskeySignInRequest'];
+export type PasskeyStep = components['schemas']['PasskeyStep'];
 export type PasswordChanged = components['schemas']['PasswordChanged'];
 export type PasswordChangeRequest = components['schemas']['PasswordChangeRequest'];
 export type PasswordRefusal = components['schemas']['PasswordRefusal'];
@@ -9131,6 +9282,7 @@ export type QuestionOrderRequest = components['schemas']['QuestionOrderRequest']
 export type QuestionUpdateRequest = components['schemas']['QuestionUpdateRequest'];
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
+export type RecoverySignInRequest = components['schemas']['RecoverySignInRequest'];
 export type RequestOutcome = components['schemas']['RequestOutcome'];
 export type ResearchGraph = components['schemas']['ResearchGraph'];
 export type ResearchRefs = components['schemas']['ResearchRefs'];
@@ -9156,6 +9308,8 @@ export type SetRoleRequest = components['schemas']['SetRoleRequest'];
 export type SetupCodeAnswer = components['schemas']['SetupCodeAnswer'];
 export type SetupCodeIssued = components['schemas']['SetupCodeIssued'];
 export type SetupDone = components['schemas']['SetupDone'];
+export type SetupPasskeyOptions = components['schemas']['SetupPasskeyOptions'];
+export type SetupPasskeyRequest = components['schemas']['SetupPasskeyRequest'];
 export type SetupRefusal = components['schemas']['SetupRefusal'];
 export type SetupRequest = components['schemas']['SetupRequest'];
 export type SetupState = components['schemas']['SetupState'];
@@ -9469,7 +9623,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Set: the code is used up, and every session and login device of the account ended. Sign in with the new password. */
+            /** @description Set: the code is used up, and every session and login device of the account ended. When the account had no passkey, the new one is stored and its recovery codes are in the answer, once. Sign in with the new password and the passkey. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9478,7 +9632,69 @@ export interface operations {
                     "application/json": components["schemas"]["PasswordSet"];
                 };
             };
-            /** @description The body is not an object (invalid_request), or the policy refused the new password (password_refused, with reason); the code still works. Also: The body is not one JSON object, or not JSON (invalid_request). */
+            /** @description The body is not an object (invalid_request), the policy refused the new password (password_refused, with reason), the account has no passkey and none was sent (passkey_required), or the passkey answer was refused (passkey_refused: ask for new options). The code still works. Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The code is unknown, used, replaced or expired, or the account is disabled (setup_code_invalid); or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setupPasskeyOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Registration options for navigator.credentials.create; null when the account has a passkey. A new request replaces the stored challenge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupPasskeyOptions"];
+                };
+            };
+            /** @description The body is not an object (invalid_request), or the policy refused the new password (password_refused, with reason): no challenge is stored. Also: The body is not one JSON object, or not JSON (invalid_request). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11580,17 +11796,15 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Signed in: sets the session and login device cookies and replaces this browser's earlier session. */
+            /** @description The password is right: answer the passkey options within five minutes (POST /api/login/passkey or /api/login/recovery). */
             200: {
                 headers: {
-                    /** @description The Library's current epoch. */
-                    "PRKS-Library-Epoch": string;
-                    /** @description The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie. */
+                    /** @description The waiting sign-in cookie (prks_sign_in, __Host-prks_sign_in under HTTPS), five minutes. */
                     "Set-Cookie": string;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SignedIn"];
+                    "application/json": components["schemas"]["PasskeyStep"];
                 };
             };
             /** @description A forwarded client address is malformed (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
@@ -11611,7 +11825,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed). */
+            /** @description The password is right but the account has no passkey (passkey_setup_required): only a one-time code adds one. Or the Origin is not allowed (origin_not_allowed). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11642,6 +11856,156 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            /** @description The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    loginPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeySignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in: sets the session and login device cookies, clears the waiting sign-in and replaces this browser's earlier session. */
+            200: {
+                headers: {
+                    /** @description The Library's current epoch. */
+                    "PRKS-Library-Epoch": string;
+                    /** @description The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"];
+                };
+            };
+            /** @description The body is not an object (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No waiting sign-in (sign_in_expired), the answer proves no passkey of the account (passkey_refused), or the sign-in can no longer finish (invalid_credentials). The waiting sign-in ends: start again with the password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    loginRecoveryCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoverySignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in, and the code is used up; recovery_codes_left says how many remain. */
+            200: {
+                headers: {
+                    /** @description The Library's current epoch. */
+                    "PRKS-Library-Epoch": string;
+                    /** @description The session cookie (prks_session, __Host-prks_session under HTTPS); on a login also the login device cookie. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"];
+                };
+            };
+            /** @description The body is not an object, or code is not a string (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No waiting sign-in (sign_in_expired), not an unused recovery code of the account (recovery_code_invalid), or the sign-in can no longer finish (invalid_credentials). The waiting sign-in ends: start again with the password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The Origin or Sec-Fetch-Site is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             /** @description The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending). */
             503: {
                 headers: {
@@ -11821,7 +12185,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It would leave the Library without an enabled owner who has a password (last_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It would leave the Library without an enabled owner who has a password and a passkey (last_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11880,7 +12244,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It would leave the Library without an enabled owner who has a password (last_owner), a loopback-owner testing instance grants no other owner (one_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It would leave the Library without an enabled owner who has a password and a passkey (last_owner), a loopback-owner testing instance grants no other owner (one_owner), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11929,7 +12293,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRefusal"];
                 };
             };
-            /** @description It is your own account (own_account), it would leave the Library without an enabled owner who has a password (last_owner), it belongs to another Library too (account_shared), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description It is your own account (own_account), it would leave the Library without an enabled owner who has a password and a passkey (last_owner), it belongs to another Library too (account_shared), or the member's sessions kept changing (membership_changed: nothing changed, send it again). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15935,11 +16299,9 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Setup is complete; signed_in: a session cookie for the owner is set. */
+            /** @description Setup is complete; the owner registers a passkey with setup_code on the sign-in page, or with an operator's code when setup_code_unavailable is true. */
             200: {
                 headers: {
-                    /** @description The owner's session cookie, when signed_in. */
-                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {

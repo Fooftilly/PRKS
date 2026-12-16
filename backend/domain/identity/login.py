@@ -19,14 +19,27 @@
    account, an account without a password and a stored hash that is not a
    valid Argon2id hash all verify the password against a dummy hash made
    with the same parameters, so every refused login costs the same.
-5. A correct password commits one transaction that resets the key that
-   gated the attempt, replaces the presented device token (if any) with a
-   new one, rewrites the hash when its parameters are out of date, and
-   creates the session; when there is no Library to sign in to it commits
-   none of that (``NO_LIBRARY``, publicly ``invalid_credentials``). It re-reads the account under a row lock first: an
-   account disabled since step 4 is refused, and when the hash changed (a
-   concurrent login rehashed it, or the password was changed) the password
-   is checked again against the new hash, outside the lock, before retrying.
+5. A correct password signs nobody in yet. One transaction rewrites the
+   hash when its parameters are out of date and stores a waiting sign-in
+   (``prks.pending_sign_ins``, :data:`passkeys.CEREMONY_TIMEOUT`, one use) with a new
+   passkey challenge. The answer is ``PASSKEY_REQUIRED`` and the
+   ``prks_sign_in`` cookie. An account without a passkey is refused
+   (``PASSKEY_MISSING``): only a one-time code adds the first passkey. When
+   there is no Library to sign in to nothing is stored (``NO_LIBRARY``,
+   publicly ``invalid_credentials``). It re-reads the account under a row
+   lock first: an account disabled since step 4 is refused, and when the hash
+   changed (a concurrent login rehashed it, or the password was changed) the
+   password is checked again against the new hash, outside the lock, before
+   retrying.
+6. :func:`finish` takes the waiting sign-in (deleted first, in its own
+   transaction, so a refused answer cannot be replayed) and checks a passkey
+   assertion or spends a recovery code. Under the account's row lock the
+   stored hash must still be the one the password matched. A success raises
+   the passkey's signature counter, resets the key that gated the attempt,
+   replaces the presented device token, creates the session, revokes the
+   browser's earlier session and reads what the answer shows, all in one
+   transaction: a failure leaves the recovery code unspent. A refused second
+   step keeps the attempt counted.
 
 Results are stable codes (:class:`LoginOutcome`); :attr:`LoginResult.public_reason`
 maps the ones that must look alike to callers (an invalid stored hash looks
@@ -49,9 +62,10 @@ from argon2 import PasswordHasher
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_limiter, login_names, passwords
+from backend.domain.identity import login_limiter, login_names, passkeys, passwords, recovery_codes
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
-from backend.domain.identity.secret_tokens import LoginDeviceToken
+from backend.domain.identity.passkeys import PasskeyRefused, RelyingParty, StoredPasskey
+from backend.domain.identity.secret_tokens import LoginDeviceToken, SignInToken
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.domain.identity.sessions import (
@@ -59,6 +73,8 @@ from backend.domain.identity.sessions import (
     NewSession,
     SessionLifetime,
     create_session,
+    lock_presented_session,
+    revoke_session_id,
 )
 
 # The prks_login_device cookie lives one year; its row is valid as long.
@@ -67,6 +83,13 @@ DEVICE_TOKEN_LIFETIME = timedelta(days=365)
 
 class LoginOutcome(Enum):
     SUCCEEDED = "succeeded"
+    # Password correct: the sign-in waits for a passkey or a recovery code (:func:`finish`).
+    PASSKEY_REQUIRED = "passkey_required"
+    # Password correct, but the account has no passkey: only a one-time code adds one.
+    PASSKEY_MISSING = "passkey_missing"
+    SIGN_IN_EXPIRED = "sign_in_expired"  # no waiting sign-in for the cookie, or it timed out
+    PASSKEY_REFUSED = "passkey_refused"  # the answer proves no passkey of the account; start again
+    RECOVERY_CODE_INVALID = "recovery_code_invalid"  # not an unused recovery code; start again
     INVALID_CREDENTIALS = "invalid_credentials"  # unknown, disabled, no password, wrong password
     STORED_HASH_INVALID = "stored_hash_invalid"  # the account's hash cannot be verified
     THROTTLED = "throttled"  # over a limiter key; no password check ran
@@ -81,6 +104,11 @@ class LoginOutcome(Enum):
 # existing account from a missing one collapses into ``invalid_credentials``.
 _PUBLIC = {
     LoginOutcome.SUCCEEDED: ("signed_in", 200),
+    LoginOutcome.PASSKEY_REQUIRED: ("passkey_required", 200),
+    LoginOutcome.PASSKEY_MISSING: ("passkey_setup_required", 403),
+    LoginOutcome.SIGN_IN_EXPIRED: ("sign_in_expired", 401),
+    LoginOutcome.PASSKEY_REFUSED: ("passkey_refused", 401),
+    LoginOutcome.RECOVERY_CODE_INVALID: ("recovery_code_invalid", 401),
     LoginOutcome.INVALID_CREDENTIALS: ("invalid_credentials", 401),
     LoginOutcome.STORED_HASH_INVALID: ("invalid_credentials", 401),
     LoginOutcome.THROTTLED: ("too_many_attempts", 429),
@@ -92,13 +120,37 @@ _PUBLIC = {
 
 
 @dataclass(frozen=True)
+class PendingSignIn:
+    """A sign-in that passed the password: ``token`` goes into the ``prks_sign_in`` cookie once.
+
+    ``challenge`` and ``credential_ids`` make the passkey request options.
+    """
+
+    token: SignInToken
+    challenge: bytes = field(repr=False)
+    credential_ids: tuple[bytes, ...] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class SignedInView:
+    """What the sign-in answer shows of the new session, read in the transaction that made it."""
+
+    display_name: str
+    library_name: str
+    role: str
+    epoch: int
+
+
+@dataclass(frozen=True)
 class LoginResult:
     """The outcome of one login attempt.
 
-    ``session`` and ``device_token`` are set only on ``SUCCEEDED``; the HTTP
-    layer sets the token as the new ``prks_login_device`` cookie, since the
-    old one no longer works. ``retry_after_seconds`` and ``throttled_kind`` are set
-    only on ``THROTTLED``.
+    ``pending`` is set only on ``PASSKEY_REQUIRED``. ``session`` and
+    ``device_token`` are set only on ``SUCCEEDED``; the HTTP layer sets the
+    token as the new ``prks_login_device`` cookie, since the old one no
+    longer works, and ``view`` is what the answer shows of the session.
+    ``recovery_codes_left`` is set after a recovery code.
+    ``retry_after_seconds`` and ``throttled_kind`` are set only on ``THROTTLED``.
     """
 
     outcome: LoginOutcome
@@ -106,6 +158,9 @@ class LoginResult:
     device_token: Optional[LoginDeviceToken] = None
     retry_after_seconds: Optional[int] = None
     throttled_kind: Optional[str] = None
+    pending: Optional[PendingSignIn] = None
+    recovery_codes_left: Optional[int] = None
+    view: Optional[SignedInView] = None
 
     @property
     def public_reason(self) -> str:
@@ -204,9 +259,9 @@ def _known_device(
 
 
 def issue_device_token(
-    tx: Transaction, user_id: str, *, replacing: Optional[LoginDeviceToken] = None
+    tx: Transaction, user_id: str, *, replacing: Optional[bytes] = None
 ) -> Optional[LoginDeviceToken]:
-    """Store a new device token for ``user_id``, consuming ``replacing``.
+    """Store a new device token for ``user_id``, consuming the token whose digest is ``replacing``.
 
     ``None``, with nothing written, when ``replacing`` is no longer stored
     (a concurrent login consumed it, or it was revoked): a token is consumed
@@ -215,7 +270,7 @@ def issue_device_token(
     if replacing is not None:
         consumed = tx.execute(
             "DELETE FROM prks.login_device_tokens WHERE token_sha256 = %s AND user_id = %s",
-            (replacing.digest, user_id),
+            (replacing, user_id),
         ).rowcount
         if consumed == 0:
             return None
@@ -341,7 +396,6 @@ def _succeed(
     device: Optional[LoginDeviceToken],
     new_hash: Optional[str],
     library_id: Optional[str],
-    lifetime: SessionLifetime,
 ) -> Union[LoginResult, _HashChanged]:
     library = _library_of(tx, account.user_id, library_id)
     current = tx.execute(
@@ -359,20 +413,33 @@ def _succeed(
         # No session, so nothing a correct password earns: the count stays,
         # no device token is issued, and callers see invalid_credentials.
         return LoginResult(LoginOutcome.NO_LIBRARY)
-    # The rotation goes first: when the presented token is already gone, the
-    # attempt was gated by a device that is no longer valid, so the login
-    # ends before it writes anything (no reset, no session, no new token).
-    token = issue_device_token(tx, account.user_id, replacing=device)
-    if token is None:
-        return LoginResult(LoginOutcome.DEVICE_REPLACED)
-    login_limiter.reset(tx, gating_key)
-    if new_hash is not None:
-        tx.execute(
-            "UPDATE prks.users SET password_hash = %s WHERE id = %s",
-            (new_hash, account.user_id),
+    credential_ids = tuple(
+        bytes(row["credential_id"]) for row in tx.execute(
+            "SELECT credential_id FROM prks.passkeys WHERE user_id = %s ORDER BY id", (account.user_id,)
         )
-    session = create_session(tx, user_id=account.user_id, library_id=library, lifetime=lifetime)
-    return LoginResult(LoginOutcome.SUCCEEDED, session=session, device_token=token)
+    )
+    if not credential_ids:
+        # The password never signs in alone, and never adds the first passkey.
+        return LoginResult(LoginOutcome.PASSKEY_MISSING)
+    stored = verified_hash
+    if new_hash is not None:
+        tx.execute("UPDATE prks.users SET password_hash = %s WHERE id = %s", (new_hash, account.user_id))
+        stored = new_hash
+    # The limiter count stays until the second step: a correct password earns nothing yet.
+    token = SignInToken.new()
+    challenge = passkeys.new_challenge()
+    tx.execute(
+        "DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= clock_timestamp()",
+        (account.user_id,),
+    )
+    tx.execute(
+        "INSERT INTO prks.pending_sign_ins"
+        " (token_sha256, user_id, challenge, password_hash, gating_key, device_sha256, expires_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, clock_timestamp() + make_interval(secs => %s))",
+        (token.digest, account.user_id, challenge, stored, gating_key,
+         None if device is None else device.digest, passkeys.CEREMONY_TIMEOUT.total_seconds()),
+    )
+    return LoginResult(LoginOutcome.PASSKEY_REQUIRED, pending=PendingSignIn(token, challenge, credential_ids))
 
 
 @dataclass(frozen=True)
@@ -423,7 +490,6 @@ def _commit(
     hasher: PasswordHasher,
     gate: _Gate,
     library_id: Optional[str],
-    lifetime: SessionLifetime,
 ) -> LoginResult:
     """Step 5 for a password just verified against ``stored``; retried when the hash changes."""
     # Argon2 work (checks and rehashes) stays outside the transaction so the
@@ -444,7 +510,6 @@ def _commit(
                     device=gate.device,
                     new_hash=new_hash,
                     library_id=library_id,
-                    lifetime=lifetime,
                 )
             )
         except DatabaseError:
@@ -467,20 +532,20 @@ def login(
     device_cookie: object = None,
     library_id: Optional[str] = None,
     limits: Optional[LoginLimits] = None,
-    lifetime: SessionLifetime = DEFAULT_LIFETIME,
     hasher: Optional[PasswordHasher] = None,
 ) -> LoginResult:
-    """Check one password login and, when it is right, create the session.
+    """Check the password of one sign-in and, when it is right, start the passkey step (:func:`finish`).
 
     ``client`` is the resolved address (:meth:`ClientAddress.resolve`);
     ``device_cookie`` the raw ``prks_login_device`` cookie value, if any;
     ``library_id`` the Library asked for (default: the account's only one).
+    A correct password never signs in alone: it ends in ``PASSKEY_REQUIRED``
+    with a waiting sign-in, or ``PASSKEY_MISSING``.
     """
-    result, actor = _attempt(db, login_name, password, client, device_cookie, library_id, limits, lifetime,
+    result, actor = _attempt(db, login_name, password, client, device_cookie, library_id, limits,
                              hasher or passwords.default_hasher())
-    if result.outcome is LoginOutcome.SUCCEEDED:
-        assert result.session is not None
-        security_events.record(Event.SIGN_IN, Outcome.SUCCESS, actor=actor, library=result.session.library_id)
+    if result.outcome is LoginOutcome.PASSKEY_REQUIRED:
+        pass  # not signed in yet: :func:`finish` records the sign-in
     elif result.outcome is LoginOutcome.THROTTLED:
         security_events.record(Event.SIGN_IN, Outcome.REFUSED, reason=f"throttled_{result.throttled_kind}",
                                actor=actor)
@@ -497,7 +562,6 @@ def _attempt(
     device_cookie: object,
     library_id: Optional[str],
     limits: Optional[LoginLimits],
-    lifetime: SessionLifetime,
     hasher: PasswordHasher,
 ) -> tuple[LoginResult, Optional[str]]:
     """:func:`login` and the account id it acted for, when the login name named one."""
@@ -521,4 +585,182 @@ def _attempt(
         return refused, account.user_id
     if account.library(library_id) is None:
         return LoginResult(LoginOutcome.NO_LIBRARY), account.user_id
-    return _commit(db, account, stored, password, hasher, gate, library_id, lifetime), account.user_id
+    return _commit(db, account, stored, password, hasher, gate, library_id), account.user_id
+
+
+# --- the second step ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Pending:
+    user_id: str
+    challenge: bytes = field(repr=False)
+    password_hash: str = field(repr=False)
+    gating_key: str
+    device_digest: Optional[bytes] = field(repr=False)
+
+
+_TAKE_PENDING_SQL = """
+DELETE FROM prks.pending_sign_ins
+ WHERE token_sha256 = %s
+RETURNING user_id, challenge, password_hash, gating_key, device_sha256, expires_at > clock_timestamp() AS live
+"""
+
+
+def _take_pending(db: Database, token: SignInToken) -> Optional[_Pending]:
+    """Delete the waiting sign-in ``token`` names, in its own transaction; it when it was still live.
+
+    The deletion commits whatever the answer proves, so one challenge gets one answer.
+    """
+    row = db.command(lambda tx: tx.execute(_TAKE_PENDING_SQL, (token.digest,)).fetchone())
+    if row is None or not row["live"]:
+        return None
+    device = row["device_sha256"]
+    return _Pending(row["user_id"], bytes(row["challenge"]), row["password_hash"], row["gating_key"],
+                    None if device is None else bytes(device))
+
+
+_PASSKEYS_SQL = (
+    "SELECT id, credential_id, public_key, sign_count FROM prks.passkeys WHERE user_id = %s ORDER BY id FOR UPDATE"
+)
+
+
+def stored_passkeys(tx: Transaction, user_id: str) -> list[StoredPasskey]:
+    """The passkeys of ``user_id``, locked against a concurrent counter update or removal."""
+    return [
+        StoredPasskey(row["id"], bytes(row["credential_id"]), bytes(row["public_key"]), row["sign_count"])
+        for row in tx.execute(_PASSKEYS_SQL, (user_id,))
+    ]
+
+
+def _second_factor(
+    tx: Transaction, pending: _Pending, *, rp: Optional[RelyingParty], answer: object,
+    recovery_code: Optional[str],
+) -> Union[LoginResult, int, None]:
+    """Check the answer under the user row lock: a ``LoginResult`` refusal, recovery codes left, or ``None``."""
+    if recovery_code is not None:
+        left = recovery_codes.spend(tx, pending.user_id, recovery_code)
+        return LoginResult(LoginOutcome.RECOVERY_CODE_INVALID) if left is None else left
+    assert rp is not None
+    try:
+        used = passkeys.verify_assertion(rp, pending.challenge, pending.user_id,
+                                         stored_passkeys(tx, pending.user_id), answer)
+    except PasskeyRefused:
+        return LoginResult(LoginOutcome.PASSKEY_REFUSED)
+    tx.execute(
+        "UPDATE prks.passkeys SET sign_count = %s, last_used_at = now() WHERE id = %s",
+        (used.sign_count, used.passkey_id),
+    )
+    return None
+
+
+_VIEW_SQL = (
+    "SELECT u.display_name, l.name AS library_name, m.role, l.epoch FROM prks.library_memberships m"
+    " JOIN prks.libraries l ON l.id = m.library_id JOIN prks.users u ON u.id = m.user_id"
+    " WHERE m.library_id = %s AND m.user_id = %s"
+)
+
+
+def _finish(
+    tx: Transaction, *, pending: _Pending, rp: Optional[RelyingParty], answer: object,
+    recovery_code: Optional[str], library_id: Optional[str], lifetime: SessionLifetime,
+    earlier_session: object,
+) -> LoginResult:
+    # Sessions lock before the user row, as in a password change. The browser's earlier session ends only on success.
+    earlier = lock_presented_session(tx, earlier_session)
+    library = _library_of(tx, pending.user_id, library_id)
+    current = tx.execute(
+        "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE",
+        (pending.user_id,),
+    ).fetchone()
+    if current is None or current["password_hash"] != pending.password_hash:
+        # Disabled, or the password changed since the first step.
+        return LoginResult(LoginOutcome.INVALID_CREDENTIALS)
+    if library is None:
+        return LoginResult(LoginOutcome.NO_LIBRARY)
+    checked = _second_factor(tx, pending, rp=rp, answer=answer, recovery_code=recovery_code)
+    if isinstance(checked, LoginResult):
+        return checked  # refused before any write
+    token = issue_device_token(tx, pending.user_id, replacing=pending.device_digest)
+    if token is None:
+        # The device that gated the attempt is gone: undo the counter update or the spent code too.
+        raise _DeviceGone()
+    login_limiter.reset(tx, pending.gating_key)
+    session = create_session(tx, user_id=pending.user_id, library_id=library, lifetime=lifetime)
+    if earlier is not None:
+        revoke_session_id(tx, earlier)
+    # Read here, so a failure rolls back the spent recovery code with the session it would have made.
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        row = tx.execute(_VIEW_SQL, (library, pending.user_id)).fetchone()
+    if row is None:  # pragma: no cover - the membership and user rows are locked above
+        raise RuntimeError("signed-in view lost its rows")
+    view = SignedInView(row["display_name"], row["library_name"], row["role"], row["epoch"])
+    return LoginResult(LoginOutcome.SUCCEEDED, session=session, device_token=token, recovery_codes_left=checked,
+                       view=view)
+
+
+class _DeviceGone(Exception):
+    """The login device the first step presented was consumed or revoked since."""
+
+
+def finish(
+    db: Database,
+    sign_in_cookie: object,
+    *,
+    rp: Optional[RelyingParty] = None,
+    passkey_answer: object = None,
+    recovery_code: Optional[object] = None,
+    library_id: Optional[str] = None,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
+    earlier_session: object = None,
+) -> LoginResult:
+    """The second step of a sign-in: a passkey answer (with ``rp``) or a recovery code.
+
+    ``earlier_session`` is this browser's session cookie: a success revokes it.
+
+    The waiting sign-in ends at the first answer, right or wrong: a refused
+    one starts again at the password, which the limiter counts. A right one
+    commits what step 6 of the module notes describes, and a recovery code is spent.
+    """
+    result, actor = _finish_attempt(db, sign_in_cookie, rp, passkey_answer, recovery_code, library_id, lifetime,
+                                    earlier_session)
+    method = "recovery_code" if recovery_code is not None else "passkey"
+    if result.outcome is LoginOutcome.SUCCEEDED:
+        assert result.session is not None
+        security_events.record(Event.SIGN_IN, Outcome.SUCCESS, reason=method, actor=actor,
+                               library=result.session.library_id)
+    else:
+        security_events.record(Event.SIGN_IN, Outcome.FAILURE, reason=result.outcome.value, actor=actor)
+    return result
+
+
+def _finish_attempt(
+    db: Database, sign_in_cookie: object, rp: Optional[RelyingParty], passkey_answer: object,
+    recovery_code: Optional[object], library_id: Optional[str], lifetime: SessionLifetime,
+    earlier_session: object,
+) -> tuple[LoginResult, Optional[str]]:
+    token = SignInToken.parse(sign_in_cookie)
+    if token is None:
+        return LoginResult(LoginOutcome.SIGN_IN_EXPIRED), None
+    if recovery_code is not None and not isinstance(recovery_code, str):
+        recovery_code = ""
+    try:
+        pending = _take_pending(db, token)
+    except DatabaseError:
+        return LoginResult(LoginOutcome.UNAVAILABLE), None
+    if pending is None:
+        return LoginResult(LoginOutcome.SIGN_IN_EXPIRED), None
+    try:
+        return db.command(functools.partial(
+            _finish, pending=pending, rp=rp, answer=passkey_answer, recovery_code=recovery_code,
+            library_id=library_id, lifetime=lifetime, earlier_session=earlier_session,
+        )), pending.user_id
+    except _DeviceGone:
+        return LoginResult(LoginOutcome.DEVICE_REPLACED), pending.user_id
+    except DatabaseError:
+        return LoginResult(LoginOutcome.UNAVAILABLE), None
+
+
+def prune_pending_sign_ins(tx: Transaction) -> int:
+    """Delete waiting sign-ins past their time (the ``sessions.prune`` job)."""
+    return tx.execute("DELETE FROM prks.pending_sign_ins WHERE expires_at <= now()").rowcount
