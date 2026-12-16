@@ -3891,7 +3891,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .tags-page .modal {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 2 * var(--space-sm));
+    top: calc(var(--prks-dialog-top, 0px) + var(--prks-dialog-height, 100dvh) / 2);
+    max-height: calc(var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
 }
 
 @media (max-height: 540px) {
@@ -4012,7 +4013,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 
 /* Tag merge: pick target then confirm */
 .tags-page .tags-page-merge-modal {
-    max-height: min(36rem, 100dvh - 2 * var(--space-sm));
+    max-height: min(36rem, var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
     width: min(440px, 92vw);
 }
 
@@ -4110,8 +4111,38 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     width: min(420px, 92vw);
 }
 
-.tags-page-alias-modal__body .modal-helper {
-    margin-top: 0;
+.tags-page-alias-modal .modal-header {
+    padding: var(--space-xs) var(--space-md);
+}
+
+.tags-page-alias-modal .tags-page-alias-modal__body {
+    padding: var(--space-md);
+}
+
+.tags-page-alias-records {
+    margin-top: var(--space-sm);
+    overflow-wrap: anywhere;
+}
+
+/* Keep the editor above the scrolling list. At high zoom the whole body
+   scrolls together so even a wrapped name leaves room for the controls. */
+@media (min-height: 360px) {
+    :root:not(.prks-short-dialog-viewport) .tags-page-alias-modal__body {
+        display: flex;
+        flex-direction: column;
+    }
+
+    :root:not(.prks-short-dialog-viewport) .tags-page-alias-modal__body > :not(.tags-page-alias-records) {
+        flex-shrink: 0;
+    }
+
+    :root:not(.prks-short-dialog-viewport) .tags-page-alias-records {
+        min-height: 7rem;
+        overflow-y: auto;
+        padding: var(--space-xs);
+        margin-inline: calc(-1 * var(--space-xs));
+        scroll-padding-block: var(--space-xs);
+    }
 }
 
 .tags-page-alias-panel__for {
@@ -4177,6 +4208,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 
 .tags-page-alias-add .prks-input {
+    font-size: max(16px, var(--text-md));
     flex: 1 1 12rem;
     width: auto;
     min-width: 12rem;

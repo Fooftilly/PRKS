@@ -71,10 +71,55 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         page.wait_for_selector(f'{main} [data-publisher-alias-remove="E2E RTP"]', timeout=15000)
         self.assertEqual(row.locator(".publishers-page__list-stats").inner_text(), "0 files · 1 alias")
 
+        # Force the alias list to overflow at the taller keyboard height.
+        for n in range(8):
+            alias = f"Press imprint {n}"
+            page.fill(f"{main} #publishers-page-alias-input", alias)
+            page.click(f"{main} #publishers-page-alias-add-btn")
+            page.wait_for_selector(f'{main} [data-publisher-alias-remove="{alias}"]', timeout=15000)
+
+        # A software keyboard may shrink and pan only the visual viewport.
+        # The layout remains 320 x 720, so 100dvh alone cannot pass this check.
+        editor = page.locator(f"{main} #publishers-page-alias-modal")
+        editor.locator("#publishers-page-alias-input").focus()
+        self.assertTrue(editor.evaluate("""dialog => {
+            const viewport = window.visualViewport
+            try {
+                Object.defineProperty(viewport, 'height', {value: 420, configurable: true})
+                viewport.dispatchEvent(new Event('resize'))
+                Object.defineProperty(viewport, 'offsetTop', {value: 52, configurable: true})
+                viewport.dispatchEvent(new Event('scroll'))
+                const last = dialog.querySelector('#publishers-page-delete-btn')
+                last.scrollIntoView({block: 'nearest', behavior: 'instant'})
+                const records = dialog.querySelector('.tags-page-alias-records')
+                if (records.scrollHeight <= records.clientHeight || records.scrollTop <= 0) return false
+                const controls = [last, dialog.querySelector('#publishers-page-alias-add-btn')]
+                const visible = el => {
+                    const rect = el.getBoundingClientRect()
+                    return rect.top >= 52 && rect.bottom <= 472
+                }
+                const field = dialog.querySelector('#publishers-page-alias-input')
+                if (!visible(dialog) || !visible(field) || !controls.every(visible) ||
+                    parseFloat(getComputedStyle(field).fontSize) < 16) return false
+
+                // With only 240px left the records and input share one scrollport.
+                Object.defineProperty(viewport, 'height', {value: 240, configurable: true})
+                viewport.dispatchEvent(new Event('resize'))
+                const body = dialog.querySelector('.modal-body')
+                last.scrollIntoView({block: 'nearest', behavior: 'instant'})
+                const bottom = last.getBoundingClientRect().bottom
+                return records.scrollHeight <= records.clientHeight && body.scrollTop > 0 &&
+                    bottom <= 292 && last.getBoundingClientRect().top >= 52
+            } finally {
+                delete viewport.height
+                delete viewport.offsetTop
+                viewport.dispatchEvent(new Event('resize'))
+            }
+        }"""))
+
         # At high browser zoom, each action must fit inside the scrollport
         # and stay clear of the ribbon, fixed dialog header and bottom nav.
         page.set_viewport_size({"width": 320, "height": 256})
-        editor = page.locator(f"{main} #publishers-page-alias-modal")
         self.assertGreaterEqual(editor.locator(".modal-body").evaluate("body => body.clientHeight"), 88)
         for selector in (
             "#publishers-page-alias-input",

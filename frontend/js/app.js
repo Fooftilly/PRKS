@@ -33,8 +33,25 @@
 })();
 
 (function prksEarlyViewportHeightVar() {
+    // A phone keyboard can cover a fixed dialog without changing innerHeight.
+    // Leave the rest of the workspace alone and preserve normal pinch zoom.
+    const syncDialogViewport = () => {
+        const viewport = window.visualViewport;
+        const style = document.documentElement.style;
+        const reduced = viewport && Math.abs(viewport.scale - 1) < 0.02
+            && viewport.height > 0 && viewport.height < window.innerHeight;
+        document.documentElement.classList.toggle('prks-short-dialog-viewport', !!reduced && viewport.height < 360);
+        if (reduced) {
+            style.setProperty('--prks-dialog-height', viewport.height + 'px');
+            style.setProperty('--prks-dialog-top', Math.max(0, viewport.offsetTop) + 'px');
+        } else {
+            style.removeProperty('--prks-dialog-height');
+            style.removeProperty('--prks-dialog-top');
+        }
+    };
     const sync = () => {
         try {
+            syncDialogViewport();
             document.documentElement.style.setProperty('--prks-vh', `${window.innerHeight}px`);
             if (document.body) {
                 document.body.style.height = `${window.innerHeight}px`;
@@ -49,6 +66,7 @@
         window.addEventListener('orientationchange', sync);
         if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
             window.visualViewport.addEventListener('resize', sync);
+            window.visualViewport.addEventListener('scroll', syncDialogViewport);
         }
     }
 })();
