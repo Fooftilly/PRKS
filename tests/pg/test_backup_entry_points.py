@@ -451,6 +451,10 @@ class AdminBackupRestoreTests(RootPairingTestCase):
         self.assertIn("No account has that login.", err)
         self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.REFUSED, "no_account",
                                         self.boot.library_id, None)])
+        code, _out, err = self.run_cli("restore", "--library", "PrivateResearch", "--archive", path,
+                                       "--owner", "nobody")
+        self.assertEqual(code, admin.EXIT_REFUSED)
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.REFUSED, "no_account", None, None)])
         # A database failure in the owner lookup is not a missing login.
         with mock.patch.object(admin, "_OWNER_ID_SQL", "SELECT missing_column FROM prks.users WHERE %s IS NULL"):
             code, _out, err = self.run_cli("restore", "--library", self.boot.library_id, "--archive", path,

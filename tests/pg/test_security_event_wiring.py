@@ -254,6 +254,43 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assertIn(b'"phase":"failed"', res.raw)
         self.assert_one("access.refused", outcome="refused", reason="forbidden", actor=self.owner, library=self.lib)
 
+    def privilege_error(self) -> Exception:
+        import psycopg
+
+        from backend.db.errors import map_database_error
+
+        cause = psycopg.errors.InsufficientPrivilege()
+        try:
+            raise map_database_error(cause) from cause
+        except Exception as exc:  # the cause chain is what the check walks
+            return exc
+
+    def test_a_privilege_refusal_a_session_route_answers_itself_is_a_control_refusal(self) -> None:
+        from backend.api import session as session_api
+
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        with mock.patch.object(session_api, "_session_payload", side_effect=self.privilege_error()):
+            res = self.call("GET", "/api/session", cookies=cookies)
+        self.assertEqual(res.status, 503, res.raw)
+        self.assert_one("control.refused", outcome="refused", reason="database_privilege", actor=self.owner,
+                        library=self.lib)
+        with mock.patch.object(session_api, "_authorized", side_effect=self.privilege_error()):
+            res = self.add_tag(cookies)
+        self.assertEqual(res.status, 503, res.raw)
+        self.assert_one("control.refused", outcome="refused", reason="database_privilege", actor=self.owner,
+                        library=self.lib)
+
+    def test_a_privilege_refusal_inside_the_backup_progress_stream_is_a_control_refusal(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        with mock.patch("backend.api.maintenance.stream_backup", side_effect=self.privilege_error()):
+            res = self.call("POST", "/api/backups/progress", body={}, cookies=cookies, epoch=self.library_epoch())
+        self.assertEqual(res.status, 200, res.raw)
+        self.assertIn(b'"phase":"failed"', res.raw)
+        self.assert_one("control.refused", outcome="refused", reason="database_privilege", actor=self.owner,
+                        library=self.lib)
+
     def test_revoke_session_reports_whose_session_ended(self) -> None:
         cookies = self.session_cookie()
         revoked = sessions.revoke_session(self.db, cookies["prks_session"])
