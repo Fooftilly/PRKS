@@ -241,7 +241,7 @@ watch(draft, () => {
             :data-quick-type="choice.value"
             :aria-pressed="choice.value === draft.doc_type"
             :disabled="importing"
-            :variant="choice.value === draft.doc_type ? 'primary' : 'secondary'"
+            variant="secondary"
             size="sm"
             @click="draft.doc_type = choice.value"
           >{{ choice.label }}</PrksButton>
