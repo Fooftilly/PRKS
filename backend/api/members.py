@@ -164,7 +164,7 @@ ROUTES = (
     route("GET", PATH, list_members, contract=Operation(
         "listMembers", "The Library's members", _TAG,
         {200: ok(MemberList, "By login.")}, description=_OWNER)),
-    route("POST", PATH, create, outcome=Outcome.KEYED, contract=Operation(
+    route("POST", PATH, create, outcome=Outcome.KEYED, step_up=True, contract=Operation(
         "createMember", "Create an account in this Library", _TAG,
         {201: ok(MemberCreated, "Created, without a password; the setup code is shown once."),
          200: ok(MemberAnswer, "The same request key and body again: the member, without a code; nothing changed."),
@@ -174,22 +174,22 @@ ROUTES = (
                    "or closed (REQUEST_CLOSED).")},
         request=body(CreateMemberRequest),
         description=_OWNER + " The holder of the code chooses the password (POST /api/account/setup).")),
-    route("PATCH", _ONE, set_role, outcome=Outcome.IDEMPOTENT, contract=Operation(
+    route("PATCH", _ONE, set_role, outcome=Outcome.IDEMPOTENT, step_up=True, contract=Operation(
         "setMemberRole", "Change a member's role", _TAG,
         {200: ok(MemberAnswer, "The member now; a lower role ended their sessions in this Library."),
          400: _400, 404: _404,
-         409: _409("It would leave the Library without an enabled owner who has a password (last_owner), "
+         409: _409("It would leave the Library without an enabled owner who has a password and a passkey (last_owner), "
                    "a loopback-owner testing instance grants no other owner (one_owner), "
                    "or the member's sessions kept changing (membership_changed: nothing changed, send it again).")},
         request=body(SetRoleRequest), description=_OWNER)),
-    route("DELETE", _ONE, remove, outcome=Outcome.IDEMPOTENT, contract=Operation(
+    route("DELETE", _ONE, remove, outcome=Outcome.IDEMPOTENT, step_up=True, contract=Operation(
         "removeMember", "Remove a member from this Library", _TAG,
         {200: ok(MemberRemoved, "Removed; their sessions in this Library ended."),
          404: _404,
-         409: _409("It would leave the Library without an enabled owner who has a password (last_owner), "
+         409: _409("It would leave the Library without an enabled owner who has a password and a passkey (last_owner), "
                    "or the member's sessions kept changing (membership_changed: nothing changed, send it again).")},
         description=_OWNER)),
-    route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.KEYED, contract=Operation(
+    route("POST", _ONE + "/setup-code", setup_code, Body.NONE, outcome=Outcome.KEYED, step_up=True, contract=Operation(
         "newMemberSetupCode", "Issue a member a one-time code to choose a password", _TAG,
         {201: ok(SetupCodeIssued, "A new code; the earlier one no longer works. Spending it sets a new password "
                   "and ends every session and login device of the account."),
@@ -201,15 +201,15 @@ ROUTES = (
                    "(membership_changed: nothing changed, the same key can be sent again); or the request key "
                    "was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED).")},
         description=_OWNER)),
-    route("POST", _ONE + "/disable", disable, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
+    route("POST", _ONE + "/disable", disable, Body.NONE, outcome=Outcome.IDEMPOTENT, step_up=True, contract=Operation(
         "disableMember", "Disable a member's account", _TAG,
         {200: ok(MemberAnswer, "Disabled: every session and login device of the account ended."),
          404: _404,
          409: _409("It is your own account (own_account), it would leave the Library without an enabled "
-                   "owner who has a password (last_owner), it belongs to another Library too (account_shared), "
+                   "owner who has a password and a passkey (last_owner), it belongs to another Library too (account_shared), "
                    "or the member's sessions kept changing (membership_changed: nothing changed, send it again).")},
         description=_OWNER)),
-    route("POST", _ONE + "/enable", enable, Body.NONE, outcome=Outcome.IDEMPOTENT, contract=Operation(
+    route("POST", _ONE + "/enable", enable, Body.NONE, outcome=Outcome.IDEMPOTENT, step_up=True, contract=Operation(
         "enableMember", "Re-enable a member's account", _TAG,
         {200: ok(MemberAnswer, "Enabled; earlier sessions stay ended."),
          404: _404,

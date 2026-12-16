@@ -3,11 +3,13 @@
 The server starts on a migrated database with no instance, so it serves the
 setup page instead of the Library. The browser walks the three steps with a
 token issued as ``prks_app.py admin bootstrap issue-token`` would, lands in
-the empty Library signed in as the new owner, and then:
+the sign-in page with the owner's one-time code filled in. The owner adds a
+passkey with it (a Chromium virtual authenticator), signs in with the
+password and the passkey, and then:
 
 - a reload, a restart and a second tab never show setup again;
 - a new browser (no session) gets the sign-in dialog, not setup, and the
-  owner signs in there with the password chosen during setup.
+  owner signs in there with the password and the same passkey.
 
 The 409 for a second setup request is covered without a browser in
 ``tests/pg/test_readiness.py``.
@@ -19,12 +21,13 @@ there with the same token, and the folder can no longer be changed.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import unittest
 
 from tests.e2e.harness import AppServer, PageCollector, require_chromium
-from tests.e2e.postgres_identity import issue_setup_token
+from tests.e2e.postgres_identity import add_virtual_authenticator, issue_setup_token, virtual_credentials
 
 OWNER_LOGIN = "first-owner"
 OWNER_PASSWORD = "first run owner passphrase"
@@ -75,22 +78,15 @@ class FirstRunSetupTests(unittest.TestCase):
         self.assertEqual(page.locator("#prks-setup-heading").count(), 0)
         self.assertEqual(page.locator("#prks-sign-in").count(), 0)
 
-    def test_setup_in_the_browser_then_restart_and_a_new_browser_sign_in(self):
-        context = self.new_context()
-        self.assertEqual(self.setup_state(context), "unconfigured")
-        # Every other route waits for setup.
-        self.assertEqual(context.request.get(self.server.origin + "/api/works").status, 503)
+    def sign_in(self, page):
+        page.fill("#prks-sign-in-login", OWNER_LOGIN)
+        page.fill("#prks-sign-in-password", OWNER_PASSWORD)
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.click("#prks-sign-in button[type=submit]")
+        page.wait_for_selector(".prks-folder-library")
+        self.assertEqual(page.locator("#prks-sign-in").count(), 0)
 
-        page = self.new_page(context)
-        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
-        heading = page.locator("#prks-setup-heading")
-        heading.wait_for()
-        self.assertEqual(heading.inner_text(), "Set up PRKS")
-        # A testing run's folder is set on the host (PRKS_STORAGE), so the page
-        # offers no folder choice (#720).
-        self.assertEqual(context.request.get(self.server.origin + "/api/setup").json()["storage"], "fixed")
-        self.assertEqual(page.locator("#prks-setup-folder").count(), 0)
-
+    def finish_setup(self, page):
         assert self.server.library is not None
         page.fill("#prks-setup-token", issue_setup_token(self.server.library))
         page.get_by_role("button", name="Continue").click()
@@ -103,9 +99,204 @@ class FirstRunSetupTests(unittest.TestCase):
         page.get_by_role("heading", name="Review").wait_for()
         page.get_by_role("button", name="Finish setup").click()
 
-        # Setup signs the owner in and hands over to the Library.
-        page.wait_for_selector(".prks-folder-library", timeout=30000)
+    def test_a_lost_enrollment_answer_then_a_passkey_sign_in_retires_the_handed_over_code(self):
+        page = self.new_page(self.new_context())
+        add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for()
+        self.finish_setup(page)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        handed = page.input_value("#prks-sign-in-code")
+
+        def cut_off(route):
+            answer = route.fetch()
+            route.fulfill(status=answer.status, headers=answer.headers, body=answer.text()[:40])
+
+        page.route("**/api/account/setup", cut_off)
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        notice = page.locator("#prks-sign-in-notice")
+        notice.wait_for(state="visible")
+        self.assertTrue(notice.inner_text().startswith("PRKS may have finished the setup"))
+        # Unsure of the spend, the tab keeps the code, and a reload keeps the notice.
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        page.click("#prks-sign-in-use-code")
+        self.assertEqual(page.input_value("#prks-sign-in-code"), handed)
+        page.click("#prks-sign-in-back")
+        lost = page.evaluate("() => JSON.parse(sessionStorage.getItem('prks-setup-lost'))")
+        self.assertEqual(lost["code"], handed)
+        # A sign-in with another passkey proves nothing about this spend.
+        page.evaluate("id => sessionStorage.setItem('prks-setup-lost', JSON.stringify({code: id[0], passkeyId: id[1]}))",
+                      [handed, "b3RoZXI"])
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        self.sign_in(page)
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        self.sign_out_and_reload(page)
+        self.assert_lost_spend_notice(page)
+        # The passkey the lost spend made proves it.
+        page.evaluate("spend => sessionStorage.setItem('prks-setup-lost', JSON.stringify(spend))", lost)
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        self.sign_in(page)
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-lost')"))
+        # Signed out again, the same tab offers the sign-in form, not the spent code.
+        self.sign_out_and_reload(page)
+        page.locator("#prks-sign-in-login").wait_for(state="visible")
+        self.assertEqual(page.locator("#prks-sign-in-code-form").count(), 0)
+        self.assertFalse(page.locator("#prks-sign-in-notice").is_visible())
+
+    def test_a_reload_while_the_first_passkey_commits_returns_to_sign_in(self):
+        page = self.new_page(self.new_context())
+        authenticator = add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for()
+        self.finish_setup(page)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        handed = page.input_value("#prks-sign-in-code")
+        committed = []
+
+        def hold(route):
+            # The server commits the spend; the page never gets the answer.
+            committed.append(route.fetch().status)
+            page.evaluate("() => { window.__prksSpendHeld = true; }")
+
+        page.route("**/api/account/setup", hold)
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.wait_for_function("() => window.__prksSpendHeld === true")
+        self.assertEqual(committed, [200])
+        # With the answer still out, the tab already holds the spend and the passkey it sent.
+        pending = page.evaluate("() => JSON.parse(sessionStorage.getItem('prks-setup-lost'))")
+        self.assertEqual(pending["code"], handed)
+        made = [base64.b64decode(c["credentialId"]) for c in virtual_credentials(authenticator)]
+        self.assertEqual(made, [base64.urlsafe_b64decode(pending["passkeyId"] + "=" * (-len(pending["passkeyId"]) % 4))])
+        page.unroute("**/api/account/setup")
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        self.sign_in(page)
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-lost')"))
+
+    def test_a_server_error_after_the_first_passkey_commits_keeps_the_lost_notice(self):
+        page = self.new_page(self.new_context())
+        add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for()
+        self.finish_setup(page)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        handed = page.input_value("#prks-sign-in-code")
+        committed = []
+
+        def fail_after_commit(route):
+            committed.append(route.fetch().status)
+            route.fulfill(status=500, content_type="application/json", body='{"error": "internal_error"}')
+
+        page.route("**/api/account/setup", fail_after_commit)
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        self.assert_lost_spend_notice(page)
+        self.assertEqual(committed, [200])
+        page.unroute("**/api/account/setup")
+        page.reload(wait_until="domcontentloaded")
+        self.assert_lost_spend_notice(page)
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        self.sign_in(page)
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-lost')"))
+
+    def test_a_cut_off_answer_to_a_passkey_sign_in_still_signs_in(self):
+        page = self.new_page(self.new_context())
+        add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for()
+        self.finish_setup(page)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.locator("#prks-sign-in-recovery-code-list li").first.wait_for()
+        page.click("#prks-sign-in-recovery-codes-done")
+        answered = []
+
+        def cut_off(route):
+            answer = route.fetch()
+            answered.append(answer.status)
+            route.fulfill(status=answer.status, headers=answer.headers, body=answer.text()[:10])
+
+        page.route("**/api/login/passkey", cut_off)
+        # The session cookie arrived with the cut-off 200: the reload shows the Library.
+        self.sign_in(page)
+        self.assertEqual(answered, [200])
+
+    def assert_lost_spend_notice(self, page):
+        notice = page.locator("#prks-sign-in-notice")
+        notice.wait_for(state="visible")
+        self.assertTrue(notice.inner_text().startswith("PRKS may have finished the setup"))
+        self.assertTrue(page.locator("#prks-sign-in-login").is_visible())
+        self.assertEqual(page.locator("#prks-sign-in-code-form").count(), 0)
+
+    def sign_out_and_reload(self, page):
+        self.assertEqual(page.evaluate(
+            "async () => (await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'})).status"), 200)
+        page.reload(wait_until="domcontentloaded")
+
+    def test_setup_in_the_browser_then_restart_and_a_new_browser_sign_in(self):
+        context = self.new_context()
+        self.assertEqual(self.setup_state(context), "unconfigured")
+        # Every other route waits for setup.
+        self.assertEqual(context.request.get(self.server.origin + "/api/works").status, 503)
+
+        page = self.new_page(context)
+        authenticator = add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        heading = page.locator("#prks-setup-heading")
+        heading.wait_for()
+        self.assertEqual(heading.inner_text(), "Set up PRKS")
+        # A testing run's folder is set on the host (PRKS_STORAGE), so the page
+        # offers no folder choice (#720).
+        self.assertEqual(context.request.get(self.server.origin + "/api/setup").json()["storage"], "fixed")
+        self.assertEqual(page.locator("#prks-setup-folder").count(), 0)
+
+        self.finish_setup(page)
+
+        # Setup hands the owner's code to the sign-in page. The code adds the
+        # first passkey; the owner keeps the password chosen during setup.
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
         self.assertEqual(self.setup_state(context), "ready")
+        handed = page.input_value("#prks-sign-in-code")
+        self.assertTrue(handed)
+        # A refused other code and a reload before the spend keep the handed-over code in this tab.
+        page.fill("#prks-sign-in-code", handed[:-1])
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        with page.expect_response("**/api/account/setup/passkey") as refused:
+            page.click("#prks-sign-in-code-form button[type=submit]")
+        self.assertEqual(refused.value.status, 403)
+        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"), handed)
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#prks-sign-in-code-form").wait_for()
+        self.assertEqual(page.input_value("#prks-sign-in-code"), handed)
+        # The code exists nowhere else, so Back keeps it; it clears the passwords.
+        page.fill("#prks-sign-in-new-password", "typed before going back")
+        page.click("#prks-sign-in-back")
+        page.click("#prks-sign-in-use-code")
+        self.assertEqual(page.input_value("#prks-sign-in-code"), handed)
+        self.assertEqual(page.input_value("#prks-sign-in-new-password"), "")
+        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
+        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.locator("#prks-sign-in-recovery-code-list li").first.wait_for()
+        self.assertEqual(page.locator("#prks-sign-in-recovery-code-list li").count(), 10)
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        page.click("#prks-sign-in-recovery-codes-done")
+        self.sign_in(page)
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector(".prks-folder-library")
 
@@ -119,17 +310,15 @@ class FirstRunSetupTests(unittest.TestCase):
         self.open_library(self.new_page(context))
 
         # A new browser is a new device: it signs in, it never sees setup.
+        # The owner's passkey is synced to it, as a platform passkey would be.
+        passkey, = virtual_credentials(authenticator)
         other = self.new_context()
         page = self.new_page(other)
+        add_virtual_authenticator(page, passkey)
         page.goto(self.server.origin + "/", wait_until="domcontentloaded")
         page.wait_for_selector("#prks-sign-in")
         self.assertEqual(page.locator("#prks-setup-heading").count(), 0)
-        page.fill("#prks-sign-in-login", OWNER_LOGIN)
-        page.fill("#prks-sign-in-password", OWNER_PASSWORD)
-        with page.expect_navigation(wait_until="domcontentloaded"):
-            page.click("#prks-sign-in button[type=submit]")
-        page.wait_for_selector(".prks-folder-library")
-        self.assertEqual(page.locator("#prks-sign-in").count(), 0)
+        self.sign_in(page)
         self.open_library(self.new_page(other))
 
 
@@ -188,7 +377,7 @@ class ChooseFolderSetupTests(unittest.TestCase):
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Review").wait_for()
         page.get_by_role("button", name="Finish setup").click()
-        page.wait_for_selector(".prks-folder-library", timeout=30000)
+        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
 
         # Setup claimed the chosen folder, so it can no longer change.
         self.assertEqual(self.setup_status(context), {"state": "ready", "storage": "fixed"})
