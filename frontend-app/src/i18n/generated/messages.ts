@@ -1252,6 +1252,8 @@ export interface MessageParams {
   'passages.capture.projectsUnavailable': never
   'passages.capture.refused': never
   'passages.capture.toProject': never
+  'passages.copyNamed': { name: string | number }
+  'passages.copyQuote': never
   'passages.correct': never
   'passages.correctNamed': { name: string | number }
   'passages.corrected': never
@@ -1269,6 +1271,7 @@ export interface MessageParams {
   'passages.goTo': never
   'passages.goToNamed': { name: string | number }
   'passages.hint': never
+  'passages.less': never
   'passages.moveLinks.action': never
   'passages.moveLinks.actionNamed': { name: string | number }
   'passages.moveLinks.confirm': never
