@@ -121,6 +121,7 @@
     "fieldMissing": "Could not find field \"{{field}}\" in edit form."
   },
   "roleLink": {
+    "clearField": "Clear {{field}} search",
     "person": "Person",
     "personPlaceholder": "Find or create a person…",
     "quickCreate": "Quick-create person \"{{name}}\"",

@@ -199,7 +199,7 @@ interface WorkOption {
 const workRows = ref<WorkOption[]>([])
 
 function renderWorks(): void {
-  const query = fieldValue('role-work-search').toLowerCase()
+  const query = fieldValue('role-work-search').trim().toLowerCase()
   const rows = works.value
     .filter((work) => String(work.title || '').toLowerCase().includes(query))
     .map((work) => ({ key: String(work.id), work, label: String(work.title || '') }))
@@ -450,7 +450,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           <PrksIconButton
             class="role-link-clear"
             variant="ghost"
-            :label="t('common.clearSearch') + ' · ' + t('createForms.roleLink.person')"
+            :label="t('createForms.roleLink.clearField', { field: t('createForms.roleLink.person') })"
             :title="t('common.clearSearch')"
             :disabled="personLocked"
             @mousedown.prevent
@@ -465,12 +465,9 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: people.hidden.value, 'is-open': people.open.value }"
         >
-          <!-- A list opening under the pointer must not arm Quick-create
-               for Enter. Clicking and arrow-key selection still work. -->
           <div
             v-if="createLabel"
             class="result-item result-item--create"
-            @mouseover.stop
             @mousedown.prevent="quickCreate"
           >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
           <div v-if="personRows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
@@ -503,7 +500,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           <PrksIconButton
             class="role-link-clear"
             variant="ghost"
-            :label="t('common.clearSearch') + ' · ' + t('createForms.roleLink.file')"
+            :label="t('createForms.roleLink.clearField', { field: t('createForms.roleLink.file') })"
             :title="t('common.clearSearch')"
             @mousedown.prevent
             @click="clearSearch('work')"

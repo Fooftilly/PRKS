@@ -481,6 +481,7 @@ export interface MessageParams {
   'createForms.roleLink.aliases': never
   'createForms.roleLink.aliasesLabel': never
   'createForms.roleLink.busyTitle': never
+  'createForms.roleLink.clearField': { field: string | number }
   'createForms.roleLink.credit': never
   'createForms.roleLink.creditEnable': never
   'createForms.roleLink.creditHint': never
