@@ -1,5 +1,7 @@
 {
   "title": "Passages",
+  "find": "Find by title, quote or page",
+  "filterPlaceholder": "Find passages",
   "hint": "Select text in the PDF and choose Save as Passage.",
   "unread": "PRKS could not read the saved Passages.",
   "discardTitle": "Discard the title?",

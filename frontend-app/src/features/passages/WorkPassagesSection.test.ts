@@ -205,7 +205,7 @@ describe('Passages in the Work panel', () => {
     const view = open()
     await flushPromises()
     await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
-    await view.get('input').setValue('Mine')
+    await view.get('.prks-work-passages__edit input').setValue('Mine')
     state.server = null
     state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
     await flushPromises()
@@ -213,7 +213,7 @@ describe('Passages in the Work panel', () => {
     expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(3)
     expect(view.text()).toContain('waiting words')
     expect(view.text()).toContain('PRKS could not read the saved Passages.')
-    expect((view.get('input').element as HTMLInputElement).value).toBe('Mine')
+    expect((view.get('.prks-work-passages__edit input').element as HTMLInputElement).value).toBe('Mine')
     state.server = [row({ title: 'Old' })]
     state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
     await flushPromises()
@@ -269,12 +269,12 @@ describe('Passages in the Work panel', () => {
     const view = open()
     await flushPromises()
     await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
-    await view.get('input').setValue('Mine')
+    await view.get('.prks-work-passages__edit input').setValue('Mine')
     state.server = [row({ id: 'PS-2', title: 'Two' }), row({ id: 'PS-3' })]
     state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
     await flushPromises()
     await view.get('button[aria-label="Edit the title of Two"]').trigger('click')
-    await view.get('input').setValue('Second')
+    await view.get('.prks-work-passages__edit input').setValue('Second')
     state.server = [row({ id: 'PS-3' })]
     state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
     await flushPromises()
@@ -842,6 +842,39 @@ describe('Passages in the Work panel', () => {
     expect(whole.get('summary').text()).toBe('Show the whole quote')
     expect((whole.get('[data-prks-role="whole-quote"]').element as HTMLElement).textContent).toBe(quote)
     expect(short.find('details').exists()).toBe(false)
+  })
+
+  it('finds literal text beyond previews, current page labels and titles in this Work only', async () => {
+    world([
+      row({ title: 'Creeks', quote: 'word '.repeat(75) + 'Oyster\nbeds (A)' }),
+      row({ id: 'PS-2', title: 'Fieldwork', current_page_label_start: 'B-22', current_page_label_end: 'B-22' }),
+      row({ id: 'PS-3', title: 'Notes' }),
+    ])
+    const view = open()
+    await flushPromises()
+    const search = view.get('input[type="search"]')
+    const results = () => view.findAll('[data-prks-role="work-passage"]')
+    await search.setValue(' oyster beds (a) ')
+    expect(results()).toHaveLength(1)
+    expect(view.get('mark').text()).toBe('Oyster beds (A)')
+    await search.setValue('b-22')
+    expect(results()).toHaveLength(1)
+    expect(results()[0].text()).toContain('Fieldwork')
+    await search.setValue('.*')
+    expect(results()).toHaveLength(0)
+    await search.trigger('keydown', { key: 'Escape' })
+    expect(results()).toHaveLength(3)
+    await search.setValue('creeks')
+    await view.get('button[aria-label="Edit the title of Creeks"]').trigger('click')
+    await flushPromises()
+    const input = view.get('.prks-work-passages__edit input')
+    await input.setValue('Unsaved')
+    await search.setValue('Notes')
+    expect(results()).toHaveLength(2)
+    expect((input.element as HTMLInputElement).value).toBe('Unsaved')
+    await view.setProps({ workId: 'W-2' })
+    await flushPromises()
+    expect(view.find('input[type="search"]').exists() && (view.get('input[type="search"]').element as HTMLInputElement).value).toBeFalsy()
   })
 
   it('copies the original quote from its preview and reports a failed retry', async () => {
