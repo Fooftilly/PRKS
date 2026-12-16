@@ -121,13 +121,19 @@ def _seconds_left(stepped_up_at: Optional[datetime], now: datetime) -> int:
 
 _LOCK_SESSION_SQL = (
     f"SELECT {sessions.DEADLINE_SQL} AS deadline, stepped_up_at FROM prks.sessions "
-    "WHERE id = %(id)s AND user_id = %(user_id)s AND revoked_at IS NULL FOR NO KEY UPDATE"
+    "WHERE id = %(id)s AND user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL"
+    " FOR NO KEY UPDATE"
 )
+
+
+def _session_params(session: ValidSession, lifetime: SessionLifetime) -> dict[str, Any]:
+    return {"id": session.session_id, "user_id": session.user_id, "library_id": session.library_id,
+            **sessions.limit_params(lifetime)}
 
 
 def _lock(tx: Transaction, session: ValidSession, lifetime: SessionLifetime, *, step_up: bool) -> dict[str, Any]:
     """Lock the session row, then the user row; the user row. Raises :class:`_Refused`."""
-    params = {"id": session.session_id, "user_id": session.user_id, **sessions.limit_params(lifetime)}
+    params = _session_params(session, lifetime)
     with enter_instance_scope(tx, InstanceScope.SESSION):
         locked = tx.execute(_LOCK_SESSION_SQL, params).fetchone()
     if locked is None:
@@ -172,13 +178,14 @@ def _info(row: Any) -> PasskeyInfo:
 
 def factors(db: Database, session: ValidSession, *, lifetime: SessionLifetime = DEFAULT_LIFETIME) -> Optional[Factors]:
     """The user's passkeys and recovery codes left; ``None`` when the session is no longer live."""
-    params = {"id": session.session_id, "user_id": session.user_id, **sessions.limit_params(lifetime)}
+    params = _session_params(session, lifetime)
 
     def read(tx: Transaction) -> Optional[Factors]:
         with enter_instance_scope(tx, InstanceScope.SESSION):
             row = tx.execute(
                 f"SELECT {sessions.DEADLINE_SQL} > clock_timestamp() AS live, stepped_up_at, clock_timestamp() AS now"
-                " FROM prks.sessions WHERE id = %(id)s AND user_id = %(user_id)s AND revoked_at IS NULL", params,
+                " FROM prks.sessions WHERE id = %(id)s AND user_id = %(user_id)s AND library_id = %(library_id)s"
+                " AND revoked_at IS NULL", params,
             ).fetchone()
         if row is None or not row["live"]:
             return None
@@ -276,8 +283,8 @@ def _step_up(db: Database, session: ValidSession, rp: RelyingParty, answer: obje
         tx.execute("UPDATE prks.passkeys SET sign_count = %s, last_used_at = now() WHERE id = %s",
                    (used.sign_count, used.passkey_id))
         with enter_instance_scope(tx, InstanceScope.SESSION):
-            tx.execute("UPDATE prks.sessions SET stepped_up_at = clock_timestamp() WHERE id = %s",
-                       (session.session_id,))
+            tx.execute("UPDATE prks.sessions SET stepped_up_at = clock_timestamp() WHERE id = %s AND library_id = %s",
+                       (session.session_id, session.library_id))
         return FactorResult(FactorOutcome.DONE, step_up_seconds_left=int(STEP_UP_WINDOW.total_seconds()))
 
     return _run(db, write)
@@ -331,15 +338,15 @@ def add_passkey(db: Database, session: ValidSession, rp: RelyingParty, answer: o
 
 def _add_passkey(db: Database, session: ValidSession, rp: RelyingParty, answer: object, raw_name: object,
                  lifetime: SessionLifetime) -> FactorResult:
-    name = _name(raw_name)
-    if name is None:
-        return FactorResult(FactorOutcome.INVALID_NAME)
     try:
         challenge = _take_ceremony(db, session, ADD_PASSKEY)
     except DatabaseError:
         return FactorResult(FactorOutcome.UNAVAILABLE)
     if challenge is None:
         return FactorResult(FactorOutcome.CEREMONY_EXPIRED)
+    name = _name(raw_name)
+    if name is None:
+        return FactorResult(FactorOutcome.INVALID_NAME)
 
     def write(tx: Transaction) -> FactorResult:
         _lock(tx, session, lifetime, step_up=True)

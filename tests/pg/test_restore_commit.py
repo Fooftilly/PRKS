@@ -329,6 +329,22 @@ class RefusalTests(RestoreTestCase):
         self.assertEqual(self.library_row()["epoch"], 1)
         self.assertEqual(self.restore(self.archive, step_up_session=session("now()")).epoch, 2)
 
+    def test_a_fresh_step_up_in_another_library_does_not_admit_the_restore(self) -> None:
+        elsewhere = "LIB-" + "E" * 32
+        self.sql("INSERT INTO prks.libraries (id, name) VALUES (%s, 'Elsewhere')", (elsewhere,))
+        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
+                 (elsewhere, self.actor.user_id))
+        other = self.sql(
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+            "VALUES (%s, %s, %s, now() + interval '1 hour', now()) RETURNING id",
+            (uuid.uuid4().bytes * 2, self.actor.user_id, elsewhere))[0]["id"]
+        with self.assertRaises(AccessRefused) as caught:
+            self.restore(self.archive, step_up_session=other)
+        self.assertEqual(caught.exception.refusal.code, "step_up_required")
+        self.assertEqual(self.restore_runs(), [])
+        self.assertEqual(self.library_row()["epoch"], 1)
+        self.assertEqual(self.work_ids(), [self.work])
+
     def test_a_step_up_that_runs_out_while_the_run_waits_for_the_session_lock_refuses_it(self) -> None:
         import threading
 

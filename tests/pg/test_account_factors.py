@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import uuid
 from typing import Any, Optional
@@ -207,6 +208,34 @@ class StepUpTests(AccountFactorsTestCase):
                 if case == "revoked":
                     self.assertIsNone(account_factors.factors(self.db, session))
 
+    def test_a_session_presented_for_another_library_changes_nothing(self) -> None:
+        user_id = self.user("Owner")
+        session = self.signed_in()
+        elsewhere = "LIB-" + "E" * 32
+        self.run_sql("INSERT INTO prks.libraries (id, name) VALUES (%s, 'Elsewhere')", (elsewhere,))
+        self.run_sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
+                     (elsewhere, user_id))
+        wrong = dataclasses.replace(session, library_id=elsewhere)
+        before = self.factor_state()
+        passkey_id = self.passkey_ids(user_id)[0]
+        for result in (
+            account_factors.begin_step_up(self.db, wrong, RP),
+            account_factors.begin_add_passkey(self.db, wrong, RP),
+            account_factors.rename_passkey(self.db, wrong, passkey_id, "New"),
+            account_factors.remove_passkey(self.db, wrong, passkey_id),
+            account_factors.new_recovery_codes(self.db, wrong, None),
+        ):
+            self.assertIs(result.outcome, FactorOutcome.NOT_AUTHENTICATED)
+        self.assertIsNone(account_factors.factors(self.db, wrong))
+        self.assertEqual(self.factor_state(), before)
+        self.expire_step_up(session)
+        begun = account_factors.begin_step_up(self.db, session, RP)
+        assert begun.options is not None
+        answer = self.authenticator_for([e["id"] for e in begun.options["allowCredentials"]]).get(begun.options)
+        self.assertIs(account_factors.step_up(self.db, wrong, RP, answer).outcome, FactorOutcome.NOT_AUTHENTICATED)
+        self.assertEqual(self.run_sql("SELECT stepped_up_at < now() - interval '5 minutes' AS old FROM prks.sessions"
+                                      " WHERE id = %s", (session.session_id,))[0]["old"], True)
+
 
 class ChangeTests(AccountFactorsTestCase):
     def test_changes_that_need_a_step_up_are_refused_without_one(self) -> None:
@@ -280,9 +309,12 @@ class ChangeTests(AccountFactorsTestCase):
         with self.subTest(case="a name too long"):
             begun = account_factors.begin_add_passkey(self.db, session, RP)
             assert begun.options is not None
-            result = account_factors.add_passkey(self.db, session, RP, SoftwareAuthenticator(ORIGIN).create(
-                begun.options), "x" * 101)
+            answer = SoftwareAuthenticator(ORIGIN).create(begun.options)
+            result = account_factors.add_passkey(self.db, session, RP, answer, "x" * 101)
             self.assertIs(result.outcome, FactorOutcome.INVALID_NAME)
+            # The refusal answered the ceremony: the same credential cannot come back with a better name.
+            self.assertIs(account_factors.add_passkey(self.db, session, RP, answer, "Key").outcome,
+                          FactorOutcome.CEREMONY_EXPIRED)
         with self.subTest(case="no ceremony"):
             self.run_sql("DELETE FROM prks.session_ceremonies")
             answer = SoftwareAuthenticator(ORIGIN).create({"challenge": b64url(b"y" * 32), "rp": {"id": RP.rp_id},

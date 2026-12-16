@@ -59,6 +59,7 @@ from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
+from backend.runtime.log_safety import safe_error_type
 from backend.storage.fs_durability import fsync_directories
 from backend.storage.objects import StorageBackend
 
@@ -183,7 +184,7 @@ def held_staged(path: str, root: str) -> Iterator[str]:
                 os.rename(target, path)
             except OSError as exc:
                 # Unlocked below, so the next pass removes it; the holder uploads the archive again.
-                LOGGER.warning("restore_staged_return_failed error_type=%s", type(exc).__name__)
+                LOGGER.warning("restore_staged_return_failed error_type=%s", safe_error_type(exc))
             else:
                 _sync_move(directories)
     finally:
