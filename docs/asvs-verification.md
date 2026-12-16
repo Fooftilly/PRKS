@@ -15,7 +15,7 @@ and it claims no "Level 2+" and no Level 3. §2.4 gives the counts.
 | Item | Value |
 | --- | --- |
 | Standard | OWASP ASVS 5.0.0 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`, release `v5.0.0_release`). Cite a row as `v5.0.0-<id>`, for example `v5.0.0-6.2.1`. |
-| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. The exceptions E1 to E16 in §4 are proposals until the maintainer accepts each one. |
+| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. The exceptions E1 to E18 in §4 are proposals until the maintainer accepts each one. |
 | Supporting guidance | OWASP Cheat Sheet Series; NIST SP 800-218 (SSDF 1.1); NIST SP 800-63B-4 (identity and sessions); IBM Security and Privacy by Design (lifecycle). Cross-references to OpenCRE, CWE, WSTG and NIST: §8 and `asvs-crosswalk.json` |
 | Assessed commit | Levels 1 and 2: `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master, 2026-12-10, after #1790). Level 3 and the L3 conditions: `1c92d56911cf6abc0c79f0015fbcb3d365df2b9e` (#1825 head, 2026-12-14) |
 | Deployments | D1 to D5 in `threat-model.md` §2. The rows below assume D4 (behind an HTTPS reverse proxy) unless a row says otherwise. |
@@ -571,7 +571,7 @@ added; reassess them then.
 | 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. `request.refused` for a request target with NUL, a bad or foreign `Host`, a refused `Origin` or `Sec-Fetch-Site`, plain HTTP where HTTPS is required, and a body no PRKS client sends (media type, length, size, JSON) (`dispatch.py`, `upload_body.body_refused`, `session.refused_request`). Repeats collapse to one `repeated` line in the file (`docs/security-events.md`). `tests/pg/test_security_event_wiring.py`, `tests/test_security_events.py` (`RepeatTests`) | Field and contract validation refusals (400) stay process lines | #1787 |
 | 16.3.4 | 2 | Partial | Unhandled errors logged by type and route. `control.refused` for a provider certificate that fails verification (`lookup_tls`, `oembed_tls`, `image_tls`), a clamd address or TLS refusal (`clamd_address`, `clamd_tls`) and a statement PostgreSQL refuses for privilege (`database_privilege`, SQLSTATE 42501). `tests/test_control_refusals.py`, `tests/pg/test_security_event_wiring.py` | A PostgreSQL TLS failure shows as an unreachable database, not as a control failure | #1787 |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
-| 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | A copy the PRKS user cannot change exists only when the operator forwards the events (16.4.3); the file in the data root stays changeable by the PRKS user | #1787 |
+| 16.4.2 | 2 | Partial (accepted exception) | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | E18 (accepted 2026-12-16) covers the file in the data root, which the PRKS user can change (§4.1). A copy the PRKS user cannot change exists only when the operator forwards the events (16.4.3) | #1787 |
 | 16.4.3 | 2 | Verified | Security events go to stderr; `docker-compose.log-forwarding.yml` sends `migrate`, `web` and `worker` output through Docker's syslog driver as RFC 5424 over TLS with a verified server certificate (`docs/security-events.md`, "Forwarding"). `scripts/ci/test_postgres_compose.sh` checks delivery of a `request.refused` event to a disposable TLS syslog server, and that an untrusted server receives nothing | | |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |
@@ -621,6 +621,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E14 | 1.2.10 | The backup's `db/*.csv` members keep a leading `=`, `+`, `-`, `@`, tab or NUL: restore needs the exact value, and the archive is a restore format, not a spreadsheet export. **Accepted 2026-12-14 by the maintainer** (§4.1) | RFC 4180 quoting by PostgreSQL `COPY`; the archive is an owner download; the backup guide says not to open its CSV files in a spreadsheet; any future CSV or spreadsheet export MUST escape |
 | E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Only Library members read the file; fetched images are re-encoded without metadata (restored image objects are not, row 14.2.8). Retention consent and removal for derived and export copies stay #1801 work (row 14.2.8) |
 | E16 | 13.2.1 | The PRKS database roles sign in with long-lived SCRAM passwords, not certificates or short-lived credentials. **Accepted 2026-12-16 by the maintainer** (§4.1) | SCRAM-SHA-256; separate owner and runtime roles; `verify-full` beyond `db`, loopback and sockets (E6); Compose passwords expire after 365 days with a 30-day warning; rotation with recovery after a failed or expired rotation |
+| E18 | 16.4.2 | The security event file in the data root stays changeable by the PRKS user; a copy it cannot change exists only when the operator forwards the events. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only regular file, opened without links; one retention and budget policy per root; tested TLS forwarding reference for Compose (16.4.3); operator duties for the log server in `docs/security-events.md` "Forwarding" |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -758,6 +759,38 @@ PRKS database roles authenticate with long-lived passwords.
   hosts, when a hosted PRKS offering is planned, or when ASVS raises 13.2.1
   for Level 2 deployments like these.
 
+**E18, row 16.4.2** (accepted by the maintainer, 2026-12-16, #1787): the
+security event file in the data root can be changed by the PRKS user.
+
+- Scope: `prks-security.log`, its daily copies and its policy file in the
+  data root, on every deployment. E18 does not cover the copy on a log
+  server: when the operator forwards the events, that copy is outside the
+  PRKS user's control.
+- Justification: PRKS writes the file as the PRKS user. A process with that
+  user's rights can change or delete what that user wrote. A hash chain or
+  a signature with a key on the same host does not stop this: the attacker
+  can compute it again. A copy that PRKS cannot change needs a second
+  system, which an ordinary self-hosted instance does not always have.
+  Forwarding stays optional, with a tested reference and no sender in PRKS.
+- Compensating controls: the file opens only as a regular file that the
+  PRKS user owns, owner-only before any write, with no symlink, hard link
+  or FIFO; it joins a root only after the start check; `PRKS_LOG_FILE`
+  cannot name it; one retention and budget policy per root, with
+  `config.change` when it changes; every event also goes to stderr, where
+  Docker or journald keeps its own copy; `docker-compose.log-forwarding.yml`
+  sends the events over verified TLS to a separate server, tested in the
+  Compose acceptance run (16.4.3); the operator duties for that server are
+  in `docs/security-events.md` ("Forwarding").
+- Residual risk: without forwarding, an attacker who runs code as the PRKS
+  user, or a host administrator, can change or delete local events, and
+  nothing shows the change. Events written before the change are lost
+  unless the container runtime or journald kept them. With forwarding, the
+  events the syslog driver had not sent yet (up to 4 MiB) can be lost.
+- Review conditions: review E18 when a hosted PRKS offering is planned,
+  when PRKS gains a component that runs under other credentials than the
+  PRKS user, when a deployment class must prove log integrity to a third
+  party, or when ASVS changes 16.4.2.
+
 ## 5. Remaining work, ranked
 
 Priority: P1 blocks the Level 2 target for an Internet-facing (D4) 1.0;
@@ -776,7 +809,7 @@ implementation work.
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose). Open: field validation refusals, PostgreSQL TLS failures, a local copy the PRKS user cannot change, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
+| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2). Open: field validation refusals, PostgreSQL TLS failures, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
