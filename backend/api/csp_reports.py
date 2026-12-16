@@ -106,6 +106,8 @@ def directives(document: object, media_type: str) -> Optional[list[str]]:
         if not isinstance(document, dict) or not isinstance(document.get("csp-report"), dict):
             return None
         report = document["csp-report"]
+        if not _texts(report, "effective-directive", "violated-directive"):
+            return None
         return [_directive(report.get("effective-directive") or report.get("violated-directive"))]
     if not isinstance(document, list):
         return None
@@ -113,9 +115,16 @@ def directives(document: object, media_type: str) -> Optional[list[str]]:
     for item in document:
         if not isinstance(item, dict) or not isinstance(item.get("body"), dict):
             return None
+        if not _texts(item, "type") or not _texts(item["body"], "effectiveDirective"):
+            return None
         if item.get("type") == "csp-violation":
             found.append(_directive(item["body"].get("effectiveDirective")))
     return found
+
+
+def _texts(fields: dict[str, object], *names: str) -> bool:
+    """Whether each of ``names`` is a string or absent, as the published schemas require."""
+    return all(isinstance(fields.get(name, ""), str) for name in names)
 
 
 def _directive(value: object) -> str:

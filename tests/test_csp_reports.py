@@ -114,6 +114,20 @@ class CspReportTests(unittest.TestCase):
                 self.assertNotEqual(list(validator.iter_errors(other)), [])
                 self.assertEqual(self.post(report, media_type)[0], 204)
                 self.assertEqual(self.post(other, media_type)[0], 400)
+        wrong_types = (
+            ("application/csp-report", {"csp-report": {"effective-directive": 7}}),
+            ("application/csp-report", {"csp-report": {"violated-directive": ["img-src"]}}),
+            ("application/reports+json", [{"type": "csp-violation", "body": {"effectiveDirective": True}}]),
+            ("application/reports+json", [{"type": 3, "body": {}}]),
+            ("application/reports+json", [REPORTING[0], {"type": "csp-violation", "body": {"effectiveDirective": 1}}]),
+        )
+        self.record.reset_mock()
+        for media_type, report in wrong_types:
+            with self.subTest(media_type=media_type, report=report):
+                validator = Draft202012Validator(content[media_type]["schema"])
+                self.assertNotEqual(list(validator.iter_errors(report)), [])
+                self.assertEqual(self.post(report, media_type)[0], 400)
+        self.assertEqual(self.recorded(), [])
 
     def test_another_method_is_405_naming_post(self) -> None:
         for method in ("GET", "HEAD", "PUT", "DELETE"):
