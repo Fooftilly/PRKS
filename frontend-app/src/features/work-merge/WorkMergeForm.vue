@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { refreshProjects } from '../projects/records'
 import { projectHref } from '../projects/view'
 /**
@@ -263,6 +264,10 @@ async function onMerge(): Promise<void> {
 }
 
 async function listWorks(): Promise<WorkRow[]> {
+  return effectiveWorkBrowseRows(await acknowledgedWorks())
+}
+
+async function acknowledgedWorks(): Promise<WorkRow[]> {
   const w = runtime()
   try {
     const result = typeof w.prksOfflineWorksBrowseFetch === 'function' ? await w.prksOfflineWorksBrowseFetch() : null
