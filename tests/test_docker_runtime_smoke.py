@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
+import subprocess  # nosec B404
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -253,7 +255,11 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
             '"${admin[@]}" issue-token --root /data',
             '"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password',
             "https://127.0.0.1:18080/readyz",
-            "https://127.0.0.1:18080/api/login",
+            # Both sign-in steps: the owner's first passkey from the one-time
+            # code, then the password and the passkey, also after the restore.
+            "| sed -n 's/^One-time code: //p' > \"$client/code\"",
+            'enroll --code-file /state/code',
+            'sign-in --login owner --jar /state/jar',
             '--cookie "$jar"',
             "https://127.0.0.1:18080/api/works",
             "--write-out '%{http_code}' --output \"$response\"",
@@ -286,6 +292,33 @@ class DockerRuntimeSmokeTests(unittest.TestCase):
             with self.subTest(required=required):
                 self.assertIn(required, source)
 
+
+
+class RestoredTagsCheckTests(unittest.TestCase):
+    """The post-restore check runs the script's own function with stub commands."""
+
+    FUNCTION = re.search(r"^await_restored_tags\(\) \{\n.*?^\}\n", SCRIPT.read_text(encoding="utf-8"),
+                         re.MULTILINE | re.DOTALL)
+
+    def run_check(self, sign_in: str) -> subprocess.CompletedProcess[str]:
+        assert self.FUNCTION is not None
+        stubs = (
+            "set -euo pipefail\n"
+            f"sign_in() {{ {sign_in}; }}\n"
+            "tag_names() { echo '[\"kept-by-backup\"]'; }\n"
+            "sleep() { :; }\n"
+        )
+        return subprocess.run(["bash", "-c", stubs + self.FUNCTION.group(0) + "await_restored_tags\n"],  # nosec B603 B607
+                              capture_output=True, text=True, timeout=30, check=False)
+
+    def test_tags_read_with_the_old_session_do_not_pass_without_a_sign_in(self):
+        result = self.run_check("return 1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("After restore the owner could not sign in.", result.stdout)
+
+    def test_a_sign_in_that_succeeds_on_a_later_attempt_passes(self):
+        counter = "n=$(( ${n:-0} + 1 )); [[ $n -ge 3 ]]"
+        self.assertEqual(self.run_check(counter).returncode, 0)
 
 
 if __name__ == "__main__":

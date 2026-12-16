@@ -34,6 +34,29 @@ const q = ref('')
 const author = ref('')
 const publisher = ref('')
 
+const criteria = computed(() => {
+  const applied = request.value
+  if (applied.tag) return []
+  const all: { field: 'q' | 'author' | 'publisher', icon: string, label: string }[] = [
+    applied.any
+      ? { field: 'q', icon: 'layers', label: t('search.allLabel') }
+      : { field: 'q', icon: 'fileText', label: t('search.keywordsLabel') },
+    { field: 'author', icon: 'user', label: t('search.author') },
+    { field: 'publisher', icon: 'building-2', label: t('search.publisher') },
+  ]
+  return all.filter(({ field }) => applied[field])
+})
+// Chips replace the heading only when they carry more than the query it already names.
+const filtered = computed(() => criteria.value.some(({ field }) => field !== 'q'))
+const changed = computed(() => any.value !== request.value.any || q.value !== request.value.q ||
+  author.value !== request.value.author || publisher.value !== request.value.publisher)
+
+function removeCriterion(field?: 'q' | 'author' | 'publisher'): void {
+  if (busy.value || changed.value) return
+  if (field) props.intents.removeCriterion(request.value, field)
+  else props.intents.clear()
+}
+
 function resetDraft(): void {
   any.value = request.value.any
   q.value = request.value.q
@@ -79,7 +102,29 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 <template>
   <div ref="rootEl" data-prks-search-view>
     <div class="prks-page-header page-header page-header--search">
-      <h2 class="prks-page-title">{{ title }}</h2>
+      <h2 class="prks-page-title" :class="{ 'prks-sr-only': filtered }">{{ title }}</h2>
+      <div v-if="criteria.length" class="search-criteria" role="group" :aria-label="t('search.applied')">
+        <PrksButton
+          v-for="criterion in criteria"
+          :key="criterion.field"
+          :data-search-remove="criterion.field"
+          :icon="criterion.icon"
+          size="sm"
+          :disabled="busy || changed"
+          :aria-label="t('search.removeFilter', { field: criterion.label, value: request[criterion.field] })"
+          :title="t('search.appliedFilter', { field: criterion.label, value: request[criterion.field] })"
+          @click="removeCriterion(criterion.field)"
+        >
+          <span class="search-criteria__value">{{ request[criterion.field] }}</span>
+          <PrksIcon v-if="!changed" name="x" />
+        </PrksButton>
+        <PrksButton v-if="changed" size="sm" variant="ghost" :disabled="busy" @click="resetDraft">
+          {{ t('search.resetDraft') }}
+        </PrksButton>
+        <PrksButton v-else size="sm" variant="ghost" :disabled="busy" data-search-clear @click="removeCriterion()">
+          {{ t('search.clearAll') }}
+        </PrksButton>
+      </div>
       <div class="page-header__title-row">
         <PrksScopeLine
             :total="scopeTotal"
@@ -183,3 +228,24 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <SearchResultsCollection :projection="projection.results" />
   </div>
 </template>
+
+<style scoped>
+.search-criteria {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.search-criteria .prks-btn { max-width: 100%; min-width: 0; }
+.search-criteria__value {
+  min-width: 0;
+  max-width: 20ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .search-criteria .prks-btn { min-height: 44px; }
+}
+</style>
