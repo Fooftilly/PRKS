@@ -439,6 +439,7 @@
         scope: 'all',
         query: '',
         activeIndex: 0,
+        keyboardRowId: null,
         results: [],
         queryGen: 0,
         sessionGen: 0,
@@ -1254,7 +1255,16 @@
         }
         take(staticCmds, budget);
         take(workspaceRows(q), budget);
-        take(entities, budget);
+        // A Work can match in its notes or credits. Promote exact display names
+        // before applying the shared cap, keeping source order within each group.
+        const exact = [];
+        const related = [];
+        for (const row of entities) {
+            if (normalizeQuery(row.label) === q) exact.push(row);
+            else related.push(row);
+        }
+        take(exact, budget);
+        take(related, budget);
         take(ctx, budget);
         for (let i = 0; i < search.length; i++) combined.push(search[i]);
 
@@ -1371,10 +1381,12 @@
          * so the last list stays available and the view simply hides it. */
         if (!opts || opts.assemble !== false) {
             state.results = assembleResults();
-            if (state.activeIndex >= state.results.length) {
-                state.activeIndex = Math.max(0, state.results.length - 1);
-            }
-            if (state.activeIndex < 0) state.activeIndex = 0;
+            // Late catalogs may insert a better default above an explicit key choice.
+            const index = state.keyboardRowId
+                ? state.results.findIndex((row) => row.id === state.keyboardRowId)
+                : -1;
+            if (index < 0) state.keyboardRowId = null;
+            state.activeIndex = Math.max(0, index);
         }
         state.viewRevision += 1;
         const view = freezeView(currentView());
@@ -1393,7 +1405,8 @@
         if (i < 0) i = n - 1;
         if (i >= n) i = 0;
         state.activeIndex = i;
-        publish();
+        state.keyboardRowId = state.results[i].id;
+        publish({ assemble: false });
     }
 
     function executeRow(row, execOpts) {
@@ -1692,7 +1705,7 @@
 
     function applyQuery(raw) {
         state.query = String(raw || '');
-        if (!state.query) state.activeIndex = 0;
+        state.keyboardRowId = null;
         state.queryGen += 1;
         const gen = state.queryGen;
         state.works = [];
@@ -1821,6 +1834,7 @@
                 ? options.splitPlacement
                 : null;
         state.query = '';
+        state.keyboardRowId = null;
         state.activeIndex = 0;
         state.queryGen += 1;
         clearDebounce();
@@ -1839,6 +1853,7 @@
         state.navigationTarget = 'current';
         state.splitPlacement = null;
         state.query = '';
+        state.keyboardRowId = null;
         state.activeIndex = 0;
         state.prevFocus = null;
         state.emptyCreate = false;
