@@ -27,11 +27,14 @@ database="${name}-db"
 network="${name}-net"
 volume="${name}-data"
 url="https://127.0.0.1:18081"
-jar="$(mktemp)"
-sign_in="$(mktemp)"
+# The client's password, one-time code, passkey key and cookie jar.
+client="$(mktemp -d)"
+jar="$client/jar"
 tls="$(mktemp -d)"
 # shellcheck source=scripts/ci/disposable_tls.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../ci/disposable_tls.sh"
+# shellcheck source=scripts/ci/passkey_client.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../ci/passkey_client.sh"
 # The images run as user 1000, not the runner, so this throwaway key is
 # world-readable. They bind every interface, so they must serve HTTPS.
 disposable_tls "$tls" 644
@@ -45,8 +48,7 @@ cleanup() {
   docker rm -f "$name" "$database" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
-  rm -f "$jar" "$sign_in"
-  rm -rf "$tls"
+  rm -rf "$tls" "$client"
 }
 trap cleanup EXIT
 
@@ -129,13 +131,29 @@ start() {
     "$1" >/dev/null
 }
 
+# The client runs in the new image: an old one may lack fido2. It signs in
+# with the password alone where the image has no passkeys.
+client_run() { passkey_client "$new" "$url" "$tls" "$client" "$@"; }
+
+# An owner set up by an image without passkeys has none after the upgrade:
+# the operator issues a one-time code, as login-security.md has it.
+enroll_upgraded_owner() {
+  docker exec "$name" python /app/prks_app.py admin reset-passkeys owner --root /data \
+    | sed -n 's/^One-time code: //p' > "$client/code"
+  [[ -s "$client/code" ]] || { echo "::error::$1 issued no one-time code for the owner."; exit 1; }
+  client_run enroll --code-file /state/code
+}
+
 signed_in() {
   for attempt in $(seq 1 60); do
-    if curl --silent --fail --max-time 2 --output /dev/null "$url/readyz" \
-      && curl --silent --fail --max-time 5 --output /dev/null --cookie-jar "$jar" \
-        --header 'Content-Type: application/json' --header "Origin: $url" \
-        --data @"$sign_in" "$url/api/login"; then
-      return 0
+    status=0
+    if curl --silent --fail --max-time 2 --output /dev/null "$url/readyz"; then
+      client_run sign-in --login owner --jar /state/jar || status=$?
+      [[ "$status" -eq 0 ]] && return 0
+      if [[ "$status" -eq 3 ]]; then
+        enroll_upgraded_owner "$1"
+        continue
+      fi
     fi
     docker inspect --format '{{.State.Running}}' "$name" | grep -qx true \
       || { echo "::error::$1 exited before it was ready."; exit 1; }
@@ -156,8 +174,19 @@ openssl rand -hex 32 | docker exec -i "$name" sh -c 'umask 077; cat > /tmp/boots
 printf '%s' "$owner_secret" | docker exec -i "$name" sh -c 'umask 077; cat > /tmp/owner-password'
 admin=(docker exec --env PRKS_BOOTSTRAP_TOKEN_FILE=/tmp/bootstrap-token "$name" python /app/prks_app.py admin bootstrap)
 "${admin[@]}" issue-token --root /data
-"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password
-printf '%s' "$owner_secret" | jq --raw-input --slurp '{login: "owner", password: .}' > "$sign_in"
+(umask 077; printf '%s' "$owner_secret" > "$client/password")
+# An image with passkeys prints a one-time code for the first passkey; it
+# goes to an owner-only file, never to the log.
+"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password \
+  | sed -n 's/^One-time code: //p' > "$client/code"
+if [[ -s "$client/code" ]]; then
+  for attempt in $(seq 1 60); do
+    curl --silent --fail --max-time 2 --output /dev/null "$url/readyz" && break
+    [[ "$attempt" -eq 60 ]] && { echo "::error::$old did not become ready."; exit 1; }
+    sleep 1
+  done
+  client_run enroll --code-file /state/code
+fi
 signed_in "$old"
 epoch="$(curl --fail --silent --show-error --cookie "$jar" "$url/api/session" | jq -er '.library.epoch')"
 curl --fail --silent --show-error --max-time 5 --cookie "$jar" --output /dev/null \
