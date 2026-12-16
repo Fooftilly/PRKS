@@ -71,8 +71,10 @@ onBeforeUnmount(() => {
         <button type="button" class="prks-segmented__btn" :aria-pressed="list" @click="list = true">{{ t('graph.connections') }}</button>
       </div>
       <input v-if="list" v-model="term" class="prks-input" type="search" :placeholder="t('graph.searchLinks')" :aria-label="t('graph.searchLinks')" @input="limit = 40">
-      <PrksButton v-show="!list" icon="maximize" :compact-label="t('graph.fit')" data-prks-role="graph-fit" />
-      <PrksButton v-show="!list" icon="rotate-ccw" :compact-label="t('graph.reset')" data-prks-role="graph-reset" />
+      <PrksButton v-show="!list" icon="maximize" :title="t('graph.fit')" data-prks-role="graph-fit">
+        <span class="research-graph__tool-label">{{ t('graph.fit') }}</span>
+      </PrksButton>
+      <PrksButton v-show="!list" icon="rotate-ccw" data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
       <label
         v-show="!list"
         class="research-graph__find-label"
@@ -96,22 +98,20 @@ onBeforeUnmount(() => {
       <PrksDisclosureButton
         :expanded="false"
         :controls="chrome?.filtersPanelId"
-        class="prks-btn--compact"
         :title="t('graph.filters')"
         data-prks-role="graph-filters-toggle"
       >
         <PrksIcon name="sliders-horizontal" size="nav" />
-        <span class="prks-btn__label">{{ t('graph.filters') }}</span>
+        <span class="research-graph__tool-label">{{ t('graph.filters') }}</span>
       </PrksDisclosureButton>
       <PrksDisclosureButton
         :expanded="false"
         :controls="chrome?.legendPanelId"
-        class="prks-btn--compact"
         :title="t('graph.legend')"
         data-prks-role="graph-legend-toggle"
       >
         <PrksIcon name="list" size="nav" />
-        <span class="prks-btn__label">{{ t('graph.legend') }}</span>
+        <span class="research-graph__tool-label">{{ t('graph.legend') }}</span>
       </PrksDisclosureButton>
     </div>
     <div
@@ -220,6 +220,18 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 .research-graph__toolbar .prks-input { min-width: min(100%, 9rem); }
+.research-graph__toolbar { container: graph-toolbar / inline-size; }
+/* Wait for Lucide so an unavailable icon leaves a usable text action. */
+@container graph-toolbar (max-width: 36rem) {
+  button:has(svg) .research-graph__tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 @media (max-width: 900px) {
   .research-graph__toolbar .prks-segmented,
   .research-graph__toolbar .prks-segmented__btn { min-height: 44px; }

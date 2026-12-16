@@ -5290,12 +5290,15 @@ async function prksRefreshUiAfterWorkRoleRemoved(workId, ownerCtx, coherenceToke
     }
 }
 
-function prksWorkSectionAction(mode, icon, label, focusTarget) {
+/** A compact action shows only its icon; others keep a visible label. */
+function prksWorkSectionAction(mode, icon, label, focusTarget, compact) {
     const name = escapeHtml(label);
     const glyph = typeof prksIcon === 'function' ? prksIcon(icon, { size: 'nav' }) : '';
-    return `<button type="button" class="prks-btn prks-btn--secondary prks-btn--compact"
+    const size = compact ? 'prks-btn--compact' : 'prks-btn--sm';
+    const named = compact ? ` title="${name}" aria-label="${name}"` : '';
+    return `<button type="button" class="prks-btn prks-btn--secondary ${size}"
         data-prks-action="work-details-mode" data-prks-action-arg="${escapeHtml(mode)}"
-        data-work-focus="${escapeHtml(focusTarget || '')}" title="${name}" aria-label="${name}">
+        data-work-focus="${escapeHtml(focusTarget || '')}"${named}>
         ${glyph}<span class="prks-btn__label">${name}</span></button>`;
 }
 
@@ -5320,7 +5323,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
-                ${prksWorkSectionAction('metadata', 'pencil', prksI18n.t('work.panel.editMetadata'), '')}
+                ${prksWorkSectionAction('metadata', 'pencil', prksI18n.t('work.panel.editMetadata'), '', true)}
             </div>
             <div data-prks-role="work-panel-identity">
                 <p class="card-title">${escapeHtml(work.title)}</p>
@@ -5458,12 +5461,13 @@ function renderWorkMetaTab(work, mode = 'view') {
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
-                ${prksWorkSectionAction('metadata', 'pencil', prksI18n.t('work.panel.editMetadata'), '')}
+                ${prksWorkSectionAction('metadata', 'pencil', prksI18n.t('work.panel.editMetadata'), '', true)}
             </div>
             <p class="card-title">${escapeHtml(work.title)}</p>
             <div class="card-heading-row card-heading-row--wrap">
                 <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
-                <button type="button" class="work-status-shortcut" data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status" title="${escapeHtml(prksI18n.t('work.panel.editStatus'))}">
+                <button type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut" data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status" title="${escapeHtml(prksI18n.t('work.panel.editStatus'))}">
+                    <span class="prks-sr-only">${escapeHtml(prksI18n.t('work.panel.editStatus'))}</span>
                     <span class="status-badge ${statusClass}">${statusIconHtml}${escapeHtml(statusText)}</span>
                 </button>
             </div>

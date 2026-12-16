@@ -79,10 +79,16 @@
             const i = list.findIndex((el) => !el.classList.contains('result-item--create'));
             return i >= 0 ? i : 0;
         };
+        // Generated IDs follow position on every paint: a keyed render can keep
+        // a row and insert a new one ahead of it at the retained row's old index.
+        const generatedIds = new WeakSet();
         const paint = () => {
             const nav = items();
             optionRows().forEach((el, i) => {
-                if (!el.id) el.id = resultsId + '-opt-' + i;
+                if (!el.id || generatedIds.has(el)) {
+                    el.id = resultsId + '-opt-' + i;
+                    generatedIds.add(el);
+                }
                 el.setAttribute('role', 'option');
                 const on = nav[active] === el;
                 el.classList.toggle('result-item--active', on);
@@ -96,6 +102,7 @@
             });
             if (active < 0 || !nav[active]) input.removeAttribute('aria-activedescendant');
         };
+        let pointer = '';
         const hideList = () => {
             highlightOnRender = false;
             active = -1;
@@ -125,6 +132,7 @@
             const open = prksComboboxPanelIsOpen(results);
             input.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (!open) {
+                pointer = '';
                 if (active !== -1) {
                     active = -1;
                     paint();
@@ -154,6 +162,10 @@
         input.addEventListener('input', onTyped, true);
         const onHover = (event) => {
             if (!prksComboboxPanelIsOpen(results)) return;
+            const at = event.clientX + ',' + event.clientY;
+            const moved = pointer !== '' && pointer !== at;
+            pointer = at;
+            if (!moved) return;
             const target = event.target;
             const el = target && target.closest ? target.closest('.result-item') : null;
             if (!el || !results.contains(el)) return;
@@ -163,8 +175,8 @@
             active = index;
             paint();
         };
-        // A reflow or scroll can fire mouseover under a stationary pointer.
-        // Only actual pointer travel should replace the keyboard selection.
+        // A reflow or scroll can fire mouseover, and in WebKit mousemove, under a
+        // stationary pointer. Only actual pointer travel replaces the keyboard selection.
         results.addEventListener('mousemove', onHover);
         const onKeydown = (e) => {
             if (e.isComposing) return;

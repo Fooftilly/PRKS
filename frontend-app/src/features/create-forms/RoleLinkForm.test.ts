@@ -1,6 +1,6 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import RoleLinkForm from './RoleLinkForm.vue'
 
 type Form = InstanceType<typeof RoleLinkForm>
@@ -13,6 +13,8 @@ interface StubWindow {
   prksOfflineWorksBrowseFetch?: () => Promise<{ value: unknown[] | null } | null>
   fetchPersons?: () => Promise<unknown[]>
   fetchWorks?: () => Promise<unknown[]>
+  prksHydratePendingWorkMetadata?: () => Promise<void>
+  prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksFocusedEntity?: (type: string) => unknown
   prksRefreshRoleCreditPicker?: (prefix: string, person: unknown) => void
   prksBindRoleCreditPicker?: (prefix: string) => void
@@ -32,6 +34,8 @@ const KEYS: Array<keyof StubWindow> = [
   'prksOfflineWorksBrowseFetch',
   'fetchPersons',
   'fetchWorks',
+  'prksHydratePendingWorkMetadata',
+  'prksEffectiveBrowseRows',
   'prksFocusedEntity',
   'prksRefreshRoleCreditPicker',
   'prksBindRoleCreditPicker',
@@ -70,8 +74,17 @@ async function flush(): Promise<void> {
   }
 }
 
+beforeAll(async () => {
+  // The shared combobox keyboard model the classic page loads before Vue.
+  const nodeModule = 'node:module'
+  const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
+    createRequire: (url: string) => (id: string) => unknown
+  }
+  createRequire(import.meta.url)('../../../../frontend/js/combobox-keys.js')
+})
+
 beforeEach(() => {
-  document.body.innerHTML = '<div id="role-modal" class="modal"><div id="role-modal-vue"></div></div>'
+  document.body.innerHTML = '<div id="role-modal" class="modal"><div id="role-modal-vue"></div><div id="role-modal-footer"></div></div>'
   pickerCalls = []
   const w = stubs()
   w.prksSetPersonCatalogue = (rows) => {
@@ -207,6 +220,29 @@ describe('Link Person to Work form', () => {
     expect(value('role-work-id')).toBe('')
   })
 
+  it('names each clear button after its own search field', async () => {
+    await form().prepare(() => true)
+    for (const [id, text] of [['role-person-search', 'gra'], ['role-work-search', 'comp']] as const) {
+      const input = document.getElementById(id) as HTMLInputElement
+      input.value = text
+      input.dispatchEvent(new Event('input'))
+    }
+    await flush()
+    const labels = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')]
+      .map((button) => button.getAttribute('aria-label'))
+    expect(labels).toEqual(expect.arrayContaining(['Clear Person search', 'Clear File search']))
+  })
+
+  it('puts an exact title first even when the query ends with a space', async () => {
+    await form().prepare(() => true)
+    const work = document.getElementById('role-work-search') as HTMLInputElement
+    work.value = 'Compilers '
+    work.dispatchEvent(new Event('input'))
+    await flush()
+    const rows = document.querySelectorAll('#role-work-results .result-item:not(.no-results)')
+    expect(rows[0]?.textContent?.trim()).toBe('Compilers')
+  })
+
   it('picks a person and a file from their lists', async () => {
     await form().prepare(() => true)
     const person = document.getElementById('role-person-search') as HTMLInputElement
@@ -217,10 +253,6 @@ describe('Link Person to Work form', () => {
     expect([...personRows].map((row) => row.textContent?.trim())).toContain('Grace Hopper')
     const create = document.querySelector('#role-person-results .result-item--create')!
     expect(create.textContent).toContain('"gra"')
-    const hover = vi.fn()
-    create.parentElement!.addEventListener('mouseover', hover)
-    create.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
-    expect(hover).not.toHaveBeenCalled()
     const grace = [...personRows].find((row) => row.textContent?.includes('Grace'))!
     grace.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     await flush()
@@ -272,6 +304,53 @@ describe('Link Person to Work form', () => {
     expect(value('role-work-id')).toBe('')
     expect(value('role-work-search')).toBe('')
     expect(document.activeElement?.id).toBe('role-work-search')
+  })
+
+  it('keeps the announced row and the Enter pick the same when an exact match moves first', async () => {
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [
+      { id: 'W5', title: 'Advanced Compilers' },
+      WORK_B,
+    ] })
+    stubs().prksOfflinePeopleFetch = async () => ({ value: [{ ...ADA, id: 'P3', last_name: 'Lovelace Lane' }, ADA] })
+    await form().prepare(() => true)
+    for (const [kind, narrow, broad, idField] of [
+      ['work', 'Advanced Compilers', 'Compilers', 'role-work-id'],
+      ['person', 'Ada Lovelace Lane', 'Ada Lovelace', 'role-person-id'],
+    ]) {
+      const field = document.getElementById(`role-${kind}-search`) as HTMLInputElement
+      field.focus()
+      for (const query of [narrow, broad]) {
+        field.value = query
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        await flush()
+      }
+      const ids = [...document.querySelectorAll(`#role-${kind}-results .result-item`)].map((row) => row.id)
+      expect(new Set(ids).size).toBe(ids.length)
+      for (let i = 0; i < 2; i++) {
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+      }
+      const announced = document.getElementById(field.getAttribute('aria-activedescendant') ?? '')
+      expect(announced?.textContent).toContain(narrow)
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      await flush()
+      expect(value(idField)).toBe(kind === 'work' ? 'W5' : 'P3')
+    }
+  })
+
+  it('lists files with their pending local edits applied', async () => {
+    let hydrated = false
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [{ ...WORK_B, year: 1960 }] })
+    stubs().prksHydratePendingWorkMetadata = vi.fn(async () => { hydrated = true })
+    stubs().prksEffectiveBrowseRows = (rows, projection) => {
+      expect(projection).toBe('works-browse')
+      return hydrated ? rows.map((row) => ({ ...(row as object), year: 1975 })) : rows
+    }
+    await form().prepare(() => true)
+    const work = document.getElementById('role-work-search') as HTMLInputElement
+    work.value = 'comp'
+    work.dispatchEvent(new Event('input'))
+    await flush()
+    expect(document.querySelector('#role-work-results .role-link-year')?.textContent).toBe('1975')
   })
 
   it('changing the selected person clears the id and previous file credit', async () => {

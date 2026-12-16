@@ -8,6 +8,7 @@
  * and the opener checks plus durable write (`prksLinkPersonFromRoleModal`)
  * stay classic. The hidden ids hold the picked Person and File, as before.
  */
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { t } from '../../i18n'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -199,7 +200,7 @@ interface WorkOption {
 const workRows = ref<WorkOption[]>([])
 
 function renderWorks(): void {
-  const query = fieldValue('role-work-search').toLowerCase()
+  const query = fieldValue('role-work-search').trim().toLowerCase()
   const rows = works.value
     .filter((work) => String(work.title || '').toLowerCase().includes(query))
     .map((work) => ({ key: String(work.id), work, label: String(work.title || '') }))
@@ -308,7 +309,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   const profileId = window.__prksRoleModalOrigin?.personId
   const [peopleList, workList] = await Promise.all([
     listOf<PersonRow>(w.prksOfflinePeopleFetch, w.fetchPersons),
-    listOf<WorkRow>(w.prksOfflineWorksBrowseFetch, w.fetchWorks),
+    listOf<WorkRow>(w.prksOfflineWorksBrowseFetch, w.fetchWorks).then(effectiveWorkBrowseRows),
   ])
   if (mine !== opening || !stillOpening()) return
   if (typeof w.prksSetPersonCatalogue === 'function') w.prksSetPersonCatalogue(peopleList)
@@ -450,7 +451,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           <PrksIconButton
             class="role-link-clear"
             variant="ghost"
-            :label="t('common.clearSearch') + ' · ' + t('createForms.roleLink.person')"
+            :label="t('createForms.roleLink.clearField', { field: t('createForms.roleLink.person') })"
             :title="t('common.clearSearch')"
             :disabled="personLocked"
             @mousedown.prevent
@@ -465,12 +466,9 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: people.hidden.value, 'is-open': people.open.value }"
         >
-          <!-- A list opening under the pointer must not arm Quick-create
-               for Enter. Clicking and arrow-key selection still work. -->
           <div
             v-if="createLabel"
             class="result-item result-item--create"
-            @mouseover.stop
             @mousedown.prevent="quickCreate"
           >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
           <div v-if="personRows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
@@ -503,7 +501,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           <PrksIconButton
             class="role-link-clear"
             variant="ghost"
-            :label="t('common.clearSearch') + ' · ' + t('createForms.roleLink.file')"
+            :label="t('createForms.roleLink.clearField', { field: t('createForms.roleLink.file') })"
             :title="t('common.clearSearch')"
             @mousedown.prevent
             @click="clearSearch('work')"
@@ -581,26 +579,24 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         </div>
         <div id="role-link-credit-aliases" class="prks-role-credit-picker__aliases" hidden role="group" :aria-label="t('createForms.roleLink.aliases')"></div>
       </div>
-      <div class="role-link-actions">
-        <PrksButton id="save-role-btn" icon="link" variant="primary" :busy="busy" :busy-label="t('createForms.roleLink.linking')" @click="onSave">{{ t('createForms.roleLink.save') }}</PrksButton>
-      </div>
     </div>
   </div>
+  <Teleport defer to="#role-modal-footer">
+    <PrksButton
+      id="save-role-btn"
+      class="role-link-save"
+      icon="link"
+      variant="primary"
+      :busy="busy"
+      :busy-label="t('createForms.roleLink.linking')"
+      @click="onSave"
+    >{{ t('createForms.roleLink.save') }}</PrksButton>
+  </Teleport>
 </template>
 
 <style scoped>
-.role-link-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--surface);
-  padding-top: var(--space-xs);
-}
-.role-link-actions .prks-btn {
-  width: 100%;
-}
-.role-link-form :deep(:is(input, button)) {
-  scroll-margin-bottom: 4rem;
+.role-link-save {
+  flex: 1 1 auto;
 }
 .role-link-form .tag-add-shell__field {
   padding-inline-end: var(--space-xs);

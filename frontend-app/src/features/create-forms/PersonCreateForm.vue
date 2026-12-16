@@ -13,6 +13,11 @@ import { createSubmitKeyHandler, focusField, focusInitialField } from './keyboar
 const personBusy = ref(false)
 const imageError = ref<string | null>(null)
 const links = ref<HTMLDetailsElement | null>(null)
+const linksFilled = ref(0)
+function countLinks(): void {
+  const fields = links.value?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea') ?? []
+  linksFilled.value = [...fields].filter((field) => field.value.trim()).length
+}
 const gate = createPersonSaveGate()
 
 interface PersonWindow {
@@ -136,6 +141,7 @@ const FIELD_IDS = [
  */
 function resetForOpening(): void {
   if (links.value) links.value.open = false
+  linksFilled.value = 0
   window._personAliasesManual = false
   for (const id of FIELD_IDS) {
     setFieldValue(id, '')
@@ -157,7 +163,7 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
 </script>
 
 <template>
-  <div class="form-pane person-create" @keydown="onKeydown">
+  <div class="form-pane" @keydown="onKeydown">
     <div class="form-grid-2">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.firstName')" for-id="person-fname">
         <input
@@ -219,8 +225,11 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
       <p id="person-date-help" class="prks-field__help">{{ t('createForms.person.dateHelp') }}</p>
     </div>
     <details ref="links" class="person-links">
-      <summary>{{ t('people.detail.portrait') }} · {{ t('people.detail.references') }}</summary>
-      <div class="person-links__fields">
+      <summary>
+        {{ t('createForms.person.linksSummary') }}
+        <span v-if="linksFilled" class="meta-row">{{ t('common.countSet', { count: linksFilled }) }}</span>
+      </summary>
+      <div class="person-links__fields" @input="countLinks">
         <PrksField
           v-slot="{ labelledBy, describedBy }"
           :label="t('createForms.person.portrait')"
@@ -282,17 +291,18 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
         </PrksField>
       </div>
     </details>
-    <div class="person-create-actions">
-      <PrksButton
-        id="save-person-btn"
-        variant="primary"
-        icon="plus"
-        :busy="personBusy"
-        :busy-label="t('createForms.person.saving')"
-        @click="onSave"
-      >{{ t('createForms.person.save') }}</PrksButton>
-    </div>
   </div>
+  <Teleport defer to="#person-modal-footer">
+    <PrksButton
+      id="save-person-btn"
+      class="person-create-save"
+      variant="primary"
+      icon="plus"
+      :busy="personBusy"
+      :busy-label="t('createForms.person.saving')"
+      @click="onSave"
+    >{{ t('createForms.person.save') }}</PrksButton>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -300,7 +310,7 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
   padding: var(--space-md);
   min-height: 44px;
   background: var(--surface-muted);
-  color: var(--accent);
+  color: var(--text-primary);
   font-weight: 600;
   cursor: pointer;
 }
@@ -314,17 +324,7 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
   gap: var(--space-md);
   padding-top: var(--space-sm);
 }
-.person-create :is(input, textarea, summary) {
-  scroll-margin-bottom: 4.5rem;
-}
-.person-create-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--surface);
-  padding-top: var(--space-xs);
-}
-.person-create-actions .prks-btn {
-  width: 100%;
+.person-create-save {
+  flex: 1 1 auto;
 }
 </style>

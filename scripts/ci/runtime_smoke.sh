@@ -51,6 +51,7 @@ docker run -d --name "$database" --network "$network" --network-alias db \
   --env POSTGRES_DB=prks --env POSTGRES_USER=postgres \
   --env POSTGRES_PASSWORD="$admin_secret" --env PRKS_DB_PASSWORD="$db_secret" \
   --env PRKS_DB_OWNER_PASSWORD="$owner_secret_db" \
+  --env PRKS_DB_ROLE_VALID_DAYS=365 \
   --env POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST" \
   --volume "$PWD/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro" \
   --tmpfs /var/lib/postgresql:rw,size=256m \

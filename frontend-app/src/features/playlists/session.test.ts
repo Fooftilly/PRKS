@@ -40,6 +40,8 @@ afterEach(() => {
   delete window.addWorkToPlaylist
   delete window.removeWorkFromPlaylist
   delete window.fetchWorks
+  delete window.prksHydratePendingWorkMetadata
+  delete window.prksEffectiveBrowseRows
   delete window.prksConsumeApiError
   delete window.prksInferWorkSourceKind
   delete window.prksSaveWorkFieldDurably
@@ -700,12 +702,12 @@ describe('Playlists route surface', () => {
       input.value = query
       input.dispatchEvent(new Event('input'))
       await nextTick()
-      expect(buttons()[0].getAttribute('aria-label')).toContain('Tides · Coastal survey')
+      expect(buttons()[0].getAttribute('aria-label')).toContain('Add Tides (Coastal survey')
     }
     expect(buttons()).toHaveLength(1)
     const expectDate = () => {
       const date = formatters().date(new Date(2021, 2, 4, 12))
-      expect(buttons()[0].getAttribute('aria-label')).toContain('Coastal survey · ' + date)
+      expect(buttons()[0].getAttribute('aria-label')).toContain(' Tides (Coastal survey · ' + date + ')')
       expect(el.querySelector('.prks-playlist-add-result__label')?.textContent).toContain(date)
     }
     expectDate()
@@ -724,10 +726,130 @@ describe('Playlists route surface', () => {
     expect(document.activeElement).toBe(input)
     expect(input.value).toBe('coastal')
     expect(el.querySelector('#prks-playlist-add-results')?.classList.contains('hidden')).toBe(true)
-    el.querySelector<HTMLButtonElement>('.prks-playlist-detail__add .prks-icon-btn')!.click()
+    el.querySelector<HTMLButtonElement>('#prks-playlist-add-clear')!.click()
     await nextTick()
     expect(input.value).toBe('')
     expect(buttons()).toHaveLength(30)
+  })
+
+  it('returns keyboard focus to the search field after adding a video', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides' }])
+    window.addWorkToPlaylist = vi.fn(async () => null)
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    expect(button()!.getAttribute('aria-label')).toBe('Add Tides')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement).toBe(button())
+    button()!.click()
+    await vi.waitFor(() => expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(input))
+  })
+
+  it('leaves focus alone when the user moves away while a video is being added', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides' }])
+    let finish: (value: null) => void = () => {}
+    window.addWorkToPlaylist = vi.fn(() => new Promise<null>((resolve) => { finish = resolve }))
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    button()!.click()
+    await vi.waitFor(() => expect(window.addWorkToPlaylist).toHaveBeenCalled())
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    try {
+      elsewhere.focus()
+      finish(null)
+      await vi.waitFor(() => expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.'))
+      await nextTick()
+      expect(document.activeElement).toBe(elsewhere)
+    } finally {
+      elsewhere.remove()
+    }
+  })
+
+  it('lists videos with their pending local edits applied', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides', author_text: 'Studio' }])
+    let hydrated = false
+    window.prksHydratePendingWorkMetadata = vi.fn(async () => { hydrated = true })
+    window.prksEffectiveBrowseRows = (rows, projection) => {
+      expect(projection).toBe('works-browse')
+      return hydrated ? rows.map((row) => ({ ...(row as object), author_text: 'Lab' })) : rows
+    }
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    input.value = 'lab'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(button()!.getAttribute('aria-label')).toBe('Add Tides (Lab)')
+    input.value = 'studio'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(button()).toBeNull()
+  })
+
+  it('moves the next keyboard add past a video it just added while the catalogue reloads', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    const catalogue = [{ id: 'VA', title: 'Alpha' }, { id: 'VB', title: 'Bravo' }]
+    let hold = false
+    window.fetchWorks = vi.fn(() => (hold ? new Promise<typeof catalogue>(() => {}) : Promise.resolve(catalogue)))
+    window.addWorkToPlaylist = vi.fn(async () => null)
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const labels = () => [...el.querySelectorAll('.prks-playlist-add-result button')].map((b) => b.getAttribute('aria-label'))
+    await vi.waitFor(() => expect(labels()).toEqual(['Add Alpha', 'Add Bravo']))
+    hold = true
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    ;(document.activeElement as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(document.activeElement).toBe(input))
+    expect(labels()).toEqual(['Add Bravo'])
+    presentPlaylistDetail({
+      owner: pane,
+      host: el,
+      playlist: { ...playlist, items: [...playlist.items, { id: 'VA', title: 'Alpha', author_text: '', published_date: '' }] },
+      editing: true,
+      generation: 1,
+    })
+    await nextTick()
+    expect(labels()).toEqual(['Add Bravo'])
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Add Bravo')
   })
 
   it('finds an untitled video by the title it shows', async () => {
@@ -956,8 +1078,8 @@ describe('Playlists route surface', () => {
     expect(addBtn?.textContent).toContain('Adding…')
     releaseAdd(null)
     await flushView()
-    expect(addBtn?.getAttribute('aria-busy')).toBeNull()
-    expect(addBtn?.textContent).toContain('Add')
+    expect(addBtn?.isConnected).toBe(false)
+    expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.')
 
     el.querySelector<HTMLButtonElement>('[data-pl-remove="W2"]')?.click()
     await nextTick()

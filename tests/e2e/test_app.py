@@ -1507,6 +1507,33 @@ class WorkDetailsPolishTests(_BrowserE2E):
         self.assertEqual(page.locator("#work-tag-search").count(), 0)
         page.locator("#panel-content button", has_text="Manage tags").wait_for()
 
+    def test_section_shortcuts_focus_the_control_they_open_and_done_returns(self):
+        _server, page, _collector = self._start_app()
+        _open_work_from_home(page, WORK_A_TITLE)
+        panel = page.locator("#panel-content")
+        panel.locator(".card-title", has_text=WORK_A_TITLE).wait_for()
+        focused = "sel => { const el = document.activeElement; return !!el && el.matches(sel); }"
+
+        status = panel.locator(".work-status-shortcut")
+        self.assertTrue(status.get_attribute("title"))
+        self.assertIn("Edit status", status.inner_text())
+        status.click()
+        page.wait_for_function(
+            focused, arg='[data-prks-role="work-status-editor"] [aria-checked="true"]')
+        panel.locator(".work-meta-editor__sticky-actions").get_by_role("button", name="Close", exact=True).click()
+
+        people = panel.get_by_role("button", name="Manage relationships", exact=True)
+        people.click()
+        page.wait_for_function(focused, arg="#panel-content .work-link-person-btn:enabled")
+        panel.get_by_role("button", name="Done", exact=True).click()
+        page.wait_for_function(focused, arg='#panel-content [data-work-focus="people"]')
+
+        tags = panel.get_by_role("button", name="Manage tags", exact=True)
+        tags.click()
+        page.wait_for_function(focused, arg="#work-tag-search:enabled")
+        panel.get_by_role("button", name="Done", exact=True).click()
+        page.wait_for_function(focused, arg='#panel-content [data-work-focus="tags"]')
+
     def test_metadata_draft_isolated_to_its_work_context(self):
         server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
@@ -2126,6 +2153,24 @@ class ResearchGraphChromeTests(_BrowserE2E):
 
         legend_btn.click()
         self.assertFalse(legend_panel.is_visible())
+
+    def test_narrow_toolbar_hides_tool_names_only_beside_a_rendered_icon(self):
+        server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        page.evaluate("() => { document.querySelector('.research-graph__toolbar').style.width = '20rem' }")
+        label_width = """(role) => document.querySelector(`[data-prks-role="${role}"] .research-graph__tool-label`)
+            .getBoundingClientRect().width"""
+        roles = ("graph-fit", "graph-filters-toggle", "graph-legend-toggle")
+        for role in roles:
+            page.wait_for_function(f"() => document.querySelector('[data-prks-role=\"{role}\"] svg')")
+            self.assertLessEqual(page.evaluate(label_width, role), 1, role)
+        page.evaluate(
+            """(roles) => roles.forEach((role) =>
+                document.querySelectorAll(`[data-prks-role="${role}"] svg`).forEach((icon) => icon.remove()))""",
+            roles,
+        )
+        for role in roles:
+            self.assertGreater(page.evaluate(label_width, role), 1, role)
 
     def test_escape_closes_filters_and_returns_focus(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)

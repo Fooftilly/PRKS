@@ -69,11 +69,11 @@ function errorText(field: string): string {
 }
 
 const publicationFields = ['location', 'edition', 'journal', 'volume', 'issue', 'pages'] as const
-const publicationError = computed(() => publicationFields.some(invalid))
+const publicationConflict = computed(() => conflicts('bib').some((c) => (publicationFields as readonly string[]).includes(c.field)))
 const publicationFilled = computed(() => publicationFields.filter((field) => props.draft[field]).length)
-const publicationOpen = ref(publicationError.value || publicationFilled.value > 0)
-watch([publicationError, publicationFilled], ([error, filled], [, previous]) => {
-  if (error || (filled && !previous)) publicationOpen.value = true
+const publicationOpen = ref(publicationConflict.value || publicationFilled.value > 0)
+watch([publicationConflict, publicationFilled], ([conflict, filled], [, previous]) => {
+  if (conflict || (filled && !previous)) publicationOpen.value = true
 })
 
 function saveDisabled(name: string): boolean {
@@ -454,7 +454,6 @@ watch(() => props.draft.doc_type, () => {
           {{ t('work.meta.publication') }}
           <span v-if="publicationFilled" class="meta-row">{{ t('common.countSet', { count: publicationFilled }) }}</span>
         </summary>
-        <p v-if="publicationError" role="alert" class="folder-field-error">{{ chrome.fieldError?.message }}</p>
         <PrksField
           v-slot="{ labelledBy, describedBy }"
           :label="t('work.meta.location')"

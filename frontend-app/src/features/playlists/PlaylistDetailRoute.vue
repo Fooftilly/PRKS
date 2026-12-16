@@ -53,13 +53,20 @@ const shown = computed<PlaylistFieldDraft>(() => ({
   original_url: playlist.value?.originalUrl || '',
 }))
 
-const indexedChoices = computed(() => choices.value.map(choice => ({
+// A catalogue read can predate the latest add, so live membership filters it.
+const justAdded = ref<ReadonlySet<string>>(new Set())
+const availableChoices = computed(() => {
+  const members = new Set(playlist.value?.items.map((item) => item.id) ?? [])
+  return choices.value.filter((choice) => !members.has(choice.id) && !justAdded.value.has(choice.id))
+})
+
+const indexedChoices = computed(() => availableChoices.value.map(choice => ({
   choice, title: videoSearchKey(workTitleText(choice.title)), channel: videoSearchKey(choice.channel),
 })))
 
 const matchingChoices = computed(() => {
   const query = addQuery.value && videoSearchKey(addQuery.value)
-  if (!query) return choices.value.slice(0, 30)
+  if (!query) return availableChoices.value.slice(0, 30)
   // Rank the entire catalogue before limiting the panel, retaining title order within each group.
   const exact: PlaylistVideoChoice[] = []
   const titles: PlaylistVideoChoice[] = []
@@ -212,6 +219,7 @@ watch(
     return `${current.id}|${current.items.map((item) => item.id).join(',')}`
   },
   () => {
+    justAdded.value = new Set()
     void refreshChoices()
   },
   { immediate: true },
@@ -360,16 +368,25 @@ async function onAdd(workId: string): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity || !workId) return
+  const results = rootEl.value?.querySelector('#prks-playlist-add-results')
+  const fromResults = !!results?.contains(document.activeElement)
   await withBusy(`add:${workId}`, async () => {
     const result = await intents?.addWork(current.id, workId)
     if (!viewStill(identity) || !result) return
     if (!result.ok) addStatus.value = result.message
     else {
       addStatus.value = () => t('playlists.detail.added')
+      justAdded.value = new Set([...justAdded.value, workId])
       addQuery.value = ''
       addOpen.value = false
     }
   })
+  if (!fromResults || !viewStill(identity)) return
+  await nextTick()
+  const active = document.activeElement
+  const inResults = !!results?.contains(active)
+  // The busy button was disabled and a success hides the results, so focus would drop to the page.
+  if ((!active || active === document.body) || (inResults && !addOpen.value)) addSearch.value?.focus()
 }
 
 async function onBeginRename(item: PlaylistWorkItem): Promise<void> {
@@ -645,6 +662,7 @@ function onAddFocusOut(event: FocusEvent): void {
             >
             <PrksIconButton
               v-if="addQuery"
+              id="prks-playlist-add-clear"
               variant="ghost"
               :label="t('common.clearSearch')"
               :title="t('common.clearSearch')"
@@ -675,7 +693,7 @@ function onAddFocusOut(event: FocusEvent): void {
               <PrksButton
                 icon="plus"
                 :compact-label="t('playlists.detail.add')"
-                :aria-label="actionBusy(`add:${choice.id}`) ? t('common.status.adding') : [t('playlists.detail.add'), workTitleText(choice.title), choice.subtitle].filter(Boolean).join(' · ')"
+                :aria-label="actionBusy(`add:${choice.id}`) ? t('common.status.adding') : choice.subtitle ? t('playlists.detail.addNamedDetails', { title: workTitleText(choice.title), details: choice.subtitle }) : t('playlists.detail.addNamed', { title: workTitleText(choice.title) })"
                 :busy="actionBusy(`add:${choice.id}`)"
                 :disabled="actionBlocked(`add:${choice.id}`)"
                 :busy-label="t('common.status.adding')"

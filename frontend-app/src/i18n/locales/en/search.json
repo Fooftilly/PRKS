@@ -1,5 +1,6 @@
 {
   "applied": "Applied search filters",
+  "appliedFilter": "{{field}}: {{value}}",
   "removeFilter": "Remove {{field}} filter for {{value}}",
   "resetDraft": "Reset draft",
   "clearAll": "Clear all",

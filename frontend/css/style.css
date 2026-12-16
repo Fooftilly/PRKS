@@ -2848,17 +2848,8 @@ body.prks-workspace-dragging * {
 }
 
 .prks-quick-nav .quick-new[aria-expanded="true"] {
-    position: relative;
     background: var(--surface-selected);
     color: var(--text-primary);
-}
-
-.prks-quick-nav .quick-new[aria-expanded="true"]::after {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 2px;
-    background: var(--accent);
 }
 
 .prks-quick-nav :focus-visible {
@@ -4655,6 +4646,13 @@ a.tag {
 .prks-icon svg {
     width: var(--prks-icon-size, 16px);
     height: var(--prks-icon-size, 16px);
+}
+
+/* A close or clear icon that Lucide did not render still shows its mark. */
+i.prks-icon[data-lucide="x"]::before {
+    content: "×";
+    font-size: var(--prks-icon-size, 16px);
+    line-height: 1;
 }
 
 .prks-icon--sm,
@@ -8933,11 +8931,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-weight: 400;
     vertical-align: middle;
 }
-.prks-settings-section--sep {
-    margin-top: var(--space-xl);
-    padding-top: var(--space-lg);
-    border-top: 1px solid var(--border);
-}
 .prks-bibtex-export-summary {
     font-weight: 600;
     color: var(--text-primary);
@@ -8974,7 +8967,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-settings-section {
     margin-top: var(--space-lg);
 }
-.prks-settings-content .prks-settings-section + .prks-settings-section {
+.prks-settings-content .prks-settings-section ~ .prks-settings-section {
     padding-top: var(--space-md);
     border-top: 1px solid var(--border);
 }
@@ -11243,7 +11236,7 @@ textarea[data-prks-autosize="1"] {
 }
 .prks-work-merge__pair dt:last-of-type,
 .prks-work-merge__pair [data-merge-side="target"] .prks-work-merge__label {
-    color: var(--accent);
+    color: var(--text-primary);
     font-weight: 600;
 }
 .prks-work-merge__decision {
@@ -11279,6 +11272,9 @@ textarea[data-prks-autosize="1"] {
 .prks-work-merge__option:has(:checked) {
     background: var(--surface-selected);
     border-color: var(--border-strong);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-work-merge__option { min-height: 44px; }
 }
 @container (min-width: 22rem) {
     .prks-work-merge__decision[data-merge-choice] {
@@ -11431,17 +11427,7 @@ textarea[data-prks-autosize="1"] {
 }
 
 .work-status-shortcut {
-    display: inline-flex;
-    align-items: center;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    min-height: var(--control-height-md);
-    cursor: pointer;
-}
-
-.work-status-shortcut:hover .status-badge {
-    text-decoration: underline;
+    padding-inline: var(--space-xs);
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {
@@ -14559,7 +14545,7 @@ a.prks-project-link__title:focus-visible {
 
 .research-graph__toolbar .prks-btn[aria-expanded="true"] {
     background: var(--surface-selected);
-    border-color: var(--accent);
+    border-color: var(--border-strong);
 }
 
 .research-graph__toolbar .prks-filter-toggle {
