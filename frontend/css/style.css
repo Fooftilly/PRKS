@@ -8155,11 +8155,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
 }
 
-.modal--fit-viewport .close-btn {
-    min-width: 44px;
-    min-height: 44px;
-}
-
 .modal--fit-viewport .modal-body {
     padding: var(--space-md);
     scroll-padding-block: var(--space-sm);
@@ -8169,6 +8164,13 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 @media (any-pointer: coarse) {
     .modal--fit-viewport .modal-body input {
         font-size: max(16px, var(--text-md));
+    }
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .modal--fit-viewport .close-btn {
+        min-width: 44px;
+        min-height: 44px;
     }
 }
 
