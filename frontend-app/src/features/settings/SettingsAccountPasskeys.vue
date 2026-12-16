@@ -60,10 +60,15 @@ const codesLocked = computed(() => locked.value || list.isError.value)
 
 const emit = defineEmits<{ controlReady: [] }>()
 
+// Keep the set until a read after the codes confirmed it and nothing newer is pending or failed.
+function retireCheckedSet(): void {
+  if (codesChecked && !list.isFetching.value && !list.isError.value) codesSet.value = null
+}
+
 function reset(): void {
   codes.value = null
   codesWarning.value = ''
-  codesSet.value = null
+  retireCheckedSet()
   confirmingCodes.value = false
   confirmingRemove.value = null
   focusAfterAction = null
@@ -155,8 +160,7 @@ function openCodes(): void {
 
 function closeCodes(): void {
   codes.value = null
-  // The latest read confirmed the set and none is left to check: later sets are not these codes' concern.
-  if (codesChecked && !list.isFetching.value && !list.isError.value) codesSet.value = null
+  retireCheckedSet()
   confirmingCodes.value = false
   focusSoon(list.isError.value ? 'prks-account-passkeys-retry' : 'prks-recovery-codes-new')
 }

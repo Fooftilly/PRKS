@@ -138,7 +138,7 @@ one, the server answers 409 `recovery_codes_changed` and changes nothing,
 so a repeated request never replaces the set it made. The answer names the
 new set. Settings keeps that id until a read started after the codes
 arrived names the same set, also after the holder confirms they saved
-them. When that read names another set, Settings removes any codes on
+them and after Settings reopens. When that read names another set, Settings removes any codes on
 screen and says that they were replaced. Each read compares again, also
 one that names the same set as the read before it. While a read of the list
 fails, Settings hides the code count and offers no replacement. When the answer is lost after the request left, Settings says
