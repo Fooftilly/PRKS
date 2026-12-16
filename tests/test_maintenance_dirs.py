@@ -179,6 +179,68 @@ class MaintenanceDirectoryTests(unittest.TestCase):
         self.assertEqual((status, body["reason"]), (400, "unknown_token"))
         self.assertEqual([call.args[3] for call in record.call_args_list], ["unknown_token"])
 
+    def test_an_upload_that_expires_between_lookup_and_restore_is_unknown(self):
+        """The lookup finds the upload in its last moment; the sweep then locks or removes it."""
+        from types import SimpleNamespace
+
+        from backend.api import maintenance
+        from backend.domain.objects import jobs as object_jobs
+
+        def swept_and_paused(path):
+            os.utime(path, (0, 0))
+            return ExclusiveFileLock.acquire(path, create=False)
+
+        def swept(path):
+            os.unlink(path)
+
+        def another_restore(path):
+            return ExclusiveFileLock.acquire(path, create=False)
+
+        ctx = SimpleNamespace(user_id="U-1", library_id="LIB-1")
+        for after_lookup, answer in ((swept_and_paused, (400, "unknown_token")), (swept, (400, "unknown_token")),
+                                     (another_restore, (507, "lock_busy"))):
+            path = staged.staged_path(self.root, "f" * 32, "U-1")
+            with open(path, "wb") as handle:
+                handle.write(b"x")
+            last_moment = time.time() - staged.STAGED_TTL_SECONDS + 0.5
+            os.utime(path, (last_moment, last_moment))
+            held = []
+
+            def after(_root, after_lookup=after_lookup, path=path, held=held):
+                held.append(after_lookup(path))
+                return object()
+
+            with self.subTest(after_lookup=after_lookup.__name__), \
+                    mock.patch.object(jobs, "authorize_admin"), \
+                    mock.patch.object(object_jobs, "root_storage", side_effect=after), \
+                    mock.patch.object(maintenance, "_record") as record:
+                status, body, _ = maintenance.restore_staged(SimpleNamespace(database=None), ctx, self.root,
+                                                             {"token": "f" * 32, "confirm": maintenance.CONFIRM})
+                self.assertEqual((status, body["reason"]), answer)
+                self.assertEqual([call.args[3] for call in record.call_args_list], [answer[1]])
+            for lock in filter(None, held):
+                lock.release()
+            staged.discard(path)
+
+    def test_a_storage_error_after_the_lookup_stays_a_storage_error(self):
+        from types import SimpleNamespace
+
+        from backend.api import maintenance
+        from backend.domain.objects import jobs as object_jobs
+
+        path = staged.staged_path(self.root, "a" * 32, "U-1")
+        with open(path, "wb") as handle:
+            handle.write(b"x")
+        ctx = SimpleNamespace(user_id="U-1", library_id="LIB-1")
+        with mock.patch.object(jobs, "authorize_admin"), \
+                mock.patch.object(object_jobs, "root_storage", return_value=object()), \
+                mock.patch.object(jobs.os, "rename", side_effect=OSError(28, "No space left on device")), \
+                mock.patch.object(maintenance, "_record"):
+            status, body, _ = maintenance.restore_staged(SimpleNamespace(database=None), ctx, self.root,
+                                                         {"token": "a" * 32, "confirm": maintenance.CONFIRM})
+        self.assertEqual((status, body["reason"]), (507, "ENOSPC"))
+        self.assertEqual(staged.find_staged(self.root, "a" * 32, "U-1"), path)
+
     def test_no_maintenance_module_extracts_an_archive_wholesale(self):
         """Restore reads each member through the archive's checks, never ``extractall``."""
         directory = os.path.join(_PROJECT_DIR, "backend", "domain", "maintenance")

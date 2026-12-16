@@ -179,11 +179,12 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
 
     backup_jobs.authorize_admin(library.database, ctx)
     token = data.get("token")
+    token = token.strip() if isinstance(token, str) else ""
     if data.get("confirm") != CONFIRM:
         _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "confirmation_required")
         return 400, {"error": "Type RESTORE to confirm.", "reason": "confirmation_required"}, None
     try:
-        archive = staged.find_staged(root, token.strip(), ctx.user_id) if isinstance(token, str) else None
+        archive = staged.find_staged(root, token, ctx.user_id)
     except Exception as exc:
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, _lookup_reason(exc))
         raise
@@ -207,8 +208,8 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
         return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
                      "reason": exc.reason}, None
     except backup_jobs.CopyFailed as exc:
-        if exc.reason == "lock_file_missing":
-            # The sweep removed the expired upload after the token was found.
+        if not _still_staged(root, token, ctx.user_id):
+            # The upload passed its hour after the lookup, and the sweep holds or removed it.
             _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
             return 400, {"error": "Backup is not available.", "reason": "unknown_token"}, None
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
@@ -238,6 +239,15 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     _record(Event.BACKUP_RESTORE, EventOutcome.SUCCESS, ctx)
     return 200, {"status": "restored", "epoch": result.epoch, "objects_held": result.objects_held,
                  "warnings": []}, result.epoch
+
+
+def _still_staged(root: str, token: str, user_id: Any) -> bool:
+    from backend.domain.maintenance import staged
+
+    try:
+        return staged.find_staged(root, token, user_id) is not None
+    except OSError:
+        return True  # the first failure decides the answer
 
 
 def ndjson(payload: dict[str, Any]) -> bytes:

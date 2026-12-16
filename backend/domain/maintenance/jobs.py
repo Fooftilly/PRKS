@@ -39,7 +39,7 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any, LiteralString, Optional
 
@@ -174,13 +174,16 @@ def held_staged(path: str, root: str) -> Iterator[str]:
     sent again without a new copy. The file is locked before it moves and
     until it is back, so :func:`prune_restore_copies` leaves it alone and a
     second restore of the same token is refused. Raises :class:`CopyFailed`
-    when the file cannot be locked or moved. An error from the body passes
+    when the file cannot be locked (``lock_busy`` while a sweep or another
+    restore holds it) or moved. An error from the body passes
     through unchanged, unless the file cannot move back: then
     :class:`StagedLost` replaces it, caused by it.
     """
     try:
         lock = ExclusiveFileLock.acquire(path, create=False)
-    except (LockBusy, LockUnavailable) as exc:
+    except LockBusy as exc:
+        raise CopyFailed("lock_busy") from exc
+    except LockUnavailable as exc:
         raise CopyFailed(_copy_reason(exc)) from exc
     try:
         try:
@@ -321,10 +324,19 @@ def recover_now(conninfo: str, root: Optional[str] = None) -> restore.Recovered:
     with maintenance_connection(conninfo) as conn:
         recovered = restore.recover(conn)
     if root is not None:
-        prune_archives(conninfo, archive_dir(root))
-        prune_restore_copies(root)
-        staged.prune_staged(root)
+        _sweep("restore_copies", lambda: prune_restore_copies(root))
+        _sweep("staged", lambda: staged.prune_staged(root))
+        # Last, so a database error here comes after the file sweeps.
+        _sweep("archives", lambda: prune_archives(conninfo, archive_dir(root)))
     return recovered
+
+
+def _sweep(name: str, prune: Callable[[], int]) -> None:
+    # One directory that refuses a removal must not keep the files of the others.
+    try:
+        prune()
+    except OSError as exc:
+        LOGGER.warning("maintenance_sweep_failed sweep=%s error_type=%s", name, safe_error_type(exc))
 
 
 class BackupMaintenance:
