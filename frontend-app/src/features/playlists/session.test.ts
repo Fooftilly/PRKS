@@ -1,6 +1,9 @@
 import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { formatters } from '../../i18n'
+import { bundledCatalogs } from '../../i18n/catalog'
+import { createI18nRuntime } from '../../i18n/runtime'
+import { installLocaleReactivity } from '../../i18n/vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
 import {
@@ -224,7 +227,7 @@ describe('Playlists route surface', () => {
     expect(el.textContent).toContain('Course')
     expect(el.textContent).toContain('A description')
     expect(el.textContent).toContain('First')
-    expect(el.textContent).toContain('Channel · 04/03/2021')
+    expect(el.textContent).toContain('Channel · ' + formatters().date(new Date(2021, 2, 4, 12)))
     expect(el.textContent).toContain('Second')
     expect(el.querySelector('[data-pl-nav="W1"]')).not.toBeNull()
     expect(el.querySelector('#prks-playlist-delete-btn')).not.toBeNull()
@@ -268,6 +271,39 @@ describe('Playlists route surface', () => {
     expect(el.textContent).toContain('Unsent playlist')
     expect(el.textContent).toContain('Pending video')
     expect(el.textContent).not.toContain('Playlist not found')
+  })
+
+  it('keeps a loaded video and the picker in sync across locale changes', async () => {
+    let region = 'en-US'
+    const runtime = createI18nRuntime({
+      catalogs: bundledCatalogs(),
+      languages: () => [region],
+      storage: null,
+    })
+    vi.stubGlobal('prksI18n', runtime)
+    installLocaleReactivity(runtime)
+    const el = host()
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ ...playlist.items[0], id: 'W3' }])
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const check = (expected: string) => {
+      expect(el.querySelector('.prks-playlist-item .meta-row')?.textContent).toBe(expected)
+      expect(el.querySelector('.prks-playlist-add-result .meta-row')?.textContent).toBe(expected)
+    }
+    const date = new Date(2021, 2, 4, 12)
+    const before = 'Channel · ' + formatters().date(date)
+    await vi.waitFor(() => check(before))
+    region = 'en-GB'
+    runtime.setPreference('system')
+    await nextTick()
+    const after = 'Channel · ' + formatters().date(date)
+    expect(after).not.toBe(before)
+    check(after)
   })
 
   it('keeps the editor draft across a same-playlist refresh and saves dirty fields only', async () => {
