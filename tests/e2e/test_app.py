@@ -10245,6 +10245,34 @@ class WorkspaceTilingTests(_BrowserE2E):
         for key in ["ArrowRight"] * steps + ["ArrowLeft"] * steps:
             page.keyboard.press(key)
             self.assertGreaterEqual(page.evaluate(title_in_view), 20, key)
+
+        # A save status repaint keeps a keyboard-focused Close in view.
+        work_tab = parked.get_attribute("data-tab-id")
+        work = page.locator(f'.prks-workspace-tab[data-tab-id="{work_tab}"]')
+        work.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("Tab")
+        close_in_view = """() => {
+            const strip = document.getElementById('prks-workspace-tabs').getBoundingClientRect();
+            const box = document.activeElement.getBoundingClientRect();
+            return document.activeElement.classList.contains('prks-workspace-tab__close')
+                && box.left >= strip.left - 1 && box.right <= strip.right + 1;
+        }"""
+        self.assertTrue(page.evaluate(close_in_view))
+        page.evaluate("""id => {
+            window.__realPendingSync = window.prksHasPendingWorkAnnotationSync;
+            window.prksHasPendingWorkAnnotationSync = () => true;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertTrue(page.evaluate(close_in_view))
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status").wait_for(state="detached")
         opener.click()
         search = page.locator("[data-prks-tab-filter]")
         search.fill("missing tab")

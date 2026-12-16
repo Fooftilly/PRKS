@@ -2719,8 +2719,16 @@
         const wrap = list.querySelector('.prks-workspace-tab[data-tab-id="' + String(tabId).replace(/"/g, '') + '"]');
         if (!wrap) return;
         const lr = list.getBoundingClientRect();
-        const wr = wrap.getBoundingClientRect();
+        const focused = document.activeElement;
         const activate = wrap.querySelector('.prks-workspace-tab__activate');
+        if (focused && focused !== activate && focused !== wrap && wrap.contains(focused)) {
+            // A repaint keeps a focused Split or Close in view.
+            const fr = focused.getBoundingClientRect();
+            if (fr.left < lr.left) list.scrollLeft += fr.left - lr.left;
+            else if (fr.right > lr.right) list.scrollLeft += fr.right - lr.right;
+            return;
+        }
+        const wr = wrap.getBoundingClientRect();
         if (activate && wr.width > lr.width) {
             // Wider than the strip: the title, not the far-side actions, stays in view.
             const ar = activate.getBoundingClientRect();
