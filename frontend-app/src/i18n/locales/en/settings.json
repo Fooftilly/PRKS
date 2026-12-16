@@ -29,6 +29,7 @@
     "title": "Backup",
     "noFile": "No file selected",
     "unavailable": "Backup API unavailable.",
+    "ownerOnly": "Only an owner of this Library can download a backup.",
     "createHeading": "Create backup",
     "createHint": "Create a verified backup of your PRKS library. Includes database, PDFs and managed person files. Search index and thumbnails are rebuilt automatically.",
     "download": "Download backup",

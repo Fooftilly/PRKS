@@ -210,7 +210,9 @@ A route that needs a step-up refuses an older proof with 403
 `step_up_required`. `authorize` checks it after the capability, so a member
 without the right gets `forbidden` first, and checks it again in the
 transaction that does the work, with the clock read after the lock waits.
-A restore checks it once more when its run starts, under the Library row
+Settings keeps that order: before it asks for a passkey for a backup, it
+reads the session's role and tells a reader or an editor that backups are
+for owners. A restore checks it once more when its run starts, under the Library row
 lock. The restore moves the staged upload in one rename, so it starts at
 once, and syncs both directories under the file lock; after a refusal the
 upload goes back the same way, and the same token restores

@@ -42,6 +42,7 @@ afterEach(() => {
   delete window.prksStartBackupProgress
   delete window.prksGetPasskey
   delete window.prksRestoreBackup
+  role = 'owner'
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   resetRestoreConfirm()
@@ -103,8 +104,12 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve }
 }
 
+let role = 'owner'
+const sessionAnswer = () => json({ auth_mode: 'session', library: { role } })
+
 function serveFactors(answers: Array<Promise<Response> | Response>): void {
   const handler = vi.fn(async (url: string) => {
+    if (String(url).endsWith('/api/session')) return sessionAnswer()
     if (String(url).endsWith('/api/account/step-up/options')) return json({ passkey: { challenge: 'c' } })
     if (String(url).endsWith('/api/account/step-up')) return json({ step_up_seconds_left: 300 })
     return answers.shift() ?? json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 300 })
@@ -247,6 +252,7 @@ function serveStepUp(reads: number[], refusal: { status: number; error: string }
   const handler = vi.fn(async (url: string) => {
     const refused = new Response(JSON.stringify({ error: refusal.error }), { status: refusal.status,
       headers: { 'Content-Type': 'application/json' } })
+    if (String(url).endsWith('/api/session')) return sessionAnswer()
     if (String(url).endsWith('/api/account/step-up/options')) return at === 'options' ? refused : json({ passkey: { challenge: 'c' } })
     if (String(url).endsWith('/api/account/step-up')) return json({ step_up_seconds_left: 300 })
     const left = reads.shift()
@@ -298,8 +304,9 @@ it.each([
 })
 
 it('a backup whose step-up check gets a proxy error page says to try again', async () => {
-  const handler = vi.fn(async () => new Response('<html>Bad gateway</html>', { status: 502,
-    headers: { 'Content-Type': 'text/html' } }))
+  const handler = vi.fn(async (url: string) => String(url).endsWith('/api/session')
+    ? sessionAnswer()
+    : new Response('<html>Bad gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }))
   vi.stubGlobal('fetch', handler)
   vi.stubGlobal('prksRequest', handler)
   window.prksStartBackupProgress = async () => readyStream()
@@ -307,4 +314,20 @@ it('a backup whose step-up check gets a proxy error page says to try again', asy
   await wrapper.get('#prks-backup-download-btn').trigger('click')
   await flushPromises()
   expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.stepUp.unavailable'))
+})
+
+it.each(['editor', 'reader'])('a member with the %s role is told backups are for owners and asked for no passkey', async (who) => {
+  role = who
+  serveFactors([json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 180 })])
+  const getPasskey = vi.fn(async () => ({ id: 'cred' }))
+  window.prksGetPasskey = getPasskey
+  const start = vi.fn(async () => readyStream())
+  window.prksStartBackupProgress = start
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(getPasskey).not.toHaveBeenCalled()
+  expect(start).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.backup.ownerOnly'))
+  expect(wrapper.get('#prks-backup-download-btn').attributes('disabled')).toBeUndefined()
 })

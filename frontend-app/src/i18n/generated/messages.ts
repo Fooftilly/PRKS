@@ -2079,6 +2079,7 @@ export interface MessageParams {
   'settings.backup.fileLabel': never
   'settings.backup.noFile': never
   'settings.backup.notVerified': never
+  'settings.backup.ownerOnly': never
   'settings.backup.phase.archiving': never
   'settings.backup.phase.archivingFiles': { done: string | number; total: string | number }
   'settings.backup.phase.cancelled': never
