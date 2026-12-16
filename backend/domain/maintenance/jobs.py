@@ -59,6 +59,7 @@ from backend.runtime.security_events import Event, Outcome
 from backend.version import PRKS_VERSION
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
+from backend.jobs.queue import LeaseLost
 from backend.jobs.runner import JobRun
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.runtime.log_safety import safe_error_type
@@ -343,14 +344,21 @@ class BackupMaintenance:
         library_id = run.job.library_id
         if library_id is None:
             raise ValueError("backup.create is a Library job")
-        run.context()  # the lease is still this worker's
+        originator = run.job.created_by
+        if originator is None:
+            raise ValueError("backup.create acts for the account that asked for it")
+        try:
+            run.context()  # the lease is still this worker's
+        except LeaseLost:
+            raise  # another worker holds the job: this one made no attempt
+        except Exception as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc), actor=originator,
+                                   library=library_id)
+            raise
 
         def beat() -> None:
             run.heartbeat()
 
-        originator = run.job.created_by
-        if originator is None:
-            raise ValueError("backup.create acts for the account that asked for it")
         hooks = {phase: beat for phase in (backup.PHASE_LOCKED, backup.PHASE_SNAPSHOT,
                                            backup.PHASE_OBJECTS, backup.PHASE_VERIFY)}
         try:

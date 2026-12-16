@@ -98,6 +98,35 @@ class BackupJobTests(BackupTestCase):
                                        library=self.actor.library_id)
         self.assertEqual([r["state"] for r in self.runs()], ["published"])
 
+    def test_a_failed_lease_read_before_the_backup_is_one_failure(self) -> None:
+        from backend.db.errors import DatabaseUnavailableError
+        from backend.domain.identity.request_context import RequestContext
+
+        registry = HandlerRegistry()
+        registry.register(backup_jobs.BACKUP_KIND, self.lane.backup)
+        for answer, events in (
+            (DatabaseUnavailableError(), [(Event.BACKUP_CREATE, SecurityOutcome.FAILURE, "unavailable")]),
+            (None, []),
+        ):
+            with self.subTest(answer=answer):
+                self.sql("DELETE FROM prks.jobs")
+                job_id = backup_jobs.request_backup(self.db, self.actor.context)
+                run = self.claim_backup_job()
+                read = mock.Mock(side_effect=answer, return_value=None)
+                with mock.patch.object(RequestContext, "for_job", read), \
+                        mock.patch.object(backup_jobs.security_events, "record") as record:
+                    runner.run_job(self.db, run.job, registry=registry, lease=timedelta(minutes=5))
+                read.assert_called_once()
+                self.assertEqual([(call.args[0], call.args[1], call.kwargs.get("reason"))
+                                  for call in record.call_args_list], events)
+                for call in record.call_args_list:
+                    self.assertEqual((call.kwargs["actor"], call.kwargs["library"]),
+                                     (self.actor.context.user_id, self.actor.library_id))
+                if events:
+                    self.assertEqual(self.sql("SELECT state FROM prks.jobs WHERE id = %s", (job_id,))[0]["state"],
+                                     "failed")
+                self.assertEqual(self.runs(), [])
+
     def test_a_statement_postgresql_refuses_for_privilege_is_one_control_refusal(self) -> None:
         class Refused(Exception):
             sqlstate = "42501"
