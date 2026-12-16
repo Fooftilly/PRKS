@@ -10273,6 +10273,23 @@ class WorkspaceTilingTests(_BrowserE2E):
             window.prksWorkspaceRefreshTabStatus(id);
         }""", work_tab)
         work.locator(".prks-workspace-tab__status").wait_for(state="detached")
+
+        # Arrow focus on another tab survives a status repaint of Main.
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("ArrowRight")
+        self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = () => true;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status").wait_for(state="detached")
         opener.click()
         search = page.locator("[data-prks-tab-filter]")
         search.fill("missing tab")
