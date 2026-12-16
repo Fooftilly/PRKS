@@ -147,6 +147,7 @@
   },
   "annotations": {
     "drawer": "PDF annotations",
+    "find": "Find annotations",
     "heading": "Annotations",
     "unpinTitle": "Unpin annotations",
     "pinTitle": "Pin annotations",
