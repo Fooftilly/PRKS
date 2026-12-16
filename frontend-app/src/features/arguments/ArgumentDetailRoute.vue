@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
@@ -43,6 +43,7 @@ function kindName(kind: (typeof kinds)[number]): string {
 }
 
 const editing = ref(false)
+const sourceSection = ref<HTMLElement | null>(null)
 const draft = ref<ArgumentEditorForm | null>(null)
 /* The base the open editor's form was built on, pinned when Edit opened it. */
 let editSession: ArgumentEditSession | null = null
@@ -187,11 +188,18 @@ function addSource(): void {
   if (!body || !current) return
   void withBusy('add-source', async () => {
     await intents?.pickSource(current.id, (picked) => {
+      const rowKey = nextRowKey()
       body.sources.push({
-        rowKey: nextRowKey(),
+        rowKey,
         work_id: picked.work_id,
         work_title: picked.work_title || picked.work_id,
         pages: '',
+      })
+      void nextTick(() => {
+        if (draft.value !== body) return
+        const pages = sourceSection.value?.querySelector<HTMLInputElement>('#prks-arg-pages-' + rowKey)
+        pages?.focus({ preventScroll: true })
+        pages?.scrollIntoView?.({ block: 'center' })
       })
     })
   })
@@ -206,7 +214,15 @@ function removeTarget(rowKey: string): void {
 function removeSource(rowKey: string): void {
   const body = draft.value
   if (!body) return
+  const index = body.sources.findIndex(row => row.rowKey === rowKey)
   body.sources = body.sources.filter((row) => row.rowKey !== rowKey)
+  void nextTick(() => {
+    const section = sourceSection.value
+    if (!section || draft.value !== body) return
+    const picks = section.querySelectorAll<HTMLButtonElement>('[data-pick="source"]')
+    const next = picks[index] ?? picks[index - 1] ?? section.querySelector<HTMLButtonElement>('#prks-arg-add-source')
+    next?.focus()
+  })
 }
 
 function repaintTarget(row: ArgumentEditorTargetRow): void {
@@ -455,53 +471,59 @@ watch(
         >
           {{ t('arguments.form.addTarget') }}
         </PrksButton>
-        <h3>{{ t('arguments.detail.sources') }}</h3>
-        <p class="meta-row">{{ t('arguments.detail.sourcesHelp') }}</p>
-        <div id="prks-arg-sources">
-          <p v-if="!draft.sources.length" class="meta-row">{{ t('common.noneYet') }}</p>
-          <div v-for="row in draft.sources" :key="row.rowKey" class="prks-arg-row">
+        <div ref="sourceSection" class="argument-sources">
+          <div class="argument-sources__head">
+            <h3>{{ t('arguments.detail.sources') }}</h3>
             <PrksButton
-              class="prks-arg-rel__pick"
-              data-pick="source"
-              :busy="actionBusy(`source:${row.rowKey}`)"
-              :disabled="actionBlocked(`source:${row.rowKey}`)"
-              :busy-label="t('common.status.choosing')"
-              @click="repaintSource(row)"
+              icon="plus"
+              id="prks-arg-add-source"
+              size="sm"
+              :busy="actionBusy('add-source')"
+              :disabled="actionBlocked('add-source')"
+              :busy-label="t('common.status.adding')"
+              @click="addSource"
             >
-              {{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}
+              {{ t('arguments.form.addSource') }}
             </PrksButton>
-            <PrksButton
-              icon="x"
-              :compact-label="t('common.action.remove')"
-              variant="ghost"
-              data-remove="source"
-              :disabled="actionBusy('save')"
-              @click="removeSource(row.rowKey)"
-            />
-            <label class="form-field-label" :for="`prks-arg-pages-${row.rowKey}`">{{ t('arguments.form.pages') }}</label>
-            <input
-              :id="`prks-arg-pages-${row.rowKey}`"
-              v-model="row.pages"
-              :disabled="actionBusy('save')"
-              type="text"
-              data-field="pages"
-              :placeholder="t('arguments.form.pagesPlaceholder')"
-              maxlength="100"
-              :aria-label="t('arguments.form.pages')"
-            >
+          </div>
+          <p class="meta-row">{{ t('arguments.detail.sourcesHelp') }}</p>
+          <div id="prks-arg-sources">
+            <p v-if="!draft.sources.length" class="meta-row">{{ t('common.noneYet') }}</p>
+            <div v-for="row in draft.sources" :key="row.rowKey" class="prks-arg-row">
+              <PrksButton
+                class="prks-arg-rel__pick"
+                :id="`prks-arg-work-${row.rowKey}`"
+                data-pick="source"
+                :busy="actionBusy(`source:${row.rowKey}`)"
+                :disabled="actionBlocked(`source:${row.rowKey}`)"
+                :busy-label="t('common.status.choosing')"
+                @click="repaintSource(row)"
+              >
+                {{ row.work_title || row.work_id || t('arguments.form.chooseWork') }}
+              </PrksButton>
+              <label class="form-field-label" :for="`prks-arg-pages-${row.rowKey}`">{{ t('arguments.form.pages') }}</label>
+              <input
+                :id="`prks-arg-pages-${row.rowKey}`"
+                v-model="row.pages"
+                :disabled="actionBusy('save')"
+                type="text"
+                data-field="pages"
+                :aria-describedby="`prks-arg-work-${row.rowKey}`"
+                maxlength="100"
+                :aria-label="t('arguments.form.pages')"
+              >
+              <PrksButton
+                icon="x"
+                :compact-label="t('common.action.remove')"
+                variant="ghost"
+                data-remove="source"
+                :aria-describedby="`prks-arg-work-${row.rowKey}`"
+                :disabled="actionBusy('save')"
+                @click="removeSource(row.rowKey)"
+              />
+            </div>
           </div>
         </div>
-        <PrksButton
-          icon="plus"
-          id="prks-arg-add-source"
-          size="sm"
-          :busy="actionBusy('add-source')"
-          :disabled="actionBlocked('add-source')"
-          :busy-label="t('common.status.adding')"
-          @click="addSource"
-        >
-          {{ t('arguments.form.addSource') }}
-        </PrksButton>
         <p class="prks-arg-form__actions">
           <PrksButton icon="x" id="prks-arg-cancel" :disabled="actionBusy('save')" @click="onCancel">
             {{ t('common.action.cancel') }}
@@ -514,3 +536,40 @@ watch(
     </template>
   </div>
 </template>
+
+<style scoped>
+.argument-sources {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.argument-sources__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+.argument-sources__head h3 { margin: 0; }
+.argument-sources .prks-arg-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(7rem, 10rem) auto;
+}
+.argument-sources .form-field-label { margin: 0; }
+.argument-sources [data-remove] { min-width: 44px; }
+.argument-sources [data-field="pages"] { width: 100%; }
+@container argument-detail (max-width: 34rem) {
+  .argument-sources .prks-arg-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .argument-sources [data-pick] { grid-column: 1 / 3; }
+  .argument-sources [data-remove] {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .argument-sources [data-field="pages"] { grid-column: 2 / -1; }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .argument-sources [data-field="pages"] { font-size: max(1rem, 16px); }
+}
+</style>
