@@ -38,8 +38,10 @@
     const syncDialogViewport = () => {
         const viewport = window.visualViewport;
         const style = document.documentElement.style;
-        if (viewport && Math.abs(viewport.scale - 1) < 0.02
-                && viewport.height > 0 && viewport.height < window.innerHeight) {
+        const reduced = viewport && Math.abs(viewport.scale - 1) < 0.02
+            && viewport.height > 0 && viewport.height < window.innerHeight;
+        document.documentElement.classList.toggle('prks-short-dialog-viewport', !!reduced && viewport.height < 360);
+        if (reduced) {
             style.setProperty('--prks-dialog-height', viewport.height + 'px');
             style.setProperty('--prks-dialog-top', Math.max(0, viewport.offsetTop) + 'px');
         } else {

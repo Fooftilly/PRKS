@@ -4047,16 +4047,16 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 /* Keep the editor above the scrolling list. At high zoom the whole body
    scrolls together so even a wrapped name leaves room for the controls. */
 @media (min-height: 360px) {
-    .tags-page-alias-modal__body {
+    :root:not(.prks-short-dialog-viewport) .tags-page-alias-modal__body {
         display: flex;
         flex-direction: column;
     }
 
-    .tags-page-alias-modal__body > :not(.tags-page-alias-records) {
+    :root:not(.prks-short-dialog-viewport) .tags-page-alias-modal__body > :not(.tags-page-alias-records) {
         flex-shrink: 0;
     }
 
-    .tags-page-alias-records {
+    :root:not(.prks-short-dialog-viewport) .tags-page-alias-records {
         min-height: 7rem;
         overflow-y: auto;
         padding: var(--space-xs);

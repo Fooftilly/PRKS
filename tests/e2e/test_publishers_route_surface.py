@@ -78,7 +78,7 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(editor.evaluate("""dialog => {
             const viewport = window.visualViewport
             try {
-                Object.defineProperty(viewport, 'height', {value: 330, configurable: true})
+                Object.defineProperty(viewport, 'height', {value: 420, configurable: true})
                 viewport.dispatchEvent(new Event('resize'))
                 Object.defineProperty(viewport, 'offsetTop', {value: 52, configurable: true})
                 viewport.dispatchEvent(new Event('scroll'))
@@ -86,8 +86,19 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
                 const last = dialog.querySelector('#publishers-page-delete-btn')
                 last.scrollIntoView({block: 'nearest', behavior: 'instant'})
                 const end = last.getBoundingClientRect()
-                return rect.top >= 52 && rect.bottom <= 382 && end.bottom <= 382 &&
-                    dialog.querySelector('#publishers-page-alias-input').getBoundingClientRect().top >= 52
+                const field = dialog.querySelector('#publishers-page-alias-input')
+                if (rect.top < 52 || rect.bottom > 472 || end.bottom > 472 ||
+                    field.getBoundingClientRect().top < 52) return false
+
+                // With only 240px left the records and input share one scrollport.
+                Object.defineProperty(viewport, 'height', {value: 240, configurable: true})
+                viewport.dispatchEvent(new Event('resize'))
+                const records = dialog.querySelector('.tags-page-alias-records')
+                const body = dialog.querySelector('.modal-body')
+                last.scrollIntoView({block: 'nearest', behavior: 'instant'})
+                const bottom = last.getBoundingClientRect().bottom
+                return records.scrollHeight <= records.clientHeight && body.scrollTop > 0 &&
+                    bottom <= 292 && last.getBoundingClientRect().top >= 52
             } finally {
                 delete viewport.height
                 delete viewport.offsetTop
