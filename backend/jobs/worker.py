@@ -65,8 +65,10 @@ from psycopg import sql
 
 from backend.db.config import load_database_config
 from backend.db.database import Database
-from backend.db.errors import DatabaseConfigError, DatabaseError
+from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
+from backend.db.role_expiry import RoleExpiry, read_role_expiry
+from backend.runtime.credential_expiry import CredentialWatch, certificate_settings, start_notices
 from backend.domain.identity import root_pairing
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.maintenance import jobs as backup_jobs
@@ -422,9 +424,9 @@ def open_worker_database(environ: Mapping[str, str]) -> Database:
     return Database(load_database_config(environ, role="worker"))
 
 
-def _check_schema(db: Database, schema_dir: str) -> None:
+def _check_schema(db: Database, schema_dir: str) -> RoleExpiry:
     try:
-        verify_schema(db.config.conninfo, directory=schema_dir)
+        return verify_schema(db.config.conninfo, directory=schema_dir)
     except MigrationError as exc:
         raise StartRefused(exc.reason, exc.message, retryable=exc.reason in _SCHEMA_WAIT) from None
 
@@ -458,8 +460,15 @@ def root_start_check(
     schema this code does not match.
     """
 
+    reported = False
+
     def check() -> bool:
-        _check_schema(db, schema_dir)
+        nonlocal reported
+        credential = _check_schema(db, schema_dir)
+        if not reported:
+            for notice in start_notices(credential, os.environ):
+                (LOGGER.warning if notice.warning else LOGGER.info)("credential_expiry %s", notice.text)
+            reported = True
         lease = root.lease()
         try:
             started = root_pairing.start_process(db, root=root.path, lease=lease, testing=testing, bump=True)
@@ -641,8 +650,8 @@ def main(
     except DatabaseConfigError as exc:
         print(f"prks worker: {exc.message}", file=err)
         return EXIT_USAGE
-    except DatabaseError:
-        print("prks worker: the database cannot be reached.", file=err)
+    except DatabaseError as exc:
+        print(f"prks worker: {unreachable_reason(exc)}", file=err)
         return EXIT_REFUSED
     try:
         with db:
@@ -656,7 +665,12 @@ def main(
                 ),
             )
             LOGGER.info("worker_starting name=%s", worker.name)
-            run_worker(worker)
+            watch = CredentialWatch(lambda: db.query(read_role_expiry), certificate_settings(env))
+            watch.start()
+            try:
+                run_worker(worker)
+            finally:
+                watch.stop()
     except StartRefused as exc:
         print(f"prks worker: {exc.message}", file=err)
         return EXIT_REFUSED

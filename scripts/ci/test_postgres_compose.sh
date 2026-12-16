@@ -233,6 +233,20 @@ pass "db refuses a wrong password; PostgreSQL 18 with the builtin locale"
             WHERE r.rolname IN ('prks', 'prks_owner') AND d.datname = 'prks' GROUP BY d.datdba")" == "f|prks_owner" ]] \
   || fail "a PRKS role is privileged, or prks_owner does not own the database"
 pass "prks_owner owns the database; no PRKS role bypasses row-level security"
+[[ "$(query "SELECT string_agg(rolname, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('prks', 'prks_owner')
+            AND rolvaliduntil BETWEEN now() + interval '364 days' AND now() + interval '366 days'")" == "prks,prks_owner" ]] \
+  || fail "the passwords of prks and prks_owner do not expire in 365 days"
+[[ "$(query "SELECT rolvaliduntil IS NULL FROM pg_roles WHERE rolname = 'postgres'")" == t ]] \
+  || fail "the recovery role postgres has a VALID UNTIL time"
+wait_for 60 "web to report its password expiry" \
+  bash -c '"$@" logs web 2>&1 | grep -q "The password of database role prks expires on .*, in 365 days"' sh "${compose[@]}"
+pass "the passwords of prks and prks_owner expire in 365 days, and web reports it; postgres never expires"
+[[ "$(query "SELECT string_agg(rolname, ',' ORDER BY rolname) FROM pg_authid
+            WHERE rolname IN ('prks', 'prks_owner') AND rolpassword LIKE 'SCRAM-SHA-256\$%'")" == "prks,prks_owner" ]] \
+  || fail "a PRKS role password is not a SCRAM-SHA-256 verifier"
+[[ "$(query "SELECT bool_and(auth_method = 'scram-sha-256') FROM pg_hba_file_rules WHERE type = 'host' AND address = 'all'")" == t ]] \
+  || fail "the database does not ask network clients for SCRAM-SHA-256"
+pass "network logins use SCRAM-SHA-256 verifiers"
 
 as_runtime() {
   # As prks, the role web and worker connect as, over the bridge network.
@@ -473,19 +487,20 @@ rm "$temp/database_url.kept"
   && ! -e "$temp/db_password.new" \
   && "$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")" == "$verifier_before" ]] \
   || fail "the rotation refused after a right password changed something: $out"
-# An expired role signs in with no password: the rotation refuses until it
-# gets a new VALID UNTIL, which it sets in the password's transaction.
+# An expired role signs in with no password: web names the expiry as a cause,
+# and a rotation renews the role with the default validity in the password's
+# transaction.
 query "ALTER ROLE prks VALID UNTIL '2000-01-01'" >/dev/null
-if out=$("$root/scripts/rotate-db-password" prks "${compose_ca[@]}" 2>&1); then
-  fail "the rotation of an expired role did not ask for --valid-until"
-fi
-[[ "$out" == *"--valid-until"* && "$(cat "$temp/db_password")" == "$password" && ! -e "$temp/db_password.new" ]] \
-  || fail "the refused rotation of an expired role changed something: $out"
-"$root/scripts/rotate-db-password" prks --valid-until infinity "${compose_ca[@]}" \
-  || fail "scripts/rotate-db-password prks --valid-until infinity failed"
+docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web
+wait_for 60 "web to refuse the expired role" \
+  bash -c '"$@" logs web 2>&1 | grep -q "the role.s VALID UNTIL time has passed"' sh "${compose[@]}"
+[[ "$(readyz)" != 200 ]] || fail "web is ready although its role has expired"
+"$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
+  || fail "scripts/rotate-db-password prks failed for an expired role"
 password="$(cat "$temp/db_password")"
-[[ "$(query "SELECT rolvaliduntil FROM pg_roles WHERE rolname = 'prks'")" == infinity ]] \
-  || fail "the rotation did not renew VALID UNTIL"
+[[ "$(query "SELECT rolvaliduntil BETWEEN now() + interval '364 days' AND now() + interval '366 days'
+             FROM pg_roles WHERE rolname = 'prks'")" == t ]] \
+  || fail "the rotation did not renew VALID UNTIL by 365 days"
 wait_settled 23
 [[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the renewed runtime role does not sign in"
 # The owner URL names a CA that only migrate mounts: the rotation checks it there.
@@ -496,10 +511,17 @@ printf 'postgresql://prks_owner:%s@db:5432/prks?sslmode=verify-full&sslrootcert=
 owner_password="$(cat "$temp/db_owner_password")"
 grep -q "sslrootcert=/run/prks-owner-ca.pem" "$temp/owner_database_url" && grep -q "$owner_password" "$temp/owner_database_url" \
   || fail "the rotated owner URL lost its TLS settings or did not change"
-out=$(docker compose "${compose_ca[@]}" run --rm --no-deps migrate) || fail "migrate does not start with the new owner password"
+[[ "$(query "SELECT rolvaliduntil BETWEEN now() + interval '364 days' AND now() + interval '366 days'
+             FROM pg_roles WHERE rolname = 'prks_owner'")" == t ]] \
+  || fail "the rotation did not give prks_owner a new VALID UNTIL"
+# Thirty days or less before the expiry, the start warns.
+query "ALTER ROLE prks_owner VALID UNTIL '$(date -u -d '+10 days' '+%Y-%m-%d %H:%M:%S')+00'" >/dev/null
+out=$(docker compose "${compose_ca[@]}" run --rm --no-deps migrate 2>&1) || fail "migrate does not start with the new owner password"
 grep -q "start generation 24" <<<"$out" || fail "migrate with the new owner password did not bump: $out"
+grep -q "migrate: warning: The password of database role prks_owner expires on .*, in 10 days" <<<"$out" \
+  || fail "migrate did not warn ten days before its role expires: $out"
 wait_settled 24
-pass "rotating passwords: URLs keep verify-full, each is checked in its own service, an expired role is renewed, the old password is refused"
+pass "rotating passwords: URLs keep verify-full, each is checked in its own service, each renews VALID UNTIL, an expired role is refused at start and renewed, a near expiry warns, the old password is refused"
 # The next volume has no server certificate.
 printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"

@@ -120,8 +120,8 @@ Rotate each secret on this schedule, and at once when it may have leaked or when
 
 | Secret | Rotate | How |
 | ------ | ------ | --- |
-| Runtime role password (`prks`) | At least once a year | `scripts/rotate-db-password prks` (below). It recreates `web` and `worker`. |
-| Schema owner password (`prks_owner`) | At least once a year | `scripts/rotate-db-password prks_owner`. Only `migrate` uses it: the next `docker compose up -d` starts it with the new URL. |
+| Runtime role password (`prks`) | Before it expires: `PRKS_DB_ROLE_VALID_DAYS` days, 365 by default | `scripts/rotate-db-password prks` (below). It recreates `web` and `worker`. |
+| Schema owner password (`prks_owner`) | Before it expires: `PRKS_DB_ROLE_VALID_DAYS` days, 365 by default | `scripts/rotate-db-password prks_owner`. Only `migrate` uses it: the next `docker compose up -d` starts it with the new URL. |
 | Superuser password (`postgres`) | At least once a year | `scripts/rotate-db-password postgres`. PRKS never connects with it. |
 | TLS key (`PRKS_TLS_KEY_FILE`) | With every certificate renewal | Make a new key with each new certificate, replace both files, then `docker compose restart web` ([HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md)). |
 | clamd CA file (`PRKS_CLAMD_CA_FILE`) | When the clamd server's CA changes | Replace the file, then restart `web` and `worker`. |
@@ -154,9 +154,26 @@ If it stops before it sends the password change, nothing changed. From the chang
 
 When the current password has characters outside printable ASCII, the script cannot compare it with the stored one (PostgreSQL prepares it with SASLprep first) and refuses. If the refusal is the password, run the rotation again with `--current-password-unknown`: it then goes on as if PostgreSQL had shown that the password is out of date, with every other step unchanged (lock, flushed staged files, durable transaction, `--finish`). The new password is always printable ASCII. There is no manual procedure: a password set outside the script skips these steps.
 
-Each secret reaches only the services that use it (`docker-compose.yml` secrets). Connections already open keep working, but new ones need the new password, so the script recreates `web` and `worker` at once. The password files matter again only if the database volume is created anew. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) rotates the runtime role over a `verify-full` URL with a non-default `scram_iterations` and `synchronous_commit = off`, refuses a URL that fails after a right password, renews an expired runtime role, and rotates the schema owner over a URL whose CA only `migrate` mounts. It checks that the URLs keep their TLS settings and that the old password is refused.
+Each secret reaches only the services that use it (`docker-compose.yml` secrets). Connections already open keep working, but new ones need the new password, so the script recreates `web` and `worker` at once. The password files matter again only if the database volume is created anew. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) rotates the runtime role over a `verify-full` URL with a non-default `scram_iterations` and `synchronous_commit = off`, refuses a URL that fails after a right password, checks that a new volume gives `prks` and `prks_owner` 365 days and `postgres` none, refuses to start `web` with an expired runtime role and renews it, warns 10 days before the owner password expires, and rotates the schema owner over a URL whose CA only `migrate` mounts. It checks that the URLs keep their TLS settings and that the old password is refused.
 
-A password can also expire on its own: `ALTER ROLE prks VALID UNTIL '2027-12-31'` makes PostgreSQL refuse it after that date, so a missed rotation stops PRKS instead of keeping an old password in use. Set the date again at each rotation with `--valid-until`, which the script sets in the same transaction as the password: `scripts/rotate-db-password prks --valid-until 2028-12-31`. A new password alone keeps the old date, so the script refuses to rotate a role whose date has passed unless `--valid-until` gives a new one. An expired role refuses every password, so the script does not compare the current password of an expired role. If the date passes after the password changed and before `--finish` ends, no service can sign in with the new password. `--finish` then refuses and keeps the staged files. Run `scripts/rotate-db-password <role> --finish --valid-until <time>` with your `docker compose` options: once PostgreSQL is shown to hold the staged password, it sets the new date in its own durable transaction and finishes the rotation. `postgres` is the recovery role: it never gets a date, and the script refuses `--valid-until` for it.
+#### Password expiry
+
+In Docker Compose, the passwords of `prks` and `prks_owner` expire. The `db` service gives each role a `VALID UNTIL` time `PRKS_DB_ROLE_VALID_DAYS` days (1 to 3650, default 365) after it creates the database volume. After that time, PostgreSQL refuses the password, so a missed rotation stops PRKS instead of keeping an old password in use. `postgres` is the recovery role: it never expires, and the script refuses `--valid-until` for it. Rotate it on the schedule above.
+
+Each rotation sets a new time in the same transaction as the new password: `PRKS_DB_ROLE_VALID_DAYS` days from the rotation, as the `db` service reads it. `--valid-until` names another time: `scripts/rotate-db-password prks --valid-until 2028-12-31`. The script prints the new time.
+
+PRKS reports the expiry of its own role:
+
+- `serve` and `worker` print it at start, and `migrate` prints the expiry of `prks_owner` after it applies the schema. More than 30 days before the time, the line is information: `The password of database role prks expires on 2027-12-16 09:30 UTC, in 365 days.` Within 30 days, it is a warning that names this procedure.
+- While they run, `serve` and `worker` check once a day and log `credential_expiry` as a warning within 30 days.
+- A role without `VALID UNTIL`, for example on a database you manage yourself, gets the information line `The password of database role prks has no expiry (VALID UNTIL).` PRKS never changes the role or the server configuration.
+- `PRKS_TLS_CERT_FILE` and `PRKS_CLAMD_CA_FILE` get the same warnings 30 days before the earliest certificate in the file expires, and after it expired. The line names the setting, not the path.
+
+When the time passed, PostgreSQL answers as for a wrong password, and gives no other reason. `serve`, `worker` and `migrate` then refuse to start with `PostgreSQL refused the login after it got the password: the password is wrong, the role's VALID UNTIL time has passed, or the role may not use this database.` Run `scripts/rotate-db-password <role>`: an expired role refuses every password, so the script does not compare the current password, and sets the new password and a new time together.
+
+If the time passes after the password changed and before `--finish` ends, no service can sign in with the new password. `--finish` then refuses and keeps the staged files. Run `scripts/rotate-db-password <role> --finish --valid-until <time>` with your `docker compose` options: once PostgreSQL is shown to hold the staged password, it sets the new time in its own durable transaction and finishes the rotation.
+
+For a database you manage yourself, set `VALID UNTIL` on the PRKS roles with your own rotation, for example `ALTER ROLE prks VALID UNTIL '2027-12-31'`. PRKS reports the time, or that it is missing, but does not enforce one.
 
 ### Health endpoints
 

@@ -108,6 +108,21 @@ class DatabaseUnavailableError(TransientDatabaseError):
         )
 
 
+class DatabaseLoginRefusedError(DatabaseUnavailableError):
+    """The server refused the login after it got the password (wrong, or expired: PostgreSQL does not say)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__()
+        self.message = message
+
+
+def unreachable_reason(exc: DatabaseError) -> str:
+    """Start-time text for a database that did not take the login."""
+    if isinstance(exc, DatabaseLoginRefusedError):
+        return exc.message
+    return "the database cannot be reached."
+
+
 class PoolExhaustedError(TransientDatabaseError):
     """No pooled connection became free within the pool timeout (§4.3)."""
 

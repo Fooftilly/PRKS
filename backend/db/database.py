@@ -42,10 +42,12 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from backend.db.config import DatabaseConfig
 from backend.db.errors import (
     ConstraintRegistry,
+    DatabaseLoginRefusedError,
     DatabaseUnavailableError,
     is_retryable,
     map_database_error,
 )
+from backend.db.role_expiry import LOGIN_REFUSED, login_refused
 from backend.runtime.performance import clock_ns, record_db_call
 
 T = TypeVar("T")
@@ -189,6 +191,8 @@ class Database:
             self._pool.open(wait=True, timeout=self._config.pool_timeout_seconds)
         except PoolTimeout:
             self._pool.close()
+            if login_refused(self._config.conninfo):
+                raise DatabaseLoginRefusedError(LOGIN_REFUSED) from None
             raise DatabaseUnavailableError() from None
 
     def close(self) -> None:

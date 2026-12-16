@@ -59,6 +59,16 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertIn("prks_db_owner_password", db)
         self.assertRegex(_read(".env.example"), r"(?m)^PRKS_DB_ADMIN_PASSWORD_FILE=./secrets/db_admin_password$")
 
+    def test_prks_role_passwords_expire_and_the_recovery_role_does_not(self) -> None:
+        db = _service(self.text, "db")
+        self.assertIn('PRKS_DB_ROLE_VALID_DAYS: "${PRKS_DB_ROLE_VALID_DAYS:-365}"\n', db)
+        init = _read("docker/postgres/initdb/10-prks-role.sh")
+        self.assertIn("make_interval(days => :days))::text AS valid_until \\gset", init)
+        self.assertRegex(init, r"CREATE ROLE prks_owner LOGIN [^;]* VALID UNTIL :'valid_until';")
+        self.assertRegex(init, r"CREATE ROLE prks LOGIN [^;]* VALID UNTIL :'valid_until';")
+        self.assertNotIn("ALTER ROLE", init)
+        self.assertRegex(_read(".env.example"), r"(?m)^PRKS_DB_ROLE_VALID_DAYS=365$")
+
     def test_migrate_is_the_only_schema_runner_and_runs_first(self) -> None:
         self.assertNotIn("PRKS_MIGRATE_ON_START", self.text)
         migrate = _service(self.text, "migrate")
