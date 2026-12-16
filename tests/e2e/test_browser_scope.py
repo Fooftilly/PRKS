@@ -32,6 +32,8 @@ import time
 import unittest
 from datetime import datetime, timezone
 
+import psycopg
+
 from backend.storage.config import StorageConfig
 from tests.e2e.fixtures import seed_folders_library, seed_library
 from tests.e2e.harness import AppServer, PageCollector, require_chromium, wait_for_async
@@ -484,6 +486,76 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(self._signs_in("newcomer", renewed), 200)
         wait_for_async(holder, "async () => (await fetch('/api/session')).status === 401",
                        message="the reset left the member's earlier session signed in")
+
+    def _end_step_up(self):
+        """The owner's sessions lose their step-up, as five minutes after the last passkey."""
+        assert self.server.library is not None
+        with psycopg.connect(self.server.library.fixture_conninfo, autocommit=True) as conn:
+            conn.execute("UPDATE prks.sessions SET stepped_up_at = NULL WHERE user_id = %s",
+                         (self.server.library.accounts[OWNER_LOGIN],))
+
+    def test_the_owner_manages_passkeys_and_proves_one_before_a_member_change(self):
+        """#1782: adding or removing a passkey and changing a member ask for a passkey first."""
+        assert self.server.library is not None
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        # A new device: the sign-in used the account's passkey from elsewhere.
+        authenticator = add_virtual_authenticator(page)
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.locator("#prks-settings-tab-account").click()
+        passkeys = page.locator("#prks-account-passkeys > li")
+        passkeys.first.wait_for(state="visible")
+        self.assertEqual(passkeys.count(), 1)
+        self.assertTrue(page.get_by_role("button", name="Remove E2E").is_disabled())
+
+        # The sign-in has just proved a passkey, so adding one asks for nothing more.
+        page.fill("#prks-passkey-new-name", "Laptop")
+        with page.expect_response(lambda r: r.request.method == "POST"
+                                  and r.url.endswith("/api/account/passkeys")) as added:
+            page.locator("#prks-passkey-add").click()
+        self.assertEqual(added.value.status, 201)
+        page.locator("#prks-account-passkeys > li", has_text="Laptop").wait_for(state="visible")
+        self.assertEqual(len(virtual_credentials(authenticator)), 1)
+        # The same device cannot hold a second passkey of the account.
+        page.locator("#prks-passkey-add").click()
+        page.get_by_text("already holds a passkey for this account").wait_for(state="visible")
+        self.assertEqual(passkeys.count(), 2)
+
+        step_ups = []
+        page.on("response", lambda response: step_ups.append(response.status)
+                if response.url.endswith("/api/account/step-up") else None)
+        self._end_step_up()
+        page.get_by_role("button", name="Remove E2E").click()
+        with page.expect_response(lambda r: r.request.method == "DELETE" and r.status == 200):
+            page.locator("#prks-account-passkeys > li", has_text="E2E").get_by_role("button", name="Remove", exact=True).click()
+        page.locator("#prks-account-passkeys > li", has_text="E2E").wait_for(state="detached")
+        self.assertEqual(step_ups, [200])
+        self.assertEqual(passkeys.count(), 1)
+        self.assertTrue(page.get_by_role("button", name="Remove Laptop").is_disabled())
+
+        # Without a step-up the server refuses a member change and changes nothing.
+        self._end_step_up()
+        reader_id = self.server.library.accounts[READER]
+        refused = page.evaluate(
+            """async (id) => {
+                const headers = Object.assign({ 'Content-Type': 'application/json' },
+                    await prksLibraryEpochHeaders(), { 'PRKS-Request-Key': crypto.randomUUID() });
+                const res = await fetch('/api/members/' + id, { method: 'PATCH', headers, body: JSON.stringify({ role: 'reader' }) });
+                return { status: res.status, error: (await res.json()).error };
+            }""",
+            reader_id,
+        )
+        self.assertEqual(refused, {"status": 403, "error": "step_up_required"})
+
+        # Members asks the browser for the passkey, then sends the change again.
+        page.locator("#prks-settings-tab-members").click()
+        member = page.locator('[data-prks-member="reader"]')
+        member.wait_for(state="visible")
+        with page.expect_response(lambda r: r.request.method == "PATCH" and r.status == 200):
+            member.locator("select").select_option("reader")
+        self.assertEqual(step_ups, [200, 200])
+        page.get_by_text("is now Reader").wait_for(state="visible")
 
     def test_a_lost_setup_answer_points_to_sign_in_not_to_a_new_code(self):
         """The spend committed, but its answer with the recovery codes did not arrive."""

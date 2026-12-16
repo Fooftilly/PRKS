@@ -1324,6 +1324,37 @@ class DirtyNavigationGuardTests(_BrowserE2E):
 
 
 class WorkDetailsPolishTests(_BrowserE2E):
+    @staticmethod
+    def _seed_similar_tags(root):
+        from backend.domain.organization import tag_commands
+        from tests.e2e import fixtures
+
+        ids = seed_library(root)
+        db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+        ctx = fixtures.current_context()
+        for name in ("Annual marsh survey", "Marsh", "Marsh birds"):
+            tag_commands.create(db.database, ctx, name, "#4868a0")
+        return ids
+
+    def test_work_tags_enter_prefers_exact_name(self):
+        _server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator("#panel-content").get_by_role("button", name="Manage tags", exact=True).click()
+        search = page.locator("#work-tag-search")
+        search.fill("birds")
+        page.locator("#work-tag-search-results .result-item", has_text="Marsh birds").wait_for()
+        page.locator(".prks-panel-tag-picker .tag-add-shell__clear").click()
+        self.assertTrue(search.evaluate("el => document.activeElement === el && !el.value"))
+        search.fill("marsh")
+        first = page.locator("#work-tag-search-results .result-item").first
+        first.filter(has_text=re.compile("^Marsh$")).wait_for()
+        search.press("Escape")
+        search.press("ArrowDown")
+        page.wait_for_selector("#work-tag-search-results .result-item--active")
+        search.press("Enter")
+        page.locator("#work-tags-list .work-tag-chip", has_text="Marsh").wait_for()
+        self.assertNotIn("Annual marsh survey", page.locator("#work-tags-list").inner_text())
+
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
         _server, page, _collector = self._start_app(seed_fn=seed_ux_tour_library)
         _open_work_from_home(page, WORK_A_TITLE)

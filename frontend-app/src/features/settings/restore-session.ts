@@ -12,6 +12,8 @@ export const RESTORE_CONFIRM_WORD = 'RESTORE'
 export const restoreSession = reactive({
   /** A verify or a restore is running. */
   busy: false,
+  /** The server holds a verified upload that a restore can use. */
+  staged: false,
   /** The confirmation dialog's typed word and its outcome line. */
   confirmText: '',
   confirmStatus: NO_TEXT as LiveText,
@@ -25,7 +27,7 @@ export function setRestoreHandler(handler: (() => Promise<void>) | null): void {
 }
 
 export function confirmReady(): boolean {
-  return !restoreSession.busy && restoreSession.confirmText.trim() === RESTORE_CONFIRM_WORD
+  return !restoreSession.busy && restoreSession.staged && restoreSession.confirmText.trim() === RESTORE_CONFIRM_WORD
 }
 
 /** The dialog's Restore: runs the panel's restore once the word is typed. */

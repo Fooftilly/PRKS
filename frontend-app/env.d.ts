@@ -140,6 +140,12 @@ interface PrksClassicGlobals {
     warnings?: string[]
   }>
   prksRestoreBackup?: (token: string) => Promise<{ warnings?: string[] }>
+  /** `navigator.credentials.get` for server request options, answered as JSON (`frontend/js/sign-in.js`). */
+  prksGetPasskey?: (options: Record<string, unknown>, signal?: AbortSignal) => Promise<Record<string, unknown>>
+  /** `navigator.credentials.create` for server creation options, answered as JSON (`frontend/js/sign-in.js`). */
+  prksCreatePasskey?: (options: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
+  prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   prksReindexPdfText?: () => Promise<Record<string, unknown>>
   prksLinearizeExistingPdfs?: (unlinearizedOnly?: boolean) => Promise<Record<string, unknown>>
   prksRequestCoordinatorSnapshot?: () => {

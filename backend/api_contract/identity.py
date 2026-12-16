@@ -172,6 +172,84 @@ class AccountSessions(BaseModel):
     sessions: list[AccountSession]
 
 
+class AccountPasskey(BaseModel):
+    """One passkey of the signed-in user."""
+
+    model_config = _FORBID
+    id: str
+    name: str
+    created_at: str
+    last_used_at: Optional[str] = Field(description="The last sign-in or step-up with it; null when never used.")
+
+
+class AccountFactors(BaseModel):
+    """``GET /api/account/passkeys``: the signed-in user's passkeys and recovery codes."""
+
+    model_config = _FORBID
+    passkeys: list[AccountPasskey] = Field(description="Oldest first.")
+    recovery_codes_left: int
+    recovery_codes_set: Optional[str] = Field(
+        description="The id of the current set of recovery codes; null when no code is left. "
+                    "POST /api/account/recovery-codes names it.")
+    step_up_seconds_left: int = Field(
+        description="How long this session's last passkey or recovery code still admits a step-up route; 0 when none.")
+
+
+class PasskeyOptions(BaseModel):
+    model_config = _FORBID
+    passkey: PasskeyRequestOptions
+
+
+class NewPasskeyOptions(BaseModel):
+    model_config = _FORBID
+    passkey: PasskeyCreationOptions
+
+
+class StepUpRequest(BaseModel):
+    model_config = _IGNORE
+    credential: PasskeyCredential
+
+
+class SteppedUp(BaseModel):
+    model_config = _FORBID
+    step_up_seconds_left: int
+
+
+class NewPasskeyOptionsRequest(BaseModel):
+    model_config = _IGNORE
+    name: Optional[str] = Field(default=None, description="The name the registration will send, checked now.")
+
+
+class AddPasskeyRequest(BaseModel):
+    model_config = _IGNORE
+    credential: PasskeyCredential
+    name: Optional[str] = Field(default=None, description="Up to 100 characters; empty or left out: Passkey.")
+
+
+class RenamePasskeyRequest(BaseModel):
+    model_config = _IGNORE
+    name: str = Field(description="1 to 100 printable characters after trimming.")
+
+
+class PasskeyRemoved(BaseModel):
+    model_config = _FORBID
+    removed: Literal[True]
+
+
+class NewRecoveryCodesRequest(BaseModel):
+    model_config = _IGNORE
+    replaces: Optional[str] = Field(
+        description="The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.")
+
+
+class RecoveryCodes(BaseModel):
+    model_config = _FORBID
+    recovery_codes: list[str] = Field(description="The new codes, shown once; every earlier code no longer works.")
+    recovery_codes_set: str = Field(
+        description="The id of the new set. A later GET /api/account/passkeys that names another set means "
+                    "these codes were replaced.")
+
+
 class MemberSession(BaseModel):
     """One live session of a member in the owner's Library."""
 
