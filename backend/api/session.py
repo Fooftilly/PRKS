@@ -874,7 +874,7 @@ def _list_factors(auth: WebAuth, request: HttpRequest) -> Reply:
     except DatabaseError as exc:
         return database_unavailable(exc, session)
     if found is None:
-        return _refused(Refusal.NOT_AUTHENTICATED)
+        return _access_refused(Refusal.NOT_AUTHENTICATED, session)
     return Reply(200, {"passkeys": [_passkey_body(key) for key in found.passkeys],
                        "recovery_codes_left": found.recovery_codes_left,
                        "recovery_codes_set": None if found.recovery_codes_set is None else str(found.recovery_codes_set),

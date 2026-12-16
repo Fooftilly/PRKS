@@ -510,6 +510,23 @@ class BudgetTests(_Isolated):
             self.assertEqual(sum(line["event"] == "log.capacity" for line in lines), 1)
             self.assertEqual(len(stream.getvalue().splitlines()), events)
 
+    def test_a_batch_that_partly_fits_keeps_its_whole_lines_before_the_capacity_line(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, security_events.FILE_NAME)
+            handler = _handler(path, days=1, budget=8 << 10, today="2026-12-12")  # 4 KiB a day
+            batch = [json.dumps({"event": "request.refused", "repeated": 2, "n": n, "pad": "x" * 200})
+                     for n in range(20)]
+            with self.assertLogs("prks.security_events", level="CRITICAL"):
+                handler.handle(logging.makeLogRecord({"msg": "\n".join(batch), "levelno": logging.INFO}))
+            with open(path, encoding="utf-8") as handle:
+                lines = [json.loads(line) for line in handle]
+            kept = [line for line in lines if line["event"] == "request.refused"]
+            self.assertGreater(len(kept), 0)
+            self.assertLess(len(kept), len(batch))
+            self.assertEqual([line["n"] for line in kept], list(range(len(kept))))
+            self.assertEqual(lines[-1]["event"], "log.capacity")
+            self.assertLessEqual(os.path.getsize(path), handler.daily_bytes)
+
     def test_the_capacity_line_latches_the_day_across_writes_and_restarts(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, security_events.FILE_NAME)
@@ -1039,6 +1056,27 @@ class RepeatTests(_Isolated):
             writer.join(10)
         self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
         self.assertEqual(self.lines()[-1]["event"], "auth.sign_out")
+
+    def test_a_failed_timer_start_is_tried_again_on_the_next_repeat(self) -> None:
+        start = threading.Thread.start
+        failures = [RuntimeError("can't start new thread")]
+
+        def start_once_failing(thread: threading.Thread) -> None:
+            if thread.name == "prks-security-repeats" and failures:
+                raise failures.pop()
+            start(thread)
+
+        with mock.patch.object(threading.Thread, "start", start_once_failing):
+            self.flood(security_events.REPEAT_BURST + 1)
+            self.assertIsNone(security_events._REPEATS._flusher)
+            self.flood(1)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and "repeated" not in self.lines()[-1]:
+            time.sleep(0.05)
+        self.assertEqual(self.lines()[-1]["repeated"], 2)
+        security_events.flush_repeats()
+        self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
 
     def test_out_of_order_writers_keep_since_before_time(self) -> None:
         key = security_events._key(Event.REQUEST_REFUSED, Outcome.REFUSED, "untrusted_host", None, None, None)

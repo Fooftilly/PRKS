@@ -552,14 +552,20 @@ class _FileHandler(logging.Handler):
         total = size + sum(length for _path, _day, length in kept)
         room_today = self.daily_bytes - _CAPACITY_RESERVE - today_bytes
         room_total = self.budget - _CAPACITY_RESERVE - total
-        if len(data) <= min(room_today, room_total):
+        room = min(room_today, room_total)
+        if len(data) <= room:
             full = False
         else:
             reason = "daily_share_full" if room_total >= len(data) else "budget_full"
-            data = (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8")
+            marker = (line(Event.LOG_CAPACITY, Outcome.FAILURE, reason=reason) + "\n").encode("utf-8")
+            # A batch of repeat lines keeps the whole lines that fit before the marker.
+            cut = data.rfind(b"\n", 0, max(room, 0))
+            data = data[:cut + 1] + marker
             full = True
             if len(data) > self.budget - total:
-                return True
+                data = marker
+                if len(data) > self.budget - total:
+                    return True
         try:
             _write_all(fd, data)
         except BaseException:
@@ -991,10 +997,15 @@ class _Repeats:
         return due
 
     def _wake_flusher(self) -> None:
+        """Start the timer that writes ended windows. The caller holds ``_lock``."""
         if self._flusher is None and not self._closed:
-            self._flusher = threading.Thread(target=self._flush_until_idle, name="prks-security-repeats",
-                                             daemon=True)
-            self._flusher.start()
+            flusher = threading.Thread(target=self._flush_until_idle, name="prks-security-repeats", daemon=True)
+            try:
+                flusher.start()
+            except RuntimeError:
+                # The next repeat tries again; the exit flush writes what is left meanwhile.
+                return
+            self._flusher = flusher
 
     def _next_end(self) -> Optional[float]:
         ends = [w.started + REPEAT_WINDOW_SECONDS for w in self._windows.values() if w.left_out]
