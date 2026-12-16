@@ -224,6 +224,7 @@ class FrontendResearchGraphTests(unittest.TestCase):
         # Only a narrow toolbar hides tool names; Reset layout discards the
         # arrangement, so its text never hides.
         self.assertIn("@container graph-toolbar (max-width: 36rem)", vue)
+        self.assertIn("button:has(svg) .research-graph__tool-label", vue)
         self.assertNotIn("compact-label", vue)
         self.assertIn('data-prks-role="graph-filters-toggle"', vue)
         self.assertIn('data-prks-role="graph-legend-toggle"', vue)

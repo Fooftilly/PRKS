@@ -1971,6 +1971,24 @@ class ResearchGraphChromeTests(_BrowserE2E):
         legend_btn.click()
         self.assertFalse(legend_panel.is_visible())
 
+    def test_narrow_toolbar_hides_tool_names_only_beside_a_rendered_icon(self):
+        server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        page.evaluate("() => { document.querySelector('.research-graph__toolbar').style.width = '20rem' }")
+        label_width = """(role) => document.querySelector(`[data-prks-role="${role}"] .research-graph__tool-label`)
+            .getBoundingClientRect().width"""
+        roles = ("graph-fit", "graph-filters-toggle", "graph-legend-toggle")
+        for role in roles:
+            page.wait_for_function(f"() => document.querySelector('[data-prks-role=\"{role}\"] svg')")
+            self.assertLessEqual(page.evaluate(label_width, role), 1, role)
+        page.evaluate(
+            """(roles) => roles.forEach((role) =>
+                document.querySelectorAll(`[data-prks-role="${role}"] svg`).forEach((icon) => icon.remove()))""",
+            roles,
+        )
+        for role in roles:
+            self.assertGreater(page.evaluate(label_width, role), 1, role)
+
     def test_escape_closes_filters_and_returns_focus(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
         self._open_graph(page)
