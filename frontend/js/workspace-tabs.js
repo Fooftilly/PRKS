@@ -2720,6 +2720,14 @@
         if (!wrap) return;
         const lr = list.getBoundingClientRect();
         const wr = wrap.getBoundingClientRect();
+        const activate = wrap.querySelector('.prks-workspace-tab__activate');
+        if (activate && wr.width > lr.width) {
+            // Wider than the strip: the title, not the far-side actions, stays in view.
+            const ar = activate.getBoundingClientRect();
+            const rtl = getComputedStyle(list).direction === 'rtl';
+            list.scrollLeft += rtl ? ar.right - lr.right : ar.left - lr.left;
+            return;
+        }
         if (wr.left < lr.left) list.scrollLeft += wr.left - lr.left - 8;
         else if (wr.right > lr.right) list.scrollLeft += wr.right - lr.right + 8;
     }
