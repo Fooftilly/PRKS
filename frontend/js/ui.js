@@ -6106,6 +6106,7 @@ async function mountFolderHierarchyControls(folder) {
                 div.className = 'result-item';
                 div.textContent = rowLabel(row);
                 div.onmousedown = (ev) => {
+                    if (ev.button !== 0) return;
                     ev.preventDefault();
                     hidden.value = String(row.id || '');
                     input.value = div.textContent || '';
@@ -6535,6 +6536,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
             create.className = 'result-item result-item--create';
             create.textContent = prksI18n.t('createForms.roleLink.quickCreate', { name: valRaw.trim() });
             create.onmousedown = (ev) => {
+                if (ev.button !== 0) return;
                 ev.preventDefault();
                 prksHideInlineComboboxResults(results);
                 comboboxOptions.onQuickCreate(valRaw.trim());
@@ -6578,6 +6580,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                     div.textContent = label;
                 }
                 div.onmousedown = (e) => {
+                    if (e.button !== 0) return;
                     e.preventDefault(); // Prevent input blur before click
                     input.value = label;
                     hidden.value = item.id;

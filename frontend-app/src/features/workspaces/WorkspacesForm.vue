@@ -141,10 +141,11 @@ async function duplicateItem(item: NamedWorkspaceSummary): Promise<void> {
 }
 
 async function setArchived(item: NamedWorkspaceSummary, archived: boolean): Promise<void> {
+  const at = activeIndex(item)
   listError.value = failed(await store.setArchived(item.id, archived))
   // The row and its focused button moved to the other list.
   await nextTick()
-  focusAfterListChange()
+  focusAfterListChange(at)
 }
 
 async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
@@ -154,18 +155,30 @@ async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
     confirmLabel: t('workspaces.deleteConfirmLabel'),
   })
   if (!confirmed) return
+  const at = activeIndex(item)
   listError.value = failed(await store.remove(item.id))
   // The row and its focused button are gone.
   await nextTick()
-  focusAfterListChange()
+  focusAfterListChange(at)
 }
 
-/** On a touch screen the name field would summon the keyboard over the list. */
-function focusAfterListChange(): void {
+function activeIndex(item: NamedWorkspaceSummary): number {
+  return activeItems.value.findIndex((other) => other.id === item.id)
+}
+
+/**
+ * On a touch screen the name field would summon the keyboard over the list,
+ * so focus goes to the open row that took the changed row's place (`at`), or
+ * to the archived list after a change there.
+ */
+function focusAfterListChange(at = 0): void {
   if (window.matchMedia?.('(pointer: coarse)').matches) {
-    const first = pane.value?.querySelector<HTMLElement>('button.prks-workspaces__open, .prks-workspaces__archived summary')
-    if (first) {
-      first.focus({ preventScroll: true })
+    const rows = [...(pane.value?.querySelectorAll<HTMLElement>('button.prks-workspaces__open') ?? [])]
+    const archived = pane.value?.querySelector<HTMLElement>('.prks-workspaces__archived summary') ?? undefined
+    const target = (at < 0 ? archived : rows[Math.min(at, rows.length - 1)]) ?? rows[0] ?? archived
+    if (target) {
+      target.focus({ preventScroll: true })
+      target.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
       return
     }
   }

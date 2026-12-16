@@ -1001,6 +1001,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             c.className = 'result-item result-item--create';
             c.textContent = prksI18n.t('folders.attach.createNamed', { name: rawQ });
             c.onmousedown = (ev) => {
+                if (ev.button !== 0) return;
                 ev.preventDefault();
                 void (async () => {
                     try {
@@ -1027,6 +1028,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                 div.className = 'result-item';
                 div.textContent = prksFolderRowLabel(f, folderRows);
                 div.onmousedown = (ev) => {
+                    if (ev.button !== 0) return;
                     ev.preventDefault();
                     input.value = prksFolderRowLabel(f, folderRows);
                     hidden.value = f.id;

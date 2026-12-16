@@ -10200,8 +10200,10 @@ class WorkspaceTilingTests(_BrowserE2E):
         page.keyboard.press("Escape")
 
     def test_workspace_overview_find_tab_on_phone(self):
-        _, page, _collector = self._start_app()
+        server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => window.prksNavigate('#/works/' + id)", server.ids["work_a"])
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
         for route in ("projects", "people", "playlists", "tags"):
             page.evaluate(
                 """route => window.prksNavigate('#/' + route, { target: 'new-tab', activate: true })""",
@@ -10223,6 +10225,17 @@ class WorkspaceTilingTests(_BrowserE2E):
             box = button.bounding_box()
             self.assertIsNotNone(box)
             self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+        parked = page.locator(".prks-workspace-tab.is-parked", has=page.locator(".prks-workspace-tab__split"))
+        parked.scroll_into_view_if_needed()
+        sizes = parked.evaluate("""tab => ({
+            activate: tab.querySelector('.prks-workspace-tab__activate').getBoundingClientRect().width,
+            title: tab.querySelector('.prks-workspace-tab__title').getBoundingClientRect().width,
+            split: tab.querySelector('.prks-workspace-tab__split').getBoundingClientRect().width,
+            close: tab.querySelector('.prks-workspace-tab__close').getBoundingClientRect().width,
+        })""")
+        self.assertGreaterEqual(sizes["activate"], 44, sizes)
+        self.assertGreaterEqual(sizes["title"], 40, sizes)
+        self.assertGreaterEqual(min(sizes["split"], sizes["close"]), 44, sizes)
         opener.click()
         search = page.locator("[data-prks-tab-filter]")
         search.fill("missing tab")
@@ -10232,11 +10245,11 @@ class WorkspaceTilingTests(_BrowserE2E):
         self.assertTrue(opener.evaluate("button => button === document.activeElement"))
         opener.click()
         self.assertEqual(search.input_value(), "")
-        search.fill("  ReSeArCh ")
+        search.fill("  ReSeArCh WoRk ")
         self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
         search.dispatch_event("keydown", {"key": "Escape", "isComposing": True})
         self.assertTrue(search.is_visible())
-        self.assertEqual(search.input_value(), "  ReSeArCh ")
+        self.assertEqual(search.input_value(), "  ReSeArCh WoRk ")
         search.fill("#/projects")
         self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
         search.press("Enter")

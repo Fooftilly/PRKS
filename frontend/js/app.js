@@ -5174,6 +5174,7 @@ function initForms() {
                         ? window.prksFolderRowLabel(f, folderModalFolders)
                         : String(f.title || 'Folder');
                     div.onmousedown = (ev) => {
+                        if (ev.button !== 0) return;
                         ev.preventDefault();
                         folderParentHidden.value = String(f.id || '');
                         folderParentInput.value = div.textContent || '';

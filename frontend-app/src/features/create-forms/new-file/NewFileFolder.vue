@@ -198,7 +198,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
             v-for="row in rows"
             :key="row.key"
             class="result-item"
-            @mousedown.prevent="pick(row)"
+            @mousedown.left.prevent="pick(row)"
           >{{ row.label }}</div>
         </div>
       </div>

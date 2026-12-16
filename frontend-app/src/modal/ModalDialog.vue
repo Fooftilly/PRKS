@@ -72,7 +72,7 @@ let observer: ResizeObserver | undefined
 
 function revealField(): void {
   const field = document.activeElement
-  if (!props.fitViewport || !(field instanceof HTMLInputElement) || !body.value?.contains(field)) return
+  if (!props.fitViewport || !(field instanceof HTMLElement) || !body.value?.contains(field)) return
   if (dialogState.active !== props.id) return
   const bounds = body.value.getBoundingClientRect()
   const rect = field.getBoundingClientRect()

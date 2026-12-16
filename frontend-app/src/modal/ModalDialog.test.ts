@@ -84,7 +84,7 @@ describe('ModalDialog', () => {
     expect(a.dataset.prksOpenGeneration).toBe('2')
   })
 
-  it('reveals an active input on keyboard resize only while its dialog is open', () => {
+  it.each(['input', 'button'])('reveals an active %s on keyboard resize only while its dialog is open', (tag) => {
     let resize = () => {}
     const disconnect = vi.fn()
     vi.stubGlobal('ResizeObserver', class {
@@ -95,11 +95,11 @@ describe('ModalDialog', () => {
     try {
       const wrapper = mount(ModalDialog, {
         props: { id: 'fit-modal', title: 'Test', fitViewport: true },
-        slots: { default: () => h('input') },
+        slots: { default: () => h(tag, { class: 'fit-target' }) },
         attachTo: document.body,
       })
       showDialog('fit-modal')
-      const field = wrapper.get('input').element
+      const field = wrapper.get('.fit-target').element as HTMLElement
       const reveal = vi.fn()
       field.scrollIntoView = reveal
       field.focus()
