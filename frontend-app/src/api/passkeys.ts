@@ -75,13 +75,17 @@ export class StepUpUnavailable extends Error {
   }
 }
 
-/** Run one step-up request; a sign-out or a server failure becomes {@link StepUpUnavailable}. */
-async function stepUpRequest<T>(send: () => Promise<T>): Promise<T> {
+/**
+ * Run one request of a step-up, or one read that decides whether to ask for
+ * a passkey; a sign-out, a server failure or an unreadable answer becomes
+ * {@link StepUpUnavailable}.
+ */
+export async function stepUpRequest<T>(send: () => Promise<T>): Promise<T> {
   try {
     return await send()
   } catch (error) {
     // An answer without a PRKS error body still carries its HTTP status; client-side failures carry 0.
-    if (error instanceof PrksApiError && (error.status === 401 || error.status >= 500)) {
+    if (error instanceof PrksApiError && (error.status === 401 || error.status >= 500 || error.code === 'invalid_response')) {
       throw new StepUpUnavailable(error.status === 401)
     }
     throw error

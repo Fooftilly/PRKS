@@ -331,3 +331,31 @@ it.each(['editor', 'reader'])('a member with the %s role is told backups are for
   expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.backup.ownerOnly'))
   expect(wrapper.get('#prks-backup-download-btn').attributes('disabled')).toBeUndefined()
 })
+
+it.each([
+  ['a 401', () => new Response(JSON.stringify({ error: 'not_authenticated' }), { status: 401,
+    headers: { 'Content-Type': 'application/json' } }), 'settings.account.sessionsSignedOut'],
+  ['a 503', () => new Response(JSON.stringify({ error: 'unavailable' }), { status: 503,
+    headers: { 'Content-Type': 'application/json' } }), 'settings.stepUp.unavailable'],
+  ['a proxy error page', () => new Response('<html>Bad gateway</html>', { status: 502,
+    headers: { 'Content-Type': 'text/html' } }), 'settings.stepUp.unavailable'],
+  ['a cut-off answer', () => new Response('{"auth_mode":"session","libr', { status: 200,
+    headers: { 'Content-Type': 'application/json' } }), 'settings.stepUp.unavailable'],
+  ['an answer without a role', () => json({ auth_mode: 'session', library: {} }), 'settings.stepUp.unavailable'],
+] as const)('a backup whose role check gets %s says so and asks for no passkey', async (_case, answer, key) => {
+  const handler = vi.fn(async (url: string) => String(url).endsWith('/api/session')
+    ? answer()
+    : json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 0 }))
+  vi.stubGlobal('fetch', handler)
+  vi.stubGlobal('prksRequest', handler)
+  const getPasskey = vi.fn(async () => ({ id: 'cred' }))
+  window.prksGetPasskey = getPasskey
+  const start = vi.fn(async () => readyStream())
+  window.prksStartBackupProgress = start
+  const wrapper = mountPanel(SettingsBackup)
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(getPasskey).not.toHaveBeenCalled()
+  expect(start).not.toHaveBeenCalled()
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe(t(key))
+})

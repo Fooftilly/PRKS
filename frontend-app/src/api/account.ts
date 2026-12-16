@@ -18,11 +18,16 @@ export async function getAuthMode(signal?: AbortSignal): Promise<AuthMode> {
   return mode
 }
 
-/** This session's role in the served Library, or null when the answer names none. */
-export async function getLibraryRole(signal?: AbortSignal): Promise<string | null> {
+export type LibraryRole = 'owner' | 'editor' | 'reader'
+
+/** This session's role in the served Library. */
+export async function getLibraryRole(signal?: AbortSignal): Promise<LibraryRole> {
   const payload = await prksApiRequest('/api/session', { signal })
   const role = (payload as { library?: { role?: unknown } } | null)?.library?.role
-  return typeof role === 'string' ? role : null
+  if (role !== 'owner' && role !== 'editor' && role !== 'reader') {
+    throw new PrksApiError(t('settings.account.loadFailed'), 200, 'invalid_response')
+  }
+  return role
 }
 
 function refusalReason(payload: unknown): string | undefined {

@@ -9,7 +9,7 @@ import {
   type BackupProgressEvent,
 } from './backup-format'
 import { getLibraryRole } from '../../api/account'
-import { ensureSteppedUp, stepUpFailure, withStepUp } from '../../api/passkeys'
+import { ensureSteppedUp, stepUpFailure, stepUpRequest, withStepUp } from '../../api/passkeys'
 import { RESTORE_CONFIRM_WORD, restoreSession, setRestoreHandler } from './restore-session'
 
 const downloadBusy = ref(false)
@@ -142,8 +142,7 @@ async function downloadBackup(): Promise<void> {
   backupAbort = abort
   try {
     // Only an owner may back up; nobody else is asked for a passkey that cannot grant it.
-    const role = await getLibraryRole(abort.signal)
-    if (role !== null && role !== 'owner') {
+    if (await stepUpRequest(() => getLibraryRole(abort.signal)) !== 'owner') {
       downloadStatus.value = () => t('settings.backup.ownerOnly')
       backupAbort = null
       downloadBusy.value = false
