@@ -710,12 +710,12 @@ class ContentionTests(_Isolated):
 class OverlappingAttachTests(_Isolated):
     """Of two overlapping attachments for one root, only the newest publishes a handler."""
 
-    def test_an_attempt_overtaken_after_its_check_publishes_nothing(self) -> None:
+    def test_an_attempt_overtaken_before_it_publishes_publishes_nothing(self) -> None:
         paused, go = threading.Event(), threading.Event()
         real = security_events._LOCK
 
         class PauseAfterCheck:
-            """Holds the first attempt after its second release of ``_LOCK``: the end of the check."""
+            """Holds the first attempt after its first release of ``_LOCK``: numbered, the file not opened yet."""
 
             def __init__(self) -> None:
                 self.releases = 0
@@ -729,7 +729,7 @@ class OverlappingAttachTests(_Isolated):
                 if threading.get_ident() != self.first:
                     return
                 self.releases += 1
-                if self.releases == 2:
+                if self.releases == 1:
                     paused.set()
                     go.wait(10)
 
@@ -750,6 +750,7 @@ class OverlappingAttachTests(_Isolated):
                 self.assertTrue(security_events.attach_file(root, {}))
                 go.set()
                 older.join(10)
+            self.assertEqual(results, [False])
             handlers = [h for h in security_events._LOGGER.handlers
                         if isinstance(h, security_events._FileHandler)]
             self.assertEqual(len(handlers), 1)
