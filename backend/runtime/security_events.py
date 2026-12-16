@@ -486,6 +486,7 @@ class _FileHandler(logging.Handler):
         deadline = time.monotonic() + _LOCK_WAIT_SECONDS
         lock = self.lock
         if lock is None or not lock.acquire(timeout=_LOCK_WAIT_SECONDS):
+            _REPEATS.release(getattr(record, "repeat_token", None))
             _write_failed()
             return True
         try:
@@ -921,6 +922,8 @@ class _Repeats:
         self._windows: dict[_Key, _Window] = {}
         # Batches an event's writer took and has not written yet; the exit flush writes those left.
         self._taken: dict[int, list[_Due]] = {}
+        # Batches a writer gave back unwritten; the next take or event writer takes them first.
+        self._returned: list[_Due] = []
         self._next_token = 0
         self._flusher: Optional[threading.Thread] = None
         self._closed = False
@@ -931,7 +934,7 @@ class _Repeats:
         """Whether to write this event now, and the token of the repeat lines due first (see ``claim``)."""
         with self._lock:
             mono = _monotonic()
-            token = self._hold(self._due(mono))
+            token = self._hold(self._take_returned() + self._due(mono))
             window = self._windows.get(key)
             if window is None:
                 if len(self._windows) >= REPEAT_KEYS_MAX:
@@ -947,6 +950,10 @@ class _Repeats:
             self._wake_flusher()
             return False, token
 
+    def hold(self, due: list[_Due]) -> Optional[int]:
+        with self._lock:
+            return self._hold(due)
+
     def _hold(self, due: list[_Due]) -> Optional[int]:
         if not due:
             return None
@@ -961,9 +968,27 @@ class _Repeats:
         with self._lock:
             return self._taken.pop(token, [])
 
+    def release(self, token: Optional[int]) -> None:
+        """Give back the batch held under ``token`` when its writer could not write it."""
+        if token is None:
+            return
+        with self._lock:
+            batch = self._taken.pop(token, [])
+            room = REPEAT_KEYS_MAX - len(self._returned)
+            self._returned.extend(batch[:room])
+            dropped = len(batch) > room
+            if self._returned:
+                self._wake_flusher()
+        if dropped:
+            _write_failed()
+
+    def _take_returned(self) -> list[_Due]:
+        returned, self._returned = self._returned, []
+        return returned
+
     def take(self, *, everything: bool = False) -> list[_Due]:
         with self._lock:
-            due: list[_Due] = []
+            due = self._take_returned()
             if everything:
                 for batch in self._taken.values():
                     due.extend(batch)
@@ -1008,6 +1033,8 @@ class _Repeats:
             self._flusher = flusher
 
     def _next_end(self) -> Optional[float]:
+        if self._returned:
+            return _monotonic()
         ends = [w.started + REPEAT_WINDOW_SECONDS for w in self._windows.values() if w.left_out]
         return min(ends) if ends else None
 
@@ -1042,7 +1069,8 @@ def _write_repeats(due: list[_Due]) -> None:
         handler = _STATE.file
     if handler is None:
         return
-    record = logging.LogRecord(LOGGER_NAME, logging.INFO, __file__, 0, "\n".join(_repeat_lines(due)), None, None)
+    record = logging.LogRecord(LOGGER_NAME, logging.INFO, __file__, 0, "", None, None)
+    record.repeat_token = _REPEATS.hold(due)
     handler.handle(record)
 
 

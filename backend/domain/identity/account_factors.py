@@ -248,6 +248,20 @@ def _record(event: Event, result: FactorResult, session: ValidSession, *, target
     return result
 
 
+_ACCESS_REFUSALS = {
+    FactorOutcome.NOT_AUTHENTICATED: Refusal.NOT_AUTHENTICATED,
+    FactorOutcome.STEP_UP_REQUIRED: Refusal.STEP_UP_REQUIRED,
+}
+
+
+def _record_access(result: FactorResult, session: ValidSession) -> FactorResult:
+    """``access.refused`` for an operation that records no ``auth.*`` event of its own."""
+    refusal = _ACCESS_REFUSALS.get(result.outcome)
+    if refusal is not None:
+        record_refusal(refusal, session.user_id, session.library_id)
+    return result
+
+
 def begin_step_up(db: Database, session: ValidSession, rp: RelyingParty, *,
                   lifetime: SessionLifetime = DEFAULT_LIFETIME) -> FactorResult:
     """The request options of a step-up for ``navigator.credentials.get``."""
@@ -261,7 +275,7 @@ def begin_step_up(db: Database, session: ValidSession, rp: RelyingParty, *,
         return FactorResult(FactorOutcome.DONE, options=passkeys.assertion_options(rp, challenge=challenge,
                                                                                    credential_ids=ids))
 
-    return _run(db, session, write)
+    return _record_access(_run(db, session, write), session)
 
 
 def step_up(db: Database, session: ValidSession, rp: RelyingParty, answer: object, *,
@@ -317,11 +331,8 @@ def begin_add_passkey(db: Database, session: ValidSession, rp: RelyingParty, nam
             challenge=challenge, existing=ids,
         ))
 
-    result = _run(db, session, write)
-    if result.outcome is FactorOutcome.STEP_UP_REQUIRED:
-        # The ceremony that follows records auth.passkey_add; this refusal ends before it.
-        record_refusal(Refusal.STEP_UP_REQUIRED, session.user_id, session.library_id)
-    return result
+    # The ceremony that follows records auth.passkey_add; a refusal here ends before it.
+    return _record_access(_run(db, session, write), session)
 
 
 def _name(raw: object) -> Optional[str]:
@@ -396,7 +407,7 @@ def rename_passkey(db: Database, session: ValidSession, passkey_id: uuid.UUID, n
             return FactorResult(FactorOutcome.NOT_FOUND)
         return FactorResult(FactorOutcome.DONE, passkey=_info(row))
 
-    return _run(db, session, write)
+    return _record_access(_run(db, session, write), session)
 
 
 def remove_passkey(db: Database, session: ValidSession, passkey_id: uuid.UUID, *,

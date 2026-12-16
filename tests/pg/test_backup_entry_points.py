@@ -98,6 +98,37 @@ class BackupJobTests(BackupTestCase):
                                        library=self.actor.library_id)
         self.assertEqual([r["state"] for r in self.runs()], ["published"])
 
+    def test_a_statement_postgresql_refuses_for_privilege_is_one_control_refusal(self) -> None:
+        class Refused(Exception):
+            sqlstate = "42501"
+
+        def chained(outer: Exception, cause: Exception) -> Exception:
+            outer.__cause__ = cause
+            return outer
+
+        failures = (
+            (chained(backup.BackupFailed("database", "refused"), Refused()), 1),
+            (Refused(), 1),
+            (chained(backup.BackupFailed("database", "lost"), DatabaseError("UNAVAILABLE", "lost", http_status=503)),
+             0),
+        )
+        user, library = self.actor.context.user_id, self.actor.library_id
+        for failure, control in failures:
+            with self.subTest(failure=failure, control=control):
+                self.sql("DELETE FROM prks.jobs")
+                self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
+                run = self.claim_backup_job()
+                with mock.patch.object(backup, "write_backup", side_effect=failure), \
+                        mock.patch.object(backup_jobs.security_events, "record") as record:
+                    with self.assertRaises(type(failure)):
+                        self.lane.backup(run)
+                events = [call.args[0] for call in record.call_args_list]
+                self.assertEqual(events.count(Event.BACKUP_CREATE), 1, record.call_args_list)
+                self.assertEqual(events.count(Event.CONTROL_REFUSED), control, record.call_args_list)
+                if control:
+                    record.assert_any_call(Event.CONTROL_REFUSED, SecurityOutcome.REFUSED, reason="database_privilege",
+                                           actor=user, library=library)
+
     def assert_refused_with_no_archive(self, run: JobRun) -> None:
         with self.assertRaises(backup.BackupFailed) as caught:
             self.lane.backup(run)

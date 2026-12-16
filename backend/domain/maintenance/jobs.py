@@ -48,7 +48,7 @@ import psycopg
 from backend.db.database import Database
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.db.errors import DatabaseError, failure_reason, map_database_error
-from backend.domain.identity.authorization import Capability
+from backend.domain.identity.authorization import Capability, record_privilege_refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.maintenance import backup, restore
@@ -350,10 +350,12 @@ class BackupMaintenance:
             outcome = Outcome.REFUSED if exc.reason == "originator_refused" else Outcome.FAILURE
             security_events.record(Event.BACKUP_CREATE, outcome, reason=exc.reason, actor=originator,
                                    library=library_id)
+            record_privilege_refusal(exc, originator, library_id)
             raise
         except Exception as exc:
             security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc), actor=originator,
                                    library=library_id)
+            record_privilege_refusal(exc, originator, library_id)
             raise
         security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, actor=originator, library=library_id)
         run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size})

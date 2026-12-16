@@ -249,6 +249,40 @@ class FirstPasskeyTests(IdentityTestCase):
     def challenge(self) -> Any:
         return self.run_sql("SELECT passkey_challenge FROM prks.account_setup_codes")[0]["passkey_challenge"]
 
+    def test_a_privilege_refusal_a_code_step_answers_itself_is_one_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.db.errors import DatabaseUnavailableError, map_database_error
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        cause = psycopg.errors.InsufficientPrivilege()
+        refused = map_database_error(cause)
+        refused.__cause__ = cause
+        steps: dict[str, Callable[[], object]] = {
+            "holder": lambda: setup_codes.passkey_options(self.db, self.code, NEW_PASSWORD, RP),
+            "options": lambda: setup_codes.passkey_options(self.db, self.code, NEW_PASSWORD, RP),
+            "spend holder": lambda: setup_codes.set_password(self.db, self.code, NEW_PASSWORD, rp=RP),
+            "spend": lambda: setup_codes.set_password(self.db, self.code, NEW_PASSWORD, rp=RP),
+            "first owner code": lambda: setup_codes.issue_for_new_owner(self.db, self.member),
+        }
+        for step, call in steps.items():
+            for failure, control in ((refused, 1), (DatabaseUnavailableError(sqlstate="57P01"), 0)):
+                with self.subTest(step=step, control=control):
+                    if "holder" in step:
+                        failing = mock.patch.object(setup_codes, "_holder", side_effect=failure)
+                    else:
+                        failing = mock.patch.object(self.db, "command", side_effect=failure)
+                    with failing, mock.patch.object(security_events, "record") as record:
+                        try:
+                            call()
+                        except type(failure):
+                            self.assertEqual(step, "first owner code")
+                    controls = [c for c in record.call_args_list if c.args[0] is Event.CONTROL_REFUSED]
+                    self.assertEqual(len(controls), control, record.call_args_list)
+                    if control:
+                        self.assertEqual(controls[0].kwargs["reason"], "database_privilege")
+
     def test_the_options_ask_for_user_verification_for_this_account(self) -> None:
         options = self.options()
         self.assertEqual((options["rp"]["id"], options["user"]["name"], options["user"]["id"]),
