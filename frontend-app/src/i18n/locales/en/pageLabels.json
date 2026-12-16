@@ -9,6 +9,8 @@
   "none": "none",
   "numberFromHere": "Number from here",
   "labelThisPage": "Label this page",
+  "editRange": "Edit range",
+  "editSummary": "Edit {{summary}}",
   "addRange": "Add range",
   "noRanges": "No ranges. The reader shows PDF page numbers.",
   "fromPage": "PDF page",
