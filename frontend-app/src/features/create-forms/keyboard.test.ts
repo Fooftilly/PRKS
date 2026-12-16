@@ -292,6 +292,30 @@ describe('create form keyboard completion', () => {
     expect(parents).toEqual(['F-S'])
   })
 
+  it('keeps a dismissed group list closed on load and ranks exact names ahead of partial hits', async () => {
+    install()
+    const w = stubs()
+    type Group = { id: string; name: string; parent_id?: string }
+    let finish!: (rows: Group[]) => void
+    const pending = new Promise<Group[]>(resolve => { finish = resolve })
+    w.prksEnsureAllGroupsCache = () => pending
+    show('group-modal')
+    const search = input('group-parent-search')
+    type(search, 'survey')
+    await flush()
+    expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
+    expect(dismissDialogInnerLayer('group-modal')).toBe(true)
+    finish([{ id: 'coast', name: 'Field surveys' }, { id: 's', name: 'Survey', parent_id: 'coast' }])
+    await flush()
+    expect(dismissDialogInnerLayer('group-modal')).toBe(false)
+    type(search, 'Survey')
+    await flush()
+    expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
+    expect(document.querySelector('#group-parent-results .prks-parent-option__path')?.textContent).toBe('Field surveys')
+    key(search, 'Enter')
+    expect(input('group-parent-id').value).toBe('s')
+  })
+
   it('offers an explicit Create group row and refuses an unpicked parent query (#467)', async () => {
     install()
     const w = stubs()
