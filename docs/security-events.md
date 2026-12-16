@@ -179,8 +179,9 @@ with the same `event`, `outcome`, `reason`, `actor`, `target` and
 `library` in 60 seconds per process. The rest of those 60 seconds becomes
 one line with `repeated` (how many it left out) and `since` (the first one
 left out). That line is written when the 60 seconds end, with the next
-event when that comes first, or at process exit. stderr keeps every event.
-A process tracks at most 4096 such groups; past that, every event reaches
+event when that comes first, or at process exit. When the write fails,
+the process keeps the line and tries again with the next event, or after
+one second. stderr keeps every event. A process tracks at most 4096 such groups; past that, every event reaches
 the file.
 
 The limit does not reserve space for other events. One group that stays

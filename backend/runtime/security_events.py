@@ -500,8 +500,9 @@ class _FileHandler(logging.Handler):
 
     def _emit_until(self, record: logging.LogRecord, deadline: float) -> None:
         token = getattr(record, "repeat_token", None)
+        batch = _REPEATS.claim(token)
         if token is not None:
-            lines = _repeat_lines(_REPEATS.claim(token)) + ([str(record.msg)] if record.msg else [])
+            lines = _repeat_lines(batch) + ([str(record.msg)] if record.msg else [])
             if not lines:
                 return
             record = logging.makeLogRecord({**record.__dict__, "msg": "\n".join(lines), "repeat_token": None})
@@ -510,9 +511,11 @@ class _FileHandler(logging.Handler):
             with self._locked(deadline):
                 full = self._append(data)
         except _PolicyConflict as exc:
+            _REPEATS.give_back(batch)
             _policy_conflict(exc.stored)
             return
         except Exception:
+            _REPEATS.give_back(batch)
             _write_failed()
             return
         if full:
@@ -924,6 +927,8 @@ class _Repeats:
         self._taken: dict[int, list[_Due]] = {}
         # Batches a writer gave back unwritten; the next take or event writer takes them first.
         self._returned: list[_Due] = []
+        # The timer tries returned batches again from here, so a file that keeps failing is not retried in a loop.
+        self._retry_at = 0.0
         self._next_token = 0
         self._flusher: Optional[threading.Thread] = None
         self._closed = False
@@ -970,10 +975,14 @@ class _Repeats:
 
     def release(self, token: Optional[int]) -> None:
         """Give back the batch held under ``token`` when its writer could not write it."""
-        if token is None:
+        self.give_back(self.claim(token))
+
+    def give_back(self, batch: list[_Due]) -> None:
+        """Keep a claimed batch whose write failed for the next writer or the timer."""
+        if not batch:
             return
         with self._lock:
-            batch = self._taken.pop(token, [])
+            self._retry_at = _monotonic() + REPEAT_RETRY_SECONDS
             room = REPEAT_KEYS_MAX - len(self._returned)
             self._returned.extend(batch[:room])
             dropped = len(batch) > room
@@ -1033,9 +1042,9 @@ class _Repeats:
             self._flusher = flusher
 
     def _next_end(self) -> Optional[float]:
-        if self._returned:
-            return _monotonic()
         ends = [w.started + REPEAT_WINDOW_SECONDS for w in self._windows.values() if w.left_out]
+        if self._returned:
+            ends.append(self._retry_at)
         return min(ends) if ends else None
 
     def _flush_until_idle(self) -> None:
@@ -1053,6 +1062,7 @@ class _Repeats:
 
 
 REPEAT_WINDOW_SECONDS = 60.0
+REPEAT_RETRY_SECONDS = 1.0
 REPEAT_BURST = 20
 REPEAT_KEYS_MAX = 4096
 _REPEATS = _Repeats()
