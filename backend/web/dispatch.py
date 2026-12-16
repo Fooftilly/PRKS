@@ -82,11 +82,15 @@ CONTENT_SECURITY_POLICY = "; ".join((
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    # Browsers that know report-to ignore report-uri; report-to needs HTTPS.
+    "report-uri /csp-report",
+    "report-to csp",
 ))
 SECURITY_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
     ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
+    ("Reporting-Endpoints", 'csp="/csp-report"'),
     ("Referrer-Policy", "no-referrer"),
 )
 

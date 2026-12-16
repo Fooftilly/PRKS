@@ -123,9 +123,9 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 80 | 28 | 149 |
+| Verified | 41 | 80 | 29 | 150 |
 | Partial | 13 | 38 | 29 | 80 |
-| Missing | 1 | 1 | 14 | 16 |
+| Missing | 1 | 1 | 13 | 15 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
 | Planned | 0 | 1 | 0 | 1 |
@@ -134,7 +134,7 @@ the Compose acceptance run checks the deployed roles,
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
 121 are verified (68%). Of the 74
-applicable Level 3 rows, 28 are verified. N/A means only that the
+applicable Level 3 rows, 29 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,7 +143,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 33 | 2 |
+| Adopt | 32 | 2 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 1 |
@@ -234,7 +234,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.4.4 | 2 | Partial | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | The row covers every response. Uvicorn's own 400 for an unparsable head (before dispatch, `docs/https.md`) and responses the D4 proxy writes are not covered. Check them on a disposable D4 deployment, or propose an exception for non-renderable error responses | #1786 |
 | 3.4.5 | 2 | Verified | `Referrer-Policy: no-referrer`. `tests/pg/test_server_api_freshness.py` | | |
 | 3.4.6 | 2 | Partial | `frame-ancestors 'none'` on every response `finalize` writes and on the 503 busy answer | Same scope gap as 3.4.4: the pre-dispatch Uvicorn 400 and D4 proxy responses | #1786 |
-| 3.4.7 | 3 | Missing | No `report-to` or `report-uri` directive (`dispatch.CONTENT_SECURITY_POLICY`) | **Adopt:** a bounded, rate-limited report endpoint that logs metadata only, as a security event | #1787 |
+| 3.4.7 | 3 | Verified | Every response names a report location: CSP `report-uri /csp-report` and `report-to csp` with `Reporting-Endpoints` (`dispatch.CONTENT_SECURITY_POLICY`). `POST /csp-report` is public, reads at most 16 KiB, records one `csp.violation` event with the directive name only, and records at most 60 per minute per process (`tests/test_csp_reports.py`) | | #1787 |
 | 3.4.8 | 3 | Missing | No `Cross-Origin-Opener-Policy` header | **Adopt:** `Cross-Origin-Opener-Policy: same-origin` on every HTML response; check the YouTube player and the PDF viewer | #1786 |
 | 3.5.1 | 1 | Verified | Origin and `Sec-Fetch-Site` check on every `/api/` mutation, sign-in included (`session.origin_allowed`). `tests/pg/test_http_admission.py`, `test_http_trust.py` | | |
 | 3.5.2 | 1 | N/A | PRKS does not rely on CORS preflight; 3.5.1 applies | | |
@@ -920,7 +920,7 @@ criteria with negative tests. Where an owner is already in the order of
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1784 | 8.3.2, 14.2.7 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
-| #1787 | 3.4.7, 6.3.5, 6.3.7, 16.3.2 (L3 condition) |
+| #1787 | 6.3.5, 6.3.7, 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |

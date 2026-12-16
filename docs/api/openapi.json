@@ -17473,6 +17473,106 @@
         ]
       }
     },
+    "/csp-report": {
+      "post": {
+        "operationId": "cspReport",
+        "summary": "Receive a Content Security Policy violation report",
+        "tags": [
+          "probes"
+        ],
+        "description": "Public: no session. The browser sends it for the report-uri and report-to directives.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/csp-report": {
+              "schema": {
+                "type": [
+                  "object",
+                  "array"
+                ]
+              }
+            }
+          },
+          "description": "A report-uri report (application/csp-report) or a Reporting API list (application/reports+json)."
+        },
+        "responses": {
+          "204": {
+            "description": "Received. Each report is one csp.violation event naming the directive, within the per-process limit.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Always no-store.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a report.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The body stalled.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "No Content-Length.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 16384 bytes.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not application/csp-report or application/reports+json.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "healthz",

@@ -128,6 +128,7 @@ class Event(Enum):
     BACKUP_RESTORE = "backup.restore"
     CONTROL_REFUSED = "control.refused"
     CONFIG_CHANGE = "config.change"
+    CSP_VIOLATION = "csp.violation"
 
 
 class Outcome(Enum):
