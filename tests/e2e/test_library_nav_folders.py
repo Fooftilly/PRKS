@@ -266,7 +266,17 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         self.wait_folder_title(page, LIBRARY_NAV_EPISTEMOLOGY, ids["epistemology"])
 
         self.open_switcher(page)
-        page.fill("#prks-folder-nav-filter", "AI")
+        # Keep the native field and caret while filtering in a short viewport.
+        field = page.locator("#prks-folder-nav-filter")
+        page.set_viewport_size({"width": 390, "height": 402})
+        field.fill("AI")
+        field.press("Home")
+        field.press("z")
+        panel.locator(".prks-folder-nav__empty").wait_for()
+        self.assertEqual(field.evaluate("el => el.selectionStart"), 1)
+        self.assertTrue(field.evaluate("el => el === document.activeElement"))
+        self.assertTrue(panel.evaluate("el => el.getBoundingClientRect().bottom <= innerHeight"))
+        field.fill("AI")
         page.wait_for_function(
             """() => {
                 const opts = [...document.querySelectorAll('#prks-folder-nav-listbox [role="option"]')];
