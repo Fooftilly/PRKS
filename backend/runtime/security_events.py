@@ -823,6 +823,7 @@ def detach() -> None:
                 if handler is _STATE.file:
                     handler.close()
         _STATE.stderr = _STATE.file = None
+        _LOGGER.propagate = True
         _STATE.file_path = None
         _STATE.process = "unknown"
         _STATE.write_failed = False
