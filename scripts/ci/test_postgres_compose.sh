@@ -508,6 +508,8 @@ docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web
 wait_for 60 "web to refuse the expired role" \
   bash -c '"$@" logs web 2>&1 | grep -q "the role.s VALID UNTIL time may have passed"' sh "${compose[@]}"
 [[ "$(readyz)" != 200 ]] || fail "web is ready although its role has expired"
+# Its restart loop would read the new URL file before the rotation recreates it, a start too many.
+"${compose[@]}" stop web >/dev/null
 "$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
   || fail "scripts/rotate-db-password prks failed for an expired role"
 password="$(cat "$temp/db_password")"
@@ -535,7 +537,7 @@ grep -q "migrate: warning: The password of database role prks_owner expires on .
   || fail "migrate did not warn ten days before its role expires: $out"
 wait_settled 24
 pass "rotating passwords: URLs keep verify-full, each is checked in its own service, each renews VALID UNTIL, an expired role is refused at start and renewed, a near expiry warns, the old password is refused"
-# --- forwarding to a separate log server (docker-compose.log-forwarding.yml) ---------
+# --- forwarding to a separate log server (docs/security-events.md, "Forwarding") -----
 
 log_sink() {
   # log_sink DIR PORT OUT: a TLS syslog server with DIR's certificate; it appends what it receives to OUT.
@@ -566,7 +568,12 @@ PY
 sink_port=$((port + 1))
 disposable_tls "$temp/log-sink"
 disposable_tls "$temp/log-sink-other"
-compose_forward=("${compose_ca[@]}" --file "$root/docker-compose.log-forwarding.yml")
+awk '/^<!-- compose-log-forwarding:/ { found = 1; next }
+     found && /^```yaml$/ { inside = 1; next }
+     inside && /^```$/ { exit }
+     inside { print }' "$root/docs/security-events.md" > "$temp/compose.log-forwarding.yml"
+grep -q "driver: syslog" "$temp/compose.log-forwarding.yml" || fail "docs/security-events.md has no forwarding block"
+compose_forward=("${compose_ca[@]}" --file "$temp/compose.log-forwarding.yml")
 export PRKS_LOG_FORWARD_ADDRESS="127.0.0.1:$sink_port" PRKS_LOG_FORWARD_CA_FILE="$temp/log-sink/cert.pem"
 log_sink "$temp/log-sink" "$sink_port" "$temp/forwarded.log"
 docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web worker \
