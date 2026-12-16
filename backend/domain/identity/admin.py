@@ -1004,10 +1004,14 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Restore ``--archive`` over ``--library`` as ``--owner`` (§11.4), from a private copy."""
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance import restore
+    from backend.domain.maintenance.format import is_library_id
 
     if not os.path.isfile(args.archive):
         io.refuse("The --archive file does not exist.")
         return EXIT_USAGE
+
+    # Text that is not a Library id stays out of the security log.
+    library = args.library if is_library_id(args.library) else None
 
     def run() -> int:
         root = _real_root(args.root)
@@ -1018,11 +1022,11 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except UnsupportedTextError:
             rows = []
         except DatabaseError:
-            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason="unavailable", library=args.library)
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason="unavailable", library=library)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         if not rows:
-            security_events.record(Event.BACKUP_RESTORE, Outcome.REFUSED, reason="no_account", library=args.library)
+            security_events.record(Event.BACKUP_RESTORE, Outcome.REFUSED, reason="no_account", library=library)
             io.refuse("No account has that login.")
             return EXIT_REFUSED
         try:
@@ -1031,18 +1035,18 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
                                                  owner_user_id=rows[0]["id"],
                                                  staging_dir=backup_jobs.restore_dir(root))
         except restore.RestoreFailed as exc:
-            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=args.library)
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=library)
             io.refuse(f"The restore failed ({exc.reason}): {exc.message}")
             return EXIT_REFUSED
         except backup_jobs.CopyFailed as exc:
-            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=args.library)
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=library)
             io.refuse(f"The archive could not be copied into the data root ({exc.reason}); nothing was changed.")
             return EXIT_REFUSED
         except Exception as exc:
             security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=failure_reason(exc),
-                                   library=args.library)
+                                   library=library)
             raise
-        security_events.record(Event.BACKUP_RESTORE, Outcome.SUCCESS, library=args.library)
+        security_events.record(Event.BACKUP_RESTORE, Outcome.SUCCESS, library=library)
         io.say(f"Restored the Library (epoch {result.epoch}); {result.objects_held} replaced file(s) are held. "
                "The worker rebuilds search.")
         return EXIT_OK

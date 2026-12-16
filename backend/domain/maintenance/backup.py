@@ -42,7 +42,6 @@ import contextlib
 import hashlib
 import json
 import os
-import re
 import time
 import uuid
 import zipfile
@@ -66,6 +65,7 @@ from backend.domain.maintenance.format import (
     IO_CHUNK_SIZE,
     MANIFEST_NAME,
     USERS_MEMBER,
+    is_library_id,
     object_references,
     schema_fingerprint,
     table_member,
@@ -84,7 +84,6 @@ from backend.storage.objects import (
 # expired (§11.4).
 DEFAULT_LEASE_SECONDS = 300
 
-_LIBRARY_ID_RE = re.compile(r"^LIB-[0-9A-F]{32}$")
 
 # Phases a test can pause at (see ``hooks``).
 PHASE_LOCKED = "locked"
@@ -455,7 +454,7 @@ def write_backup(
     ``hooks`` maps a phase name to a callable run when the backup reaches it
     (tests pause there).
     """
-    if not _LIBRARY_ID_RE.fullmatch(library_id):
+    if not is_library_id(library_id):
         raise ValueError("invalid library id")
     hooks = hooks or {}
     with maintenance_connection(conninfo) as conn:

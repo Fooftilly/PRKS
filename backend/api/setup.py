@@ -53,6 +53,7 @@ from backend.api.session import (
     ANSWERED,
     HttpRequest,
     Reply,
+    database_unavailable,
     origin_matches,
     refused_request,
     transport_allowed,
@@ -88,8 +89,8 @@ def _error(status: int, error: str, **extra: Any) -> Reply:
 def _state(phase: SetupPhase) -> Reply:
     try:
         return Reply(200, {"state": phase.state(), "storage": phase.storage_choice()})
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc)
 
 
 def _refusal(exc: RootPairingRefused) -> Reply:
@@ -163,8 +164,8 @@ def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         return _refusal(exc)
     except StorageRootError as exc:
         return _error(409, "storage_refused", reason=exc.reason, message=exc.message)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc)
     return Reply(200, {"folder": chosen.root, "created": chosen.created, "restart_required": True})
 
 

@@ -236,7 +236,7 @@ def ndjson(payload: dict[str, Any]) -> bytes:
 def progress(req: Request) -> Response:
     """``POST /api/backups/progress``: NDJSON progress lines until the backup job ends."""
     from backend.api.session import record_route_refusal
-    from backend.domain.identity.authorization import AccessRefused
+    from backend.domain.identity.authorization import AccessRefused, record_privilege_refusal
     from backend.domain.maintenance import jobs as backup_jobs
 
     library, ctx = req.library, req.ctx
@@ -256,6 +256,7 @@ def progress(req: Request) -> Response:
         except Exception as exc:
             if isinstance(exc, AccessRefused):
                 record_route_refusal(exc, ctx)
+            record_privilege_refusal(exc, ctx.user_id, ctx.library_id)
             LOGGER.error("backup_progress_failed error_type=%s request_id=%s",
                          safe_error_type(exc), safe_log_id(req.request_id))
             write_line({"phase": "failed", "percent": 0, "error": "Backup could not be created."})

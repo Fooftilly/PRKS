@@ -131,7 +131,13 @@ from typing import Any, Optional, Union
 from backend.db.errors import DatabaseError, TransientDatabaseError
 from backend.domain.identity import account_factors, credentials, login as login_module, sessions, setup_codes
 from backend.domain.identity.account_factors import FactorOutcome, FactorResult, PasskeyInfo
-from backend.domain.identity.authorization import AccessRefused, Capability, Refusal, record_refusal
+from backend.domain.identity.authorization import (
+    AccessRefused,
+    Capability,
+    Refusal,
+    record_privilege_refusal,
+    record_refusal,
+)
 from backend.domain.identity.credentials import ChangeOutcome, EndOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, LoginResult, login
@@ -286,6 +292,13 @@ def refused_request(code: str) -> Reply:
     """403 for a transport or origin refusal before admission, recorded as ``request.refused``."""
     security_events.record(Event.REQUEST_REFUSED, SecurityOutcome.REFUSED, reason=code)
     return _error(403, code)
+
+
+def database_unavailable(exc: BaseException, session: Optional[ValidSession] = None) -> Reply:
+    """503 for a database failure a handler answers itself; a privilege refusal is still a ``control.refused`` event."""
+    record_privilege_refusal(exc, None if session is None else session.user_id,
+                             None if session is None else session.library_id)
+    return _UNAVAILABLE
 
 
 def _access_refused(refusal: Refusal, session: Optional[ValidSession]) -> Reply:
@@ -538,8 +551,8 @@ def _get_session(auth: WebAuth, request: HttpRequest) -> Reply:
         body, epoch = _session_payload(auth, session)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     return Reply(200, body, ((EPOCH_HEADER, str(epoch)),))
 
 
@@ -639,9 +652,9 @@ def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
     if presented is not None:
         try:
             revoked = sessions.revoke_session(auth.db, presented, lifetime=auth.settings.lifetime)
-        except DatabaseError:
+        except DatabaseError as exc:
             security_events.record(Event.SIGN_OUT, SecurityOutcome.FAILURE, reason="unavailable")
-            return _UNAVAILABLE
+            return database_unavailable(exc)
         if revoked is not None and revoked.live:
             security_events.record(Event.SIGN_OUT, SecurityOutcome.SUCCESS, actor=revoked.user_id,
                                    library=revoked.library_id)
@@ -681,8 +694,8 @@ def _member_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSe
         library_query(auth.db, RequestContext.for_session(session), _current_epoch)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     return session
 
 
@@ -696,8 +709,8 @@ def _list_sessions(auth: WebAuth, request: HttpRequest) -> Reply:
         return session
     try:
         rows = sessions.list_user_sessions(auth.db, session.user_id, lifetime=auth.settings.lifetime)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     return Reply(200, {"sessions": [
         {"id": str(row.session_id), "created_at": _iso(row.created_at), "last_used_at": _iso(row.last_used_at),
          "expires_at": _iso(row.expires_at), "current": row.session_id == session.session_id}
@@ -782,8 +795,8 @@ def _owner_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSes
                       capability=Capability.ADMIN_LIBRARY)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     return session
 
 
@@ -795,8 +808,8 @@ def _list_member_sessions(auth: WebAuth, request: HttpRequest, member_id: str) -
         rows = credentials.list_member_sessions(auth.db, session, member_id, lifetime=auth.settings.lifetime)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     if rows is None:
         return _error(404, "not_found")
     return Reply(200, {"sessions": [
@@ -857,8 +870,8 @@ def _list_factors(auth: WebAuth, request: HttpRequest) -> Reply:
         return session
     try:
         found = account_factors.factors(auth.db, session, lifetime=auth.settings.lifetime)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     if found is None:
         return _refused(Refusal.NOT_AUTHENTICATED)
     return Reply(200, {"passkeys": [_passkey_body(key) for key in found.passkeys],
@@ -1103,8 +1116,8 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         return _authorized(auth, request, session, capability, fenced, epoch)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
 
 
 def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
