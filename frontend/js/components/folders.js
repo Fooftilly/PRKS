@@ -792,6 +792,13 @@ function prksWorkFolderEsc(s) {
         .replace(/"/g, '&quot;');
 }
 
+/** Names a Work's folder by its full path, so folders with one title stay apart. */
+function prksShowWorkFolderPath(el, work, rows) {
+    if (!el || !work || !work.folder_id || !Array.isArray(rows)) return;
+    const path = prksFolderPathLabel(work.folder_id, new Map(rows.map((folder) => [folder.id, folder])));
+    if (path) el.textContent = path;
+}
+
 function renderFolderAttachControlsHtml(work, ownerCtx) {
     const wid = work && work.id ? String(work.id) : '';
     if (!wid) return '';
@@ -800,7 +807,7 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const editing = !!(ctx && ctx.ui && ctx.ui.workFolderEditing);
     const currentSummary = current
-        ? `<span class="meta-row">${prksWorkFolderEsc(prksI18n.t('folders.attach.folderLabel'))}</span> <a href="#/folders/${encodeURIComponent(
+        ? `<span class="meta-row">${prksWorkFolderEsc(prksI18n.t('folders.attach.folderLabel'))}</span> <a id="prks-work-folder-current" href="#/folders/${encodeURIComponent(
               current
           )}" class="route-sidebar__link">${prksWorkFolderEsc(currentTitle || current)}</a>`
         : '<span class="meta-row">' + prksWorkFolderEsc(prksI18n.t('folders.attach.none')) + '</span>';
@@ -812,13 +819,11 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
           })
         : prksWorkFolderEsc(prksI18n.t('folders.attach.searchHint'));
 
-    const summaryTitleAttr = current ? ` title="${prksWorkFolderEsc(currentTitle || current)}"` : '';
-
     if (!editing) {
         return `
         <div class="doc-meta-card prks-work-folder-card prks-work-folder-card--compact">
             <div class="card-heading-row">
-                <span class="prks-work-folder-summary" data-prks-role="work-folder-read"${summaryTitleAttr}>
+                <span class="prks-work-folder-summary" data-prks-role="work-folder-read">
                     ${currentSummary}
                 </span>
                 <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-folder-edit-btn" aria-expanded="false">${prksWorkFolderEsc(prksI18n.t('common.action.edit'))}</button>
@@ -900,11 +905,15 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     // Settle the closed card too: Edit must already be inert when a cached Work
     // page mounts offline, not only after the next connectivity event.
     prksApplyWorkFolderOfflineState(ctx);
-    if (!editing) return;
-    // An editor left open across a disconnect keeps its draft on screen, but it
-    // must not go to the network for the folder catalog.
-    if (!prksFolderRuntimeOnline()) {
-        prksApplyWorkFolderOfflineState(ctx);
+    // Offline, the card keeps the folder title and an open editor keeps its
+    // draft: neither goes to the network for the folder catalog.
+    if (!prksFolderRuntimeOnline()) return;
+    if (!editing) {
+        const summary = document.getElementById('prks-work-folder-current');
+        if (summary) {
+            const rows = await fetchFolders();
+            if (folderStill()) prksShowWorkFolderPath(summary, work, rows);
+        }
         return;
     }
 
@@ -943,11 +952,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     let folderRows = await fetchFolders();
     if (typeof prksApplyOwnedWorkEntity === 'function' && !prksApplyOwnedWorkEntity(ctx, wid)) return;
     if (!Array.isArray(folderRows)) folderRows = [];
-    if (currentPath && folderStill()) {
-        const byId = new Map(folderRows.map((folder) => [folder.id, folder]));
-        const path = prksFolderPathLabel(work.folder_id, byId);
-        if (path) currentPath.textContent = path;
-    }
+    if (folderStill()) prksShowWorkFolderPath(currentPath, work, folderRows);
     // The catalog read can straddle a disconnect; settle again on the result.
     prksApplyWorkFolderOfflineState(ctx);
 
