@@ -338,6 +338,10 @@ def _public(request: Request) -> Response:
     found = request.app.routes.resolve(request.method, normalized)
     if isinstance(found, Match) and not _is_api_pattern(found.route.pattern):
         return found.route.handler(request)
+    if not isinstance(found, Match) and found.allowed and not _is_api_pattern(normalized):
+        answer = error_response(405, "Method Not Allowed")
+        answer.headers.append(("Allow", ", ".join(found.allowed)))
+        return answer
     if request.method in ("GET", "HEAD"):
         return serve_frontend(request)
     return error_response(405, "Method Not Allowed")

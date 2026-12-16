@@ -19529,7 +19529,19 @@ export interface operations {
         /** @description A report-uri report (application/csp-report) or a Reporting API list (application/reports+json). */
         requestBody: {
             content: {
-                "application/csp-report": Record<string, never> | unknown[];
+                "application/csp-report": {
+                    "csp-report": {
+                        "effective-directive"?: string;
+                        "violated-directive"?: string;
+                    };
+                };
+                "application/reports+json": {
+                    body: {
+                        effectiveDirective?: string;
+                    };
+                    /** @description Only csp-violation reports are recorded. */
+                    type?: string;
+                }[];
             };
         };
         responses: {

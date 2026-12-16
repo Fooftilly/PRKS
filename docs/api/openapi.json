@@ -17498,10 +17498,48 @@
           "content": {
             "application/csp-report": {
               "schema": {
-                "type": [
-                  "object",
-                  "array"
-                ]
+                "type": "object",
+                "required": [
+                  "csp-report"
+                ],
+                "properties": {
+                  "csp-report": {
+                    "type": "object",
+                    "properties": {
+                      "effective-directive": {
+                        "type": "string"
+                      },
+                      "violated-directive": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "application/reports+json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "body"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "Only csp-violation reports are recorded."
+                    },
+                    "body": {
+                      "type": "object",
+                      "properties": {
+                        "effectiveDirective": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           },

@@ -34,6 +34,24 @@ REPORTING = [
 ]
 
 
+class _Timers:
+    """Records each timer the budget starts instead of running it."""
+
+    def __init__(self) -> None:
+        self.started: list[tuple[float, Any]] = []
+
+    def __call__(self, delay: float, fn: Any) -> Any:
+        recorder = self
+
+        class _Started:
+            daemon = False
+
+            def start(self) -> None:
+                recorder.started.append((delay, fn))
+
+        return _Started()
+
+
 class CspReportTests(unittest.TestCase):
     def setUp(self) -> None:
         self.app = App(bind_host="127.0.0.1", trusted_hosts=frozenset(), auth=object())  # type: ignore[arg-type]
@@ -81,6 +99,35 @@ class CspReportTests(unittest.TestCase):
         self.assertNotIn("example.test", repr(self.record.call_args_list))
         self.assertNotIn("note text", repr(self.record.call_args_list))
 
+    def test_the_published_contract_accepts_each_format_under_its_own_media_type(self) -> None:
+        from jsonschema import Draft202012Validator
+
+        with open(os.path.join(_PROJECT, "docs", "api", "openapi.json"), encoding="utf-8") as handle:
+            spec = json.load(handle)
+        content = spec["paths"]["/csp-report"]["post"]["requestBody"]["content"]
+        self.assertEqual(set(content), {"application/csp-report", "application/reports+json"})
+        for media_type, report, other in (("application/csp-report", LEGACY, REPORTING),
+                                          ("application/reports+json", REPORTING, LEGACY)):
+            with self.subTest(media_type=media_type):
+                validator = Draft202012Validator(content[media_type]["schema"])
+                self.assertEqual(list(validator.iter_errors(report)), [])
+                self.assertNotEqual(list(validator.iter_errors(other)), [])
+                self.assertEqual(self.post(report, media_type)[0], 204)
+                self.assertEqual(self.post(other, media_type)[0], 400)
+
+    def test_another_method_is_405_naming_post(self) -> None:
+        for method in ("GET", "HEAD", "PUT", "DELETE"):
+            with self.subTest(method=method):
+                conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)
+                try:
+                    conn.request(method, "/csp-report")
+                    response = conn.getresponse()
+                    response.read()
+                finally:
+                    conn.close()
+                self.assertEqual((response.status, response.headers["Allow"]), (405, "POST"))
+        self.assertEqual(self.recorded(), [])
+
     def test_a_violated_directive_with_its_sources_keeps_only_the_name(self) -> None:
         self.post({"csp-report": {"violated-directive": "style-src 'self' https://x.test"}})
         self.assertEqual(self.recorded()[0][2], {"reason": "style-src"})
@@ -104,7 +151,7 @@ class CspReportTests(unittest.TestCase):
 
     def test_reports_past_the_minute_budget_are_answered_and_not_recorded(self) -> None:
         now = [0.0]
-        with patch.object(csp_reports, "_BUDGET", csp_reports._Budget(clock=lambda: now[0])):
+        with patch.object(csp_reports, "_BUDGET", csp_reports._Budget(clock=lambda: now[0], timer=_Timers())):
             for _ in range(csp_reports.REPORTS_PER_MINUTE + 5):
                 self.assertEqual(self.post(LEGACY)[0], 204)
             self.assertEqual(self.record.call_count, csp_reports.REPORTS_PER_MINUTE)
@@ -113,6 +160,31 @@ class CspReportTests(unittest.TestCase):
                 self.assertEqual(self.post(LEGACY)[0], 204)
         self.assertEqual(logs.output, ["WARNING:prks.server:csp_reports_dropped count=5"])
         self.assertEqual(self.record.call_count, csp_reports.REPORTS_PER_MINUTE + 1)
+
+    def test_drops_are_logged_once_when_the_window_ends_with_no_later_report(self) -> None:
+        now, timers = [0.0], _Timers()
+        budget = csp_reports._Budget(clock=lambda: now[0], timer=timers)
+        with patch.object(csp_reports, "_BUDGET", budget):
+            now[0] = 10.0
+            for _ in range(csp_reports.REPORTS_PER_MINUTE + 5):
+                self.assertEqual(self.post(LEGACY)[0], 204)
+        self.assertEqual([delay for delay, _fn in timers.started], [50.0])
+        now[0] = 60.0
+        with self.assertLogs("prks.server", "WARNING") as logs:
+            timers.started[0][1]()
+            budget.take()
+            budget.close()
+        self.assertEqual(logs.output, ["WARNING:prks.server:csp_reports_dropped count=5"])
+
+    def test_drops_of_the_current_window_are_logged_at_exit(self) -> None:
+        budget = csp_reports._Budget(clock=lambda: 0.0, timer=_Timers())
+        for _ in range(csp_reports.REPORTS_PER_MINUTE + 2):
+            budget.take()
+        with self.assertLogs("prks.server", "WARNING") as logs:
+            budget.window_ended()
+            budget.close()
+            budget.close()
+        self.assertEqual(logs.output, ["WARNING:prks.server:csp_reports_dropped count=2"])
 
     def test_every_response_names_the_report_endpoint(self) -> None:
         conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)

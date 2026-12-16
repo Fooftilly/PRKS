@@ -9,10 +9,12 @@ recorded; the rest are answered alike and counted in the error log.
 
 from __future__ import annotations
 
+import atexit
 import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import Any, Optional
 
 from backend.api_contract.operation import Header, Operation, Param, Reply, body, plain
@@ -30,6 +32,7 @@ PATH = "/csp-report"
 ENDPOINT = "csp"
 MAX_REPORT_BYTES = 16 * 1024
 REPORTS_PER_MINUTE = 60
+WINDOW_SECONDS = 60.0
 
 # report-uri sends application/csp-report; report-to sends application/reports+json.
 _LEGACY = "application/csp-report"
@@ -44,8 +47,10 @@ _DIRECTIVES = frozenset({
 class _Budget:
     """A fixed one-minute window per process: enough to see a pattern, too few to fill the log."""
 
-    def __init__(self, clock: Any = time.monotonic) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic,
+                 timer: Callable[[float, Callable[[], None]], Any] = threading.Timer) -> None:
         self._clock = clock
+        self._timer = timer
         self._lock = threading.Lock()
         self._start = clock()
         self._used = 0
@@ -54,18 +59,45 @@ class _Budget:
     def take(self) -> bool:
         with self._lock:
             now = self._clock()
-            if now - self._start >= 60:
-                if self._dropped:
-                    LOGGER.warning("csp_reports_dropped count=%s", self._dropped)
-                self._start, self._used, self._dropped = now, 0, 0
+            ended = 0
+            if now - self._start >= WINDOW_SECONDS:
+                ended, self._dropped = self._dropped, 0
+                self._start, self._used = now, 0
             if self._used < REPORTS_PER_MINUTE:
                 self._used += 1
-                return True
-            self._dropped += 1
-            return False
+                taken = True
+            else:
+                self._dropped += 1
+                taken = False
+                if self._dropped == 1:
+                    # The count is logged when the window ends, also when no report follows.
+                    flush = self._timer(self._start + WINDOW_SECONDS - now, self.window_ended)
+                    flush.daemon = True
+                    flush.start()
+        _report(ended)
+        return taken
+
+    def window_ended(self) -> None:
+        with self._lock:
+            if self._clock() - self._start < WINDOW_SECONDS:
+                return
+            ended, self._dropped = self._dropped, 0
+        _report(ended)
+
+    def close(self) -> None:
+        """Log the drops of the current window (process exit)."""
+        with self._lock:
+            ended, self._dropped = self._dropped, 0
+        _report(ended)
+
+
+def _report(dropped: int) -> None:
+    if dropped:
+        LOGGER.warning("csp_reports_dropped count=%s", dropped)
 
 
 _BUDGET = _Budget()
+atexit.register(_BUDGET.close)
 
 
 def directives(document: object, media_type: str) -> Optional[list[str]]:
@@ -132,6 +164,19 @@ def csp_report(req: Request) -> Response:
     return Response(204, [("Cache-Control", "no-store")], b"")
 
 
+_DIRECTIVE_TEXT = {"type": "string"}
+LEGACY_REPORT = {
+    "type": "object", "required": ["csp-report"],
+    "properties": {"csp-report": {"type": "object", "properties": {
+        "effective-directive": _DIRECTIVE_TEXT, "violated-directive": _DIRECTIVE_TEXT}}},
+}
+REPORT_LIST = {
+    "type": "array",
+    "items": {"type": "object", "required": ["body"], "properties": {
+        "type": {"type": "string", "description": "Only csp-violation reports are recorded."},
+        "body": {"type": "object", "properties": {"effectiveDirective": _DIRECTIVE_TEXT}}}},
+}
+
 _CONTRACT = Operation(
     "cspReport", "Receive a Content Security Policy violation report", "probes",
     {204: Reply("Received. Each report is one csp.violation event naming the directive, within the "
@@ -141,8 +186,8 @@ _CONTRACT = Operation(
      411: plain("No Content-Length."),
      413: plain(f"Larger than {MAX_REPORT_BYTES} bytes."),
      415: plain("Not application/csp-report or application/reports+json.")},
-    request=body({"type": ["object", "array"]}, "A report-uri report (application/csp-report) or a Reporting API "
-                 "list (application/reports+json).", media_type=_LEGACY),
+    request=body(LEGACY_REPORT, "A report-uri report (application/csp-report) or a Reporting API list "
+                 "(application/reports+json).", media_type=_LEGACY, alternatives=((_REPORTING, REPORT_LIST),)),
     params=(Param("Content-Length", "header", {"type": "integer", "minimum": 0}, required=True),),
     description="Public: no session. The browser sends it for the report-uri and report-to directives.")
 
