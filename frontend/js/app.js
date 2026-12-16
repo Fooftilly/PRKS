@@ -159,6 +159,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof prksWatchProjectTitles === 'function') prksWatchProjectTitles();
     if (typeof prksBindWorkspaceOverviewChrome === 'function') prksBindWorkspaceOverviewChrome();
     initPrksNavAttentionBadges();
+    document.getElementById('prks-skip-content')?.addEventListener('click', () => {
+        // Resolve at activation time so a parked or replaced tab never receives focus.
+        const pane = prksGetFocusedTabContext()?.root;
+        const target = pane?.isConnected ? pane : document.getElementById('page-content');
+        if (!target) return;
+        target.setAttribute('tabindex', '-1');
+        target.focus({ preventScroll: true });
+    });
     initRouter();
     initTabs();
     initForms();
