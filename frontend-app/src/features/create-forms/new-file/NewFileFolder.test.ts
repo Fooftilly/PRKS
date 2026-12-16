@@ -48,6 +48,28 @@ describe('New File destination', () => {
     expect(wrapper.vm.isCommitted()).toBe(true)
   })
 
+  it('browses alternatives with the inherited folder first and reopens after a pick', async () => {
+    const { wrapper, search, id, results } = setup([
+      { id: 'coast', title: 'Coast' },
+      { id: 's', title: 'Survey', parent_id: 'coast' },
+    ])
+    wrapper.vm.applyFolder('s')
+    await search.trigger('focus')
+    expect(search.element.value).toBe('Survey')
+    expect(wrapper.get('#work-folder-path').text()).toBe('Coast')
+    expect(results()).toHaveLength(3)
+    expect(results()[0].attributes('aria-current')).toBe('true')
+    expect(results()[0].get('strong').text()).toBe('Survey')
+    await results()[1].trigger('mousedown')
+    expect(id.element.value).toBe('')
+    expect(wrapper.get('#work-folder-path').text()).toBe('')
+    await search.trigger('click')
+    expect(wrapper.get('#folder-results').classes()).toContain('is-open')
+    expect(results()[0].get('strong').text()).toBe('Uncategorized')
+    await search.setValue('Coa')
+    expect(results().some(row => row.attributes('aria-current'))).toBe(false)
+  })
+
   it.each(['', 'real'])('offers exactly one default destination for ID "%s"', async real => {
     const { state, search, id, results } = setup(real ? [{ id: real, title: 'Uncategorized' }] : [])
     await search.setValue('unc')

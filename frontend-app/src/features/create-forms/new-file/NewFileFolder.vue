@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { t } from '../../../i18n'
 import { ref } from 'vue'
+import PrksIcon from '../../../components/PrksIcon.vue'
 import ParentOptionLabel from '../ParentOptionLabel.vue'
-import { parentOptions, type ParentOption } from '../parent-options'
+import { ancestorPath, parentOptions, type ParentOption } from '../parent-options'
 import { fieldValue, setFieldValue } from '../dom'
 import { useInlineCombobox } from './combobox'
 import { canonicalUncategorizedFolder, folderChoiceFor, FOLDER_NOT_PICKED } from './folder'
@@ -13,9 +14,10 @@ const state = useNewFileState()
 
 const rows = ref<ParentOption<FolderRow>[]>([])
 
-function rowLabel(folder: FolderRow, all: readonly FolderRow[]): string {
-  const label = runtime().prksFolderRowLabel
-  if (typeof label === 'function') return label(folder, all as FolderRow[])
+const selectedPath = ref('')
+const currentRow = ref<string | null>(null)
+
+function folderName(folder: FolderRow): string {
   return String(folder.title || folder.id)
 }
 
@@ -26,16 +28,22 @@ function render(): void {
   if (!canonicalUncategorizedFolder(all)) {
     catalogue = [{ id: '', title: t('createForms.newFile.uncategorized') }, ...all]
   }
-  // This field also browses the full catalogue. Keep every destination reachable.
-  rows.value = parentOptions(catalogue, fieldValue('work-folder-search'), folder =>
-    String(folder.title || folder.id), catalogue.length,
-  )
+  // A committed label is not a filter. Keep Enter on the current destination
+  // while letting the user browse alternatives without erasing the selection.
+  const current = isCommitted() ? fieldValue('work-folder-id') : null
+  const query = current == null ? fieldValue('work-folder-search') : ''
+  const options = parentOptions(catalogue, query, folderName, catalogue.length)
+  const selected = options.findIndex(row => row.item.id === current)
+  if (selected > 0) options.unshift(...options.splice(selected, 1))
+  currentRow.value = current
+  rows.value = options
   combobox.shown()
 }
 
 const combobox = useInlineCombobox('work-folder-search', 'folder-results', { onOpen: render })
 
-function choose(id: string, label: string, isDefault: boolean): void {
+function choose(id: string, label: string, isDefault: boolean, path = ''): void {
+  selectedPath.value = path
   setFieldValue('work-folder-id', id)
   setFieldValue('work-folder-search', label)
   state.folderDefault.value = isDefault
@@ -44,12 +52,12 @@ function choose(id: string, label: string, isDefault: boolean): void {
 
 function pick(row: ParentOption<FolderRow>): void {
   const id = row.item.id
-  choose(id, id ? rowLabel(row.item, state.folders.value) : row.name, !id)
+  choose(id, row.name, !id, row.path)
   combobox.hide()
 }
 
 function onFocus(event: FocusEvent): void {
-  if (state.folderDefault.value && event.target instanceof HTMLInputElement) {
+  if (isCommitted() && event.target instanceof HTMLInputElement) {
     try {
       event.target.select()
     } catch {
@@ -60,6 +68,7 @@ function onFocus(event: FocusEvent): void {
 }
 
 function onInput(): void {
+  selectedPath.value = ''
   // Free text is a query, never a choice.
   setFieldValue('work-folder-id', '')
   state.folderDefault.value = false
@@ -92,8 +101,11 @@ function onBlur(): void {
 
 /** Shows `folderId`, or the default destination when it is empty. */
 function applyFolder(folderId: string): void {
-  const choice = folderChoiceFor(folderId, state.folders.value, (folder) => rowLabel(folder, state.folders.value))
-  choose(choice.id, choice.label, choice.isDefault)
+  const folders = state.folders.value
+  const choice = folderChoiceFor(folderId, folders, folderName)
+  const row = folders.find(folder => folder.id === choice.id)
+  const path = row?.parent_id ? ancestorPath(row, new Map(folders.map(f => [f.id, f])), folderName) : ''
+  choose(choice.id, choice.label, choice.isDefault, path)
 }
 
 /** True while this opening's folder create runs: a repeat press is ignored. */
@@ -164,10 +176,11 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
             :placeholder="t('createForms.newFile.uncategorized')"
             autocomplete="off"
             aria-required="true"
-            aria-describedby="work-folder-error"
+            aria-describedby="work-folder-error work-folder-path"
             :aria-invalid="state.errors.folder ? 'true' : undefined"
             :data-prks-folder-default="state.folderDefault.value ? '1' : undefined"
             @focus="onFocus"
+            @click="!combobox.open.value && render()"
             @input="onInput"
             @blur="onBlur"
           >
@@ -183,9 +196,11 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
             v-for="row in rows"
             :key="row.item.id"
             class="result-item"
+            :aria-current="row.item.id === currentRow ? 'true' : undefined"
             @mousedown.prevent="pick(row)"
           >
             <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
+            <PrksIcon v-if="row.item.id === currentRow" name="check" size="nav" />
           </div>
         </div>
       </div>
@@ -199,6 +214,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
         @click="quickCreate"
       ><span class="ribbon-btn__icon"><i data-lucide="plus" class="prks-icon prks-icon--sm" aria-hidden="true"></i></span></button>
     </div>
+    <p id="work-folder-path" class="prks-field__help" :class="{ hidden: !selectedPath }">{{ selectedPath }}</p>
     <p
       id="work-folder-error"
       class="folder-field-error"
