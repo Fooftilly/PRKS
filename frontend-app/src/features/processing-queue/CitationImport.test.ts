@@ -78,6 +78,22 @@ describe('CitationImport', () => {
     expect(view.get('[data-citation-import-run]').attributes('disabled')).toBeDefined()
   })
 
+  it('matches publisher and publication date even when the byline shows journal and year', async () => {
+    const fields = { title: 'Estuaries', year: '1998', published_date: '1998-07-03', journal: 'Tides', publisher: 'Coast Press' }
+    const entries = [...PREVIEW.entries, entry(5, 'Estuaries', { fields })]
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
+    const view = mount(CitationImport)
+    await choose(view, 'refs.ris')
+    const filter = view.get('input[type="search"]')
+    for (const term of ['Coast Press', 'Tides', '1998-07-03']) {
+      await filter.setValue(term)
+      expect(view.findAll('[data-citation-import-entry]')).toHaveLength(1)
+      expect(view.get('[data-citation-import-entry="5"]').text()).toContain('Estuaries')
+    }
+    await view.get('[data-citation-only]').trigger('click')
+    expect(view.get('[data-citation-import-run]').text()).toBe('Import 1 entry')
+  })
+
   it('filters the preview without changing hidden choices or including duplicates', async () => {
     const entries = [...PREVIEW.entries, entry(5, 'More', { fields: { title: 'More', author_text: 'Rae Cook', year: '1998' } })]
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
