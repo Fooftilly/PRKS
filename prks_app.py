@@ -680,12 +680,8 @@ def run_role(role, argv):
     from backend.runtime import security_events
     from backend.runtime.log_config import stderr_handler, stderr_log_level
 
-    try:
-        security_events.check_settings(os.environ, combined=False)
-    except ValueError as exc:
-        print(f"PRKS cannot keep its security event log: {exc}", file=sys.stderr)
-        return 2
-    security_events.configure("worker")
+    # The web service owns the root's log policy; the worker follows whatever it stores.
+    security_events.configure("worker", environ={})
     logging.basicConfig(level=stderr_log_level(), handlers=[stderr_handler()])
     return process_roles.run_worker(root=root, testing=testing, open_database=open_database,
                                     attach_security_log=security_events.attach_file)

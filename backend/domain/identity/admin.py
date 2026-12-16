@@ -112,6 +112,7 @@ from backend.domain.identity import (
     root_pairing,
     sessions,
 )
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.setup_codes import IssuedCode
@@ -666,8 +667,9 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     def unlock() -> int:
         try:
             result = login_limiter.unlock_account(db, args.login)
-        except DatabaseError:
+        except DatabaseError as exc:
             security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="unavailable")
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         # Recorded while the root lease still holds the log's root.
@@ -718,7 +720,8 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except members.MemberRefused as exc:
             io.refuse(_RESET_REFUSALS.get(exc.code, "No account has that login."))
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         return EXIT_OK
@@ -760,8 +763,9 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
     def end() -> int:
         try:
             result = sessions.end_sessions(db, login_name)
-        except DatabaseError:
+        except DatabaseError as exc:
             security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="unavailable")
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         # Recorded while the root lease still holds the log's root.
@@ -830,7 +834,8 @@ def _membership(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except members.MemberRefused as exc:
             io.refuse(_MEMBER_REFUSALS.get(exc.code, f"Refused ({exc.code}); nothing was changed."))
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, getattr(args, "library", None))
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         return EXIT_OK
@@ -864,7 +869,8 @@ def _rebuild_derived(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             libraries = [library_id for library_id in rebuild.library_ids(db)
                          if args.library is None or library_id == args.library]
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, args.library)
             io.refuse("The database could not be reached; nothing was queued.")
             return EXIT_REFUSED
         if not libraries:
@@ -874,7 +880,8 @@ def _rebuild_derived(args: argparse.Namespace, db: Database, io: _Io) -> int:
         for library_id in libraries:  # one transaction each: a failure does not stop the others
             try:
                 outcome: Optional[rebuild.Requested] = rebuild.request_rebuild(db, library_id, scopes)
-            except DatabaseError:
+            except DatabaseError as exc:
+                record_privilege_refusal(exc, None, library_id)
                 outcome = None
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
         what = ", ".join(scopes)
@@ -910,7 +917,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             libraries = [library_id for library_id in rebuild.library_ids(db)
                          if args.library is None or library_id == args.library]
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, args.library)
             io.refuse("The database could not be reached; nothing was checked.")
             return EXIT_REFUSED
         if not libraries:
@@ -920,7 +928,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         for library_id in libraries:
             try:
                 found = consistency.check(db, library_id)
-            except DatabaseError:
+            except DatabaseError as exc:
+                record_privilege_refusal(exc, None, library_id)
                 io.say(f"{library_id}: not checked, the database could not be reached.")
                 unavailable += 1
                 continue
@@ -937,7 +946,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         else:
             try:
                 objects = object_status.object_counts(db, _maintenance_storage(root))
-            except (DatabaseError, OSError, RootPairingRefused):
+            except (DatabaseError, OSError, RootPairingRefused) as exc:
+                record_privilege_refusal(exc, None, None)
                 io.say("Stored files: not checked, the data root or the database could not be read.")
                 unavailable += 1
             else:
@@ -965,7 +975,6 @@ def _maintenance_storage(root: str) -> StorageBackend:
 
 def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Write a verified backup of ``--library`` into ``--out`` (§11.4)."""
-    from backend.domain.identity.authorization import record_privilege_refusal
     from backend.domain.maintenance import backup
     from backend.version import PRKS_VERSION
 
@@ -1005,7 +1014,6 @@ _OWNER_ID_SQL = "SELECT id FROM prks.users WHERE login_key = prks.identity_key(%
 
 def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Restore ``--archive`` over ``--library`` as ``--owner`` (§11.4), from a private copy."""
-    from backend.domain.identity.authorization import record_privilege_refusal
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance import restore
     from backend.domain.maintenance.format import is_library_id
