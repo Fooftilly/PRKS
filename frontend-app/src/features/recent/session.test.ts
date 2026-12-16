@@ -57,6 +57,7 @@ describe('Recent route bridge', () => {
       generation: 1,
       shell: false,
     })
+    expect(mainHost.querySelector('.recent-empty')).toBeNull()
     expect(mainHost.querySelector('.prks-page-title')?.textContent).toContain('Recently Opened')
     for (const host of [mainHost, secondaryHost]) {
       const actions = host.querySelector('.page-header__actions')
@@ -90,6 +91,7 @@ describe('Recent route bridge', () => {
     const pane = owner()
     const el = host()
     presentRecent({ owner: pane, host: el, rows: [], generation: 2 })
+    expect(el.querySelector('.recent-empty a')?.getAttribute('href')).toBe('#/folders')
     expect(el.querySelector('.prks-inline-message')?.textContent).toBe('No recently opened documents found.')
     expect(fetchMock).not.toHaveBeenCalled()
     dismissRouteSurface(pane)
