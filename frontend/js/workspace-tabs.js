@@ -2806,6 +2806,10 @@
         if (typeof ResizeObserver !== 'undefined') {
             const ro = new ResizeObserver(function () {
                 updateTabOverflow();
+                // A rotation can push the focused tab out of the strip without any new focus event.
+                const focused = document.activeElement;
+                const tab = focused && list.contains(focused) ? focused.closest('[data-tab-id]') : null;
+                if (tab) revealWorkspaceTab(tab.getAttribute('data-tab-id'));
             });
             ro.observe(list);
         }

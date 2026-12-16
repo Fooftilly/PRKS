@@ -10327,6 +10327,18 @@ class WorkspaceTilingTests(_BrowserE2E):
                 self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         work.locator(".prks-workspace-tab__activate").click()
         page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        # Rotation narrows the strip with no new key press; the focused title stays in view.
+        for landscape, portrait in (({"width": 640, "height": 360}, {"width": 360, "height": 640}),
+                                    ({"width": 568, "height": 320}, {"width": 320, "height": 568})):
+            with self.subTest(rotate_to=portrait["width"]):
+                page.set_viewport_size(landscape)
+                work.locator(".prks-workspace-tab__activate").focus()
+                page.keyboard.press("ArrowLeft")
+                page.keyboard.press("ArrowRight")
+                self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+                page.set_viewport_size(portrait)
+                page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         page.set_viewport_size({"width": 320, "height": 720})
         opener.click()
         search = page.locator("[data-prks-tab-filter]")
