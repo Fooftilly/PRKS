@@ -163,7 +163,7 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
 </script>
 
 <template>
-  <div class="form-pane person-create" @keydown="onKeydown">
+  <div class="form-pane" @keydown="onKeydown">
     <div class="form-grid-2">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.firstName')" for-id="person-fname">
         <input
@@ -291,17 +291,18 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
         </PrksField>
       </div>
     </details>
-    <div class="person-create-actions">
-      <PrksButton
-        id="save-person-btn"
-        variant="primary"
-        icon="plus"
-        :busy="personBusy"
-        :busy-label="t('createForms.person.saving')"
-        @click="onSave"
-      >{{ t('createForms.person.save') }}</PrksButton>
-    </div>
   </div>
+  <Teleport defer to="#person-modal-footer">
+    <PrksButton
+      id="save-person-btn"
+      class="person-create-save"
+      variant="primary"
+      icon="plus"
+      :busy="personBusy"
+      :busy-label="t('createForms.person.saving')"
+      @click="onSave"
+    >{{ t('createForms.person.save') }}</PrksButton>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -323,17 +324,7 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
   gap: var(--space-md);
   padding-top: var(--space-sm);
 }
-.person-create :is(input, textarea, summary) {
-  scroll-margin-bottom: 4.5rem;
-}
-.person-create-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--surface);
-  padding-top: var(--space-xs);
-}
-.person-create-actions .prks-btn {
-  width: 100%;
+.person-create-save {
+  flex: 1 1 auto;
 }
 </style>

@@ -51,6 +51,7 @@ const savedViewTitle = computed(() => savedViewRef.value?.title ?? '')
     body-class="modal-body--scroll"
     title-icon="user"
     :title="t('createForms.title.newPerson')"
+    with-footer
   >
     <PersonCreateForm />
   </ModalDialog>
