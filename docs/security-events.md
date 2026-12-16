@@ -164,6 +164,13 @@ its copies hold now. A copy of today (the clock went back) counts in today's sha
 line keeps the day closed. So after the budget or the retention is lowered, the
 copies already kept count in full: PRKS deletes none of them early.
 
+When today's file reaches its share, or the files kept reach the budget,
+PRKS writes one `log.capacity` line (left out when the whole budget has no room for it), reports `security_event_log_full` at
+`CRITICAL` on the error log, and sends later events to stderr only. That
+line ends the day for every process, also after a restart; the next day
+starts a new file. To make room under a lowered budget, archive and remove
+old copies yourself. A collector that reads stderr keeps every event.
+
 ## Repeated events
 
 The file takes at most 20 events with the same `event`, `outcome`,
@@ -174,13 +181,6 @@ or with the next event when that comes first, or at process exit. So a flood
 of one refused request cannot use up the day's share and close the file for
 the events after it. stderr keeps every event. A process tracks at most 4096
 such groups; past that, every event reaches the file.
-
-When today's file reaches its share, or the files kept reach the budget,
-PRKS writes one `log.capacity` line (left out when the whole budget has no room for it), reports `security_event_log_full` at
-`CRITICAL` on the error log, and sends later events to stderr only. That
-line ends the day for every process, also after a restart; the next day
-starts a new file. To make room under a lowered budget, archive and remove
-old copies yourself. A collector that reads stderr keeps every event.
 
 ## Collecting events
 
