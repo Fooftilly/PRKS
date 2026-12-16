@@ -310,6 +310,25 @@ class RefusalTests(RestoreTestCase):
         self.refused(self.archive, "forbidden", owner=reader.user_id)
         self.assertEqual(self.restore_runs(), [])
 
+    def test_a_step_up_that_ran_out_before_the_run_starts_refuses_it(self) -> None:
+        def session(proved: str) -> uuid.UUID:
+            return self.sql(
+                "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+                "VALUES (%s, %s, %s, now() + interval '1 hour', " + proved + ") RETURNING id",
+                (uuid.uuid4().bytes * 2, self.actor.user_id, self.actor.library_id))[0]["id"]
+
+        for proved in ("NULL", "now() - interval '5 minutes 1 second'"):
+            with self.subTest(proved=proved), self.assertRaises(AccessRefused) as caught:
+                self.restore(self.archive, step_up_session=session(proved))
+            self.assertEqual(caught.exception.refusal.code, "step_up_required")
+        ended = session("now()")
+        self.sql("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s", (ended,))
+        with self.assertRaises(AccessRefused):
+            self.restore(self.archive, step_up_session=ended)
+        self.assertEqual(self.restore_runs(), [])
+        self.assertEqual(self.library_row()["epoch"], 1)
+        self.assertEqual(self.restore(self.archive, step_up_session=session("now()")).epoch, 2)
+
     def test_a_restore_is_refused_while_the_library_is_in_maintenance(self) -> None:
         self.sql("UPDATE prks.libraries SET maintenance = 'rebuild', maintenance_run = %s WHERE id = %s",
                  (uuid.uuid4(), self.actor.library_id))

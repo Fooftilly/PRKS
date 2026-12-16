@@ -161,7 +161,8 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
             result = restore.restore_library(library.database.config.conninfo, storage, private,
                                              ctx.library_id, owner_user_id=ctx.user_id,
                                              staging_dir=backup_jobs.restore_dir(root),
-                                             expected_epoch=ctx.epoch)
+                                             expected_epoch=ctx.epoch,
+                                             step_up_session=ctx.session_id if ctx.step_up else None)
     except restore.RestoreFailed as exc:
         return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
                      "reason": exc.reason}, None

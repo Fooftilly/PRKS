@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, Optional
+from unittest import mock
+
+from backend.domain.maintenance import jobs as backup_jobs
+from backend.domain.maintenance import staged
 
 from backend.domain.identity.web_start import AuthMode
 from tests.pg.http_fixtures import HttpAuthTestCase
@@ -69,6 +75,20 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         self.assertEqual((stepped.status, stepped.body), (200, {"step_up_seconds_left": 300}))
         self.assertEqual(self.send("GET", "/api/backups/download?token=" + "0" * 32).status, 404)
         self.assertEqual(self.send("PATCH", f"{MEMBERS}/{member}", {"role": "reader"}).status, 200)
+
+    def test_a_step_up_that_runs_out_while_the_backup_is_copied_refuses_the_restore(self) -> None:
+        @contextmanager
+        def slow_copy(_archive: Any, _root: str) -> Iterator[str]:
+            self.expire_step_up()
+            yield "unread.prks"
+
+        epoch = self.library_epoch()
+        with mock.patch.object(staged, "find_staged", return_value=object()), \
+                mock.patch.object(backup_jobs, "private_copy", slow_copy):
+            res = self.send("POST", "/api/backups/restore", {"token": "x", "confirm": "RESTORE"})
+        self.assertEqual((res.status, res.body.get("error")), (403, "step_up_required"), res.raw)
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.restore_runs")[0]["n"], 0)
+        self.assertEqual(self.library_epoch(), epoch)
 
     def test_a_member_without_the_capability_is_refused_before_the_step_up(self) -> None:
         self.user("Editor", library=self.lib, role="editor")

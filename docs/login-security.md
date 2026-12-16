@@ -175,7 +175,8 @@ recovery code. Later, `POST /api/account/step-up/options` and
 older session with 403 `step_up_required`. `authorize` checks it after the
 capability, so a member without the right gets `forbidden` first, and
 checks it again in the transaction that does the work, with the clock read
-after the lock waits. The refusal is an
+after the lock waits. A restore checks it once more when its run starts,
+after it copied the archive, under the Library row lock. The refusal is an
 `access.refused` event. Settings then asks the browser for a passkey and
 sends the same request again, with the same request key. A backup download
 is a link that cannot be sent again, so Settings steps up before it asks
