@@ -5,6 +5,7 @@ import { pinnedEdits, type PinnedBase } from '../../sync/reconcile'
 import { holdPlaylistSave, syncPlaylistEditLeaveGuard, trackPlaylistEditForm } from './leave'
 import type { PlaylistFieldDraft } from './types'
 import { playlistTitleText, workTitleText } from './format'
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 
 /** Owning TabContext fields Playlist intents need. Not a second route model. */
 export interface PlaylistIntentOwner {
@@ -415,6 +416,8 @@ export function browserPlaylistIntents(
       if (signal?.aborted || !ownsDetail(owner, generation, playlistId)) return { status: 'stale' }
       const consume = window.prksConsumeApiError
       if (typeof consume === 'function' && consume(errorOwner)) return { status: 'unavailable' }
+      works = await effectiveWorkBrowseRows(works)
+      if (signal?.aborted || !ownsDetail(owner, generation, playlistId)) return { status: 'stale' }
       const present = new Set(presentIds)
       const infer = window.prksInferWorkSourceKind
       const choices = works

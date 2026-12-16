@@ -99,6 +99,7 @@ async function fetchPlaylistDetails(id, options) {
  * link: PRKS being unreachable says nothing about the rest of the internet. */
 const PRKS_PLAYLIST_MUTATION_SELECTOR = [
     '#prks-playlist-add-search',
+    '#prks-playlist-add-clear',
     '#prks-playlist-add-results button',
 ].join(', ');
 
