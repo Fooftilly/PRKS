@@ -455,6 +455,7 @@ export interface MessageParams {
   'createForms.person.iep': never
   'createForms.person.lastName': never
   'createForms.person.lastNameRequired': never
+  'createForms.person.linksSummary': never
   'createForms.person.optional': never
   'createForms.person.otherLinks': never
   'createForms.person.otherLinksPlaceholder': never
