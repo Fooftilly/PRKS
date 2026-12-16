@@ -291,7 +291,7 @@ def published_archive(db: Database, ctx: RequestContext, root: str, run_id: uuid
     if row is None or row["state"] != "published" or row["expired"]:
         return None
     path = os.path.join(archive_dir(root), f"{run_id}{BACKUP_EXTENSION}")
-    return path if os.path.isfile(path) else None
+    return path if staged.regular_file(path) else None
 
 
 def prune_archives(conninfo: str, directory: str) -> int:

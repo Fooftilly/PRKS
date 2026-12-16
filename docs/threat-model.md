@@ -224,8 +224,11 @@ Key handling: PRKS generates no long-term keys. The storage root id stays
 stable. Each start that advances the generation writes a new `start_token`
 to the paired database and the marker file. The operator owns the TLS
 key, the database passwords and the setup token file: owner-only files,
-passed by path (`*_FILE`). Rotation schedule and procedure per secret:
-`docs/wiki/Configuration-and-Operations.md`, "Rotating secrets". Tokens
+passed by path (`*_FILE`). A secrets manager is optional: systemd
+credentials or an agent that writes the file (E17, T-SEC-1). Lifecycle,
+rotation schedule and procedure per secret:
+`docs/wiki/Configuration-and-Operations.md`, "Secrets" and "Rotating
+secrets". Tokens
 are revoked by sign-out, expiry, account disable or membership removal.
 Argon2id parameter changes need the timing review in
 `docs/login-security.md`.
@@ -345,6 +348,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-DB-3 | I | Database traffic read on the network | Compose keeps `db` on its own network. Any host other than `db`, loopback or a Unix socket is refused at start without `sslmode=verify-full`; libpq `PG*` defaults are checked; a connection service is refused | `tests/pg/test_db_config.py`; `scripts/ci/test_postgres_compose.sh` (verify-full on a disposable TLS server; wrong CA and wrong host refused) | Mitigated beyond those hosts; Accepted (E6, 2026-12-14) for `db`, loopback and sockets | |
 | T-DB-4 | E | One credential for `migrate`, `serve` and `worker` | Compose gives the superuser and role passwords to `db` only, the schema owner's URL to `migrate` only, and the runtime URL to `web` and `worker`; `migrate` refuses a non-owner, the others refuse an owner | `tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`, `tests/pg/test_migrate.py` | Mitigated | |
 | T-DB-5 | S, E | A leaked or forgotten database role password works for years; a missed rotation goes unseen | SCRAM-SHA-256 verifiers; Compose gives `prks` and `prks_owner` a `VALID UNTIL` time `PRKS_DB_ROLE_VALID_DAYS` days ahead (default 365), and each rotation sets a new one; `serve`, `worker` and `migrate` report the expiry at start, warn within 30 days and check once a day; a login ended after the password names expiry as one possible cause; an operator-managed role without expiry is reported, never changed. The TLS certificate and the clamd CA warn within 30 days | `scripts/ci/test_postgres_compose.sh`, `tests/test_credential_expiry.py`, `tests/pg/test_role_expiry.py`, `tests/test_rotate_db_password.py` | Mitigated for Compose; Accepted (E16, 2026-12-16) for the long-lived password: up to 365 days by default, `postgres` recovery role without expiry, operator-managed roles without `VALID UNTIL` | |
+| T-SEC-1 | I, E | A backend secret (database URL, role password, TLS key, bootstrap token) leaks from the host: a log, an error, Settings, the process environment, Git, a build context or a copy left after rotation | One owner-only file per secret, read through `*_FILE` and given only to the services that use it; systemd credentials (plain or encrypted) or another manager can supply the file; start errors and the Settings deployment view never show a secret or its path; `secrets/` and `.env` are ignored by Git and the build context, and the image copies named sources only; a group- or world-readable bootstrap token file is refused; rotation, revocation and destruction per secret in the operations guide | `tests/test_secret_exposure.py`, `tests/pg/test_systemd_credentials.py` (required in CI), `tests/test_logging_privacy.py`, `tests/test_restricted_process.py` | Accepted (E17, 2026-12-16): no central secrets manager or access audit; root or the service user reads the files; a leaked secret works until it is rotated; a deleted file can stay readable on an unencrypted SSD | |
 | T-STO-1 | T, I | Path traversal into or out of the data root | `StorageKey`, `resolved_child_path`, no user path is identity | `INV-STORAGE-*` | Mitigated | |
 | T-STO-2 | T | Partial or torn writes of managed files | `INV-DURABILITY-*`, root lease and pairing | `INV-DURABILITY-*`, `tests/pg/test_restore_*` | Mitigated | |
 | T-STO-3 | I | Data at rest read from a stolen disk or backup | None (operator responsibility) | None | Proposed exception (E5) | |
