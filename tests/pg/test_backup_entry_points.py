@@ -480,6 +480,35 @@ class AdminBackupRestoreTests(RootPairingTestCase):
         # The private copy is gone; nothing is left in the restore staging directory.
         self.assertEqual(os.listdir(os.path.join(self.root, ".prks-maintenance", "restore")), [])
 
+    def test_a_committed_restore_stays_a_success_when_its_copy_cannot_be_removed(self) -> None:
+        self.sql("INSERT INTO prks.library_settings (library_id, key, value) VALUES (%s, 'theme', 'Before')",
+                 (self.boot.library_id,))
+        code, _out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", self.out)
+        self.assertEqual(code, admin.EXIT_OK, err)
+        (archive,) = os.listdir(self.out)
+        self.sql("UPDATE prks.library_settings SET value = 'After'")
+        copies = os.path.join(self.root, ".prks-maintenance", "restore")
+        unlink = os.unlink
+
+        def failing_copy_removal(path: str) -> None:
+            if os.path.dirname(path) == copies and path.endswith(".upload"):
+                raise OSError(errno.EIO, "I/O error", path)
+            unlink(path)
+
+        with mock.patch.object(backup_jobs.os, "unlink", side_effect=failing_copy_removal), \
+                self.assertLogs(backup_jobs.LOGGER, "WARNING") as logs:
+            code, out, err = self.run_cli("restore", "--library", self.boot.library_id,
+                                          "--archive", os.path.join(self.out, archive), "--owner", OWNER.login_name)
+        self.assertEqual((code, err), (admin.EXIT_OK, ""), err)
+        self.assertIn("epoch 2", out)
+        self.assertEqual(self.events, [(Event.BACKUP_RESTORE, SecurityOutcome.SUCCESS, None, self.boot.library_id,
+                                        None)])
+        self.assertEqual(self.sql("SELECT value FROM prks.library_settings"), [("Before",)])
+        self.assertEqual(self.sql("SELECT state FROM prks.restore_runs"), [("committed",)])
+        self.assertEqual(logs.output, [f"WARNING:{backup_jobs.LOGGER.name}:restore_copy_remove_failed error_type=OSError"])
+        self.assertEqual(backup_jobs.prune_restore_copies(self.root), 1)
+        self.assertEqual(os.listdir(copies), [])
+
     def pairing(self, name: str, root: str) -> tuple[Any, bytes, list[Any]]:
         tokens = self.sql_in(name, "SELECT id, consumed_at, revoked_at FROM prks.bootstrap_tokens ORDER BY id")
         return self.instance(name), self.marker_bytes(root), tokens
