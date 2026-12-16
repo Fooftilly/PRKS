@@ -4026,6 +4026,51 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     filter: brightness(1.05);
 }
 
+/* File and person merges share a search followed by a potentially long preview.
+   The padded body scrolls so the field's focus ring and the last action fit. */
+:is(#person-merge-modal, #work-merge-modal):not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    top: calc(var(--prks-dialog-top, 0px) + var(--prks-dialog-height, 100dvh) / 2);
+    max-height: calc(var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
+}
+
+:is(#person-merge-modal, #work-merge-modal) .modal-header {
+    padding: var(--space-xs) var(--space-md);
+    gap: var(--space-sm);
+    overflow-wrap: anywhere;
+}
+
+:is(#person-merge-modal, #work-merge-modal) .modal-body {
+    padding: var(--space-md);
+}
+
+.modal .form-pane.prks-work-merge {
+    overflow: visible;
+    max-height: none;
+    padding: 0;
+    overflow-wrap: anywhere;
+}
+
+.prks-work-merge .result-item .prks-work-merge__detail {
+    display: block;
+}
+
+.prks-work-merge .modal-helper {
+    margin: 0;
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+    :is(#person-merge-modal, #work-merge-modal) :is(.prks-btn, .result-item, .tag-add-shell__input) {
+        min-height: 44px;
+    }
+
+    :is(#person-merge-modal, #work-merge-modal) .close-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
 /* Tag aliases editor: opened from Tags page (⋯); fixed overlay so large tag clouds need no scroll */
 .tags-page-alias-modal.modal {
     width: min(420px, 92vw);
