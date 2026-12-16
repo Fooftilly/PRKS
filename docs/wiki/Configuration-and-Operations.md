@@ -180,7 +180,9 @@ Set `PRKS_DATABASE_URL_FILE=/run/prks/database-url`. Under Compose, write the fi
 When a manager writes the URL file, keep one writer at a time. To rotate a database password:
 
 1. Stop the agent, so it does not render the old URL during the rotation.
-2. Run `scripts/rotate-db-password prks`. It changes the password in PostgreSQL, writes the URL file and recreates `web` and `worker` under Compose. For a direct installation, restart the PRKS services yourself.
+2. Change the password and the URL file:
+   - Compose with the `db` service: run `scripts/rotate-db-password prks`. It changes the password in PostgreSQL, writes the URL file and recreates `web` and `worker`.
+   - A server you manage yourself (a direct installation, or Compose with an outside database): the script does not apply. Make a new password (see Create above). Connect to the server as an administrator with `psql` and run `\password prks`: `psql` sends only the SCRAM verifier, so the password reaches no server log. Then set a new expiry, for example `ALTER ROLE prks VALID UNTIL '2027-12-31'` (see [Password expiry](#password-expiry)). Write the new URL into the URL file (mode `0600`), then restart `serve` and `worker`.
 3. Write the new URL from that file into the manager, for example `vault kv patch kv/prks database_url=@/run/prks/database-url`.
 4. Start the agent again. It renders the same URL, so its restart command changes nothing.
 
