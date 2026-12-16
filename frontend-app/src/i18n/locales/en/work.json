@@ -1,5 +1,6 @@
 {
   "meta": {
+    "publication": "Publication details",
     "unsaved": "Unsaved changes",
     "statusUnsaved": "{{status}} · Unsaved changes",
     "heading": "Edit Metadata",
@@ -81,6 +82,7 @@
     "discard": "Discard"
   },
   "panel": {
+    "editStatus": "Edit status",
     "person": "Person",
     "thumbPage": "Thumbnail page",
     "author": "Author",
