@@ -15089,7 +15089,8 @@ body.prks-bulk-selection-active #main-content {
     font-size: var(--text-md);
 }
 
-.prks-bulk-choice .prks-bulk-folder-label {
+.prks-bulk-choice .prks-bulk-folder-label,
+.prks-bulk-tag-label:has(+ [data-tag-alias]:not(:empty)) {
     font-weight: var(--weight-semibold);
 }
 

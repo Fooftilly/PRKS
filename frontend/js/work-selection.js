@@ -743,7 +743,7 @@
 
     // The catalog belongs to this opening only. Keep the original inputs so
     // selected tags survive a new query and the existing payload stays authoritative.
-    function bindChoiceSearch(parts, folders) {
+    function bindChoiceSearch(parts, folders, rows) {
         const body = parts.body;
         const search = body.querySelector('[data-bulk-search]');
         if (!search) return;
@@ -751,11 +751,20 @@
         const review = body.querySelector('[data-bulk-review]');
         const results = body.querySelector('[data-bulk-results]');
         const list = body.querySelector('.prks-bulk-choice-list');
+        const aliasesByTag = new Map();
+        if (!folders) {
+            for (const tag of rows) {
+                const names = Array.isArray(tag.aliases) ? tag.aliases : [];
+                aliasesByTag.set(String(tag.id), names.map(text => ({ text, key: choiceKey(text) })));
+            }
+        }
         const choices = Array.from(list.querySelectorAll('label'), label => {
             const input = label.querySelector('input');
             const name = choiceKey(label.querySelector('.prks-bulk-folder-label')?.textContent || label.textContent);
             const path = choiceKey(input.getAttribute('data-folder-path') || '');
-            return { label, input, name, path };
+            const aliases = aliasesByTag.get(input.value) || [];
+            const detail = label.querySelector('[data-tag-alias]');
+            return { label, input, name, path, aliases, detail };
         });
         let selectedOnly = false;
 
@@ -768,23 +777,31 @@
             for (const choice of choices) {
                 const { label, input, name, path } = choice;
                 const unfile = folders && input.value === '';
-                const rank = query ? nameRank(name, query) : 0;
+                let rank = query ? nameRank(name, query) : 0;
+                let hint = '';
+                for (const alias of choice.aliases) {
+                    if (!rank) break;
+                    const aliasRank = nameRank(alias.key, query);
+                    if (aliasRank < rank) {
+                        rank = aliasRank;
+                        hint = alias.text;
+                    }
+                }
+                if (choice.detail && choice.detail.textContent !== hint) choice.detail.textContent = hint;
                 const shown = selectedOnly ? input.checked : !query || (!unfile && (rank < 3 || path.includes(query)));
                 label.hidden = !shown;
                 // A hidden destination must never remain actionable.
                 if (folders && !shown) input.checked = false;
                 if (shown && !unfile) matches++;
-                if (folders && shown) visible.push({ label, rank });
+                if (shown) visible.push({ label, rank });
             }
-            // Keep native radio navigation in the same order as the visible rows.
-            if (folders) {
-                visible.sort((a, b) => a.rank - b.rank);
-                let cursor = list.firstElementChild;
-                for (const { label } of visible) {
-                    while (cursor?.hidden) cursor = cursor.nextElementSibling;
-                    if (label === cursor) cursor = cursor.nextElementSibling;
-                    else list.insertBefore(label, cursor);
-                }
+            // Move only out-of-order rows so checking a tag keeps focus.
+            visible.sort((a, b) => a.rank - b.rank);
+            let cursor = list.firstElementChild;
+            for (const { label } of visible) {
+                while (cursor?.hidden) cursor = cursor.nextElementSibling;
+                if (label === cursor) cursor = cursor.nextElementSibling;
+                else list.insertBefore(label, cursor);
             }
             reset.hidden = !search.value;
             if (review) {
@@ -867,9 +884,8 @@
             html +=
                 '<label class="prks-bulk-choice"><input type="checkbox" name="prks-bulk-tag" value="' +
                 esc(t.id) +
-                '"><span>' +
-                esc(t.name || T('bulk.tag')) +
-                '</span></label>';
+                '"><span><span class="prks-bulk-tag-label">' + esc(t.name || T('bulk.tag')) + '</span>' +
+                '<span class="prks-bulk-choice-detail" data-tag-alias></span></span></label>';
         });
         html += '</div>';
         return html;
@@ -997,7 +1013,7 @@
                 : '';
             parts.body.innerHTML = note +
                 (folders ? renderFolderBody(result.rows) : renderTagsBody(result.rows));
-            bindChoiceSearch(parts, folders);
+            bindChoiceSearch(parts, folders, result.rows);
         }
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(parts.sheet);
         updateSheetConfirm();
