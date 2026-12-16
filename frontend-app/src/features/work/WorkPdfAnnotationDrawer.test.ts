@@ -171,6 +171,52 @@ describe('annotation drawer', () => {
       .toEqual(['Copy link', 'Copy link'])
   })
 
+  it('finds rendered annotation fields and keeps jumps tied to the original item', async () => {
+    const onJump = vi.fn()
+    const onClose = vi.fn()
+    const items = [
+      ...state.items,
+      { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'River', metadataLabels: ['Tides'] },
+    ]
+    const wrapper = mount(WorkPdfAnnotationDrawer, {
+      props: {
+        state: { ...state, items }, tabId: 'tab-a', onJump, onClose,
+        onEdit: () => {}, onDelete: () => {}, onCopy: async () => true,
+      },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    const find = () => wrapper.get('button[title="Find annotations"]')
+    await find().trigger('click')
+    await nextTick()
+    const field = wrapper.get('input[type="search"]')
+    expect(document.activeElement).toBe(field.element)
+    expect(field.attributes('id')).toBe('prks-pdf-find-annotations-tab-a')
+    for (const term of ['Page 9', '  MARsh ', 'river', 'Tides']) {
+      await field.setValue(term)
+      expect(wrapper.get('[role="status"]').text()).toBe('1 of 2 matching')
+      expect(wrapper.get('.annotation-row').attributes('data-ann-id')).toBe('ann-b')
+    }
+    await field.trigger('keydown', { key: 'Enter' })
+    expect(document.activeElement).toBe(wrapper.get('.annotation-row__page-jump').element)
+    expect(onJump).not.toHaveBeenCalled()
+    await wrapper.get('.annotation-row__jump').trigger('click')
+    expect(onJump).toHaveBeenCalledWith('ann-b', { generation: 3, epoch: 1, viewerToken: 4 })
+    await field.setValue('ann-a')
+    expect(wrapper.get('.pdf-annotation-drawer__empty').text()).toBe('No results found')
+    await field.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.findAll('.annotation-row')).toHaveLength(2)
+    await field.trigger('keydown', { key: 'Escape' })
+    await nextTick()
+    expect(document.activeElement).toBe(find().element)
+    expect(onClose).not.toHaveBeenCalled()
+    await find().trigger('click')
+    await wrapper.get('input').setValue('Tides')
+    await wrapper.setProps({ state: { ...state, items, viewerToken: 5 } })
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.findAll('.annotation-row')).toHaveLength(2)
+  })
+
   it('pins and resizes through the open generation', async () => {
     const pins: boolean[] = []
     const widths: Array<{ width: number; persist: boolean; epoch: number }> = []

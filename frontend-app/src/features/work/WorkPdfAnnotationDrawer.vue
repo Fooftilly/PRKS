@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import {
   annotationPopupEscapeYields,
@@ -54,6 +55,43 @@ const props = defineProps<{
 const panelRef = ref<HTMLElement | null>(null)
 const closeRef = ref<{ focus: () => void } | null>(null)
 const resizeRef = ref<HTMLElement | null>(null)
+const findRef = ref<{ focus: () => void } | null>(null)
+const listRef = ref<HTMLElement | null>(null)
+const filterId = computed(() => `prks-pdf-find-annotations-${props.tabId}`)
+const finding = ref(false)
+const query = ref('')
+const term = computed(() => query.value.trim().toLowerCase())
+const matches = computed(() => {
+  const needle = term.value
+  if (!needle) return props.state.items
+  return props.state.items.filter(item =>
+    [item.pageLabel, item.text, item.comment, ...item.metadataLabels].some(value =>
+      value.toLowerCase().includes(needle),
+    ),
+  )
+})
+
+watch(term, () => {
+  if (listRef.value) listRef.value.scrollTop = 0
+})
+
+function openFilter() {
+  finding.value = true
+  void nextTick(() => panelRef.value?.querySelector<HTMLInputElement>('input[type="search"]')?.focus())
+}
+
+function closeFilter() {
+  finding.value = false
+  query.value = ''
+  void nextTick(() => (findRef.value ?? closeRef.value)?.focus())
+}
+
+function focusResults() {
+  const first = listRef.value?.querySelector<HTMLButtonElement>('.annotation-row__page-jump')
+  if (first) first.focus()
+  else closeRef.value?.focus()
+}
+
 const wasOpen = ref(false)
 let opener: HTMLElement | null = null
 let focusRestored = false
@@ -175,7 +213,8 @@ function onDocumentKeydown(event: KeyboardEvent) {
   if (!host || !(target instanceof Node) || !host.contains(target)) return
   event.preventDefault()
   event.stopPropagation()
-  props.onClose(ticket())
+  if (finding.value) closeFilter()
+  else props.onClose(ticket())
 }
 
 function deleteFocusAlreadyRestored(): boolean {
@@ -225,6 +264,8 @@ async function copyLink(annId: string) {
 }
 
 function resetActions() {
+  finding.value = false
+  query.value = ''
   for (const { timer } of copies.values()) window.clearTimeout(timer)
   copies.clear()
   deleting.value = new Set()
@@ -298,17 +339,38 @@ onBeforeUnmount(() => {
       class="pdf-annotation-drawer__resize"
     />
     <header class="pdf-annotation-drawer__header">
-      <h3 class="pdf-annotation-drawer__title">{{ t('work.annotations.heading') }}</h3>
       <PrksButton
+        v-if="finding"
+        icon="arrow-left"
+        :compact-label="t('common.action.back')"
+        @click="closeFilter"
+      />
+      <PrksNameFilter
+        v-if="finding"
+        v-model="query"
+        :input-id="filterId"
+        :label="t('work.annotations.find')"
+        :placeholder="t('work.annotations.find')"
+        @submit="focusResults"
+      />
+      <h3 v-else class="pdf-annotation-drawer__title">{{ t('work.annotations.heading') }}</h3>
+      <PrksButton
+        v-if="!finding"
         size="sm"
+        :compact-label="actuallyPinned() ? t('work.annotations.unpin') : t('work.annotations.pin')"
         :icon="actuallyPinned() ? 'pin-off' : 'pin'"
         :aria-pressed="actuallyPinned() ? 'true' : 'false'"
         :disabled="!actuallyPinned() && !state.pinEnabled"
         :title="actuallyPinned() ? t('work.annotations.unpinTitle') : (state.pinEnabled ? t('work.annotations.pinTitle') : t('work.annotations.pinNarrow'))"
         @click="pinDrawer()"
-      >
-        {{ actuallyPinned() ? t('work.annotations.unpin') : t('work.annotations.pin') }}
-      </PrksButton>
+      />
+      <PrksButton
+        v-if="!finding && state.items.length > 1"
+        ref="findRef"
+        icon="search"
+        :compact-label="t('work.annotations.find')"
+        @click="openFilter"
+      />
       <PrksButton
         ref="closeRef"
         size="sm"
@@ -317,11 +379,14 @@ onBeforeUnmount(() => {
         @click="onClose(ticket())"
       />
     </header>
-    <div class="annotation-list-status">{{ state.status }}</div>
-    <div class="pdf-annotation-drawer__list annotation-fallback-list" role="list">
+    <div class="annotation-list-status" role="status">
+      {{ term ? t('components.scopeLine.matching', { shown: matches.length, total: state.items.length }) : state.status }}
+    </div>
+    <div ref="listRef" class="pdf-annotation-drawer__list annotation-fallback-list" role="list">
       <p v-if="state.items.length === 0" class="pdf-annotation-drawer__empty">{{ t('work.annotations.empty') }}</p>
+      <p v-else-if="!matches.length" class="pdf-annotation-drawer__empty">{{ t('common.noResults') }}</p>
       <div
-        v-for="item in state.items"
+        v-for="item in matches"
         :key="item.id"
         class="annotation-row"
         role="listitem"
