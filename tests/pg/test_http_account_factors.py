@@ -130,6 +130,10 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
                 res = self.send(method, path)
                 self.assertEqual((res.status, res.body), (403, {"error": "step_up_required"}))
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{passkey_id}", {"name": "Laptop"}).status, 200)
+        encoded = "".join(f"%{ord(c):02X}" for c in passkey_id)
+        self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{encoded}", {"name": "Desk"}).body["name"], "Desk")
+        twice = encoded.replace("%", "%25")
+        self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{twice}", {"name": "Desk"}).status, 404)
 
     def test_a_refused_step_up_answer_says_so(self) -> None:
         self.expire_step_up()

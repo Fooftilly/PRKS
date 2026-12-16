@@ -9,6 +9,9 @@ from unittest import mock
 
 from backend.domain.identity import account_factors, credentials, login as login_module, sessions
 from backend.domain.identity.account_factors import FactorOutcome
+from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
+from backend.domain.identity.library_scope import library_query
+from backend.domain.identity.request_context import RequestContext
 from backend.domain.identity.login import LoginOutcome
 from backend.domain.identity.sessions import ValidSession
 from tests.pg.identity_fixtures import ORIGIN, PASSWORD, RP, IdentityTestCase
@@ -64,7 +67,6 @@ class StepUpTests(AccountFactorsTestCase):
     def test_a_sign_in_steps_up_and_the_step_up_runs_out(self) -> None:
         self.user("Owner")
         session = self.signed_in()
-        self.assertTrue(session.stepped_up)
         listed = account_factors.factors(self.db, session)
         assert listed is not None
         self.assertEqual(len(listed.passkeys), 1)
@@ -74,6 +76,30 @@ class StepUpTests(AccountFactorsTestCase):
         assert listed is not None
         self.assertEqual(listed.step_up_seconds_left, 0)
 
+    def test_the_transaction_that_does_the_work_checks_the_step_up_again(self) -> None:
+        self.user("Owner")
+        session = self.signed_in()
+        ctx = RequestContext.for_session(session, step_up=True)
+
+        def admin_read() -> None:
+            library_query(self.db, ctx, lambda scope: None, capability=Capability.ADMIN_LIBRARY)
+
+        admin_read()
+        # Admitted while the proof was fresh; it runs out before the work's transaction.
+        self.expire_step_up(session)
+        with self.assertRaises(AccessRefused) as refused:
+            admin_read()
+        self.assertIs(refused.exception.refusal, Refusal.STEP_UP_REQUIRED)
+        library_query(self.db, RequestContext.for_session(session), lambda scope: None,
+                      capability=Capability.ADMIN_LIBRARY)
+        self.user("Editor", library=session.library_id, role="editor")
+        editor_session = self.signed_in("Editor")
+        self.expire_step_up(editor_session)
+        editor = RequestContext.for_session(editor_session, step_up=True)
+        with self.assertRaises(AccessRefused) as forbidden:
+            library_query(self.db, editor, lambda scope: None, capability=Capability.ADMIN_LIBRARY)
+        self.assertIs(forbidden.exception.refusal, Refusal.FORBIDDEN)
+
     def test_a_password_change_gives_a_session_without_step_up(self) -> None:
         self.user("Owner")
         session = self.signed_in()
@@ -82,7 +108,9 @@ class StepUpTests(AccountFactorsTestCase):
         assert changed.session is not None
         fresh = sessions.resolve_session(self.db, changed.session.token.reveal())
         assert fresh is not None
-        self.assertFalse(fresh.stepped_up)
+        listed = account_factors.factors(self.db, fresh)
+        assert listed is not None
+        self.assertEqual(listed.step_up_seconds_left, 0)
 
     def test_a_passkey_answer_steps_the_session_up(self) -> None:
         self.user("Owner")

@@ -172,13 +172,16 @@ The second sign-in step counts as a step-up, with a passkey or with a
 recovery code. Later, `POST /api/account/step-up/options` and
 `POST /api/account/step-up` prove a passkey again and set
 `prks.sessions.stepped_up_at`. A route that needs a step-up refuses an
-older session with 403 `step_up_required` after the authorization check,
-so a member without the right gets `forbidden` first. The refusal is an
+older session with 403 `step_up_required`. `authorize` checks it after the
+capability, so a member without the right gets `forbidden` first, and
+checks it again in the transaction that does the work, with the clock read
+after the lock waits. The refusal is an
 `access.refused` event. Settings then asks the browser for a passkey and
 sends the same request again, with the same request key. A backup download
 is a link that cannot be sent again, so Settings steps up before it asks
-for the archive and again before it opens the link when less than ten
-seconds are left. **Sign out a member's sessions** keeps the owner's
+for the archive unless at least four minutes of the step-up are left, and
+again before it opens the link when less than ten seconds are left. Stop
+during either step-up ends the backup. **Sign out a member's sessions** keeps the owner's
 password check and needs no step-up. A recovery code does not step up a
 running session: whoever lost every passkey signs out, signs in with a
 recovery code and adds a passkey within five minutes. A `loopback-owner`

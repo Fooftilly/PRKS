@@ -124,6 +124,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timezone
+from urllib.parse import unquote
 from backend.web.http import Headers
 from typing import Any, Optional, Union
 
@@ -911,7 +912,7 @@ def _one_passkey(auth: WebAuth, request: HttpRequest, raw_id: str) -> Union[Repl
     if isinstance(session, Reply):
         return session
     try:
-        passkey_id = uuid.UUID(raw_id)
+        passkey_id = uuid.UUID(unquote(raw_id))
     except ValueError:
         return _error(404, FactorOutcome.NOT_FOUND.value)
     if request.method == "DELETE":
@@ -1026,22 +1027,23 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
 def _authorized(auth: WebAuth, request: HttpRequest, session: ValidSession, capability: Capability, fenced: bool,
                 epoch: Optional[int]) -> Admitted:
     method, path = request.method, request.path
+    step_up = request.needs_step_up and auth.mode is AuthMode.SESSION
     if not fenced:
-        ctx = RequestContext.for_session(session)
+        ctx = RequestContext.for_session(session, step_up=step_up)
         current = library_query(auth.db, ctx, _current_epoch, capability=capability)
         if fills_derived_cache(method, path):
-            ctx = RequestContext.for_session(session, epoch=current)
+            ctx = RequestContext.for_session(session, epoch=current, step_up=step_up)
         return Admitted(current, ctx)
     if request.route_fences_epoch and (path in _LEDGERED_MUTATIONS or request.recalls_outcome):
         # A replay of a ledgered operation or a recorded request outcome
         # answers whatever the epoch is now; anything else meets the
         # route's own epoch fence, so the claim (None when missing)
         # travels with the context.
-        ctx = RequestContext.for_session(session, epoch=epoch)
+        ctx = RequestContext.for_session(session, epoch=epoch, step_up=step_up)
         return Admitted(library_query(auth.db, ctx, _current_epoch, capability=capability), ctx)
     # A missing or malformed claim is None, which library_command refuses
     # (LIBRARY_EPOCH_REQUIRED) before any database work.
-    ctx = RequestContext.for_session(session, epoch=epoch)
+    ctx = RequestContext.for_session(session, epoch=epoch, step_up=step_up)
     return Admitted(library_command(auth.db, ctx, capability, _current_epoch), ctx)
 
 
@@ -1055,11 +1057,7 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         session = _principal(auth, request)
         if session is None:
             return _refused(Refusal.NOT_AUTHENTICATED)
-        admitted = _authorized(auth, request, session, capability, fenced, epoch)
-        # After authorization, so a member without the capability learns nothing about step-up.
-        if request.needs_step_up and auth.mode is AuthMode.SESSION and not session.stepped_up:
-            raise AccessRefused(Refusal.STEP_UP_REQUIRED)
-        return admitted
+        return _authorized(auth, request, session, capability, fenced, epoch)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
     except DatabaseError:

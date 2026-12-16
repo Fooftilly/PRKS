@@ -128,19 +128,20 @@ def _lock(tx: Transaction, session: ValidSession, lifetime: SessionLifetime, *, 
         locked = tx.execute(_LOCK_SESSION_SQL, params).fetchone()
     if locked is None:
         raise _Refused(FactorOutcome.NOT_AUTHENTICATED)
-    # A separate statement, so the clock is read after the lock wait.
-    clock = tx.execute("SELECT clock_timestamp() AS now").fetchone()
-    assert clock is not None
-    if locked["deadline"] <= clock["now"]:
-        raise _Refused(FactorOutcome.NOT_AUTHENTICATED)
-    if step_up and _seconds_left(locked["stepped_up_at"], clock["now"]) == 0:
-        raise _Refused(FactorOutcome.STEP_UP_REQUIRED)
     user = tx.execute(
         "SELECT login_name, display_name FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE",
         (session.user_id,),
     ).fetchone()
     if user is None:
         raise _Refused(FactorOutcome.NOT_AUTHENTICATED)
+    # A separate statement, so the clock is read after both lock waits.
+    clock = tx.execute("SELECT clock_timestamp() AS now").fetchone()
+    assert clock is not None
+    if locked["deadline"] <= clock["now"]:
+        raise _Refused(FactorOutcome.NOT_AUTHENTICATED)
+    stepped_up_at = locked["stepped_up_at"]
+    if step_up and (stepped_up_at is None or stepped_up_at + STEP_UP_WINDOW <= clock["now"]):
+        raise _Refused(FactorOutcome.STEP_UP_REQUIRED)
     return dict(user)
 
 

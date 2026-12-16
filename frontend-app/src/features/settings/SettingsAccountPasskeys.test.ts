@@ -49,6 +49,7 @@ const stepUpNeeded: Route = () => ({ status: 403, body: { error: 'step_up_requir
 async function mountPanel(): Promise<VueWrapper> {
   activateSettingsCategory('account')
   const wrapper = mount(SettingsAccountPasskeys, {
+    attachTo: document.body,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
@@ -148,6 +149,36 @@ describe('SettingsAccountPasskeys', () => {
     await flushPromises()
     expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('New recovery codes were made.')
+  })
+
+  it('keeps keyboard focus on the control that takes the place of the one used', async () => {
+    server({
+      'GET /api/account/passkeys': list([KEY_A, KEY_B]),
+      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES }),
+    })
+    const wrapper = await mountPanel()
+    const focused = () => document.activeElement?.id
+    await wrapper.get('[aria-label="Remove Laptop"]').trigger('click')
+    await flushPromises()
+    expect(focused()).toBe('prks-passkey-remove-confirm-aaaa')
+    await wrapper.get('[data-passkey-id="aaaa"]').findAll('button').at(-1)?.trigger('click')
+    await flushPromises()
+    expect(focused()).toBe('prks-passkey-remove-aaaa')
+    await wrapper.get('[aria-label="Rename Laptop"]').trigger('click')
+    await flushPromises()
+    expect(focused()).toBe('prks-passkey-name-aaaa')
+    await wrapper.get('[data-passkey-id="aaaa"]').findAll('button').at(-1)?.trigger('click')
+    await flushPromises()
+    expect(focused()).toBe('prks-passkey-rename-aaaa')
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await flushPromises()
+    expect(focused()).toBe('prks-recovery-codes-confirm')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    expect(focused()).toBe('prks-recovery-codes-saved')
+    await wrapper.get('#prks-recovery-codes-saved').trigger('click')
+    await flushPromises()
+    expect(focused()).toBe('prks-recovery-codes-new')
   })
 
   it('adds a passkey with the name and renames one without a step-up', async () => {

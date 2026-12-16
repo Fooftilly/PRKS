@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
 import {
@@ -68,6 +68,37 @@ watch(settingsOpenCount, () => {
 const passkeys = computed<AccountPasskey[]>(() => list.data.value?.passkeys ?? [])
 const onlyOne = computed(() => passkeys.value.length <= 1)
 
+/** Focus the control that took the place of the one just used, once it renders. */
+function focusSoon(id: string): void {
+  void nextTick(() => document.getElementById(id)?.focus())
+}
+
+function openRemove(key: AccountPasskey): void {
+  confirmingRemove.value = key.id
+  focusSoon(`prks-passkey-remove-confirm-${key.id}`)
+}
+
+function closeRemove(key: AccountPasskey): void {
+  confirmingRemove.value = null
+  focusSoon(`prks-passkey-remove-${key.id}`)
+}
+
+function closeRename(key: AccountPasskey): void {
+  renaming.value = null
+  focusSoon(`prks-passkey-rename-${key.id}`)
+}
+
+function openCodes(): void {
+  confirmingCodes.value = true
+  focusSoon('prks-recovery-codes-confirm')
+}
+
+function closeCodes(): void {
+  codes.value = null
+  confirmingCodes.value = false
+  focusSoon('prks-recovery-codes-new')
+}
+
 function when(value: string | null): string {
   return value ? formatters().dateTime(value) || value : t('settings.passkeys.neverUsed')
 }
@@ -106,6 +137,7 @@ function startRename(key: AccountPasskey): void {
   renaming.value = key.id
   renameText.value = key.name
   renameError.value = ''
+  focusSoon(`prks-passkey-name-${key.id}`)
 }
 
 function saveRename(key: AccountPasskey): void {
@@ -116,7 +148,7 @@ function saveRename(key: AccountPasskey): void {
   }
   void act(`rename:${key.id}`, async (current) => {
     const renamed = await renamePasskey(key.id, name)
-    if (current()) renaming.value = null
+    if (current()) closeRename(key)
     return t('settings.passkeys.renamed', { name: renamed.name })
   })
 }
@@ -135,6 +167,7 @@ function replaceCodes(): void {
     if (current()) {
       codes.value = made
       confirmingCodes.value = false
+      focusSoon('prks-recovery-codes-saved')
     }
     return t('settings.passkeys.codesMade')
   })
@@ -176,7 +209,7 @@ function replaceCodes(): void {
               <PrksButton type="submit" variant="primary" :busy="busy === `rename:${key.id}`" :busy-label="t('settings.passkeys.saving')">
                 {{ t('settings.passkeys.save') }}
               </PrksButton>
-              <PrksButton variant="ghost" @click="renaming = null">{{ t('settings.passkeys.cancel') }}</PrksButton>
+              <PrksButton variant="ghost" @click="closeRename(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
             </div>
           </form>
           <template v-else>
@@ -187,13 +220,20 @@ function replaceCodes(): void {
             </div>
             <div v-if="confirmingRemove === key.id" class="prks-form-actions">
               <span>{{ t('settings.passkeys.removeConfirm', { name: key.name }) }}</span>
-              <PrksButton variant="danger" :busy="busy === `remove:${key.id}`" :busy-label="t('settings.passkeys.removing')" @click="remove(key)">
+              <PrksButton
+                :id="`prks-passkey-remove-confirm-${key.id}`"
+                variant="danger"
+                :busy="busy === `remove:${key.id}`"
+                :busy-label="t('settings.passkeys.removing')"
+                @click="remove(key)"
+              >
                 {{ t('settings.passkeys.remove') }}
               </PrksButton>
-              <PrksButton variant="ghost" @click="confirmingRemove = null">{{ t('settings.passkeys.cancel') }}</PrksButton>
+              <PrksButton variant="ghost" @click="closeRemove(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
             </div>
             <div v-else class="prks-form-actions">
               <PrksButton
+                :id="`prks-passkey-rename-${key.id}`"
                 variant="secondary"
                 :aria-label="t('settings.passkeys.renameLabel', { name: key.name })"
                 :disabled="busy !== null"
@@ -202,10 +242,11 @@ function replaceCodes(): void {
                 {{ t('settings.passkeys.rename') }}
               </PrksButton>
               <PrksButton
+                :id="`prks-passkey-remove-${key.id}`"
                 variant="quiet-danger"
                 :aria-label="t('settings.passkeys.removeLabel', { name: key.name })"
                 :disabled="busy !== null || onlyOne"
-                @click="confirmingRemove = key.id"
+                @click="openRemove(key)"
               >
                 {{ t('settings.passkeys.remove') }}
               </PrksButton>
@@ -246,7 +287,7 @@ function replaceCodes(): void {
         <li v-for="code in codes" :key="code">{{ code }}</li>
       </ul>
       <div class="prks-form-actions">
-        <PrksButton variant="primary" @click="codes = null">{{ t('settings.passkeys.codesSaved') }}</PrksButton>
+        <PrksButton id="prks-recovery-codes-saved" variant="primary" @click="closeCodes">{{ t('settings.passkeys.codesSaved') }}</PrksButton>
       </div>
     </template>
     <div v-else-if="confirmingCodes" class="prks-form-actions">
@@ -254,10 +295,10 @@ function replaceCodes(): void {
       <PrksButton id="prks-recovery-codes-confirm" variant="danger" :busy="busy === 'codes'" :busy-label="t('settings.passkeys.making')" @click="replaceCodes">
         {{ t('settings.passkeys.makeCodes') }}
       </PrksButton>
-      <PrksButton variant="ghost" @click="confirmingCodes = false">{{ t('settings.passkeys.cancel') }}</PrksButton>
+      <PrksButton variant="ghost" @click="closeCodes">{{ t('settings.passkeys.cancel') }}</PrksButton>
     </div>
     <div v-else class="prks-form-actions">
-      <PrksButton id="prks-recovery-codes-new" variant="secondary" :disabled="busy !== null" @click="confirmingCodes = true">
+      <PrksButton id="prks-recovery-codes-new" variant="secondary" :disabled="busy !== null" @click="openCodes">
         {{ t('settings.passkeys.makeCodes') }}
       </PrksButton>
     </div>

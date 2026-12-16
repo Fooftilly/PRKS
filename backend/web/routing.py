@@ -117,7 +117,7 @@ class Route:
     Always true for a ``KEYED`` route: a recorded outcome is final, and a
     restore keeps it, so maintenance or an epoch change must not hide it."""
     step_up: bool = False
-    """Admission refuses a session without a recent passkey or recovery code (``step_up_required``)."""
+    """Every `authorize` of the request refuses a session without a recent passkey or recovery code (``step_up_required``)."""
     segments: tuple[Segment, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
