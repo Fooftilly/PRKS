@@ -27,7 +27,6 @@ interface GroupRow {
 
 interface GroupWindow {
   prksEnsureAllGroupsCache?: () => Promise<GroupRow[] | null>
-  prksGroupRowLabel?: (group: GroupRow, all: GroupRow[]) => string
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
 }
 
@@ -37,6 +36,7 @@ const loading = ref(false)
 let catalogueEpoch = 0
 const groupBusy = ref(false)
 const parentRows = ref<ParentRow[]>([])
+const parentPath = ref('')
 const parentError = ref<string | null>(null)
 const nameError = ref<string | null>(null)
 const descriptionError = ref<string | null>(null)
@@ -50,12 +50,6 @@ let groups: GroupRow[] = []
 
 function runtime(): GroupWindow {
   return window as unknown as GroupWindow
-}
-
-function rowLabel(group: GroupRow): string {
-  const label = runtime().prksGroupRowLabel
-  if (typeof label === 'function') return label(group, groups)
-  return String(group.name || '')
 }
 
 function renderParents(): void {
@@ -124,7 +118,15 @@ function onParentFocus(): void {
   renderParents()
 }
 
+function clearParent(): void {
+  cancelBlurCollapse()
+  setFieldValue('group-parent-search', '')
+  focusField('group-parent-search')
+  onParentInput()
+}
+
 function onParentInput(): void {
+  parentPath.value = ''
   setFieldValue('group-parent-id', '')
   parentCreateName = ''
   parentError.value = null
@@ -152,7 +154,8 @@ function onParentBlur(): void {
 
 function pickParent(row: ParentRow): void {
   setFieldValue('group-parent-id', row.create ? '' : String(row.item.id || ''))
-  setFieldValue('group-parent-search', row.create ? row.name : rowLabel(row.item))
+  setFieldValue('group-parent-search', row.name)
+  parentPath.value = row.create ? '' : row.path
   parentCreateName = row.create ? row.name : ''
   parentError.value = null
   hideParentNow()
@@ -228,6 +231,7 @@ function focusInitial(): void {
 
 /** A closed dialog drops its draft, so the next New Group starts blank (#373). */
 function resetFields(): void {
+  parentPath.value = ''
   catalogueEpoch += 1
   cancelBlurCollapse()
   setFieldValue('group-name', '')
@@ -277,7 +281,7 @@ useDialogLifecycle({
       v-slot="{ labelledBy, describedBy }"
       :label="t('createForms.group.parent')"
       for-id="group-parent-search"
-      :help="t('createForms.group.parentHelp')"
+      :help="parentPath || t('createForms.group.parentHelp')"
       :error="parentError"
     >
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
@@ -294,9 +298,18 @@ useDialogLifecycle({
             :aria-describedby="describedBy"
             :aria-invalid="parentError ? 'true' : undefined"
             @focus="onParentFocus"
+            @click="!parentOpen && onParentFocus()"
             @input="onParentInput"
             @blur="onParentBlur"
           >
+          <PrksButton
+            class="prks-parent-clear"
+            variant="ghost"
+            icon="x"
+            :compact-label="t('createForms.group.clearParent')"
+            @mousedown.prevent
+            @click="clearParent"
+          />
         </div>
         <input id="group-parent-id" type="hidden">
         <div

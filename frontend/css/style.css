@@ -9814,6 +9814,18 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     border: 0;
     background: transparent;
 }
+/* Native value changes include parents prefilled by the folder library. */
+.modal--create-record .tag-add-shell__input:placeholder-shown + .prks-parent-clear {
+    display: none;
+}
+.modal--create-record .prks-parent-clear:has(svg) {
+    width: 44px;
+    min-height: 44px;
+    margin-inline-end: calc(-1 * var(--space-sm));
+}
+.modal--create-record .prks-field:has(.prks-parent-clear) .prks-field__help {
+    overflow-wrap: anywhere;
+}
 .modal--create-record .tag-add-shell:focus-within {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
