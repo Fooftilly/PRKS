@@ -15,16 +15,17 @@
 - :meth:`BackupMaintenance.tick`, the worker's idle task, runs
   :func:`restore.recover` at most once per :data:`RECOVER_EVERY` (expired
   restore and backup runs, stale staging schemas) and deletes archive files
-  whose backup run did not publish them, and private restore copies no live
-  ``prks admin restore`` holds (:func:`private_copy`). The worker runs it
-  once at startup, before its first claim.
+  whose backup run did not publish them, and restore inputs no live restore
+  holds (:func:`private_copy`, :func:`held_staged`). The worker runs it once
+  at startup, before its first claim.
 
 The archive directory is ``<root>/.prks-maintenance/backups``, ``0700``;
 archives are named by their run and created ``0600`` with exclusive create.
-A restore reads its archive from a private copy in
-``<root>/.prks-maintenance/restore``, locked by the restoring process for as
-long as it exists, so a crashed restore's copy is removed by the next pass and
-a live one never is.
+A restore reads its archive from ``<root>/.prks-maintenance/restore``: a
+private copy for ``prks admin restore``, or the staged upload moved there for
+the web restore. The restoring process locks it for as long as it is there,
+so a crashed restore's file is removed by the next pass and a live one never
+is.
 """
 
 from __future__ import annotations
@@ -58,6 +59,8 @@ from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
+from backend.runtime.log_safety import safe_error_type
+from backend.storage.fs_durability import fsync_directories
 from backend.storage.objects import StorageBackend
 
 BACKUP_KIND = "backup.create"
@@ -111,6 +114,10 @@ class CopyFailed(Exception):
         self.reason = reason
 
 
+class StagedLost(Exception):
+    """A restore that did not commit could not move the staged upload back; its token no longer resolves."""
+
+
 def _copy_reason(exc: BaseException) -> str:
     if isinstance(exc, LockUnavailable):
         return exc.reason
@@ -148,6 +155,61 @@ def private_copy(path: str, root: str) -> Iterator[str]:
                 os.unlink(target)
     finally:
         lock.release()
+
+
+@contextlib.contextmanager
+def held_staged(path: str, root: str) -> Iterator[str]:
+    """Move the staged archive ``path`` into :func:`restore_dir` for one restore, and back on exit.
+
+    A move is one rename, so even a large archive is ready at once, and a
+    restore refused before its run starts (a step-up that ran out) can be
+    sent again without a new copy. The file is locked before it moves and
+    until it is back, so :func:`prune_restore_copies` leaves it alone and a
+    second restore of the same token is refused. Raises :class:`CopyFailed`
+    when the file cannot be locked or moved. An error from the body passes
+    through unchanged, unless the file cannot move back: then
+    :class:`StagedLost` replaces it, caused by it.
+    """
+    try:
+        lock = ExclusiveFileLock.acquire(path, create=False)
+    except (LockBusy, LockUnavailable) as exc:
+        raise CopyFailed(_copy_reason(exc)) from exc
+    try:
+        try:
+            directories = (os.path.dirname(path), restore_dir(root))
+            target = os.path.join(directories[1], f"{uuid.uuid4()}{_COPY_SUFFIX}")
+            os.rename(path, target)
+        except OSError as exc:
+            raise CopyFailed(_copy_reason(exc)) from exc
+        _sync_move(directories)
+        try:
+            yield target
+        except Exception as exc:
+            if not _move_back(target, path, directories):
+                raise StagedLost() from exc
+            raise
+        else:
+            # A committed restore discards the upload, so a failed move back changes nothing for it.
+            _move_back(target, path, directories)
+    finally:
+        lock.release()
+
+
+def _move_back(target: str, path: str, directories: tuple[str, str]) -> bool:
+    try:
+        os.rename(target, path)
+    except OSError as exc:
+        # Unlocked by the caller, so the next prune pass removes it.
+        LOGGER.warning("restore_staged_return_failed error_type=%s", safe_error_type(exc))
+        return False
+    _sync_move(directories)
+    return True
+
+
+def _sync_move(directories: tuple[str, str]) -> None:
+    # The lock holds until the move is durable; a failed sync weakens it but never fails the restore.
+    if not fsync_directories(*directories):
+        LOGGER.warning("restore_staged_sync_failed")
 
 
 def prune_restore_copies(root: str) -> int:

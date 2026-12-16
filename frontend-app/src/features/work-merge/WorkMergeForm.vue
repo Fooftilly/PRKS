@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { refreshProjects } from '../projects/records'
 import { projectHref } from '../projects/view'
 /**
@@ -263,6 +264,10 @@ async function onMerge(): Promise<void> {
 }
 
 async function listWorks(): Promise<WorkRow[]> {
+  return effectiveWorkBrowseRows(await acknowledgedWorks())
+}
+
+async function acknowledgedWorks(): Promise<WorkRow[]> {
   const w = runtime()
   try {
     const result = typeof w.prksOfflineWorksBrowseFetch === 'function' ? await w.prksOfflineWorksBrowseFetch() : null
@@ -437,10 +442,12 @@ defineExpose({ openFor, prepare, loadPreview })
         </label>
         <details v-if="decision.compare" class="prks-work-merge__compare" data-merge-compare>
           <summary>{{ t('workMerge.compare') }}</summary>
-          <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
-          <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
-          <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
-          <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
+          <div class="prks-work-merge__notes">
+            <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
+            <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
+            <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
+            <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
+          </div>
         </details>
       </fieldset>
       <fieldset

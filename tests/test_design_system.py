@@ -474,6 +474,30 @@ class DesignSystemContractTests(unittest.TestCase):
                     _contrast(tokens["--text-inverse"], tokens[fill]), 4.5, fill
                 )
 
+    def test_merge_pair_marks_the_kept_record_without_low_contrast_accent(self):
+        css = _read(_CSS)
+        kept = _group(
+            r"\.prks-work-merge__pair dt:last-of-type,\s*"
+            r"\.prks-work-merge__pair \[data-merge-side=\"target\"\] \.prks-work-merge__label \{([^}]*)\}",
+            css,
+            "kept record rule",
+        )
+        self.assertIn("color: var(--text-primary);", kept)
+        self.assertIn("font-weight: 600;", kept)
+        blocks = re.findall(r"(?:^|\n)\s*(:root[^{]*)\{([^}]*)\}", css)
+        theme_blocks = [body for _selector, body in blocks if "--surface-inset" in body or "--text-primary" in body]
+        self.assertGreaterEqual(len(theme_blocks), 3, "light, system dark and explicit dark token blocks")
+        light = dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", theme_blocks[0]))
+        for body in theme_blocks:
+            tokens = dict(light, **dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", body)))
+            self.assertGreaterEqual(_contrast(tokens["--text-primary"], tokens["--surface-inset"]), 4.5)
+        touch = re.search(
+            r"@media \(max-width: 900px\), \(any-pointer: coarse\) \{\s*"
+            r"\.prks-work-merge__option \{ min-height: 44px; \}",
+            css,
+        )
+        self.assertIsNotNone(touch, "merge options need 44 px touch rows")
+
     def test_section_13_is_third_party_integrations(self):
         css = _read(_CSS)
         start = css.find("/* 13 Third-party integrations */")
