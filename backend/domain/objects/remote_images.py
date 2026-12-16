@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Any, Callable, LiteralString, Optional, Union
 from urllib.parse import unquote
 
 from backend.db.database import Database
-from backend.domain.identity.authorization import Capability
+from backend.domain.identity.authorization import Capability, record_grant
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle
@@ -400,6 +400,8 @@ def save(db: Database, ctx: RequestContext, objects: StorageBackend, url: str,
         return named(scope, url), current(scope, url)
 
     is_named_here, found = library_query(db, ctx, look, capability=Capability.EDIT_LIBRARY)
+    # Admission granted a read; saving is a separate decision.
+    record_grant(Capability.EDIT_LIBRARY, ctx.user_id, ctx.library_id)
     if not is_named_here:
         return None
     replaces = None

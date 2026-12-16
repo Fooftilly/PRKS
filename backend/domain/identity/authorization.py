@@ -140,6 +140,12 @@ class AccessRefused(Exception):
 _EVENT_REFUSALS = frozenset((Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED))
 
 
+def record_grant(capability: Capability, user_id: Optional[str], library_id: Optional[str]) -> None:
+    """An authorization a request passed is an ``access.granted`` event (ASVS 16.3.2)."""
+    security_events.record(Event.ACCESS_GRANTED, Outcome.SUCCESS, reason=capability.value,
+                           actor=user_id, library=library_id)
+
+
 def record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optional[str]) -> None:
     """An authorization refusal of a signed-in user is an ``access.refused`` event; epoch and maintenance answers are not."""
     if refusal in _EVENT_REFUSALS:

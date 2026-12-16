@@ -195,6 +195,48 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assertEqual(self.call("GET", f"/api/members/{self.owner}/sessions", cookies=reader_cookies).status, 403)
         self.assertEqual(self.taken("access.granted"), [])
 
+    def test_an_image_cache_fill_records_its_own_edit_decision_once(self) -> None:
+        from io import BytesIO
+        from urllib.parse import quote
+
+        from PIL import Image
+
+        from backend.media.person_image import PortraitImage, decode_and_transcode
+        from tests.pg.harness import instance_scope
+        from tests.pg.test_people_schema import new_id
+
+        buf = BytesIO()
+        Image.new("RGB", (8, 8), (1, 2, 3)).save(buf, format="PNG")
+        encoded = decode_and_transcode(buf.getvalue())
+        assert encoded is not None
+        self.user("Reader", library=self.lib, role="reader")
+        self.user("Editor", library=self.lib, role="editor")
+        figure = "https://figures.example/figure.png"
+        concept, person = new_id("C"), new_id("P")
+
+        def content(tx: Any) -> None:
+            instance_scope(tx)
+            tx.execute("INSERT INTO prks.concepts (library_id, id, name, description) VALUES (%s, %s, 'F', %s)",
+                       (self.lib, concept, f"![x]({figure})"))
+            tx.execute("INSERT INTO prks.concept_keys (library_id, key, concept_id)"
+                       " SELECT library_id, name_key, id FROM prks.concepts WHERE id = %s", (concept,))
+            tx.execute("INSERT INTO prks.persons (library_id, id, last_name, image_url)"
+                       " VALUES (%s, %s, 'X', 'https://portraits.example/p.png')", (self.lib, person))
+
+        self.db.command(content)
+        routes = (("/api/remote-images?url=" + quote(figure, safe=""), "backend.api.remote_images.fetch_and_prepare"),
+                  (f"/api/persons/{person}/profile-image", "backend.api.persons.fetch_and_prepare"))
+        reader, editor = self.session_cookie("Reader"), self.session_cookie("Editor")
+        for path, fetch in routes:
+            with self.subTest(path=path), mock.patch(fetch, lambda *args, **kwargs: PortraitImage(*encoded)):
+                for cookies, then in ((reader, ("access.refused", "forbidden")),
+                                      (editor, ("access.granted", "edit_library")), (editor, None), (reader, None)):
+                    self.events.lines.clear()
+                    res = self.call("GET", path, cookies=cookies)
+                    self.assertEqual(res.status, 200, res.raw)
+                    lines = [(line["event"], line["reason"]) for line in self.events.lines]
+                    self.assertEqual(lines, [("access.granted", "read_library"), *([then] if then else [])])
+
     def test_requests_without_a_session_and_epoch_answers_are_not_access_events(self) -> None:
         self.assertEqual(self.add_tag(None).status, 401)
         self.assertEqual(self.taken("access.refused"), [])

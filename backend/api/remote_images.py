@@ -60,7 +60,7 @@ def _saved(req: Request, copy: Mapping[str, Any]) -> Response:
 
 
 def remote_image(req: Request) -> Response:
-    from backend.domain.identity.authorization import AccessRefused, Refusal
+    from backend.domain.identity.authorization import AccessRefused, Refusal, record_refusal
     from backend.domain.objects import remote_images
 
     values = req.query.get("url") or []
@@ -79,6 +79,7 @@ def remote_image(req: Request) -> Response:
         # save: either way a URL the Library names is served uncached.
         if exc.refusal not in (Refusal.FORBIDDEN, Refusal.LIBRARY_EPOCH_CHANGED):
             raise
+        record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
         prepared = _prepare(url) if remote_images.is_named(database, ctx, url) else None
         if prepared is None:
             LOGGER.info("remote_image_unavailable request_id=%s", safe_log_id(req.request_id))

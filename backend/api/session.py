@@ -135,6 +135,7 @@ from backend.domain.identity.authorization import (
     AccessRefused,
     Capability,
     Refusal,
+    record_grant,
     record_privilege_refusal,
     record_refusal,
 )
@@ -554,7 +555,7 @@ def _get_session(auth: WebAuth, request: HttpRequest) -> Reply:
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
-    _granted(Capability.READ_LIBRARY, session.user_id, session.library_id)
+    record_grant(Capability.READ_LIBRARY, session.user_id, session.library_id)
     return Reply(200, body, ((EPOCH_HEADER, str(epoch)),))
 
 
@@ -698,7 +699,7 @@ def _member_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSe
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
-    _granted(Capability.READ_LIBRARY, session.user_id, session.library_id)
+    record_grant(Capability.READ_LIBRARY, session.user_id, session.library_id)
     return session
 
 
@@ -800,7 +801,7 @@ def _owner_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSes
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
-    _granted(Capability.ADMIN_LIBRARY, session.user_id, session.library_id)
+    record_grant(Capability.ADMIN_LIBRARY, session.user_id, session.library_id)
     return session
 
 
@@ -1122,13 +1123,8 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
-    _granted(capability, admitted.context.user_id, admitted.context.library_id)
+    record_grant(capability, admitted.context.user_id, admitted.context.library_id)
     return admitted
-
-
-def _granted(capability: Capability, user_id: Optional[str], library_id: Optional[str]) -> None:
-    security_events.record(Event.ACCESS_GRANTED, SecurityOutcome.SUCCESS, reason=capability.value,
-                           actor=user_id, library=library_id)
 
 
 def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
