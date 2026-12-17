@@ -84,8 +84,9 @@ function coordinationOwner() {
   return { cleanups, pane }
 }
 
-function presentBaseDetail(el: HTMLElement, pane: ReturnType<typeof owner>, generation = 1): void {
+function presentBaseDetail(el: HTMLElement, pane: ReturnType<typeof owner>, generation = 1, internalRefresh = false): void {
   presentArgumentDetail({
+    internalRefresh,
     owner: pane,
     host: el,
     argument: {
@@ -548,7 +549,7 @@ describe('Arguments route bridge', () => {
     type('Keep me')
     pageLeaveGuard().releaseTab('editing')
     pane.ui.argumentEditing = false
-    presentBaseDetail(el, pane, 2)
+    presentBaseDetail(el, pane, 2, true)
     await nextTick()
     expect(el.querySelector<HTMLInputElement>('#prks-arg-name')?.value).toBe('Keep me')
     expect(pane.ui.argumentEditing).toBe(true)

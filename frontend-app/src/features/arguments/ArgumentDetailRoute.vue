@@ -34,6 +34,7 @@ const MUTATION_ROLE = 'argument-mutation-control'
 
 const props = defineProps<{
   projection: ArgumentDetailProjection
+  internalRefresh?: boolean
 }>()
 
 const intents = inject(argumentIntentsKey)
@@ -280,7 +281,7 @@ watch(
   () => {
     // beginRoute clears the tab's flags and unload holds even for a retained
     // refresh. Keep the original revision pin with a changed, same-record form.
-    if (ready.value && editSession && editSession.argument_id === argument.value?.id && changed.value) {
+    if (props.internalRefresh && ready.value && editSession && editSession.argument_id === argument.value?.id && changed.value) {
       if (owner?.ui) owner.ui.argumentEditing = true
       syncLeave()
       return

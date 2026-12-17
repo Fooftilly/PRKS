@@ -66,8 +66,12 @@ class ArgumentsRouteSurfaceTests(unittest.TestCase):
             }"""))
         page.get_by_role("button", name="Keep editing", exact=True).click()
         self.assertEqual(name.input_value(), "Draft title")
-        attempt_leave()
+        # An explicit navigation back to this record commits the approved discard.
+        page.evaluate("() => { void prksNavigate(location.hash) }")
         page.get_by_role("button", name="Discard changes", exact=True).click()
+        page.locator("#prks-arg-edit").wait_for()
+        self.assertEqual(name.count(), 0)
+        page.evaluate("() => { void prksNavigate('#/arguments') }")
         page.locator("[data-prks-arguments-index-view]").wait_for()
         self.assertNotIn("Draft title", page.locator("[data-prks-argument-rows]").inner_text())
 
