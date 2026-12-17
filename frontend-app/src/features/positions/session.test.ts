@@ -231,6 +231,7 @@ describe('Positions route bridge', () => {
     await nextTick()
     expect(links()).toHaveLength(1)
     expect(links()[0]?.getAttribute('href')).toBe('#/arguments/A2')
+    expect(el.querySelector('#prks-position-args-h')?.parentElement?.querySelector('.research-entity__section-count')?.textContent).toBe('3')
     expect(filters()[2]?.getAttribute('aria-pressed')).toBe('true')
     expect(other.querySelectorAll('a.prks-research-row')).toHaveLength(3)
     filters()[0]!.click()

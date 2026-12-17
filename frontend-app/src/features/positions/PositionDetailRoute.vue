@@ -133,7 +133,7 @@ watch(
           <PrksResearchSectionHead
             :title="t('positions.detail.arguments')"
             heading-id="prks-position-args-h"
-            :count="visibleArguments.length"
+            :count="argumentList.length"
           />
           <div
             v-if="verdicts.size > 1"
@@ -190,13 +190,13 @@ watch(
 }
 .research-entity :deep(h3) { scroll-margin-top: 7rem; }
 .position-arguments { container-type: inline-size; }
+/* A grid, not flex-basis: percentage bases ignore the gap and wrap 3 + 1. */
 .position-verdicts.prks-segmented {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   margin-block: var(--space-sm);
 }
 .position-verdicts .prks-segmented__btn {
-  flex: 1 1 7rem;
   min-width: 0;
   min-height: var(--control-height-md);
   flex-wrap: wrap;
@@ -206,9 +206,9 @@ watch(
 }
 .position-verdicts span { font-variant-numeric: tabular-nums; }
 /* Keep four choices balanced in phone and split-pane layouts. */
-.position-verdicts:has(> :nth-child(4):last-child) .prks-segmented__btn { flex-basis: 25%; }
-@container (max-width: 22rem) {
-  .position-verdicts:has(> :nth-child(4):last-child) .prks-segmented__btn { flex-basis: 50%; }
+.position-verdicts.prks-segmented:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container (max-width: 30rem) {
+  .position-verdicts.prks-segmented:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (any-pointer: coarse), (max-width: 48rem) {
   .position-verdicts .prks-segmented__btn, .position-jump.prks-btn, .prks-research-row { min-height: 44px; }
