@@ -1513,6 +1513,78 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    @staticmethod
+    def _seed_filing_with_tidal(root):
+        from backend.domain.organization import folder_commands
+        from tests.e2e import fixtures
+
+        ids = FolderPanelFilingTests._seed_filing(root)
+        db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+        ids["tidal"] = folder_commands.create(db.database, fixtures.current_context(), "Tidal", "", None)
+        return ids
+
+    def test_work_folder_drops_a_create_that_sync_refuses_during_the_catalogue_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing_with_tidal)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+            # The server already holds a root "Tidal", so this create is refused TITLE_TAKEN.
+            refused = page.evaluate("() => createFolder('Tidal', '')")
+            # Hold the editor's catalogue read: the list read that follows its strict queue read.
+            page.evaluate(
+                """() => {
+                    const strict = window.prksReadDurableOperations;
+                    const read = window.prksOfflineReadList;
+                    let armed = false;
+                    window.prksReadDurableOperations = (...args) => strict(...args).then(ops => {
+                        window.prksReadDurableOperations = strict;
+                        armed = true;
+                        return ops;
+                    });
+                    window.prksOfflineReadList = (key, ...rest) => {
+                        if (!armed || key !== PRKS_FOLDERS_LIST_KEY) return read(key, ...rest);
+                        window.prksOfflineReadList = read;
+                        const answer = read(key, ...rest);
+                        return new Promise(resolve => { window.__deliverList = () => answer.then(resolve); });
+                    };
+                }"""
+            )
+            page.locator("#prks-work-folder-edit-btn").click()
+            page.wait_for_function("() => typeof window.__deliverList === 'function'")
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                """async id => (await prksDurableOperationsOrNone() || [])
+                    .some(op => op.op_id && op.entity_id === id && op.status === 'conflict')""",
+                arg=refused,
+                message="sync never refused the duplicate create",
+            )
+            # The refusal is this test's own.
+            conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+            collector.console_errors.remove(conflict)
+            page.evaluate("() => window.__deliverList()")
+            search = page.locator("#prks-work-folder-search")
+            page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+            search.fill("Tidal")
+            results = page.locator("#prks-work-folder-results")
+            exact = results.locator(".folder-choice strong", has_text=re.compile("^Tidal$"))
+            exact.first.wait_for()
+            self.assertEqual(exact.count(), 1)
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["tidal"])
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_work_folder_drops_the_create_row_reopened_while_the_folder_saves(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])

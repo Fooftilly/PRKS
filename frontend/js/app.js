@@ -1342,6 +1342,18 @@ async function prksReadDurableOperations() {
     return null;
 }
 
+/** The queue after a server read, joined with the queue read before it. An operation retired
+ *  during the read keeps its earlier entry: the read may predate its acknowledgement. Every
+ *  operation still held takes its current state, so one refused during the read no longer projects.
+ *  null when `strict` and the second read fails. */
+async function prksOperationsAcrossRead(before, strict) {
+    const after = strict ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
+    if (!after) return null;
+    const held = new Set(after.map(op => op && op.op_id));
+    return [...(before || []).filter(op => op && !held.has(op.op_id)), ...after]
+        .sort((a, b) => (a.sequence || 0) - (b.sequence || 0) || String(a.op_id).localeCompare(String(b.op_id)));
+}
+
 /** Publish a successful operation list into the in-memory maps.
  *  A failed read must not call this: setPending([]) marks hydration ready and drops unsynced values. */
 /* Keep the read time of `from` on a Work copied from it (the shared
@@ -1394,12 +1406,12 @@ async function prksProjectFolderDetail(serverFolder, ops, options) {
 /** The same overlay, reading the hierarchy from cache for a caller that has none. */
 async function prksEffectiveFolderCatalogue(ops, options) {
     const opts = options || {};
-    /* The queue before the list: a create that commits between the two reads is then in one of them. */
+    /* The queue before and after the list: a create that commits during the list read is in the first,
+     * and one refused meanwhile is excluded by the second. */
     let pending = ops;
-    if (!pending) {
-        pending = opts.requireAvailable ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
-        if (!pending) throw new Error('Pending changes are unavailable.');
-    }
+    const before = pending ? null
+        : opts.requireAvailable ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
+    if (!pending && !before) throw new Error('Pending changes are unavailable.');
     let rows = [];
     let source = 'unavailable';
     try {
@@ -1418,6 +1430,10 @@ async function prksEffectiveFolderCatalogue(ops, options) {
         }
     } catch (error) {
         if (opts.requireAvailable) throw error;
+    }
+    if (!pending) {
+        pending = await prksOperationsAcrossRead(before, opts.requireAvailable === true);
+        if (!pending) throw new Error('Pending changes are unavailable.');
     }
     const effective = await prksEffectiveFolderRows(rows, pending);
     return opts.withSource ? { rows: effective, source: source } : effective;
