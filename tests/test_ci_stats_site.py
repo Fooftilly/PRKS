@@ -52,6 +52,15 @@ class PushWaitTests(unittest.TestCase):
         self.assertEqual(found["days"]["2026-12-10"], {"pushes": 1, "p50": 7.0, "p90": 7.0})
         self.assertEqual(found["days"]["2026-12-16"], {"pushes": 1, "p50": 9.0, "p90": 9.0})
 
+    def test_a_push_next_to_an_unlisted_day_is_left_out(self):
+        runs = [
+            _run("test-gate.yml", "a", "2026-12-15T23:59:50Z", "2026-12-16T00:05:00Z"),
+            _run("test-gate.yml", "b", "2026-12-15T10:00:00Z", "2026-12-15T10:05:00Z"),
+        ]
+        found = site.push_waits(runs, listed={"2026-12-15"})
+        self.assertEqual(found["days"], {"2026-12-15": {"pushes": 1, "p50": 5.0, "p90": 5.0}})
+        self.assertEqual(site.push_waits(runs, listed={"2026-12-15", "2026-12-16"})["days"]["2026-12-15"]["pushes"], 2)
+
     def test_a_gate_without_a_known_class_is_left_out(self):
         for unknown in (None, "unread"):
             with self.subTest(unknown=unknown):

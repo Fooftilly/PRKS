@@ -21,7 +21,7 @@ import shutil
 import statistics
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,8 @@ PLAN_KINDS = ("full", "affected", "docs-only")
 # Conclusions of a gate run that ran to its end.
 ENDED = ("success", "failure", "timed_out", "startup_failure")
 RECENT_DAYS = 7
+# The gate runs of one push start within this time of each other.
+PUSH_SPREAD = timedelta(minutes=10)
 # Classes that say nothing of when the push was tested, or that are unknown.
 UNCOUNTED = frozenset({None, "unread", "deferred", "superseded", "cancelled"})
 QUEUE_DAYS = 14
@@ -92,17 +94,21 @@ def executions(gates: Iterable[Mapping[str, Any]]) -> list[list[Mapping[str, Any
     return found
 
 
-def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "") -> dict[str, Any]:
+def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
+               listed: Collection[str] | None = None) -> dict[str, Any]:
     """Pull request push to its last gate's end, first attempts only, by the push's day.
 
     A push counts only when every gate run of its execution finished on its
     first attempt with a known class, and none was cancelled, superseded or
     deferred. ``recent`` is over the pushes of the days from ``recent_from`` on.
+    With ``listed``, a push counts only when the days of its start and of
+    :data:`PUSH_SPREAD` later are in it: on another day a gate run can be missing.
     """
     by_sha: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for run in runs:
         if run.get("event") == "pull_request" and run.get("workflow") in CI_WORKFLOWS and run.get("sha"):
             by_sha[str(run["sha"])].append(run)
+    trusted = set(listed) if listed is not None else None
     waits: dict[str, list[float]] = defaultdict(list)
     last: Counter[str] = Counter()
     for gates in (execution for found in by_sha.values() for execution in executions(found)):
@@ -115,6 +121,8 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "") -> dict
         if any(moment is None for moment in starts) or any(moment is None for moment, _ in ends):
             continue
         start = min(moment for moment in starts if moment is not None)
+        if trusted is not None and not {start.date().isoformat(), (start + PUSH_SPREAD).date().isoformat()} <= trusted:
+            continue
         end, workflow = max((moment, name) for moment, name in ends if moment is not None)
         waits[start.date().isoformat()].append((end - start).total_seconds() / 60)
         last[workflow] += 1
@@ -214,8 +222,7 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
     rollups, runs_by_day = read_days(data, window)
     all_runs = [run for day in sorted(runs_by_day) for run in runs_by_day[day]]
     # A capped listing can miss a push's gate run, so its waits would be short.
-    whole = [run for day in sorted(runs_by_day) if not (rollups.get(day) or {}).get("gaps", {}).get("capped", True)
-             for run in runs_by_day[day]]
+    listed = {day.isoformat() for day, rollup in rollups.items() if not rollup.get("gaps", {}).get("capped", True)}
     recent = [run for day in sorted(runs_by_day) if day > last - timedelta(days=QUEUE_DAYS)
               for run in runs_by_day[day]]
     first = window[0].isoformat()
@@ -227,7 +234,7 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
         "incomplete_days": sorted(day.isoformat() for day, rollup in rollups.items() if not rollup.get("complete")),
         "changes": [change for change in changes if first <= change["date"] <= last.isoformat()],
         "gates": list(CI_WORKFLOWS),
-        "waits": push_waits(whole, (last - timedelta(days=RECENT_DAYS - 1)).isoformat()),
+        "waits": push_waits(all_runs, (last - timedelta(days=RECENT_DAYS - 1)).isoformat(), listed),
         "minutes": minutes_by_group(rollups),
         "queue": {"days": QUEUE_DAYS, "hours": queue_by_hour(recent)},
         "plans": e2e_plans(runs_by_day),
