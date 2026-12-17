@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { dismissRouteSurface } from '../../route-surface/lifecycle'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -106,7 +107,7 @@ describe('Person Groups session', () => {
 
   it('keeps member lookup local, including when managing a filtered list', async () => {
     const members = ['Ada', 'Jules', 'Sam', 'Sarah', 'Luis', 'Kim'].map((first_name, index) => ({
-      id: 'P' + index, first_name, last_name: 'Bell',
+      id: 'P' + index, first_name, last_name: first_name === 'Luis' ? 'Straße' : 'Bell',
     }))
     const pane = owner('members')
     const el = host()
@@ -123,6 +124,8 @@ describe('Person Groups session', () => {
     }
     await search('missing')
     expect(el.textContent).toContain('No people match')
+    await search('LUIS STRASSE')
+    expect(el.querySelector('.group-detail__members .prks-scope-line')?.textContent).toMatch(/1\D+6/)
     await search(' KIM b ')
     expect(el.querySelector('.group-detail__count')?.textContent).toBe('6')
     expect(el.querySelector('.group-detail__members .prks-scope-line')?.textContent).toMatch(/1\D+6/)
