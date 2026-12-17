@@ -23,6 +23,7 @@ from tests.software_authenticator import SoftwareAuthenticator, b64url
 
 PASSKEYS = "/api/account/passkeys"
 STEP_UP = "/api/account/step-up"
+NOTICES = "/api/account/notices"
 MEMBERS = "/api/members"
 
 
@@ -297,12 +298,43 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         cross = self.call("POST", STEP_UP + "/options", cookies=self.cookies, origin="https://evil.example")
         self.assertEqual((cross.status, cross.body), (403, {"error": "origin_not_allowed"}))
 
+    def test_the_sign_in_answer_shows_the_notices_and_the_reader_dismisses_them(self) -> None:
+        self.assertEqual(self.send("GET", NOTICES).body, {"notices": [], "through": None})
+        refused = self.sign_in_password(password="not the passphrase")
+        self.assertEqual(refused.status, 401)
+        signed_in = self.sign_in()
+        self.assertEqual(signed_in.status, 200, signed_in.raw)
+        notices = signed_in.body["notices"]
+        self.assertEqual([(n["kind"], n["count"]) for n in notices["notices"]], [("sign_in_failed", 1)])
+        self.assertTrue(notices["notices"][0]["last_at"].endswith("+00:00"))
+        cookies = {"prks_session": signed_in.cookies["prks_session"]["value"]}
+        listed = self.send("GET", NOTICES, cookies=cookies).body
+        # The sign-in from a new browser of this used account is a notice too, written after the answer read.
+        self.assertEqual({n["kind"] for n in listed["notices"]}, {"sign_in_failed", "new_device"})
+        self.assertGreater(listed["through"], notices["through"])
+        dismissed = self.send("POST", NOTICES + "/dismiss", {"through": notices["through"]}, cookies=cookies)
+        self.assertEqual((dismissed.status, dismissed.body), (200, {"dismissed": 1}))
+        self.assertEqual([n["kind"] for n in self.send("GET", NOTICES, cookies=cookies).body["notices"]],
+                         ["new_device"])
+
+    def test_a_dismissal_needs_a_whole_number(self) -> None:
+        for body in ({}, {"through": "1"}, {"through": True}, {"through": 1.5}, []):
+            with self.subTest(body=body):
+                res = self.send("POST", NOTICES + "/dismiss", body)
+                self.assertEqual((res.status, res.body), (400, {"error": "invalid_request"}))
+        self.assertEqual(self.call("GET", NOTICES).status, 401)
+        self.assertEqual(self.send("PUT", NOTICES, {}).header("Allow"), ["GET"])
+        cross = self.call("POST", NOTICES + "/dismiss", body={"through": 1}, cookies=self.cookies,
+                          origin="https://evil.example")
+        self.assertEqual((cross.status, cross.body), (403, {"error": "origin_not_allowed"}))
+
 
 class LoopbackAccountFactorsTests(HttpAuthTestCase):
     def test_loopback_owner_mode_has_no_passkeys_and_no_step_up(self) -> None:
         self.serve(self.settings(AuthMode.LOOPBACK_OWNER))
         self.assertEqual(self.call("GET", PASSKEYS).status, 404)
         self.assertEqual(self.call("POST", STEP_UP + "/options").status, 404)
+        self.assertEqual(self.call("GET", NOTICES).status, 404)
         res = self.call("GET", "/api/backups/download?token=" + "0" * 32)
         self.assertEqual(res.status, 404)
         self.assertEqual(res.body.get("reason"), "unknown_token")

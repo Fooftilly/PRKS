@@ -95,7 +95,8 @@ from psycopg.rows import DictRow
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_names, sessions, setup_codes
+from backend.domain.identity import account_notices, login_names, sessions, setup_codes
+from backend.domain.identity.account_notices import Notice
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import (
     LibraryScope,
@@ -778,7 +779,9 @@ def operator_reset_passkeys(db: Database, login: str) -> IssuedCode:
         tx.execute("DELETE FROM prks.pending_sign_ins WHERE user_id = %s", (user_id,))
         tx.execute(_REVOKE_SESSIONS_SQL, (user_id,))
         tx.execute(_FORGET_DEVICES_SQL, (user_id,))
-        return setup_codes.issue(tx.execute, user_id)
+        issued = setup_codes.issue(tx.execute, user_id)
+        account_notices.add(tx, user_id, Notice.PASSKEYS_RESET)
+        return issued
 
     return _operator(db, Event.SETUP_CODE_ISSUE, run)
 

@@ -64,7 +64,8 @@ from argon2 import PasswordHasher
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_limiter, login_names, passkeys, passwords, recovery_codes
+from backend.domain.identity import account_notices, login_limiter, login_names, passkeys, passwords, recovery_codes
+from backend.domain.identity.account_notices import Notice, Notices
 from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
 from backend.domain.identity.passkeys import PasskeyRefused, RelyingParty, StoredPasskey
@@ -152,7 +153,8 @@ class LoginResult:
     ``device_token`` are set only on ``SUCCEEDED``; the HTTP layer sets the
     token as the new ``prks_login_device`` cookie, since the old one no
     longer works, and ``view`` is what the answer shows of the session.
-    ``recovery_codes_left`` is set after a recovery code.
+    ``recovery_codes_left`` is set after a recovery code. ``notices`` is
+    set on ``SUCCEEDED``: the account's notices before this sign-in.
     ``retry_after_seconds`` and ``throttled_kind`` are set only on ``THROTTLED``.
     """
 
@@ -164,6 +166,7 @@ class LoginResult:
     pending: Optional[PendingSignIn] = None
     recovery_codes_left: Optional[int] = None
     view: Optional[SignedInView] = None
+    notices: Optional[Notices] = None
 
     @property
     def public_reason(self) -> str:
@@ -448,14 +451,16 @@ def _succeed(
     # The limiter count stays until the second step: a correct password earns nothing yet.
     token = SignInToken.new()
     challenge = passkeys.new_challenge()
-    tx.execute(
+    missed = tx.execute(
         "DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= clock_timestamp()",
         (account.user_id,),
-    )
+    ).rowcount
     if device is not None:
         # A concurrent prune that has not seen the waiting sign-in rechecks this row and keeps it.
         tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
                    (device.digest,))
+    if missed:
+        account_notices.add(tx, account.user_id, Notice.SECOND_STEP_MISSED, missed)
     tx.execute(
         "INSERT INTO prks.pending_sign_ins"
         " (token_sha256, user_id, challenge, password_hash, gating_key, device_sha256, expires_at)"
@@ -604,14 +609,29 @@ def _attempt(
 
     if account is None or account.disabled or account.password_hash is None:
         _burn(password, hasher)
+        _count_failure(db, login_key)
         return LoginResult(LoginOutcome.INVALID_CREDENTIALS), None if account is None else account.user_id
     stored = account.password_hash
     refused = _refusal(stored, password, hasher)
     if refused is not None:
+        _count_failure(db, login_key)
         return refused, account.user_id
     if account.library(library_id) is None:
+        _count_failure(db, login_key)
         return LoginResult(LoginOutcome.NO_LIBRARY), account.user_id
     return _commit(db, account, stored, password, hasher, gate, library_id), account.user_id
+
+
+def _count_failure(db: Database, login_key: str) -> None:
+    """The holder's notice of a refused sign-in; a failure to store it never changes the answer.
+
+    Every refusal after the password check writes it, so a right password
+    without a Library costs the same database work as a wrong one.
+    """
+    try:
+        db.command(lambda tx: account_notices.add_failed_sign_in(tx, login_key))
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, None)
 
 
 # --- the second step ---------------------------------------------------------------------
@@ -644,6 +664,8 @@ def _take_pending(db: Database, token: SignInToken) -> Optional[_Pending]:
             # The prune keeps a token used within one ceremony, so the answer can still consume it.
             tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
                        (row["device_sha256"],))
+        if row is not None and not row["live"]:
+            account_notices.add(tx, row["user_id"], Notice.SECOND_STEP_MISSED)
         return row
 
     row = db.command(take)
@@ -714,7 +736,13 @@ def _finish(
         return LoginResult(LoginOutcome.NO_LIBRARY)
     checked = _second_factor(tx, pending, rp=rp, answer=answer, recovery_code=recovery_code)
     if isinstance(checked, LoginResult):
-        return checked  # refused before any write
+        account_notices.add(tx, pending.user_id, Notice.SECOND_STEP_MISSED)
+        return checked
+    # Read before this sign-in adds its own notice: the answer shows what happened since the last one.
+    notices = account_notices.read(tx, pending.user_id)
+    known_elsewhere = pending.device_digest is None and tx.execute(
+        "SELECT 1 FROM prks.login_device_tokens WHERE user_id = %s LIMIT 1", (pending.user_id,)
+    ).fetchone() is not None
     token = issue_device_token(tx, pending.user_id, replacing=pending.device_digest)
     if token is None:
         # The device that gated the attempt is gone: undo the counter update or the spent code too.
@@ -729,8 +757,11 @@ def _finish(
     if row is None:  # pragma: no cover - the membership and user rows are locked above
         raise RuntimeError("signed-in view lost its rows")
     view = SignedInView(row["display_name"], row["library_name"], row["role"], row["epoch"])
+    if known_elsewhere:
+        # A first browser of a new account is no surprise; another browser of a used one may be.
+        account_notices.add(tx, pending.user_id, Notice.NEW_DEVICE)
     return LoginResult(LoginOutcome.SUCCEEDED, session=session, device_token=token, recovery_codes_left=checked,
-                       view=view)
+                       view=view, notices=notices)
 
 
 class _DeviceGone(Exception):
@@ -800,14 +831,19 @@ def _finish_attempt(
 def prune_pending_sign_ins(tx: Transaction, batch: int) -> tuple[int, int]:
     """Delete up to ``batch`` waiting sign-ins past their time (the ``sessions.prune`` job).
 
-    Returns the candidates read and the rows deleted; a second step may end a candidate first.
+    Each one deleted had the right password and no second step: its account
+    gets a notice. Returns the candidates read and the rows deleted; a second
+    step may end a candidate first.
     """
     return login_limiter.prune_counts(
         tx,
         "WITH candidates AS (SELECT token_sha256 FROM prks.pending_sign_ins"
-        " WHERE expires_at <= now() ORDER BY expires_at LIMIT %s),"
+        " WHERE expires_at <= now() ORDER BY expires_at LIMIT %(batch)s),"
         " gone AS (DELETE FROM prks.pending_sign_ins"
-        " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING 1)"
+        " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING user_id),"
+        " noticed AS (INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
+        " SELECT user_id, %(kind)s, count(*), clock_timestamp(), clock_timestamp(),"
+        " nextval('prks.account_notice_seq') FROM gone GROUP BY user_id" + account_notices.UPSERT_SQL + ")"
         " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
-        (batch,),
+        {"batch": batch, "kind": Notice.SECOND_STEP_MISSED.value},
     )

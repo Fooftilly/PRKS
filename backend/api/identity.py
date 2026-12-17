@@ -12,9 +12,11 @@ from __future__ import annotations
 
 from backend.api_contract.identity import (
     AccountFactors,
+    AccountNotices,
     AccountPasskey,
     AccountSessions,
     AddPasskeyRequest,
+    DismissNoticesRequest,
     EndMemberSessionsRequest,
     EndSessionsRequest,
     LoginRequest,
@@ -22,6 +24,7 @@ from backend.api_contract.identity import (
     MemberSessionsEnded,
     NewPasskeyOptions,
     NewPasskeyOptionsRequest,
+    NoticesDismissed,
     PasskeyOptions,
     PasskeyRemoved,
     PasswordChanged,
@@ -328,6 +331,20 @@ IDENTITY_ROUTES = (
          503: _UNAVAILABLE},
         request=body(NewRecoveryCodesRequest), session="required",
         description="A repeat of a request that replaced the set changes nothing and answers 409.")),
+    route("GET", "/api/account/notices", _answered_by_admission, contract=Operation(
+        "listAccountNotices", "List the signed-in user's security notices", _TAG,
+        {200: ok(AccountNotices, "Failed and partial sign-ins, sign-ins from a new browser, and changes to the "
+                                 "password, passkeys and recovery codes; not cached."),
+         401: _SIGNED_OUT, 403: _NOT_MEMBER, 404: _LOOPBACK, 503: _UNAVAILABLE},
+        session="required")),
+    route("POST", "/api/account/notices/dismiss", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "dismissAccountNotices", "Dismiss the security notices the user read", _TAG,
+        {200: ok(NoticesDismissed, "Deleted the notices written at or before through."),
+         400: error("The body is not an object, or through is not an integer (invalid_request)."),
+         401: _SIGNED_OUT, 403: _NOT_MEMBER_OR_ORIGIN, 404: _LOOPBACK, 503: _UNAVAILABLE},
+        request=body(DismissNoticesRequest), session="required",
+        description="A notice written after the read keeps a higher through and stays.")),
     route("GET", "/api/session", _answered_by_admission, contract=_SESSION_READ),
     route("HEAD", "/api/session", _answered_by_admission, contract=_SESSION_READ.head()),
     route("GET", "/api/setup", _answered_by_admission, contract=_SETUP_READ),

@@ -17,7 +17,8 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
 - ``POST /api/login/passkey`` ``{"credential"}`` or ``POST
   /api/login/recovery`` ``{"code"}``: the second step, with the
   ``prks_sign_in`` cookie. 200 sets the session cookie and a rotated
-  login-device cookie and returns the session payload (a recovery code adds
+  login-device cookie and returns the session payload and the account's
+  security notices from before this sign-in (a recovery code adds
   ``recovery_codes_left``); 401 ``sign_in_expired``, ``passkey_refused`` or
   ``recovery_code_invalid``: the browser signs in again from the password.
   Every answer clears the ``prks_sign_in`` cookie.
@@ -45,6 +46,10 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   (:func:`credentials.end_own_sessions`). 404 ``session_not_found`` for an id
   that is not a live session of the user. Ending this browser's own session
   clears its cookie.
+
+- ``GET /api/account/notices``: the signed-in user's security notices
+  (:mod:`account_notices`) and the ``through`` value that ``POST
+  /api/account/notices/dismiss`` ``{"through"}`` names to delete them.
 
 - ``POST /api/account/setup/passkey`` ``{"code", "new_password"}``: needs
   no session. The passkey creation options for the code's account, or
@@ -129,8 +134,9 @@ from backend.web.http import Headers
 from typing import Any, Optional, Union
 
 from backend.db.errors import DatabaseError, TransientDatabaseError
-from backend.domain.identity import account_factors, credentials, login as login_module, sessions, setup_codes
+from backend.domain.identity import account_factors, account_notices, credentials, login as login_module, sessions, setup_codes
 from backend.domain.identity.account_factors import FactorOutcome, FactorResult, PasskeyInfo
+from backend.domain.identity.account_notices import Notices
 from backend.domain.identity.authorization import (
     AccessRefused,
     Capability,
@@ -175,6 +181,8 @@ PASSKEY_OPTIONS_PATH = "/api/account/passkeys/options"
 RECOVERY_CODES_PATH = "/api/account/recovery-codes"
 STEP_UP_PATH = "/api/account/step-up"
 STEP_UP_OPTIONS_PATH = "/api/account/step-up/options"
+NOTICES_PATH = "/api/account/notices"
+DISMISS_NOTICES_PATH = "/api/account/notices/dismiss"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READ_METHODS = frozenset({"GET", "HEAD"})
@@ -645,6 +653,8 @@ def _signed_in(auth: WebAuth, request: HttpRequest, result: LoginResult, cleared
             "expires_at": session.expires_at.astimezone(timezone.utc).isoformat(),
         },
     }
+    if result.notices is not None:
+        body["notices"] = _notices_body(result.notices)
     if result.recovery_codes_left is not None:
         body["recovery_codes_left"] = result.recovery_codes_left
     headers = (cleared, _device_cookie(auth, request, result.device_token.reveal()),
@@ -1001,6 +1011,40 @@ def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _An
                        "recovery_codes_set": str(result.recovery_codes_set)})
 
 
+def _notices_body(found: Notices) -> dict[str, Any]:
+    return {"notices": [{"kind": notice.kind.value, "count": notice.count, "first_at": _iso(notice.first_at),
+                         "last_at": _iso(notice.last_at)} for notice in found.notices],
+            "through": found.through}
+
+
+def _list_notices(auth: WebAuth, request: HttpRequest) -> Reply:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    try:
+        found = auth.db.query(lambda tx: account_notices.read(tx, session.user_id))
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
+    return Reply(200, _notices_body(found))
+
+
+def _dismiss_notices(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    data = _object_body(request, session)
+    if not isinstance(data, dict):
+        return data
+    through = data.get("through")
+    if not isinstance(through, int) or isinstance(through, bool):
+        return _error(400, "invalid_request")
+    try:
+        dismissed = auth.db.command(lambda tx: account_notices.dismiss(tx, session.user_id, through))
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
+    return Reply(200, {"dismissed": dismissed})
+
+
 _ONE_PASSKEY = re.compile(r"^/api/account/passkeys/([^/]+)$")
 _FACTOR_ROUTES: dict[str, tuple[str, Callable[[WebAuth, HttpRequest], Union[Reply, _Answered]]]] = {
     PASSKEYS_PATH: ("GET, POST", lambda auth, request: (
@@ -1009,6 +1053,8 @@ _FACTOR_ROUTES: dict[str, tuple[str, Callable[[WebAuth, HttpRequest], Union[Repl
     STEP_UP_OPTIONS_PATH: ("POST", _step_up_options),
     STEP_UP_PATH: ("POST", _step_up),
     RECOVERY_CODES_PATH: ("POST", _new_recovery_codes),
+    NOTICES_PATH: ("GET", _list_notices),
+    DISMISS_NOTICES_PATH: ("POST", _dismiss_notices),
 }
 
 

@@ -10,6 +10,43 @@
  */
 
 export interface paths {
+    "/api/account/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed-in user's security notices */
+        get: operations["listAccountNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/notices/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss the security notices the user read
+         * @description A notice written after the read keeps a higher through and stays.
+         */
+        post: operations["dismissAccountNotices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/passkeys": {
         parameters: {
             query?: never;
@@ -2959,6 +2996,36 @@ export interface components {
              */
             step_up_seconds_left: number;
         };
+        /** @description What happened to the account, counted per kind since the holder last dismissed it. */
+        AccountNotice: {
+            /** Count */
+            count: number;
+            /**
+             * First At
+             * @description ISO 8601, UTC.
+             */
+            first_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sign_in_failed" | "second_step_missed" | "new_device" | "password_changed" | "password_reset" | "passkey_added" | "passkey_removed" | "passkeys_reset" | "recovery_codes_replaced";
+            /**
+             * Last At
+             * @description ISO 8601, UTC.
+             */
+            last_at: string;
+        };
+        /** @description The account's security notices, newest first. */
+        AccountNotices: {
+            /** Notices */
+            notices: components["schemas"]["AccountNotice"][];
+            /**
+             * Through
+             * @description What POST /api/account/notices/dismiss names to dismiss these; null when there are none.
+             */
+            through: number | null;
+        };
         /** @description One passkey of the signed-in user. */
         AccountPasskey: {
             /** Created At */
@@ -4010,6 +4077,13 @@ export interface components {
             editable_in_browser: false;
             /** Settings */
             settings: components["schemas"]["DeploymentSetting"][];
+        };
+        DismissNoticesRequest: {
+            /**
+             * Through
+             * @description The through value of the notices read. A notice written since stays.
+             */
+            through: number;
         };
         /** @description ``{"status": ...}``: what the request did. */
         Done: {
@@ -5181,6 +5255,10 @@ export interface components {
              * @description The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.
              */
             replaces: string | null;
+        };
+        NoticesDismissed: {
+            /** Dismissed */
+            dismissed: number;
         };
         /** @description ``501 not_ported`` (``backend.web.dispatch.not_ported``): a route PostgreSQL does not serve yet. */
         NotPortedEnvelope: {
@@ -7933,6 +8011,8 @@ export interface components {
             storage: "choosable" | "fixed" | "restart_required";
         };
         SignedIn: {
+            /** @description The account's notices before this sign-in. */
+            notices: components["schemas"]["AccountNotices"];
             /**
              * Recovery Codes Left
              * @description After a recovery code: how many unused codes the account has left.
@@ -9266,6 +9346,8 @@ export interface components {
     pathItems: never;
 }
 export type AccountFactors = components['schemas']['AccountFactors'];
+export type AccountNotice = components['schemas']['AccountNotice'];
+export type AccountNotices = components['schemas']['AccountNotices'];
 export type AccountPasskey = components['schemas']['AccountPasskey'];
 export type AccountSession = components['schemas']['AccountSession'];
 export type AccountSessions = components['schemas']['AccountSessions'];
@@ -9338,6 +9420,7 @@ export type CslItem = components['schemas']['CslItem'];
 export type CslName = components['schemas']['CslName'];
 export type DeploymentSetting = components['schemas']['DeploymentSetting'];
 export type DeploymentSettings = components['schemas']['DeploymentSettings'];
+export type DismissNoticesRequest = components['schemas']['DismissNoticesRequest'];
 export type Done = components['schemas']['Done'];
 export type DuplicateItem = components['schemas']['DuplicateItem'];
 export type DuplicateWork = components['schemas']['DuplicateWork'];
@@ -9429,6 +9512,7 @@ export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
 export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
+export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
 export type PageLabels = components['schemas']['PageLabels'];
@@ -9639,6 +9723,133 @@ export type ResponseUnavailableOrMaintenance = components['responses']['Unavaila
 export type ResponseUnsupportedMediaType = components['responses']['UnsupportedMediaType'];
 export type $defs = Record<string, never>;
 export interface operations {
+    listAccountNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failed and partial sign-ins, sign-ins from a new browser, and changes to the password, passkeys and recovery codes; not cached. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountNotices"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member of the Library. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    dismissAccountNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissNoticesRequest"];
+            };
+        };
+        responses: {
+            /** @description Deleted the notices written at or before through. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticesDismissed"];
+                };
+            };
+            /** @description The body is not an object, or through is not an integer (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
     listAccountPasskeys: {
         parameters: {
             query?: never;

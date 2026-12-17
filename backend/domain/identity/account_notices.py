@@ -1,0 +1,115 @@
+"""Security notices to an account's holder (ASVS 6.3.5, 6.3.7; ``docs/login-security.md``).
+
+PRKS sends no mail, so the notices stay in the database: the sign-in answer
+shows them, and Settings lists them until the holder dismisses them. Each
+kind is one counted row per account. A write runs in the transaction of
+the change it reports, as its last statement, so the notice lock is never
+held while another lock is waited for.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import Enum
+from typing import Optional
+
+from backend.db.database import Transaction
+from backend.domain.identity import login_limiter
+
+
+class Notice(Enum):
+    SIGN_IN_FAILED = "sign_in_failed"  # a sign-in refused at the password step
+    SECOND_STEP_MISSED = "second_step_missed"  # the right password, then no passkey or recovery code
+    NEW_DEVICE = "new_device"  # a sign-in from a browser without a known login device
+    PASSWORD_CHANGED = "password_changed"
+    PASSWORD_RESET = "password_reset"  # a one-time code set the password
+    PASSKEY_ADDED = "passkey_added"
+    PASSKEY_REMOVED = "passkey_removed"
+    PASSKEYS_RESET = "passkeys_reset"  # the operator removed every passkey and recovery code
+    RECOVERY_CODES_REPLACED = "recovery_codes_replaced"
+
+
+# An unread notice older than this is deleted by the sessions.prune job.
+NOTICE_LIFETIME = timedelta(days=90)
+
+
+@dataclass(frozen=True)
+class AccountNotice:
+    kind: Notice
+    count: int
+    first_at: datetime
+    last_at: datetime
+
+
+@dataclass(frozen=True)
+class Notices:
+    """The account's notices, newest first; ``through`` is what a dismissal names, ``None`` when there are none."""
+
+    notices: tuple[AccountNotice, ...]
+    through: Optional[int]
+
+
+# Every write of a notice ends with this: a repeat counts up and takes a new seq.
+UPSERT_SQL = (
+    " ON CONFLICT (user_id, kind) DO UPDATE"
+    " SET count = prks.account_notices.count + EXCLUDED.count,"
+    " last_at = EXCLUDED.last_at, seq = EXCLUDED.seq"
+)
+
+
+def add(tx: Transaction, user_id: str, kind: Notice, count: int = 1) -> None:
+    tx.execute(
+        "INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
+        " VALUES (%s, %s, %s, clock_timestamp(), clock_timestamp(), nextval('prks.account_notice_seq'))" + UPSERT_SQL,
+        (user_id, kind.value, count),
+    )
+
+
+def add_failed_sign_in(tx: Transaction, login_key: str) -> None:
+    """Count a sign-in refused at the password step for the enabled account ``login_key`` names.
+
+    One statement for every login name, so the answer to a missing account
+    costs the same round trip as the answer to an existing one.
+    """
+    tx.execute(
+        "INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
+        " SELECT id, %s, 1, clock_timestamp(), clock_timestamp(), nextval('prks.account_notice_seq')"
+        " FROM prks.users WHERE login_key = %s AND disabled_at IS NULL" + UPSERT_SQL,
+        (Notice.SIGN_IN_FAILED.value, login_key),
+    )
+
+
+def read(tx: Transaction, user_id: str) -> Notices:
+    rows = tx.execute(
+        "SELECT kind, count, first_at, last_at, seq FROM prks.account_notices"
+        " WHERE user_id = %s ORDER BY last_at DESC, kind",
+        (user_id,),
+    ).fetchall()
+    return Notices(
+        tuple(AccountNotice(Notice(row["kind"]), int(row["count"]), row["first_at"], row["last_at"]) for row in rows),
+        max((int(row["seq"]) for row in rows), default=None),
+    )
+
+
+def dismiss(tx: Transaction, user_id: str, through: int) -> int:
+    """Delete the notices written at or before ``through``; one written since stays."""
+    return tx.execute(
+        "DELETE FROM prks.account_notices WHERE user_id = %s AND seq <= %s", (user_id, through)
+    ).rowcount
+
+
+def prune_notices(tx: Transaction, batch: int) -> tuple[int, int]:
+    """Delete up to ``batch`` notices past :data:`NOTICE_LIFETIME` (the ``sessions.prune`` job).
+
+    The outer predicate is checked again, so a notice written since the read stays.
+    """
+    return login_limiter.prune_counts(
+        tx,
+        "WITH candidates AS (SELECT user_id, kind FROM prks.account_notices"
+        " WHERE last_at <= now() - %(lifetime)s ORDER BY last_at LIMIT %(batch)s),"
+        " gone AS (DELETE FROM prks.account_notices n USING candidates c"
+        " WHERE n.user_id = c.user_id AND n.kind = c.kind AND n.last_at <= now() - %(lifetime)s RETURNING 1)"
+        " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
+        {"lifetime": NOTICE_LIFETIME, "batch": batch},
+    )

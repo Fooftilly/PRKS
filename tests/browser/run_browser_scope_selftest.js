@@ -1299,6 +1299,16 @@ async function testSignIn() {
         }
     }
 
+    const lines = signInApi.prksSignInNoticeLines({ through: 7, notices: [
+        { kind: 'sign_in_failed', count: 3, first_at: '2026-12-17T08:00:00+00:00', last_at: '2026-12-17T09:00:00+00:00' },
+        { kind: 'password_changed', count: 1, first_at: '2026-12-17T10:00:00+00:00', last_at: '2026-12-17T10:00:00+00:00' },
+        { kind: 'constructor', count: 1, first_at: '2026-12-17T10:00:00+00:00', last_at: '2026-12-17T10:00:00+00:00' },
+    ] });
+    record('a sign-in answer shows one line per known notice, with its count', lines.length === 2
+        && lines[0].startsWith('3 sign-ins failed at the password step. Last: ')
+        && lines[1].startsWith('Your password was changed. Last: ') && !lines.join('').includes('{{'), JSON.stringify(lines));
+    record('a sign-in answer without notices shows none', signInApi.prksSignInNoticeLines(undefined).length === 0);
+
     const fakeScope = (needs) => ({ resolve: () => Promise.resolve(null), needsSignIn: () => needs });
     record('startSignIn without a scope shows nothing', (await signInApi.prksStartSignIn(null, {}, () => {})) === false);
     record('startSignIn with a session shows nothing', (await signInApi.prksStartSignIn(fakeScope(false), {}, () => {})) === false);

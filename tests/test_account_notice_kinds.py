@@ -1,0 +1,36 @@
+"""Every place that names the kinds of security notice names the same set."""
+
+from __future__ import annotations
+
+import re
+import typing
+import unittest
+from pathlib import Path
+
+from backend.api_contract.identity import AccountNotice
+from backend.domain.identity.account_notices import Notice
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _keys_of(path: str) -> set[str]:
+    text = (ROOT / path).read_text(encoding="utf-8")
+    block = re.search(r"NOTICE_KEYS = \{(.*?)\}", text, re.S)
+    assert block is not None, path
+    return set(re.findall(r"^\s*([a-z_]+): 'account\.notices\.", block.group(1), re.M))
+
+
+class NoticeKindTests(unittest.TestCase):
+    def test_the_schema_contract_and_both_pages_know_every_kind(self) -> None:
+        kinds = {notice.value for notice in Notice}
+        schema = (ROOT / "backend/db/schema/020_identity.sql").read_text(encoding="utf-8")
+        check = re.search(r"kind\s+text NOT NULL CHECK \(kind IN \((.*?)\)\)", schema, re.S)
+        assert check is not None
+        self.assertEqual(set(re.findall(r"'([a-z_]+)'", check.group(1))), kinds)
+        self.assertEqual(set(typing.get_args(AccountNotice.model_fields["kind"].annotation)), kinds)
+        self.assertEqual(_keys_of("frontend/js/sign-in.js"), kinds)
+        self.assertEqual(_keys_of("frontend-app/src/api/account.ts"), kinds)
+
+
+if __name__ == "__main__":
+    unittest.main()

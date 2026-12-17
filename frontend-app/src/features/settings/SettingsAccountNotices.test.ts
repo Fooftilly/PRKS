@@ -1,0 +1,89 @@
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createPrksQueryClient } from '../../query/client'
+import { activateSettingsCategory, resetSettingsNavigationForTests } from './navigation'
+import SettingsAccountNotices from './SettingsAccountNotices.vue'
+
+const NOTICES = {
+  notices: [
+    { kind: 'sign_in_failed', count: 3, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-17T09:00:00+00:00' },
+    { kind: 'a_future_kind', count: 1, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-16T08:00:00+00:00' },
+    { kind: 'passkey_added', count: 1, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-16T08:00:00+00:00' },
+  ],
+  through: 41,
+}
+
+const mounted: VueWrapper[] = []
+
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  resetSettingsNavigationForTests()
+  vi.unstubAllGlobals()
+})
+
+type Answer = { status: number; body: unknown }
+
+function answers(reads: unknown[], dismiss: Answer = { status: 200, body: { dismissed: 2 } }): ReturnType<typeof vi.fn> {
+  const queue = [...reads]
+  const fetchMock = vi.fn(async (url: string) => {
+    const { status, body } = String(url).endsWith('/dismiss')
+      ? dismiss
+      : { status: 200, body: queue.length > 1 ? queue.shift() : queue[0] }
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function dismissals(fetchMock: ReturnType<typeof vi.fn>): unknown[] {
+  return fetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith('/api/account/notices/dismiss'))
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
+}
+
+async function mountPanel(): Promise<VueWrapper> {
+  activateSettingsCategory('account')
+  const wrapper = mount(SettingsAccountNotices, {
+    global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+  })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+describe('SettingsAccountNotices', () => {
+  it('lists each known notice with its count and skips a kind it does not know', async () => {
+    answers([NOTICES])
+    const wrapper = await mountPanel()
+    const rows = wrapper.findAll('#prks-account-notices li')
+    expect(rows.map((row) => row.attributes('data-notice-kind'))).toEqual(['sign_in_failed', 'passkey_added'])
+    expect(rows[0].text()).toMatch(/^3 sign-ins failed at the password step\. Last: .*2026/)
+    expect(rows[1].text()).toMatch(/^1 passkey was added\. Last: /)
+  })
+
+  it('dismisses what it read and reads again', async () => {
+    const fetchMock = answers([NOTICES, { notices: [], through: null }])
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-notices-dismiss').trigger('click')
+    await flushPromises()
+    expect(dismissals(fetchMock)).toEqual([{ through: 41 }])
+    expect(wrapper.text()).toContain('No security notices.')
+  })
+
+  it('keeps the notices and says so when the dismissal fails', async () => {
+    answers([NOTICES], { status: 503, body: { error: 'unavailable' } })
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-notices-dismiss').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('#prks-account-notices li')).toHaveLength(2)
+    expect(wrapper.text()).toContain('PRKS could not dismiss the notices. Try again.')
+  })
+
+  it('offers a retry when the read fails or the answer is malformed', async () => {
+    answers([{ notices: [{ kind: 'new_device' }], through: 1 }])
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('PRKS could not load the security notices.')
+    expect(wrapper.find('#prks-account-notices-dismiss').exists()).toBe(false)
+  })
+})

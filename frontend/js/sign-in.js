@@ -52,6 +52,19 @@
     const SETUP_PASSKEY_PATH = '/api/account/setup/passkey';
     const PASSKEY_PATH = '/api/login/passkey';
     const RECOVERY_PATH = '/api/login/recovery';
+    const DISMISS_NOTICES_PATH = '/api/account/notices/dismiss';
+    // Keep in step with Notice in backend/domain/identity/account_notices.py.
+    const NOTICE_KEYS = {
+        sign_in_failed: 'account.notices.signInFailed',
+        second_step_missed: 'account.notices.secondStepMissed',
+        new_device: 'account.notices.newDevice',
+        password_changed: 'account.notices.passwordChanged',
+        password_reset: 'account.notices.passwordReset',
+        passkey_added: 'account.notices.passkeyAdded',
+        passkey_removed: 'account.notices.passkeyRemoved',
+        passkeys_reset: 'account.notices.passkeysReset',
+        recovery_codes_replaced: 'account.notices.recoveryCodesReplaced',
+    };
     const HANDOFF_KEY = 'prks-setup-code';
     const HANDOFF_LOST_KEY = 'prks-setup-lost';
     // Keep in step with MIN_PASSWORD_CHARS on the server.
@@ -337,6 +350,17 @@
     }
 
 
+    /** One line per security notice of a sign-in answer; a kind this page does not know is left out. */
+    function noticeLines(notices) {
+        const format = root.prksI18n && root.prksI18n.format;
+        return ((notices && notices.notices) || []).map(function (notice) {
+            if (!notice || !Object.prototype.hasOwnProperty.call(NOTICE_KEYS, notice.kind)) return null;
+            const key = NOTICE_KEYS[notice.kind];
+            const time = (format && format.dateTime(notice.last_at)) || notice.last_at;
+            return T(key, { count: notice.count, time: time });
+        }).filter(Boolean);
+    }
+
     function element(doc, tag, attrs, text) {
         const el = doc.createElement(tag);
         Object.keys(attrs || {}).forEach(function (name) { el.setAttribute(name, attrs[name]); });
@@ -477,6 +501,19 @@
             T('signIn.recoveryCodesDone'));
         codesActions.appendChild(codesDone);
         codesView.appendChild(codesActions);
+
+        const noticesView = element(doc, 'div', { id: DIALOG_ID + '-notices', class: 'prks-stack' });
+        const noticesTitle = element(doc, 'h4', { id: DIALOG_ID + '-notices-title', tabindex: '-1' },
+            T('account.notices.signInTitle'));
+        noticesView.appendChild(noticesTitle);
+        const noticesList = element(doc, 'ul', { id: DIALOG_ID + '-notice-list' });
+        noticesView.appendChild(noticesList);
+        noticesView.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('account.notices.hint')));
+        const noticesActions = element(doc, 'div', { class: 'prks-form-actions' });
+        const noticesDone = element(doc, 'button', { id: DIALOG_ID + '-notices-done', type: 'button', class: 'prks-btn prks-btn--primary' },
+            T('account.notices.continue'));
+        noticesActions.appendChild(noticesDone);
+        noticesView.appendChild(noticesActions);
         dialog.appendChild(body);
 
         doc.body.appendChild(backdrop);
@@ -606,6 +643,11 @@
                     if (lostSpend && lostSpend.passkeyId && result.passkeyId === lostSpend.passkeyId) {
                         forgetHandoff(win, lostSpend.code);
                     }
+                    const lines = noticeLines(result.body && result.body.notices);
+                    if (lines.length) {
+                        showNotices(lines, result.body.notices.through);
+                        return result;
+                    }
                     // The button stays busy until the page reloads.
                     reload();
                     return result;
@@ -622,6 +664,22 @@
                 return result;
             });
         }
+        let noticesThrough = null;
+        function showNotices(lines, through) {
+            noticesThrough = through;
+            lines.forEach(function (text) { noticesList.appendChild(element(doc, 'li', {}, text)); });
+            passkeyForm.replaceWith(noticesView);
+            noticesTitle.focus();
+        }
+        // The notices stay in Settings when the dismissal fails: the sign-in goes on either way.
+        let dismissing = false;
+        noticesDone.addEventListener('click', function () {
+            if (dismissing) return;
+            dismissing = true;
+            setBusy(true, noticesDone, T('account.notices.dismissing'));
+            function done() { reload(); }
+            postJson(coordinatedFetch, DISMISS_NOTICES_PATH, { through: noticesThrough }).then(done, done);
+        });
         passkeyForm.addEventListener('submit', function (event) {
             event.preventDefault();
             if (!recoveryWrap.hidden) finishWith(recovery.value);
@@ -793,6 +851,7 @@
         prksSetupMessage: setupMessageFor,
         prksSetPasswordWithCode: setPasswordWithCode,
         prksFinishSignIn: finishSignIn,
+        prksSignInNoticeLines: noticeLines,
         prksShowSignIn: showSignIn,
         prksStartSignIn: startSignIn,
     };

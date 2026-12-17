@@ -1,7 +1,8 @@
 """The ``sessions.prune`` job: delete identity rows past their end (``docs/threat-model.md`` §4.1).
 
 Ended sessions (their step-up and passkey ceremonies go with them), waiting
-second sign-in steps, login device tokens and limiter windows. Every read
+second sign-in steps, login device tokens, limiter windows and old security
+notices. Every read
 already refuses these rows; the job only removes them. The worker enqueues
 it with ``jobs.prune`` (:mod:`backend.jobs.worker`). It deletes in batches,
 each its own fenced transaction.
@@ -12,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from backend.db.database import Transaction
-from backend.domain.identity import login, login_limiter, sessions
+from backend.domain.identity import account_notices, login, login_limiter, sessions
 from backend.jobs.handlers import handler
 from backend.jobs.runner import JobRun
 
@@ -26,6 +27,7 @@ _STEPS: tuple[Callable[[Transaction, int], tuple[int, int]], ...] = (
     login.prune_pending_sign_ins,
     login.prune_device_tokens,
     login_limiter.prune_windows,
+    account_notices.prune_notices,  # after the waiting sign-ins, whose deletion writes notices
 )
 
 
