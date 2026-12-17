@@ -3333,6 +3333,53 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "")
         self.assertFalse(next_search.evaluate("el => document.activeElement === el"))
 
+    def test_folder_library_keeps_a_newer_refusal_from_the_rebuilt_picker_over_a_late_outcome(self):
+        _server, page, _collector = self._start_app(seed_fn=self._seed_work_a_in_marsh)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", _server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        # The outcome's queue read waits after the refresh rebuilt the picker.
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.prksReloadEntityTagsUI = (...args) => reload(...args).then(value => {
+                    window.prksReloadEntityTagsUI = reload;
+                    const read = window.prksReadDurableOperations;
+                    window.prksReadDurableOperations = (...rest) => {
+                        window.prksReadDurableOperations = read;
+                        return new Promise(resolve => {
+                            window.__releaseOutcome = () => {
+                                const answer = read(...rest);
+                                resolve(answer);
+                                return answer;
+                            };
+                        });
+                    };
+                    return value;
+                });
+            }"""
+        )
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        old_search = search.element_handle()
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        page.wait_for_function("() => typeof window.__releaseOutcome === 'function'")
+        # The rebuilt picker starts another filing, which fails.
+        page.evaluate("() => { window.patchWorkFolder = () => Promise.reject(new Error('Move refused')); }")
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        outcome = page.locator("#prks-folder-library-outcome")
+        outcome.filter(has_text="Move refused").wait_for()
+        # The held read itself, then one task: the first filing's continuation runs in between.
+        page.evaluate(
+            """async () => {
+                await window.__releaseOutcome().catch(() => null);
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }"""
+        )
+        self.assertEqual(outcome.text_content(), "Move refused")
+
     def test_folder_library_rereads_a_replacement_search_that_a_filing_commits_during(self):
         server, page, collector = self._open_library_picker()
         search = page.locator("#prks-folder-library-add-search")

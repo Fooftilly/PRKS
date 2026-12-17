@@ -6271,6 +6271,7 @@ async function mountFolderLibraryAttachControls(folder) {
         const mount = next && next !== input && prksRightPanelOwnedBy(ownerCtx, next)
             ? { input: next, outcome: document.getElementById('prks-folder-library-outcome'), generation: ownerCtx.generation }
             : null;
+        if (mount) mount.filings = mount.outcome?.dataset.prksFilings ?? '';
         const text = await filingText(workId, moving, true, committed);
         if (replaced) {
             handOver(filingId, text, held, mount);
@@ -6317,13 +6318,16 @@ async function mountFolderLibraryAttachControls(folder) {
     function handOver(filingId, text, held, mount) {
         if (!mount || !mount.input.isConnected || ownerCtx.generation !== mount.generation ||
             !prksRightPanelOwnedBy(ownerCtx, mount.input)) return;
-        if (mount.outcome?.isConnected && filingId === latestFiling) mount.outcome.textContent = text;
+        // A filing that the rebuilt picker started since owns its outcome line.
+        if (mount.outcome?.isConnected && filingId === latestFiling &&
+            (mount.outcome.dataset.prksFilings ?? '') === mount.filings) mount.outcome.textContent = text;
         if (held && (!document.activeElement || document.activeElement === document.body)) mount.input.focus();
     }
     async function file(workId, moving, title) {
         if (filing || !owns()) return;
         filing = true;
         const filingId = ++latestFiling;
+        if (outcome) outcome.dataset.prksFilings = String(filingId);
         const keyboard = holdFocus();
         const current = generation;
         report(filingId, '');
