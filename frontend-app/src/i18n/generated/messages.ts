@@ -1663,6 +1663,7 @@ export interface MessageParams {
   'playlists.detail.titleRequired': never
   'playlists.detail.unavailable': never
   'playlists.detail.urlPlaceholder': never
+  'playlists.detail.videoAction': { action: string | number; position: string | number; title: string | number }
   'playlists.detail.videoTitle': never
   'playlists.detail.videosUnavailable': never
   'playlists.error.add': never
