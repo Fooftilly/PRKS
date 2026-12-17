@@ -89,6 +89,16 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         server = _FakeServer(self, b"N", self.cert, self.key)
         self.assertTrue(tls_check.server_fails_tls(self.conninfo(server, self.cert)))
 
+    def test_libpq_defaults_from_the_environment_apply(self) -> None:
+        server = _FakeServer(self, b"S", self.cert, self.key)
+        conninfo = f"host=127.0.0.1 port={server.port} dbname=prks user=prks connect_timeout=5"
+        with mock.patch.dict(os.environ, {"PGSSLMODE": "verify-full", "PGSSLROOTCERT": self.untrusted_root}):
+            self.assertTrue(tls_check.server_fails_tls(conninfo))
+        with mock.patch.dict(os.environ, {"PGSSLMODE": "verify-full", "PGSSLROOTCERT": self.cert}):
+            self.assertFalse(tls_check.server_fails_tls(conninfo))
+        with mock.patch.dict(os.environ, {"PGSSLMODE": "verify-full", "PGSSLROOTCERT": self.cert}):
+            self.assertTrue(tls_check.server_fails_tls(conninfo + f" sslrootcert={self.untrusted_root}"))
+
     def test_a_certificate_for_another_host_name(self) -> None:
         server = _FakeServer(self, b"S", self.cert, self.key)
         self.assertTrue(tls_check.server_fails_tls(

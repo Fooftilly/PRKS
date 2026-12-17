@@ -174,6 +174,20 @@ def _is_loopback_address(text: str) -> bool:
         return False
 
 
+def effective_parameters(conninfo: str) -> dict[str, str]:
+    """The parameters libpq connects with: ``conninfo`` over its defaults, which include ``PG*`` variables."""
+    from psycopg import pq
+    from psycopg.conninfo import conninfo_to_dict
+
+    given = {key: str(value) for key, value in conninfo_to_dict(conninfo).items() if value is not None}
+    defaults = {
+        option.keyword.decode(): option.val.decode()
+        for option in pq.Conninfo.get_defaults()
+        if option.val is not None
+    }
+    return {**defaults, **given}
+
+
 def require_verified_tls(conninfo: str, variable: str = ENV_DATABASE_URL) -> str:
     """``conninfo`` as PRKS connects with it; refuse a connection beyond ``db``, loopback or a socket without ``sslmode=verify-full``.
 
@@ -184,16 +198,9 @@ def require_verified_tls(conninfo: str, variable: str = ENV_DATABASE_URL) -> str
     encryption over TLS whatever ``sslmode`` says, and that transport skips
     the certificate check.
     """
-    from psycopg import pq
-    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+    from psycopg.conninfo import make_conninfo
 
-    given = {key: str(value) for key, value in conninfo_to_dict(conninfo).items() if value is not None}
-    defaults = {
-        option.keyword.decode(): option.val.decode()
-        for option in pq.Conninfo.get_defaults()
-        if option.val is not None
-    }
-    effective = {**defaults, **given}
+    effective = effective_parameters(conninfo)
     if effective.get("service"):
         raise DatabaseConfigError(
             "service_unsupported",

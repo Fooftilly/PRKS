@@ -16,10 +16,10 @@ import struct
 from typing import Any, Mapping, Optional, Self
 
 import psycopg
-from psycopg.conninfo import conninfo_attempts, conninfo_to_dict
+from psycopg.conninfo import conninfo_attempts
 from psycopg.rows import TupleRow
 
-
+from backend.db.config import effective_parameters
 from backend.runtime import security_events
 
 _SSL_REQUEST = struct.pack("!ii", 8, 80877103)
@@ -74,7 +74,7 @@ def _fails_check(attempt: Mapping[str, Any], context: ssl.SSLContext) -> bool:
 def server_fails_tls(conninfo: str) -> bool:
     """True when a server ``conninfo`` names refuses TLS or presents a certificate that fails verification."""
     try:
-        params = conninfo_to_dict(conninfo)
+        params = effective_parameters(conninfo)
         if params.get("sslmode") != "verify-full":
             return False
         attempts = conninfo_attempts(params)
