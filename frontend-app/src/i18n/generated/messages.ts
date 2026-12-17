@@ -1432,6 +1432,7 @@ export interface MessageParams {
   'performance.copied': never
   'performance.copy': never
   'performance.copyFailed': never
+  'performance.fewer': never
   'performance.hours': { h: string | number }
   'performance.hoursMinutes': { h: string | number; m: string | number }
   'performance.loadError': never
@@ -1444,6 +1445,7 @@ export interface MessageParams {
   'performance.resetting': never
   'performance.routes': never
   'performance.seconds': { n: string | number }
+  'performance.showAll': { total: string | number }
   'performance.span.backupCreate': never
   'performance.span.gzip': never
   'performance.span.jsonEncode': never

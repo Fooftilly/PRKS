@@ -59,6 +59,35 @@ describe('PerformanceDiagnostics', () => {
     wrapper.unmount()
   })
 
+  it('previews five routes and copies the full report even when collapsed', async () => {
+    const snapshot = performanceSnapshotFixture()
+    snapshot.routes = Array.from({ length: 8 }, (_, index) => ({
+      ...snapshot.routes[0]!, route: '/api/example/' + index,
+    }))
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(snapshot), { status: 200 }))
+    const write = vi.fn(async () => undefined)
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('prksCopyTextToClipboard', write)
+    const { wrapper } = mountDiagnostics()
+    activatePerformanceDiagnostics()
+    await flushPromises()
+    const body = wrapper.get('#prks-perf-routes-body')
+    expect(body.findAll('th[scope="row"]')).toHaveLength(5)
+    expect(body.get('tr').findAll('td')).toHaveLength(6)
+    expect(body.get('tr').findAll('.prks-perf-label').map((label) => label.text()))
+      .toEqual(wrapper.findAll('thead th').slice(1).map((label) => label.text()))
+    const more = wrapper.get('#prks-perf-more')
+    await more.trigger('click')
+    expect(more.attributes('aria-expanded')).toBe('true')
+    expect(body.findAll('tr')).toHaveLength(8)
+    await more.trigger('click')
+    expect(body.findAll('tr')).toHaveLength(5)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await wrapper.get('#prks-perf-copy-btn').trigger('click')
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('GET /api/example/7'))
+    wrapper.unmount()
+  })
+
   it('reports Reset reachability through the mutation cache', async () => {
     const success = vi.fn()
     const failure = vi.fn()
