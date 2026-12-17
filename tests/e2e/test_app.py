@@ -1335,6 +1335,33 @@ class FolderPanelFilingTests(_BrowserE2E):
         parent.wait_for()
         self.assertEqual(parent.get_attribute("href"), "#/folders/" + server.ids["destination"])
 
+    def test_move_folder_results_stay_closed_when_focus_left_before_the_catalogue(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        catalogue = re.compile(r".*/api/folders(\?.*)?$")
+        held = []
+
+        def hold_catalogue(route):
+            held.append(route)
+
+        page.route(catalogue, hold_catalogue)
+        try:
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+            page.locator("#prks-folder-parent-edit-btn").click()
+            search = page.locator("#prks-folder-parent-search")
+            search.fill("marsh")
+            search.evaluate("el => el.blur()")
+        finally:
+            page.unroute(catalogue, hold_catalogue)
+            for route in held:
+                route.continue_()
+        self.assertGreater(len(held), 0)
+        page.wait_for_function("() => typeof document.getElementById('prks-folder-parent-search').onfocus === 'function'")
+        results = page.locator("#prks-folder-parent-results")
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        self.assertEqual(search.input_value(), "marsh")
+        search.focus()
+        results.locator(".folder-choice strong", has_text=re.compile("^Marsh$")).wait_for()
+
     def test_a_panel_refresh_keeps_the_pending_move_on_screen(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         source = server.ids["source"]

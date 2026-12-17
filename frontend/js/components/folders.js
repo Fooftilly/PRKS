@@ -139,7 +139,8 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
         onEscape: close,
         onOpen: render,
     });
-    if (document.activeElement === input || input.value) render();
+    // A catalogue that lands after the user left keeps the text for the next focus.
+    if (document.activeElement === input) render();
 }
 
 function prksCollectFolderDescendantIds(folderId, allList) {
