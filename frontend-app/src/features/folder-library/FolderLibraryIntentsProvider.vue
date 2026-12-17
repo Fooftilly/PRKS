@@ -10,7 +10,7 @@ const props = defineProps<{
 const current = computed(() => browserFolderLibraryIntents(props.owner, props.generation))
 
 provide(folderLibraryIntentsKey, {
-  createFolder: (title) => current.value.createFolder(title),
+  createFolder: (title, opener) => current.value.createFolder(title, opener),
   openWorkModal: (opener) => current.value.openWorkModal(opener),
   navigateFolder: (id) => current.value.navigateFolder(id),
   switchTab: (tab) => current.value.switchTab(tab),

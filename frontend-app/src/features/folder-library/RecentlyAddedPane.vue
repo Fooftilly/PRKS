@@ -69,9 +69,9 @@ useEventListener(collectionEl, 'click', (event: MouseEvent) => {
   const btn = (event.target as HTMLElement | null)?.closest(
     '[data-prks-role="new-work-from-recently-added"]',
   )
-  if (btn) {
+  if (btn instanceof HTMLElement) {
     event.preventDefault()
-    intents?.openWorkModal()
+    intents?.openWorkModal(btn)
   }
 })
 
