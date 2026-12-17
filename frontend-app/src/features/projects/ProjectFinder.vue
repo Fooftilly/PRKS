@@ -52,13 +52,26 @@ async function showMore() {
   panel.value?.querySelectorAll<HTMLElement>('[data-project-find-result]')[next]?.focus()
 }
 
-// Keep original text intact when case folding changes character offsets.
+// A folded match can cover part of an expanded character (ß → ss).
+// Map both ends to whole characters in the displayed spelling.
 function highlight(text: string) {
   const key = nameFilterKey(text)
   const needle = nameFilterKey(query.value)
   const at = key.indexOf(needle)
-  if (!needle || at < 0 || key.length !== text.length) return [text]
-  return [text.slice(0, at), text.slice(at, at + needle.length), text.slice(at + needle.length)]
+  if (!needle || at < 0) return [text]
+  let start = at
+  let end = at + needle.length
+  if (key.length !== text.length) {
+    let offset = 0
+    start = end = 0
+    for (const char of text) {
+      offset += char === ' ' ? 1 : nameFilterKey(char).length
+      end += char.length
+      if (offset <= at) start = end
+      if (offset >= at + needle.length) break
+    }
+  }
+  return [text.slice(0, start), text.slice(start, end), text.slice(end)]
 }
 
 function first() {

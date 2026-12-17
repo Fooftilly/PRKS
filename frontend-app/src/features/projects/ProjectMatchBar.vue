@@ -48,7 +48,7 @@ const find = inject(projectFindKey, null)
   scroll-margin-top: 7rem;
   font-size: var(--text-sm);
 }
-[data-project-match] span { flex: 1; padding-inline: var(--space-xs); }
+[data-project-match] > span { flex: 1; padding-inline: var(--space-xs); }
 @media (pointer: coarse), (max-width: 900px) {
   [data-project-match] :deep(button) { width: 44px; height: 44px; }
 }
