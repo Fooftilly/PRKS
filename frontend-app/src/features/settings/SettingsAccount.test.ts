@@ -66,6 +66,43 @@ function sentBodies(fetchMock: ReturnType<typeof vi.fn>): unknown[] {
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
 }
 
+/**
+ * A server whose notices reads from before a change wait for the returned release (or their abort). A
+ * password change or new recovery codes write the matching notice.
+ */
+function holdFirstNoticesRead(): () => void {
+  let written: unknown[] = []
+  let releaseFirst: () => void = () => {}
+  const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve })
+  const notice = (kind: string) => ({ ...CHANGED_NOTICE, kind })
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const path = new URL(String(url), location.origin).pathname
+    const json = (body: unknown) => new Response(JSON.stringify(body), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    })
+    if (path === '/api/session') return json(SESSION)
+    if (path === '/api/account/sessions') return json({ sessions: [] })
+    if (path === '/api/account/notices') {
+      const before = written
+      if (before.length === 0) {
+        await Promise.race([firstHeld, new Promise((_, reject) => init?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError'))))])
+      }
+      return json({ notices: before })
+    }
+    if (path === '/api/account/password') {
+      written = [notice('password_changed')]
+      return json({ changed: true })
+    }
+    if (path === '/api/account/recovery-codes') {
+      written = [notice('recovery_codes_replaced')]
+      return json({ recovery_codes: ['aaaa-bbbb'], recovery_codes_set: 'y' })
+    }
+    return json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: 'x', step_up_seconds_left: 300 })
+  }))
+  return releaseFirst
+}
+
 describe('SettingsAccount', () => {
   it('reads nothing until the Account category opens', async () => {
     const fetchMock = answers({ status: 200, body: { changed: true } })
@@ -106,39 +143,26 @@ describe('SettingsAccount', () => {
       .toEqual(['password_changed'])
   })
 
-  it('reads the notices again when the first read answers after the change', async () => {
-    let changed = false
-    let releaseFirst: () => void = () => {}
-    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve })
-    let noticeReads = 0
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      const path = new URL(String(url), location.origin).pathname
-      const json = (body: unknown) => new Response(JSON.stringify(body), {
-        status: 200, headers: { 'Content-Type': 'application/json' },
-      })
-      if (path === '/api/session') return json(SESSION)
-      if (path === '/api/account/sessions') return json({ sessions: [] })
-      if (path === '/api/account/notices') {
-        noticeReads += 1
-        const before = !changed
-        if (noticeReads === 1) {
-          await Promise.race([firstHeld, new Promise((_, reject) => init?.signal?.addEventListener('abort', () =>
-            reject(new DOMException('Aborted', 'AbortError'))))])
-        }
-        return json({ notices: before ? [] : [CHANGED_NOTICE] })
-      }
-      if (path === '/api/account/password') {
-        changed = true
-        return json({ changed: true })
-      }
-      return json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: 'x' })
-    }))
+  it('reads the notices again when a read from before the change answers after it', async () => {
+    const releaseFirst = holdFirstNoticesRead()
     const wrapper = await mountPanel()
     await fill(wrapper)
     releaseFirst()
     await flushPromises()
     expect(wrapper.findAll('#prks-account-notices li').map((row) => row.attributes('data-notice-kind')))
       .toEqual(['password_changed'])
+  })
+
+  it('reads the notices again when a read from before new recovery codes answers after them', async () => {
+    const releaseFirst = holdFirstNoticesRead()
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    releaseFirst()
+    await flushPromises()
+    expect(wrapper.findAll('#prks-account-notices li').map((row) => row.attributes('data-notice-kind')))
+      .toEqual(['recovery_codes_replaced'])
   })
 
   it('checks the fields before sending', async () => {

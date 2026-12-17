@@ -8,6 +8,7 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
+import { refreshAccount } from './accountRefresh'
 import { newPasswordProblem } from '../account/password-policy'
 import SettingsAccountNotices from './SettingsAccountNotices.vue'
 import SettingsAccountPasskeys from './SettingsAccountPasskeys.vue'
@@ -73,11 +74,8 @@ async function submit(): Promise<void> {
     next.value = ''
     again.value = ''
     busy.value = false
-    // Also after a lost answer: a change ends every listed session and writes a notice. A read still in
-    // flight may predate the change, so it is cancelled rather than reused.
-    void queryClient
-      .cancelQueries({ queryKey: prksQueryKeys.account.all() })
-      .then(() => queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() }))
+    // Also after a lost answer: a change ends every listed session and writes a notice.
+    void refreshAccount(queryClient)
   }
 }
 </script>

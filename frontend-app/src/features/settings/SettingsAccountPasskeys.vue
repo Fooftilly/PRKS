@@ -17,6 +17,7 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
+import { refreshAccount } from './accountRefresh'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
 
 /**
@@ -188,7 +189,7 @@ async function act(key: string, run: (current: () => boolean) => Promise<string>
     // The controls wait for the new read: after a lost answer only it shows what the server kept.
     // A passkey change can leave other sessions signed in, so the sessions panel reads again too.
     busy.value = 'refresh'
-    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() })
+    await refreshAccount(queryClient)
     busy.value = null
   }
 }
