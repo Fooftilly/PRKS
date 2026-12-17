@@ -104,8 +104,8 @@ describe('annotation popup escape', () => {
     const field = wrapper.get('textarea')
     expect(wrapper.get('label').attributes('for')).toBe(field.attributes('id'))
     expect(field.attributes('id')).toBe('prks-pdf-comment-tab-a')
-    expect(wrapper.get('.pdf-annotation-popup__header').text()).toContain('Delete annotation')
-    expect(wrapper.get('.pdf-annotation-popup__actions').text()).toBe('Save comment')
+    expect(wrapper.findAll('.pdf-annotation-popup__header button').map(button => button.text())).toEqual(['Cancel'])
+    expect(wrapper.findAll('.pdf-annotation-popup__actions button').map(button => button.text())).toEqual(['Delete annotation', 'Save comment'])
     await field.setValue('New comment')
     for (const options of [{}, { ctrlKey: true, isComposing: true }, { metaKey: true, repeat: true }, { ctrlKey: true, shiftKey: true }]) {
       await field.trigger('keydown', { key: 'Enter', ...options })
