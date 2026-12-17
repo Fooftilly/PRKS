@@ -45,6 +45,7 @@
     "titleRequired": "Playlist title is required.",
     "createFailed": "Could not create playlist.",
     "field": "Playlist",
+    "clear": "Clear playlist",
     "searchPlaceholder": "Search playlists…",
     "createRow": "Create playlist \"{{title}}\"",
     "noResults": "No playlists found",

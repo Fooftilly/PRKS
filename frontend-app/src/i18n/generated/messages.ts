@@ -466,6 +466,7 @@ export interface MessageParams {
   'createForms.person.sep': never
   'createForms.person.typeNameFirst': never
   'createForms.person.wikipedia': never
+  'createForms.playlist.clear': never
   'createForms.playlist.createFailed': never
   'createForms.playlist.createRow': { title: string | number }
   'createForms.playlist.creating': never

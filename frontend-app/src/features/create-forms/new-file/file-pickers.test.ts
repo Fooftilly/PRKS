@@ -2,6 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createNewFileState, NEW_FILE_STATE } from './state'
 import NewFileTags from './NewFileTags.vue'
+import NewFilePlaylist from './NewFilePlaylist.vue'
 import '../../../../../frontend/js/research-links.js'
 
 function setup() {
@@ -73,6 +74,89 @@ describe('New File tag choices', () => {
     finish()
     await flushPromises()
     expect(wrapper.get('#upload-tag-results').classes()).toContain('hidden')
+    wrapper.unmount()
+  })
+})
+
+describe('New File playlist choices', () => {
+  it('ranks before limiting, then reopens for browsing and clears the selection', async () => {
+    const list = [
+      ...Array.from({ length: 42 }, (_, i) => ({ id: String(i), title: `Field survey ${i}` })),
+      { id: 's', title: 'Survey', description: 'Bird counts' },
+    ]
+    vi.stubGlobal('fetchPlaylists', async () => list)
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await input.setValue('Survey')
+    await flushPromises()
+    expect(wrapper.find('.result-item--create').exists()).toBe(false)
+    expect(wrapper.get('.result-item').text()).toContain('Bird counts')
+    await wrapper.get('.result-item').trigger('mousedown')
+    expect(state.playlistId.value).toBe('s')
+    await input.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.result-item')).toHaveLength(40)
+    expect(wrapper.get('.result-item').attributes('aria-current')).toBe('true')
+    await wrapper.get('.prks-file-picker__clear').trigger('click')
+    expect(state.playlistId.value).toBe('')
+    expect(input.element.value).toBe('')
+    expect(document.activeElement).toBe(input.element)
+    wrapper.unmount()
+  })
+
+  it('folds case like other name filters and offers no create for the same title', async () => {
+    vi.stubGlobal('fetchPlaylists', async () => [{ id: 'g', title: 'Große Straße' }])
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await input.trigger('focus')
+    await flushPromises()
+    await input.setValue('GROSSE STRASSE')
+    expect(wrapper.find('.result-item--create').exists()).toBe(false)
+    expect(wrapper.get('.result-item').text()).toContain('Große Straße')
+    wrapper.unmount()
+  })
+
+  it('keeps a newer playlist choice when inline creation finishes', async () => {
+    let finish!: (id: string) => void
+    vi.stubGlobal('fetchPlaylists', async () => [{ id: 's', title: 'Survey' }])
+    vi.stubGlobal('createPlaylist', () => new Promise<string>(resolve => { finish = resolve }))
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await flushPromises()
+    await input.setValue('Coast')
+    await wrapper.get('.result-item--create').trigger('mousedown')
+    await input.setValue('Survey')
+    await wrapper.get('.result-item').trigger('mousedown')
+    finish('c')
+    await flushPromises()
+    expect(state.playlistId.value).toBe('s')
+    expect(input.element.value).toBe('Survey')
+    wrapper.unmount()
+  })
+
+  it('does not create from incomplete results or reopen a closed picker', async () => {
+    let finish!: () => void
+    vi.stubGlobal('fetchPlaylists', () => new Promise(resolve => { finish = () => resolve([]) }))
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await input.setValue('New')
+    expect(wrapper.find('.result-item--create').exists()).toBe(false)
+    expect(wrapper.vm.close()).toBe(true)
+    finish()
+    await flushPromises()
+    expect(wrapper.get('#work-video-playlist-results').classes()).toContain('hidden')
     wrapper.unmount()
   })
 })
