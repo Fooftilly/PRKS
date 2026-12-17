@@ -158,10 +158,11 @@ function fieldFeedback(row: RangeRow, field: RangeField) {
 }
 
 function focusFirstError(): void {
-  for (const [key, issues] of errors.value) {
-    void focusRow(key, issues.page ? 'page' : issues.prefix ? 'prefix' : 'first')
-    return
-  }
+  const first = errors.value.entries().next().value
+  if (!first) return
+  const [key, issues] = first
+  const field = (['page', 'prefix', 'first'] as const).find((name) => issues[name])
+  if (field) void focusRow(key, field)
 }
 
 async function focusRow(key: number, field: RangeField): Promise<void> {
