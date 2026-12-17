@@ -2616,8 +2616,9 @@ class FolderPanelFilingTests(_BrowserE2E):
             # Estuary holds a Work and a subfolder, so the server refuses its deletion.
             page.evaluate("id => deleteFolderCanonical(id, 'Estuary')", source)
             page.route(detail, hold_detail)
-            with page.expect_request(detail):
-                page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+            page.expose_function("__prksHeldDetail", lambda: bool(held_detail))
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+            wait_for_async(page, "() => window.__prksHeldDetail()", message="Folder detail read was not held")
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held_sync:
                 route.continue_()
