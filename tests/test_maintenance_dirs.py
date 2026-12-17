@@ -74,7 +74,7 @@ class MaintenanceDirectoryTests(unittest.TestCase):
         swept = []
 
         @contextlib.contextmanager
-        def verifying(_conninfo):
+        def verifying(_conninfo, **_ids):
             # A sweep long after the reception started, while the archive is still being read.
             swept.append(staged.prune_staged(self.root, now=time.time() + 10 * staged.STAGED_TTL_SECONDS))
             yield None
@@ -88,7 +88,7 @@ class MaintenanceDirectoryTests(unittest.TestCase):
                 mock.patch.object(staged, "open_archive", lambda *_a, **_k: contextlib.nullcontext()), \
                 mock.patch.object(staged, "check_schema"), \
                 mock.patch.object(staged, "summarize", return_value={}):
-            result = staged.stage_archive("", self.root, "U-1", jobs.restore_dir(self.root), receive)
+            result = staged.stage_archive("", self.root, "U-1", "L-1", jobs.restore_dir(self.root), receive)
         self.assertEqual(swept, [0])
         path = staged.find_staged(self.root, result.token, "U-1")
         self.assertIsNotNone(path)
@@ -105,18 +105,18 @@ class MaintenanceDirectoryTests(unittest.TestCase):
         directory = staged.staged_dir(self.root)
         for durable in (True, False):
             with self.subTest(durable=durable), \
-                    mock.patch.object(staged, "maintenance_connection", lambda _c: contextlib.nullcontext()), \
+                    mock.patch.object(staged, "maintenance_connection", lambda _c, **_ids: contextlib.nullcontext()), \
                     mock.patch.object(staged, "open_archive", lambda *_a, **_k: contextlib.nullcontext()), \
                     mock.patch.object(staged, "check_schema"), \
                     mock.patch.object(staged, "summarize", return_value={}), \
                     mock.patch.object(staged, "fsync_directory", return_value=durable) as sync:
                 if durable:
-                    result = staged.stage_archive("", self.root, "U-1", jobs.restore_dir(self.root), receive)
+                    result = staged.stage_archive("", self.root, "U-1", "L-1", jobs.restore_dir(self.root), receive)
                     self.assertIsNotNone(staged.find_staged(self.root, result.token, "U-1"))
                 else:
                     before = sorted(os.listdir(directory))
                     with self.assertRaises(RestoreError) as caught:
-                        staged.stage_archive("", self.root, "U-1", jobs.restore_dir(self.root), receive)
+                        staged.stage_archive("", self.root, "U-1", "L-1", jobs.restore_dir(self.root), receive)
                     self.assertEqual((caught.exception.reason, caught.exception.http_status),
                                      ("staged_not_durable", 507))
                     self.assertEqual(sorted(os.listdir(directory)), before)
