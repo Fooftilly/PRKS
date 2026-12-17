@@ -34,6 +34,7 @@ const previousButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const nextButton = ref<InstanceType<typeof PrksButton> | null>(null)
 
 const batchBar = ref<HTMLElement | null>(null)
+const uploadButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const canStep = computed(() => ({ previous: activeIndex.value > 0, next: activeIndex.value < state.items.length - 1 }))
 
 function step(direction: -1 | 1): void {
@@ -42,16 +43,21 @@ function step(direction: -1 | 1): void {
 }
 
 // A step button that disables while focused drops focus to the page, whether a
-// step or an import moved the boundary. Runs before the patch, while focus is known.
+// step or an import moved the boundary. Note the focused step before the patch;
+// decide after it, because an import passes through a transient selection.
 watch(canStep, (now) => {
   const focused = document.activeElement
   const on = (name: string) => focused instanceof Element && !!focused.closest(`[data-processing-${name}]`)
-  const lost = on('previous') && !now.previous ? 'previous' : on('next') && !now.next ? 'next' : null
-  if (!lost) return
+  const held = on('previous') && !now.previous ? 'previous' : on('next') && !now.next ? 'next' : null
+  if (!held) return
   void nextTick(() => {
-    const partner = lost === 'previous' ? (now.next ? nextButton : null) : (now.previous ? previousButton : null)
-    if (partner?.value) partner.value.focus()
-    else batchBar.value?.focus()
+    const final = canStep.value
+    const own = held === 'previous' ? previousButton : nextButton
+    const partner = held === 'previous' ? nextButton : previousButton
+    if (final[held] && own.value) own.value.focus()
+    else if (final[held === 'previous' ? 'next' : 'previous'] && partner.value) partner.value.focus()
+    else if (batchBar.value) batchBar.value.focus()
+    else uploadButton.value?.focus()
   })
 }, { flush: 'pre' })
 
@@ -161,7 +167,7 @@ onMounted(() => {
         <h2 class="prks-page-title">{{ t('processing.queue.title') }}</h2>
         <div class="page-header__actions">
           <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
-          <PrksButton icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
+          <PrksButton ref="uploadButton" icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
         </div>
         <input
           ref="picker"
