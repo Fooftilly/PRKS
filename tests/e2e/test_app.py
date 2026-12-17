@@ -1426,9 +1426,11 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.route("**/api/sync/operations", hold_sync)
         try:
             search.fill("E2E")
+            old_search = search.element_handle()
             row.get_by_role("button", name=re.compile("^Add")).click()
-            page.locator("#prks-folder-library-status", has_text="Added").wait_for()
-            search.fill("E2ER")
+            # The refresh after a filing replaces the whole panel, the search included.
+            page.wait_for_function("el => !el.isConnected", arg=old_search)
+            search.wait_for()
             search.fill("E2E")
             row.get_by_text("In this folder").wait_for()
             self.assertEqual(row.get_by_role("button").count(), 0)
@@ -1436,6 +1438,38 @@ class FolderPanelFilingTests(_BrowserE2E):
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
+
+    def test_folder_library_keeps_a_saved_filing_when_the_refresh_fails(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        status = page.locator("#prks-folder-library-status")
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.__filings = 0;
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => { window.__filings += 1; return add(...args); };
+                window.prksReloadEntityTagsUI = (...args) => {
+                    window.prksReloadEntityTagsUI = reload;
+                    return Promise.reject(new Error('Refresh refused'));
+                };
+            }"""
+        )
+        search.fill("E2E")
+        old_search = search.element_handle()
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        status.filter(has_text="Added. Could not refresh the folder.").wait_for()
+        self.assertEqual(results.locator(".folder-choice").count(), 0)
+        refresh = results.get_by_role("button", name="Refresh folder")
+        refresh.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        search.fill("E2E")
+        row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        row.get_by_text("In this folder").wait_for()
+        self.assertEqual(page.evaluate("() => window.__filings"), 1)
 
 
 class WorkDetailsPolishTests(_BrowserE2E):

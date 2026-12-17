@@ -87,7 +87,10 @@
     "addFailed": "Could not add.",
     "inFolder": "In this folder",
     "moved": "Moved.",
-    "moveFileFailed": "Could not move."
+    "moveFileFailed": "Could not move.",
+    "addedNotRefreshed": "Added. Could not refresh the folder.",
+    "movedNotRefreshed": "Moved. Could not refresh the folder.",
+    "refreshFolder": "Refresh folder"
   },
   "nav": {
     "untitled": "Folder",

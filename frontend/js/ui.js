@@ -6149,20 +6149,46 @@ async function mountFolderLibraryAttachControls(folder) {
         prksHideInlineComboboxResults(results);
         if (status && !keepStatus) status.textContent = '';
     }
+    // The filing is saved before this runs, so a failed refresh offers only another refresh.
+    async function refreshAfterFiling(moving) {
+        try {
+            await prksReloadEntityTagsUI('folder', fid, ownerCtx);
+        } catch {
+            if (!owns()) return;
+            const focused = results.contains(document.activeElement);
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'prks-btn prks-btn--secondary';
+            retry.textContent = prksI18n.t('folders.panel.refreshFolder');
+            retry.onclick = () => {
+                retry.disabled = true;
+                void refreshAfterFiling(moving);
+            };
+            results.replaceChildren(retry);
+            prksShowInlineComboboxResults(input, results);
+            if (status) {
+                status.textContent = prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed');
+            }
+            if (focused) retry.focus();
+        }
+    }
     async function file(workId, moving) {
         if (filing || !owns()) return;
         filing = true;
         for (const button of results.querySelectorAll('button')) button.disabled = true;
         try {
-            if (moving) await patchWorkFolder(workId, fid, owns);
-            else await addWorkToFolder(fid, workId, owns);
+            try {
+                if (moving) await patchWorkFolder(workId, fid, owns);
+                else await addWorkToFolder(fid, workId, owns);
+            } catch (e) {
+                if (status && owns()) {
+                    status.textContent = String(e?.message || prksI18n.t(moving ? 'folders.panel.moveFileFailed' : 'folders.panel.addFailed'));
+                }
+                return;
+            }
             if (!owns()) return;
             if (status) status.textContent = prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
-            await prksReloadEntityTagsUI('folder', fid, ownerCtx);
-        } catch (e) {
-            if (status && owns()) {
-                status.textContent = String(e?.message || prksI18n.t(moving ? 'folders.panel.moveFileFailed' : 'folders.panel.addFailed'));
-            }
+            await refreshAfterFiling(moving);
         } finally {
             filing = false;
             // Focus left the picker while filing held the list open: close it, keeping the outcome.
@@ -6206,7 +6232,8 @@ async function mountFolderLibraryAttachControls(folder) {
         const found = await fetchSearch(query, '', { signal: controller.signal });
         if (controller !== request || !owns() || input.value.trim() !== query) return;
         // Membership as this device shows it: a pending filing decides Add, Move here or In this folder.
-        const rows = prksEffectiveWorkFolderRows(found, await prksDurableOperationsOrNone()) || [];
+        const shown = Array.isArray(found) ? found.slice(0, 40) : found;
+        const rows = prksEffectiveWorkFolderRows(shown, await prksDurableOperationsOrNone()) || [];
         if (controller !== request || !owns() || input.value.trim() !== query) return;
         const error = prksConsumeApiError(controller.signal);
         if (status) status.textContent = '';
@@ -6222,7 +6249,7 @@ async function mountFolderLibraryAttachControls(folder) {
             if (status) status.textContent = prksI18n.t('folders.panel.noFiles');
             return;
         } else {
-            for (const work of rows.slice(0, 40)) results.appendChild(result(work));
+            for (const work of rows) results.appendChild(result(work));
             prksRefreshIcons(results);
         }
         prksShowInlineComboboxResults(input, results);
