@@ -28,13 +28,16 @@ const search = ref('')
 watch(settingsOpenCount, () => { search.value = ''; pendingControl = '' })
 watch(settingsActiveCategory, () => { pendingControl = '' })
 
-// Account fields are mounted only after the first visit and auth-mode read.
+// Account controls are mounted only after the first visit and auth-mode read.
 // Index their labels without starting a request or reading any field values.
 const accountFields = [
-  ['prks-account-current', 'settings.account.current'],
-  ['prks-account-new', 'settings.account.new'],
-  ['prks-account-again', 'settings.account.again'],
-  ['prks-account-sessions-current', 'settings.account.sessionsPassword'],
+  ['prks-account-current', 'settings.account.current', null],
+  ['prks-account-new', 'settings.account.new', null],
+  ['prks-account-again', 'settings.account.again', null],
+  ['prks-settings-passkeys-heading', 'settings.passkeys.heading', null],
+  ['prks-passkey-new-name', 'settings.passkeys.newName', 'settings.passkeys.heading'],
+  ['prks-settings-recovery-codes-heading', 'settings.passkeys.codesHeading', null],
+  ['prks-account-sessions-current', 'settings.account.sessionsPassword', 'settings.account.sessionsHeading'],
 ] as const
 const sessionsPasswordAvailable = ref<boolean | null>(null)
 let pendingControl = ''
@@ -43,8 +46,10 @@ function focusAccountField(): void {
   const control = document.getElementById(pendingControl)
   const panel = document.getElementById('prks-settings-panel-account')
   if (control && panel && document.activeElement === panel && settingsActiveCategory.value === 'account') {
+    if (control.tabIndex < 0) control.tabIndex = -1
     control.focus()
-    pendingControl = ''
+    // A control disabled until a read ends refuses focus; it says so again once it unlocks.
+    if (document.activeElement === control) pendingControl = ''
   }
 }
 
@@ -56,10 +61,9 @@ const matches = computed(() => {
     const section = t(labelKey)
     const entries = [{ id, section, label: section, resolveTarget: () => panel, field: '' }]
     if (id === 'account' && !panel?.querySelector('#prks-account-loopback')) {
-      for (const [field, key] of accountFields) {
+      for (const [field, key, sectionKey] of accountFields) {
         if (field === 'prks-account-sessions-current' && sessionsPasswordAvailable.value === false) continue
-        const context = field === 'prks-account-sessions-current' ? t('settings.account.sessionsHeading') : section
-        entries.push({ id, section: context, label: t(key), resolveTarget: () => panel, field })
+        entries.push({ id, section: sectionKey ? t(sectionKey) : section, label: t(key), resolveTarget: () => panel, field })
       }
     }
     for (const node of panel?.querySelectorAll<HTMLElement>(
@@ -69,7 +73,7 @@ const matches = computed(() => {
       const label = node.textContent?.trim()
       if (!label || label === section) continue
       const control = node.getAttribute('for')
-      if (control && entries.some((entry) => entry.field === control)) continue
+      if (entries.some((entry) => entry.field && entry.field === (control ?? node.id))) continue
       entries.push({ id, section, label, resolveTarget: () => control ? document.getElementById(control) : node, field: '' })
     }
     const results = entries.filter(({ label }) => label.toLocaleLowerCase().includes(query))
@@ -195,7 +199,7 @@ onMounted(() => {
       <SettingsPanel category="account" :active="settingsActiveCategory === 'account'">
         <SettingsAccount
           @vue:updated="focusAccountField"
-          @password-ready="focusAccountField"
+          @control-ready="focusAccountField"
           @sessions-password-available="sessionsPasswordAvailable = $event"
         />
       </SettingsPanel>
