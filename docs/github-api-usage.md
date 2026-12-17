@@ -72,7 +72,7 @@ PRKS-owned scripts send requests through `scripts/ci/github_api.py`:
 
 An optional private GitHub App gives the API-heavy trusted jobs their own quota. Its token only reads. Every write (re-runs, statuses, issue comments) keeps the job's `GITHUB_TOKEN`.
 
-Jobs that use it: "Resume deferred tests" (`review-aware-ci-resume.yml`) and "Weekly CI report" (`scheduled-report.yml`). Both run default-branch code only, from `schedule`, `workflow_run` or `workflow_dispatch` on `master`, and never check out pull request code. Master CI does not use it: it waits for up to 150 minutes, and an installation token expires after one hour.
+Jobs that use it: "Resume deferred tests" (`review-aware-ci-resume.yml`), "Weekly CI report" (`scheduled-report.yml`) and "Collect CI statistics" (`ci-stats.yml`). All three run default-branch code only, from `schedule`, `workflow_run` or `workflow_dispatch` on `master`, and never check out pull request code. Master CI does not use it: it waits for up to 150 minutes, and an installation token expires after one hour.
 
 Without the App, these jobs use the job token, as before. With the variable set but the key missing or wrong, the token step fails, so the job fails visibly.
 

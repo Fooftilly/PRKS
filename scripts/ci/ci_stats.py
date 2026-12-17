@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""CI statistics: every GitHub Actions run of a UTC day, kept for good.
+
+``collect`` lists every run created on a day, reads the jobs of each run
+that did work, and writes two files under ``--out``:
+
+- ``runs/YYYY/MM/YYYY-MM-DD.jsonl.gz``: one JSON object per run, with its
+  jobs (queue time, phases, failed steps, slowest steps). Gate runs also get
+  their class from ``scheduled_report.classify_run`` and their execution kind
+  from ``ci_timing.execution_kind``.
+- ``rollups/YYYY/MM/YYYY-MM-DD.json``: per workflow, run counts by event,
+  conclusion and class, runner-minutes and job queue percentiles.
+
+A stored day is never written again: ``--stored`` names the files the data
+branch already holds, and ``collect`` skips those days. The ``ci-stats``
+branch holds the files; ``.github/workflows/ci-stats.yml`` appends each night.
+A day is ``complete`` when no listing hit GitHub's result cap and every run
+that did work had its jobs read.
+
+Usage::
+
+    python scripts/ci/ci_stats.py collect --out DIR [--day YYYY-MM-DD] [--days N] [--stored FILE]
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import io
+import json
+import math
+import os
+import statistics
+import sys
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.ci import ci_timing, github_api  # noqa: E402
+from scripts.ci.github_api import ApiError  # noqa: E402
+from scripts.ci.scheduled_report import (  # noqa: E402
+    CI_WORKFLOWS,
+    RUN_CAP,
+    Client,
+    GitHubClient,
+    _Jobs,
+    _paged,
+    classify_run,
+    deferred_attempt,
+    run_scope,
+)
+
+SCHEMA = "prks-ci-stats/v1"
+# Event-driven bookkeeping: thousands of runs a day, nearly all skipped. Their
+# runs are stored; their jobs are not read.
+BOOKKEEPING = frozenset({
+    "integration-freshness.yml",
+    "issue-dependency-writer.yml",
+    "review-aware-ci-resume.yml",
+    "review-event-signal.yml",
+    "review-thread-signal.yml",
+    "scheduled-report.yml",
+    "suppress-noisy-bot-comments.yml",
+})
+# Job lists read per collected day. The App token has 5,000 requests an hour,
+# the job token 1,000 shared with every other job of the repository.
+JOB_READS = {"app": 3000, "job": 300}
+SLOW_STEPS = 3
+_SECONDS = 1
+
+
+def _iso(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+
+
+def _seconds(start: Any, end: Any) -> float | None:
+    a, b = _time(start), _time(end)
+    return round(max(0.0, (b - a).total_seconds()), _SECONDS) if a and b else None
+
+
+def workflow_file(run: Mapping[str, Any]) -> str:
+    """The workflow file name; dynamic runs (Dependabot, CodeQL default setup) keep their path."""
+    path = str(run.get("path") or "")
+    path = path.split("@", 1)[0]
+    return path.rsplit("/", 1)[-1] if path.startswith(".github/workflows/") else path or str(run.get("name") or "")
+
+
+def list_runs(client: Client, start: datetime, end: datetime, query: str = "actions/runs?") -> tuple[list[dict[str, Any]], bool]:
+    """Runs created in [start, end); True when a one-minute window still hit the result cap."""
+    stamp = quote(f"{_iso(start)}..{_iso(end - timedelta(seconds=1))}", safe="")
+    found = _paged(client, f"{query}created={stamp}", "workflow_runs", pages=RUN_CAP // 100)
+    if len(found) < RUN_CAP:
+        return found, False
+    if end - start <= timedelta(minutes=1):
+        return found, True
+    middle = start + (end - start) / 2
+    middle = middle.replace(microsecond=0)
+    first, capped_first = list_runs(client, start, middle, query)
+    second, capped_second = list_runs(client, middle, end, query)
+    return first + second, capped_first or capped_second
+
+
+def day_runs(client: Client, day: date) -> tuple[list[dict[str, Any]], bool]:
+    """Every run created on ``day`` (UTC), oldest first, one listing per hour."""
+    start = datetime.combine(day, time(), UTC)
+    runs: dict[int, dict[str, Any]] = {}
+    capped = False
+    for hour in range(24):
+        found, hit = list_runs(client, start + timedelta(hours=hour), start + timedelta(hours=hour + 1))
+        capped = capped or hit
+        for run in found:
+            runs[int(run["id"])] = run
+    return sorted(runs.values(), key=lambda run: (str(run.get("created_at", "")), int(run["id"]))), capped
+
+
+def context_runs(client: Client, workflow: str, day: date, until: datetime) -> list[dict[str, Any]]:
+    """The workflow's runs from ``day`` to ``until``: the newer runs that tell superseded and flaky apart."""
+    start = datetime.combine(day, time(), UTC)
+    found, _ = list_runs(client, start, until, f"actions/workflows/{workflow}/runs?")
+    return found
+
+
+def job_record(job: Mapping[str, Any]) -> dict[str, Any]:
+    phases = ci_timing.job_phases(job)
+    steps = [step for step in job.get("steps") or [] if step.get("started_at")]
+    timed = sorted(((str(step.get("name", "")), _seconds(step.get("started_at"), step.get("completed_at")) or 0.0)
+                    for step in steps), key=lambda item: -item[1])
+    return {
+        "name": str(job.get("name", "")),
+        "attempt": int(job.get("run_attempt") or 1),
+        "conclusion": job.get("conclusion"),
+        "labels": sorted(str(label) for label in job.get("labels") or []),
+        "created": job.get("created_at"),
+        "started": job.get("started_at"),
+        "completed": job.get("completed_at"),
+        "queue_s": _seconds(job.get("created_at"), job.get("started_at")),
+        "seconds": _seconds(job.get("started_at"), job.get("completed_at")),
+        "phases": {name: round(value, _SECONDS) for name, value in phases.items() if name != "queue"},
+        "failed_steps": [str(step.get("name", "")) for step in steps
+                         if step.get("conclusion") in ("failure", "timed_out")],
+        "slow_steps": [[name, value] for name, value in timed[:SLOW_STEPS] if value > 0],
+    }
+
+
+def run_record(run: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "id": int(run["id"]),
+        "workflow": workflow_file(run),
+        "name": run.get("name"),
+        "event": run.get("event"),
+        "branch": run.get("head_branch"),
+        "sha": run.get("head_sha"),
+        "prs": sorted(int(pr["number"]) for pr in run.get("pull_requests") or [] if pr.get("number")),
+        "attempt": int(run.get("run_attempt") or 1),
+        "actor": (run.get("actor") or {}).get("login"),
+        "triggered_by": (run.get("triggering_actor") or {}).get("login"),
+        "created": run.get("created_at"),
+        "started": run.get("run_started_at"),
+        "updated": run.get("updated_at"),
+        "status": run.get("status"),
+        "conclusion": run.get("conclusion"),
+        "class": None,
+        "kind": None,
+        "jobs": None,
+    }
+
+
+def did_work(run: Mapping[str, Any]) -> bool:
+    return (workflow_file(run) not in BOOKKEEPING and run.get("status") == "completed"
+            and run.get("conclusion") != "skipped")
+
+
+def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int) -> tuple[list[dict[str, Any]], bool]:
+    """The day's run records and whether the day is complete."""
+    runs, capped = day_runs(client, day)
+    jobs = _Jobs(client)
+    # Gates first: a spent budget leaves the advisory runs unread, never a gate's.
+    order = sorted((run for run in runs if did_work(run)),
+                   key=lambda run: (workflow_file(run) not in CI_WORKFLOWS, str(run.get("created_at", ""))))
+    unread = 0
+    for run in order:
+        if reads <= 0:
+            unread += 1
+            continue
+        try:
+            jobs(run)
+        except ApiError as error:
+            if error.rate_limited:
+                raise
+            unread += 1
+        reads -= 1
+    records = {int(run["id"]): run_record(run) for run in runs}
+    for run in order:
+        if jobs.read(run):
+            records[int(run["id"])]["jobs"] = [job_record(job) for job in jobs(run)]
+
+    def deferral(run: dict[str, Any], attempt: int) -> bool | None:
+        return deferred_attempt(jobs(run), attempt) if jobs.read(run) else None
+
+    gates = sorted({workflow_file(run) for run in runs} & set(CI_WORKFLOWS))
+    for workflow in gates:
+        context = context_runs(client, workflow, day, now)
+        for run in (run for run in runs if workflow_file(run) == workflow and run.get("status") == "completed"):
+            record = records[int(run["id"])]
+            readable = jobs if jobs.read(run) else None
+            try:
+                record["class"] = classify_run(client, workflow, repo, run, context, readable, readable, deferral)
+                if readable is not None:
+                    record["kind"] = ci_timing.execution_kind(workflow, run, jobs(run),
+                                                              run_scope(workflow, run, jobs))
+            except ApiError as error:
+                if error.rate_limited:
+                    raise
+    return list(records.values()), not capped and unread == 0
+
+
+def _percentile(values: Sequence[float], share: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return round(ordered[min(len(ordered) - 1, math.ceil(share * len(ordered)) - 1)], _SECONDS)
+
+
+def rollup(day: date, records: Iterable[Mapping[str, Any]], complete: bool) -> dict[str, Any]:
+    workflows: dict[str, dict[str, Any]] = {}
+    queues: dict[str, list[float]] = {}
+    for record in records:
+        entry = workflows.setdefault(str(record["workflow"]), {
+            "runs": 0, "events": Counter(), "conclusions": Counter(), "classes": Counter(),
+            "jobs_read": 0, "runner_minutes": 0.0, "minutes_by_class": Counter(),
+        })
+        entry["runs"] += 1
+        entry["events"][str(record.get("event"))] += 1
+        entry["conclusions"][str(record.get("conclusion"))] += 1
+        if record.get("class"):
+            entry["classes"][str(record["class"])] += 1
+        if record.get("jobs") is None:
+            continue
+        entry["jobs_read"] += 1
+        minutes = sum(job.get("seconds") or 0.0 for job in record["jobs"]) / 60
+        entry["runner_minutes"] += minutes
+        if record.get("class"):
+            entry["minutes_by_class"][str(record["class"])] += minutes
+        queues.setdefault(str(record["workflow"]), []).extend(
+            job["queue_s"] for job in record["jobs"] if job.get("queue_s") is not None)
+    for name, entry in workflows.items():
+        waits = queues.get(name, [])
+        entry["runner_minutes"] = round(entry["runner_minutes"], 1)
+        entry["minutes_by_class"] = {key: round(value, 1) for key, value in sorted(entry["minutes_by_class"].items())}
+        for key in ("events", "conclusions", "classes"):
+            entry[key] = dict(sorted(entry[key].items()))
+        entry["queue_s"] = {"jobs": len(waits), "p50": _percentile(waits, 0.5), "p90": _percentile(waits, 0.9),
+                            "mean": round(statistics.fmean(waits), _SECONDS) if waits else None}
+    return {"schema": SCHEMA, "day": day.isoformat(), "complete": complete,
+            "workflows": dict(sorted(workflows.items()))}
+
+
+def day_paths(day: date) -> tuple[str, str]:
+    folder = f"{day:%Y}/{day:%m}"
+    return f"runs/{folder}/{day.isoformat()}.jsonl.gz", f"rollups/{folder}/{day.isoformat()}.json"
+
+
+def write_day(out: Path, day: date, records: list[dict[str, Any]], complete: bool) -> None:
+    runs_path, rollup_path = (out / path for path in day_paths(day))
+    for path in (runs_path, rollup_path):
+        if path.exists():
+            raise FileExistsError(f"{path} exists: a stored day is never written again")
+        path.parent.mkdir(parents=True, exist_ok=True)
+    lines = "".join(json.dumps(record, separators=(",", ":"), sort_keys=True) + "\n"
+                    for record in sorted(records, key=lambda record: int(record["id"])))
+    buffer = io.BytesIO()
+    # mtime 0: the same records give the same bytes.
+    with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as handle:
+        handle.write(lines.encode("utf-8"))
+    runs_path.write_bytes(buffer.getvalue())
+    rollup_path.write_text(json.dumps(rollup(day, records, complete), indent=1, sort_keys=True) + "\n",
+                           encoding="utf-8")
+
+
+def days_to_collect(last: date, count: int, stored: set[str]) -> list[date]:
+    return [day for day in (last - timedelta(days=offset) for offset in range(count - 1, -1, -1))
+            if day_paths(day)[0] not in stored]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    collect = sub.add_parser("collect")
+    collect.add_argument("--out", type=Path, required=True)
+    collect.add_argument("--day", type=date.fromisoformat, help="the last day to collect (default: yesterday, UTC)")
+    collect.add_argument("--days", type=int, default=1, help="days to collect, ending with --day")
+    collect.add_argument("--stored", type=Path, help="file listing the paths the data branch already holds")
+    args = parser.parse_args(argv)
+    now = datetime.now(UTC)
+    last = args.day or (now - timedelta(days=1)).date()
+    if last >= now.date() or args.days < 1:
+        parser.error("--day must be before today (UTC) and --days at least 1")
+    stored = set(args.stored.read_text(encoding="utf-8").split()) if args.stored else set()
+    repo = os.environ["GITHUB_REPOSITORY"]
+    client = GitHubClient.from_env(user_agent="prks-ci-stats")
+    _, _, credential = github_api.tokens_from_env()
+    try:
+        for day in days_to_collect(last, args.days, stored):
+            records, complete = collect_day(client, repo, day, now, JOB_READS[credential])
+            write_day(args.out, day, records, complete)
+            print(f"{day}: {len(records)} runs, {'complete' if complete else 'incomplete'}")
+    finally:
+        github_api.emit_usage(client.usage, "ci_stats collect")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

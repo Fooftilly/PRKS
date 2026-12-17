@@ -1,0 +1,145 @@
+name: CI statistics
+
+# Each night: every Actions run of the previous UTC day, with its jobs, appended
+# to the ci-stats branch (scripts/ci/ci_stats.py, docs/wiki/Testing.md "CI
+# statistics"). A stored day is never written again. A manual dispatch on
+# master can backfill earlier days.
+on:
+  schedule:
+    # After midnight UTC plus the longest gate run.
+    - cron: "20 6 * * *"
+      timezone: Europe/Podgorica
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Days to collect, ending yesterday (UTC); stored days are skipped"
+        type: string
+        default: "1"
+
+permissions: {}
+
+concurrency:
+  group: ci-stats
+  cancel-in-progress: false
+
+env:
+  DATA_BRANCH: ci-stats
+
+jobs:
+  collect:
+    name: Collect CI statistics
+    if: ${{ github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The App key lives only in this environment, which admits master alone.
+    environment:
+      name: prks-ci-app
+      deployment: false
+    permissions:
+      contents: read
+      actions: read # list runs, their attempts and jobs
+    outputs:
+      new: ${{ steps.collect.outputs.new }}
+    steps:
+      - name: Checkout PRKS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Reads use the PRKS CI GitHub App's own API quota when the maintainer
+      # configured it. docs/github-api-usage.md.
+      - name: Mint a read-only PRKS CI App token
+        id: app
+        if: vars.PRKS_CI_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PRKS_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PRKS_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+
+      - name: List the days the data branch holds
+        run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/stored.txt"
+          status=0
+          git ls-remote --exit-code --heads origin "$DATA_BRANCH" > /dev/null || status=$?
+          if [ "$status" -eq 0 ]; then
+            git fetch --quiet --depth 1 --filter=blob:none origin "$DATA_BRANCH"
+            git ls-tree -r --name-only FETCH_HEAD > "$RUNNER_TEMP/stored.txt"
+          elif [ "$status" -ne 2 ]; then
+            exit "$status"
+          fi
+          wc -l < "$RUNNER_TEMP/stored.txt"
+
+      - name: Collect the runs
+        id: collect
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRKS_CI_READ_TOKEN: ${{ steps.app.outputs.token }}
+          DAYS: ${{ inputs.days || '1' }}
+        run: |
+          python3 scripts/ci/ci_stats.py collect --out "$RUNNER_TEMP/ci-stats" --days "$DAYS" --stored "$RUNNER_TEMP/stored.txt"
+          if [ -d "$RUNNER_TEMP/ci-stats" ]; then echo "new=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Upload the new days
+        if: steps.collect.outputs.new == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-stats-days
+          path: ${{ runner.temp }}/ci-stats/
+          retention-days: 3
+          if-no-files-found: error
+
+  store:
+    name: Append to the data branch
+    needs: collect
+    if: ${{ needs.collect.outputs.new == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push to the ci-stats branch
+    steps:
+      - name: Download the new days
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-stats-days
+          path: ${{ runner.temp }}/ci-stats
+
+      - name: Commit and push without overwriting a stored file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git init --quiet data
+          cd data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            status=0
+            git ls-remote --exit-code --heads "$url" "$DATA_BRANCH" > /dev/null || status=$?
+            if [ "$status" -eq 0 ]; then
+              git fetch --quiet --depth 1 "$url" "$DATA_BRANCH"
+              git checkout --quiet -B "$DATA_BRANCH" FETCH_HEAD
+            elif [ "$status" -eq 2 ]; then
+              git checkout --quiet --orphan "$DATA_BRANCH"
+            else
+              exit "$status"
+            fi
+            cp -R --no-clobber "$RUNNER_TEMP/ci-stats/." .
+            git add --all
+            if git diff --cached --quiet; then
+              echo "Nothing new to store."
+              exit 0
+            fi
+            git commit --quiet -m "Add CI statistics from run ${GITHUB_RUN_ID}"
+            if git push --quiet "$url" "HEAD:refs/heads/$DATA_BRANCH"; then
+              exit 0
+            fi
+            echo "Push refused (attempt $attempt); starting again from the branch head."
+            git reset --quiet --hard
+            git clean --quiet -fdx
+            sleep $((attempt * 5))
+          done
+          exit 1

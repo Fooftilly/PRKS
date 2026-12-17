@@ -23,6 +23,7 @@ on:
     workflows:
       - PRKS Test Gate
       - Master CI after merges
+      - CI statistics
       - Nightly property fuzzing (advisory)
       - Mutation testing (advisory)
       - E2E coverage map (advisory)

@@ -248,6 +248,23 @@ Scheduled runs report to issues, so nobody has to read the Actions page ([`scrip
 
 A new scheduled test workflow must be added to the `workflow_run` list, or named in `NOT_TEST_RUNS` in `tests/test_scheduled_report.py` when it is not a test run.
 
+## CI statistics
+
+[`ci-stats.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/ci-stats.yml) runs every night on master. `scripts/ci/ci_stats.py collect` lists every Actions run created on the previous UTC day and appends two files to the public `ci-stats` branch:
+
+- `runs/YYYY/MM/YYYY-MM-DD.jsonl.gz`: one JSON object per run (`schema` `prks-ci-stats/v1` in the rollup). A run has its workflow file, event, branch, SHA, pull request numbers, attempt, actor, triggering actor, times and conclusion. A run that did work also has its jobs: runner labels, queue seconds, duration, the setup, install, work and teardown split of `ci_timing.job_phases`, the failed steps and the three slowest steps. A gate run (`scheduled_report.CI_WORKFLOWS`) has its `class` from `classify_run` and its `kind` from `ci_timing.execution_kind`.
+- `rollups/YYYY/MM/YYYY-MM-DD.json`: per workflow, run counts by event, conclusion and class, runner-minutes in total and by class, and job queue percentiles.
+
+Rules:
+
+- A stored day is never written again. The collect job lists the files of the data branch and skips those days. The store job copies new files with `cp --no-clobber`. It is the only job with `contents: write`, and it runs no repository code.
+- The jobs of the bookkeeping workflows (`ci_stats.BOOKKEEPING`) and of skipped runs are not read. Their runs are still stored.
+- Reads use the PRKS CI GitHub App token when it is configured (3,000 job lists a day), else the job token (300). Gate runs are read first. A day is `complete` in its rollup only when every listing stayed under GitHub's 1,000-result cap and every run that did work had its jobs read.
+- To classify superseded and flaky runs, the collector reads each gate's runs from the day up to the collection time.
+- To backfill, run the workflow by hand on master with `days`. GitHub keeps run history for a limited time.
+
+Never merge the `ci-stats` branch into master.
+
 ## PostgreSQL model-based Work lifecycle sequences (#1285)
 
 `tests/pg/test_work_lifecycle_model.py` draws seeded random sequences (10 seeds × 14 steps) of Work–Tag links, Work Folder moves, title edits, Work and Tag deletes and replays of earlier operations, sends each through the sync protocol, and compares PostgreSQL with a small reference model after every step: live Works/Tags, links, Folders, titles and every edited scope's revision as the shared decision table predicts (future base → `FUTURE_REVISION`, stale disagreeing base → `REVISION_CONFLICT`, else acknowledged and advanced only on a real change). It also checks that no link or filing dangles, no `entity_revisions` row moves backwards, a Work delete tombstones each of its scopes exactly once, and a replay answers as the first time and leaves every `entity_revisions` row as it was, deleted targets' tombstones included. Revisions are predicted by the model, never copied from the server's answer. The PostgreSQL job has no Hypothesis, so sequences come from a seeded `random.Random`; the generator picks fixtures by creation order and the trace names them `W0`, `T1`, `F0`, so a failure's seed and printed steps replay it exactly; keep a significant counterexample as a named regression test.

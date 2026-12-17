@@ -1,0 +1,232 @@
+"""Contract tests for the CI statistics collector (scripts/ci/ci_stats.py)."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import re
+import tempfile
+import unittest
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+
+import yaml
+
+from scripts.ci import ci_stats
+from scripts.ci.ci_stats import (
+    collect_day,
+    day_paths,
+    days_to_collect,
+    job_record,
+    list_runs,
+    rollup,
+    workflow_file,
+    write_day,
+)
+from scripts.ci.github_api import ApiError
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/ci-stats.yml"
+DAY = date(2026, 12, 16)
+REPO = "Fooftilly/PRKS"
+
+
+def _run(run_id: int, workflow: str, created: str, **fields: Any) -> dict[str, Any]:
+    run = {
+        "id": run_id, "path": f".github/workflows/{workflow}", "name": workflow, "event": "pull_request",
+        "head_branch": "feature", "head_sha": "a" * 40, "pull_requests": [{"number": 7}], "run_attempt": 1,
+        "actor": {"login": "someone"}, "triggering_actor": {"login": "someone"},
+        "created_at": created, "run_started_at": created, "updated_at": created,
+        "status": "completed", "conclusion": "success", "head_repository": {"full_name": REPO},
+    }
+    run.update(fields)
+    return run
+
+
+def _job(name: str, conclusion: str = "success", failed_step: str | None = None) -> dict[str, Any]:
+    steps = [
+        {"name": "Set up job", "conclusion": "success",
+         "started_at": "2026-12-16T10:00:10Z", "completed_at": "2026-12-16T10:00:20Z"},
+        {"name": failed_step or "Run tests", "conclusion": "failure" if failed_step else "success",
+         "started_at": "2026-12-16T10:00:20Z", "completed_at": "2026-12-16T10:02:20Z"},
+    ]
+    return {"name": name, "run_attempt": 1, "conclusion": conclusion, "labels": ["ubuntu-24.04"],
+            "created_at": "2026-12-16T10:00:00Z", "started_at": "2026-12-16T10:00:10Z",
+            "completed_at": "2026-12-16T10:02:20Z", "steps": steps}
+
+
+class FakeGitHub:
+    def __init__(self, runs: list[dict[str, Any]], jobs: dict[int, list[dict[str, Any]]] | None = None,
+                 cap_wide: bool = False) -> None:
+        self.runs = runs
+        self.jobs = jobs or {}
+        self.cap_wide = cap_wide
+        self.calls: list[str] = []
+
+    def _window(self, path: str) -> tuple[str, str]:
+        match = re.search(r"created=([^&]+)", path)
+        assert match is not None, path
+        start, end = unquote(match.group(1)).split("..")
+        return start, end
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        self.calls.append(path)
+        page = int(re.search(r"[?&]page=(\d+)", path).group(1)) if "page=" in path else 1  # type: ignore[union-attr]
+        if path.startswith("actions/runs?") or "/runs?created" in path:
+            start, end = self._window(path)
+            workflow = re.search(r"actions/workflows/([^/]+)/runs", path)
+            found = [run for run in self.runs if start <= run["created_at"] <= end
+                     and (workflow is None or run["path"].endswith(workflow.group(1)))]
+            if self.cap_wide and datetime.fromisoformat(end.replace("Z", "+00:00")) - \
+                    datetime.fromisoformat(start.replace("Z", "+00:00")) > timedelta(minutes=30):
+                found = (found * 1000)[:1000] if found else [{"id": 0, "created_at": start}] * 1000
+            return {"workflow_runs": found[(page - 1) * 100:page * 100]}
+        match = re.match(r"actions/runs/(\d+)/jobs", path)
+        if match:
+            run_id = int(match.group(1))
+            if run_id not in self.jobs:
+                raise ApiError(404, "GET", path, "gone")
+            return {"jobs": self.jobs[run_id][(page - 1) * 100:page * 100]}
+        match = re.match(r"actions/runs/(\d+)/attempts/(\d+)", path)
+        if match:
+            return {"conclusion": "success"}
+        raise AssertionError(path)
+
+
+class RecordTests(unittest.TestCase):
+    def test_workflow_file_is_the_file_name(self):
+        self.assertEqual(workflow_file({"path": ".github/workflows/e2e-gate.yml"}), "e2e-gate.yml")
+        self.assertEqual(workflow_file({"path": ".github/workflows/x.yml@refs/heads/master"}), "x.yml")
+        self.assertEqual(workflow_file({"path": "dynamic/dependabot/update-graph"}), "dynamic/dependabot/update-graph")
+
+    def test_job_record_keeps_queue_phases_and_failed_steps(self):
+        record = job_record(_job("E2E (1/8)", "failure", failed_step="Run tests"))
+        self.assertEqual(record["queue_s"], 10.0)
+        self.assertEqual(record["seconds"], 130.0)
+        self.assertEqual(record["phases"]["setup"], 10.0)
+        self.assertEqual(record["phases"]["work"], 120.0)
+        self.assertEqual(record["failed_steps"], ["Run tests"])
+        self.assertEqual(record["slow_steps"][0], ["Run tests", 120.0])
+
+
+class ListingTests(unittest.TestCase):
+    def test_a_capped_window_is_split_until_it_fits(self):
+        runs = [_run(1, "e2e-gate.yml", "2026-12-16T10:05:00Z"), _run(2, "e2e-gate.yml", "2026-12-16T10:50:00Z")]
+        client = FakeGitHub(runs, cap_wide=True)
+        start = datetime(2026, 12, 16, 10, tzinfo=UTC)
+        found, capped = list_runs(client, start, start + timedelta(hours=1))
+        self.assertFalse(capped)
+        self.assertEqual(sorted(run["id"] for run in found), [1, 2])
+
+    def test_a_minute_that_still_hits_the_cap_is_marked(self):
+        start = datetime(2026, 12, 16, 10, tzinfo=UTC)
+        found, capped = list_runs(FakeGitHubAlwaysCapped(), start, start + timedelta(minutes=2))
+        self.assertTrue(capped)
+        self.assertEqual(len(found), 2000)
+
+
+class FakeGitHubAlwaysCapped:
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        return {"workflow_runs": [{"id": 0}] * 100}
+
+
+class CollectTests(unittest.TestCase):
+    def _day(self, reads: int = 100) -> tuple[list[dict[str, Any]], bool, FakeGitHub]:
+        runs = [
+            _run(1, "e2e-gate.yml", "2026-12-16T10:00:00Z", conclusion="cancelled"),
+            _run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z"),
+            _run(3, "suppress-noisy-bot-comments.yml", "2026-12-16T10:11:00Z"),
+            _run(4, "codeql.yml", "2026-12-16T10:12:00Z", conclusion="skipped"),
+            _run(5, "codeql.yml", "2026-12-16T10:13:00Z"),
+            # The next day: context for the classification only.
+            _run(6, "e2e-gate.yml", "2026-12-17T01:00:00Z"),
+        ]
+        jobs = {1: [_job("E2E (1/8)", "cancelled")], 2: [_job("E2E (1/8)")], 5: [_job("Analyze")]}
+        client = FakeGitHub(runs, jobs)
+        records, complete = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), reads)
+        return sorted(records, key=lambda record: record["id"]), complete, client
+
+    def test_every_run_of_the_day_is_stored_and_jobs_read_only_for_work(self):
+        records, complete, client = self._day()
+        self.assertTrue(complete)
+        self.assertEqual([record["id"] for record in records], [1, 2, 3, 4, 5])
+        read = {record["id"] for record in records if record["jobs"] is not None}
+        self.assertEqual(read, {1, 2, 5})
+        self.assertFalse(any("runs/3/jobs" in call or "runs/4/jobs" in call for call in client.calls))
+
+    def test_gate_runs_are_classified_with_the_newer_runs_as_context(self):
+        records, _, _ = self._day()
+        by_id = {record["id"]: record for record in records}
+        self.assertEqual(by_id[1]["class"], "superseded")
+        self.assertEqual(by_id[2]["class"], "passed")
+        self.assertIsNone(by_id[5]["class"])
+        self.assertEqual(by_id[2]["prs"], [7])
+
+    def test_a_spent_budget_reads_gates_first_and_leaves_the_day_incomplete(self):
+        records, complete, _ = self._day(reads=2)
+        self.assertFalse(complete)
+        read = {record["id"] for record in records if record["jobs"] is not None}
+        self.assertEqual(read, {1, 2})
+
+    def test_rollup_counts_runs_classes_minutes_and_queue(self):
+        records, complete, _ = self._day()
+        summary = rollup(DAY, records, complete)
+        gate = summary["workflows"]["e2e-gate.yml"]
+        self.assertEqual(gate["runs"], 2)
+        self.assertEqual(gate["classes"], {"passed": 1, "superseded": 1})
+        self.assertEqual(gate["runner_minutes"], round(2 * 130 / 60, 1))
+        self.assertEqual(gate["queue_s"]["p90"], 10.0)
+        self.assertEqual(summary["workflows"]["suppress-noisy-bot-comments.yml"]["jobs_read"], 0)
+        self.assertTrue(summary["complete"])
+
+
+class StorageTests(unittest.TestCase):
+    def test_a_day_is_written_once_and_deterministically(self):
+        records = [ci_stats.run_record(_run(2, "e2e-gate.yml", "2026-12-16T10:00:00Z")),
+                   ci_stats.run_record(_run(1, "e2e-gate.yml", "2026-12-16T09:00:00Z"))]
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            write_day(Path(one), DAY, records, True)
+            write_day(Path(two), DAY, list(reversed(records)), True)
+            runs, summary = day_paths(DAY)
+            self.assertEqual(runs, "runs/2026/12/2026-12-16.jsonl.gz")
+            self.assertEqual(summary, "rollups/2026/12/2026-12-16.json")
+            self.assertEqual((Path(one) / runs).read_bytes(), (Path(two) / runs).read_bytes())
+            lines = gzip.decompress((Path(one) / runs).read_bytes()).decode().splitlines()
+            self.assertEqual([json.loads(line)["id"] for line in lines], [1, 2])
+            with self.assertRaises(FileExistsError):
+                write_day(Path(one), DAY, records, True)
+
+    def test_stored_days_are_skipped(self):
+        stored = {day_paths(date(2026, 12, 15))[0]}
+        self.assertEqual(days_to_collect(DAY, 3, stored), [date(2026, 12, 14), DAY])
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.flow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        self.flow["on"] = self.flow.pop(True)
+
+    def test_only_the_store_job_writes_and_it_runs_no_repository_code(self):
+        collect, store = self.flow["jobs"]["collect"], self.flow["jobs"]["store"]
+        self.assertEqual(self.flow["permissions"], {})
+        self.assertEqual(collect["permissions"], {"contents": "read", "actions": "read"})
+        self.assertEqual(store["permissions"], {"contents": "write"})
+        self.assertFalse(any(str(step.get("uses", "")).startswith("actions/checkout@") for step in store["steps"]))
+        self.assertNotIn("python", json.dumps(store["steps"]))
+        self.assertIn("--no-clobber", json.dumps(store["steps"]))
+
+    def test_it_runs_nightly_and_by_hand_on_master_only(self):
+        self.assertEqual(set(self.flow["on"]), {"schedule", "workflow_dispatch"})
+        self.assertIn("github.ref == 'refs/heads/master'", self.flow["jobs"]["collect"]["if"])
+        runs = " ".join(str(step.get("run", "")) for step in self.flow["jobs"]["collect"]["steps"])
+        self.assertIn('--stored "$RUNNER_TEMP/stored.txt"', runs)
+
+    def test_the_bookkeeping_workflows_exist(self):
+        for name in ci_stats.BOOKKEEPING:
+            self.assertTrue((ROOT / ".github/workflows" / name).is_file(), name)
+
+
+if __name__ == "__main__":
+    unittest.main()
