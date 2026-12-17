@@ -295,8 +295,9 @@ class PullPostgresTests(unittest.TestCase):
     MIRROR = f"mirror.gcr.io/library/{PRIMARY}"
     ECR = f"public.ecr.aws/docker/library/{PRIMARY}"
 
-    def _run(self, cached: set[str], served: set[str], stalled: frozenset[str] = frozenset(),
+    def _run(self, cached: set[str], served: set[str], stalled: frozenset[str] = frozenset(), ci: bool = True,
              **limits: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        """``stalled`` holds whole docker argument lines that hang and ignore TERM."""
         with tempfile.TemporaryDirectory() as folder:
             bin_dir = Path(folder)
             log = bin_dir / "calls"
@@ -305,10 +306,10 @@ class PullPostgresTests(unittest.TestCase):
                 "#!/usr/bin/env bash\n"
                 f'echo "$*" >> "{log}"\n'
                 'ref="${@: -1}"\n'
+                f'if grep -qxF -- "$*" "{bin_dir}/stalled"; then trap "" TERM; exec sleep 30; fi\n'
                 'case "$1 $2" in\n'
                 f'  "image inspect") grep -qxF -- "$ref" "{bin_dir}/cached" ;;\n'
-                f'  "pull --quiet") grep -qxF -- "$ref" "{bin_dir}/stalled" && exec sleep 30\n'
-                f'    grep -qxF -- "$ref" "{bin_dir}/served" ;;\n'
+                f'  "pull --quiet") grep -qxF -- "$ref" "{bin_dir}/served" ;;\n'
                 "  *) exit 2 ;;\n"
                 "esac\n", encoding="utf-8")
             fake.chmod(0o755)
@@ -316,7 +317,7 @@ class PullPostgresTests(unittest.TestCase):
             (bin_dir / "served").write_text("".join(f"{ref}\n" for ref in served), encoding="utf-8")
             (bin_dir / "stalled").write_text("".join(f"{ref}\n" for ref in stalled), encoding="utf-8")
             env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PRKS_PULL_RETRY_SECONDS": "0",
-                   "GITHUB_ACTIONS": "true", **limits}
+                   "GITHUB_ACTIONS": "true" if ci else "", **limits}
             result = subprocess.run(  # nosec B603 B607 - fixed argv
                 ["bash", str(ROOT / "scripts/ci/pull_postgres.sh")],
                 capture_output=True, text=True, env=env, check=False, timeout=60)
@@ -348,22 +349,32 @@ class PullPostgresTests(unittest.TestCase):
         self.assertIn("::error title=PostgreSQL image::", result.stderr)
 
     def test_a_stalled_registry_gives_way_to_the_next(self):
-        started = time.monotonic()
-        result, calls = self._run(set(), {self.ECR}, frozenset({self.PRIMARY, self.MIRROR}),
-                                  PRKS_PULL_ATTEMPT_SECONDS="1", PRKS_PULL_BUDGET_SECONDS="20")
-        self.assertEqual((result.returncode, result.stdout), (0, f"{self.ECR}\n"))
-        self.assertEqual([call for call in calls if call.startswith("pull")],
-                         [f"pull --quiet {ref}" for ref in (self.PRIMARY, self.MIRROR, self.ECR)])
-        self.assertLess(time.monotonic() - started, 10)
+        for ci in (True, False):
+            with self.subTest(ci=ci):
+                started = time.monotonic()
+                result, calls = self._run(set(), {self.ECR}, frozenset({f"pull --quiet {self.PRIMARY}",
+                                                                        f"pull --quiet {self.MIRROR}"}),
+                                          ci=ci, PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="20")
+                self.assertEqual((result.returncode, result.stdout), (0, f"{self.ECR}\n"))
+                self.assertEqual([call for call in calls if call.startswith("pull")],
+                                 [f"pull --quiet {ref}" for ref in (self.PRIMARY, self.MIRROR, self.ECR)])
+                self.assertLess(time.monotonic() - started, 10)
 
-    def test_the_budget_ends_all_pulls(self):
+    def test_a_stalled_cache_probe_gives_way_to_the_pulls(self):
         started = time.monotonic()
-        result, calls = self._run(set(), set(), frozenset({self.PRIMARY, self.MIRROR, self.ECR}),
-                                  PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="3")
+        result, _ = self._run(set(), {self.MIRROR}, frozenset({f"image inspect {self.PRIMARY}"}),
+                              PRKS_PULL_ATTEMPT_SECONDS="1", PRKS_PULL_BUDGET_SECONDS="20")
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.MIRROR}\n"))
+        self.assertLess(time.monotonic() - started, 6)
+
+    def test_the_budget_ends_all_docker_calls(self):
+        stalled = frozenset(f"{verb} {ref}" for verb in ("image inspect", "pull --quiet")
+                            for ref in (self.PRIMARY, self.MIRROR, self.ECR))
+        started = time.monotonic()
+        result, calls = self._run(set(), set(), stalled, PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="3")
         self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertEqual([call for call in calls if call.startswith("pull")],
-                         [f"pull --quiet {ref}" for ref in (self.PRIMARY, self.MIRROR)])
-        self.assertLess(time.monotonic() - started, 10)
+        self.assertFalse(any(call.startswith("pull --quiet " + self.ECR) for call in calls))
+        self.assertLess(time.monotonic() - started, 6)
 
     def test_the_second_round_waits_for_the_retry_delay(self):
         started = time.monotonic()
@@ -372,10 +383,11 @@ class PullPostgresTests(unittest.TestCase):
         self.assertEqual(len([call for call in calls if call.startswith("pull")]), 6)
         self.assertGreaterEqual(time.monotonic() - started, 2)
 
-    def test_a_local_pull_has_no_deadline(self):
+    def test_every_run_has_finite_limits(self):
         script = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
-        self.assertIn('ATTEMPT_SECONDS="${PRKS_PULL_ATTEMPT_SECONDS:-0}"', script)
-        self.assertIn('BUDGET_SECONDS="${PRKS_PULL_BUDGET_SECONDS:-0}"', script)
+        limits = re.findall(r'(?m)^  (?:ATTEMPT|BUDGET)_SECONDS="\$\{PRKS_PULL_\w+:-(\d+)\}"$', script)
+        self.assertEqual(len(limits), 4)
+        self.assertTrue(all(int(limit) > 0 for limit in limits))
         self.assertNotRegex(script, r"(?m)^\s*timeout ")
 
 
