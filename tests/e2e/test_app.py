@@ -1939,12 +1939,10 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held_sync:
                 route.continue_()
             held_sync.clear()
-            page.evaluate(
-                """async () => {
-                    while (((await prksDurableOperationsOrNone()) || []).length) {
-                        await new Promise(resolve => setTimeout(resolve, 50));
-                    }
-                }"""
+            wait_for_async(
+                page,
+                "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
+                message="sync never retired the filing",
             )
             page.unroute("**/api/works?projection=browse*", hold_browse)
             for route in held_browse:
