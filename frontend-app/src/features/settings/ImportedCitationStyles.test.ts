@@ -93,11 +93,55 @@ describe('ImportedCitationStyles', () => {
   })
 
   it('lists the imported styles and links to where styles come from', async () => {
-    const wrapper = mount(ImportedCitationStyles)
+    const wrapper = mount(ImportedCitationStyles, { attachTo: document.body })
     await flushPromises()
     expect(names(wrapper)).toEqual(['House Style'])
+    const help = wrapper.get('[aria-controls="prks-csl-help"]')
+    expect(help.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('#prks-csl-help').isVisible()).toBe(false)
+    await help.trigger('click')
+    expect(help.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('#prks-csl-help').isVisible()).toBe(true)
     const links = wrapper.findAll('a').map((link) => link.attributes('href'))
     expect(links).toEqual(['https://www.zotero.org/styles', 'https://editor.citationstyles.org/visualEditor/'])
+    wrapper.unmount()
+  })
+
+  it('reloads a failed style list once without uploading or changing a selection', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    const select = document.createElement('select')
+    select.id = 'prks-citation-style'
+    document.body.append(select)
+    const wrapper = mount(ImportedCitationStyles, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not be listed')
+    const beforeReload = calls.length
+    const reload = wrapper.get<HTMLButtonElement>('#prks-csl-reload')
+    reload.element.focus()
+    await Promise.all([reload.trigger('click'), reload.trigger('click')])
+    await flushPromises()
+    expect(names(wrapper)).toEqual(['House Style'])
+    expect(wrapper.find('#prks-csl-reload').exists()).toBe(false)
+    expect(document.activeElement).toBe(select)
+    expect(wrapper.emitted('changed')).toBeUndefined()
+    expect(calls.slice(beforeReload).map((call) => call.method)).toEqual(['GET'])
+    wrapper.unmount()
+  })
+
+  it('clears a list failure while retrying and announces a repeated failure', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    const failure = wrapper.get('[role="alert"]').text()
+    expect(failure).toContain('could not be listed')
+    let finish!: (response: Response) => void
+    vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve }))
+    await wrapper.get('#prks-csl-reload').trigger('click')
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
+    finish(new Response('{}', { status: 503 }))
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe(failure)
+    wrapper.unmount()
   })
 
   it('imports a picked file and lists it', async () => {
