@@ -21,8 +21,11 @@ from unittest import mock
 from scripts.ci import mutation_testing
 from scripts.ci.docs_only import AUDITED_CONFIG_FILES
 from scripts.ci.mutation_testing import (
+    DEPENDABOT,
+    DEPENDENCY_MANIFESTS,
     OUTCOMES,
     PLANTED,
+    SETUP_PATHS,
     STATS_KEYS,
     TARGETS,
     Target,
@@ -32,7 +35,10 @@ from scripts.ci.mutation_testing import (
     mutmut_config,
     planted_defects,
     planted_result_json,
+    pr_scope,
     prepare_workspace,
+    pull_request_changes,
+    pull_request_needs_run,
     reported_targets,
     stryker_config,
     stryker_stats,
@@ -554,9 +560,80 @@ class PlantedDefectTests(unittest.TestCase):
     def test_the_workflow_runs_the_planted_leg_against_a_postgresql_service(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("scripts/ci/planted_defects.py", text)
-        self.assertIn("image: ${{ matrix.target == 'pg-planted' && 'postgres:18.6@sha256:", text)
+        self.assertIn("image: ${{ matrix.target == 'pg-planted' && 'public.ecr.aws/docker/library/postgres:18.6@sha256:", text)
         self.assertIn("PLANTED_SET: ${{ github.event_name == 'workflow_dispatch' && 'all' || 'high-risk' }}", text)
         self.assertIn('mutation_testing.py run pg-planted --set "$PLANTED_SET" --json', text)
+
+
+
+def _git(folder: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=folder, check=True, capture_output=True)  # nosec B603,B607 - fixture git
+
+
+def _pull_request_merge(folder: Path, changed: dict[str, str]) -> None:
+    """A base commit, a pull request commit and GitHub's merge commit at HEAD."""
+    _git_repo(folder, "x = 1\n")
+    _git(folder, "checkout", "-qb", "pr")
+    for path, text in changed.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(text, encoding="utf-8")
+    _git(folder, "add", "-A")
+    _git(folder, "commit", "-qm", "pr")
+    _git(folder, "checkout", "-q", "-")
+    (folder / "base.txt").write_text("newer base\n", encoding="utf-8")
+    _git(folder, "add", "base.txt")
+    _git(folder, "commit", "-qm", "base moved")
+    _git(folder, "merge", "-q", "--no-ff", "-m", "merge", "pr")
+
+
+class PullRequestScopeTests(unittest.TestCase):
+    def test_manifest_changes_run_only_for_dependabot(self):
+        for manifest in sorted(DEPENDENCY_MANIFESTS):
+            with self.subTest(manifest=manifest):
+                self.assertFalse(pull_request_needs_run("someone", [manifest, "backend/x.py"]))
+                self.assertTrue(pull_request_needs_run(DEPENDABOT, [manifest]))
+
+    def test_a_setup_change_runs_for_anyone(self):
+        for path in sorted(SETUP_PATHS):
+            with self.subTest(path=path):
+                self.assertTrue(pull_request_needs_run("someone", ["requirements.txt", path]))
+
+    def test_unknown_changes_run(self):
+        self.assertTrue(pull_request_needs_run("someone", None))
+
+    def test_changes_are_the_merge_commit_against_its_base_parent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _pull_request_merge(root, {"requirements.txt": "x==1\n", "frontend-app/package.json": "{}\n"})
+            # The base's newer commit is not part of the pull request.
+            self.assertEqual(sorted(pull_request_changes(root) or []),
+                             ["frontend-app/package.json", "requirements.txt"])
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": ""}), redirect_stdout(out):
+                self.assertEqual(pr_scope("someone", root), 0)
+            self.assertTrue(out.getvalue().endswith("run=false\n"))
+
+    def test_a_head_that_is_not_a_merge_has_unknown_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _git_repo(root, "x = 1\n")
+            self.assertIsNone(pull_request_changes(root))
+            output = root / "out"
+            with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), redirect_stdout(io.StringIO()):
+                self.assertEqual(pr_scope("someone", root), 0)
+            self.assertEqual(output.read_text(encoding="utf-8"), "run=true\n")
+
+    def test_the_workflow_paths_are_the_setup_and_the_manifests(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        block = text.split("  pull_request:\n    paths:\n", 1)[1].split("\n\n", 1)[0]
+        paths = set(re.findall(r'^      - "([^"]+)"$', block, re.MULTILINE))
+        self.assertEqual(paths, SETUP_PATHS | DEPENDENCY_MANIFESTS)
+        self.assertFalse(SETUP_PATHS & DEPENDENCY_MANIFESTS)
+        self.assertIn("python3 scripts/ci/mutation_testing.py pr-scope --author \"$AUTHOR\"", text)
+        self.assertIn("AUTHOR: ${{ github.event.pull_request.user.login }}", text)
+        self.assertIn("fetch-depth: 2", text)
+        self.assertIn("needs.scope.outputs.run == 'true'", text)
+        self.assertIn("needs.mutation.result != 'skipped'", text)
 
 
 if __name__ == "__main__":

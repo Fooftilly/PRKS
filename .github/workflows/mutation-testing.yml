@@ -10,9 +10,10 @@ name: Mutation testing (advisory)
 # planted PostgreSQL defects of scripts/ci/planted_defects.py one at a time
 # and runs each defect's tests/pg module against a PostgreSQL service: the
 # high-risk set weekly and on pull requests, every defect on manual dispatch.
-# Not a required check, and no pull_request run unless the
-# mutation setup changes. Scheduled results reach issues
-# (scripts/ci/scheduled_report.py): one standing report issue;
+# Not a required check. A pull request runs the matrix only when it changes
+# the mutation setup or is a Dependabot bump: the scope job decides, because
+# feature pull requests often change the dependency manifests too. Scheduled
+# results reach issues (scripts/ci/scheduled_report.py): one standing report issue;
 # scheduled-report.yml opens a failure issue when a run is incomplete.
 on:
   workflow_dispatch:
@@ -27,13 +28,13 @@ on:
       - "tests/hypothesis_profiles.py"
       - "scripts/ci/scheduled_report.py"
       - "scripts/ci/install_pinned_python.py"
+      # The Vite config the Stryker Vitest run extends.
+      - "frontend-app/vite.config.ts"
+      # The scope job runs the matrix for these only on Dependabot pull requests.
       - "requirements.txt"
-      # The mutmut and pytest pins: a bump must prove the runner still works.
       - "requirements-dev.txt"
-      # The Stryker pins and the Vite config its Vitest run extends.
       - "frontend-app/package.json"
       - "frontend-app/package-lock.json"
-      - "frontend-app/vite.config.ts"
 
 permissions:
   contents: read
@@ -46,8 +47,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    name: Decide whether the pull request needs mutation testing
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - name: Checkout PRKS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its base parent.
+          fetch-depth: 2
+
+      - name: Compare the changed files with the mutation setup
+        id: scope
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 scripts/ci/mutation_testing.py pr-scope --author "$AUTHOR"
+
   mutation:
     name: Mutation testing (${{ matrix.target }})
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.run == 'true') }}
     runs-on: ubuntu-24.04
     # Each leg sets only its own output, so the merged outputs hold every target.
     outputs:
@@ -74,7 +98,7 @@ jobs:
     services:
       postgres:
         # An empty image starts no service: only the pg-planted leg has one.
-        image: ${{ matrix.target == 'pg-planted' && 'postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336' || '' }}
+        image: ${{ matrix.target == 'pg-planted' && 'public.ecr.aws/docker/library/postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336' || '' }}
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
@@ -159,7 +183,7 @@ jobs:
     # Pull requests prove the hand-over without touching any issue.
     name: Check the mutation report hand-over
     needs: mutation
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.mutation.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

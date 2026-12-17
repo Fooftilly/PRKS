@@ -266,12 +266,15 @@ class WorkflowSupplyChainTests(unittest.TestCase):
             text = (ROOT / helper).read_text(encoding="utf-8")
             with self.subTest(helper=helper):
                 self.assertEqual(re.findall(r'(?m)^PG_IMAGE="([^"]*)"$', text), [canonical])
+        # CI pulls the same digest from the ECR Public copy of the Docker
+        # official images: Docker Hub refuses anonymous pulls past its rate limit.
+        ci_sources = [*WORKFLOWS, ROOT / "scripts/ci/runtime_smoke.sh", ROOT / "scripts/release/upgrade_check.sh"]
         pins = {
             pin
-            for path in WORKFLOWS
-            for pin in re.findall(r"postgres:[\w.-]+@sha256:[0-9a-f]{64}", path.read_text(encoding="utf-8"))
+            for path in ci_sources
+            for pin in re.findall(r"[\w./-]*postgres:[\w.-]+@sha256:[0-9a-f]{64}", path.read_text(encoding="utf-8"))
         }
-        self.assertEqual(pins, {canonical})
+        self.assertEqual(pins, {"public.ecr.aws/docker/library/" + canonical})
 
 
 if __name__ == "__main__":

@@ -1379,6 +1379,7 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("python3 scripts/ci/scheduled_report.py failure", text)
         # Only scheduled runs: a pull request run never reaches the issue token.
         self.assertIn("github.event.workflow_run.event == 'schedule'", text)
+        self.assertIn("    branches: [master]\n    types: [completed]\n", text)
         self.assertNotIn("pull_request", text.split("jobs:", 1)[0].split("on:", 1)[1].split("permissions:", 1)[0])
 
     def test_only_the_non_pull_request_report_job_holds_an_issue_token(self):
@@ -1387,7 +1388,8 @@ class WorkflowWiringTests(unittest.TestCase):
         text = self._text("mutation-testing.yml")
         jobs = dict(re.findall(r"^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)", text.split("\njobs:\n", 1)[1],
                                re.MULTILINE | re.DOTALL))
-        self.assertEqual(sorted(jobs), ["mutation", "report", "report-preview"])
+        self.assertEqual(sorted(jobs), ["mutation", "report", "report-preview", "scope"])
+        self.assertNotIn("issues:", jobs["scope"])
         self.assertNotIn("issues:", jobs["mutation"])
         self.assertNotIn("issues:", jobs["report-preview"])
         self.assertIn("issues: write", jobs["report"])

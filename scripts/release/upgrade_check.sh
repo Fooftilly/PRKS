@@ -21,7 +21,7 @@ if [[ "${1:-}" == "--expect-recreate" ]]; then
 fi
 old="${1:?usage: upgrade_check.sh [--expect-recreate] OLD_IMAGE NEW_IMAGE}"
 new="${2:?usage: upgrade_check.sh [--expect-recreate] OLD_IMAGE NEW_IMAGE}"
-postgres="postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336"
+postgres="public.ecr.aws/docker/library/postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336"
 name="prks-upgrade-${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-1}"
 database="${name}-db"
 network="${name}-net"
