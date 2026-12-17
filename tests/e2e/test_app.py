@@ -2153,7 +2153,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         refresh.click()
         page.wait_for_function("el => !el.isConnected", arg=old_search)
         outcome.filter(has_text="Moved.").wait_for()
-        self.assertEqual(page.evaluate("() => JSON.parse(sessionStorage.getItem('__moves'))"), 1)
+        self.assertEqual(page.evaluate("() => window.__moves"), 1)
 
     def test_folder_library_reissues_a_search_that_was_pending_when_the_filing_landed(self):
         server, page, _collector = self._open_library_picker()
