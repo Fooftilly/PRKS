@@ -235,6 +235,47 @@ describe('New File playlist choices', () => {
     wrapper.unmount()
   })
 
+  it('never replaces a chosen playlist that left the catalogue with another one', async () => {
+    let list = [{ id: 'a', title: 'Alpha' }, { id: 'b', title: 'Beta' }]
+    vi.stubGlobal('fetchPlaylists', async () => list)
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await input.setValue('Beta')
+    await flushPromises()
+    await wrapper.get('.result-item:not(.result-item--create)').trigger('mousedown')
+    expect(state.playlistId.value).toBe('b')
+    list = [{ id: 'a', title: 'Alpha' }]
+    await input.trigger('focus')
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.findAll('.result-item').map(row => row.text())).not.toContain('Alpha')
+    input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    expect(state.playlistId.value).not.toBe('a')
+    wrapper.unmount()
+  })
+
+  it('keeps the first ArrowDown pressed while the playlists load', async () => {
+    let finish!: () => void
+    vi.stubGlobal('fetchPlaylists', () => new Promise(resolve => { finish = () => resolve([{ id: 's', title: 'Survey' }, { id: 'c', title: 'Coast' }]) }))
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await input.trigger('focus')
+    input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    finish()
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.get('.result-item--active').text()).toContain('Survey')
+    input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    expect(state.playlistId.value).toBe('s')
+    wrapper.unmount()
+  })
+
   it('does not create from incomplete results or reopen a closed picker', async () => {
     let finish!: () => void
     vi.stubGlobal('fetchPlaylists', () => new Promise(resolve => { finish = () => resolve([]) }))

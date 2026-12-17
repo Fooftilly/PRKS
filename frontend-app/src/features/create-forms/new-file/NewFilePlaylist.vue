@@ -27,7 +27,9 @@ function normalize(value: unknown): string {
 
 function render(): void {
   const raw = fieldValue('work-video-playlist-search').trim()
-  const current = state.playlistId.value
+  // Browse from a chosen playlist only while the catalogue still holds it; a
+  // missing one filters on its text, so Enter cannot swap in an unrelated playlist.
+  const current = playlists.some(row => row.id === state.playlistId.value) ? state.playlistId.value : ''
   const query = current ? '' : normalize(raw)
   hasQuery.value = !!query
   const matches = loading.value ? [] : playlists.filter(row => normalize(row.title).includes(query))
