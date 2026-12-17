@@ -73,3 +73,14 @@ it('puts the person ahead of aliases and biography mentions and shows the matchi
   expect(ids()).toEqual(['P-2', 'P-3', 'P-4', 'P-1'])
   expect(wrapper.text()).not.toContain('Worked with')
 })
+
+it('matches a biography the same way it cuts the excerpt', async () => {
+  const bob = projection.people[1]!
+  const about = 'Early research. '.repeat(30) + 'Studied the Große\n  Straße with Ada.'
+  const wrapper = mount(PeopleIndexRoute, { props: { projection: { ...projection, people: [{ ...bob, about }] } } })
+  mounted.push(wrapper)
+  await wrapper.get('input').setValue('grosse strasse')
+  const row = wrapper.get('[data-person-id="P-2"]')
+  expect(row.text()).toContain('Studied the Große Straße with Ada.')
+  expect(row.text()).not.toMatch(/^Early research/)
+})

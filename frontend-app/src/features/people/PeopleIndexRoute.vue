@@ -5,6 +5,7 @@ import { roleLabel } from '../../domain/labels'
 import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
+import { nameFilterKey } from '../name-filter'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -37,19 +38,19 @@ const rolePeople = computed(() => {
 })
 
 const shown = computed(() => {
-  const q = query.value.trim().toLowerCase()
+  const q = nameFilterKey(query.value)
   const rows = rolePeople.value.flatMap(person => {
-    const name = `${person.firstName} ${person.lastName}`.trim().toLowerCase()
+    const name = nameFilterKey(`${person.firstName} ${person.lastName}`)
     const alias = matchingAlias(person, q)
-    const inBio = !!q && person.about.toLowerCase().includes(q)
+    const inBio = !!q && nameFilterKey(person.about).includes(q)
     const roles = visibleRoles(person)
     // Match both stored roles and their translated labels, including the active role.
-    if (q && !name.includes(q) && !person.aliases.toLowerCase().includes(q) && !inBio &&
-        !person.roles.some(role => role.toLowerCase().includes(q) || roleLabel(role).toLowerCase().includes(q)) &&
-        !person.groups.some(group => group.name.toLowerCase().includes(q))) return []
+    if (q && !name.includes(q) && !alias && !inBio &&
+        !person.roles.some(role => nameFilterKey(role).includes(q) || nameFilterKey(roleLabel(role)).includes(q)) &&
+        !person.groups.some(group => nameFilterKey(group.name).includes(q))) return []
 
     const rank = !q || name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : alias ? 3 : 4
-    const excerpt = inBio && rank === 4 ? matchingExcerpt(person.about, q) : ''
+    const excerpt = inBio && rank === 4 ? matchingExcerpt(person.about, query.value) : ''
     return [{ person, alias, roles, rank, about: excerpt || preview(person.about), excerpt }]
   })
   // Stable within each group. The underlying directory and role views stay in sync.
@@ -94,8 +95,8 @@ function groupHref(id: string): string {
 }
 
 function matchingAlias(person: PersonIndexItem, q: string): string | undefined {
-  if (!q || `${person.firstName} ${person.lastName}`.toLowerCase().includes(q)) return
-  return person.aliases.split(',').map(alias => alias.trim()).find(alias => alias.toLowerCase().includes(q))
+  if (!q || nameFilterKey(`${person.firstName} ${person.lastName}`).includes(q)) return
+  return person.aliases.split(',').map(alias => alias.trim()).find(alias => nameFilterKey(alias).includes(q))
 }
 
 function openMatch(): void {
