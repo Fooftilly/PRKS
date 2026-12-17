@@ -1368,6 +1368,15 @@
         })();
     }
 
+    /** Paint one Folder detail's band from rows another reader already loaded. */
+    function prksPaintFolderHierarchyNav(container, folder, rows) {
+        const navRoot = findNavRoot(container);
+        if (!navRoot || !folder || folder.id == null || !Array.isArray(rows)) return;
+        const band = navRoot.querySelector('.prks-folder-nav__band') || navRoot;
+        if (String(band.getAttribute('data-prks-folder-nav-current') || '') !== String(folder.id)) return;
+        paintBand(navRoot, folder, rows);
+    }
+
     function prksFolderNavTriggerHtml(folder, rows, options) {
         return crumbHtml(folder, rows, options);
     }
@@ -1396,6 +1405,7 @@
         prksFolderHierarchyFilter: prksFolderHierarchyFilter,
         prksFolderNavTriggerHtml: prksFolderNavTriggerHtml,
         prksMountFolderHierarchyNav: prksMountFolderHierarchyNav,
+        prksPaintFolderHierarchyNav: prksPaintFolderHierarchyNav,
         prksCloseFolderHierarchyNav: closePanel,
         prksFolderHierarchyNavResetForTests: resetForTests,
         /** Load/project folders:index (shared by compact nav + detail tree pane). */

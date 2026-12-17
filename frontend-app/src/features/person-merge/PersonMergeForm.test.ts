@@ -138,9 +138,11 @@ describe('Person merge dialog', () => {
 
   it('previews, merges with the token, then opens the Person kept', async () => {
     await open({ tabId: 'tab-2', owns: () => true })
+    expect(confirm().style.display).toBe('none')
     expect(confirm().disabled).toBe(true)
     answers.push({ status: 200, body: previewPayload() })
     await pick(TARGET.id)
+    expect(confirm().style.display).not.toBe('none')
     const summary = document.querySelector('[data-prks-role="person-merge-summary"]')?.textContent || ''
     expect(summary).toContain('Credits on 3 files change.')
     expect(summary).toContain('2 credits move to “Immanuel Kant”.')

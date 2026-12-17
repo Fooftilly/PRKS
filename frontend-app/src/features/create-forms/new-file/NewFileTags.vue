@@ -190,7 +190,7 @@ defineExpose({ reset, close: combobox.close })
         <div
           v-if="createName"
           class="result-item result-item--create"
-          @mousedown.prevent="create"
+          @mousedown.left.prevent="create"
         >
           <FilePickerOption icon="plus" :label="t('createForms.tags.createRow', { name: createName })" :enter="!rows.length" />
         </div>
@@ -198,7 +198,7 @@ defineExpose({ reset, close: combobox.close })
           v-for="(row, index) in rows"
           :key="row.key"
           class="result-item"
-          @mousedown.prevent="pick(row)"
+          @mousedown.left.prevent="pick(row)"
         >
           <FilePickerOption
             :icon="row.added ? 'check' : 'tag'"
