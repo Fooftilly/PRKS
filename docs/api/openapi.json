@@ -4245,7 +4245,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every Folder by title; an empty root Uncategorized is left out.",
+            "description": "Every Folder by title, an empty root Uncategorized included.",
             "headers": {
               "ETag": {
                 "description": "Opaque representation token for conditional GETs.",
@@ -20381,7 +20381,7 @@
       },
       "FolderCard": {
         "additionalProperties": false,
-        "description": "``GET /api/folders``: a Folder with its counts (an empty root Uncategorized is left out).",
+        "description": "``GET /api/folders``: a Folder with its counts.",
         "properties": {
           "id": {
             "title": "Id",

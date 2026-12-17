@@ -176,6 +176,10 @@
         return byId;
     }
 
+    function hiddenInLibrary(row) {
+        return typeof root.prksFolderHiddenInLibrary === 'function' && root.prksFolderHiddenInLibrary(row);
+    }
+
     /** Pure: ancestors (root→parent), parent, siblings, children, path parts. */
     function prksFolderHierarchyContext(folderId, rows) {
         const id = folderId == null || folderId === '' ? null : String(folderId);
@@ -199,6 +203,7 @@
         const siblings = list
             .filter(function (row) {
                 if (!row || row.id == null) return false;
+                if (String(row.id) !== id && hiddenInLibrary(row)) return false;
                 const pid = row.parent_id == null || row.parent_id === '' ? null : String(row.parent_id);
                 return pid === parentKey;
             })
@@ -284,7 +289,7 @@
         const scored = [];
         for (let i = 0; i < list.length; i++) {
             const row = list[i];
-            if (!row || row.id == null) continue;
+            if (!row || row.id == null || hiddenInLibrary(row)) continue;
             const title = String(row.title || T('folders.nav.untitled'));
             const titleLower = title.toLowerCase();
             const path = pathLabelFor(String(row.id), byId, pathCache);

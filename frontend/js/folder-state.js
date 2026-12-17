@@ -138,6 +138,13 @@
         return values;
     }
 
+    /* The server lists an empty root "Uncategorized" so filing pickers can choose it;
+     * the Library hides it until it holds something. */
+    function hiddenInLibrary(row) {
+        return !!row && !row.parent_id && !Number(row.work_count) && !Number(row.child_count) &&
+            String(row.title || '').trim().toLowerCase() === 'uncategorized';
+    }
+
     /* ---- effective projections ---- */
 
     /**
@@ -1129,6 +1136,7 @@
         prksPendingFolderDeletions: pendingDeletions,
         prksPendingWorkFolders: pendingWorkFolders,
         prksEffectiveFolders: effectiveFolders,
+        prksFolderHiddenInLibrary: hiddenInLibrary,
         prksEffectiveFolderDetail: effectiveFolderDetail,
         prksEffectiveWorkFolder: effectiveWorkFolder,
         prksEffectiveWorkFolderRows: effectiveWorkFolderRows,

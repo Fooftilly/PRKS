@@ -3221,11 +3221,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (stale()) return;
                 /* A device that created a folder here and holds no hierarchy at
                  * all still has folders: its own. */
-                const folders = cachedFolders === null &&
+                const effective = cachedFolders === null &&
                     prksPendingFolderCreates(folderOps).length
                     ? await prksEffectiveFolderRows([], folderOps)
                     : await prksEffectiveFolderRows(cachedFolders, folderOps);
                 if (stale()) return;
+                const folders = effective && effective.filter(row => !prksFolderHiddenInLibrary(row));
                 if (!folders) {
                     // A cached [] is a real empty library; only a MISSING
                     // snapshot is an unavailable state.
