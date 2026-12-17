@@ -14,6 +14,7 @@ import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
+import { useMergeError } from '../merge-review/useMergeError'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -64,7 +65,7 @@ function runtime(): MergeWindow {
 const source = ref<{ id: string, name: string } | null>(null)
 const people = ref<PersonMergeRow[]>([])
 const preview = ref<PersonMergePreview | null>(null)
-const error = ref('')
+const error = useMergeError('errorMessage')
 const notice = ref('')
 /** The Research Project whose link notes refused the merge, while its error shows. */
 const blockingProject = ref<{ id: string, owner: PersonMergeOpener | null } | null>(null)
@@ -406,6 +407,8 @@ defineExpose({ openFor, prepare, loadPreview })
 
     <p
       id="person-merge-error"
+      ref="errorMessage"
+      tabindex="-1"
       class="folder-field-error"
       :class="{ hidden: !error }"
       role="alert"

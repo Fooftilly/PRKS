@@ -243,6 +243,7 @@ describe('Person merge dialog', () => {
     confirm().click()
     await flush()
     expect(document.getElementById('person-merge-error')?.textContent).toContain('Research Project link')
+    expect(document.activeElement).toBe(document.getElementById('person-merge-error'))
     const button = document.querySelector('[data-prks-role="person-merge-open-project"]') as HTMLButtonElement
     button.click()
     expect(stubs().closeModals).toHaveBeenCalled()
