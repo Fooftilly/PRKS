@@ -1562,6 +1562,40 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def test_library_tree_shows_a_folder_moved_into_the_empty_uncategorized(self):
+        def seed(root):
+            from backend.domain.organization import folder_commands
+            from tests.e2e import fixtures
+
+            ids = self._seed_filing(root)
+            db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+            ctx = fixtures.current_context()
+            ids["uncategorized"] = folder_commands.ensure_uncategorized(db.database, ctx)
+            ids["notes"] = folder_commands.create(db.database, ctx, "Loose notes", "", None)
+            return ids
+
+        server, page, _collector = self._start_app(seed_fn=seed)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.evaluate("ids => patchFolder(ids.notes, { parent_id: ids.uncategorized })", server.ids)
+            page.evaluate("() => { void prksNavigate('#/folders') }")
+            tree = page.locator("[data-prks-folder-tree-host]")
+            branch = tree.locator(".prks-folder-tree__branch[data-folder-id='%s']" % server.ids["uncategorized"])
+            branch.locator("a[href='#/folders/%s']" % server.ids["notes"]).wait_for(state="attached")
+            self.assertEqual(
+                tree.locator("[data-folder-id='%s'] > .prks-folder-tree__toggle" % server.ids["uncategorized"]).count(), 1)
+            page.locator("#main-content #prks-folder-library-search").fill("Loose")
+            tree.locator("a[href='#/folders/%s']" % server.ids["notes"]).wait_for()
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_work_folder_creates_nothing_until_the_catalogue_reads(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
