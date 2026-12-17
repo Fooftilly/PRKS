@@ -144,6 +144,9 @@
   },
   "annotations": {
     "drawer": "PDF annotations",
+    "saved": "PDF annotations saved",
+    "savedAt": "PDF annotations saved at {{time}}",
+    "pdfUpdatedAt": "Saved · PDF updated {{time}}",
     "heading": "Annotations",
     "unpinTitle": "Unpin annotations",
     "pinTitle": "Pin annotations",
