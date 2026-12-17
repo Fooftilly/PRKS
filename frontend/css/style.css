@@ -11387,6 +11387,14 @@ textarea[data-prks-autosize="1"] {
     font-style: italic;
     cursor: default;
 }
+/* An earlier query's row while the next one loads: shown, not actionable. */
+.result-item[aria-disabled="true"] {
+    cursor: progress;
+}
+.result-item[aria-disabled="true"]:hover {
+    background: transparent;
+    color: inherit;
+}
 
 .result-item.result-item--person-pick {
     display: flex;
