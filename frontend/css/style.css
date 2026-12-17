@@ -9329,7 +9329,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-size: var(--text-xs);
     color: var(--text-secondary);
 }
-.prks-storage-warning {
+.prks-inline-message.prks-storage-warning {
     display: flex;
     align-items: flex-start;
     gap: var(--space-sm);
@@ -9341,7 +9341,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     background: var(--warning-soft);
     border-inline-start: 3px solid var(--warning);
 }
-.prks-storage-warning svg { flex: none; }
+.prks-storage-warning > [aria-hidden="true"] { flex: none; }
 #prks-storage-objects .prks-storage-facts__row {
     grid-template-columns: minmax(0, 1fr) fit-content(40%);
     align-items: baseline;
