@@ -201,7 +201,8 @@ function retryTree(): void {
   // The Retry button unmounts while loading; keep keyboard focus in the tree pane.
   if (treeHost.value?.contains(document.activeElement)) treeHost.value.focus()
   hierarchyStatus.value = 'loading'
-  void load(intents?.owner() ?? null, folder.value.source, rootEl.value)
+  // The catalogue keeps a failed read until a forced one.
+  void load(intents?.owner() ?? null, folder.value.source, rootEl.value, { force: true })
 }
 
 function onDelete(): void {

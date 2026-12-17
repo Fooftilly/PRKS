@@ -273,7 +273,12 @@ interface PrksClassicGlobals {
     rows: unknown,
     options?: { tabId?: string },
   ) => string
-  prksFillFolderDetailTree?: (ctx: unknown, folder: unknown, container: HTMLElement) => Promise<void>
+  prksFillFolderDetailTree?: (
+    ctx: unknown,
+    folder: unknown,
+    container: HTMLElement,
+    options?: { selectionOnly?: boolean; force?: boolean },
+  ) => Promise<void>
   prksCommitFolderDetailSurface?: (
     ctx: unknown,
     folder: unknown,
