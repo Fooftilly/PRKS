@@ -64,7 +64,7 @@
     "intro": "These tools are normally unnecessary.",
     "linearize": {
       "heading": "PDF linearization",
-      "hint": "PRKS keeps stored PDFs unchanged. It cannot optimize existing files for faster loading.",
+      "hint": "PRKS cannot optimize existing PDFs for faster loading.",
       "unavailable": "Unavailable"
     }
   },

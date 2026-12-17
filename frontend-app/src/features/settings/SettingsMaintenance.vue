@@ -23,7 +23,7 @@ async function rebuildIndex(): Promise<void> {
   try {
     const out = await window.prksReindexPdfText()
     // The worker runs later. The zero counters in this response are not results.
-    if (typeof out.queued !== 'boolean') {
+    if (!out || typeof out !== 'object' || typeof out.queued !== 'boolean') {
       reindexTone.value = 'error'
       reindexStatus.value = () => t('settings.maintenance.textIndex.error')
       return

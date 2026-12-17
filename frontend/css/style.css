@@ -8733,6 +8733,9 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 @container (max-width: 29rem) {
     .prks-maintenance-tool { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 640px) {
+    .prks-maintenance-tool { grid-template-columns: minmax(0, 1fr); }
+}
 /* Settings → Export → Citation style: imported styles (#41). */
 .prks-imported-styles {
     margin-top: 12px;
