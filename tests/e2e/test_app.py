@@ -1652,6 +1652,9 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
         self.assertEqual(results.get_by_role("button").count(), 0)
         self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "")
+        self.assertEqual(
+            page.locator("#prks-folder-library-outcome").text_content(), "Added. Could not refresh the folder."
+        )
 
     def test_folder_library_drops_a_late_refresh_failure_after_a_new_search(self):
         _server, page, _collector = self._open_library_picker()
@@ -1660,9 +1663,58 @@ class FolderPanelFilingTests(_BrowserE2E):
         current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
         current.wait_for()
         self._fail_held_refresh(page)
+        page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+        current.wait_for()
         self.assertEqual(results.get_by_role("button", name="Refresh folder").count(), 0)
-        self.assertTrue(current.is_visible())
-        self.assertNotIn("Could not refresh", page.locator("#prks-folder-library-status").text_content())
+        self.assertEqual(search.input_value(), "Research")
+
+    def test_folder_library_keeps_a_newer_refusal_when_an_older_retry_fails(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search, results = self._hold_a_refresh_retry(page)
+        outcome = page.locator("#prks-folder-library-outcome")
+        page.evaluate(
+            """() => {
+                window.patchWorkFolder = () => Promise.reject(new Error('Move refused'));
+            }"""
+        )
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        outcome.filter(has_text="Move refused").wait_for()
+        self._fail_held_refresh(page)
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).wait_for()
+        self.assertEqual(outcome.text_content(), "Move refused")
+
+    def test_folder_library_keeps_a_reopened_picker_when_an_old_refresh_lands(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        edit = page.locator("#prks-folder-library-edit-btn")
+        search.fill("E2E")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__passRefresh === 'function'")
+        # Done, then Manage files again: a new picker while the old refresh waits.
+        edit.click()
+        search.wait_for(state="detached")
+        edit.click()
+        page.evaluate(
+            """() => {
+                const move = window.patchWorkFolder;
+                window.patchWorkFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseMove = () => move(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        page.wait_for_function("() => typeof window.__releaseMove === 'function'")
+        reopened = search.element_handle()
+        page.evaluate("() => window.__passRefresh()")
+        self.assertTrue(reopened.evaluate("el => el.isConnected"))
+        page.evaluate("() => window.__releaseMove()")
+        page.wait_for_function("el => !el.isConnected", arg=reopened)
+        search.fill("Research")
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).get_by_text("In this folder").wait_for()
 
 
     def test_folder_library_keeps_the_next_filing_when_a_refresh_retry_succeeds_late(self):
