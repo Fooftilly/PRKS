@@ -446,16 +446,16 @@ def _hold_replaced(conn: psycopg.Connection[Any], library_id: str) -> int:
 
 
 def _commit(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
-            hook: Callable[[], None]) -> tuple[int, int]:
+            hook: Callable[[], None], actor: Optional[str]) -> tuple[int, int]:
     params = {"library_id": library_id, "run": run_id}
     with conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
         with enter_instance_scope(conn, InstanceScope.RESTORE):
-            return _replace(conn, schema, library_id, run_id, hook, params)
+            return _replace(conn, schema, library_id, run_id, hook, params, actor)
 
 
 def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
-             hook: Callable[[], None], params: dict[str, Any]) -> tuple[int, int]:
+             hook: Callable[[], None], params: dict[str, Any], actor: Optional[str]) -> tuple[int, int]:
     row = conn.execute(_LOCK_FOR_COMMIT_SQL, params).fetchone()
     if row is None or conn.execute(_LOCK_RUN_SQL, params).fetchone() is None:
         raise RestoreFailed("lease_lost", "The restore run lost its lease.")
@@ -472,11 +472,12 @@ def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id
     epoch = int(advanced[0])
     tx = Transaction(conn, isolation=Isolation.SERIALIZABLE, read_only=False, attempt=1)
     try:
-        rebuild.enqueue_for_host(tx, library_id, epoch)
+        # The one-off jobs act for the restore's account; the recurring prune acts for none.
+        rebuild.enqueue_for_host(tx, library_id, epoch, actor=actor)
         object_jobs.enqueue_cleanup(tx)
         object_jobs.enqueue_sweep(tx)
         remote_images.enqueue_prune_for_host(tx, library_id, epoch)
-        page_labels.enqueue_for_host(tx, library_id, epoch)
+        page_labels.enqueue_for_host(tx, library_id, epoch, actor=actor)
     finally:
         tx.close()
     conn.execute(_FORGET_STAGED_SQL, (run_id,))
@@ -486,10 +487,11 @@ def _replace(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id
 
 
 def _commit_with_retry(conn: psycopg.Connection[Any], schema: str, library_id: str, run_id: uuid.UUID,
-                       hook: Callable[[], None], renew: Callable[[], None]) -> tuple[int, int]:
+                       hook: Callable[[], None], renew: Callable[[], None],
+                       actor: Optional[str]) -> tuple[int, int]:
     for attempt in range(1, SERIALIZATION_RETRIES + 1):
         try:
-            return _commit(conn, schema, library_id, run_id, hook)
+            return _commit(conn, schema, library_id, run_id, hook, actor)
         except _RETRYABLE:
             if attempt == SERIALIZATION_RETRIES:
                 raise
@@ -563,7 +565,8 @@ def restore_library(
     reason) unless R4 committed. ``hooks`` maps a ``HOOK_*`` name to a
     callable run when the restore reaches it. ``actor`` is the account whose
     request the restore serves, or None for the host operator: a cleanup
-    statement PostgreSQL refuses for a privilege is recorded in its name.
+    statement PostgreSQL refuses for a privilege is recorded in its name,
+    and the one-off follow-up jobs act for it.
     """
     hooks = hooks or {}
 
@@ -597,7 +600,7 @@ def restore_library(
             reach(HOOK_DRAINED)
             lease.enter(PHASE_COMMIT)
             epoch, held = _commit_with_retry(conn, staged.schema, library_id, run_id,
-                                             lambda: reach(HOOK_COMMITTING), lease.tick)
+                                             lambda: reach(HOOK_COMMITTING), lease.tick, actor)
         except BaseException as exc:
             reason, message = _failure(exc)
             try:

@@ -56,7 +56,7 @@ from psycopg.rows import dict_row
 
 from backend.db.library_isolation import enter_library
 from backend.domain.identity.authorization import (
-    ORIGINATOR_ROLE_SQL, Capability, record_privilege_refusal, role_grants,
+    ORIGINATOR_ROLE_SQL, Capability, record_grant, record_privilege_refusal, role_grants,
 )
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.format import (
@@ -511,6 +511,8 @@ def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, 
     with conn.transaction():
         enter_library(conn, library_id)
         _check_originator(conn, library_id, originator)
+    if originator is not None:
+        record_grant(Capability.ADMIN_LIBRARY, originator, library_id)
     lease = _Lease(conninfo, library_id, run_id, lease_seconds)
     conn.execute(_OBJECTS_LOCK_SHARED_SQL, (library_id,))
     reach(PHASE_LOCKED)

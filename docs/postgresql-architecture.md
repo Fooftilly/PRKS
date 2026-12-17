@@ -1412,8 +1412,9 @@ authenticated owner of a `ready` instance (§11.4).
   - **Operator unlock.** `prks admin unlock-login <login>` on the host
     deletes that account's `acct:` row, for an owner signing in from a new
     browser while the account-wide limit is tripped.
-  - Window 15 minutes and all limits configurable. The `sessions.prune` job
-    deletes expired windows and device tokens unused for a year.
+  - Window 15 minutes and all limits configurable. The hourly
+    `sessions.prune` job deletes windows that started more than 1 day ago
+    (the longest window a setting allows) and device tokens older than a year.
 - **Passkey second step** (#1782; `docs/login-security.md` "Passkeys"). A
   right password stores a waiting sign-in in `pending_sign_ins(token_sha256
   bytea PRIMARY KEY, user_id, challenge, password_hash, gating_key,

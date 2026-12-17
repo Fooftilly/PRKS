@@ -131,8 +131,10 @@ _OPTIONAL_JSON = "Left out, the request still sends Content-Type: application/js
 
 
 def _request(components: _Components, request: RequestBody) -> dict[str, Any]:
-    out: dict[str, Any] = {"required": request.required,
-                           "content": _content(components, request.media_type, request.schema)}
+    content = _content(components, request.media_type, request.schema)
+    for media_type, schema in request.alternatives:
+        content.update(_content(components, media_type, schema))
+    out: dict[str, Any] = {"required": request.required, "content": content}
     description = request.description
     if not request.required and request.media_type == JSON:
         # The dispatcher reads an optional JSON body only under the JSON Content-Type (#1424).

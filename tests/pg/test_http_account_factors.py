@@ -265,7 +265,9 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
                 lines = [json.loads(record.getMessage()) for record in captured.records]
                 self.assertEqual([(e["event"], e["outcome"], e.get("reason"), e.get("actor"), e.get("library"))
                                   for e in lines],
-                                 [(event, "refused", "step_up_required", str(holder["user_id"]), str(holder["library_id"]))])
+                                 [("access.granted", "success", "read_library", str(holder["user_id"]),
+                                   str(holder["library_id"])),
+                                  (event, "refused", "step_up_required", str(holder["user_id"]), str(holder["library_id"]))])
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{passkey_id}", {"name": "Laptop"}).status, 200)
         encoded = "".join(f"%{ord(c):02X}" for c in passkey_id)
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{encoded}", {"name": "Desk"}).body["name"], "Desk")

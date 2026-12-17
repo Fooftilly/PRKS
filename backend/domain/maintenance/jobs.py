@@ -280,8 +280,7 @@ def request_backup(db: Database, ctx: RequestContext) -> Optional[uuid.UUID]:
         if scope.execute(_ACTIVE_BACKUP_SQL, {"kind": BACKUP_KIND}).fetchone() is not None:
             return None
         key = f"backup:{scope.library_id}"
-        return queue.enqueue_library_job(scope, BACKUP_KIND, dedupe_key=key, singleton_key=key, max_attempts=1,
-                                         created_by=ctx.user_id)
+        return queue.enqueue_library_job(scope, BACKUP_KIND, dedupe_key=key, singleton_key=key, max_attempts=1)
 
     return library_command(db, ctx, Capability.ADMIN_LIBRARY, enqueue)
 
