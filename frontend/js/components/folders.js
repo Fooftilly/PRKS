@@ -1138,6 +1138,22 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         }
     }
 
+    /* A filing fails when sync refused its create meanwhile. A fresh catalogue
+     * without the Folder confirms the refusal; an unreadable one confirms nothing. */
+    async function refusedCreate(folderId) {
+        let rows;
+        try {
+            rows = await fetchFolders({ requireAvailable: true });
+        } catch {
+            return null;
+        }
+        if (!Array.isArray(rows) || rows.some(row => row && row.id === folderId)) return null;
+        const ops = await prksDurableOperationsOrNone() || [];
+        const op = ops.find(row => row && row.operation === 'CREATE_FOLDER' && row.entity_id === folderId);
+        const why = op && typeof prksRefusedChange === 'function' ? prksRefusedChange(op).why : '';
+        return { rows, text: [prksI18n.t('folders.attach.createFailed'), why].filter(Boolean).join(' ') };
+    }
+
     let creating = false;
     let choices = prksFolderChoices(folderRows, new Set());
     const loadFailed = prksI18n.t('folders.detail.loadFailed');
@@ -1179,7 +1195,20 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                     try {
                         await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));
                     } catch {
-                        if (status) status.textContent = prksI18n.t('folders.attach.createdNotSet');
+                        const refusal = await refusedCreate(newId);
+                        if (!editorStill()) return;
+                        if (!refusal) {
+                            if (status) status.textContent = prksI18n.t('folders.attach.createdNotSet');
+                            return;
+                        }
+                        folderRows = refusal.rows;
+                        choices = prksFolderChoices(folderRows, new Set());
+                        if (hidden.value === newId) {
+                            hidden.value = '';
+                            prksApplyWorkFolderOfflineState(ctx);
+                        }
+                        if (results.classList.contains('is-open')) render();
+                        if (status) status.textContent = refusal.text;
                     }
                 } catch (e) {
                     if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
