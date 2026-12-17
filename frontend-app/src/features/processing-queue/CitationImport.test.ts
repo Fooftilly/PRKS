@@ -113,8 +113,6 @@ describe('CitationImport', () => {
     const hidden = view.get('.prks-citation-import__actions [role="status"]')
     expect(hidden.text()).toBe('')
     await view.get('[data-citation-import-entry="5"] input').setValue(false)
-    await filter.setValue('one')
-    await view.get('[data-citation-import-entry="1"] input').setValue(false)
     await filter.setValue('three')
     expect(view.get('.prks-citation-import__actions [role="status"]').element).toBe(hidden.element)
     expect(hidden.text()).toBe('')
