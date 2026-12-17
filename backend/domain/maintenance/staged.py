@@ -28,6 +28,7 @@ from typing import Any, Optional
 from backend.domain.maintenance.archive import Archive, check_schema, open_archive
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.upload import RestoreError
+from backend.runtime.log_safety import safe_error_type
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.storage.fs_durability import fsync_directory
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS
@@ -199,8 +200,12 @@ def stage_archive(conninfo: str, root: str, user_id: str, library_id: str, resto
             raise RestoreError("staged_not_durable", "The upload could not be stored durably. Upload it again.",
                                http_status=507)
     except BaseException:
-        discard(receiving)
-        discard(path)
+        for name in (receiving, path):
+            # The first failure decides the answer; the sweep removes what stays after its TTL.
+            try:
+                discard(name)
+            except OSError as exc:
+                LOGGER.warning("staged_remove_failed error_type=%s", safe_error_type(exc))
         raise
     finally:
         lock.release()
