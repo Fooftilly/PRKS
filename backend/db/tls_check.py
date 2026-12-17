@@ -16,7 +16,12 @@ from contextvars import ContextVar
 from typing import Any, Optional, Self
 
 import psycopg
+from psycopg import pq
+from psycopg._encodings import conninfo_encoding
 from psycopg.abc import PQGenConn
+from psycopg.errors import finish_pgconn
+from psycopg.pq.abc import PGconn
+from psycopg.waiting import Wait
 from psycopg.rows import TupleRow
 
 from backend.runtime import security_events
@@ -78,21 +83,57 @@ _ATTRIBUTION: ContextVar[tuple[Optional[str], Optional[str]]] = ContextVar("prks
                                                                        default=(None, None))
 
 
+def _record_attributed(exc: BaseException) -> None:
+    actor, library = _ATTRIBUTION.get()
+    _record_tls_failure(exc, actor=actor, library=library)
+
+
+def _polled_connect(conninfo: str) -> PQGenConn[PGconn]:
+    """psycopg's connect generator, reading libpq's message after each poll.
+
+    With ``sslmode=prefer`` or ``allow`` libpq can retry an address without
+    TLS after a refused handshake; it keeps the refusal in the message only
+    until that retry connects.
+    """
+    conn = pq.PGconn.connect_start(conninfo.encode())
+    while True:
+        if conn.status == pq.ConnStatus.BAD:
+            raise psycopg.OperationalError(
+                f"connection is bad: {conn.get_error_message(conninfo_encoding(conninfo))}", pgconn=conn)
+        status = conn.connect_poll()
+        if status in (pq.PollingStatus.READING, pq.PollingStatus.WRITING):
+            if conn.error_message:
+                _record_attributed(psycopg.OperationalError(conn.get_error_message(conninfo_encoding(conninfo))))
+            wait = Wait.R if status == pq.PollingStatus.READING else Wait.W
+            while not (yield conn.socket, wait):
+                pass
+        elif status == pq.PollingStatus.OK:
+            break
+        elif status == pq.PollingStatus.FAILED:
+            raise psycopg.OperationalError(
+                f"connection failed: {conn.get_error_message(conninfo_encoding(conninfo))}",
+                pgconn=finish_pgconn(conn))
+        else:
+            raise psycopg.InternalError(f"unexpected poll status: {status}", pgconn=finish_pgconn(conn))
+    conn.nonblocking = 1
+    return conn
+
+
 class CheckedConnection(psycopg.Connection[TupleRow]):
     """A connection whose TLS refusal is recorded once per ``connect``, for each address libpq tries.
 
     psycopg drops the error of an address when a later address connects, so the refusal is caught
-    where each attempt fails. ``tests/test_database_tls_check.py`` pins this psycopg internal.
+    where each attempt fails. ``tests/test_database_tls_check.py`` pins these psycopg internals.
     """
 
     @classmethod
     def _connect_gen(cls, conninfo: str = "") -> PQGenConn[Self]:
         try:
-            return (yield from super()._connect_gen(conninfo))
+            pgconn = yield from _polled_connect(conninfo)
         except psycopg.OperationalError as exc:
-            actor, library = _ATTRIBUTION.get()
-            _record_tls_failure(exc, actor=actor, library=library)
+            _record_attributed(exc)
             raise
+        return cls(pgconn)  # type: ignore[arg-type]
 
     @classmethod
     def connect(cls, conninfo: str = "", **kwargs: Any) -> Self:  # type: ignore[override]

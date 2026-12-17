@@ -9,6 +9,7 @@ import datetime as dt
 import ipaddress
 import locale
 import os
+import shutil
 import socket
 import ssl
 import tempfile
@@ -80,18 +81,21 @@ class _FakeServer:
 
     ``direct`` serves TLS at once, as a server reached with ``sslnegotiation=direct``, without ALPN.
     ``signed_in`` answers the startup message over TLS with AuthenticationOk, without asking for a
-    client certificate; ``ready`` adds ReadyForQuery, so the connection opens.
+    client certificate; ``ready`` adds ReadyForQuery, so the connection opens. ``fallback`` answers
+    the SSLRequest with ``reply`` and a startup message without TLS with AuthenticationOk and
+    ReadyForQuery, as a server that also accepts plain connections.
     """
 
     def __init__(self, test: unittest.TestCase, reply: Optional[bytes], cert_file: str, key_file: str, *,
                  tls_min: Optional[ssl.TLSVersion] = None, tls_max: Optional[ssl.TLSVersion] = None,
                  plain: bool = False, direct: bool = False, signed_in: bool = False,
-                 ready: bool = False) -> None:
+                 ready: bool = False, fallback: bool = False) -> None:
         self.reply = reply
         self.plain = plain
         self.direct = direct
         self.signed_in = signed_in
         self.ready = ready
+        self.fallback = fallback
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(cert_file, key_file)
         self.context.minimum_version = tls_min or ssl.TLSVersion.TLSv1_2
@@ -122,7 +126,15 @@ class _FakeServer:
                         with self.context.wrap_socket(conn, server_side=True) as tls:
                             tls.recv(1)
                         continue
-                    conn.recv(8)
+                    request = conn.recv(8)
+                    if self.fallback and (request[4:8] != _SSL_REQUEST_CODE or self.reply == b"N"):
+                        if request[4:8] == _SSL_REQUEST_CODE:
+                            conn.sendall(b"N")
+                            conn.recv(4096)
+                        conn.sendall(_AUTHENTICATION_OK + _READY_FOR_QUERY)
+                        while conn.recv(4096):
+                            pass
+                        continue
                     if self.reply is None:
                         self.stop.wait(3)
                         continue
@@ -149,6 +161,7 @@ def _missing_database(name: str) -> bytes:
 
 
 _AUTHENTICATION_OK = b"R" + (8).to_bytes(4, "big") + (0).to_bytes(4, "big")
+_SSL_REQUEST_CODE = (80877103).to_bytes(4, "big")
 _READY_FOR_QUERY = b"Z" + (5).to_bytes(4, "big") + b"I"
 _MISSING_ALPN_DATABASE = _missing_database("ALPN")
 _LOOKALIKE = "x failed: SSL error: certificate verify failed"
@@ -163,6 +176,7 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         self.addCleanup(home.cleanup)
         # libpq reads ~/.postgresql and PG* defaults; the developer's own must not change a case.
         clean = {name: value for name, value in os.environ.items() if not name.startswith("PG")}
+        self.home = home.name
         environ = mock.patch.dict(os.environ, {**clean, "HOME": home.name}, clear=True)
         environ.start()
         self.addCleanup(environ.stop)
@@ -255,6 +269,28 @@ class DatabaseTlsCheckTests(unittest.TestCase):
                                actor="U-1", library="L-1") as conn:
             self.assertEqual(conn.info.port, following.port)
         self.assert_tls_event("U-1", "L-1")
+
+    def test_a_refused_handshake_counts_when_libpq_retries_without_tls(self) -> None:
+        os.mkdir(os.path.join(self.home, ".postgresql"))
+        shutil.copy(self.untrusted_root, os.path.join(self.home, ".postgresql", "root.crt"))
+        cases: tuple[tuple[str, str, dict[str, Any], int], ...] = (
+            ("untrusted certificate, sslmode=prefer", "sslmode=prefer", {}, 1),
+            ("server below the minimum, sslmode=prefer", "sslmode=prefer ssl_min_protocol_version=TLSv1.3",
+             {"tls_max": ssl.TLSVersion.TLSv1_2}, 1),
+            ("server without TLS, sslmode=prefer", "sslmode=prefer", {"reply": b"N"}, 0),
+            ("plain connection", "sslmode=disable", {}, 0),
+        )
+        for name, extra, options, events in cases:
+            with self.subTest(name):
+                self.record.reset_mock()
+                server = _FakeServer(self, options.pop("reply", b"S"), self.cert, self.key, fallback=True, **options)
+                with tls_check.connect(f"host=127.0.0.1 port={server.port} dbname=prks user=prks connect_timeout=2 "
+                                       f"{extra}", actor="U-1", library="L-1") as conn:
+                    self.assertFalse(conn.pgconn.ssl_in_use)
+                if events:
+                    self.assert_tls_event("U-1", "L-1")
+                else:
+                    self.record.assert_not_called()
 
     def test_one_connect_records_one_event_for_every_refused_address(self) -> None:
         first, second = (_FakeServer(self, b"N", self.cert, self.key) for _ in range(2))
