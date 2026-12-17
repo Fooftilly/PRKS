@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatters, t } from '../../i18n'
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -45,18 +45,35 @@ const visibleArguments = computed(() => selectedVerdict.value === null
   ? argumentList.value
   : argumentList.value.filter(row => row.verdict_id === selectedVerdict.value))
 
+const verdictGroup = ref<HTMLElement | null>(null)
+
 watch([() => position.value?.id, verdicts], ([id, options], [oldId]) => {
   if (id !== oldId || options.size < 2 || (selectedVerdict.value !== null && !options.has(selectedVerdict.value))) {
     selectedVerdict.value = null
   }
+  const focused = document.activeElement
+  const held = id === oldId && focused instanceof HTMLElement && verdictGroup.value?.contains(focused)
+    ? focused.dataset.verdict
+    : undefined
+  if (held === undefined || (options.size > 1 && (held === '' || options.has(held)))) return
+  // Removing the focused verdict button drops focus to the page.
+  void nextTick(() => {
+    const all = verdictGroup.value?.querySelector<HTMLElement>('[data-verdict=""]')
+    if (all) all.focus()
+    else focusArgumentsHeading()
+  })
 })
 
-function jumpToArguments(): void {
-  const heading = rootEl.value?.querySelector<HTMLElement>('#prks-position-args-h')
-  if (!heading) return
+function focusArgumentsHeading(): HTMLElement | null {
+  const heading = rootEl.value?.querySelector<HTMLElement>('#prks-position-args-h') ?? null
+  if (!heading) return null
   heading.tabIndex = -1
   heading.focus({ preventScroll: true })
-  heading.scrollIntoView?.({ block: 'start' })
+  return heading
+}
+
+function jumpToArguments(): void {
+  focusArgumentsHeading()?.scrollIntoView?.({ block: 'start' })
 }
 
 function refreshIcons(): void {
@@ -137,6 +154,7 @@ watch(
           />
           <div
             v-if="verdicts.size > 1"
+            ref="verdictGroup"
             role="group"
             :aria-label="t('arguments.form.verdict')"
             class="position-verdicts prks-segmented prks-segmented--normal"
@@ -146,6 +164,7 @@ watch(
               class="prks-segmented__btn"
               :class="{ 'prks-segmented__btn--active': selectedVerdict === null }"
               :aria-pressed="selectedVerdict === null"
+              data-verdict=""
               @click="selectedVerdict = null"
             >
               {{ t('common.filterAll') }} <span>{{ formatters().number(argumentList.length) }}</span>
@@ -157,6 +176,7 @@ watch(
               class="prks-segmented__btn"
               :class="{ 'prks-segmented__btn--active': selectedVerdict === id }"
               :aria-pressed="selectedVerdict === id"
+              :data-verdict="id"
               @click="selectedVerdict = id"
             >
               {{ option.label }} <span>{{ formatters().number(option.count) }}</span>
