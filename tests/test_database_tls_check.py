@@ -126,7 +126,8 @@ class _FakeServer:
                         continue
                     conn.sendall(self.reply)
                     if self.plain:
-                        conn.recv(1)  # the client hangs up first, so it reads the reply, not a reset
+                        while conn.recv(4096):  # unread client bytes at close would reset the reply
+                            pass
                     elif self.reply == b"S":
                         with self.context.wrap_socket(conn, server_side=True) as tls:
                             tls.recv(8192)
