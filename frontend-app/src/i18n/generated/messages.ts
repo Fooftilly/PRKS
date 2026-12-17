@@ -816,6 +816,7 @@ export interface MessageParams {
   'folders.attach.createFailed': never
   'folders.attach.createNamed': { name: string | number }
   'folders.attach.createdAndSet': never
+  'folders.attach.createdNotSet': never
   'folders.attach.folderLabel': never
   'folders.attach.new': never
   'folders.attach.none': never

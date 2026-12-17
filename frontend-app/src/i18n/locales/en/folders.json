@@ -163,6 +163,7 @@
     "createNamed": "Create folder \"{{name}}\"",
     "createdAndSet": "Folder created and set.",
     "createFailed": "Could not create folder.",
+    "createdNotSet": "Folder created. Could not set it.",
     "updated": "Folder updated.",
     "setFailed": "Could not set folder.",
     "removed": "Removed from folder.",

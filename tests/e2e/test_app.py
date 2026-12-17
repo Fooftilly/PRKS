@@ -1505,23 +1505,73 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.locator("#prks-work-folder-edit-btn").click()
         search = page.locator("#prks-work-folder-search")
         status = page.locator("#prks-work-folder-status")
+        results = page.locator("#prks-work-folder-results")
         status.filter(has_text="Could not load folders.").wait_for()
         search.fill("Marsh")
         search.press("Enter")
-        results = page.locator("#prks-work-folder-results")
-        self.assertEqual(results.locator(".result-item--create").count(), 0)
+        self.assertEqual(status.text_content(), "Could not load folders.")
+        self.assertEqual(results.locator(".result-item").count(), 0)
         self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
-        page.evaluate("() => window.__restoreFolders()")
+        # A keyboard Retry that fails again keeps the place and says so.
         retry = page.locator("#panel-content").get_by_role("button", name="Retry")
-        retry.click()
+        retry.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.activeElement?.id === 'prks-work-folder-search'")
+        retry.and_(page.locator(":enabled")).wait_for()
+        self.assertEqual(status.text_content(), "Could not load folders.")
+        page.evaluate("() => window.__restoreFolders()")
+        retry.focus()
+        page.keyboard.press("Enter")
         retry.wait_for(state="detached")
         self.assertEqual(status.text_content(), "")
+        self.assertEqual(page.evaluate("() => document.activeElement?.id"), "prks-work-folder-search")
         self.assertEqual(search.input_value(), "Marsh")
-        search.press("ArrowDown")
         results.locator(".folder-choice", has_text="Field studies").first.wait_for()
-        search.press("Enter")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
         self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["destination"])
         self.assertEqual(page.evaluate("() => window.__creates"), 0)
+
+    def test_work_folder_sets_the_created_folder_after_its_filing_failed(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.evaluate(
+            """() => {
+                const create = window.createFolder;
+                window.__creates = [];
+                window.createFolder = (...args) => create(...args).then(id => { window.__creates.push(id); return id; });
+                const file = window.patchWorkFolder;
+                window.__filings = [];
+                window.patchWorkFolder = (workId, folderId, ...rest) => {
+                    window.__filings.push(folderId);
+                    if (window.__filings.length === 1) return Promise.reject(new Error('Filing refused'));
+                    return file(workId, folderId, ...rest);
+                };
+            }"""
+        )
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.locator("#prks-work-folder-status", has_text="Folder created. Could not set it.").wait_for()
+        created = page.evaluate("() => window.__creates")
+        self.assertEqual(len(created), 1)
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), created[0])
+        page.locator("#prks-work-folder-set-btn").click()
+        wait_for_async(
+            page,
+            """async id => {
+                const work = await (await prksRequest('/api/works/' + encodeURIComponent(id))).json();
+                const folders = await (await prksRequest('/api/folders')).json();
+                return folders.find(f => f.id === work.folder_id)?.title === 'Tidal channels';
+            }""",
+            arg=server.ids["work_a"],
+            message="Set folder did not file the Work in the created folder",
+        )
+        self.assertEqual(page.evaluate("() => window.__creates"), created)
+        self.assertEqual(page.evaluate("() => window.__filings"), created * 2)
 
     def test_work_folder_enter_picks_a_folder_whose_name_folds_to_the_query(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
