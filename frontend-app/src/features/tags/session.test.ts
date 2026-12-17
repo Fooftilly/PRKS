@@ -192,6 +192,29 @@ describe('Tags route bridge', () => {
     expect(navigate).toHaveBeenCalledTimes(1)
   })
 
+  it('requires an explicit merge choice until the alias matches exactly', async () => {
+    const el = host()
+    const merge = vi.fn()
+    window.prksTagsMerge = merge
+    const partial = { ...BETA, id: 't3', name: 'Annual Latin notes', aliases: [] }
+    presentTags({ owner: owner(), host: el, tags: [partial, ALPHA, BETA], generation: 1 })
+    el.querySelector<HTMLButtonElement>('[data-tag-merge="t2"]')!.click()
+    await nextTick()
+    const input = filterBy(el, 'lat', '#tags-page-merge-filter')
+    await nextTick()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await nextTick()
+    expect(el.querySelectorAll('[data-tag-merge-pick]')).toHaveLength(2)
+    expect(el.querySelector('#tags-page-merge-confirm-text')).toBeNull()
+    filterBy(el, 'latin', '#tags-page-merge-filter')
+    await nextTick()
+    expect(el.querySelector('[data-tag-merge-pick]')?.getAttribute('data-tag-merge-pick')).toBe('t1')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await nextTick()
+    expect(document.activeElement).toBe(el.querySelector('#tags-page-merge-confirm-text'))
+    expect(merge).not.toHaveBeenCalled()
+  })
+
   it('preserves a filter through alias refresh and resets it on a new route generation', async () => {
     const pane = owner()
     const el = host()
@@ -219,7 +242,7 @@ describe('Tags route bridge', () => {
     const el = host()
     const merge = vi.fn()
     window.prksTagsMerge = merge
-    presentTags({ owner: owner(), host: el, tags: [{ ...BETA, id: 't3', name: 'Annual Latin notes' }, { ...ALPHA, folder_count: 2 }, BETA], generation: 1 })
+    presentTags({ owner: owner(), host: el, tags: [{ ...ALPHA, folder_count: 2 }, BETA], generation: 1 })
     filterBy(el, 'beta')
     await nextTick()
     el.querySelector<HTMLButtonElement>('[data-tag-merge="t2"]')!.click()
@@ -228,8 +251,6 @@ describe('Tags route bridge', () => {
     const input = filterBy(el, 'LATIN', '#tags-page-merge-filter')
     await nextTick()
     const target = el.querySelector<HTMLButtonElement>('[data-tag-merge-pick="t1"]')!
-    expect(el.querySelectorAll('[data-tag-merge-pick]')).toHaveLength(2)
-    expect(el.querySelector('[data-tag-merge-pick]')).toBe(target)
     expect(target.textContent).toContain('Latin')
     expect(target.textContent).toContain('1 file · 2 folders')
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
