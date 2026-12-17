@@ -454,7 +454,7 @@ def _succeed(
     )
     if device is not None:
         # A concurrent prune that has not seen the waiting sign-in rechecks this row and keeps it.
-        tx.execute("UPDATE prks.login_device_tokens SET last_used_at = now() WHERE token_sha256 = %s",
+        tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
                    (device.digest,))
     tx.execute(
         "INSERT INTO prks.pending_sign_ins"
@@ -642,7 +642,7 @@ def _take_pending(db: Database, token: SignInToken) -> Optional[_Pending]:
         row = tx.execute(_TAKE_PENDING_SQL, (token.digest,)).fetchone()
         if row is not None and row["live"] and row["device_sha256"] is not None:
             # The prune keeps a token used within one ceremony, so the answer can still consume it.
-            tx.execute("UPDATE prks.login_device_tokens SET last_used_at = now() WHERE token_sha256 = %s",
+            tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
                        (row["device_sha256"],))
         return row
 
