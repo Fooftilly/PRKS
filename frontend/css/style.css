@@ -5029,6 +5029,28 @@ i.prks-icon[data-lucide="x"]::before {
     }
 }
 
+/* A software keyboard may cover the layout viewport even with dynamic units. */
+#prks-command-palette[data-palette-constrained] {
+    top: var(--palette-top);
+    bottom: auto;
+    height: var(--palette-height);
+    box-sizing: border-box;
+    padding-block: var(--space-xs);
+}
+[data-palette-constrained] .prks-command-palette__panel {
+    max-height: min(100%, 560px);
+}
+[data-palette-constrained] .prks-command-palette__toolbar {
+    padding-block: var(--space-xs);
+}
+[data-palette-constrained] .prks-command-palette__hints {
+    display: none;
+}
+[data-palette-constrained] .prks-command-palette__results {
+    min-height: 0;
+    overscroll-behavior: contain;
+}
+
 /* Narrow main column (sidebar + details): icon-only quick actions, no horizontal scroll */
 @container prks-main (max-width: 720px) {
     .top-ribbon {
