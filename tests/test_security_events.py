@@ -975,6 +975,8 @@ class RepeatTests(_Isolated):
             return [json.loads(line) for line in handle]
 
     def flood(self, count: int, **fields: object) -> None:
+        # An admitted request: refusals before admission collapse per hour (see the anonymous test).
+        fields.setdefault("actor", "U-1")
         for _ in range(count):
             security_events.record(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="untrusted_host", **fields)
 
@@ -993,6 +995,22 @@ class RepeatTests(_Isolated):
         self.assertEqual(after["event"], "auth.sign_out")
         self.flood(1)
         self.assertEqual(self.lines()[-1].get("repeated"), None)
+
+    def test_refusals_before_admission_collapse_per_hour_and_a_day_of_them_fits_half_the_smallest_share(self) -> None:
+        burst = security_events.REPEAT_BURST
+        self.flood(burst + 5, actor=None)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        self.flood(3, actor=None)
+        self.assertEqual(len(self.lines()), burst)
+        self.now += security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
+        self.flood(1, actor=None)
+        *_, repeat, after = self.lines()
+        self.assertEqual((repeat["reason"], repeat["repeated"], "actor" in repeat), ("untrusted_host", 8, False))
+        self.assertNotIn("repeated", after)
+        reasons = ("url_nul", "invalid_host", "untrusted_host", "origin_not_allowed", "https_required")
+        longest = max(len(json.dumps(line)) + 1 for line in self.lines()) + len(max(reasons, key=len))
+        per_day = len(reasons) * (burst + 1) * 24 * 3600 / security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
+        self.assertLessEqual(per_day * longest, security_events.MIN_DAILY_BYTES / 2)
 
     def test_events_that_differ_in_any_field_are_counted_apart(self) -> None:
         burst = security_events.REPEAT_BURST

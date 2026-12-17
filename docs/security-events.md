@@ -189,6 +189,12 @@ the process keeps the line and tries again with the next event, or after
 one second. stderr keeps every event. A process tracks at most 4096 such groups; past that, every event reaches
 the file.
 
+A `request.refused` event with no `actor` (a refusal before admission)
+uses a window of one hour, not 60 seconds. Anyone can cause one without
+signing in. With one hour, a day of the five reasons is at most about
+2,500 lines, under half of the minimum daily share, so such a flood cannot
+close the file for other events.
+
 The limit does not reserve space for other events. One group that stays
 active all day can write about 28,800 lines, near 7 MB with an actor and
 a Library. That is more than the minimum daily share of 1 MiB. When the
