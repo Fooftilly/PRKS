@@ -136,6 +136,35 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         page.wait_for_function("() => location.hash === '#/projects'")
         page.wait_for_selector(f"{MAIN} #prks-project-new-empty", timeout=15000)
 
+    def test_overview_fields_stay_clear_of_the_pinned_save_bar(self):
+        server, page = self.start()
+        page.set_viewport_size({"width": 390, "height": 535})
+        page.goto(server.origin + "/#/projects")
+        page.wait_for_selector(f"{MAIN} #prks-project-new-empty", timeout=15000)
+        page.locator(f"{MAIN} #prks-project-new").click()
+        self.answer_prompt(page, "Late style")
+        page.wait_for_selector(f"{MAIN} [data-prks-project-detail-view] .prks-page-title", timeout=15000)
+        page.locator(f"{MAIN} #prks-project-overview-edit").click()
+        title = page.locator(f"{MAIN} [data-project-editor=overview] [data-field=title]")
+        title.wait_for(state="visible")
+        title.focus()
+        overlaps = []
+        for _ in range(8):
+            page.keyboard.press("Tab")
+            overlap = page.evaluate(
+                """() => {
+                  const field = document.activeElement;
+                  const bar = document.querySelector('.prks-tile--main [data-prks-sticky-actions]');
+                  if (!field || !bar || bar.contains(field) || !field.matches('input, textarea')) return null;
+                  const f = field.getBoundingClientRect();
+                  const b = bar.getBoundingClientRect();
+                  return { field: field.getAttribute('data-field') || field.type, bottom: f.bottom, barTop: b.top };
+                }"""
+            )
+            if overlap and overlap["bottom"] > overlap["barTop"]:
+                overlaps.append(overlap)
+        self.assertEqual(overlaps, [])
+
     def test_a_project_shows_in_the_research_graph_with_its_linked_records(self):
         server, page = self.start()
         page.evaluate("() => prksNavigate('#/projects')")

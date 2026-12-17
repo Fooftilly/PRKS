@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { revealAboveStickyActions } from '../../components/stickyActions'
 import { inject, nextTick, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
@@ -145,7 +146,7 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <form class="prks-project-form" data-project-editor="overview" @submit.prevent="save">
+  <form class="prks-project-form" data-project-editor="overview" @submit.prevent="save" @focusin="revealAboveStickyActions">
     <PrksField
       v-slot="{ labelledBy, describedBy }"
       :also-described-by="elsewhereNoteId(`${uid}-title`, elsewhere.title)"
@@ -240,7 +241,7 @@ async function save(): Promise<void> {
       ></textarea>
     </PrksField>
     <ProjectSavedElsewhere :for-id="`${uid}-description`" field="description" :value="elsewhere.description" />
-    <div class="overview-actions">
+    <div class="overview-actions" data-prks-sticky-actions>
       <div class="prks-project-form__actions">
         <PrksButton
           id="prks-project-overview-save"
