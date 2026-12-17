@@ -3443,7 +3443,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         if (stale()) return null;
                         resolvedFolder.unavailable = !resolvedFolder.folder;
                     }
-                    if (resolvedFolder.unavailable) return { folderUnsent, offlineFolder, resolvedFolder, folder: null };
+                    if (resolvedFolder.unavailable) {
+                        // A deletion refused during the server read leaves that read valid: read again.
+                        if (folderDeleted) await prksQueueAfterRead(detailOps, false);
+                        return { folderUnsent, offlineFolder, resolvedFolder, folder: null };
+                    }
                     const folder = await prksProjectFolderDetail(resolvedFolder.folder, detailOps, {
                         signal: routeSignal, stale, routeDisplay: true,
                     });

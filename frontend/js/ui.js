@@ -6239,8 +6239,9 @@ async function mountFolderLibraryAttachControls(folder) {
     }
     // The filing is saved before this runs, so a failed refresh offers only another refresh.
     async function refreshAfterFiling(filingId, workId, moving, keyboard, current) {
-        // A newer search, or a newer mount of this picker, keeps its panel: replacing it would drop its input and any filing it starts.
-        const superseded = () => current !== generation || !owns();
+        // A newer search, a newer filing still in flight, or a newer mount of this picker keeps its panel:
+        // replacing it would drop its input and any filing it starts.
+        const superseded = () => current !== generation || (filing && filingId !== latestFiling) || !owns();
         // Shown or pending search rows predate the filing: read them again. A newer filing still in
         // flight refreshes the panel itself; re-searching now would mark it superseded.
         function reread() {
@@ -6258,6 +6259,10 @@ async function mountFolderLibraryAttachControls(folder) {
         try {
             committed = await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel, requireIncoming: true });
         } catch {
+            committed = undefined;
+        }
+        // undefined: the reload failed, or a newer one superseded it before it published the Folder.
+        if (committed === undefined) {
             if (!owns()) return;
             const text = await filingText(workId, moving, false);
             if (!owns()) return;

@@ -2514,6 +2514,103 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(refresh.count(), 0)
         self.assertEqual(page.evaluate("() => window.__filings"), 1)
 
+    def test_folder_route_shows_a_folder_whose_deletion_sync_refuses_during_its_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        source = server.ids["source"]
+        held_sync = []
+        held_detail = []
+
+        def hold_sync(route):
+            held_sync.append(route)
+
+        def hold_detail(route):
+            held_detail.append(route)
+
+        detail = re.compile(r".*/api/folders/%s$" % re.escape(source))
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            # Estuary holds a Work and a subfolder, so the server refuses its deletion.
+            page.evaluate("id => deleteFolderCanonical(id, 'Estuary')", source)
+            page.route(detail, hold_detail)
+            with page.expect_request(detail):
+                page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held_sync:
+                route.continue_()
+            held_sync.clear()
+            wait_for_async(
+                page,
+                """async id => (await prksDurableOperationsOrNone() || [])
+                    .some(op => op.operation === 'DELETE_FOLDER' && op.entity_id === id && op.status === 'conflict')""",
+                arg=source,
+                message="sync never refused the deletion",
+            )
+            conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+            collector.console_errors.remove(conflict)
+            page.unroute(detail, hold_detail)
+            for route in held_detail:
+                route.continue_()
+            held_detail.clear()
+            page.wait_for_function(
+                "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=source
+            )
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            page.unroute(detail, hold_detail)
+            for route in held_sync + held_detail:
+                route.continue_()
+
+    def test_folder_library_keeps_a_newer_filing_picker_when_an_older_retry_lands(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        refresh = page.locator("#prks-folder-library-refresh")
+        search.fill("E2E")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        self._fail_held_refresh(page)
+        refresh.wait_for()
+        # The retry waits while a newer filing starts from the same picker.
+        page.evaluate("() => window.__holdNextRefresh()")
+        refresh.click()
+        page.wait_for_function("() => typeof window.__passRefresh === 'function'")
+        page.evaluate(
+            """() => {
+                window.patchWorkFolder = () => new Promise((resolve, reject) => {
+                    window.__refuseMove = () => reject(new Error('Move refused'));
+                });
+            }"""
+        )
+        # The same results, so the search generation stays.
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        page.wait_for_function("() => typeof window.__refuseMove === 'function'")
+        picker = search.element_handle()
+        page.evaluate("async () => { await window.__passRefresh(); }")
+        self.assertTrue(picker.evaluate("el => el.isConnected"))
+        page.evaluate("() => window.__refuseMove()")
+        outcome.filter(has_text="Move refused").wait_for()
+        self.assertTrue(picker.evaluate("el => el.isConnected"))
+
+    def test_folder_library_keeps_the_refresh_when_the_reload_does_not_publish(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        # A newer reload supersedes this one: it settles without publishing the Folder.
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.prksReloadEntityTagsUI = () => {
+                    window.prksReloadEntityTagsUI = reload;
+                    return Promise.resolve(undefined);
+                };
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+        page.locator("#prks-folder-library-refresh").wait_for()
+
     def test_folder_library_keeps_keyboard_focus_on_a_newer_search_when_the_refresh_fails(self):
         _server, page, _collector = self._open_library_picker()
         search = page.locator("#prks-folder-library-add-search")
@@ -3420,14 +3517,16 @@ class FolderPanelFilingTests(_BrowserE2E):
             arg=folder_id,
             message="sync never refused the duplicate create",
         )
-        collector.console_errors[:] = [
-            e for e in collector.console_errors if not ("409 (Conflict)" in e and "/api/sync/operations" in e)
-        ]
+        # The one refused create; any other sync conflict stays for teardown.
+        conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+        collector.console_errors.remove(conflict)
 
     @staticmethod
     def _drop_missing_folder_reads(collector, folder_id):
+        """Remove the 404 answers for the refused Folder's own detail read."""
+        missing = "/api/folders/%s)" % folder_id
         collector.console_errors[:] = [
-            e for e in collector.console_errors if not ("404" in e and "/api/folders/" + folder_id in e)
+            e for e in collector.console_errors if not ("status of 404" in e and e.endswith(missing))
         ]
 
     def test_folder_library_resolves_a_folder_whose_create_is_refused_during_the_refresh(self):
