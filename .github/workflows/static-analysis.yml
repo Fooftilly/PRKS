@@ -200,7 +200,7 @@ jobs:
       # pydantic, fido2 and cryptography imports, the scripts' Playwright, requests and markdown-it-py
       # imports, and the tests' openapi-core and Hypothesis imports, rather than
       # suppressing diagnostics. Install only pinned type imports from
-      # requirements.txt, requirements-lock.txt and requirements-dev.txt.
+      # requirements.txt and requirements-dev.txt.
       - name: Set up Python for PostgreSQL and identity type imports
         if: steps.docs-scope.outputs.docs_only != 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -218,10 +218,10 @@ jobs:
           mapfile -t pymupdf_pins < <(grep -E '^PyMuPDF==[^[:space:]]+$' requirements.txt)
           mapfile -t pydantic_pins < <(grep -E '^pydantic==[^[:space:]]+$' requirements.txt)
           mapfile -t uvicorn_pins < <(grep -E '^uvicorn==[^[:space:]]+$' requirements.txt)
-          mapfile -t passkey_pins < <(grep -E '^fido2==[^[:space:]]+$' requirements.txt; grep -oE '^cryptography==[0-9][^[:space:]\\]*' requirements-lock.txt)
+          mapfile -t passkey_pins < <(grep -E '^(fido2|cryptography)==[^[:space:]]+$' requirements.txt)
           mapfile -t script_pins < <(grep -E '^(playwright|requests|markdown-it-py|openapi-core|hypothesis)==[^[:space:]]+$' requirements-dev.txt)
           if [[ "${#pg_pins[@]}" -ne 3 || "${#argon_pins[@]}" -ne 1 || "${#pillow_pins[@]}" -ne 1 || "${#pymupdf_pins[@]}" -ne 1 || "${#pydantic_pins[@]}" -ne 1 || "${#uvicorn_pins[@]}" -ne 1 || "${#passkey_pins[@]}" -ne 2 ]]; then
-            echo "Expected three pinned PostgreSQL packages, one argon2-cffi package, one Pillow package, one PyMuPDF package, one pydantic package, one uvicorn package and one fido2 package in requirements.txt, and one cryptography package in requirements-lock.txt" >&2
+            echo "Expected three pinned PostgreSQL packages, one argon2-cffi package, one Pillow package, one PyMuPDF package, one pydantic package, one uvicorn package, one fido2 package and one cryptography package in requirements.txt" >&2
             exit 1
           fi
           if [[ "${#script_pins[@]}" -ne 5 ]]; then
