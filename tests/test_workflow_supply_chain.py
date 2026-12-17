@@ -383,6 +383,40 @@ class PullPostgresTests(unittest.TestCase):
         self.assertEqual(len([call for call in calls if call.startswith("pull")]), 6)
         self.assertGreaterEqual(time.monotonic() - started, 2)
 
+    def _start(self, stalled: str, **limits: str) -> tuple[subprocess.CompletedProcess[str], float]:
+        """.github/actions/postgres/start.sh with a cached image and a fake docker whose ``stalled`` verb hangs."""
+        with tempfile.TemporaryDirectory() as folder:
+            bin_dir = Path(folder)
+            fake = bin_dir / "docker"
+            fake.write_text(
+                "#!/usr/bin/env bash\n"
+                f'if [[ "$1" == {stalled} ]]; then trap "" TERM; exec sleep 30; fi\n'
+                'case "$1" in\n'
+                f'  image) [[ "${{@: -1}}" == "{self.PRIMARY}" ]] ;;\n'
+                "  inspect) echo true ;;\n"
+                "  *) exit 0 ;;\n"
+                "esac\n", encoding="utf-8")
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "GITHUB_ACTIONS": "true",
+                   "GITHUB_WORKSPACE": str(ROOT), "INITDB_ARGS": "", **limits}
+            started = time.monotonic()
+            result = subprocess.run(  # nosec B603 B607 - fixed argv
+                ["bash", str(ROOT / ".github/actions/postgres/start.sh")],
+                capture_output=True, text=True, env=env, check=False, timeout=60)
+        return result, time.monotonic() - started
+
+    def test_the_server_start_answers_when_docker_does(self):
+        result, _ = self._start("none")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_stalled_docker_ends_the_server_start_at_its_deadline(self):
+        for verb in ("run", "exec"):
+            with self.subTest(verb=verb):
+                result, elapsed = self._start(verb, PRKS_POSTGRES_START_SECONDS="3")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("::error title=PostgreSQL::", result.stderr)
+                self.assertLess(elapsed, 20)
+
     def test_every_run_has_finite_limits(self):
         script = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
         limits = re.findall(r'(?m)^  (?:ATTEMPT|BUDGET)_SECONDS="\$\{PRKS_PULL_\w+:-(\d+)\}"$', script)

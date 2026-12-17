@@ -1,19 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 image="$(bash "$GITHUB_WORKSPACE/scripts/ci/pull_postgres.sh")"
-docker run -d --name prks-ci-postgres --publish 127.0.0.1:5432:5432 \
+# The server must be ready in this time, and no Docker call may outlast it:
+# a stalled daemon must fail the step, not use the shard's 10 minutes.
+DEADLINE=$((SECONDS + ${PRKS_POSTGRES_START_SECONDS:-90}))
+docker_call() {
+  local left=$((DEADLINE - SECONDS))
+  ((left > 0)) || return 124
+  ((left < 10)) || left=10
+  timeout --kill-after=2 "$left" docker "$@"
+}
+fail() {
+  timeout --kill-after=2 10 docker logs prks-ci-postgres >&2 || true
+  echo "::error title=PostgreSQL::$1" >&2
+  exit 1
+}
+docker_call run -d --name prks-ci-postgres --publish 127.0.0.1:5432:5432 \
   --env POSTGRES_HOST_AUTH_METHOD=trust --env POSTGRES_INITDB_ARGS="$INITDB_ARGS" \
-  "$image" >/dev/null
+  "$image" >/dev/null || fail "The server container did not start."
 # The entrypoint's initdb server listens on the socket only: TCP readiness
 # means the final server is up.
-for attempt in $(seq 1 60); do
-  if docker exec prks-ci-postgres pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+while ((SECONDS < DEADLINE)); do
+  if docker_call exec prks-ci-postgres pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
     exit 0
   fi
-  if [[ "$(docker inspect -f '{{.State.Running}}' prks-ci-postgres)" != true || "$attempt" -eq 60 ]]; then
-    docker logs prks-ci-postgres >&2 || true
-    echo "::error title=PostgreSQL::The server did not become ready." >&2
-    exit 1
+  if [[ "$(docker_call inspect -f '{{.State.Running}}' prks-ci-postgres 2>/dev/null)" == false ]]; then
+    fail "The server stopped before it was ready."
   fi
   sleep 1
 done
+fail "The server did not become ready."

@@ -1,9 +1,10 @@
 name: Set up PostgreSQL
 description: >-
   Starts the CI PostgreSQL 18 server on 127.0.0.1:5432 (user postgres, trust
-  authentication) and waits until it accepts TCP connections. The image comes
-  from Docker Hub, or from its ECR Public copy when Docker Hub refuses the
-  pull (scripts/ci/pull_postgres.sh).
+  authentication) and waits until it accepts TCP connections, for at most
+  PRKS_POSTGRES_START_SECONDS (90) after the pull. The image comes from Docker
+  Hub, or from mirror.gcr.io or ECR Public when Docker Hub refuses the pull
+  (scripts/ci/pull_postgres.sh).
 inputs:
   initdb-args:
     description: POSTGRES_INITDB_ARGS for the new cluster.
