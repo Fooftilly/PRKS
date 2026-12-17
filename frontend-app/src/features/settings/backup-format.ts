@@ -52,21 +52,3 @@ export function backupSummaryRows(summary: Record<string, unknown> | null | unde
   }
   return out
 }
-
-export function textIndexSummary(out: Record<string, unknown>): string {
-  const processed = Number(out.processed || 0)
-  const updated = Number(out.updated || 0)
-  const unchanged = Number(out.unchanged || 0)
-  const empty = Number(out.empty || 0)
-  const failed = Number(out.failed || 0)
-  const orphans = Number(out.removed_orphans || 0)
-  const parts: string[] = []
-  if (updated) parts.push(t('settings.maintenance.textIndex.rebuilt', { count: updated }))
-  if (unchanged) parts.push(t('settings.maintenance.textIndex.current', { count: unchanged }))
-  if (empty) parts.push(t('settings.maintenance.textIndex.empty', { count: empty }))
-  if (failed) parts.push(t('settings.maintenance.textIndex.failed', { count: failed }))
-  const message = parts.length
-    ? t('settings.maintenance.textIndex.doneWithParts', { count: processed, parts: formatters().list(parts, 'unit') })
-    : t('settings.maintenance.textIndex.done', { count: processed })
-  return orphans ? `${message} ${t('settings.maintenance.textIndex.orphans', { count: orphans })}` : message
-}
