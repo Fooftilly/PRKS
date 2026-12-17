@@ -5789,7 +5789,8 @@ function renderWorkTagsChips(work, options = {}) {
         .join('');
 }
 
-async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken) {
+/* `options.stale`: when it answers true after the read, the caller no longer wants this panel replaced. */
+async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken, options) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (entityType === 'work') {
         const fresh = await fetchWorkDetails(entityId, { coherenceToken });
@@ -5803,10 +5804,12 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         const failed = prksConsumeApiError(read);
         // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
         if (failed && failed.status !== 404) throw new Error(failed.message);
+        const stale = options?.stale || (() => false);
+        if (stale()) return;
         if (!ctx || ctx.destroyed) return;
         // The route shows pending filings and moves; a raw server read must not undo them on screen.
-        const folder = _tf ? await prksProjectFolderDetail(_tf, await prksDurableOperationsOrNone()) : _tf;
-        if (ctx.destroyed) return;
+        const folder = _tf ? await prksProjectFolderDetail(_tf, await prksDurableOperationsOrNone(), { stale }) : _tf;
+        if (stale() || ctx.destroyed) return;
         const liveFolder = ctx.getEntity ? ctx.getEntity('folder') : null;
         if (!liveFolder || String(liveFolder.id) !== String(entityId)) return;
         const route = ctx.lastResolvedRoute || ctx.route;
@@ -6172,7 +6175,8 @@ async function mountFolderLibraryAttachControls(folder) {
     // The filing is saved before this runs, so a failed refresh offers only another refresh.
     async function refreshAfterFiling(moving, keyboard, current) {
         try {
-            await prksReloadEntityTagsUI('folder', fid, ownerCtx);
+            // A newer search may be filing another Work; replacing the panel would drop that write.
+            await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { stale: () => current !== generation });
         } catch {
             // A dismissed or newer search owns the list now.
             if (!owns() || current !== generation) return;
@@ -6193,7 +6197,7 @@ async function mountFolderLibraryAttachControls(folder) {
             if (keyboard && document.activeElement === input) retry.focus();
         }
     }
-    async function file(workId, moving) {
+    async function file(workId, moving, title) {
         if (filing || !owns()) return;
         filing = true;
         const keyboard = holdFocus();
@@ -6204,8 +6208,15 @@ async function mountFolderLibraryAttachControls(folder) {
                 if (moving) await patchWorkFolder(workId, fid, owns);
                 else await addWorkToFolder(fid, workId, owns);
             } catch (e) {
-                if (status && owns() && current === generation) {
+                if (!status || !owns()) return;
+                if (current === generation) {
                     status.textContent = String(e?.message || prksI18n.t(moving ? 'folders.panel.moveFileFailed' : 'folders.panel.addFailed'));
+                } else {
+                    // A newer search owns the list; the refusal still names its Work.
+                    status.textContent = [
+                        prksI18n.t(moving ? 'folders.panel.moveFileFailedFor' : 'folders.panel.addFailedFor', { title }),
+                        e?.message,
+                    ].filter(Boolean).join(' ');
                 }
                 return;
             }
@@ -6246,7 +6257,7 @@ async function mountFolderLibraryAttachControls(folder) {
                 button.title = action;
                 button.innerHTML = prksIcon('plus');
             }
-            button.onclick = () => void file(work.id, moving);
+            button.onclick = () => void file(work.id, moving, title);
             row.appendChild(button);
         }
         return row;
