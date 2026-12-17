@@ -61,6 +61,29 @@ describe('Processing queue page', () => {
     await back.trigger('click')
     expect((title.element as HTMLInputElement).value).toBe('My edited title')
     expect([...queue.state.selected]).toEqual(['a'])
+    view.unmount()
+  })
+
+  it('hands focus to the other step button when one end is reached', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b'].map(id => processingItemRow({ id, original_filename: id + '.pdf' })),
+      nextCursor: null,
+    })
+    const queue = new ProcessingQueue(api)
+    const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] }, attachTo: document.body })
+    await flushPromises()
+    const back = view.get<HTMLButtonElement>('[data-processing-previous]').element
+    const next = view.get<HTMLButtonElement>('[data-processing-next]').element
+    next.focus()
+    next.click()
+    await flushPromises()
+    expect(next.disabled).toBe(true)
+    expect(document.activeElement).toBe(back)
+    back.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(next)
+    view.unmount()
   })
 
   for (const outcome of ['saved', 'failed', 'edited'] as const) {

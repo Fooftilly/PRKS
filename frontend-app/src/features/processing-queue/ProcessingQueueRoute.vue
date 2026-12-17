@@ -30,9 +30,16 @@ const active = computed(() => state.items.find((item) => item.id === currentId.v
 const queueList = ref<HTMLElement | null>(null)
 const activeIndex = computed(() => state.items.indexOf(active.value))
 
+const previousButton = ref<InstanceType<typeof PrksButton> | null>(null)
+const nextButton = ref<InstanceType<typeof PrksButton> | null>(null)
+
 function step(direction: -1 | 1): void {
   const next = state.items[activeIndex.value + direction]
-  if (next) currentId.value = next.id
+  if (!next) return
+  currentId.value = next.id
+  // The pressed button disables at either end; hand focus to its partner.
+  const atEnd = direction < 0 ? activeIndex.value <= 0 : activeIndex.value >= state.items.length - 1
+  if (atEnd) void nextTick(() => (direction < 0 ? nextButton : previousButton).value?.focus())
 }
 
 // Keep the next review in the same slot after an import or removal.
@@ -209,6 +216,7 @@ onMounted(() => {
       </label>
       <div v-if="state.items.length > 1" class="processing-review__steps">
         <PrksButton
+          ref="previousButton"
           variant="ghost" size="sm" icon="chevron-left"
           :compact-label="t('processing.queue.previous')"
           :disabled="activeIndex <= 0" data-processing-previous @click="step(-1)"
@@ -217,6 +225,7 @@ onMounted(() => {
           {{ t('processing.queue.position', { current: activeIndex + 1, total: state.items.length }) }}
         </span>
         <PrksButton
+          ref="nextButton"
           variant="ghost" size="sm" icon="chevron-right"
           :compact-label="t('processing.queue.next')"
           :disabled="activeIndex >= state.items.length - 1" data-processing-next @click="step(1)"
@@ -339,8 +348,15 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--control-height-md);
+  min-height: var(--control-height-md);
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .processing-review__steps :deep(.prks-btn),
+  .processing-review__row label {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .processing-review__row label { cursor: pointer; }
