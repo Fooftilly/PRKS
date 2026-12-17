@@ -146,7 +146,8 @@ CREATE INDEX pending_sign_ins_expires_at ON prks.pending_sign_ins (expires_at);
 -- Security notices to the account's holder (ASVS 6.3.5, 6.3.7): one row per
 -- kind, counted. Every write takes a new seq, so a dismissal deletes only the
 -- rows its reader saw. The sessions.prune job deletes rows past their lifetime.
-CREATE SEQUENCE prks.account_notice_seq;
+-- MAXVALUE keeps every version exact as a JSON number in a browser (2^53 - 1).
+CREATE SEQUENCE prks.account_notice_seq MAXVALUE 9007199254740991;
 CREATE TABLE prks.account_notices (
   user_id  text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
   kind     text NOT NULL CHECK (kind IN (

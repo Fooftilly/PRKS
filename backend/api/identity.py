@@ -341,8 +341,8 @@ IDENTITY_ROUTES = (
           contract=Operation(
         "dismissAccountNotices", "Dismiss the security notices the user read", _TAG,
         {200: ok(NoticesDismissed, "Deleted the notices still at one of the versions."),
-         400: error("The body is not an object, or versions is not a list of at most 9 positive integers "
-                    "(invalid_request)."),
+         400: error("The body is not an object, or versions is not a list of at most 9 integers from 1 to "
+                    "2^53 - 1 (invalid_request)."),
          401: _SIGNED_OUT, 403: _NOT_MEMBER_OR_ORIGIN, 404: _LOOPBACK, 503: _UNAVAILABLE},
         request=body(DismissNoticesRequest), session="required",
         description="A notice repeated after the read has a new version and stays.")),

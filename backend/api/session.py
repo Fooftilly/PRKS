@@ -1012,12 +1012,12 @@ def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _An
 
 
 def _notice_versions(value: object) -> Optional[list[int]]:
-    """``value`` when it names at most one version per kind, each a positive bigint."""
+    """``value`` when it names at most one version per kind, each a version the sequence can give out."""
     if not isinstance(value, list) or len(value) > len(Notice):
         return None
     versions: list[int] = []
     for version in value:
-        if isinstance(version, bool) or not isinstance(version, int) or not 0 < version < 2 ** 63:
+        if isinstance(version, bool) or not isinstance(version, int) or not 0 < version <= account_notices.MAX_VERSION:
             return None
         versions.append(version)
     return versions

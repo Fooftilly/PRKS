@@ -404,7 +404,7 @@
       "cycle": false,
       "increment": 1,
       "kind": "sequence",
-      "max": 9223372036854775807,
+      "max": 9007199254740991,
       "min": 1,
       "start": 1,
       "type": "bigint"

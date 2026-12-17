@@ -319,7 +319,7 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
 
     def test_a_dismissal_needs_a_short_list_of_versions(self) -> None:
         for body in ({}, {"versions": 1}, {"versions": ["1"]}, {"versions": [True]}, {"versions": [1.5]},
-                     {"versions": [0]}, {"versions": [2 ** 63]}, {"versions": list(range(1, 11))}, []):
+                     {"versions": [0]}, {"versions": [2 ** 53]}, {"versions": list(range(1, 11))}, []):
             with self.subTest(body=body):
                 res = self.send("POST", NOTICES + "/dismiss", body)
                 self.assertEqual((res.status, res.body), (400, {"error": "invalid_request"}))

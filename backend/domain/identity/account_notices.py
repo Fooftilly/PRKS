@@ -33,6 +33,9 @@ class Notice(Enum):
     RECOVERY_CODES_REPLACED = "recovery_codes_replaced"
 
 
+# The highest version: the sequence stops here, so a browser reads every version as an exact number.
+MAX_VERSION = 2 ** 53 - 1
+
 # An unread notice older than this is deleted by the sessions.prune job.
 NOTICE_LIFETIME = timedelta(days=90)
 

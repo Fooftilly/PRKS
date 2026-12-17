@@ -9801,7 +9801,7 @@ export interface operations {
                     "application/json": components["schemas"]["NoticesDismissed"];
                 };
             };
-            /** @description The body is not an object, or versions is not a list of at most 9 positive integers (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            /** @description The body is not an object, or versions is not a list of at most 9 integers from 1 to 2^53 - 1 (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
             400: {
                 headers: {
                     [name: string]: unknown;
