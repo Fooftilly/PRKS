@@ -300,8 +300,17 @@ onBeforeUnmount(() => {
     </div>
     <div id="prks-bibtex-profile" :hidden="!profileKnown">
       <div class="prks-export-actions">
-        <p id="prks-bibtex-export-summary" class="prks-settings-hint prks-bibtex-export-summary" aria-live="polite">{{ summary }}</p>
-        <span role="status" class="prks-settings-hint">{{ savingFields ? t('common.status.saving') : '' }}</span>
+        <p v-show="!savingFields" id="prks-bibtex-export-summary" class="prks-settings-hint prks-bibtex-export-summary" aria-live="polite">{{ summary }}</p>
+        <span role="status" class="prks-settings-hint prks-export-progress">{{ savingFields ? t('common.status.saving') : '' }}</span>
+        <PrksButton
+          id="prks-bibtex-export-reset"
+          icon="rotate-ccw"
+          variant="ghost"
+          class="prks-bibtex-export-reset"
+          :aria-label="t('settings.export.bibtex.reset')"
+          :disabled="!profileKnown"
+          @click="restoreDefaults"
+        >{{ t('settings.export.bibtex.resetShort') }}</PrksButton>
       </div>
       <div id="prks-bibtex-export-fields" class="prks-bibtex-export-toggles" role="group" :aria-label="t('settings.export.bibtex.fields')">
         <SettingsSwitch
@@ -314,11 +323,6 @@ onBeforeUnmount(() => {
           :disabled="!profileKnown"
           @click="toggle(field.id)"
         />
-      </div>
-      <div class="prks-export-actions">
-        <PrksButton id="prks-bibtex-export-reset" icon="rotate-ccw" class="prks-bibtex-export-reset" :disabled="!profileKnown" @click="restoreDefaults">
-          {{ t('settings.export.bibtex.reset') }}
-        </PrksButton>
       </div>
     </div>
   </section>

@@ -96,7 +96,8 @@
       "fields": "Fields to include in BibTeX export",
       "saveFailed": "The BibTeX export settings could not be saved. Check the fields and try again.",
       "readFailed": "The BibTeX export settings could not be read.",
-      "reset": "Restore export defaults"
+      "resetShort": "Reset",
+      "reset": "Reset export fields to defaults"
     },
     "lookup": {
       "heading": "Metadata lookup",
@@ -113,13 +114,15 @@
       "deleteNamed": "Delete {{name}}",
       "deleting": "Deleting…",
       "fileLabel": "Citation style file",
-      "import": "Import .csl style…",
+      "help": "CSL help",
+      "import": "Import .csl…",
       "importing": "Importing…",
       "retry": "Retry import",
       "unconfirmed": "PRKS did not confirm the import of {{file}}. Retry sends the same file again, and PRKS stores it at most once.",
       "notStored": "PRKS did not store {{file}}. Import it again to add it.",
       "unreachable": "PRKS could not be reached. Try again when it is.",
-      "listFailed": "The imported styles could not be listed. Try again when PRKS is reachable.",
+      "reload": "Reload styles",
+      "listFailed": "Imported styles could not be listed.",
       "tooLarge": "The style file is larger than 1 MB.",
       "notUtf8": "The style file is not UTF-8 text. Save it as UTF-8 and import it again.",
       "done": "Imported “{{title}}”. Choose it above to use it.",
