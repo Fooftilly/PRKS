@@ -15,7 +15,7 @@ import tempfile
 import threading
 import unittest
 import uuid
-from typing import Optional
+from typing import Any, Optional
 from unittest import mock
 
 import psycopg
@@ -77,12 +77,13 @@ class _FakeServer:
     """Answers the PostgreSQL SSLRequest with ``reply`` (None: stays silent), then serves TLS after ``b"S"``."""
 
     def __init__(self, test: unittest.TestCase, reply: Optional[bytes], cert_file: str, key_file: str, *,
-                 tls_min: Optional[ssl.TLSVersion] = None, tls_max: Optional[ssl.TLSVersion] = None) -> None:
+                 tls_min: Optional[ssl.TLSVersion] = None, tls_max: Optional[ssl.TLSVersion] = None,
+                 plain: bool = False) -> None:
         self.reply = reply
+        self.plain = plain
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(cert_file, key_file)
-        if tls_min is not None:
-            self.context.minimum_version = tls_min
+        self.context.minimum_version = tls_min or ssl.TLSVersion.TLSv1_2
         if tls_max is not None:
             self.context.maximum_version = tls_max
         self.sock = socket.create_server(("127.0.0.1", 0))
@@ -111,7 +112,9 @@ class _FakeServer:
                         self.stop.wait(3)
                         continue
                     conn.sendall(self.reply)
-                    if self.reply == b"S":
+                    if self.plain:
+                        conn.recv(1)  # the client hangs up first, so it reads the reply, not a reset
+                    elif self.reply == b"S":
                         with self.context.wrap_socket(conn, server_side=True) as tls:
                             tls.recv(1)
                 except (OSError, ssl.SSLError):
@@ -123,6 +126,13 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         patcher = mock.patch.object(security_events, "record")
         self.record = patcher.start()
         self.addCleanup(patcher.stop)
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        # libpq reads ~/.postgresql and PG* defaults; the developer's own must not change a case.
+        clean = {name: value for name, value in os.environ.items() if not name.startswith("PG")}
+        environ = mock.patch.dict(os.environ, {**clean, "HOME": home.name}, clear=True)
+        environ.start()
+        self.addCleanup(environ.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         served = os.path.join(directory.name, "served")
@@ -149,7 +159,7 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         ca, leaf, leaf_key, crl = _ca_leaf_and_crl(directory.name, revoked=True)
         tls12, tls13 = ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3
-        cases: tuple[tuple[str, Optional[bytes], str, str, str, str, dict[str, ssl.TLSVersion]], ...] = (
+        cases: tuple[tuple[str, Optional[bytes], str, str, str, str, dict[str, Any]], ...] = (
             ("untrusted certificate", b"S", self.cert, self.key, self.untrusted_root, "", {}),
             ("server refuses TLS", b"N", self.cert, self.key, self.cert, "", {}),
             ("another host name", b"S", self.cert, self.key, self.cert, "host=localhost hostaddr=127.0.0.1", {}),
@@ -157,7 +167,8 @@ class DatabaseTlsCheckTests(unittest.TestCase):
              "ssl_min_protocol_version=TLSv1.3", {"tls_max": tls12}),
             ("server above the connection's maximum", b"S", self.cert, self.key, self.cert,
              "ssl_max_protocol_version=TLSv1.2", {"tls_min": tls13}),
-            ("direct TLS to a plain server", b"S", self.cert, self.key, self.cert, "sslnegotiation=direct", {}),
+            ("direct TLS to a plain server", b"E\x00\x00\x00\x08junk", self.cert, self.key, self.cert, "sslnegotiation=direct",
+             {"plain": True}),
             ("revoked certificate", b"S", leaf, leaf_key, ca, f"sslcrl={crl}", {}),
         )
         for name, reply, cert, key, root, extra, bounds in cases:
@@ -170,7 +181,7 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         with socket.create_server(("127.0.0.1", 0)) as unused:
             closed_port = unused.getsockname()[1]
         tls12 = ssl.TLSVersion.TLSv1_2
-        cases: tuple[tuple[str, Optional[bytes], str, str, dict[str, ssl.TLSVersion]], ...] = (
+        cases: tuple[tuple[str, Optional[bytes], str, str, dict[str, Any]], ...] = (
             ("verified, then the server hangs up", b"S", self.cert, "", {}),
             ("TLS 1.2 server within the connection's bounds", b"S", self.cert, "ssl_min_protocol_version=TLSv1.2",
              {"tls_max": tls12}),
@@ -239,6 +250,25 @@ class DatabaseTlsCheckTests(unittest.TestCase):
             with restore._side_connection(conninfo, "U-2", library):
                 pass
         self.assert_tls_event("U-2", library)
+
+    def test_the_worker_listener_records_one_event_per_outage(self) -> None:
+        from backend.jobs import worker
+
+        conninfo = self.conninfo(_FakeServer(self, b"N", self.cert, self.key), self.cert)
+        attempts = threading.Semaphore(0)
+        connect = worker._Listener._connect
+
+        def counted(listener: worker._Listener) -> psycopg.Connection[Any]:
+            attempts.release()
+            return connect(listener)
+
+        with mock.patch.object(worker._Listener, "_connect", counted):
+            listener = worker._Listener(conninfo, threading.Event(), retry=0.01)
+            listener.start()
+            for _ in range(4):
+                self.assertTrue(attempts.acquire(timeout=10))
+            listener.close()
+        self.assert_tls_event()
 
     def test_a_process_keeps_libpq_messages_untranslated(self) -> None:
         self.assertEqual(locale.setlocale(locale.LC_MESSAGES), "C")

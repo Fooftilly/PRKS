@@ -889,7 +889,7 @@ def note_request_actor(actor: Optional[str], library: Optional[str]) -> None:
 
 
 def skip_input_refusal() -> None:
-    """This request's ``400`` answer is no ``invalid_input`` event: its route records what it refuses itself."""
+    """This request's ``400`` answer is no ``invalid_input`` event: the route answers anyone, so its refusals stay unrecorded."""
     _REQUEST_REFUSED.set(True)
 
 

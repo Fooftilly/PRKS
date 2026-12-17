@@ -189,9 +189,13 @@ class _Listener:
         )
 
     def _loop(self) -> None:
+        tls_failures: set[str] = set()  # one event per outage, not per retry
         while not self._closing.is_set():
             try:
-                with self._connect() as conn:
+                with tls_check.tls_failures_once(tls_failures):
+                    conn = self._connect()
+                tls_failures.clear()
+                with conn:
                     conn.execute(sql.SQL("LISTEN {}").format(sql.Identifier(queue.NOTIFY_CHANNEL)))
                     self.listening.set()
                     # A notification sent while the worker was not listening
