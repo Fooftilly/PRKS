@@ -178,7 +178,8 @@ class _Lease:
     def tick(self) -> None:
         if self._clock() - self._renewed < self._seconds / 3:
             return
-        with tls_check.connect(self._conninfo, autocommit=True) as conn, conn.transaction():
+        with tls_check.connect(self._conninfo, library=self._library_id, autocommit=True) as conn, \
+                conn.transaction():
             enter_library(conn, self._library_id)
             updated = conn.execute(_RENEW_SQL, (self._seconds, self._run_id)).rowcount
         if updated != 1:
@@ -190,7 +191,8 @@ def _fail_run(conninfo: str, library_id: str, run_id: uuid.UUID, reason: str, me
               originator: Optional[str]) -> None:
     """Mark the run failed on a fresh connection; best effort, recovery handles the rest."""
     try:
-        with tls_check.connect(conninfo, autocommit=True) as conn, conn.transaction():
+        # The run's own connection already had its TLS failure checked.
+        with psycopg.connect(conninfo, autocommit=True) as conn, conn.transaction():
             enter_library(conn, library_id)
             conn.execute(_FAIL_SQL, (reason[:64], message, run_id))
     except psycopg.Error as exc:

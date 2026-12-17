@@ -54,7 +54,8 @@ def maintenance_connection(conninfo: str, *, actor: Optional[str] = None,
     its locks on the server anyway). ``actor`` and ``library_id`` name the
     request the run serves; a refused release is recorded in their name.
     """
-    conn = tls_check.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
+    conn = tls_check.connect(conninfo, actor=actor, library=library_id, autocommit=True,
+                             application_name=APPLICATION_NAME)
     try:
         for name, value in SESSION_SETTINGS.items():
             conn.execute("SELECT set_config(%s, %s, false)", (name, value))

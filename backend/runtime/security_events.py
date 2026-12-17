@@ -894,7 +894,7 @@ def skip_input_refusal() -> None:
 
 
 def record_input_refusal() -> None:
-    """A request answered 400 is a ``request.refused`` event (``invalid_input``), once per request."""
+    """A request answered 400 is a ``request.refused`` event (``invalid_input``) unless it recorded a refusal or failure."""
     if _REQUEST_REFUSED.get():
         return
     actor, library = _REQUEST_ACTOR.get()
@@ -1235,7 +1235,7 @@ def record(
     library: object = None,
 ) -> None:
     """Record one event. Never raises."""
-    if event is Event.REQUEST_REFUSED:
+    if outcome is not Outcome.SUCCESS:
         _REQUEST_REFUSED.set(True)
     try:
         _retry_attach()

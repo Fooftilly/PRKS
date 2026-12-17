@@ -272,6 +272,17 @@ class InputRefusalTests(_Isolated):
         security_events.record_input_refusal()
         self.assertEqual([line["reason"] for line in self.refusals()], ["invalid_input"])
 
+    def test_a_request_that_recorded_its_own_refusal_records_no_input_refusal(self) -> None:
+        security_events.begin_request("e" * 12)
+        security_events.record(Event.SETUP_COMPLETE, Outcome.REFUSED, reason="bootstrap_token_malformed")
+        security_events.record_input_refusal()
+        self.assertEqual(self.refusals(), [])
+        security_events.begin_request("f" * 12)
+        security_events.record(Event.ACCESS_GRANTED, Outcome.SUCCESS, reason="read_library", actor="U-1")
+        security_events.record_input_refusal()
+        self.assertEqual([line["reason"] for line in self.refusals()], ["invalid_input"])
+
+
 class InventoryTests(unittest.TestCase):
     def test_every_event_is_documented(self) -> None:
         doc = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "security-events.md")

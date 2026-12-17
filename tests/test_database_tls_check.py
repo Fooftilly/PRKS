@@ -10,6 +10,7 @@ import ssl
 import tempfile
 import threading
 import unittest
+import warnings
 from typing import Optional
 from unittest import mock
 
@@ -73,6 +74,7 @@ class _FakeServer:
 
     def __init__(self, test: unittest.TestCase, reply: bytes, cert_file: str, key_file: str) -> None:
         self.reply = reply
+        self.pair = (cert_file, key_file)
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(cert_file, key_file)
         self.sock = socket.create_server(("127.0.0.1", 0))
@@ -97,8 +99,19 @@ class _FakeServer:
                 conn.settimeout(10)
                 try:
                     conn.recv(8)
+                    if self.reply == b"silent":
+                        self.stop.wait(5)
+                        continue
                     conn.sendall(self.reply)
-                    if self.reply == b"S":
+                    if self.reply == b"S-tls1.1":
+                        old = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                        old.load_cert_chain(*self.pair)
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("ignore", DeprecationWarning)  # an old protocol on purpose
+                            old.minimum_version = old.maximum_version = ssl.TLSVersion.TLSv1_1
+                        with old.wrap_socket(conn, server_side=True) as tls:
+                            tls.recv(1)
+                    elif self.reply == b"S":
                         with self.context.wrap_socket(conn, server_side=True) as tls:
                             tls.recv(1)
                 except (OSError, ssl.SSLError):
@@ -125,7 +138,8 @@ class DatabaseTlsCheckTests(unittest.TestCase):
                 f"sslmode={sslmode} sslrootcert={root} connect_timeout=5")
 
     def assert_tls_event(self) -> None:
-        self.record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls")
+        self.record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls",
+                                            actor=None, library=None)
 
     def test_a_certificate_the_root_does_not_sign(self) -> None:
         server = _FakeServer(self, b"S", self.cert, self.key)
@@ -172,11 +186,33 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         server = _FakeServer(self, b"N", self.cert, self.key)
         self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, "/nonexistent/root.crt")))
 
-    def test_a_server_that_does_not_answer_is_no_event(self) -> None:
+    def test_a_closed_port_is_no_event(self) -> None:
         with socket.create_server(("127.0.0.1", 0)) as unused:
             port = unused.getsockname()[1]
         self.assertFalse(tls_check.server_fails_tls(
             f"host=127.0.0.1 port={port} sslmode=verify-full sslrootcert={self.cert}"))
+
+    def test_a_silent_server_is_no_event(self) -> None:
+        server = _FakeServer(self, b"silent", self.cert, self.key)
+        with mock.patch.object(tls_check, "CHECK_SECONDS", 0.5):
+            self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, self.cert)))
+
+    def test_a_reply_other_than_s_or_n_is_no_event(self) -> None:
+        for reply in (b"", b"E"):
+            with self.subTest(reply=reply):
+                server = _FakeServer(self, reply, self.cert, self.key)
+                self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, self.cert)))
+
+    def test_a_handshake_the_server_fails_after_s(self) -> None:
+        server = _FakeServer(self, b"S-tls1.1", self.cert, self.key)
+        self.assertTrue(tls_check.server_fails_tls(self.conninfo(server, self.cert)))
+
+    def test_connect_names_the_actor_and_library(self) -> None:
+        server = _FakeServer(self, b"S", self.cert, self.key)
+        with self.assertRaises(psycopg.OperationalError):
+            tls_check.connect(self.conninfo(server, self.untrusted_root), actor="U-1", library="L-1")
+        self.record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls",
+                                            actor="U-1", library="L-1")
 
     def test_a_connection_libpq_refuses_records_the_event_and_raises(self) -> None:
         server = _FakeServer(self, b"S", self.cert, self.key)
@@ -251,7 +287,8 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         config = DatabaseConfig(conninfo=self.conninfo(server, self.untrusted_root), pool_timeout_seconds=2.0)
         with self.assertRaises(DatabaseError):
             Database(config)
-        self.record.assert_any_call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls")
+        self.record.assert_any_call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls",
+                                    actor=None, library=None)
         self.record.reset_mock()
         database = Database(config, open_pool=False)
         with self.assertRaises(DatabaseError):

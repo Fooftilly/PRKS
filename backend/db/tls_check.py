@@ -78,11 +78,17 @@ def _fails_check(attempt: Mapping[str, Any], context: ssl.SSLContext, deadline: 
         with socket.create_connection((address, port), timeout=left) as sock:
             if not direct:
                 sock.sendall(_SSL_REQUEST)
-                if sock.recv(1) != b"S":
+                reply = sock.recv(1)
+                if reply == b"N":
                     return True
+                if reply != b"S":
+                    return False
             with context.wrap_socket(sock, server_hostname=host):
                 return False
-    except ssl.SSLCertVerificationError:
+    except (ssl.SSLEOFError, ssl.SSLZeroReturnError):
+        # A peer that hangs up mid-handshake says nothing about its TLS.
+        return False
+    except ssl.SSLError:
         return True
     except (OSError, ValueError):
         return False
@@ -118,7 +124,7 @@ def tls_failures_once(recorded: set[str]) -> Generator[None, None, None]:
         _RECORDED_IN_WAIT.reset(token)
 
 
-def record_tls_failure(conninfo: str) -> None:
+def record_tls_failure(conninfo: str, *, actor: Optional[str] = None, library: Optional[str] = None) -> None:
     """After a failed connection: a ``control.refused`` event when the server failed the TLS check. Never raises."""
     recorded = _RECORDED_IN_WAIT.get()
     if recorded is not None and _REASON in recorded:
@@ -129,18 +135,19 @@ def record_tls_failure(conninfo: str) -> None:
         if recorded is not None:
             recorded.add(_REASON)
         security_events.record(security_events.Event.CONTROL_REFUSED, security_events.Outcome.REFUSED,
-                               reason=_REASON)
+                               reason=_REASON, actor=actor, library=library)
     except Exception as exc:
         # The connection error stays the caller's outcome; only the event is lost.
         LOGGER.warning("database_tls_check_failed error=%s", type(exc).__name__)
 
 
-def connect(conninfo: str, **kwargs: Any) -> psycopg.Connection[TupleRow]:
-    """``psycopg.connect``; a failure is checked for a TLS failure."""
+def connect(conninfo: str, *, actor: Optional[str] = None, library: Optional[str] = None,
+            **kwargs: Any) -> psycopg.Connection[TupleRow]:
+    """``psycopg.connect``; a failure is checked for a TLS failure, recorded for ``actor`` and ``library``."""
     try:
         return psycopg.connect(conninfo, **kwargs)
     except psycopg.OperationalError:
-        record_tls_failure(conninfo)
+        record_tls_failure(conninfo, actor=actor, library=library)
         raise
 
 
