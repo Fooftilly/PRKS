@@ -342,6 +342,7 @@ class AppStartTests(WebStartTestCase):
         wait = kwargs.pop("wait", None)
         config = self.config(root)
         prepared = prks_app.prepare_identity(self.args(**kwargs), config, env)
+        self.addCleanup(prepared[0].close)
         bound = root_binding.open_storage_root(config, register=False, paired=True)
         self.addCleanup(bound.release)
         return prks_app.start_identity(prepared, bound, testing=True, wait=wait)
@@ -420,6 +421,24 @@ class AppStartTests(WebStartTestCase):
                     self.app_start(env, root)
                 record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
                                                reason="database_privilege", actor=None, library=None)
+
+    def test_a_refused_loopback_owner_session_is_one_control_refusal(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        name = self.database()
+        root = self.new_root()
+        self.bootstrap_and_release(name, root)
+        with psycopg.connect(self.harness.admin_conninfo(name)) as conn:
+            row = conn.execute(b"SELECT id FROM prks.libraries").fetchone()
+        assert row is not None
+        library_id = row[0]
+        self.revoke(name, "REVOKE INSERT ON prks.sessions FROM prks_runtime")
+        env = {"PRKS_AUTH": "loopback-owner", "PRKS_DATABASE_URL": self.harness.conninfo(name)}
+        with mock.patch.object(security_events, "record") as record:
+            self.exits(env, root)
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                       reason="database_privilege", actor=None, library=library_id)
 
     def test_a_refused_start_key_release_is_one_control_refusal_and_the_start_goes_on(self) -> None:
         from backend.runtime import security_events

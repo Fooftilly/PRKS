@@ -63,6 +63,17 @@ class BackupTestCase(ObjectsTestCase):
         self.addCleanup(run, f"GRANT {privilege} TO prks_runtime")
         return lambda: run(f"GRANT {privilege} TO prks_runtime")
 
+    def refuse_unlock_all(self) -> None:
+        """Refuse ``pg_advisory_unlock_all()`` to every role but the superuser until the test ends."""
+        admin = self.harness.admin_conninfo(self.sql("SELECT current_database() AS name")[0]["name"])
+
+        def run(statement: bytes) -> None:
+            with psycopg.connect(admin, autocommit=True) as conn:
+                conn.execute(statement)
+
+        run(b"REVOKE EXECUTE ON FUNCTION pg_catalog.pg_advisory_unlock_all() FROM PUBLIC")
+        self.addCleanup(run, b"GRANT EXECUTE ON FUNCTION pg_catalog.pg_advisory_unlock_all() TO PUBLIC")
+
     def member(self, result: BackupResult, name: str) -> bytes:
         with zipfile.ZipFile(result.path) as archive:
             return archive.read(name)
@@ -313,6 +324,18 @@ class ObjectSafetyTests(BackupTestCase):
         self.assertEqual(caught.exception.reason, "io")
         record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
                                        actor=None, library=self.actor.library_id)
+
+    def test_a_refused_lock_release_is_a_control_refusal_for_the_originator_and_the_backup_publishes(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        self.create(self.put())
+        self.refuse_unlock_all()
+        with mock.patch.object(security_events, "record") as record:
+            self.backup(originator=self.actor.user_id)
+        self.assertEqual([run["state"] for run in self.runs()], ["published"])
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                       actor=self.actor.user_id, library=self.actor.library_id)
 
     def test_verification_needs_no_free_space_for_the_archives_objects(self) -> None:
         self.create(self.put(b"x" * 4096))
