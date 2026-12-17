@@ -107,6 +107,36 @@ describe('Research Projects session', () => {
     expect(document.activeElement).toBe(filter)
   })
 
+  it('keeps the link search and its focus when a refresh leaves too few links to show it', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase())
+    const base = detail(4)
+    const links = Array.from({ length: 6 }, (_, i) => ({
+      ...base.links[0], id: 'RL-' + i, question_id: null, role: 'related', note: 'Note ' + i,
+      target: { ...base.links[0].target, id: 'W-' + i, label: 'Work ' + i },
+    }))
+    let served = links
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: { ...base, links: served } }) })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const filter = el.querySelector<HTMLInputElement>('.project-link-filter input')!
+    filter.focus()
+    filter.value = 'note 3'
+    filter.dispatchEvent(new Event('input'))
+    await flush()
+    served = links.slice(0, 4)
+    await refreshProjects()
+    await flush()
+    expect(el.querySelectorAll('[data-prks-project-link]')).toHaveLength(4)
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flush()
+    expect(el.querySelector('.project-link-filter input')).toBe(filter)
+    expect(document.activeElement).toBe(filter)
+    filter.blur()
+    await flush()
+    expect(el.querySelector('.project-link-filter')).toBeNull()
+  })
+
   it('names a linked Person who has no name', async () => {
     const base = detail(4)
     const served = {

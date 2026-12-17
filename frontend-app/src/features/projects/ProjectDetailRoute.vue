@@ -7,6 +7,7 @@ import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { useFocusHold } from '../../components/focusHold'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import PrksState from '../../components/PrksState.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -79,6 +80,7 @@ const linkGroups = computed(() => (project.value ? projectLinkGroups(project.val
 const projectLinkCount = computed(() => linkGroups.value.reduce((sum, group) => sum + group.links.length, 0))
 const linkFilterId = projectEditorDomId('linked-search')
 const linkQuery = ref('')
+const linkFilterFocus = useFocusHold()
 const matchingLinks = computed(() => {
   const query = linkQuery.value.trim()
   const ids = new Set<string>()
@@ -300,8 +302,9 @@ watch(project, refreshIcons, { flush: 'post' })
             @action="linkToProject"
           />
           <PrksNameFilter
-            v-if="projectLinkCount >= 5 || linkQuery"
+            v-if="projectLinkCount >= 5 || linkQuery || linkFilterFocus.held.value"
             v-model="linkQuery"
+            v-on="linkFilterFocus.listeners"
             class="project-link-filter"
             :input-id="linkFilterId"
             :label="t('projects.detail.searchLinks')"
