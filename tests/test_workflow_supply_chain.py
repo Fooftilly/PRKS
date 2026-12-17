@@ -6,6 +6,7 @@ import os
 import re
 import subprocess  # nosec B404 - runs the repository's pull script with a fake docker
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -290,12 +291,12 @@ class WorkflowSupplyChainTests(unittest.TestCase):
 class PullPostgresTests(unittest.TestCase):
     """scripts/ci/pull_postgres.sh against a fake docker CLI."""
 
-    PRIMARY = re.search(r'(?m)^PRIMARY="([^"]*)"$',
-                        (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")).group(1)
+    PRIMARY = _load(ROOT / "docker-compose.yml")["services"]["db"]["image"]
     MIRROR = f"mirror.gcr.io/library/{PRIMARY}"
     ECR = f"public.ecr.aws/docker/library/{PRIMARY}"
 
-    def _run(self, cached: set[str], served: set[str]) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    def _run(self, cached: set[str], served: set[str], stalled: frozenset[str] = frozenset(),
+             **limits: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
         with tempfile.TemporaryDirectory() as folder:
             bin_dir = Path(folder)
             log = bin_dir / "calls"
@@ -306,13 +307,16 @@ class PullPostgresTests(unittest.TestCase):
                 'ref="${@: -1}"\n'
                 'case "$1 $2" in\n'
                 f'  "image inspect") grep -qxF -- "$ref" "{bin_dir}/cached" ;;\n'
-                f'  "pull --quiet") grep -qxF -- "$ref" "{bin_dir}/served" ;;\n'
+                f'  "pull --quiet") grep -qxF -- "$ref" "{bin_dir}/stalled" && exec sleep 30\n'
+                f'    grep -qxF -- "$ref" "{bin_dir}/served" ;;\n'
                 "  *) exit 2 ;;\n"
                 "esac\n", encoding="utf-8")
             fake.chmod(0o755)
             (bin_dir / "cached").write_text("".join(f"{ref}\n" for ref in cached), encoding="utf-8")
             (bin_dir / "served").write_text("".join(f"{ref}\n" for ref in served), encoding="utf-8")
-            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PRKS_PULL_RETRY_SECONDS": "0"}
+            (bin_dir / "stalled").write_text("".join(f"{ref}\n" for ref in stalled), encoding="utf-8")
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PRKS_PULL_RETRY_SECONDS": "0",
+                   "GITHUB_ACTIONS": "true", **limits}
             result = subprocess.run(  # nosec B603 B607 - fixed argv
                 ["bash", str(ROOT / "scripts/ci/pull_postgres.sh")],
                 capture_output=True, text=True, env=env, check=False, timeout=60)
@@ -342,6 +346,37 @@ class PullPostgresTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertEqual(len([call for call in calls if call.startswith("pull")]), 6)
         self.assertIn("::error title=PostgreSQL image::", result.stderr)
+
+    def test_a_stalled_registry_gives_way_to_the_next(self):
+        started = time.monotonic()
+        result, calls = self._run(set(), {self.ECR}, frozenset({self.PRIMARY, self.MIRROR}),
+                                  PRKS_PULL_ATTEMPT_SECONDS="1", PRKS_PULL_BUDGET_SECONDS="20")
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.ECR}\n"))
+        self.assertEqual([call for call in calls if call.startswith("pull")],
+                         [f"pull --quiet {ref}" for ref in (self.PRIMARY, self.MIRROR, self.ECR)])
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_the_budget_ends_all_pulls(self):
+        started = time.monotonic()
+        result, calls = self._run(set(), set(), frozenset({self.PRIMARY, self.MIRROR, self.ECR}),
+                                  PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="3")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual([call for call in calls if call.startswith("pull")],
+                         [f"pull --quiet {ref}" for ref in (self.PRIMARY, self.MIRROR)])
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_the_second_round_waits_for_the_retry_delay(self):
+        started = time.monotonic()
+        result, calls = self._run(set(), set(), PRKS_PULL_RETRY_SECONDS="2")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(len([call for call in calls if call.startswith("pull")]), 6)
+        self.assertGreaterEqual(time.monotonic() - started, 2)
+
+    def test_a_local_pull_has_no_deadline(self):
+        script = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
+        self.assertIn('ATTEMPT_SECONDS="${PRKS_PULL_ATTEMPT_SECONDS:-0}"', script)
+        self.assertIn('BUDGET_SECONDS="${PRKS_PULL_BUDGET_SECONDS:-0}"', script)
+        self.assertNotRegex(script, r"(?m)^\s*timeout ")
 
 
 if __name__ == "__main__":

@@ -380,7 +380,7 @@ Repository workflows include CodeQL and static-analysis checks. Local tooling al
 
 The dependency gate verifies dependency declarations/vendor state as part of repository hygiene.
 
-CI jobs start PostgreSQL with the `.github/actions/postgres` step (or, in the runtime smoke, the upgrade check and `scripts/test-postgres`, `scripts/ci/pull_postgres.sh` directly), not with service containers: a service container cannot fall back when its pull fails. The script pulls the digest of `docker-compose.yml` from Docker Hub first. When Docker Hub refuses (its anonymous rate limit answers 429), it pulls the same digest from `mirror.gcr.io` and then from Amazon ECR Public, and it prints a warning that names the registry. An image already on the runner at that digest is used without a pull. One push starts about 14 PostgreSQL servers. `tests/test_workflow_supply_chain.py` keeps the digest in one place.
+CI jobs start PostgreSQL with the `.github/actions/postgres` step (or, in the runtime smoke, the upgrade check and `scripts/test-postgres`, `scripts/ci/pull_postgres.sh` directly), not with service containers: a service container cannot fall back when its pull fails. The script pulls the digest of `docker-compose.yml` from Docker Hub first. When Docker Hub refuses (its anonymous rate limit answers 429), it pulls the same digest from `mirror.gcr.io` and then from Amazon ECR Public, and it prints a warning that names the registry. An image already on the runner at that digest is used without a pull. In CI each pull may take 60 seconds and all pulls together 180 seconds, so a stalled registry cannot use the time of the next one or of the tests. Local runs have no deadline. One push starts about 14 PostgreSQL servers. `tests/test_workflow_supply_chain.py` keeps the digest in one place.
 
 [Import Linter](https://import-linter.readthedocs.io/) checks the backend import layers in [`.importlinter`](https://github.com/Fooftilly/PRKS/blob/master/.importlinter). Domain, database, storage, PDF, media, job and sync code never import the HTTP layer (`backend.api`, `backend.api_contract`, `backend.web`, `backend.server`). Domain, database, storage, PDF, media and job code never import `backend.sync`. `backend.db` imports no domain code. Controllers in `backend.api` and `backend.web` call domain commands. They never import `backend.db.database` or the `backend.db` package re-exports; `backend.db.errors` is allowed. Imports under `TYPE_CHECKING` do not count. The Fast Static Analysis job "Import Linter layer contracts (advisory)" runs it on every pull request. Locally:
 
@@ -416,7 +416,7 @@ scripts/test-postgres --profile
 scripts/test-postgres --profile --sizes 12,48,128 --repetitions 8
 ```
 
-The wrapper starts a disposable Docker PostgreSQL 18.6 server (digest-pinned in `scripts/test-postgres`) or a temporary local PostgreSQL 18+ cluster
+The wrapper starts a disposable Docker PostgreSQL 18.6 server (the image of `scripts/ci/pull_postgres.sh`, pinned to the `docker-compose.yml` digest) or a temporary local PostgreSQL 18+ cluster
 with `shared_preload_libraries=pg_stat_statements` and `compute_query_id=on`,
 creates a harness-owned migrated database and extension, seeds synthetic Works,
 then deletes the database and server. The profiler **refuses**
