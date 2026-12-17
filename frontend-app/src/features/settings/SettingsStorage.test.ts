@@ -82,6 +82,20 @@ describe('SettingsStorage', () => {
     expect(wrapper.text()).not.toContain('missing from the folder')
   })
 
+  it('puts warnings before the locations and clears them when Check again returns healthy data', async () => {
+    answer(200, { ...BODY, objects: { ...BODY.objects, missing: 1 } })
+    activateSettingsCategory('storage')
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.findAll('.prks-storage-warning, #prks-storage-locations')[0].classes()).toContain('prks-storage-warning')
+    const fetchMock = answer(200, BODY)
+    await wrapper.get('#prks-storage-refresh').trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.prks-storage-warning').exists()).toBe(false)
+    expect(wrapper.get('[data-prks-storage="missing"] dd').text()).toBe('0')
+  })
+
   it('warns about missing files and a network filesystem', async () => {
     answer(200, {
       ...BODY,
