@@ -2252,13 +2252,17 @@ class FolderPanelFilingTests(_BrowserE2E):
         def hold_catalogue(route):
             held.append(route)
 
-        page.route(catalogue, hold_catalogue)
         # The request event comes before the route callback: wait for the held route itself.
         page.expose_function("__prksHeldCatalogue", lambda: bool(held))
-        try:
+        with page.expect_response(catalogue):
             page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        edit = page.locator("#prks-folder-parent-edit-btn")
+        edit.wait_for()
+        # Held from here on: the Folder page's own catalogue read has answered.
+        page.route(catalogue, hold_catalogue)
+        try:
             with page.expect_request(catalogue):
-                page.locator("#prks-folder-parent-edit-btn").click()
+                edit.click()
             wait_for_async(page, "() => window.__prksHeldCatalogue()", message="the editor's catalogue read was not held")
             search = page.locator("#prks-folder-parent-search")
             search.fill("marsh")
