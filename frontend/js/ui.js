@@ -5793,7 +5793,8 @@ function renderWorkTagsChips(work, options = {}) {
 /* The latest Folder reload of each tab: an older read that lands later must not roll back a newer one. */
 const prksFolderReloads = new WeakMap();
 
-/* `options.keepPanel`: when it answers true after the read, the Folder and its route update but the right panel stays. */
+/* `options.keepPanel`: when it answers true after the read, the Folder and its route update but the right panel stays.
+ * `options.requireIncoming`: a pending filing into the Folder that no catalogue can show fails the reload. */
 async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken, options) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (entityType === 'work') {
@@ -5814,7 +5815,17 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         if (failed && failed.status !== 404) throw new Error(failed.message);
         if (!ctx || ctx.destroyed) return;
         // The route shows pending filings and moves; a raw server read must not undo them on screen.
-        const folder = _tf ? await prksProjectFolderDetail(_tf, await prksDurableOperationsOrNone()) : _tf;
+        let folder = _tf;
+        try {
+            if (_tf) {
+                folder = await prksProjectFolderDetail(_tf, await prksDurableOperationsOrNone(), {
+                    requireIncoming: options?.requireIncoming === true,
+                });
+            }
+        } catch (error) {
+            if (!newest()) return;
+            throw error;
+        }
         if (ctx.destroyed || !newest()) return;
         const liveFolder = ctx.getEntity ? ctx.getEntity('folder') : null;
         if (!liveFolder || String(liveFolder.id) !== String(entityId)) return;
@@ -6204,7 +6215,7 @@ async function mountFolderLibraryAttachControls(folder) {
             return !replaced;
         };
         try {
-            await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel });
+            await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel, requireIncoming: true });
         } catch {
             if (!owns()) return;
             report(filingId, prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed'));

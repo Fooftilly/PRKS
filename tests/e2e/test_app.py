@@ -1648,6 +1648,25 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate("() => { const fail = window.__failRefresh; window.__failRefresh = null; fail(); }")
 
     @staticmethod
+    def _drop_injected_connection_failures(collector, url_suffix, count):
+        """Remove the records of exactly `count` connections this test dropped for one URL."""
+        for records, matches in (
+            (collector.failed_requests, lambda record: record.startswith("GET ") and record.endswith(url_suffix)),
+            (
+                collector.console_errors,
+                lambda record: "ERR_CONNECTION_FAILED" in record and record.endswith(url_suffix + ")"),
+            ),
+        ):
+            dropped = 0
+            kept = []
+            for record in records:
+                if dropped < count and matches(record):
+                    dropped += 1
+                else:
+                    kept.append(record)
+            records[:] = kept
+
+    @staticmethod
     def _drop_injected_503s(collector, path, url_suffix, count):
         """Remove the records of exactly `count` 503 answers this test injected for one URL."""
         record = "GET %s -> 503" % path
@@ -1872,6 +1891,10 @@ class FolderPanelFilingTests(_BrowserE2E):
         search.wait_for(state="detached")
         page.evaluate("() => window.__finishAdd()")
         page.wait_for_function("() => window.__refreshed === 1")
+        page.wait_for_function(
+            "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+            arg=_server.ids["work_b"],
+        )
 
     def test_folder_library_keeps_a_reopened_picker_when_an_old_refresh_lands(self):
         _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
@@ -2189,6 +2212,12 @@ class FolderPanelFilingTests(_BrowserE2E):
             refused.append(route.request.url)
             route.fulfill(status=503, content_type="application/json", body='{"detail":"busy"}')
 
+        dropped = []
+
+        def drop_browse(route):
+            dropped.append(route.request.url)
+            route.abort("connectionfailed")
+
         # With the filing pending, the panel refresh needs the browse catalogue.
         page.route("**/api/sync/operations", hold_sync)
         page.route("**/api/works?projection=browse*", refuse_browse)
@@ -2199,8 +2228,19 @@ class FolderPanelFilingTests(_BrowserE2E):
             self.assertEqual(results.locator(".folder-choice").count(), 0)
             page.unroute("**/api/works?projection=browse*", refuse_browse)
             self._drop_injected_503s(collector, "/api/works", "/api/works?projection=browse", len(refused))
+            # A lost connection with no cached catalogue cannot show the incoming Work either.
+            page.route("**/api/works?projection=browse*", drop_browse)
+            refresh = results.get_by_role("button", name="Refresh folder")
+            refresh.click()
+            page.wait_for_function("() => !!document.querySelector('#prks-folder-library-results button:enabled')")
+            self.assertTrue(dropped)
+            self.assertEqual(
+                page.locator("#prks-folder-library-outcome").text_content(), "Added. Could not refresh the folder."
+            )
+            page.unroute("**/api/works?projection=browse*", drop_browse)
+            self._drop_injected_connection_failures(collector, "/api/works?projection=browse", len(dropped))
             old_search = search.element_handle()
-            results.get_by_role("button", name="Refresh folder").click()
+            refresh.click()
             page.wait_for_function("el => !el.isConnected", arg=old_search)
             search.fill("E2E")
             row = results.locator(".folder-choice", has_text=WORK_B_TITLE)

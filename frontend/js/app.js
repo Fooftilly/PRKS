@@ -1373,10 +1373,20 @@ async function prksProjectFolderDetail(serverFolder, ops, options) {
      * one place a row for a file moved in can come from, and a device with
      * nothing pending must not pay for it. */
     let filedWorks = [];
-    if (prksPendingWorkFolders(ops).size) {
+    const filings = prksPendingWorkFolders(ops);
+    if (filings.size) {
         const browse = await prksOfflineWorksBrowseFetch(opts.signal, { routeDisplay: opts.routeDisplay === true });
         if (stale()) return null;
-        filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
+        filedWorks = prksResolveOfflineWorksBrowse(browse);
+        if (!filedWorks && opts.requireIncoming) {
+            const present = new Set((serverFolder.works || []).map(work => String(work && work.id)));
+            for (const [workId, folderId] of filings) {
+                if (folderId === serverFolder.id && !present.has(workId)) {
+                    throw new Error('The works catalogue is unavailable.');
+                }
+            }
+        }
+        filedWorks = filedWorks || [];
     }
     let folder = prksEffectiveFolderDetail(serverFolder, ops, filedWorks);
     // A queued move changes parent_id before the server's nested parent link
