@@ -280,6 +280,7 @@ def bootstrap_testing_instance(
     try:
         prove_testing_database(db.config.conninfo)
     except TestingDatabaseRefused as exc:
+        record_privilege_refusal(exc, None, None)
         raise RootPairingRefused(exc.reason, exc.message) from None
     owner = root_pairing.OwnerSpec(
         login_name=TESTING_OWNER_LOGIN,

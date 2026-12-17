@@ -28,7 +28,7 @@ from psycopg import sql
 import prks_app
 from backend.db.migrate import SCHEMA_DIR, load_schema_files, migrate, verify_schema
 from backend.db.testing_guard import prove_testing_pair
-from backend.domain.identity import root_pairing, sessions
+from backend.domain.identity import root_pairing, sessions, web_start
 from backend.domain.identity.login_limiter import LimiterConfigError
 from backend.domain.identity.sessions import SessionConfigError, SessionLifetime
 from backend.domain.identity.web_start import (
@@ -39,6 +39,8 @@ from backend.domain.identity.web_start import (
     settings_from_env,
     start_web_identity,
 )
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.web.hosts import parse_request_origin
 from backend.storage import root_binding
 from backend.storage.config import StorageConfig
@@ -282,12 +284,31 @@ class StartTests(WebStartTestCase):
 
         comment(None)
         try:
-            self.refused("not_a_testing_database", start_web_identity, db,
-                         self.web_settings(AuthMode.LOOPBACK_OWNER), root=root, lease=self.lease(root), testing=True)
+            with mock.patch.object(security_events, "record") as record:
+                self.refused("not_a_testing_database", start_web_identity, db,
+                             self.web_settings(AuthMode.LOOPBACK_OWNER), root=root, lease=self.lease(root),
+                             testing=True)
+            record.assert_not_called()
             with psycopg.connect(conninfo) as conn:
                 self.assertIsNone(conn.execute("SELECT id FROM prks.instance").fetchone())
         finally:
             comment(marker)
+
+    def test_a_refused_proof_before_the_testing_bootstrap_is_one_control_refusal(self) -> None:
+        name = self.database()
+        root = self.new_root()
+        prove = web_start.prove_testing_database
+
+        def revoked_then_prove(conninfo: str) -> str:
+            with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as conn:
+                conn.execute(b"REVOKE SELECT ON prks.instance FROM prks_runtime")
+            return prove(conninfo)
+
+        with mock.patch.object(web_start, "prove_testing_database", revoked_then_prove), \
+                mock.patch.object(security_events, "record") as record:
+            self.refused("database_unavailable", self.web_start, name, root, AuthMode.LOOPBACK_OWNER)
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                       reason="database_privilege", actor=None, library=None)
 
     def test_a_foreign_root_is_refused_in_every_mode(self) -> None:
         name, _root = self.ready()

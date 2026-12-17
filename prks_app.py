@@ -531,6 +531,9 @@ def schema_on_start(db, owner_conninfo, *, testing=False):
             migrate(owner_conninfo, prove_target=functools.partial(prove_owner_session, runtime_conninfo=db.config.conninfo))
         credentials = verify_schema(db.config.conninfo)
     except TestingDatabaseRefused as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         db.close()
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
