@@ -445,6 +445,8 @@ def start_identity(prepared, bound_root, *, testing, wait=None):
     ``ready`` the process waits (``wait``, a :class:`SetupWait`); a stop
     requested meanwhile exits with status 0, and every refusal with 2.
     """
+    from backend.db.errors import DatabaseError
+    from backend.domain.identity.authorization import record_privilege_refusal
     from backend.domain.identity.errors import RootPairingRefused
     from backend.domain.identity.web_start import start_web_identity
 
@@ -455,6 +457,9 @@ def start_identity(prepared, bound_root, *, testing, wait=None):
             testing=testing, wait_for_setup=wait,
             setup_settled=wait.settled if wait is not None else None,
         )
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, None)
+        raise
     except RootPairingRefused as exc:
         if wait is not None:
             # A setup request still in flight finishes before its database
@@ -570,6 +575,9 @@ def start_jobs(auth, environ=None):
     except DatabaseConfigError as exc:
         print(f"PRKS cannot start its job worker: {exc.message}", file=sys.stderr)
     except DatabaseError as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         print(f"PRKS cannot start its job worker: {unreachable_reason(exc)}", file=sys.stderr)
     auth.db.close()
     raise SystemExit(2)

@@ -55,7 +55,9 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from backend.db.library_isolation import enter_library
-from backend.domain.identity.authorization import ORIGINATOR_ROLE_SQL, Capability, role_grants
+from backend.domain.identity.authorization import (
+    ORIGINATOR_ROLE_SQL, Capability, record_privilege_refusal, role_grants,
+)
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.format import (
     BACKUP_EXTENSION,
@@ -183,14 +185,15 @@ class _Lease:
         self._renewed = self._clock()
 
 
-def _fail_run(conninfo: str, library_id: str, run_id: uuid.UUID, reason: str, message: str) -> None:
+def _fail_run(conninfo: str, library_id: str, run_id: uuid.UUID, reason: str, message: str,
+              originator: Optional[str]) -> None:
     """Mark the run failed on a fresh connection; best effort, recovery handles the rest."""
     try:
         with psycopg.connect(conninfo, autocommit=True) as conn, conn.transaction():
             enter_library(conn, library_id)
             conn.execute(_FAIL_SQL, (reason[:64], message, run_id))
-    except psycopg.Error:
-        pass
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, originator, library_id)
 
 
 # -- snapshot ---------------------------------------------------------------------------------
@@ -472,7 +475,7 @@ def write_backup(
                 reason, message = "io", "The backup archive could not be written."
             else:
                 reason, message = "internal", "The backup failed."
-            _fail_run(conninfo, library_id, run_id, reason, message)
+            _fail_run(conninfo, library_id, run_id, reason, message, originator)
             try:
                 os.unlink(path)
             except FileNotFoundError:

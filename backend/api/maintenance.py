@@ -201,7 +201,8 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
                                              ctx.library_id, owner_user_id=ctx.user_id,
                                              staging_dir=backup_jobs.restore_dir(root),
                                              expected_epoch=ctx.epoch,
-                                             step_up_session=ctx.session_id if ctx.step_up else None)
+                                             step_up_session=ctx.session_id if ctx.step_up else None,
+                                             actor=ctx.user_id)
     except restore.RestoreFailed as exc:
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
         record_privilege_refusal(exc, ctx.user_id, ctx.library_id)

@@ -399,6 +399,43 @@ class AppStartTests(WebStartTestCase):
         other = self.new_root("other")
         self.exits({"PRKS_AUTH": "loopback-owner", **url}, other)  # not this database's root
 
+    def revoke(self, name: str, statement: str) -> None:
+        with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as conn:
+            conn.execute(statement.encode())
+
+    def test_a_statement_refused_after_pairing_is_one_control_refusal(self) -> None:
+        from backend.db.errors import DatabaseError
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        for table, privilege in (("libraries", "SELECT ON prks.libraries"), ("sessions", "UPDATE ON prks.sessions")):
+            with self.subTest(privilege=privilege):
+                name = self.database()
+                root = self.new_root(table)
+                self.bootstrap_and_release(name, root)
+                self.revoke(name, f"REVOKE {privilege} FROM prks_runtime")
+                env = {"PRKS_AUTH": "session", "PRKS_DATABASE_URL": self.harness.conninfo(name)}
+                with mock.patch.object(security_events, "record") as record, \
+                        self.assertRaises(DatabaseError):
+                    self.app_start(env, root)
+                record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                               reason="database_privilege", actor=None, library=None)
+
+    def test_a_refused_start_key_release_is_one_control_refusal_and_the_start_goes_on(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        name = self.database()
+        root = self.new_root()
+        self.bootstrap_and_release(name, root)
+        self.revoke(name, "REVOKE EXECUTE ON FUNCTION pg_catalog.pg_advisory_unlock(bigint) FROM PUBLIC")
+        env = {"PRKS_AUTH": "session", "PRKS_DATABASE_URL": self.harness.conninfo(name)}
+        with mock.patch.object(security_events, "record") as record:
+            auth = self.app_start(env, root)
+        self.addCleanup(auth.db.close)
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                       reason="database_privilege", actor=None, library=None)
+
     def empty_database(self, label: str) -> str:
         name = self.harness.create_database(label, empty=True)
         self.addCleanup(self.harness.drop_database, name)

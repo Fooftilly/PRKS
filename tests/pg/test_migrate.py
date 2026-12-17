@@ -450,20 +450,27 @@ class MigrateTests(EmptyDatabaseTestCase):
             ("worker", lambda: worker._check_schema(db, SCHEMA_DIR), worker.StartRefused),
             ("web", lambda: prks_app.schema_on_start(web_db, None), SystemExit),
         )
+        from backend.db import migrate as migrate_module
+
         # Each statement of the check in order: the session's role, the ledger, the password expiry.
+        # The counts are the calls of the ledger read and the expiry read that the refused stage reaches.
         stages = (
-            ("role", "SELECT ON pg_catalog.pg_roles", "PUBLIC"),
-            ("ledger", "SELECT ON prks.schema_migrations", "prks_runtime"),
-            ("expiry", "SELECT ON pg_catalog.pg_database", "PUBLIC"),
+            ("role", "SELECT ON pg_catalog.pg_roles", "PUBLIC", (0, 0)),
+            ("ledger", "SELECT ON prks.schema_migrations", "prks_runtime", (1, 0)),
+            ("expiry", "EXECUTE ON FUNCTION pg_catalog.isfinite(timestamptz)", "PUBLIC", (1, 1)),
         )
-        for stage, privilege, grantee in stages:
+        for stage, privilege, grantee, reached in stages:
             self.admin_query(f"REVOKE {privilege} FROM {grantee}")
             try:
                 for name, start, refused in starts:
                     with self.subTest(stage=stage, start=name):
                         with mock.patch.object(security_events, "record") as record, \
+                                mock.patch.object(migrate_module, "_applied", wraps=migrate_module._applied) as ledger, \
+                                mock.patch.object(migrate_module, "read_role_expiries",
+                                                  wraps=migrate_module.read_role_expiries) as expiry, \
                                 self.assertRaises(refused) as caught, contextlib.redirect_stderr(io.StringIO()):
                             start()
+                        self.assertEqual((ledger.call_count, expiry.call_count), reached)
                         record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
                                                        reason="database_privilege", actor=None, library=None)
                         if isinstance(caught.exception, worker.StartRefused):
