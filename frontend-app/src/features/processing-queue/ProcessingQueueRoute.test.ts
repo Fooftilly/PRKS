@@ -64,6 +64,29 @@ describe('Processing queue page', () => {
     view.unmount()
   })
 
+  it('keeps the next surviving PDF active when one change removes several', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b', 'c', 'd', 'e', 'f'].map(id => processingItemRow({ id, original_filename: id + '.pdf' })),
+      nextCursor: null,
+    })
+    const queue = new ProcessingQueue(api)
+    const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    const current = () => view.get('[aria-current="true"]').text()
+    await view.get('[data-processing-next]').trigger('click')
+    expect(current()).toContain('b.pdf')
+    queue.state.items.splice(0, 2)
+    await flushPromises()
+    expect(current()).toContain('c.pdf')
+    for (let i = 0; i < 3; i++) await view.get('[data-processing-next]').trigger('click')
+    expect(current()).toContain('f.pdf')
+    queue.state.items.splice(2, 2)
+    await flushPromises()
+    expect(current()).toContain('d.pdf')
+    view.unmount()
+  })
+
   it('hands focus to the other step button when one end is reached', async () => {
     const { api } = deferredImports()
     vi.mocked(api.list).mockResolvedValue({
