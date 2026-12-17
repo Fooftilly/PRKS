@@ -263,6 +263,9 @@ def refuse_untested_pair(runtime_conninfo, owner_conninfo):
     try:
         return prove_testing_pair(runtime_conninfo, owner_conninfo)
     except TestingDatabaseRefused as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
 
@@ -278,6 +281,9 @@ def refuse_untested_database(conninfo):
     try:
         return prove_testing_database(conninfo)
     except TestingDatabaseRefused as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
 
@@ -652,6 +658,10 @@ def run_role(role, argv):
     root = os.path.realpath(config.root)
     testing = config.mode == "testing"
     refuse_source_checkout(testing)
+    from backend.runtime import process_roles, security_events
+
+    # Before the testing check, which records a refused statement. Neither role sets the log policy.
+    security_events.configure(role, environ={})
     testing_runtime = None
     open_database = None
     if testing:
@@ -679,11 +689,8 @@ def run_role(role, argv):
             proven = refuse_untested_database(conninfo)
         if proven is not None:
             open_database = proven_database(proven, "web" if role == "migrate" else "worker")
-    from backend.runtime import process_roles, security_events
-
     if role == "migrate":
-        # Its start check records refusals; it never attaches the security log file.
-        security_events.configure("migrate", environ={})
+        # It never attaches the security log file.
         return process_roles.run_migrate(
             root=root, testing=testing, testing_runtime_conninfo=testing_runtime, open_database=open_database
         )
@@ -692,8 +699,6 @@ def run_role(role, argv):
 
     from backend.runtime.log_config import stderr_handler, stderr_log_level
 
-    # The web service owns the root's log policy; the worker follows whatever it stores.
-    security_events.configure("worker", environ={})
     logging.basicConfig(level=stderr_log_level(), handlers=[stderr_handler()])
     return process_roles.run_worker(root=root, testing=testing, open_database=open_database,
                                     attach_security_log=security_events.attach_file)
