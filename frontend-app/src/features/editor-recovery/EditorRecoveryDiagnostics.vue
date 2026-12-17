@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCopyFeedback } from '../copy-feedback'
 /**
  * Settings → Diagnostics: browser-local editor recovery drafts (#466 slice 5).
  *
@@ -54,7 +55,6 @@ type Row =
 
 interface PageHelpers {
   prksEditorRecovery?: { diagnostics?: () => RecoveryDiagnostics | null }
-  prksCopyTextToClipboard?: (text: string) => Promise<void>
   prksConfirmDialog?: (options: { title: string; message: string; confirmLabel: string; cancelLabel?: string; danger: boolean }) => Promise<boolean>
   requestModalClose?: (reason: string) => boolean
 }
@@ -85,6 +85,7 @@ const loading = ref(false)
 const loadFailed = ref(false)
 const busyKey = ref<string | null>(null)
 const opened = ref<Record<string, { text: string; truncated: boolean }>>({})
+const { result: copied, copyText: copyRow, clear: clearCopy } = useCopyFeedback()
 const rowMessage = shallowRef<Record<string, LiveText>>({})
 const listMessage = shallowRef<LiveText>(NO_TEXT)
 
@@ -114,6 +115,7 @@ async function load(): Promise<void> {
     loading.value = false
   }
   opened.value = {}
+  clearCopy()
   rowMessage.value = {}
 }
 
@@ -158,6 +160,7 @@ function canReadText(row: Row): boolean {
 }
 
 function setMessage(row: Row, text: LiveText): void {
+  if (copied.value?.id === row.key) clearCopy()
   rowMessage.value = { ...rowMessage.value, [row.key]: text }
 }
 
@@ -201,10 +204,8 @@ async function copyText(row: Row): Promise<void> {
   try {
     const text = await readText(row)
     if (text === null) return
-    const copy = page().prksCopyTextToClipboard
-    if (!copy) throw new Error('Copy is unavailable')
-    await copy(text)
-    setMessage(row, () => t('editorRecovery.diagnostics.copied'))
+    setMessage(row, NO_TEXT)
+    await copyRow(row.key, text)
   } catch {
     setMessage(row, () => t('editorRecovery.diagnostics.copyFailed'))
   } finally {
@@ -365,7 +366,10 @@ async function discard(row: Row): Promise<void> {
             @click="discard(row)"
           >{{ t('editorRecovery.review.discard') }}</PrksButton>
         </div>
-        <PrksInlineMessage v-if="rowMessage[row.key]?.()" status data-prks-role="editor-recovery-diag-row-message">{{ rowMessage[row.key]?.() }}</PrksInlineMessage>
+        <PrksInlineMessage v-if="copied?.id === row.key" status data-prks-role="editor-recovery-diag-row-message">
+          {{ copied.ok ? t('editorRecovery.diagnostics.copied') : t('editorRecovery.diagnostics.copyFailed') }}
+        </PrksInlineMessage>
+        <PrksInlineMessage v-else-if="rowMessage[row.key]?.()" status data-prks-role="editor-recovery-diag-row-message">{{ rowMessage[row.key]?.() }}</PrksInlineMessage>
         <label v-if="opened[row.key]" class="editor-recovery-diag__text-wrap">
           <span class="prks-sr-only">{{ t('editorRecovery.review.recoveredText') }}</span>
           <textarea class="prks-input editor-recovery-diag__text" readonly :value="opened[row.key]!.text" data-prks-role="editor-recovery-diag-text"></textarea>
