@@ -16,6 +16,8 @@
  * Settings, closes the key first.
  */
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import {
   MAX_CSL_BYTES, closeStyleImport, deleteImportedStyle, importStyle, type ImportedStyleSummary,
@@ -316,13 +318,15 @@ watch(settingsActiveCategory, (category) => {
         :disabled="busy"
         @click="retry"
       >{{ t('settings.export.imported.retry') }}</PrksButton>
-      <PrksButton
+      <PrksDisclosureButton
         variant="ghost"
-        icon="circle-help"
-        aria-controls="prks-csl-help"
-        :aria-expanded="helpOpen"
+        controls="prks-csl-help"
+        :expanded="helpOpen"
         @click="helpOpen = !helpOpen"
-      >{{ t('settings.export.imported.help') }}</PrksButton>
+      >
+        <PrksIcon class="prks-btn__icon" name="circle-help" size="nav" />
+        {{ t('settings.export.imported.help') }}
+      </PrksDisclosureButton>
     </div>
     <div v-show="helpOpen" id="prks-csl-help">
       <I18nText tag="p" class="prks-settings-hint" keypath="settings.export.imported.hint">
