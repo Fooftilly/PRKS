@@ -1107,7 +1107,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     const editorStill = () => folderStill() && document.getElementById('prks-work-folder-search') === input;
     async function assignToNewFolderAndRefresh(newFolderId, message) {
         if (!editorStill() || typeof patchWorkFolder !== 'function') return;
-        const coherenceToken = await patchWorkFolder(wid, newFolderId, folderStill);
+        const coherenceToken = await patchWorkFolder(wid, newFolderId, editorStill);
         if (!editorStill()) return;
         folderRows = await fetchFolders();
         if (!Array.isArray(folderRows)) folderRows = [];

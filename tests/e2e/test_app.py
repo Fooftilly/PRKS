@@ -1779,6 +1779,57 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(search.input_value(), "marsh")
         self.assertEqual(page.locator("#prks-work-folder-edit-btn").get_attribute("aria-expanded"), "true")
 
+    def test_work_folder_create_files_nothing_after_the_editor_reopens_during_the_filing_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        work_a = server.ids["work_a"]
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", work_a)
+        # The filing's folder-state read waits; every durable filing is counted.
+        page.evaluate(
+            """() => {
+                const observed = window.prksAcknowledgedWorkFolder;
+                window.prksAcknowledgedWorkFolder = (...args) => {
+                    window.prksAcknowledgedWorkFolder = observed;
+                    return new Promise(resolve => {
+                        window.__releaseObserved = () => {
+                            const answer = observed(...args);
+                            resolve(answer);
+                            return answer;
+                        };
+                    });
+                };
+                const file = window.prksSetWorkFolderDurably;
+                window.__durableFilings = 0;
+                window.prksSetWorkFolderDurably = (...args) => { window.__durableFilings += 1; return file(...args); };
+            }"""
+        )
+        edit = page.locator("#prks-work-folder-edit-btn")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
+        old_search = search.element_handle()
+        edit.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        # The held read itself, then one task: the old handler's continuation runs in between.
+        page.evaluate(
+            """async () => {
+                await window.__releaseObserved();
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }"""
+        )
+        self.assertEqual(page.evaluate("() => window.__durableFilings"), 0)
+        filings = page.evaluate(
+            """async id => (await prksReadDurableOperations() || [])
+                .filter(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id).length""",
+            work_a,
+        )
+        self.assertEqual(filings, 0)
+
     def test_work_folder_set_waits_for_the_new_folder_filing(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
