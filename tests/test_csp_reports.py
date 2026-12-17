@@ -191,6 +191,25 @@ class CspReportTests(unittest.TestCase):
                 self.assertEqual(response.status, expected)
                 self.assertEqual(csp_reports._BUDGET._used, 1 if expected == 204 else 0)
 
+    def test_the_server_joins_matching_lengths_and_refuses_conflicting_ones(self) -> None:
+        data = json.dumps(LEGACY).encode()
+        for lengths, expected in (((len(data), len(data)), 204), ((len(data), len(data) + 1), 400)):
+            with self.subTest(lengths=lengths):
+                conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)
+                try:
+                    conn.putrequest("POST", "/csp-report")
+                    conn.putheader("Content-Type", "application/csp-report")
+                    for length in lengths:
+                        conn.putheader("Content-Length", str(length))
+                    # The server refuses conflicting lengths at the head: a body sent after that can meet a reset.
+                    conn.endheaders(data if expected == 204 else None)
+                    response = conn.getresponse()
+                    response.read()
+                finally:
+                    conn.close()
+                self.assertEqual(response.status, expected)
+        self.assertEqual(self.record.call_count, 1)
+
     def test_a_flush_timer_that_cannot_start_keeps_the_count_and_the_next_drop_retries(self) -> None:
         now, timers, failures = [0.0], _Timers(), [RuntimeError("can't start new thread")]
 

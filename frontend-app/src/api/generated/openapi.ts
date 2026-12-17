@@ -19559,7 +19559,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not a report, an invalid or repeated Content-Length, or the body ended before Content-Length. */
+            /** @description Not a report, an invalid or conflicting Content-Length, or the body ended before Content-Length. */
             400: {
                 headers: {
                     [name: string]: unknown;

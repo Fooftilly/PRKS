@@ -201,7 +201,7 @@ _CONTRACT = Operation(
     "cspReport", "Receive a Content Security Policy violation report", "probes",
     {204: Reply("Received. Each report is one csp.violation event naming the directive, within the "
                 "per-process limit.", headers={"Cache-Control": Header("Always no-store.")}),
-     400: plain("Not a report, an invalid or repeated Content-Length, or the body ended before Content-Length."),
+     400: plain("Not a report, an invalid or conflicting Content-Length, or the body ended before Content-Length."),
      408: plain("The body stalled."),
      411: plain("No Content-Length."),
      413: plain(f"Larger than {MAX_REPORT_BYTES} bytes."),
