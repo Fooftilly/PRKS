@@ -689,6 +689,17 @@ class AdminBackupRestoreTests(RootPairingTestCase):
                 self.assertEqual(os.listdir(backup_jobs.archive_dir(self.root)), [])
         self.assertEqual(self.events, [])
 
+    def test_backup_refuses_another_spelling_of_the_swept_directory(self) -> None:
+        from unittest import mock
+
+        # A case-insensitive volume keeps the spelling it was given; an unresolved "." stands in for that here.
+        alias = os.path.join(self.root, ".", os.path.relpath(backup_jobs.archive_dir(self.root), self.root))
+        with mock.patch.object(admin.os.path, "realpath", side_effect=lambda path: path):
+            code, _out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", alias)
+        self.assertEqual(code, admin.EXIT_USAGE)
+        self.assertIn(".prks-maintenance", err)
+        self.assertEqual(os.listdir(backup_jobs.archive_dir(self.root)), [])
+
     def test_backup_refuses_a_missing_out_directory_and_an_unknown_library(self) -> None:
         code, _out, _err = self.run_cli("backup", "--library", self.boot.library_id,
                                         "--out", os.path.join(self.out, "nope"))

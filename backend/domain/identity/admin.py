@@ -984,6 +984,23 @@ def _maintenance_storage(root: str) -> StorageBackend:
     return storage
 
 
+def _within(path: str, directory: str) -> bool:
+    """Whether ``path`` is ``directory`` or inside it, by file identity: a name check misses aliases such as case."""
+    try:
+        target = os.stat(directory)
+    except FileNotFoundError:
+        return False
+    current = path
+    while True:
+        found = os.stat(current)
+        if (found.st_dev, found.st_ino) == (target.st_dev, target.st_ino):
+            return True
+        parent = os.path.dirname(current)
+        if parent == current:
+            return False
+        current = parent
+
+
 def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Write a verified backup of ``--library`` into ``--out`` (§11.4)."""
     from backend.domain.maintenance import backup
@@ -999,8 +1016,7 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
 
     def run() -> int:
         root = _real_root(args.root)
-        managed = os.path.join(root, backup_jobs.MAINTENANCE_DIRNAME)
-        if out == managed or out.startswith(managed + os.sep):
+        if _within(out, os.path.join(root, backup_jobs.MAINTENANCE_DIRNAME)):
             # The worker deletes what it finds there: Settings archives after a day, staged uploads after an hour.
             io.refuse("Choose an --out directory outside the data root's .prks-maintenance directory.")
             return EXIT_USAGE

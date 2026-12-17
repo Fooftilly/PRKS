@@ -55,7 +55,7 @@ class SweepFailures:
         elif isinstance(exc, OSError) and exc.errno is not None:
             reason = errno.errorcode.get(exc.errno, "EIO")
         else:
-            reason = type(exc).__name__
+            reason = safe_error_type(exc)
         self.first = self.first or reason
         self.count += 1
 
