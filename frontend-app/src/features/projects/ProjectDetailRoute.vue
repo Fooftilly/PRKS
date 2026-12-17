@@ -24,6 +24,7 @@ import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
 import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
+import { jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
   projectId: string
@@ -44,11 +45,7 @@ const sections = [
 ] as const
 
 function jumpTo(section: typeof sections[number][0]): void {
-  const target = rootEl.value?.querySelector<HTMLElement>('[aria-labelledby="prks-project-' + section + '-h"]')
-  if (!target) return
-  target.tabIndex = -1
-  target.focus({ preventScroll: true })
-  target.scrollIntoView?.({ block: 'start' })
+  jumpToSection(rootEl.value?.querySelector<HTMLElement>('[aria-labelledby="prks-project-' + section + '-h"]'))
 }
 
 function onViewGraph(): void {

@@ -37,6 +37,7 @@ export interface MessageParams {
   'arguments.detail.pagesShort': { pages: string | number }
   'arguments.detail.respondsTo': never
   'arguments.detail.responses': never
+  'arguments.detail.sectionCount': { count: string | number; section: string | number }
   'arguments.detail.sources': never
   'arguments.detail.sourcesHelp': never
   'arguments.detail.unavailable': never
