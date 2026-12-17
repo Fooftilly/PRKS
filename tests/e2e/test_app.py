@@ -1908,6 +1908,148 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def _open_work_folder_editor_before_tidal(self, page, server):
+        """Open Work A's folder editor, then let another client create "Tidal"."""
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        return page.evaluate(
+            """async () => (await (await prksRequest('/api/folders', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: 'Tidal', parent_id: null }),
+            })).json()).id"""
+        )
+
+    @staticmethod
+    def _wait_for_create_refusal(page, collector):
+        refused = page.evaluate(
+            """async () => (await prksReadDurableOperations()).find(op => op.operation === 'CREATE_FOLDER').entity_id"""
+        )
+        wait_for_async(
+            page,
+            """async id => (await prksDurableOperationsOrNone() || [])
+                .some(op => op.entity_id === id && op.status === 'conflict')""",
+            arg=refused,
+            message="sync never refused the duplicate create",
+        )
+        conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+        collector.console_errors.remove(conflict)
+        return refused
+
+    def test_work_folder_drops_a_refused_create_when_the_catalogue_read_fails(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        tidal = self._open_work_folder_editor_before_tidal(page, server)
+        page.evaluate(
+            """() => {
+                const observed = window.prksAcknowledgedWorkFolder;
+                window.prksAcknowledgedWorkFolder = (...args) => {
+                    window.prksAcknowledgedWorkFolder = observed;
+                    return new Promise(resolve => { window.__releaseObserved = () => resolve(observed(...args)); });
+                };
+            }"""
+        )
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search = page.locator("#prks-work-folder-search")
+            search.fill("Tidal")
+            page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("Enter")
+            page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
+            # The next fresh catalogue read fails.
+            page.evaluate(
+                """() => {
+                    const read = window.fetchFolders;
+                    window.__catalogueFailures = 0;
+                    window.fetchFolders = (...args) => {
+                        window.fetchFolders = read;
+                        window.__catalogueFailures += 1;
+                        return Promise.reject(new Error('Catalogue unavailable'));
+                    };
+                }"""
+            )
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            refused = self._wait_for_create_refusal(page, collector)
+            page.evaluate("() => window.__releaseObserved()")
+            status = page.locator("#prks-work-folder-status")
+            status.filter(has_text="Could not create folder.").wait_for()
+            self.assertEqual(page.evaluate("() => window.__catalogueFailures"), 1)
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
+            retry = page.locator(".prks-work-folder-card button", has_text="Retry")
+            retry.wait_for()
+            # The refused Folder left the kept choices.
+            search.fill("Tidal")
+            results = page.locator("#prks-work-folder-results")
+            results.locator(".result-item--create").wait_for()
+            self.assertEqual(results.locator(".folder-choice strong", has_text=re.compile("^Tidal$")).count(), 0)
+            self.assertNotEqual(page.locator("#prks-work-folder-id").input_value(), refused)
+            retry.click()
+            retry.wait_for(state="detached")
+            self.assertTrue(status.inner_text().startswith("Could not create folder."))
+            search.fill("")
+            search.fill("Tidal")
+            results.locator(".folder-choice strong", has_text=re.compile("^Tidal$")).first.wait_for()
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
+            search.press("ArrowDown")
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), tidal)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_work_folder_drops_a_create_that_sync_refuses_after_its_filing_failed(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        self._open_work_folder_editor_before_tidal(page, server)
+        page.evaluate(
+            """() => {
+                const file = window.patchWorkFolder;
+                window.patchWorkFolder = () => {
+                    window.patchWorkFolder = file;
+                    return Promise.reject(new Error('Filing refused'));
+                };
+            }"""
+        )
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search = page.locator("#prks-work-folder-search")
+            search.fill("Tidal")
+            page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("Enter")
+            status = page.locator("#prks-work-folder-status")
+            status.filter(has_text="Folder created. Could not set it.").wait_for()
+            created = page.locator("#prks-work-folder-id").input_value()
+            self.assertTrue(created)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            self.assertEqual(self._wait_for_create_refusal(page, collector), created)
+            status.filter(has_text="Could not create folder.").wait_for()
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
+            self.assertTrue(page.locator("#prks-work-folder-set-btn").is_disabled())
+            self.assertFalse(
+                page.evaluate(
+                    "async () => (await prksReadDurableOperations()).some(op => op.operation === 'SET_WORK_FOLDER')"
+                )
+            )
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def _hold_work_folder_writes(self, page):
         page.evaluate(
             """() => {
