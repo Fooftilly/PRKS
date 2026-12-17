@@ -32,9 +32,11 @@
    password is checked again against the new hash, outside the lock, before
    retrying.
 6. :func:`finish` takes the waiting sign-in (deleted first, in its own
-   transaction, so a refused answer cannot be replayed) and checks a passkey
-   assertion or spends a recovery code. Under the account's row lock the
-   stored hash must still be the one the password matched. A success raises
+   transaction, so a refused answer cannot be replayed; that transaction
+   also marks its login device used, so the ``sessions.prune`` job keeps the
+   device while the answer is checked) and checks a passkey assertion or
+   spends a recovery code. Under the account's row lock the stored hash must
+   still be the one the password matched. A success raises
    the passkey's signature counter, resets the key that gated the attempt,
    replaces the presented device token, creates the session, revokes the
    browser's earlier session and reads what the answer shows, all in one
@@ -290,13 +292,29 @@ def revoke_device_tokens(tx: Transaction, user_id: str) -> int:
     ).rowcount
 
 
-def prune_device_tokens(tx: Transaction) -> int:
-    """Delete device tokens past their lifetime (the ``sessions.prune`` job)."""
-    return tx.execute(
-        "DELETE FROM prks.login_device_tokens "
-        "WHERE created_at <= now() - make_interval(secs => %s)",
-        (DEVICE_TOKEN_LIFETIME.total_seconds(),),
-    ).rowcount
+def prune_device_tokens(tx: Transaction, batch: int) -> tuple[int, int]:
+    """Delete up to ``batch`` device tokens past their lifetime (the ``sessions.prune`` job).
+
+    A token that a waiting sign-in names, or that a sign-in used within one
+    ceremony, stays: its answer still consumes it. Storing a waiting sign-in
+    and taking its answer both touch the token's row, and the DELETE checks
+    the last use again, so a prune that cannot see either yet keeps the token.
+    Returns the candidates read and the rows deleted; a sign-in may spend a candidate first.
+    """
+    return login_limiter.prune_counts(
+        tx,
+        "WITH candidates AS (SELECT d.token_sha256 FROM prks.login_device_tokens d"
+        " WHERE d.created_at <= now() - make_interval(secs => %(lifetime)s)"
+        " AND d.last_used_at <= now() - make_interval(secs => %(ceremony)s)"
+        " AND NOT EXISTS (SELECT 1 FROM prks.pending_sign_ins p WHERE p.device_sha256 = d.token_sha256)"
+        " ORDER BY d.created_at LIMIT %(batch)s),"
+        " gone AS (DELETE FROM prks.login_device_tokens"
+        " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates)"
+        " AND last_used_at <= now() - make_interval(secs => %(ceremony)s) RETURNING 1)"
+        " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
+        {"lifetime": DEVICE_TOKEN_LIFETIME.total_seconds(), "batch": batch,
+         "ceremony": passkeys.CEREMONY_TIMEOUT.total_seconds()},
+    )
 
 
 # --- login -----------------------------------------------------------------------------
@@ -434,6 +452,10 @@ def _succeed(
         "DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= clock_timestamp()",
         (account.user_id,),
     )
+    if device is not None:
+        # A concurrent prune that has not seen the waiting sign-in rechecks this row and keeps it.
+        tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
+                   (device.digest,))
     tx.execute(
         "INSERT INTO prks.pending_sign_ins"
         " (token_sha256, user_id, challenge, password_hash, gating_key, device_sha256, expires_at)"
@@ -616,7 +638,15 @@ def _take_pending(db: Database, token: SignInToken) -> Optional[_Pending]:
 
     The deletion commits whatever the answer proves, so one challenge gets one answer.
     """
-    row = db.command(lambda tx: tx.execute(_TAKE_PENDING_SQL, (token.digest,)).fetchone())
+    def take(tx: Transaction) -> Any:
+        row = tx.execute(_TAKE_PENDING_SQL, (token.digest,)).fetchone()
+        if row is not None and row["live"] and row["device_sha256"] is not None:
+            # The prune keeps a token used within one ceremony, so the answer can still consume it.
+            tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
+                       (row["device_sha256"],))
+        return row
+
+    row = db.command(take)
     if row is None or not row["live"]:
         return None
     device = row["device_sha256"]
@@ -767,6 +797,17 @@ def _finish_attempt(
         return LoginResult(LoginOutcome.UNAVAILABLE), None
 
 
-def prune_pending_sign_ins(tx: Transaction) -> int:
-    """Delete waiting sign-ins past their time (the ``sessions.prune`` job)."""
-    return tx.execute("DELETE FROM prks.pending_sign_ins WHERE expires_at <= now()").rowcount
+def prune_pending_sign_ins(tx: Transaction, batch: int) -> tuple[int, int]:
+    """Delete up to ``batch`` waiting sign-ins past their time (the ``sessions.prune`` job).
+
+    Returns the candidates read and the rows deleted; a second step may end a candidate first.
+    """
+    return login_limiter.prune_counts(
+        tx,
+        "WITH candidates AS (SELECT token_sha256 FROM prks.pending_sign_ins"
+        " WHERE expires_at <= now() ORDER BY expires_at LIMIT %s),"
+        " gone AS (DELETE FROM prks.pending_sign_ins"
+        " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING 1)"
+        " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
+        (batch,),
+    )

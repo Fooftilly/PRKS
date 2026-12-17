@@ -2867,6 +2867,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/csp-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive a Content Security Policy violation report
+         * @description Public: no session. The browser sends it for the report-uri and report-to directives.
+         */
+        post: operations["cspReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -19500,6 +19520,90 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    cspReport: {
+        parameters: {
+            query?: never;
+            header: {
+                "Content-Length": number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A report-uri report (application/csp-report) or a Reporting API list (application/reports+json). */
+        requestBody: {
+            content: {
+                "application/csp-report": {
+                    "csp-report": {
+                        "effective-directive"?: string;
+                        "violated-directive"?: string;
+                    };
+                };
+                "application/reports+json": {
+                    body: {
+                        effectiveDirective?: string;
+                    };
+                    /** @description Only csp-violation reports are recorded. */
+                    type?: string;
+                }[];
+            };
+        };
+        responses: {
+            /** @description Received. Each report is one csp.violation event naming the directive, within the per-process limit. */
+            204: {
+                headers: {
+                    /** @description Always no-store. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a report, an invalid or conflicting Content-Length, or the body ended before Content-Length. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The body stalled. */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description No Content-Length. */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Larger than 16384 bytes. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Not application/csp-report or application/reports+json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
         };
     };
     healthz: {

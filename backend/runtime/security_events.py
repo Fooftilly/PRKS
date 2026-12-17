@@ -117,6 +117,7 @@ class Event(Enum):
     MEMBER_ROLE = "member.role"
     MEMBER_REMOVE = "member.remove"
     ACCESS_REFUSED = "access.refused"
+    ACCESS_GRANTED = "access.granted"
     SETUP_TOKEN_ISSUE = "setup.token_issue"
     SETUP_COMPLETE = "setup.complete"
     SETUP_CHOOSE_FOLDER = "setup.choose_folder"
@@ -128,6 +129,7 @@ class Event(Enum):
     BACKUP_RESTORE = "backup.restore"
     CONTROL_REFUSED = "control.refused"
     CONFIG_CHANGE = "config.change"
+    CSP_VIOLATION = "csp.violation"
 
 
 class Outcome(Enum):
@@ -1133,7 +1135,8 @@ _REPEATS = _Repeats()
 
 
 # Events anyone can cause without signing in, also when they name the account a typed login matched.
-_UNSIGNED_EVENTS = frozenset({Event.SIGN_IN.value, Event.SETUP_COMPLETE.value, Event.SETUP_CHOOSE_FOLDER.value})
+_UNSIGNED_EVENTS = frozenset({Event.SIGN_IN.value, Event.SETUP_COMPLETE.value, Event.SETUP_CHOOSE_FOLDER.value,
+                              Event.CSP_VIOLATION.value})
 
 
 def _unsigned(key: _Key) -> bool:

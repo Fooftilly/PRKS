@@ -1059,6 +1059,18 @@ class RepeatTests(_Isolated):
         self.assertEqual(sum(1 for line in self.lines() if line["outcome"] == "success"
                              and line["event"] == "auth.sign_in"), burst + 5)
 
+    def test_csp_reports_collapse_per_hour(self) -> None:
+        burst = security_events.ANONYMOUS_REPEAT_BURST
+        for _ in range(burst + 5):
+            security_events.record(Event.CSP_VIOLATION, Outcome.REFUSED, reason="script-src-elem")
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        self.assertEqual([line["event"] for line in self.lines()].count("csp.violation"), burst)
+        self.now += security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        repeat = [line for line in self.lines() if line["event"] == "csp.violation"][-1]
+        self.assertEqual((repeat["reason"], repeat["repeated"]), ("script-src-elem", 5))
+
     def day_of(self, groups: "list[tuple[Event, Outcome, str, str | None]]") -> float:
         """The bytes a day of ``groups`` writes at the hourly limit, with request ids and ``repeated`` lines."""
         moment = datetime(2026, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
@@ -1074,7 +1086,7 @@ class RepeatTests(_Isolated):
             security_events.end_request()
         return per_window * 24 * 3600 / security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
 
-    def test_a_day_of_events_without_sign_in_fits_half_of_the_smallest_share(self) -> None:
+    def unsigned_groups(self) -> "list[tuple[Event, Outcome, str, str | None]]":
         from backend.domain.identity.login import LoginOutcome
 
         # Every request.refused reason a request without a session can cause (docs/security-events.md).
@@ -1088,7 +1100,34 @@ class RepeatTests(_Isolated):
         groups += [(Event.SIGN_IN, Outcome.FAILURE, reason, None) for reason in failures]
         groups += [(Event.SIGN_IN, Outcome.REFUSED, f"throttled_{kind}", None)
                    for kind in ("account", "address", "device")]
-        self.assertLessEqual(self.day_of(groups), security_events.MIN_DAILY_BYTES / 2)
+        return groups
+
+    def csp_day(self) -> float:
+        """The bytes one web process writes in a day of CSP reports at its 60 per hour budget."""
+        from backend.api import csp_reports
+
+        moment = datetime(2026, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
+        security_events.begin_request("f" * 12)
+        try:
+            # A repeat line is longer than the event it counts, so the bound takes every line as a repeat line.
+            longest = max(len(security_events._render(
+                security_events._key(Event.CSP_VIOLATION, Outcome.REFUSED, name, None, None, None),
+                moment, repeated=(10**9, moment))) + 1 for name in (*csp_reports._DIRECTIVES, "other"))
+        finally:
+            security_events.end_request()
+        return csp_reports.REPORTS_PER_WINDOW * longest * 24 * 3600 / csp_reports.WINDOW_SECONDS
+
+    def test_a_day_of_events_without_sign_in_fits_half_of_the_smallest_share(self) -> None:
+        self.assertLessEqual(self.day_of(self.unsigned_groups()), security_events.MIN_DAILY_BYTES / 2)
+
+    def test_one_web_process_without_sign_in_fits_three_quarters_of_the_smallest_share(self) -> None:
+        # Each process counts its own repeats and CSP budget; the daily share is shared by every process.
+        per_process = self.day_of(self.unsigned_groups()) + self.csp_day()
+        self.assertLessEqual(per_process, security_events.MIN_DAILY_BYTES * 3 / 4)
+        # N web processes need a daily share of N x 1.6 MB to keep half for other events; the default covers 7.
+        self.assertLessEqual(2 * per_process, 1_600_000)
+        default_share = security_events.DEFAULT_MAX_BYTES / (security_events.DEFAULT_RETENTION_DAYS + 1)
+        self.assertEqual(int(default_share // 1_600_000), 7)
 
     def test_a_day_of_failed_sign_ins_for_one_known_login_is_about_120_kb(self) -> None:
         # A login name without its password: a wrong password, then each limiter's refusal.

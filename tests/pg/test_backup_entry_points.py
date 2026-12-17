@@ -95,8 +95,12 @@ class BackupJobTests(BackupTestCase):
             with self.assertRaises(DatabaseError) as caught:
                 self.lane.backup(run)
         self.assertIs(caught.exception, lost)
-        record.assert_called_once_with(Event.BACKUP_CREATE, SecurityOutcome.SUCCESS, actor=self.actor.context.user_id,
-                                       library=self.actor.library_id)
+        user, library = self.actor.context.user_id, self.actor.library_id
+        self.assertEqual(record.call_args_list, [
+            mock.call(Event.ACCESS_GRANTED, SecurityOutcome.SUCCESS, reason="admin_library", actor=user,
+                      library=library),
+            mock.call(Event.BACKUP_CREATE, SecurityOutcome.SUCCESS, actor=user, library=library),
+        ])
         self.assertEqual([r["state"] for r in self.runs()], ["published"])
 
     def test_a_failed_lease_read_before_the_backup_is_one_failure(self) -> None:
@@ -191,9 +195,11 @@ class BackupJobTests(BackupTestCase):
                 self.sql(change, params)
                 try:
                     run = self.claim_backup_job()
-                    with mock.patch.object(run, "heartbeat") as beat:
+                    with mock.patch.object(run, "heartbeat") as beat, \
+                            mock.patch.object(backup_jobs.security_events, "record") as record:
                         self.assert_refused_with_no_archive(run)
                     beat.assert_not_called()  # refused before the backup read anything
+                    self.assertNotIn(Event.ACCESS_GRANTED, [call.args[0] for call in record.call_args_list])
                     self.assertEqual(
                         self.sql("SELECT role FROM prks.library_memberships WHERE library_id = %s AND user_id = %s",
                                  (elsewhere, owner)),
@@ -253,8 +259,12 @@ class BackupJobTests(BackupTestCase):
                         outcome = runner.run_job(self.db, job, registry=registry, lease=timedelta(minutes=5),
                                                  heartbeat_every=timedelta(hours=1),
                                                  on_start=self.change_at_first_phase(change, params, changed))
-                    record.assert_called_once_with(Event.BACKUP_CREATE, SecurityOutcome.REFUSED,
-                                                   reason="originator_refused", actor=owner, library=library)
+                    self.assertEqual(record.call_args_list, [
+                        mock.call(Event.ACCESS_GRANTED, SecurityOutcome.SUCCESS, reason="admin_library",
+                                  actor=owner, library=library),
+                        mock.call(Event.BACKUP_CREATE, SecurityOutcome.REFUSED, reason="originator_refused",
+                                  actor=owner, library=library),
+                    ])
                     self.assertEqual(changed, [True])  # the change came after the start check
                     self.assertIs(outcome, runner.Outcome.FAILED)
                     self.assertEqual(

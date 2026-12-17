@@ -135,6 +135,7 @@ from backend.domain.identity.authorization import (
     AccessRefused,
     Capability,
     Refusal,
+    record_grant,
     record_privilege_refusal,
     record_refusal,
 )
@@ -268,6 +269,8 @@ class HttpRequest:
     recalls_outcome: bool = False
     # The resolved route needs a step-up (``Route.step_up``).
     needs_step_up: bool = False
+    # A route matched. An unknown path or method is still authenticated, then answered 404 or 405.
+    routed: bool = False
 
     def all(self, name: str) -> list[str]:
         return self.headers.get_all(name)
@@ -554,6 +557,7 @@ def _get_session(auth: WebAuth, request: HttpRequest) -> Reply:
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
+    record_grant(Capability.READ_LIBRARY, session.user_id, session.library_id)
     return Reply(200, body, ((EPOCH_HEADER, str(epoch)),))
 
 
@@ -697,6 +701,7 @@ def _member_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSe
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
+    record_grant(Capability.READ_LIBRARY, session.user_id, session.library_id)
     return session
 
 
@@ -798,6 +803,7 @@ def _owner_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSes
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
+    record_grant(Capability.ADMIN_LIBRARY, session.user_id, session.library_id)
     return session
 
 
@@ -1114,11 +1120,14 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         session = _principal(auth, request)
         if session is None:
             return _refused(Refusal.NOT_AUTHENTICATED)
-        return _authorized(auth, request, session, capability, fenced, epoch)
+        admitted = _authorized(auth, request, session, capability, fenced, epoch)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
+    if request.routed:
+        record_grant(capability, admitted.context.user_id, admitted.context.library_id)
+    return admitted
 
 
 def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
