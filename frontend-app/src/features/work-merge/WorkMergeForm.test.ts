@@ -466,6 +466,8 @@ describe('Merge dialog', () => {
   })
 
   it('jumps to an unanswered choice and clears answers when changing the target', async () => {
+    const other = { id: 'W-CCCCCCCC', title: 'Another edition' }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET, other] })
     await open()
     answers.push({ status: 200, body: previewPayload() })
     await pick(TARGET.id)
@@ -480,8 +482,16 @@ describe('Merge dialog', () => {
     await flush()
     expect(document.activeElement).toBe(input.element)
     expect(input.isVisible()).toBe(true)
-    answers.push({ status: 200, body: previewPayload() })
-    await pick(TARGET.id)
+    expect(wrapper!.find('[data-merge-choice]').exists()).toBe(false)
+    expect(confirm().disabled).toBe(true)
+    await input.setValue(other.title)
+    await flush()
+    answers.push({ status: 200, body: previewPayload({ target: other }) })
+    await pick(other.id)
+    const [, init] = fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ target_work_id: other.id })
+    expect(wrapper!.get('[data-merge-side="target"]').text()).toContain(other.title)
+    expect(wrapper!.find('input[type="radio"]:checked').exists()).toBe(false)
     expect(wrapper!.get('.merge-review-actions [role="status"]').text()).toBe('0 of 2 chosen')
   })
 
