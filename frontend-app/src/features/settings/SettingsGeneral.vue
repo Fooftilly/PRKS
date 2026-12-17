@@ -19,6 +19,7 @@ const hints = ref(window.prksGetHintsEnabled?.() ?? true)
 const author = ref(typeof window.__prksAnnotationAuthor === 'string' ? window.__prksAnnotationAuthor : '')
 const authorState = ref<'idle' | 'saving' | 'saved' | 'failed'>('idle')
 let confirmed = author.value
+let savedLocally = false
 let revision = 0
 let writing = false
 let queued = false
@@ -63,6 +64,7 @@ async function saveAuthor(): Promise<void> {
   try {
     if (!window.prksPatchAppSettings) throw new Error()
     const answer = await window.prksPatchAppSettings({ annotation_author: next })
+    savedLocally = true
     confirmed = answer && typeof answer === 'object' && 'annotation_author' in answer &&
       typeof answer.annotation_author === 'string' ? answer.annotation_author.trim() : next
     if (edit === revision) authorState.value = 'saved'
@@ -81,7 +83,7 @@ async function saveAuthor(): Promise<void> {
 onMounted(async () => {
   try {
     const initial = await window.prksLoadAppSettings?.()
-    if (authorState.value !== 'saved' && initial && typeof initial === 'object' &&
+    if (!savedLocally && initial && typeof initial === 'object' &&
         'annotation_author' in initial && typeof initial.annotation_author === 'string') {
       confirmed = initial.annotation_author.trim()
     }
