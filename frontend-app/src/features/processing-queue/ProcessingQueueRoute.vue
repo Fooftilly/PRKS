@@ -45,9 +45,10 @@ function step(direction: -1 | 1): void {
 // Keep the next review in the same slot after an import or removal.
 watch(() => state.items.map(item => item.id), (ids, previous) => {
   const index = previous.indexOf(currentId.value)
-  if (index >= 0 && !ids.includes(currentId.value)) {
-    currentId.value = ids[Math.min(index, ids.length - 1)] ?? ''
-  }
+  if (index < 0 || ids.includes(currentId.value)) return
+  const left = new Set(ids)
+  const after = previous.slice(index + 1).find(id => left.has(id))
+  currentId.value = after ?? previous.slice(0, index).reverse().find(id => left.has(id)) ?? ''
 })
 
 // Only move the filenames, never the surrounding draft or page.
