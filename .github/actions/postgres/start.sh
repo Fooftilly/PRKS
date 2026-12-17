@@ -7,11 +7,11 @@ DEADLINE=$((SECONDS + ${PRKS_POSTGRES_START_SECONDS:-90}))
 docker_call() {
   local left=$((DEADLINE - SECONDS))
   ((left > 0)) || return 124
-  ((left < 10)) || left=10
+  ((left < 8)) || left=8
   timeout --kill-after=2 "$left" docker "$@"
 }
 fail() {
-  timeout --kill-after=2 10 docker logs prks-ci-postgres >&2 || true
+  timeout --kill-after=2 8 docker logs prks-ci-postgres >&2 || true
   echo "::error title=PostgreSQL::$1" >&2
   exit 1
 }

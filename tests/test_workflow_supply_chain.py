@@ -418,7 +418,8 @@ class PullPostgresTests(unittest.TestCase):
                 result, elapsed = self._start(verb, PRKS_POSTGRES_START_SECONDS="3")
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("::error title=PostgreSQL::", result.stderr)
-                self.assertLess(elapsed, 20)
+                # 3 s deadline + 2 s kill grace; without the deadline one call alone takes 10 s.
+                self.assertLess(elapsed, 8)
 
     def test_every_run_has_finite_limits(self):
         script = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
