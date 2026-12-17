@@ -1646,7 +1646,12 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
         page.evaluate("() => window.__releaseCreate()")
         page.wait_for_function("() => typeof window.__releaseFiling === 'function'")
-        page.locator("#prks-work-folder-set-btn").click()
+        set_button = page.locator("#prks-work-folder-set-btn")
+        self.assertTrue(set_button.is_disabled())
+        # A connectivity change recomputes the editor's controls and keeps Set unavailable.
+        page.evaluate("() => prksApplyWorkFolderOfflineState(prksGetFocusedTabContext())")
+        self.assertTrue(set_button.is_disabled())
+        set_button.dispatch_event("click")
         created = page.evaluate("() => window.__creates")
         self.assertEqual(page.evaluate("() => window.__filings"), created)
         page.evaluate("() => window.__releaseFiling()")

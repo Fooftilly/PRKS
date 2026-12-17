@@ -240,8 +240,10 @@ function prksApplyWorkFolderOfflineState(ctx) {
     const online = prksFolderRuntimeOnline();
     const editing = !!(ctx && ctx.ui && ctx.ui.workFolderEditing);
     panel.querySelectorAll(PRKS_WORK_FOLDER_MUTATION_SELECTOR).forEach(function (el) {
-        const needsFolder = el.id === 'prks-work-folder-set-btn' && !panel.querySelector('#prks-work-folder-id')?.value;
-        el.disabled = !online || needsFolder;
+        // A new folder files the Work itself: Set waits for that filing.
+        const unavailable = el.id === 'prks-work-folder-set-btn' &&
+            (!panel.querySelector('#prks-work-folder-id')?.value || el.dataset.prksFiling === 'true');
+        el.disabled = !online || unavailable;
         if (!el.disabled) el.removeAttribute('aria-disabled');
         else el.setAttribute('aria-disabled', 'true');
     });
@@ -1150,6 +1152,8 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                 event.preventDefault();
                 if (creating || !folderStill() || !input.isConnected || input.disabled) return;
                 creating = true;
+                setBtn.dataset.prksFiling = 'true';
+                prksApplyWorkFolderOfflineState(ctx);
                 prksHideInlineComboboxResults(results);
                 try {
                     const newId = await createFolder(rawQ, '');
@@ -1173,6 +1177,8 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                     if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
                 } finally {
                     creating = false;
+                    delete setBtn.dataset.prksFiling;
+                    prksApplyWorkFolderOfflineState(ctx);
                 }
             };
             results.appendChild(row);
