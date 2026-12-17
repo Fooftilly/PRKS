@@ -210,6 +210,16 @@ class LogForwardingBlockTests(unittest.TestCase):
         assert match is not None, "docs/security-events.md has no forwarding block"
         self.block = match.group(1)
 
+    def test_every_variable_it_reads_is_in_the_configuration_reference(self) -> None:
+        from backend.runtime.config_reference import BY_KEY, Scope
+
+        names = set(re.findall(r"\$\{([A-Z0-9_]+)", self.block))
+        self.assertIn("PRKS_LOG_FORWARD_ADDRESS", names)
+        for name in sorted(names):
+            with self.subTest(name=name):
+                self.assertIn(name, BY_KEY)
+                self.assertIs(BY_KEY[name].scope, Scope.COMPOSE)
+
     def test_it_sends_over_verified_tls_without_blocking(self) -> None:
         for line in ("driver: syslog", 'syslog-address: "tcp+tls://${PRKS_LOG_FORWARD_ADDRESS:?',
                      'syslog-tls-ca-cert: "${PRKS_LOG_FORWARD_CA_FILE:?', "syslog-format: rfc5424micro",

@@ -52,7 +52,7 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 
 ## Compose (`.env`)
 
-Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a password or a database URL in `.env`.
+Read by `docker-compose.yml` itself; `.env.example` lists them. The `PRKS_LOG_FORWARD_*` keys are read only by the forwarding file of `docs/security-events.md`. Never put a password or a database URL in `.env`.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
@@ -67,6 +67,8 @@ Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a pass
 | `PRKS_DB_URL_FILE` | ./secrets/database_url | Owner-only file with the runtime role's database URL (the prks_database_url secret, web and worker). |
 | `PRKS_PUBLISH_HOST` | 127.0.0.1 | Host address the web port is published on. |
 | `PRKS_PUBLISH_PORT` | 8080 | Host port the web port is published on. |
+| `PRKS_LOG_FORWARD_ADDRESS` | unset | Only with compose.log-forwarding.yml: host:port of the TLS syslog server that receives the service logs and the admin events. |
+| `PRKS_LOG_FORWARD_CA_FILE` | unset | Only with compose.log-forwarding.yml: host file with the CA certificate that signs the log server's certificate. |
 | `PRKS_TLS_DIR` | ./secrets/tls | Host directory with cert.pem and key.pem; web serves HTTPS from them. |
 
 ## Library (Settings)
