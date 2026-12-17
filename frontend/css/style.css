@@ -2670,7 +2670,7 @@ body.prks-workspace-dragging * {
     flex-wrap: wrap;
     margin-bottom: var(--space-xs);
 }
-.prks-sync-review__header > :first-child {
+.prks-sync-review__header > :where(:first-child) {
     display: inline-flex;
     align-items: center;
     min-height: 32px;
