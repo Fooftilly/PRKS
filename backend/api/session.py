@@ -269,6 +269,8 @@ class HttpRequest:
     recalls_outcome: bool = False
     # The resolved route needs a step-up (``Route.step_up``).
     needs_step_up: bool = False
+    # A route matched. An unknown path or method is still authenticated, then answered 404 or 405.
+    routed: bool = False
 
     def all(self, name: str) -> list[str]:
         return self.headers.get_all(name)
@@ -1123,7 +1125,8 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         return _access_refused(exc.refusal, session)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
-    record_grant(capability, admitted.context.user_id, admitted.context.library_id)
+    if request.routed:
+        record_grant(capability, admitted.context.user_id, admitted.context.library_id)
     return admitted
 
 

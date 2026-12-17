@@ -46,7 +46,7 @@ from backend.runtime.performance import (
 )
 from backend.web.hosts import is_trusted_request_host, json_content_type_allowed, parse_request_host, parse_request_origin
 from backend.web.http import Request, Response, error_response, json_response, reply_response
-from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome
+from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome, Route
 from backend.web.static import serve_frontend
 from backend.web.upload_body import TimedBody, body_refused
 
@@ -314,8 +314,7 @@ def dispatch(request: Request) -> Response:
         return _public(request)
     found = request.app.routes.resolve(request.method, request.path)
     matched = found.route if isinstance(found, Match) else None
-    admitted = _admit(request, matched is not None and matched.recalls_outcome,
-                      matched is not None and matched.step_up)
+    admitted = _admit(request, matched)
     if admitted is not None:
         return admitted
     if not isinstance(found, Match):
@@ -351,7 +350,7 @@ def _is_api_pattern(pattern: str) -> bool:
     return pattern == "/api" or pattern.startswith("/api/")
 
 
-def _admit(request: Request, recalls_outcome: bool = False, step_up: bool = False) -> Optional[Response]:
+def _admit(request: Request, route: Optional[Route]) -> Optional[Response]:
     """Authentication admission for an ``/api/`` request (L-ID-1 #626).
 
     ``None`` to run the route, with ``request.context`` and the epoch set;
@@ -392,8 +391,9 @@ def _admit(request: Request, recalls_outcome: bool = False, step_up: bool = Fals
         parse_origin=parse_request_origin,
         read_json=read_json,
         route_fences_epoch=True,
-        recalls_outcome=recalls_outcome,
-        needs_step_up=step_up,
+        recalls_outcome=route is not None and route.recalls_outcome,
+        needs_step_up=route is not None and route.step_up,
+        routed=route is not None,
     )
     app = request.app
     if app.setup is not None:

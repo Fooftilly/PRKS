@@ -176,6 +176,9 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assertEqual(self.add_tag(None).status, 401)
         self.assertEqual(self.add_tag(cookies, epoch=self.library_epoch() + 1).status, 409)
         self.assertEqual(self.taken("access.granted"), [])
+        self.assertEqual(self.call("GET", "/api/no-such-route", cookies=cookies).status, 404)
+        self.assertEqual(self.call("DELETE", "/api/works", cookies=cookies, epoch=self.library_epoch()).status, 405)
+        self.assertEqual(self.taken("access.granted"), [])
         self.assertNotEqual(reader, self.owner)
 
     def test_every_identity_read_is_one_grant_with_the_capability_it_checked(self) -> None:
