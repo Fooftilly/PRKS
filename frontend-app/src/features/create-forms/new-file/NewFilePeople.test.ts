@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import NewFilePeople from './NewFilePeople.vue'
 import { createNewFileState, NEW_FILE_STATE } from './state'
+import '../../../../../frontend/js/research-links.js'
 
 afterEach(() => {
   document.getElementById('work-modal')?.remove()
@@ -40,5 +41,21 @@ it('keeps a direct name ahead of alias, partial and biography matches without lo
   await input.setValue('Pending')
   await wrapper.get('.prks-file-picker__clear').trigger('click')
   expect(input.element.value).toBe('Pending')
+  wrapper.unmount()
+})
+
+it('ranks an alias that differs only by case folding like an exact alias', async () => {
+  const state = createNewFileState()
+  const modal = document.createElement('div')
+  modal.id = 'work-modal'
+  document.body.appendChild(modal)
+  vi.stubGlobal('allPersons', [
+    { id: 'partial', first_name: 'Grosse', last_name: 'Strasseburg' },
+    { id: 'alias', first_name: 'Hans', last_name: 'Weg', aliases: 'Große Straße' },
+  ])
+  vi.stubGlobal('personMatchesComboboxQuery', () => true)
+  const wrapper = mount(NewFilePeople, { attachTo: modal, global: { provide: { [NEW_FILE_STATE]: state } } })
+  await wrapper.get('#upload-person-search').setValue('GROSSE STRASSE')
+  expect(wrapper.findAll('.result-item--person-pick').map(row => row.text())).toEqual(['Hans Weg', 'Grosse Strasseburg'])
   wrapper.unmount()
 })

@@ -6,6 +6,7 @@ import { fieldValue, setFieldValue } from '../dom'
 import { PEOPLE_ROLES } from '../../../domain/people-roles'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
+import { nameFilterKey } from '../../name-filter'
 import { rankOptions } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { runtime, type PersonRow } from './runtime'
@@ -56,8 +57,9 @@ function render(): void {
       label: `${person.first_name || ''} ${person.last_name || ''}`.trim(),
       subtitle: typeof w.formatPersonComboboxSubtitle === 'function' ? w.formatPersonComboboxSubtitle(person) : '',
     }))
+  const key = query ? nameFilterKey(query) : ''
   rows.value = rankOptions(options, query, row => row.label, row =>
-    String(row.person.aliases || '').toLowerCase().split(/\r?\n/).some(alias => alias.trim() === query),
+    String(row.person.aliases || '').split(/\r?\n/).some(alias => !!alias.trim() && nameFilterKey(alias.trim()) === key),
   )
   combobox.shown()
 }
