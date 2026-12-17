@@ -34,7 +34,12 @@ function navigate(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    emit('close')
+    if (query.value) {
+      query.value = ''
+      panel.value?.querySelector('input')?.focus()
+    } else {
+      emit('close')
+    }
     return
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
