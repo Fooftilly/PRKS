@@ -5793,7 +5793,7 @@ function renderWorkTagsChips(work, options = {}) {
 /* The latest Folder reload of each tab: an older read that lands later must not roll back a newer one. */
 const prksFolderReloads = new WeakMap();
 
-/* `options.keepPanel`: when it answers true after the read, the Folder and its route update but the right panel stays.
+/* `options.keepPanel`: when it answers true after the read, the Folder and its route update but the right panel stays, unless the Folder is gone.
  * `options.requireIncoming`: a pending filing into the Folder that no catalogue can show fails the reload.
  * A Folder reload resolves to the Folder it committed (null when gone), or undefined when it committed nothing. */
 async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken, options) {
@@ -5872,12 +5872,13 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
                 generation: ctx.generation,
             });
         }
-        if (!prksOwnerTabIsFocused(ctx) || options?.keepPanel?.()) return folder;
-        // A Folder that is gone keeps none of its editing controls: the panel shows what the route shows.
+        if (!prksOwnerTabIsFocused(ctx)) return folder;
+        // A Folder that is gone keeps none of its editing controls, a newer search included: the panel shows what the route shows.
         if (!folder) {
             updatePanelContent((ctx.ui && ctx.ui.rightPanelTab) || 'details');
             return folder;
         }
+        if (options?.keepPanel?.()) return folder;
         const panel = prksPrepareRightPanelReplace(ctx);
         if (panel && ((ctx.ui && ctx.ui.rightPanelTab) || 'details') === 'details' && folder && folder.id === entityId) {
             panel.innerHTML = prksFolderRightPanelStackHtml(folder);

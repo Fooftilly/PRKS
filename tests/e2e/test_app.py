@@ -3010,6 +3010,8 @@ class FolderPanelFilingTests(_BrowserE2E):
                 "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
             ).click()
             page.wait_for_function("() => typeof window.__continueBase === 'function'")
+            # A newer search keeps a live Folder's picker, but not a gone one's.
+            page.locator("#prks-folder-library-search").fill("E2E B")
             self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
             reloads = page.evaluate("async () => { window.__continueBase(); return await Promise.all(window.__reloads); }")
             self.assertEqual(set(reloads), {"ok"})
@@ -3061,7 +3063,13 @@ class FolderPanelFilingTests(_BrowserE2E):
                     const read = window.prksReadDurableOperations;
                     window.prksReadDurableOperations = (...rest) => {
                         window.prksReadDurableOperations = read;
-                        return new Promise(resolve => { window.__releaseOutcome = () => resolve(read(...rest)); });
+                        return new Promise(resolve => {
+                            window.__releaseOutcome = () => {
+                                const answer = read(...rest);
+                                resolve(answer);
+                                return answer;
+                            };
+                        });
                     };
                     return value;
                 });
@@ -3086,22 +3094,11 @@ class FolderPanelFilingTests(_BrowserE2E):
             arg=destination,
         )
         next_search = page.locator("#prks-folder-library-search").element_handle()
+        # The held read itself, then one task: the picker's continuation runs in between.
         page.evaluate(
             """async () => {
-                const read = window.prksReadDurableOperations;
-                const reads = [];
-                window.prksReadDurableOperations = (...args) => {
-                    const answer = read(...args);
-                    reads.push(answer.catch(() => null));
-                    return answer;
-                };
-                try {
-                    window.__releaseOutcome();
-                    await Promise.all(reads);
-                    await new Promise(resolve => setTimeout(resolve, 0));
-                } finally {
-                    window.prksReadDurableOperations = read;
-                }
+                await window.__releaseOutcome().catch(() => null);
+                await new Promise(resolve => setTimeout(resolve, 0));
             }"""
         )
         self.assertTrue(next_search.evaluate("el => el.isConnected"))
@@ -3318,6 +3315,52 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(result["catalogueReads"], 1)
         self.assertNotEqual(result["parentId"], server.ids["destination"])
         self.assertNotEqual(result["parent"], server.ids["destination"])
+
+    def test_folder_projection_applies_a_filing_queued_during_the_parent_catalogue_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.wait_for_function(
+            "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=server.ids["source"]
+        )
+        result = page.evaluate(
+            """async ([folderId, destination, workId]) => {
+                const move = {
+                    op_id: 'held-move', operation: 'SET_FOLDER_FIELD', entity_type: 'folder', entity_id: folderId,
+                    status: 'pending', sequence: 1, payload: { field: 'parent_id', value: destination },
+                };
+                const filing = {
+                    op_id: 'late-filing', operation: 'SET_WORK_FOLDER', entity_type: 'work', entity_id: workId,
+                    status: 'pending', sequence: 2, payload: { folder_id: folderId },
+                };
+                // Another editor files a Work here while the parent catalogue is read.
+                let arrived = false;
+                let catalogueReads = 0;
+                const read = window.prksDurableOperationsOrNone;
+                const strictRead = window.prksReadDurableOperations;
+                const list = window.prksOfflineReadList;
+                window.prksDurableOperationsOrNone = async () => arrived ? [move, filing] : [move];
+                window.prksReadDurableOperations = window.prksDurableOperationsOrNone;
+                window.prksOfflineReadList = (key, ...args) => {
+                    const answer = list(key, ...args);
+                    if (key !== PRKS_FOLDERS_LIST_KEY) return answer;
+                    catalogueReads += 1;
+                    return answer.finally(() => { arrived = true; });
+                };
+                try {
+                    const folder = await prksReadAcrossQueue(true, async before =>
+                        prksProjectFolderDetail(await fetchFolderDetails(folderId), before, { requireIncoming: true }));
+                    return { parent: folder.parent?.id || null, works: (folder.works || []).map(work => work.id), catalogueReads };
+                } finally {
+                    window.prksDurableOperationsOrNone = read;
+                    window.prksReadDurableOperations = strictRead;
+                    window.prksOfflineReadList = list;
+                }
+            }""",
+            [server.ids["source"], server.ids["destination"], server.ids["work_b"]],
+        )
+        self.assertEqual(result["catalogueReads"], 2)
+        self.assertEqual(result["parent"], server.ids["destination"])
+        self.assertIn(server.ids["work_b"], result["works"])
 
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)

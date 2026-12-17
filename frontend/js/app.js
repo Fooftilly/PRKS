@@ -1460,10 +1460,14 @@ async function prksProjectFolderDetail(serverFolder, before, options) {
         const catalogue = parentId ? await prksEffectiveFolderCatalogue(ops) : [];
         if (stale()) return null;
         if (parentId) {
-            // The catalogue is one more server read: a move refused during it must not project.
+            // The catalogue is one more server read: a Folder change that settles or arrives during it is projected again.
             const latest = await prksQueueAfterRead(ops, opts.requireIncoming === true);
             if (stale()) return null;
             if (!latest) throw new Error('Pending changes are unavailable.');
+            const was = new Map(ops.filter(prksChangesFolderProjection).map(op => [op.op_id, op.status]));
+            if (latest.some(op => prksChangesFolderProjection(op) && was.get(op.op_id) !== op.status)) {
+                throw new PrksQueueSettledDuringRead();
+            }
         }
         const parent = catalogue.find(row => row.id === parentId);
         folder = { ...folder, parent: parentId ? { id: parentId, title: parent?.title || parentId } : null };
