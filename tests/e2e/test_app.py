@@ -1464,6 +1464,55 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(page.evaluate("() => window.__creates"), created)
         self.assertEqual(page.evaluate("() => window.__filings"), created * 2)
 
+    def test_work_folder_offers_no_create_while_the_pending_changes_cannot_be_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+            pending = page.evaluate("() => createFolder('Tidal', '')")
+            # The server list lacks the pending folder; only the queue holds it.
+            page.evaluate(
+                """() => {
+                    const store = prksSync.store;
+                    const list = store.listOperations.bind(store);
+                    window.__failOperations = true;
+                    store.listOperations = () => window.__failOperations
+                        ? Promise.reject(new Error('Operations read aborted'))
+                        : list();
+                }"""
+            )
+            page.locator("#prks-work-folder-edit-btn").click()
+            status = page.locator("#prks-work-folder-status")
+            status.filter(has_text="Could not load folders.").wait_for()
+            search = page.locator("#prks-work-folder-search")
+            search.fill("Tidal")
+            results = page.locator("#prks-work-folder-results")
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
+            search.press("Enter")
+            page.evaluate("() => { window.__failOperations = false; }")
+            retry = page.get_by_role("button", name="Retry")
+            retry.click()
+            retry.wait_for(state="detached")
+            search.focus()
+            results.locator(".folder-choice strong", has_text=re.compile("^Tidal$")).wait_for()
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), pending)
+            creates = page.evaluate(
+                "async () => (await prksDurableOperationsOrNone() || [])"
+                ".filter(op => op.operation === 'CREATE_FOLDER').length"
+            )
+            self.assertEqual(creates, 1)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_work_folder_drops_the_create_row_reopened_while_the_folder_saves(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])

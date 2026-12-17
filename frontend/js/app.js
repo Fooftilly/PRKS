@@ -1394,6 +1394,12 @@ async function prksProjectFolderDetail(serverFolder, ops, options) {
 /** The same overlay, reading the hierarchy from cache for a caller that has none. */
 async function prksEffectiveFolderCatalogue(ops, options) {
     const opts = options || {};
+    /* The queue before the list: a create that commits between the two reads is then in one of them. */
+    let pending = ops;
+    if (!pending) {
+        pending = opts.requireAvailable ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
+        if (!pending) throw new Error('Pending changes are unavailable.');
+    }
     let rows = [];
     let source = 'unavailable';
     try {
@@ -1413,7 +1419,7 @@ async function prksEffectiveFolderCatalogue(ops, options) {
     } catch (error) {
         if (opts.requireAvailable) throw error;
     }
-    const effective = await prksEffectiveFolderRows(rows, ops);
+    const effective = await prksEffectiveFolderRows(rows, pending);
     return opts.withSource ? { rows: effective, source: source } : effective;
 }
 
