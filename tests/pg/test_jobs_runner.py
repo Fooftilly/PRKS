@@ -298,6 +298,59 @@ class FencingTests(RunnerTestCase):
         self.assertEqual(again.id, fresh)
 
 
+class GrantEventTests(RunnerTestCase):
+    def grants(self, record: Any) -> list[tuple[Any, ...]]:
+        from backend.runtime.security_events import Event
+
+        return [(call.kwargs["reason"], call.kwargs["actor"], call.kwargs["library"])
+                for call in record.call_args_list if call.args[0] is Event.ACCESS_GRANTED]
+
+    def test_a_library_job_records_its_grant_once_per_attempt(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        def handler(run: JobRun) -> None:
+            set_revision(run)
+            set_revision(run)
+
+        self.registry.register("test.lib", handler)
+        self.enqueue_library(kind="test.lib", payload={"scope_id": "a1", "value": 5})
+        job = self.claim()
+        assert job is not None
+        with mock.patch.object(security_events, "record") as record:
+            outcome = self.run_one(job)
+        self.assertEqual(outcome, Outcome.SUCCEEDED, self.row(job.id)["last_error"])
+        self.assertEqual(self.grants(record), [("edit_library", job.created_by, self.lib_a)])
+
+    def test_a_fenced_attempt_records_no_grant(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        inside, go = threading.Event(), threading.Event()
+
+        def handler(run: JobRun) -> None:
+            inside.set()
+            if not go.wait(30):
+                raise TimeoutError()
+            set_revision(run)
+
+        self.registry.register("test.lib", handler)
+        self.enqueue_library(kind="test.lib", payload={"scope_id": "a1", "value": 42})
+        job = self.claim()
+        assert job is not None
+        with mock.patch.object(security_events, "record") as record:
+            thread, result, _error = self.in_thread(
+                lambda: self.run_one(job, heartbeat_every=timedelta(hours=1), backoff=NO_BACKOFF))
+            self.assertTrue(inside.wait(30))
+            self.restore()
+            go.set()
+            thread.join(30)
+        self.assertEqual(result, [Outcome.CANCELLED])
+        self.assertEqual(self.grants(record), [])
+
+
 class HeartbeatTests(RunnerTestCase):
     def locked_until(self, job_id: Any) -> Any:
         return self.row(job_id)["locked_until"]

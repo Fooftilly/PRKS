@@ -46,7 +46,7 @@ from typing import Any, Optional, TypeVar
 
 from backend.db.database import Database, Isolation, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity.authorization import Capability, record_privilege_refusal
+from backend.domain.identity.authorization import Capability, record_grant, record_privilege_refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.identity.request_context import RequestContext
 from backend.jobs import queue
@@ -95,6 +95,9 @@ class JobRun:
         self._lost = threading.Event()
         # Set while this thread is inside one of the run's fenced transactions.
         self._fenced = threading.local()
+        # One access.granted per capability per attempt, however often it is checked or retried.
+        self._granted: set[Capability] = set()
+        self._granted_lock = threading.Lock()
 
     @property
     def payload(self) -> Mapping[str, Any]:
@@ -173,10 +176,23 @@ class JobRun:
         a job that records derived state on it (the search folding, §8.6).
         """
         ctx = self.context()
+
+        def granted(scope: LibraryScope) -> T:
+            # library_command calls fn only after authorize() and the epoch checks passed.
+            self._record_grant(capability, ctx)
+            return fn(scope)
+
         return self._in_fenced(
-            lambda: library_command(self.db, ctx, capability, fn, isolation=isolation,
+            lambda: library_command(self.db, ctx, capability, granted, isolation=isolation,
                                     updates_library=updates_library)
         )
+
+    def _record_grant(self, capability: Capability, ctx: RequestContext) -> None:
+        with self._granted_lock:
+            if capability in self._granted:
+                return
+            self._granted.add(capability)
+        record_grant(capability, ctx.user_id, ctx.library_id)
 
     def _in_fenced(self, fn: Callable[[], T]) -> T:
         self._fenced.depth = getattr(self._fenced, "depth", 0) + 1
