@@ -511,28 +511,38 @@ class _FileHandler(logging.Handler):
     def _emit_until(self, record: logging.LogRecord, deadline: float) -> None:
         token = getattr(record, "repeat_token", None)
         batch = _REPEATS.claim(token)
-        if token is not None:
-            lines = _repeat_lines(batch) + ([str(record.msg)] if record.msg else [])
-            if not lines:
-                return
-            record = logging.makeLogRecord({**record.__dict__, "msg": "\n".join(lines), "repeat_token": None})
         try:
-            data = (self.format(record) + "\n").encode("utf-8")
-            with self._locked(deadline):
-                full = self._append(data)
-        except _PolicyConflict as exc:
-            _REPEATS.give_back(batch)
-            _policy_conflict(exc.stored)
-            return
-        except Exception:
-            _REPEATS.give_back(batch)
-            _write_failed()
+            full = self._write_with(record, token, batch, deadline)
+        finally:
+            _REPEATS.settle(batch)
+        if full is None:
             return
         if full:
             _file_full()
         elif _STATE.full_reported:
             with _LOCK:
                 _STATE.full_reported = False
+
+    def _write_with(
+        self, record: logging.LogRecord, token: Optional[int], batch: list[_Due], deadline: float
+    ) -> Optional[bool]:
+        """Write ``record`` after the repeat lines of ``batch``; None when nothing was written."""
+        if token is not None:
+            lines = _repeat_lines(batch) + ([str(record.msg)] if record.msg else [])
+            if not lines:
+                return None
+            record = logging.makeLogRecord({**record.__dict__, "msg": "\n".join(lines), "repeat_token": None})
+        try:
+            data = (self.format(record) + "\n").encode("utf-8")
+            with self._locked(deadline):
+                return self._append(data)
+        except _PolicyConflict as exc:
+            _REPEATS.give_back(batch)
+            _policy_conflict(exc.stored)
+        except Exception:
+            _REPEATS.give_back(batch)
+            _write_failed()
+        return None
 
     def _append(self, data: bytes) -> bool:
         """Append ``data`` unless the budget is used; True when it was not written."""
@@ -951,6 +961,9 @@ class _Repeats:
         self._closed = False
         # A batch is taken and written under this lock, so the exit flush cannot pass one in flight.
         self._writing = threading.Lock()
+        # Batches event writers claimed and are still writing; the exit flush waits for them.
+        self._in_flight = 0
+        self._settled = threading.Condition(self._lock)
 
     def admit(self, key: _Key, now: datetime) -> tuple[bool, Optional[int]]:
         """Whether to write this event now, and the token of the repeat lines due first (see ``claim``)."""
@@ -992,11 +1005,26 @@ class _Repeats:
         if token is None:
             return []
         with self._lock:
-            return self._taken.pop(token, [])
+            batch = self._taken.pop(token, [])
+            if batch:
+                self._in_flight += 1
+            return batch
+
+    def settle(self, batch: list[_Due]) -> None:
+        """End the write of a claimed batch, after it was written or given back."""
+        if not batch:
+            return
+        with self._lock:
+            self._in_flight -= 1
+            self._settled.notify_all()
 
     def release(self, token: Optional[int]) -> None:
         """Give back the batch held under ``token`` when its writer could not write it."""
-        self.give_back(self.claim(token))
+        if token is None:
+            return
+        with self._lock:
+            batch = self._taken.pop(token, [])
+        self.give_back(batch)
 
     def give_back(self, batch: list[_Due]) -> None:
         """Keep a claimed batch whose write failed for the next writer or the timer."""
@@ -1027,8 +1055,15 @@ class _Repeats:
 
     def flush(self, *, everything: bool = False, wait: float = -1) -> None:
         """Write the ended windows (all with ``everything``); waits at most ``wait`` seconds for a batch in flight."""
+        deadline = None if wait < 0 else _monotonic() + wait
         held = self._writing.acquire(timeout=wait)
         try:
+            if everything:
+                with self._lock:
+                    self._settled.wait_for(
+                        lambda: self._in_flight == 0,
+                        None if deadline is None else max(0.0, deadline - _monotonic()),
+                    )
             _write_repeats(self.take(everything=everything))
         finally:
             if held:
