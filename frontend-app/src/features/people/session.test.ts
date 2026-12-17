@@ -449,6 +449,7 @@ describe('People route surface', () => {
       { id: 'W1', title: 'Field notes', role_type: 'Author', order_index: '0' },
       { id: 'W1', title: 'Field notes', role_type: 'Editor', order_index: '1' },
       { id: 'W2', title: 'Maps', role_type: 'Author', order_index: '0', year: '2020' },
+      { id: 'W3', title: 'Große Straße', role_type: 'Author', order_index: '0' },
     ]
     presentPersonDetail({ owner: pane, host: el, person: { ...ada, works }, generation: 1 })
     await flushView()
@@ -472,6 +473,8 @@ describe('People route surface', () => {
     await search(' EDITOR ')
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
     expect(open).toHaveBeenCalledOnce()
+    await search('GROSSE  strasse')
+    expect(el.querySelector('[data-file-match] [data-work-id]')).toBe(links[3])
     await search('2020')
     expect(el.querySelector('[data-file-match] [data-work-id]')).toBe(links[2])
     await search('missing')
