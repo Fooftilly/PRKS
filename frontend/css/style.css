@@ -2736,11 +2736,13 @@ body.prks-workspace-dragging * {
     flex-wrap: wrap;
     margin-bottom: var(--space-xs);
 }
-.prks-sync-review__header a {
-    color: var(--accent-text);
+.prks-sync-review__header > :first-child {
     display: inline-flex;
     align-items: center;
     min-height: 32px;
+}
+.prks-sync-review__header a {
+    color: var(--accent-text);
 }
 .prks-sync-review__state { color: var(--text-warning); }
 .prks-sync-side__heading .prks-icon { flex-shrink: 0; }

@@ -410,6 +410,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         conflict.get_by_role('button', name='Keep server', exact=True).click()
         page.locator('#prks-modal-confirm-ok').click()
         wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.wait_for_function("() => document.activeElement.id === 'prks-settings-offline-heading'")
         self.assertEqual(self.server_fields(server, work)['doi'],
                          {'value': 'server-doi', 'revision': 1})
 
