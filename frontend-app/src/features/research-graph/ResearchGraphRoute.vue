@@ -262,6 +262,6 @@ onBeforeUnmount(() => {
   height: auto;
   white-space: normal;
   overflow-wrap: anywhere;
-  color: var(--accent-strong-hover);
+  color: var(--accent-text);
 }
 </style>

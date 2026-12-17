@@ -439,7 +439,7 @@ class DesignSystemContractTests(unittest.TestCase):
         self.assertGreaterEqual(len(themes), 3)
         for body in themes:
             tokens = dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", body))
-            for ink in ("--accent-text", "--text-secondary", "--text-tertiary"):
+            for ink in ("--accent-text", "--text-secondary", "--text-tertiary", "--text-danger", "--text-success"):
                 for surface in ("--surface", "--surface-muted", "--surface-inset", "--sidebar-bg"):
                     with self.subTest(ink=ink, surface=surface, background=tokens[surface]):
                         self.assertGreaterEqual(_contrast(tokens[ink], tokens[surface]), 4.5)
@@ -454,6 +454,26 @@ class DesignSystemContractTests(unittest.TestCase):
             self.assertEqual(declarations[-1].strip(), "var(--accent-text)", selector)
             if selector.endswith(".wiki-link-internal"):
                 self.assertIn("text-decoration: underline;", rules[-1])
+
+    def test_feedback_and_action_foregrounds_use_theme_text_tokens(self):
+        css = _read(_CSS)
+        graph = _read(os.path.join(
+            _PROJECT_DIR, "frontend-app", "src", "features", "research-graph", "ResearchGraphRoute.vue",
+        ))
+        for selector, token in (
+            (".field-error", "--text-danger"),
+            (".prks-btn--danger", "--text-danger"),
+            (".inline-action-btn--error:hover", "--text-danger"),
+            (".inline-action-btn--copied:hover", "--text-success"),
+            (".editor-preview .wiki-link-unresolved", "--text-danger"),
+            (".person-profile__card-unlink:focus-visible", "--text-danger"),
+            (".prks-quick-nav > a[aria-current]", "--accent-text"),
+            (".prks-folder-library .prks-folder-tree__icon", "--accent-text"),
+            (".graph-links__row :deep(.prks-btn)", "--accent-text"),
+        ):
+            with self.subTest(selector=selector):
+                rule = re.escape(selector) + r"\s*\{[^}]*?\scolor:\s*var\(" + re.escape(token) + r"\)"
+                self.assertRegex(css + "\n" + graph, rule)
 
     def test_primary_button_text_meets_aa_contrast_in_both_themes(self):
         css = _read(_CSS)
