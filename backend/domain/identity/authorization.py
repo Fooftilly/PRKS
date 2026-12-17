@@ -34,16 +34,21 @@ here logs.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import LiteralString, Optional
 
 from backend.db.database import Transaction
+from backend.db.errors import privilege_refused
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.request_context import RequestContext, Source
 from backend.domain.identity.sessions import STEP_UP_WINDOW
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 
 
 class Capability(Enum):
@@ -130,6 +135,46 @@ class AccessRefused(Exception):
     def __init__(self, refusal: Refusal) -> None:
         super().__init__(refusal.message)
         self.refusal = refusal
+
+
+_EVENT_REFUSALS = frozenset((Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED))
+
+
+def record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optional[str]) -> None:
+    """An authorization refusal of a signed-in user is an ``access.refused`` event; epoch and maintenance answers are not."""
+    if refusal in _EVENT_REFUSALS:
+        security_events.record(Event.ACCESS_REFUSED, Outcome.REFUSED, reason=refusal.code,
+                               actor=user_id, library=library_id)
+
+
+_RECORDED_IN_WAIT: ContextVar[Optional[set[tuple[Optional[str], Optional[str]]]]] = ContextVar(
+    "prks_privilege_refusals_in_wait", default=None
+)
+
+
+@contextmanager
+def privilege_refusals_once(recorded: set[tuple[Optional[str], Optional[str]]]) -> Generator[None, None, None]:
+    """Record a privilege refusal once per actor and Library while ``recorded`` is the same set.
+
+    A start wait polls the same refusal; stderr keeps every event, so each poll must not add one.
+    """
+    token = _RECORDED_IN_WAIT.set(recorded)
+    try:
+        yield
+    finally:
+        _RECORDED_IN_WAIT.reset(token)
+
+
+def record_privilege_refusal(exc: BaseException, user_id: Optional[str], library_id: Optional[str]) -> None:
+    """A statement PostgreSQL refused for a grant or a row policy is a ``control.refused`` event."""
+    if privilege_refused(exc):
+        recorded = _RECORDED_IN_WAIT.get()
+        if recorded is not None:
+            if (user_id, library_id) in recorded:
+                return
+            recorded.add((user_id, library_id))
+        security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                               actor=user_id, library=library_id)
 
 
 _BROWSER_SQL = """

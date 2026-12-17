@@ -263,6 +263,9 @@ def refuse_untested_pair(runtime_conninfo, owner_conninfo):
     try:
         return prove_testing_pair(runtime_conninfo, owner_conninfo)
     except TestingDatabaseRefused as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
 
@@ -278,6 +281,9 @@ def refuse_untested_database(conninfo):
     try:
         return prove_testing_database(conninfo)
     except TestingDatabaseRefused as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
 
@@ -445,6 +451,8 @@ def start_identity(prepared, bound_root, *, testing, wait=None):
     ``ready`` the process waits (``wait``, a :class:`SetupWait`); a stop
     requested meanwhile exits with status 0, and every refusal with 2.
     """
+    from backend.db.errors import DatabaseError
+    from backend.domain.identity.authorization import record_privilege_refusal
     from backend.domain.identity.errors import RootPairingRefused
     from backend.domain.identity.web_start import start_web_identity
 
@@ -455,6 +463,9 @@ def start_identity(prepared, bound_root, *, testing, wait=None):
             testing=testing, wait_for_setup=wait,
             setup_settled=wait.settled if wait is not None else None,
         )
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, None)
+        raise
     except RootPairingRefused as exc:
         if wait is not None:
             # A setup request still in flight finishes before its database
@@ -520,10 +531,16 @@ def schema_on_start(db, owner_conninfo, *, testing=False):
             migrate(owner_conninfo, prove_target=functools.partial(prove_owner_session, runtime_conninfo=db.config.conninfo))
         credentials = verify_schema(db.config.conninfo)
     except TestingDatabaseRefused as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         db.close()
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
     except MigrationError as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         db.close()
         message = exc.message
         reason = exc.reason
@@ -567,6 +584,9 @@ def start_jobs(auth, environ=None):
     except DatabaseConfigError as exc:
         print(f"PRKS cannot start its job worker: {exc.message}", file=sys.stderr)
     except DatabaseError as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         print(f"PRKS cannot start its job worker: {unreachable_reason(exc)}", file=sys.stderr)
     auth.db.close()
     raise SystemExit(2)
@@ -641,6 +661,10 @@ def run_role(role, argv):
     root = os.path.realpath(config.root)
     testing = config.mode == "testing"
     refuse_source_checkout(testing)
+    from backend.runtime import process_roles, security_events
+
+    # Before the testing check, which records a refused statement. Neither role sets the log policy.
+    security_events.configure(role, environ={})
     testing_runtime = None
     open_database = None
     if testing:
@@ -668,9 +692,8 @@ def run_role(role, argv):
             proven = refuse_untested_database(conninfo)
         if proven is not None:
             open_database = proven_database(proven, "web" if role == "migrate" else "worker")
-    from backend.runtime import process_roles
-
     if role == "migrate":
+        # It never attaches the security log file.
         return process_roles.run_migrate(
             root=root, testing=testing, testing_runtime_conninfo=testing_runtime, open_database=open_database
         )
@@ -680,7 +703,8 @@ def run_role(role, argv):
     from backend.runtime.log_config import stderr_handler, stderr_log_level
 
     logging.basicConfig(level=stderr_log_level(), handlers=[stderr_handler()])
-    return process_roles.run_worker(root=root, testing=testing, open_database=open_database)
+    return process_roles.run_worker(root=root, testing=testing, open_database=open_database,
+                                    attach_security_log=security_events.attach_file)
 
 
 def proven_database(conninfo, role):
@@ -814,6 +838,9 @@ def _refusing_unreadable(read):
         try:
             return read()
         except DatabaseError as exc:  # DatabaseConfigError too: no usable settings
+            from backend.domain.identity.authorization import record_privilege_refusal
+
+            record_privilege_refusal(exc, None, None)
             raise StorageRootRefused(
                 "choose_database_unavailable",
                 "PRKS could not read its database to check that setup has not started. "
@@ -835,8 +862,11 @@ def run_storage(argv, environ=None, *, out=None, err=None, setup_state=None):
     setup started (it reads ``PRKS_DATABASE_URL`` like a start; unreachable
     refuses). Exit 0 when recorded, 2 when refused.
     """
+    from backend.runtime import security_events
     from backend.storage.choose import choose_root
 
+    # Stderr only: the root is not paired yet, and this command never sets the log policy.
+    security_events.configure("storage", environ={})
     parser = argparse.ArgumentParser(
         prog="prks_app.py storage", description="Choose where this installation keeps its Library files."
     )

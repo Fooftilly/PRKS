@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import os
 import re
+import stat
 import time
 import uuid
 from collections.abc import Callable
@@ -52,6 +53,14 @@ def staged_path(root: str, token: str, user_id: str) -> str:
     return os.path.join(staged_dir(root), _staged_name(token, user_id))
 
 
+def regular_file(path: str) -> bool:
+    """Whether ``path`` is a regular file; False when it is missing. Other stat errors raise."""
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except FileNotFoundError:
+        return False
+
+
 def find_staged(root: str, token: str, user_id: str) -> Optional[str]:
     """The archive ``user_id`` staged under ``token``, or None.
 
@@ -65,7 +74,7 @@ def find_staged(root: str, token: str, user_id: str) -> Optional[str]:
     for name in os.listdir(directory):
         if name == expected:
             path = os.path.join(directory, name)
-            return path if os.path.isfile(path) else None
+            return path if regular_file(path) else None
     return None
 
 
@@ -92,9 +101,11 @@ def prune_staged(root: str, *, now: Optional[float] = None) -> int:
     return removed
 
 
-def stage_archive(conninfo: str, root: str, user_id: str, restore_dir: str,
+def stage_archive(conninfo: str, root: str, user_id: str, library_id: str, restore_dir: str,
                   receive: Callable[[str], None]) -> Staged:
     """Receive an archive with ``receive(path)``, verify it (R0) and keep it for ``user_id``.
+
+    ``library_id`` is the Library the upload was authorized for.
 
     Raises :class:`~backend.domain.maintenance.archive.ArchiveRefused` for an
     archive that fails verification; on any failure the staged file is removed.
@@ -104,7 +115,7 @@ def stage_archive(conninfo: str, root: str, user_id: str, restore_dir: str,
     path = staged_path(root, token, user_id)
     try:
         receive(path)
-        with maintenance_connection(conninfo) as conn, \
+        with maintenance_connection(conninfo, actor=user_id, library_id=library_id) as conn, \
                 open_archive(path, staging_dir=restore_dir) as archive:
             check_schema(conn, archive)
             summary = summarize(archive)

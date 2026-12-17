@@ -70,6 +70,7 @@ from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
 from backend.db.role_expiry import LOGIN_HINTS, RoleExpiry, read_role_expiries
 from backend.runtime.credential_expiry import CredentialWatch, process_certificates
 from backend.domain.identity import root_pairing
+from backend.domain.identity.authorization import privilege_refusals_once, record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.objects import jobs as object_jobs
@@ -281,12 +282,16 @@ class Worker:
         poll = self.settings.poll.total_seconds()
         waiting_for: Optional[str] = None
         hinted: Optional[str] = None
+        refusals: set[tuple[Optional[str], Optional[str]]] = set()
         while not self._stop.is_set():
             if self._start_check is None:
                 return True
             hint = None
+            before = set(refusals)
             try:
-                if self._start_check():
+                with privilege_refusals_once(refusals):
+                    started = self._start_check()
+                if started:
                     self.waiting_for = None
                     return True
                 reason = "setup_pending"
@@ -299,6 +304,7 @@ class Worker:
                 LOGGER.warning("worker_waiting reason=%s", reason)
                 waiting_for = reason
                 self.waiting_for = reason
+                refusals -= before  # a new wait keeps only what this poll recorded
             if hint != hinted:  # a login the server may have refused, once until the wait changes
                 if hint is not None:
                     LOGGER.warning("worker_waiting %s", hint)
@@ -342,7 +348,7 @@ class Worker:
                 )
                 self.stats.add(_COUNTER[outcome])
             except DatabaseError as exc:  # the outcome could not be recorded; the lease expires
-                self._error("record", exc)
+                self._error("record", exc, job)
             finally:
                 started.set()
                 finished.set()
@@ -372,7 +378,7 @@ class Worker:
         except DatabaseError as exc:
             # The handler may hold the row in its own transaction; the lease
             # then simply expires and the job is reclaimed.
-            self._error("release", exc)
+            self._error("release", exc, job)
             return
         if state is not None:
             self.stats.add("released")
@@ -413,9 +419,11 @@ class Worker:
             return
         self._last_prune = now
 
-    def _error(self, step: str, exc: DatabaseError) -> None:
+    def _error(self, step: str, exc: DatabaseError, job: Optional[ClaimedJob] = None) -> None:
         self.stats.add("errors")
         LOGGER.warning("worker_error step=%s error=%s", step, queue.error_code(exc))
+        # run_job records a handler's own refusals; these are the worker's steps.
+        record_privilege_refusal(exc, None if job is None else job.created_by, None if job is None else job.library_id)
 
 
 # --- prks worker ----------------------------------------------------------------------
@@ -435,6 +443,7 @@ def _check_schema(db: Database, schema_dir: str) -> tuple[RoleExpiry, ...]:
     try:
         return verify_schema(db.config.conninfo, directory=schema_dir)
     except MigrationError as exc:
+        record_privilege_refusal(exc, None, None)
         raise StartRefused(exc.reason, exc.message, retryable=exc.reason in _SCHEMA_WAIT) from None
 
 
@@ -479,7 +488,8 @@ def root_start_check(
     return check
 
 
-def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: JoinedRoot) -> StartCheck:
+def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: JoinedRoot,
+                       attach_security_log: Callable[[str], object] = lambda root: None) -> StartCheck:
     """``check``, then (once, before the first claim) the lanes that read the paired root.
 
     The objects lane (cleanup and sweep), and ``text.extract``,
@@ -494,6 +504,8 @@ def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: Joine
         if not check():
             return False
         if not attached:
+            # The start check paired the root with this database: its security log is this worker's.
+            attach_security_log(root.path)
             maintenance = object_jobs.attach(registry, root.path)
             if maintenance is not None:
                 search_text.attach(registry, maintenance.storage)
@@ -630,6 +642,7 @@ def main(
     registry: HandlerRegistry = REGISTRY,
     run_worker: Callable[[Worker], None] = run_with_signals,
     schema_dir: str = SCHEMA_DIR,
+    attach_security_log: Callable[[str], object] = lambda root: None,
 ) -> int:
     """``prks worker --root ROOT [--testing]``; returns the exit code.
 
@@ -661,7 +674,7 @@ def main(
                 settings=settings,
                 start_check=_attaching_objects(
                     root_start_check(db, root=root, testing=bool(args.testing), schema_dir=schema_dir),
-                    worker_registry, root,
+                    worker_registry, root, attach_security_log,
                 ),
             )
             LOGGER.info("worker_starting name=%s", worker.name)

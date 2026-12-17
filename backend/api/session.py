@@ -131,7 +131,13 @@ from typing import Any, Optional, Union
 from backend.db.errors import DatabaseError, TransientDatabaseError
 from backend.domain.identity import account_factors, credentials, login as login_module, sessions, setup_codes
 from backend.domain.identity.account_factors import FactorOutcome, FactorResult, PasskeyInfo
-from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
+from backend.domain.identity.authorization import (
+    AccessRefused,
+    Capability,
+    Refusal,
+    record_privilege_refusal,
+    record_refusal,
+)
 from backend.domain.identity.credentials import ChangeOutcome, EndOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.login import DEVICE_TOKEN_LIFETIME, LoginOutcome, LoginResult, login
@@ -252,7 +258,8 @@ class HttpRequest:
     scheme: str  # "https" when PRKS itself served the request over TLS
     parse_origin: OriginParser
     # Reads the JSON body; returns ANSWERED when it already sent a refusal.
-    read_json: Callable[[], object]
+    # A refused body names the session the handler resolved (None before one).
+    read_json: Callable[[Optional[ValidSession]], object]
     # The route fences the epoch itself, after a ledger lookup (the PostgreSQL
     # sync protocol, §7.3): admission authorizes it but leaves the fence there.
     route_fences_epoch: bool = False
@@ -280,19 +287,24 @@ def _refused(refusal: Refusal) -> Reply:
 _UNAVAILABLE = _error(503, "unavailable")
 
 
-_EVENT_REFUSALS = (Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED)
 
 
-def _record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optional[str]) -> None:
-    """An authorization refusal of a signed-in user is a security event; epoch and maintenance answers are not."""
-    if refusal in _EVENT_REFUSALS:
-        security_events.record(Event.ACCESS_REFUSED, SecurityOutcome.REFUSED, reason=refusal.code,
-                               actor=user_id, library=library_id)
+def refused_request(code: str) -> Reply:
+    """403 for a transport or origin refusal before admission, recorded as ``request.refused``."""
+    security_events.record(Event.REQUEST_REFUSED, SecurityOutcome.REFUSED, reason=code)
+    return _error(403, code)
+
+
+def database_unavailable(exc: BaseException, session: Optional[ValidSession] = None) -> Reply:
+    """503 for a database failure a handler answers itself; a privilege refusal is still a ``control.refused`` event."""
+    record_privilege_refusal(exc, None if session is None else session.user_id,
+                             None if session is None else session.library_id)
+    return _UNAVAILABLE
 
 
 def _access_refused(refusal: Refusal, session: Optional[ValidSession]) -> Reply:
     if session is not None:
-        _record_refusal(refusal, session.user_id, session.library_id)
+        record_refusal(refusal, session.user_id, session.library_id)
     return _refused(refusal)
 
 
@@ -532,15 +544,16 @@ def _session_payload(auth: WebAuth, session: ValidSession) -> tuple[dict[str, An
 
 
 def _get_session(auth: WebAuth, request: HttpRequest) -> Reply:
+    session: Optional[ValidSession] = None
     try:
         session = _principal(auth, request)
         if session is None:
             return _refused(Refusal.NOT_AUTHENTICATED)
         body, epoch = _session_payload(auth, session)
     except AccessRefused as exc:
-        return _refused(exc.refusal)
-    except DatabaseError:
-        return _UNAVAILABLE
+        return _access_refused(exc.refusal, session)
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     return Reply(200, body, ((EPOCH_HEADER, str(epoch)),))
 
 
@@ -551,7 +564,7 @@ def _client(auth: WebAuth, request: HttpRequest) -> ClientAddress:
 
 
 def _login(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
-    data = request.read_json()
+    data = request.read_json(None)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -586,7 +599,7 @@ def _login(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
 
 def _finish_sign_in(auth: WebAuth, request: HttpRequest, *, recovery: bool) -> Union[Reply, _Answered]:
     """The second step: a passkey answer or a recovery code. The waiting sign-in ends either way."""
-    data = request.read_json()
+    data = request.read_json(None)
     if isinstance(data, _Answered):
         return data
     cleared = set_cookie(auth.settings, request, SIGN_IN_COOKIE, "", max_age=0)
@@ -640,9 +653,9 @@ def _logout(auth: WebAuth, request: HttpRequest) -> Reply:
     if presented is not None:
         try:
             revoked = sessions.revoke_session(auth.db, presented, lifetime=auth.settings.lifetime)
-        except DatabaseError:
+        except DatabaseError as exc:
             security_events.record(Event.SIGN_OUT, SecurityOutcome.FAILURE, reason="unavailable")
-            return _UNAVAILABLE
+            return database_unavailable(exc)
         if revoked is not None and revoked.live:
             security_events.record(Event.SIGN_OUT, SecurityOutcome.SUCCESS, actor=revoked.user_id,
                                    library=revoked.library_id)
@@ -653,7 +666,7 @@ def _change_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = request.read_json()
+    data = request.read_json(session)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -682,8 +695,8 @@ def _member_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSe
         library_query(auth.db, RequestContext.for_session(session), _current_epoch)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     return session
 
 
@@ -697,8 +710,8 @@ def _list_sessions(auth: WebAuth, request: HttpRequest) -> Reply:
         return session
     try:
         rows = sessions.list_user_sessions(auth.db, session.user_id, lifetime=auth.settings.lifetime)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     return Reply(200, {"sessions": [
         {"id": str(row.session_id), "created_at": _iso(row.created_at), "last_used_at": _iso(row.last_used_at),
          "expires_at": _iso(row.expires_at), "current": row.session_id == session.session_id}
@@ -710,7 +723,7 @@ def _end_sessions(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = request.read_json()
+    data = request.read_json(session)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -738,7 +751,7 @@ def _end_sessions(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered
 
 
 def _setup_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
-    data = request.read_json()
+    data = request.read_json(None)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -756,7 +769,7 @@ def _setup_password(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answer
 
 
 def _setup_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
-    data = request.read_json()
+    data = request.read_json(None)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -783,8 +796,8 @@ def _owner_session(auth: WebAuth, request: HttpRequest) -> Union[Reply, ValidSes
                       capability=Capability.ADMIN_LIBRARY)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     return session
 
 
@@ -796,8 +809,8 @@ def _list_member_sessions(auth: WebAuth, request: HttpRequest, member_id: str) -
         rows = credentials.list_member_sessions(auth.db, session, member_id, lifetime=auth.settings.lifetime)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     if rows is None:
         return _error(404, "not_found")
     return Reply(200, {"sessions": [
@@ -811,7 +824,7 @@ def _end_member_sessions(auth: WebAuth, request: HttpRequest, member_id: str) ->
     session = _owner_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = request.read_json()
+    data = request.read_json(session)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -858,10 +871,10 @@ def _list_factors(auth: WebAuth, request: HttpRequest) -> Reply:
         return session
     try:
         found = account_factors.factors(auth.db, session, lifetime=auth.settings.lifetime)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
     if found is None:
-        return _refused(Refusal.NOT_AUTHENTICATED)
+        return _access_refused(Refusal.NOT_AUTHENTICATED, session)
     return Reply(200, {"passkeys": [_passkey_body(key) for key in found.passkeys],
                        "recovery_codes_left": found.recovery_codes_left,
                        "recovery_codes_set": None if found.recovery_codes_set is None else str(found.recovery_codes_set),
@@ -878,7 +891,7 @@ def _add_passkey_options(auth: WebAuth, request: HttpRequest) -> Union[Reply, _A
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     return _options_reply(account_factors.begin_add_passkey(
@@ -893,8 +906,8 @@ def _step_up_options(auth: WebAuth, request: HttpRequest) -> Reply:
         auth.db, session, relying_party(request, auth), lifetime=auth.settings.lifetime))
 
 
-def _object_body(request: HttpRequest) -> Union[dict[str, Any], Reply, _Answered]:
-    data = request.read_json()
+def _object_body(request: HttpRequest, session: ValidSession) -> Union[dict[str, Any], Reply, _Answered]:
+    data = request.read_json(session)
     if isinstance(data, _Answered):
         return data
     if not isinstance(data, dict):
@@ -906,7 +919,7 @@ def _step_up(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     result = account_factors.step_up(auth.db, session, relying_party(request, auth), data.get("credential"),
@@ -920,7 +933,7 @@ def _add_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     result = account_factors.add_passkey(auth.db, session, relying_party(request, auth), data.get("credential"),
@@ -941,7 +954,7 @@ def _one_passkey(auth: WebAuth, request: HttpRequest, raw_id: str) -> Union[Repl
     if request.method == "DELETE":
         result = account_factors.remove_passkey(auth.db, session, passkey_id, lifetime=auth.settings.lifetime)
         return _factor_refusal(result) if result.outcome is not FactorOutcome.DONE else Reply(200, {"removed": True})
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     result = account_factors.rename_passkey(auth.db, session, passkey_id, data.get("name"),
@@ -969,7 +982,7 @@ def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _An
     session = _member_session(auth, request)
     if isinstance(session, Reply):
         return session
-    data = _object_body(request)
+    data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
     replaces = _set_id(data)
@@ -1104,16 +1117,16 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         return _authorized(auth, request, session, capability, fenced, epoch)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
 
 
 def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
     """Decide one ``/api/`` request: answer it, or admit it to its route."""
     if not transport_allowed(auth.settings, request):
-        return _error(403, "https_required")
+        return refused_request("https_required")
     if request.method in _MUTATING_METHODS and not origin_allowed(request, auth):
-        return _error(403, "origin_not_allowed")
+        return refused_request("origin_not_allowed")
     identity = _identity_route(auth, request)
     if identity is not None:
         return identity
@@ -1123,7 +1136,7 @@ def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
 def record_route_refusal(exc: AccessRefused, ctx: Optional[RequestContext]) -> None:
     """Record a route's refusal as admission records it, also when another failure decides the answer."""
     if ctx is not None and ctx.session_id is not None:
-        _record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
+        record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
 
 
 def route_failure(exc: BaseException, ctx: Optional[RequestContext] = None) -> Optional[Reply]:

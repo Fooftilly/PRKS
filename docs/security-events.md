@@ -8,7 +8,7 @@ logs and the contract for security events (ASVS 16.1.1).
 
 | Store | Written by | Content | Where | Access | Retention |
 | --- | --- | --- | --- | --- | --- |
-| Security events | `serve`, `admin` | One JSON line per event (below) | stderr, and `<data root>/prks-security.log` once the process has proven the root belongs to its database | File mode 0600, owned by the PRKS user; a regular file with one name | One file per UTC day; `PRKS_SECURITY_LOG_RETENTION_DAYS` copies (default 90, 1 to 3650), all within `PRKS_SECURITY_LOG_MAX_BYTES` (below) |
+| Security events | `serve`, `worker`, `admin`, `migrate`, `storage` | One JSON line per event (below) | stderr, and `<data root>/prks-security.log` once the process has proven the root belongs to its database (`migrate` and `storage`: stderr only) | File mode 0600, owned by the PRKS user; a regular file with one name | One file per UTC day; `PRKS_SECURITY_LOG_RETENTION_DAYS` copies (default 90, 1 to 3650), all within `PRKS_SECURITY_LOG_MAX_BYTES` (below) |
 | Error log | `serve` | Metadata-only `key=value` lines from `ERROR` up (`PRKS_LOG_FILE_LEVEL`) | `PRKS_LOG_FILE`, default `<data root>/prks-errors.log` | File mode 0600 | One file per day; `PRKS_LOG_RETENTION_DAYS` copies (default 7) |
 | Process log | every role | Metadata-only lines from `PRKS_LOG_LEVEL` up | stderr | The operator's process supervisor | The supervisor's |
 | Diagnostics | `serve` | Aggregate request timings (Settings, Diagnostics) | Memory only | Library owner | Until restart or reset |
@@ -32,12 +32,14 @@ client addresses, passwords, tokens or exception text
 | `time` | yes | UTC, milliseconds |
 | `event` | yes | One name from the table below |
 | `outcome` | yes | `success`; `failure` (attempted, did not succeed); `refused` (a control refused it before it ran) |
-| `process` | yes | `web` or `admin` |
+| `process` | yes | `web`, `worker`, `admin`, `migrate` or `storage` |
 | `reason` | no | A fixed code, such as `invalid_credentials` or `forbidden` |
 | `actor` | no | The account id that acted, or that a sign-in named (also when it was throttled). Absent for an unknown login name; for a sign-in with a login name or password that is not well formed, which PRKS refuses before any account lookup or attempt limit; for a database failure before the account was known; and for operator commands |
 | `target` | no | The account id an operator or owner command acted on, or the passkey id of a passkey change. Absent for `end-sessions --all` |
 | `library` | no | The Library id of the session |
 | `request_id` | no | The HTTP request id; the same id is in the process log and in error answers |
+| `repeated` | no | Only in the file: the number of events with the same `event`, `outcome`, `reason`, `actor`, `target` and `library` that the file left out (below). `time` is the latest of them |
+| `since` | no | With `repeated`: the earliest time of the events left out. It is never after `time` |
 
 Every free value passes the `[A-Za-z0-9_-]` filter of `log_safety.py`.
 A value that fails it is written as `invalid` (ids) or left out
@@ -65,10 +67,17 @@ A value that fails it is written as `invalid` (ids) or left out
 | `member.role` | `members.set_role`, `admin set-role` | `success` with `target`; `refused` (`not_found`, `invalid_request`, `last_owner`, `one_owner`, `membership_changed`) |
 | `member.remove` | `members.remove_member`, `admin remove-member` | `success` with `target`; `refused` (`not_found`, `no_library`, `last_owner`, `membership_changed`) |
 
-| `access.refused` | request admission, and an `AccessRefused` in an admitted route's own transaction (`session.route_failure`: `authorize` again, or a restore at its run start) | `refused` with `forbidden`, `not_authenticated` or `step_up_required` (a route that needs a step-up, without a proof in the last 5 minutes), for a request that holds a session. Passkey and recovery-code changes record their own `auth.*` event instead. Epoch and maintenance answers are not events. A request without a session is a sign-in matter, not an event |
+| `access.refused` | request admission, an `AccessRefused` in an admitted route's own transaction (`session.route_failure`: `authorize` again, or a restore at its run start), and an item of a batch import that its own transaction refused (`processing.import_many`) | `refused` with `forbidden`, `not_authenticated` or `step_up_required` (a route that needs a step-up, without a proof in the last 5 minutes), for a request that holds a session. The passkey list, step-up options, new passkey options and a passkey rename record it when the session ended after admission. Passkey and recovery-code changes record their own `auth.*` event instead. Epoch and maintenance answers are not events. A request without a session is a sign-in matter, not an event |
 | `setup.token_issue` | `bootstrap_tokens.issue_token`; `admin bootstrap issue-token` for a token file it cannot use or a ready instance | `success`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `already_ready`; `failure` with `unavailable` when a database call fails (the setup state read or the issuance) |
 | `setup.complete` | `root_pairing.bootstrap`; `admin bootstrap complete` for a token it cannot use (malformed, missing) or a ready instance; browser setup (`POST /api/setup`, `web_setup`) for a malformed or refused token or too many attempts | `success` with the owner as `actor`; `refused` with the setup refusal code, `bootstrap_token_malformed` or `too_many_attempts`; `failure` with `unavailable` when a database call fails (the token check, the claim or the completion) |
 | `setup.choose_folder` | Browser setup (`POST /api/setup/storage`, `web_setup`), choosing the Library folder | `refused` with the token refusal code, `bootstrap_token_malformed` or `too_many_attempts` |
+| `request.refused` | Before any route (`dispatch`): a request target with NUL, a missing, repeated or malformed `Host`, a `Host` PRKS does not serve. Before admission (`session.handle`, setup): a mutation whose `Origin` or `Sec-Fetch-Site` is not allowed, plain HTTP where HTTPS is required. While a route reads its body: a body with a refused media type, a missing or malformed length, a body over the route limit, a JSON body PRKS cannot read | `refused` with `url_nul`, `invalid_host`, `untrusted_host`, `origin_not_allowed`, `https_required`, `unsupported_media_type`, `length_required`, `invalid_content_length`, `request_too_large` or `invalid_json`. Before admission there is no `actor`: the request was not admitted. A body refusal names the admitted `actor` and `library` |
+| `backup.create` | The `backup.create` job (`worker`, or the web process's embedded worker); `admin backup` | `success` with the account that asked for it as `actor` (none from `admin backup`), and `library`; `refused` with `invalid_library` when `admin backup` gets a value that is not a Library id; `refused` with `sqlite_catalogue` when the data root of `admin backup` still holds a SQLite catalogue; `refused` with `originator_refused` when that account no longer administers the Library; `failure` with the backup's refusal code, `unavailable` or `internal_error`. A job that is tried again records each attempt; a job that fails before the backup starts (its lease read) records `failure` too |
+| `backup.download` | `GET /api/backups/download` | `success` after the first bytes of the archive are sent; `failure` with `unknown_token`, `file_unavailable` (the archive or its directory could not be read), `unavailable`, `internal_error` or `transfer_failed` (no byte was sent, also for an empty archive). A later disconnect records nothing more |
+| `backup.upload` | `POST /api/backups/stage` | `success` when the archive is kept for a restore; `refused` with the archive's refusal code; `failure` with the upload's code, `upload_timeout`, `unavailable` or `internal_error` |
+| `backup.restore` | `POST /api/backups/restore`; `admin restore` (no `actor`) | `success` after the restore commits; `refused` with `confirmation_required`, `unknown_token`, `sqlite_catalogue`, or `no_account` (`admin restore --owner` names no account); `failure` with the restore's refusal code, the copy's code, `staged_lost`, `file_unavailable` (the staging directory could not be read), `unavailable` or `internal_error`. A refused step-up records `access.refused` instead |
+| `control.refused` | A security control that refused a connection or a statement | `refused` with `lookup_tls` (a DOI or ISBN service), `oembed_tls`, `image_tls` (a Person portrait or a remote image) or `clamd_tls` when the server certificate failed verification; `clamd_address` when a `tcp://` clamd name resolves off this host; `database_privilege` when PostgreSQL refused a statement of a route for a missing grant or a row-level security policy (SQLSTATE 42501), with the session's `actor` and `library`. A route or command that answers such a refusal itself (one item of a batch import, a restore, a sign-in, a password or passkey change, a step of a setup code spend, the first owner code, instance setup, every job handler and its heartbeat (with the job's account and Library), every `admin` command that changes or reads the database, the start check of every process (its `--testing` database checks, the one on the migration connection included, the `--reset-db` plan and drop, and the schema check, before any root pairing; the testing check before the first testing bootstrap; the setup check of `storage choose`; a worker that waits records a refusal once per wait reason, not on every poll), the web identity start after root pairing (the loopback-owner session included, with the Library) and the embedded worker start, best-effort cleanup whose failure does not change the outcome (the restore staging drop and abort record, the failed-backup record, the start key release, the maintenance lock release with the account and Library of the backup, upload or restore (a malformed Library value is left out), and the bootstrap token file cleanup after setup and on a ready instance; the outcome event stays as it was), the readiness probe (`/readyz`, once each time it turns not ready for a refusal; the answer stays `503`), and each worker step outside a job: claim, outcome, release, reap, idle task, prune queueing) records it once too, with the account when it is known |
+| `config.change` | The web service, when it stores a security log policy that differs from the stored one | `success` with `security_log_policy`, or `security_log_policy_not_durable` when the new policy is in place but the directory sync failed (the start is tried again; the retry records nothing more) |
 | `log.capacity` | The security log file | `failure` with `daily_share_full` (the day's share is used) or `budget_full` (the files kept use the whole budget): the last line of that day's file |
 
 Every `account.*` and `member.*` event is `failure` with `unavailable` when the database call fails. `target` and `library` are the ids the command found: a refusal before the lookup, or a `not_found` or `no_library` one, leaves them out. A `membership_changed` refusal changed nothing: the account kept gaining sessions or memberships while the command ran, and the same command can run again.
@@ -79,7 +88,10 @@ decided. `unavailable` means the database call failed: PRKS reports
 that nothing changed, but a commit whose answer was lost cannot be
 excluded. Recording never raises. A failed write is reported once on the
 error log (`security_event_not_recorded`) at `CRITICAL`, so no
-`PRKS_LOG_LEVEL` hides it, and the operation goes on. A
+`PRKS_LOG_LEVEL` hides it, and the operation goes on. An error when
+the file is closed after a write is reported the same way: the system
+can report a failed write first on close, so the lines may be lost. They
+are not written again, because they may also be in the file. A
 `prks-security.log` that cannot be opened is reported the same way: the
 process starts, and its events still go to stderr. When the cause can pass
 (the lock is busy, an I/O error), a later event tries the file again: after
@@ -111,9 +123,10 @@ One policy holds for the whole data root. The web service stores its
 `PRKS_SECURITY_LOG_RETENTION_DAYS` and `PRKS_SECURITY_LOG_MAX_BYTES` in
 `prks-security.log.policy` (owner-only) each time it starts; a different
 value replaces the stored one and logs `security_event_log_policy_changed`.
-To change the policy, change the web service's settings and restart it. An
-`admin` command applies the stored policy on every write, so its own
-defaults never shorten the retention or raise the budget. When an `admin`
+To change the policy, change the web service's settings and restart it. A
+`worker` and an `admin` command apply the stored policy on every write, so its own
+defaults never shorten the retention or raise the budget. The `worker`
+does not read the two settings. When an `admin`
 command sets one of the two settings explicitly to another value, it does
 not write the file: its events reach stderr only, and it logs
 `security_event_log_policy_conflict` once. It checks this on every write,
@@ -130,7 +143,7 @@ for Compose: `docker-compose.yml` passes both settings from `.env` to the
 web service, and `admin` commands run in that container with the same
 environment.
 
-Every process of a data root (`serve`, `admin`) writes the file under one
+Every process of a data root (`serve`, `worker`, `admin`) writes the file under one
 lock, `prks-security.log.lock`: the day check, the budget check and the
 write are one step, so concurrent processes share one budget. An event
 waits at most 2 seconds in total for this lock and for the other threads of
@@ -162,6 +175,46 @@ line ends the day for every process, also after a restart; the next day
 starts a new file. To make room under a lowered budget, archive and remove
 old copies yourself. A collector that reads stderr keeps every event.
 
+## Repeated events
+
+Collapsing is a rate limit per group. The file takes at most 20 events
+with the same `event`, `outcome`, `reason`, `actor`, `target` and
+`library` in 60 seconds per process. The rest of those 60 seconds becomes
+one line with `repeated` (how many it left out) and `since` (the first one
+left out). That line is written when the 60 seconds end, with the next
+event when that comes first, or at process exit. When the write fails,
+the process keeps the line and tries again with the next event, or after
+one second. stderr keeps every event. A process tracks at most 4096 such groups; past that, every event of a
+new group reaches the file. An event without sign-in (below) is always tracked: it has one group per
+reason and account, so the limit cannot remove its collapsing.
+
+An event that anyone can cause without signing in has a stricter limit:
+the file takes 5 per hour, not 20 per 60 seconds. These events are:
+
+- `request.refused` with no `actor`: a refusal before admission, or a body
+  refused on a route without a session, such as sign-in.
+- `auth.sign_in` that is not `success`, with or without an `actor`: the
+  `actor` is the account that the typed login matched, not a proof of
+  sign-in.
+- `setup.complete` and `setup.choose_folder` that are not `success`.
+
+A day of every `request.refused` and `auth.sign_in` reason with no
+`actor`, with request ids and `repeated` lines, is at most about 510 KB,
+under half of the minimum daily share. A day of failed sign-ins for one
+known login (wrong password and the three limiter refusals) is at most
+about 120 KB. An attacker who knows many login names can still fill a
+small share: about 90 known logins fill the default daily share.
+
+The limit does not reserve space for other events. One group that stays
+active all day can write about 28,800 lines, near 7 MB with an actor and
+a Library. That is more than the minimum daily share of 1 MiB. When the
+share is full, the file closes for all events until the next day, and
+stderr keeps them. Size the share for the floods you expect: set
+`PRKS_SECURITY_LOG_MAX_BYTES` to at least the expected daily volume
+multiplied by `PRKS_SECURITY_LOG_RETENTION_DAYS` + 1. The default
+(1 GiB over 91 days) gives each day about 11 MiB. Forward the events
+to a collector to keep them when the local share fills.
+
 ## Collecting events
 
 The events go to stderr as well as to the file, so a log collector that
@@ -171,6 +224,7 @@ lines that start with `{"time":`. The `PRKS_LOG_LEVEL` and
 
 ## Not recorded yet
 
-Backup and restore, configuration and membership changes, Origin and Host
-refusals, refusals inside a route after admission, and security control
-failures (TLS to providers) are not events yet (#1787).
+Every authorization decision and every read of sensitive data (the Level 3
+condition of ASVS 16.3.2), log forwarding to another host, and notices to
+users are #1787 work. Deployment settings other than the security log
+policy change only with a restart: their change is not an event.

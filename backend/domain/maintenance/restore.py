@@ -51,6 +51,7 @@ private copy in the maintenance area, never a path another user can swap.
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -63,18 +64,21 @@ from psycopg import errors, sql
 
 from backend.db.database import Isolation, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity.authorization import AccessRefused, Refusal
+from backend.domain.identity.authorization import AccessRefused, Refusal, record_privilege_refusal
 from backend.domain.identity.sessions import STEP_UP_WINDOW
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
 from backend.domain.maintenance.connection import maintenance_connection
-from backend.domain.maintenance.format import IO_CHUNK_SIZE
+from backend.domain.maintenance.format import IO_CHUNK_SIZE, is_library_id
 from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import remote_images
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.search import rebuild
+from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import ObjectExists, StorageBackend, StorageKey, WriteSink
+
+LOGGER = logging.getLogger("prks.maintenance")
 
 DEFAULT_LEASE_SECONDS = 300
 DEFAULT_DRAIN_TIMEOUT_SECONDS = 30.0
@@ -543,6 +547,7 @@ def restore_library(
     hooks: Optional[dict[str, Callable[[], None]]] = None,
     expected_epoch: Optional[int] = None,
     step_up_session: Optional[uuid.UUID] = None,
+    actor: Optional[str] = None,
 ) -> RestoreResult:
     """Restore ``archive_path`` over ``library_id``; see the module docstring.
 
@@ -556,7 +561,9 @@ def restore_library(
 
     Raises :class:`RestoreFailed` (the run is marked failed with the same
     reason) unless R4 committed. ``hooks`` maps a ``HOOK_*`` name to a
-    callable run when the restore reaches it.
+    callable run when the restore reaches it. ``actor`` is the account whose
+    request the restore serves, or None for the host operator: a cleanup
+    statement PostgreSQL refuses for a privilege is recorded in its name.
     """
     hooks = hooks or {}
 
@@ -565,7 +572,10 @@ def restore_library(
         if hook is not None:
             hook()
 
-    with maintenance_connection(conninfo) as conn, _side_connection(conninfo) as side:
+    # A malformed ``library_id`` is a lookup that fails; it never goes into an event.
+    event_library = library_id if is_library_id(library_id) else None
+    with maintenance_connection(conninfo, actor=actor, library_id=event_library) as conn, \
+            _side_connection(conninfo) as side:
         run_id = _start_run(conn, library_id, owner_user_id, lease_seconds, expected_epoch, step_up_session)
         lease = _Lease(side, run_id, lease_seconds)
         entered = False
@@ -592,19 +602,28 @@ def restore_library(
             reason, message = _failure(exc)
             try:
                 _finalize_abort(conn, library_id, run_id, entered, reason, message)
-            except psycopg.Error:
-                pass  # The flag (if set) stays until the lease expires; recover() clears it.
-            _release(conn, run_id)
+            except psycopg.Error as cleanup:
+                # The flag (if set) stays until the lease expires; recover() clears it.
+                record_privilege_refusal(cleanup, actor, library_id)
+            _release(conn, run_id, actor, library_id)
             if isinstance(exc, (RestoreFailed, KeyboardInterrupt, SystemExit)):
                 raise
             raise RestoreFailed(reason, message) from exc
         finally:
             if archive is not None:
-                archive.close()  # the validated ZipFile R0 kept open
-        _release(conn, run_id)
+                _close_archive(archive)
+        _release(conn, run_id, actor, library_id)
         return RestoreResult(run_id=run_id, library_id=library_id, epoch=epoch,
                              new_devices=staged.new_devices, objects_written=staged.objects_written,
                              objects_reused=staged.objects_reused, objects_held=held)
+
+
+def _close_archive(archive: Archive) -> None:
+    """Close the validated ZipFile R0 kept open; never raises, since the restore's outcome is decided."""
+    try:
+        archive.close()
+    except OSError as exc:
+        LOGGER.warning("restore_archive_close_failed error_type=%s", safe_error_type(exc))
 
 
 @contextmanager
@@ -613,15 +632,15 @@ def _side_connection(conninfo: str) -> Iterator[psycopg.Connection[Any]]:
         yield conn
 
 
-def _release(conn: psycopg.Connection[Any], run_id: uuid.UUID) -> None:
-    """R5: drop the staging schema and release the advisory locks; best effort."""
+def _release(conn: psycopg.Connection[Any], run_id: uuid.UUID, actor: Optional[str], library_id: str) -> None:
+    """R5: drop the staging schema; best effort. The maintenance connection releases the locks on exit."""
     try:
         if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             conn.rollback()
         drop_staging(conn, run_id)
-        conn.execute("SELECT pg_advisory_unlock_all()")
-    except psycopg.Error:
-        pass  # Closing the connection releases the locks; recover() drops the schema.
+    except psycopg.Error as exc:
+        # recover() drops the schema.
+        record_privilege_refusal(exc, actor, library_id)
 
 
 # -- recovery ---------------------------------------------------------------------------------

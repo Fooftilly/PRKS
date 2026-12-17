@@ -42,7 +42,7 @@ from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope, enter_library
 from backend.domain.identity import login_limiter, password_policy, passwords, sessions, setup_codes
-from backend.domain.identity.authorization import Capability, authorize
+from backend.domain.identity.authorization import Capability, authorize, record_privilege_refusal
 from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.login_limiter import LoginLimits
 from backend.domain.identity.password_policy import PasswordRefused
@@ -195,7 +195,8 @@ def _reauthenticate(
             raise _ReauthRefused("not_authenticated")
         key = login_limiter.reauth_key(account.user_id)
         throttled = login_limiter.count_attempt(db, [key], limits or LoginLimits())
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, session.user_id, session.library_id)
         raise _ReauthRefused("unavailable") from None
     if throttled is not None:
         raise _ReauthRefused("too_many_attempts", throttled.retry_after_seconds)
@@ -209,7 +210,8 @@ def _reauthenticate(
         raise _ReauthRefused("current_password_invalid")
     try:
         db.command(lambda tx: login_limiter.reset(tx, key))
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, session.user_id, session.library_id)
         raise _ReauthRefused("unavailable") from None
     return account
 
@@ -279,7 +281,8 @@ def _change_password(
 
     try:
         return db.command(write)
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, session.user_id, session.library_id)
         return ChangeResult(ChangeOutcome.UNAVAILABLE)
 
 
@@ -380,7 +383,8 @@ def _end_own_sessions(
 
     try:
         return db.command(write)
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, session.user_id, session.library_id)
         return EndResult(EndOutcome.UNAVAILABLE)
 
 
@@ -476,7 +480,8 @@ def _end_member_sessions(
     # route to test the password or to spend the owner's limiter window.
     try:
         db.query(lambda tx: _as_owner(tx, session))
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, session.user_id, session.library_id)
         return EndResult(EndOutcome.UNAVAILABLE)
     try:
         _reauthenticate(db, session, current_password, limits=limits, hasher=hasher)
@@ -522,6 +527,7 @@ def _end_member_sessions(
             return db.command(write)
         except _SessionsOutgrown:
             continue
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, session.user_id, session.library_id)
             return EndResult(EndOutcome.UNAVAILABLE)
     return EndResult(EndOutcome.MEMBERSHIP_CHANGED)

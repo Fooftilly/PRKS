@@ -47,16 +47,19 @@ import psycopg
 
 from backend.db.database import Database
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.db.errors import map_database_error
+from backend.db.errors import DatabaseError, failure_reason, map_database_error
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.maintenance import backup, restore
+from backend.domain.maintenance import backup, restore, staged
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.format import BACKUP_EXTENSION
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.version import PRKS_VERSION
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
+from backend.jobs.queue import LeaseLost
 from backend.jobs.runner import JobRun
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.runtime.log_safety import safe_error_type
@@ -134,7 +137,8 @@ def private_copy(path: str, root: str) -> Iterator[str]:
     so :func:`prune_restore_copies` removes only the copies of a process that
     died before its own cleanup. Raises :class:`CopyFailed` when the copy
     cannot be made (a full disk, a permission, a lock refusal), with any
-    partial copy removed; errors from the body pass through unchanged.
+    partial copy removed; errors from the body pass through unchanged, and a
+    copy that cannot be removed on exit is logged, never raised.
     """
     try:
         target = os.path.join(restore_dir(root), f"{uuid.uuid4()}{_COPY_SUFFIX}")
@@ -151,10 +155,19 @@ def private_copy(path: str, root: str) -> Iterator[str]:
                 raise CopyFailed(_copy_reason(exc)) from exc
             yield target
         finally:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(target)
+            _remove_copy(target)
     finally:
         lock.release()
+
+
+def _remove_copy(target: str) -> None:
+    # The restore may have committed, so a copy left behind never changes its outcome; the next sweep removes it.
+    try:
+        os.unlink(target)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        LOGGER.warning("restore_copy_remove_failed error_type=%s", safe_error_type(exc))
 
 
 @contextlib.contextmanager
@@ -282,7 +295,7 @@ def published_archive(db: Database, ctx: RequestContext, root: str, run_id: uuid
     if row is None or row["state"] != "published":
         return None
     path = os.path.join(archive_dir(root), f"{run_id}{BACKUP_EXTENSION}")
-    return path if os.path.isfile(path) else None
+    return path if staged.regular_file(path) else None
 
 
 def prune_archives(conninfo: str, directory: str) -> int:
@@ -331,18 +344,36 @@ class BackupMaintenance:
         library_id = run.job.library_id
         if library_id is None:
             raise ValueError("backup.create is a Library job")
-        run.context()  # the lease is still this worker's
+        originator = run.job.created_by
+        if originator is None:
+            raise ValueError("backup.create acts for the account that asked for it")
+        try:
+            run.context()  # the lease is still this worker's
+        except LeaseLost:
+            raise  # another worker holds the job: this one made no attempt
+        except Exception as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc), actor=originator,
+                                   library=library_id)
+            raise
 
         def beat() -> None:
             run.heartbeat()
 
-        originator = run.job.created_by
-        if originator is None:
-            raise ValueError("backup.create acts for the account that asked for it")
         hooks = {phase: beat for phase in (backup.PHASE_LOCKED, backup.PHASE_SNAPSHOT,
                                            backup.PHASE_OBJECTS, backup.PHASE_VERIFY)}
-        result = backup.write_backup(run.db.config.conninfo, self.storage, library_id, archive_dir(self.root),
-                                     prks_version=PRKS_VERSION, originator=originator, hooks=hooks)
+        try:
+            result = backup.write_backup(run.db.config.conninfo, self.storage, library_id, archive_dir(self.root),
+                                         prks_version=PRKS_VERSION, originator=originator, hooks=hooks)
+        except backup.BackupFailed as exc:
+            outcome = Outcome.REFUSED if exc.reason == "originator_refused" else Outcome.FAILURE
+            security_events.record(Event.BACKUP_CREATE, outcome, reason=exc.reason, actor=originator,
+                                   library=library_id)
+            raise
+        except Exception as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc), actor=originator,
+                                   library=library_id)
+            raise
+        security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, actor=originator, library=library_id)
         run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size})
 
     def tick(self, db: Database) -> None:

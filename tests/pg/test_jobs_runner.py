@@ -321,6 +321,32 @@ class HeartbeatTests(RunnerTestCase):
         self.assertIs(self.run_one(job, heartbeat_every=timedelta(milliseconds=20)), Outcome.SUCCEEDED)
         self.assertTrue(extended.is_set())
 
+    def test_a_heartbeat_postgresql_refuses_for_privilege_is_a_control_refusal(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        refused = threading.Event()
+
+        def record(event: Event, *_args: Any, **_kwargs: Any) -> None:
+            if event is Event.CONTROL_REFUSED:
+                refused.set()
+
+        def waits_for_a_beat(_run: JobRun) -> None:
+            self.assertTrue(refused.wait(30))
+            self.owner_sql("GRANT UPDATE ON prks.jobs TO prks_runtime")
+
+        self.registry.register("test.instance", waits_for_a_beat)
+        self.enqueue_library(kind="test.instance")
+        job = self.claim()
+        assert job is not None
+        self.owner_sql("REVOKE UPDATE ON prks.jobs FROM prks_runtime")
+        with mock.patch.object(security_events, "record", side_effect=record) as recorded:
+            self.assertIs(self.run_one(job, heartbeat_every=timedelta(milliseconds=20)), Outcome.SUCCEEDED)
+        recorded.assert_any_call(Event.CONTROL_REFUSED, security_events.Outcome.REFUSED, reason="database_privilege",
+                                 actor=job.created_by, library=self.lib_a)
+
     def test_progress_is_reported_between_transactions_and_refused_inside_one(self) -> None:
         refused: list[str] = []
 

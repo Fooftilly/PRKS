@@ -42,6 +42,7 @@ from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_limiter, passkeys, password_policy, passwords, recovery_codes
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.passkeys import PasskeyRefused, RelyingParty
 from backend.domain.identity.password_policy import PasswordRefused
@@ -97,7 +98,12 @@ def issue_for_new_owner(db: Database, user_id: str) -> IssuedCode:
         tx.execute("SELECT 1 FROM prks.users WHERE id = %s FOR UPDATE", (user_id,))
         return issue(tx.execute, user_id)
 
-    return db.command(run)
+    try:
+        return db.command(run)
+    except DatabaseError as exc:
+        # Both callers answer the failure themselves.
+        record_privilege_refusal(exc, user_id, None)
+        raise
 
 
 def revoke(execute: Execute, user_id: str) -> int:
@@ -216,7 +222,8 @@ def passkey_options(db: Database, raw_code: object, new_password: object, rp: Re
         return OptionsResult(OptionsOutcome.CODE_INVALID)
     try:
         holder = _holder(db, code)
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, None)
         return OptionsResult(OptionsOutcome.UNAVAILABLE)
     if holder is None:
         return OptionsResult(OptionsOutcome.CODE_INVALID)
@@ -239,7 +246,8 @@ def passkey_options(db: Database, raw_code: object, new_password: object, rp: Re
 
     try:
         return db.command(run)
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, holder.user_id, None)
         return OptionsResult(OptionsOutcome.UNAVAILABLE)
 
 
@@ -318,7 +326,8 @@ def _set_password(
         return SetResult(SetOutcome.CODE_INVALID), None
     try:
         holder = _holder(db, code)
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, None)
         return SetResult(SetOutcome.UNAVAILABLE), None
     if holder is None:
         return SetResult(SetOutcome.CODE_INVALID), None
@@ -368,6 +377,7 @@ def _set_password(
             return db.command(write), holder.user_id
         except _SessionsOutgrown:
             continue
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, holder.user_id, None)
             break
     return SetResult(SetOutcome.UNAVAILABLE), holder.user_id

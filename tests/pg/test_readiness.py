@@ -93,6 +93,26 @@ class ReadinessTests(RootPairingTestCase):
         self.execute("INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', repeat('a', 64))")
         self.assertEqual(readiness.not_ready_reason(), "schema_mismatch")
 
+    def test_a_privilege_refusal_is_one_control_refusal_per_not_ready_spell(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        readiness = self.readiness()
+        self.addCleanup(self.execute, "GRANT SELECT ON prks.schema_migrations TO prks_runtime")
+        with mock.patch.object(security_events, "record") as record:
+            self.assertTrue(readiness.ready())
+            self.execute("REVOKE SELECT ON prks.schema_migrations FROM prks_runtime")
+            self.assertEqual([readiness.ready(), readiness.ready()], [False, False])
+            self.execute("GRANT SELECT ON prks.schema_migrations TO prks_runtime")
+            self.assertTrue(readiness.ready())
+            self.execute("REVOKE SELECT ON prks.schema_migrations FROM prks_runtime")
+            self.assertFalse(readiness.ready())
+        self.assertEqual(readiness.not_ready_reason(), "database_privilege")
+        self.assertEqual(record.call_args_list,
+                         [mock.call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege")] * 2)
+
     def test_setup_not_ready_is_not_ready(self) -> None:
         readiness = self.readiness()
         self.execute("ALTER TABLE prks.instance DISABLE TRIGGER ALL")

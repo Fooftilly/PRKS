@@ -41,10 +41,12 @@ class TestingDatabaseRefused(Exception):
 
     __test__ = False  # not a unittest/pytest test class
 
-    def __init__(self, reason: str, message: str) -> None:
+    def __init__(self, reason: str, message: str, *, sqlstate: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
         self.message = message
+        # The driver error is dropped; its SQLSTATE stays for the caller's control event.
+        self.sqlstate = sqlstate
 
 
 def is_testing_mark(comment: object) -> bool:
@@ -65,9 +67,10 @@ def prove_testing_database(conninfo: str) -> str:
     with _read_only(conninfo) as conn:
         try:
             prove_testing_connection(conn)
-        except psycopg.Error:
+        except psycopg.Error as exc:
             raise TestingDatabaseRefused(
-                "database_unavailable", "Could not check that the database is a testing database."
+                "database_unavailable", "Could not check that the database is a testing database.",
+                sqlstate=exc.sqlstate,
             ) from None
         return pinned(conninfo, conn)
 
@@ -150,9 +153,10 @@ def prove_owner_session(owner: psycopg.Connection[Any], runtime_conninfo: str) -
             refuse_schema_owner(runtime)
         except PrivilegedRoleError as exc:
             raise TestingDatabaseRefused("roles_not_separated", f"{exc} Nothing was changed.") from None
-        except psycopg.Error:
+        except psycopg.Error as exc:
             raise TestingDatabaseRefused(
-                "database_unavailable", "Could not check that the database is a testing database."
+                "database_unavailable", "Could not check that the database is a testing database.",
+                sqlstate=exc.sqlstate,
             ) from None
         return pinned(runtime_conninfo, runtime)
 
@@ -196,11 +200,12 @@ class _read_only:
     def __enter__(self) -> psycopg.Connection[Any]:
         try:
             self.conn = psycopg.connect(self.conninfo, application_name=_APPLICATION_NAME)
-        except psycopg.Error:
+        except psycopg.Error as exc:
             raise TestingDatabaseRefused(
                 "database_unavailable",
                 "Cannot connect to the database. For --testing, start the local database with "
                 "scripts/dev-postgres, or set PRKS_DATABASE_URL to a database marked for testing.",
+                sqlstate=exc.sqlstate,
             ) from None
         self.conn.read_only = True
         return self.conn
