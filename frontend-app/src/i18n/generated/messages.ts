@@ -1733,6 +1733,7 @@ export interface MessageParams {
   'processing.queue.importFailed': never
   'processing.queue.importSelected': { count: string | number }
   'processing.queue.imported': { work: string | number }
+  'processing.queue.importing': never
   'processing.queue.leaveMessage': never
   'processing.queue.leaveTitle': never
   'processing.queue.loadFailed': never
@@ -1740,7 +1741,11 @@ export interface MessageParams {
   'processing.queue.mergeIntoButton': never
   'processing.queue.onlyPdf': never
   'processing.queue.pickerLabel': never
+  'processing.queue.removeConfirm': never
+  'processing.queue.removeDirty': never
   'processing.queue.removeFailed': never
+  'processing.queue.removeMessage': never
+  'processing.queue.removeTitle': { file: string | number }
   'processing.queue.sameFileAs': never
   'processing.queue.saveFailed': never
   'processing.queue.selectAll': never

@@ -4,6 +4,7 @@ import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import type { ProcessingItem } from '../../api/processing-items'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
 import type { MergeOpener } from '../work-merge/model'
 import CitationImport from './CitationImport.vue'
@@ -29,17 +30,31 @@ const active = computed(() => state.items.find((item) => item.id === currentId.v
 
 const selectedCount = computed(() => state.items.filter((one) => state.selected.has(one.id)).length)
 const selectedUnsaved = computed(() => state.items.some((one) => state.selected.has(one.id) && state.dirty.has(one.id)))
+const selectedBusy = computed(() => state.items.some((one) => state.selected.has(one.id) && state.busy.has(one.id)))
 const allSelected = computed(() => state.items.length > 0 && selectedCount.value === state.items.length)
 
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
 async function save(id: string, edit: Parameters<ProcessingQueue['save']>[1], thenImport: boolean): Promise<void> {
-  const revision = await props.queue.save(id, edit)
+  const revision = await props.queue.save(id, edit, thenImport)
   if (revision === null || !thenImport) return
   // Let the card reconcile its revision first. importOne refuses newer, unsaved edits.
   await nextTick()
   if (mounted && state.items.some((item) => item.id === id)) await props.queue.importOne(id, revision)
+}
+
+async function confirmRemoval(item: ProcessingItem): Promise<void> {
+  if (state.busy.has(item.id) || !window.prksConfirmDestructive) return
+  const dirty = state.dirty.has(item.id)
+  const confirmed = await window.prksConfirmDestructive({
+    title: t('processing.queue.removeTitle', { file: item.original_filename }),
+    message: dirty ? t('processing.queue.removeDirty') : t('processing.queue.removeMessage'),
+    confirmLabel: t('processing.queue.removeConfirm'),
+  })
+  // A reload, another action or navigation may have replaced the reviewed draft.
+  if (!confirmed || !mounted || active.value !== item || state.dirty.has(item.id) !== dirty) return
+  await props.queue.remove(item.id)
 }
 
 function pick(): void {
@@ -174,10 +189,11 @@ onMounted(() => {
     <div v-if="state.items.length" class="prks-processing-batch">
       <strong>{{ t('processing.queueLabel') }} · {{ state.items.length }}</strong>
       <label class="meta-row">
-        <input type="checkbox" :checked="allSelected" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
+        <input type="checkbox" :checked="allSelected" :disabled="state.busy.size > 0" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
         {{ t('processing.queue.selectAll') }}
       </label>
-      <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved" data-processing-import-selected @click="queue.importSelected()">
+      <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved || selectedBusy"
+        :busy="queue.batchPending" :busy-label="t('processing.queue.importing')" data-processing-import-selected @click="queue.importSelected()">
         {{ t('processing.queue.importSelected', { count: selectedCount }) }}
       </PrksButton>
       <span v-if="selectedUnsaved" class="meta-row" data-processing-batch-unsaved>{{ t('processing.queue.unsavedSelected') }}</span>
@@ -186,7 +202,7 @@ onMounted(() => {
       <nav v-if="state.items.length > 1" :aria-label="t('processing.queueLabel')" class="processing-review__queue">
         <div v-for="item in state.items" :key="item.id" class="processing-review__row"
           :class="{ 'is-current': item === active }">
-          <input type="checkbox" :checked="state.selected.has(item.id)" :disabled="state.busy.has(item.id)"
+          <input type="checkbox" :checked="state.selected.has(item.id)" :disabled="queue.batchPending || state.busy.has(item.id)"
             :aria-label="t('processing.card.select', { file: item.original_filename })"
             @change="queue.toggle(item.id, ($event.target as HTMLInputElement).checked)">
           <PrksButton variant="ghost" :aria-current="item === active ? 'true' : undefined" @click="currentId = item.id">
@@ -208,12 +224,13 @@ onMounted(() => {
           @folder-picked="recentFolder = $event"
           :doc-types="docTypes"
           :selected="state.selected.has(item.id)"
-          :busy="state.busy.has(item.id)"
-          :importing="state.importing.has(item.id)"
+          :active="item === active"
+          :action="state.busy.get(item.id)"
+          :batch-pending="queue.batchPending"
           :error="state.errors[item.id]?.() ?? ''"
           @save="(edit, thenImport) => save(item.id, edit, thenImport)"
           @import="queue.importOne(item.id)"
-          @remove="queue.remove(item.id)"
+          @remove="confirmRemoval(item)"
           @dirty="(on) => queue.setDirty(item.id, on)"
           @select="(on) => queue.toggle(item.id, on)"
         />
