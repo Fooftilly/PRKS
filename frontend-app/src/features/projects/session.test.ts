@@ -1166,6 +1166,18 @@ describe('Research Projects session', () => {
     expect(reads()).toBe(before)
   })
 
+  it('highlights the original spelling when folded search offsets expand', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase().replaceAll('ß', 'ss'))
+    vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
+    const { el } = await openDetail(() => detail(4, 'Fuß der Straße im Plan'))
+    el.querySelector<HTMLButtonElement>('[data-project-find-open]')!.click()
+    await flush()
+    type(el.querySelector('[data-project-find] input'), 'strasse')
+    await flush()
+    expect(el.querySelector('[data-project-find-result] mark')?.textContent).toBe('Straße')
+    expect(el.querySelector('[data-project-find-result]')?.textContent).toContain('Fuß der Straße im Plan')
+  })
+
   it('reveals a project record hidden by the section filter and retires a removed match', async () => {
     vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase())
     vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
@@ -1177,6 +1189,14 @@ describe('Research Projects session', () => {
     const filter = el.querySelector<HTMLInputElement>('.project-link-filter input')!
     type(filter, 'folio 2')
     el.querySelector<HTMLButtonElement>('[data-project-find-open]')!.click()
+    await flush()
+    type(el.querySelector('[data-project-find] input'), 'folio 2')
+    await flush()
+    el.querySelector<HTMLButtonElement>('[data-project-find-result]')!.click()
+    await flush()
+    expect(filter.value).toBe('folio 2')
+    expect(el.querySelector('[data-prks-project-link="RL-2"] [data-project-match]')).toBe(document.activeElement)
+    el.querySelector<HTMLButtonElement>('[aria-label="Back to results"]')!.click()
     await flush()
     type(el.querySelector('[data-project-find] input'), 'folio 4')
     await flush()
