@@ -1868,6 +1868,69 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def test_folder_library_rereads_rows_when_sync_acknowledges_during_the_browse_read(self):
+        server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        held_sync = []
+        held_browse = []
+
+        def hold_sync(route):
+            held_sync.append(route)
+
+        def hold_browse(route):
+            held_browse.append(route)
+
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseAdd = () => add(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        page.route("**/api/sync/operations", hold_sync)
+        page.route("**/api/works?projection=browse*", hold_browse)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.wait_for_function("() => typeof window.__releaseAdd === 'function'")
+            search.fill("Related")
+            row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+            row.get_by_role("button").wait_for()
+            picker = search.element_handle()
+            with page.expect_request("**/api/works?projection=browse*"):
+                page.evaluate("() => window.__releaseAdd()")
+            # Sync acknowledges and retires the filing while the refresh's browse read waits.
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held_sync:
+                route.continue_()
+            held_sync.clear()
+            page.evaluate(
+                """async () => {
+                    while (((await prksDurableOperationsOrNone()) || []).length) {
+                        await new Promise(resolve => setTimeout(resolve, 50));
+                    }
+                }"""
+            )
+            page.unroute("**/api/works?projection=browse*", hold_browse)
+            for route in held_browse:
+                route.continue_()
+            held_browse.clear()
+            row.get_by_text("In this folder").wait_for()
+            self.assertTrue(picker.evaluate("el => el.isConnected"))
+            self.assertEqual(row.get_by_role("button").count(), 0)
+            page.wait_for_function(
+                "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+                arg=server.ids["work_b"],
+            )
+            self.assertEqual(search.input_value(), "Related")
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            page.unroute("**/api/works?projection=browse*", hold_browse)
+            for route in held_sync + held_browse:
+                route.continue_()
+
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
