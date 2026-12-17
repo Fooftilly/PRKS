@@ -271,11 +271,12 @@ class LogForwardingBlockTests(unittest.TestCase):
                 self.assertIn(f"{files} pull migrate web worker admin-events", text)
                 self.assertIn(f"{files} up --detach --no-build", text)
         upgrade = _read("docs/releases.md").split("## Upgrade", 1)[1].split("## Verify", 1)[0]
-        for step in ("3. ", "4. "):
+        for step in ("2. ", "3. ", "4. "):
             with self.subTest(upgrade_step=step):
                 line = next(part for part in upgrade.splitlines() if part.startswith(step))
                 self.assertIn("compose.log-forwarding.yml", line)
-        if shutil.which("docker") is None:
+        if shutil.which("docker") is None or subprocess.run(
+                ["docker", "compose", "version"], capture_output=True, check=False).returncode != 0:
             self.skipTest("docker compose is not installed")
         for digest in ("ghcr.io/fooftilly/prks@sha256:" + "a" * 64, "ghcr.io/fooftilly/prks@sha256:" + "b" * 64):
             with self.subTest(digest=digest):

@@ -86,7 +86,8 @@ FORWARDING_DOC = "docs/security-events.md"
 # Files that the Compose acceptance and the Compose file test read together:
 # a change to one can change what another one's check means.
 COMPOSE_CHECKED_TOGETHER = (FORWARDING_DOC, "docker-compose.yml", "Dockerfile", "docs/releases.md",
-                            "scripts/ci/test_postgres_compose.sh", "tests/test_postgres_compose_file.py")
+                            "scripts/ci/test_postgres_compose.sh", "tests/test_postgres_compose_file.py",
+                            ".env.example", "backend/runtime/config_reference.py")
 # Shared paths, each with the files on the other side that it can affect.
 SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("requirements.txt", "requirements-lock.txt"),

@@ -345,7 +345,13 @@ only when the file recorded it. The file does not record:
   hourly limit.
 
 A line dropped in one of these cases is lost for good. During a collector
-outage, rely only on the events the file holds. A service does not start
+outage, rely only on the events the file holds.
+
+`admin-events` reads only the current `prks-security.log`. When it is
+stopped and the file rotates before it starts again, the `admin` lines of
+the rotated copy do not reach the log server: send them from that copy by
+hand. When it starts, it sends the current file from its first line, so
+the server can receive an `admin` line twice. A service does not start
 when the log server is unreachable or untrusted at start.
 
 ## Not recorded yet

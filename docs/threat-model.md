@@ -132,7 +132,8 @@ and the backup files.
 PRKS never deletes research content on its own: it stays until a member
 deletes it. Saved copies of remote images are the exception (row
 "Saved remote images" below). Object bytes that a restore replaced stay longer than that (see
-"Objects a restore replaced" below). The other data has a fixed end of use. For the identity rows,
+"Objects a restore replaced" below). The last column of each other row gives the end of
+its use; some rows (failed jobs, bootstrap tokens) stay until an event, with no fixed time. For the identity rows,
 PRKS refuses a row past its end at each read, but no job deletes it yet:
 the row stays until the event in the last column (cleanup job: #1787).
 
@@ -152,7 +153,7 @@ the row stays until the event in the last column (cleanup job: #1787).
 | Staged restore uploads | S2, S3, S4 | 1 hour | Worker maintenance pass, and the next upload |
 | Private restore copies | S2, S3, S4 | Until the restoring process ends | Worker maintenance pass |
 | Objects a restore replaced (PDFs, portraits, remote images) | S2 | A restore puts a hold claim on every object the old catalogue named and the new one does not, so a rollback to the earlier state still finds the bytes. Later restores keep the hold, and so does a member's deletion of a Work that names the object again. While held, the bytes stay on disk: the cleanup pass and the orphan sweep never settle a held object, and archive expiry does not release it | Nothing yet: only an explicit discard decision releases a hold, and PRKS has no command for it |
-| Backup archives made in Settings | S2, S3, S4 | An archive holds the Library's content, the display names and device labels that its revisions and sync ledger name, and its request outcomes. A stored answer can hold account data, such as a new member's login name and role. Published: downloads are refused 24 hours after creation. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
+| Backup archives made in Settings | S2, S3, S4 | An archive holds the Library's content, the display names and device labels that its revisions and sync ledger name, and its request outcomes. A stored answer can hold account data, such as a new member's login name and role. Published: downloads are refused 24 hours after the backup finished. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
 | Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
 | Error log | S4 | The current file plus `PRKS_LOG_RETENTION_DAYS` (default 7) rotated copies. This is a count of files, not an age: a copy can hold older lines when errors are rare | The rollover at the first write after midnight UTC deletes copies past the count |
 | Process log (stderr) | S3, S4 (every security event, with its actor and target ids) | The supervisor's own policy (journal, container log driver), separate from the log server's minimum for forwarded events | The operator's supervisor |
