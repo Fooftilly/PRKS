@@ -560,7 +560,7 @@ class PlantedDefectTests(unittest.TestCase):
     def test_the_workflow_runs_the_planted_leg_against_a_postgresql_service(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("scripts/ci/planted_defects.py", text)
-        self.assertIn("image: ${{ matrix.target == 'pg-planted' && 'public.ecr.aws/docker/library/postgres:18.6@sha256:", text)
+        self.assertIn("      - name: Set up PostgreSQL\n        if: matrix.target == 'pg-planted'\n        uses: ./.github/actions/postgres\n", text)
         self.assertIn("PLANTED_SET: ${{ github.event_name == 'workflow_dispatch' && 'all' || 'high-risk' }}", text)
         self.assertIn('mutation_testing.py run pg-planted --set "$PLANTED_SET" --json', text)
 
@@ -594,7 +594,7 @@ class PullRequestScopeTests(unittest.TestCase):
                 self.assertTrue(pull_request_needs_run(DEPENDABOT, [manifest]))
 
     def test_a_setup_change_runs_for_anyone(self):
-        for path in sorted(SETUP_PATHS):
+        for path in sorted(pattern.replace("**", "start.sh") for pattern in SETUP_PATHS):
             with self.subTest(path=path):
                 self.assertTrue(pull_request_needs_run("someone", ["requirements.txt", path]))
 

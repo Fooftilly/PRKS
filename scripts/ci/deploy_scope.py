@@ -60,6 +60,7 @@ DEPLOYMENT_FILES = frozenset({
     "scripts/ci/disposable_tls.sh",
     "scripts/ci/passkey_client.py",
     "scripts/ci/passkey_client.sh",
+    "scripts/ci/pull_postgres.sh",
     "scripts/ci/runtime_smoke.sh",
     "scripts/ci/docs_only.py",
     "scripts/ci/test_postgres_compose.sh",

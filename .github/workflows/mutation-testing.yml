@@ -35,6 +35,9 @@ on:
       - "requirements-dev.txt"
       - "frontend-app/package.json"
       - "frontend-app/package-lock.json"
+      # The PostgreSQL server the job starts.
+      - ".github/actions/postgres/**"
+      - "scripts/ci/pull_postgres.sh"
 
 permissions:
   contents: read
@@ -95,25 +98,15 @@ jobs:
       fail-fast: false
       matrix:
         target: [byte-range, csl-format, docs-only-ci, entity-ids, metadata-rules, pdf-byte-mentions, pg-planted, research-markup, sync-envelope, tag-color, text-identity, ts-note-save, ts-search-codec, ts-sync-reconcile, ts-workspace]
-    services:
-      postgres:
-        # An empty image starts no service: only the pg-planted leg has one.
-        image: ${{ matrix.target == 'pg-planted' && 'public.ecr.aws/docker/library/postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336' || '' }}
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
-        ports:
-          - 127.0.0.1:5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     steps:
       - name: Checkout PRKS
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up PostgreSQL
+        if: matrix.target == 'pg-planted'
+        uses: ./.github/actions/postgres
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

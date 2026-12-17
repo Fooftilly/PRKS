@@ -1520,10 +1520,10 @@ class WorkflowWiringTests(unittest.TestCase):
         """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""
         frozen = {
             "runtime-sbom-pilot.yml": "03a8eb20f73fda73",
-            "schemathesis-readonly-pilot.yml": "a9af023c9777bcf0",
-            "schemathesis-mutations.yml": "722db4e53e31de4c",
-            "axe-playwright-advisory.yml": "405cf3778af0d39c",
-            "visual-regression-pilot.yml": "26efd8c1e6d25e1b",
+            "schemathesis-readonly-pilot.yml": "282bbe46bc787654",
+            "schemathesis-mutations.yml": "03ad31022bd2fee8",
+            "axe-playwright-advisory.yml": "80bf868d1d51bbd9",
+            "visual-regression-pilot.yml": "6f781630742b0585",
             "static-analysis.yml": "adb2a74a12191981",
         }
         self.assertEqual(sorted(frozen), sorted({advisory.workflow for advisory in report.ADVISORIES}))
@@ -1548,7 +1548,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 job = text.split("\njobs:\n", 1)[1]
                 # The same job serves every trigger: only a pull request's leniency differs.
                 self.assertNotIn("github.event_name", job)
-                self.assertIn("    services:\n      postgres:\n", job)
+                self.assertIn("        uses: ./.github/actions/postgres\n", job)
                 self.assertIn("PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres", job)
                 self.assertRegex(job, r"env:\n          PRKS_TESTING: \"1\"\n(?:.*\n)?        run: python "
                                       r"scripts/ci/schemathesis_(pilot|mutations)\.py\n")

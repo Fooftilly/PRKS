@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
+import fnmatch
 import json
 import os
 import queue
@@ -101,6 +102,8 @@ SETUP_PATHS = frozenset({
     "scripts/ci/scheduled_report.py",
     "scripts/ci/install_pinned_python.py",
     "frontend-app/vite.config.ts",
+    ".github/actions/postgres/**",
+    "scripts/ci/pull_postgres.sh",
 })
 DEPENDABOT = "dependabot[bot]"
 RUN_TIMEOUT_S = 1500
@@ -833,7 +836,8 @@ def pull_request_needs_run(author: str, changed: list[str] | None) -> bool:
 
     ``changed`` is None when the changed files are unknown: the run goes ahead.
     """
-    return author == DEPENDABOT or changed is None or any(path in SETUP_PATHS for path in changed)
+    return author == DEPENDABOT or changed is None or any(
+        fnmatch.fnmatchcase(path, pattern) for path in changed for pattern in SETUP_PATHS)
 
 
 def pull_request_changes(root: Path) -> list[str] | None:

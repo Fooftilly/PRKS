@@ -266,15 +266,22 @@ class WorkflowSupplyChainTests(unittest.TestCase):
             text = (ROOT / helper).read_text(encoding="utf-8")
             with self.subTest(helper=helper):
                 self.assertEqual(re.findall(r'(?m)^PG_IMAGE="([^"]*)"$', text), [canonical])
-        # CI pulls the same digest from the ECR Public copy of the Docker
-        # official images: Docker Hub refuses anonymous pulls past its rate limit.
-        ci_sources = [*WORKFLOWS, ROOT / "scripts/ci/runtime_smoke.sh", ROOT / "scripts/release/upgrade_check.sh"]
-        pins = {
-            pin
-            for path in ci_sources
-            for pin in re.findall(r"[\w./-]*postgres:[\w.-]+@sha256:[0-9a-f]{64}", path.read_text(encoding="utf-8"))
-        }
-        self.assertEqual(pins, {"public.ecr.aws/docker/library/" + canonical})
+        pull = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'(?m)^PRIMARY="([^"]*)"$', pull), [canonical])
+        self.assertIn('BACKUPS=("mirror.gcr.io/library/${PRIMARY}" "public.ecr.aws/docker/library/${PRIMARY}")', pull)
+        # CI starts PostgreSQL only through the pull script, which falls back
+        # to mirrors of the same digest when Docker Hub refuses.
+        ci_sources = [*WORKFLOWS, *(ROOT / ".github/actions").rglob("*.*"),
+                      ROOT / "scripts/ci/runtime_smoke.sh", ROOT / "scripts/release/upgrade_check.sh"]
+        for path in ci_sources:
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path=path.name):
+                self.assertNotRegex(text, r"postgres:[\w.-]+@sha256:")
+                self.assertNotIn("services:\n      postgres:", text)
+        for script in ("scripts/ci/runtime_smoke.sh", "scripts/release/upgrade_check.sh",
+                       ".github/actions/postgres/start.sh"):
+            with self.subTest(script=script):
+                self.assertIn("pull_postgres.sh", (ROOT / script).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

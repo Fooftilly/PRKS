@@ -41,6 +41,7 @@ trap cleanup EXIT
 
 # PostgreSQL is the only Library backend (PG-C2 #641): a volatile
 # PostgreSQL 18 on a private network, reachable only by the image.
+postgres="$(bash "$(dirname "${BASH_SOURCE[0]}")/pull_postgres.sh")"
 docker network create "$network" >/dev/null
 db_secret="$(openssl rand -hex 32)"
 owner_secret_db="$(openssl rand -hex 32)"
@@ -55,7 +56,7 @@ docker run -d --name "$database" --network "$network" --network-alias db \
   --env POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST" \
   --volume "$PWD/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro" \
   --tmpfs /var/lib/postgresql:rw,size=256m \
-  public.ecr.aws/docker/library/postgres:18.6@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336 >/dev/null
+  "$postgres" >/dev/null
 for attempt in $(seq 1 60); do
   if docker exec "$database" pg_isready -h 127.0.0.1 -U prks -d prks >/dev/null 2>&1; then
     break
