@@ -1,5 +1,5 @@
 import { hashFromDefinition } from './codec'
-import type { SearchFormDraft } from './types'
+import type { SearchFormDraft, SearchRequest } from './types'
 
 /** Owning TabContext fields Search intents need. Not a second route model. */
 export interface SearchIntentOwner {
@@ -12,6 +12,10 @@ export interface SearchIntentOwner {
 export interface SearchIntents {
   /** Navigate this owner to the submitted search. False when stale or empty. */
   run(draft: SearchFormDraft): boolean
+  /** Drop one criterion from the submitted search and keep the others. */
+  removeCriterion(applied: SearchRequest, field: 'q' | 'author' | 'publisher'): void
+  /** Remove every applied criterion, leaving an empty Search route. */
+  clear(): void
   /** Open the shared Saved View modal for this owner's search. */
   saveView(): void
 }
@@ -54,6 +58,22 @@ export function browserSearchIntents(
       if (typeof navigate !== 'function') return false
       navigate(hashFromDefinition(definition), { tabId: owner.tabId })
       return true
+    },
+    removeCriterion(applied, field) {
+      if (!ownsSearch(owner, generation)) return
+      const kept = { q: applied.q, author: applied.author, publisher: applied.publisher, [field]: '' }
+      const params = new URLSearchParams()
+      if (applied.any && kept.q.trim()) params.set('any', '1')
+      for (const name of ['q', 'author', 'publisher'] as const) {
+        const value = kept[name].trim()
+        if (value) params.set(name, value)
+      }
+      const query = params.toString()
+      window.prksNavigate?.(query ? `#/search?${query}` : '#/search', { tabId: owner.tabId })
+    },
+    clear() {
+      if (!ownsSearch(owner, generation)) return
+      window.prksNavigate?.('#/search', { tabId: owner.tabId })
     },
     saveView() {
       if (!ownsSearch(owner, generation)) return

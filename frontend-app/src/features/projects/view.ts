@@ -1,6 +1,7 @@
 import { nameFilterKey } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
+import { pageReference } from '../passages/model'
 import type {
   LinkRole,
   LinkTargetType,
@@ -84,6 +85,18 @@ const TARGET_ROUTES: Record<Exclude<LinkTargetType, 'question' | 'passage'>, str
 /** The name a link's target shows. */
 export function linkLabel(link: Pick<ProjectLink, 'target'>): string {
   return link.target.label || t(link.target.type === 'person' ? 'common.unnamedPerson' : 'common.untitled')
+}
+
+/** Search the records already loaded on this Project, including the researcher's own note. */
+export function matchesProjectLink(link: ProjectLink, query: string): boolean {
+  const needle = nameFilterKey(query.trim())
+  if (!needle) return true
+  const passage = link.target.passage
+  return [
+    linkLabel(link), targetTypeLabel(link.target.type), link.locator, link.note,
+    link.target.project_title, passage?.work_title, passage?.quote, passage?.page_label_start, passage?.page_label_end,
+    passage && pageReference(passage),
+  ].some(value => value && nameFilterKey(value).includes(needle))
 }
 
 /** Where a link's target opens. A linked question opens its Project. */
