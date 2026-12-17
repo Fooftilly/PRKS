@@ -40,9 +40,8 @@ async function render(): Promise<void> {
   const lower = value.toLowerCase()
   const opening = state.currentOpening()
   hasQuery.value = !!value
-  loading.value = true
-  createName.value = ''
-  rows.value = []
+  // Keep the previous choices on screen until this keystroke's list arrives.
+  loading.value = !rows.value.length && !createName.value
   combobox.shown()
   const all = await loadList(() => (w.fetchTags ? w.fetchTags({ used: false }) : Promise.resolve([])))
   if (seq !== renderSeq) return
