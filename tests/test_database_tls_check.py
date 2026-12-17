@@ -14,7 +14,7 @@ import ssl
 import tempfile
 import threading
 import unittest
-import warnings
+import uuid
 from typing import Optional
 from unittest import mock
 
@@ -74,13 +74,17 @@ def _ca_leaf_and_crl(directory: str, revoked: bool) -> tuple[str, str, str, str]
 
 
 class _FakeServer:
-    """Answers the PostgreSQL SSLRequest with ``reply``, then serves the TLS handshake on ``b"S"``."""
+    """Answers the PostgreSQL SSLRequest with ``reply`` (None: stays silent), then serves TLS after ``b"S"``."""
 
-    def __init__(self, test: unittest.TestCase, reply: bytes, cert_file: str, key_file: str) -> None:
+    def __init__(self, test: unittest.TestCase, reply: Optional[bytes], cert_file: str, key_file: str, *,
+                 tls_min: Optional[ssl.TLSVersion] = None, tls_max: Optional[ssl.TLSVersion] = None) -> None:
         self.reply = reply
-        self.pair = (cert_file, key_file)
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(cert_file, key_file)
+        if tls_min is not None:
+            self.context.minimum_version = tls_min
+        if tls_max is not None:
+            self.context.maximum_version = tls_max
         self.sock = socket.create_server(("127.0.0.1", 0))
         self.sock.settimeout(0.1)
         self.port = self.sock.getsockname()[1]
@@ -103,25 +107,11 @@ class _FakeServer:
                 conn.settimeout(10)
                 try:
                     conn.recv(8)
-                    if self.reply == b"silent":
+                    if self.reply is None:
                         self.stop.wait(3)
                         continue
                     conn.sendall(self.reply)
-                    if self.reply == b"S-tls1.1":
-                        old = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-                        old.load_cert_chain(*self.pair)
-                        with warnings.catch_warnings():
-                            warnings.simplefilter("ignore", DeprecationWarning)  # an old protocol on purpose
-                            old.minimum_version = old.maximum_version = ssl.TLSVersion.TLSv1_1
-                        with old.wrap_socket(conn, server_side=True) as tls:
-                            tls.recv(1)
-                    elif self.reply == b"S-tls1.2":
-                        capped = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-                        capped.load_cert_chain(*self.pair)
-                        capped.maximum_version = ssl.TLSVersion.TLSv1_2
-                        with capped.wrap_socket(conn, server_side=True) as tls:
-                            tls.recv(1)
-                    elif self.reply == b"S":
+                    if self.reply == b"S":
                         with self.context.wrap_socket(conn, server_side=True) as tls:
                             tls.recv(1)
                 except (OSError, ssl.SSLError):
@@ -158,37 +148,41 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         ca, leaf, leaf_key, crl = _ca_leaf_and_crl(directory.name, revoked=True)
-        cases = (
-            ("untrusted certificate", b"S", self.cert, self.key, self.untrusted_root, ""),
-            ("server refuses TLS", b"N", self.cert, self.key, self.cert, ""),
-            ("another host name", b"S", self.cert, self.key, self.cert, "host=localhost hostaddr=127.0.0.1"),
-            ("protocol version", b"S-tls1.1", self.cert, self.key, self.cert, ""),
-            ("below the connection's minimum version", b"S-tls1.2", self.cert, self.key, self.cert,
-             "ssl_min_protocol_version=TLSv1.3"),
-            ("direct TLS to a plain server", b"S", self.cert, self.key, self.cert, "sslnegotiation=direct"),
-            ("revoked certificate", b"S", leaf, leaf_key, ca, f"sslcrl={crl}"),
+        tls12, tls13 = ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3
+        cases: tuple[tuple[str, Optional[bytes], str, str, str, str, dict[str, ssl.TLSVersion]], ...] = (
+            ("untrusted certificate", b"S", self.cert, self.key, self.untrusted_root, "", {}),
+            ("server refuses TLS", b"N", self.cert, self.key, self.cert, "", {}),
+            ("another host name", b"S", self.cert, self.key, self.cert, "host=localhost hostaddr=127.0.0.1", {}),
+            ("server below the connection's minimum", b"S", self.cert, self.key, self.cert,
+             "ssl_min_protocol_version=TLSv1.3", {"tls_max": tls12}),
+            ("server above the connection's maximum", b"S", self.cert, self.key, self.cert,
+             "ssl_max_protocol_version=TLSv1.2", {"tls_min": tls13}),
+            ("direct TLS to a plain server", b"S", self.cert, self.key, self.cert, "sslnegotiation=direct", {}),
+            ("revoked certificate", b"S", leaf, leaf_key, ca, f"sslcrl={crl}", {}),
         )
-        for name, reply, cert, key, root, extra in cases:
+        for name, reply, cert, key, root, extra, bounds in cases:
             with self.subTest(name):
                 self.record.reset_mock()
-                self.connect(self.conninfo(_FakeServer(self, reply, cert, key), root, extra))
+                self.connect(self.conninfo(_FakeServer(self, reply, cert, key, **bounds), root, extra))
                 self.assert_tls_event()
 
     def test_other_connection_failures_are_no_events(self) -> None:
         with socket.create_server(("127.0.0.1", 0)) as unused:
             closed_port = unused.getsockname()[1]
-        cases = (
-            ("verified, then the server hangs up", b"S", self.cert, ""),
-            ("TLS 1.2 within the connection's bounds", b"S-tls1.2", self.cert, ""),
-            ("server error during the TLS request", b"E", self.cert, ""),
-            ("server closes before replying", b"", self.cert, ""),
-            ("server stays silent", b"silent", self.cert, ""),
-            ("root file missing", b"S", "/nonexistent/root.crt", ""),
+        tls12 = ssl.TLSVersion.TLSv1_2
+        cases: tuple[tuple[str, Optional[bytes], str, str, dict[str, ssl.TLSVersion]], ...] = (
+            ("verified, then the server hangs up", b"S", self.cert, "", {}),
+            ("TLS 1.2 server within the connection's bounds", b"S", self.cert, "ssl_min_protocol_version=TLSv1.2",
+             {"tls_max": tls12}),
+            ("server error during the TLS request", b"E", self.cert, "", {}),
+            ("server closes before replying", b"", self.cert, "", {}),
+            ("server stays silent", None, self.cert, "", {}),
+            ("root file missing", b"S", "/nonexistent/root.crt", "", {}),
         )
-        for name, reply, root, extra in cases:
+        for name, reply, root, extra, bounds in cases:
             with self.subTest(name):
                 self.record.reset_mock()
-                self.connect(self.conninfo(_FakeServer(self, reply, self.cert, self.key), root, extra))
+                self.connect(self.conninfo(_FakeServer(self, reply, self.cert, self.key, **bounds), root, extra))
                 self.record.assert_not_called()
         self.connect(f"host=127.0.0.1 port={closed_port} sslmode=verify-full sslrootcert={self.cert}")
         self.record.assert_not_called()
@@ -221,6 +215,30 @@ class DatabaseTlsCheckTests(unittest.TestCase):
             with database.session_lock("prks-test"):
                 pass
         self.assert_tls_event()
+
+    def test_backup_and_restore_side_connections_name_their_ids_once_per_run(self) -> None:
+        from backend.domain.maintenance import backup, restore
+
+        conninfo = self.conninfo(_FakeServer(self, b"N", self.cert, self.key), self.cert)
+        run, library = uuid.uuid4(), str(uuid.uuid4())
+        lease = backup._Lease(conninfo, library, run, 0, originator="U-1")
+        for first, second in ((lease.tick, None), (None, lease.tick)):
+            with self.subTest(lease_first=first is not None):
+                self.record.reset_mock()
+                with tls_check.tls_failures_once(set()):
+                    for step in (first, lambda: backup._fail_run(conninfo, library, run, "io", "x", "U-1"), second):
+                        if step is None:
+                            continue
+                        try:
+                            step()
+                        except psycopg.OperationalError:
+                            pass
+                self.assert_tls_event("U-1", library)
+        self.record.reset_mock()
+        with self.assertRaises(psycopg.OperationalError):
+            with restore._side_connection(conninfo, "U-2", library):
+                pass
+        self.assert_tls_event("U-2", library)
 
     def test_a_process_keeps_libpq_messages_untranslated(self) -> None:
         self.assertEqual(locale.setlocale(locale.LC_MESSAGES), "C")

@@ -579,7 +579,7 @@ def restore_library(
     # A malformed ``library_id`` is a lookup that fails; it never goes into an event.
     event_library = library_id if is_library_id(library_id) else None
     with maintenance_connection(conninfo, actor=actor, library_id=event_library) as conn, \
-            _side_connection(conninfo) as side:
+            _side_connection(conninfo, actor, event_library) as side:
         run_id = _start_run(conn, library_id, owner_user_id, lease_seconds, expected_epoch, step_up_session)
         lease = _Lease(side, run_id, lease_seconds)
         entered = False
@@ -631,8 +631,10 @@ def _close_archive(archive: Archive) -> None:
 
 
 @contextmanager
-def _side_connection(conninfo: str) -> Iterator[psycopg.Connection[Any]]:
-    with tls_check.connect(conninfo, autocommit=True, application_name="prks-maintenance-lease") as conn:
+def _side_connection(conninfo: str, actor: Optional[str],
+                     library: Optional[str]) -> Iterator[psycopg.Connection[Any]]:
+    with tls_check.connect(conninfo, actor=actor, library=library, autocommit=True,
+                           application_name="prks-maintenance-lease") as conn:
         yield conn
 
 
