@@ -6311,6 +6311,7 @@ async function mountFolderLibraryAttachControls(folder) {
             const again = document.activeElement === retry;
             if (again) input.focus();
             retry.disabled = true;
+            retry.dataset.prksRefreshing = 'true';
             void refreshAfterFiling(filingId, workId, moving, again, generation);
         };
         outcome.after(retry);
@@ -6337,6 +6338,8 @@ async function mountFolderLibraryAttachControls(folder) {
         const keyboard = holdFocus();
         const current = generation;
         report(filingId, '');
+        // A refresh during the filing could rebuild the panel under it.
+        if (refreshAction) refreshAction.disabled = true;
         for (const button of results.querySelectorAll('button')) button.disabled = true;
         try {
             try {
@@ -6358,6 +6361,7 @@ async function mountFolderLibraryAttachControls(folder) {
             await refreshAfterFiling(filingId, workId, moving, keyboard, current);
         } finally {
             filing = false;
+            if (refreshAction && !refreshAction.dataset.prksRefreshing) refreshAction.disabled = false;
             // Focus left the picker while filing held the list open: close it, keeping the outcome.
             if (owns() && !picker.contains(document.activeElement)) dismiss();
             else for (const button of results.querySelectorAll('button')) button.disabled = false;

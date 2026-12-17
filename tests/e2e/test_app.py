@@ -2486,11 +2486,21 @@ class FolderPanelFilingTests(_BrowserE2E):
         refresh.wait_for()
         self.assertFalse(self._shown_in_folder(page, server.ids["work_b"]))
         # The next filing fails before its write: the folder still lacks the first Work.
-        page.evaluate("() => { window.patchWorkFolder = () => Promise.reject(new Error('Move refused')); }")
+        page.evaluate(
+            """() => {
+                window.patchWorkFolder = () => new Promise((resolve, reject) => {
+                    window.__refuseMove = () => reject(new Error('Move refused'));
+                });
+            }"""
+        )
         search.fill("Research")
         results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        page.wait_for_function("() => typeof window.__refuseMove === 'function'")
+        # A refresh meanwhile could rebuild the panel under the filing.
+        self.assertTrue(refresh.is_disabled())
+        page.evaluate("() => window.__refuseMove()")
         outcome.filter(has_text="Move refused").wait_for()
-        self.assertTrue(refresh.is_visible())
+        page.wait_for_function("() => document.querySelector('#prks-folder-library-refresh:enabled')")
         old_search = search.element_handle()
         refresh.click()
         page.wait_for_function("el => !el.isConnected", arg=old_search)
