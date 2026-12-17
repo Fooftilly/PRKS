@@ -256,7 +256,7 @@ def enqueue_library_job(
     delay: timedelta = timedelta(0),
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
 ) -> Optional[uuid.UUID]:
-    """Enqueue a job of the scope's Library inside a ``library_command``.
+    """Enqueue a job of the scope's Library inside a ``library_command``, for the account it acts for.
 
     The job records the epoch the command checked (``scope.epoch``), so a
     restore that advances the epoch fences it: it is never claimed, and its
@@ -268,6 +268,33 @@ def enqueue_library_job(
         kind=kind, payload=payload, dedupe_key=dedupe_key, singleton_key=singleton_key,
         priority=priority, delay=delay, max_attempts=max_attempts, created_by=scope.actor,
     )
+    return _insert_library_job(scope, params)
+
+
+def enqueue_library_maintenance(
+    scope: LibraryScope,
+    kind: str,
+    payload: Optional[Mapping[str, Any]] = None,
+    *,
+    dedupe_key: Optional[str] = None,
+    singleton_key: Optional[str] = None,
+    priority: int = 0,
+    delay: timedelta = timedelta(0),
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+) -> Optional[uuid.UUID]:
+    """:func:`enqueue_library_job` for recurring Library upkeep that acts for no account.
+
+    For work that no single request asked for, such as the next scheduled
+    prune: ``created_by`` stays empty whoever's command queued it.
+    """
+    params = _job_params(
+        kind=kind, payload=payload, dedupe_key=dedupe_key, singleton_key=singleton_key,
+        priority=priority, delay=delay, max_attempts=max_attempts, created_by=None,
+    )
+    return _insert_library_job(scope, params)
+
+
+def _insert_library_job(scope: LibraryScope, params: Mapping[str, Any]) -> Optional[uuid.UUID]:
     row = scope.execute(_INSERT_SQL, {**params, "library_epoch": scope.epoch}).fetchone()
     if row is None:
         return None

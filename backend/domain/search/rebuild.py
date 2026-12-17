@@ -375,7 +375,7 @@ def schedule_repair(scope: LibraryScope) -> Optional[uuid.UUID]:
     """Enqueue ``search.repair`` when :func:`consistency` finds a gap; None when there is none or one is queued."""
     if consistency(scope).consistent:
         return None
-    return queue.enqueue_library_job(scope, REPAIR_KIND, {}, dedupe_key=scope.library_id)
+    return queue.enqueue_library_maintenance(scope, REPAIR_KIND, {}, dedupe_key=scope.library_id)
 
 
 REPAIR_STEPS = ("missing", "orphans")

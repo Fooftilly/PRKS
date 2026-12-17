@@ -276,7 +276,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, url: str,
 def schedule_prune(scope: LibraryScope) -> None:
     """Enqueue the Library's next prune :data:`PRUNE_EVERY` from now, unless one is queued."""
     key = f"{PRUNE_KIND}:{scope.library_id}"
-    queue.enqueue_library_job(scope, PRUNE_KIND, dedupe_key=key, singleton_key=key, delay=PRUNE_EVERY)
+    queue.enqueue_library_maintenance(scope, PRUNE_KIND, dedupe_key=key, singleton_key=key, delay=PRUNE_EVERY)
 
 
 def prune_page(scope: LibraryScope, after: str, *, limit: Optional[int] = None,
