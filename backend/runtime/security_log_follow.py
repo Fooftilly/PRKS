@@ -19,6 +19,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import sys
 import time
 from typing import BinaryIO, Optional
@@ -44,19 +45,49 @@ def _forwarded(line: bytes) -> bool:
     return isinstance(event, dict) and (event.get("process") == "admin" or event.get("event") == "log.capacity")
 
 
+_Copy = tuple[str, int, int]
+
+
 class Follower:
-    """Follows one log path across rotations, from the start of the file it finds first."""
+    """Follows one log path across rotations, from the start of the file it finds first.
+
+    Copies that the writer renamed before the first file was opened are not
+    read. A later rotation can rename more than one file between two polls,
+    so every copy that appeared since is read, oldest day first, before the
+    current file.
+    """
 
     def __init__(self, path: str, out: BinaryIO) -> None:
         self.path = path
         self.out = out
         self._fd: Optional[int] = None
         self._offset = 0
+        self._copy = re.compile(re.escape(os.path.basename(path)) + r"\.(\d{4}-\d{2}-\d{2})(?:\.([1-9]\d*))?")
+        self._known: set[_Copy] = set()
+        self._backlog: list[int] = []
+        self._started = False
 
     def close(self) -> None:
-        if self._fd is not None:
-            os.close(self._fd)
-            self._fd = None
+        for fd in [self._fd, *self._backlog]:
+            if fd is not None:
+                os.close(fd)
+        self._fd = None
+        self._backlog = []
+
+    def _copies(self) -> list[tuple[tuple[str, int], _Copy]]:
+        """The writer's renamed copies of the log, each with its sort key (day, copy number) and identity."""
+        folder = os.path.dirname(self.path) or "."
+        found = []
+        for name in os.listdir(folder):
+            match = self._copy.fullmatch(name)
+            if match is None:
+                continue
+            try:
+                st = os.stat(os.path.join(folder, name), follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            found.append(((match.group(1), int(match.group(2) or 1)), (name, st.st_dev, st.st_ino)))
+        return sorted(found)
 
     def poll(self) -> None:
         """Pass on every forwarded line that is complete now."""
@@ -78,7 +109,10 @@ class Follower:
         try:
             fcntl.flock(lock, fcntl.LOCK_SH)
             if self._fd is None:
+                if not self._started:
+                    self._known = {copy for _key, copy in self._copies()}
                 self._fd = _open(self.path)
+                self._started = self._started or self._fd is not None
                 self._offset = 0
             if self._fd is None:
                 return b"", False
@@ -93,10 +127,26 @@ class Follower:
             if (current.st_dev, current.st_ino) == (held.st_dev, held.st_ino):
                 return lines, False
             # The writer cut the unfinished line before it renamed the file, so the old file is read to its end.
-            self.close()
+            os.close(self._fd)
+            self._fd = None
+            if not self._backlog:
+                self._queue_new_copies(held)
+            self._fd = self._backlog.pop(0) if self._backlog else _open(self.path)
+            self._offset = 0
             return lines, True
         finally:
             os.close(lock)
+
+    def _queue_new_copies(self, held: os.stat_result) -> None:
+        """Open, oldest first, every copy that appeared since the last look, except the file just read."""
+        copies = self._copies()
+        for _key, copy in copies:
+            if copy in self._known or (copy[1], copy[2]) == (held.st_dev, held.st_ino):
+                continue
+            fd = _open(os.path.join(os.path.dirname(self.path) or ".", copy[0]))
+            if fd is not None:
+                self._backlog.append(fd)
+        self._known = {copy for _key, copy in copies}
 
     def _read(self, fd: int) -> tuple[bytes, bool]:
         size = os.fstat(fd).st_size

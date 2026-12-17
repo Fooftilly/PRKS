@@ -170,6 +170,30 @@ class FollowerTests(unittest.TestCase):
         self.assertEqual(self.forwarded(), _admin_lines(self.path))
         self.assertEqual([json.loads(line)["event"] for line in self.forwarded()], ["member.remove"])
 
+    def test_two_rotations_between_polls_forward_each_line_once(self) -> None:
+        _emit(_writer(self.path, "2026-12-14"), "account.setup_code", "admin")
+        self.follower.poll()
+        _emit(_writer(self.path, "2026-12-15"), "member.remove", "admin")
+        _emit(_writer(self.path, "2026-12-16"), "auth.sign_in", "web")
+        _emit(_writer(self.path, "2026-12-16"), "account.password_reset", "admin")
+        for _ in range(3):
+            self.follower.poll()
+
+        self.assertEqual(self.forwarded(), _admin_lines(
+            self.path + ".2026-12-14", self.path + ".2026-12-15", self.path))
+        self.assertEqual([json.loads(line)["event"] for line in self.forwarded()],
+                         ["account.setup_code", "member.remove", "account.password_reset"])
+
+    def test_copies_renamed_before_the_start_are_not_replayed(self) -> None:
+        _emit(_writer(self.path, "2026-12-14"), "account.setup_code", "admin")
+        _emit(_writer(self.path, "2026-12-15"), "member.remove", "admin")
+        self.follower.poll()
+        _emit(_writer(self.path, "2026-12-16"), "account.password_reset", "admin")
+        self.follower.poll()
+
+        self.assertEqual([json.loads(line)["event"] for line in self.forwarded()],
+                         ["member.remove", "account.password_reset"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -244,7 +244,8 @@ and passes on only the lines of `"process":"admin"` and the `log.capacity`
 line of every process, which goes to the file only. It reads under a shared
 lock on `prks-security.log.lock` and passes on a line only when its newline
 is written, so a line that a crash cut short is never sent. After a
-rotation, it sends the rest of the renamed file, then the new file. Command results, such as
+rotation, it sends the rest of the renamed file, then each copy renamed
+since, oldest day first, then the new file. Command results, such as
 a one-time code, go to the operator's terminal only. The service has no
 network. It starts each time with the whole current file, so the collector
 can receive an admin line twice. A second copy is identical to the first, to
