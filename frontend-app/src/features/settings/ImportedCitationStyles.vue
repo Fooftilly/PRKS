@@ -26,7 +26,7 @@ import { newRequestId } from '../../api/request-id'
 import { sendKeyedOnce, type KeyedAttempt } from '../../api/request-outcomes'
 import { importedStyles, loadImportedStyles } from '../citations/styles'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
-import { clearDialogLifecycle, setDialogLifecycle, type DialogLifecycle } from '../../modal/dialogs'
+import { onSettingsClosed } from './onSettingsClosed'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 
@@ -234,16 +234,12 @@ async function remove(id: string, title: string): Promise<void> {
 }
 
 // The Settings shell hides instead of unmounting, and every closeModals hides it.
-const settingsClosed: DialogLifecycle = {
-  closed: () => {
-    closedOpening = settingsOpenCount.value
-    void closeHeld()
-  },
-}
-setDialogLifecycle('settings-modal', settingsClosed)
+onSettingsClosed(() => {
+  closedOpening = settingsOpenCount.value
+  void closeHeld()
+})
 
 onBeforeUnmount(() => {
-  clearDialogLifecycle('settings-modal', settingsClosed)
   const current = held.value
   if (current) void closeOnce(current.attempt).catch(() => undefined)
 })

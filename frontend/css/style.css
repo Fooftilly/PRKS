@@ -9310,6 +9310,35 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
         grid-template-columns: minmax(0, 1fr);
     }
 }
+#prks-account-password-form,
+#prks-account-sessions-form {
+    display: grid;
+    gap: var(--space-sm);
+    min-width: 0;
+}
+#prks-account-password-form > *,
+#prks-account-sessions-form > * {
+    margin-block: 0;
+    min-width: 0;
+}
+#prks-account-sessions-form:has(#prks-account-end-selected) {
+    padding: var(--space-sm);
+    background: var(--surface-selected);
+}
+#prks-account-sessions .prks-account-sessions__row:has([aria-current="true"]) {
+    background: var(--surface-selected);
+}
+#prks-account-sessions .prks-account-sessions__facts { overflow-wrap: anywhere; }
+#prks-account-sessions .prks-btn { flex: none; }
+@media (max-width: 900px), (any-pointer: coarse) {
+    #prks-settings-panel-account .prks-input {
+        font-size: max(16px, var(--text-md));
+        scroll-margin-block: var(--space-md);
+    }
+    #prks-account-sessions .prks-btn { padding-inline: var(--space-sm); }
+    #prks-account-passkeys .prks-form-actions { flex-wrap: wrap; }
+}
+
 .prks-account-sessions {
     list-style: none;
     margin: 0 0 var(--space-sm) 0;

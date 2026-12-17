@@ -229,7 +229,11 @@ function saveRename(key: AccountPasskey): void {
 function remove(key: AccountPasskey): void {
   void act(`remove:${key.id}`, async (current) => {
     await removePasskey(key.id)
-    if (current()) confirmingRemove.value = null
+    if (current()) {
+      confirmingRemove.value = null
+      const neighbor = passkeys.value.find((other) => other.id !== key.id)
+      focusSoon(neighbor ? `prks-passkey-rename-${neighbor.id}` : 'prks-passkey-add')
+    }
     return t('settings.passkeys.removed', { name: key.name })
   })
 }
@@ -324,6 +328,7 @@ function replaceCodes(): void {
             <div v-else class="prks-form-actions">
               <PrksButton
                 :id="`prks-passkey-rename-${key.id}`"
+                icon="pencil"
                 variant="secondary"
                 :aria-label="t('settings.passkeys.renameLabel', { name: key.name })"
                 :disabled="locked"
@@ -333,6 +338,7 @@ function replaceCodes(): void {
               </PrksButton>
               <PrksButton
                 :id="`prks-passkey-remove-${key.id}`"
+                icon="trash"
                 variant="quiet-danger"
                 :aria-label="t('settings.passkeys.removeLabel', { name: key.name })"
                 :disabled="locked || onlyOne"
