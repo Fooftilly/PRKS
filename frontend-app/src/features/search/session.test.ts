@@ -142,6 +142,85 @@ describe('Search route bridge', () => {
     expect(navigate).toHaveBeenLastCalledWith('#/search?q=cities&author=Jacobs&publisher=Vintage', { tabId: 'main' })
   })
 
+  it('shows applied criteria as chips that remove one filter, clear all or reset a draft', async () => {
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    presentSearch({
+      owner: pane,
+      host: el,
+      request: { q: 'cities', author: 'Jacobs', publisher: 'Vintage' },
+      rows: [],
+      generation: 1,
+    })
+    const chip = (field: string) => el.querySelector<HTMLButtonElement>(`[data-search-remove="${field}"]`)
+    expect([...el.querySelectorAll('[data-search-remove]')].map((b) => b.getAttribute('data-search-remove')))
+      .toEqual(['q', 'author', 'publisher'])
+    expect(chip('publisher')!.getAttribute('aria-label')).toBe('Remove Publisher filter for Vintage')
+    expect(el.querySelector('.prks-page-title')?.classList.contains('prks-sr-only')).toBe(true)
+    chip('publisher')!.click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?q=cities&author=Jacobs', { tabId: 'main' })
+
+    const author = el.querySelector<HTMLInputElement>('#search-author-input')!
+    author.value = 'Lynch'
+    author.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(chip('q')!.disabled).toBe(true)
+    expect(el.querySelector('[data-search-clear]')).toBeNull()
+    const reset = [...el.querySelectorAll<HTMLButtonElement>('.search-criteria button')]
+      .find((b) => b.textContent?.trim() === 'Reset draft')!
+    reset.click()
+    await nextTick()
+    expect(author.value).toBe('Jacobs')
+    expect(chip('q')!.disabled).toBe(false)
+
+    navigate.mockClear()
+    el.querySelector<HTMLButtonElement>('[data-search-clear]')!.click()
+    expect(navigate).toHaveBeenCalledWith('#/search', { tabId: 'main' })
+  })
+
+  it('shows a removable chip for a keyword-only or all-fields search but not for a tag', async () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    presentSearch({ owner: pane, host: el, request: { q: 'parks', any: 'yes' }, rows: [], generation: 1 })
+    const chip = el.querySelector<HTMLButtonElement>('[data-search-remove="q"]')!
+    expect(chip.getAttribute('aria-label')).toBe('Remove Search all fields filter for parks')
+    expect(el.querySelector('.prks-page-title')?.classList.contains('prks-sr-only')).toBe(false)
+    chip.click()
+    expect(navigate).toHaveBeenCalledWith('#/search', { tabId: 'main' })
+
+    const tagged = owner('other')
+    tagged.state.generation = 1
+    const other = host()
+    presentSearch({ owner: tagged, host: other, request: { tag: 'T' }, rows: [], generation: 1 })
+    expect(other.querySelector('.search-criteria')).toBeNull()
+  })
+
+  it('removes one criterion from a mixed all-fields search and keeps the others', () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    presentSearch({
+      owner: pane,
+      host: el,
+      request: { q: 'cities', any: '1', author: 'Jane', publisher: 'Press' },
+      rows: [],
+      generation: 1,
+    })
+    const chip = (field: string) => el.querySelector<HTMLButtonElement>(`[data-search-remove="${field}"]`)!
+    chip('author').click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?any=1&q=cities&publisher=Press', { tabId: 'main' })
+    chip('q').click()
+    expect(navigate).toHaveBeenLastCalledWith('#/search?author=Jane&publisher=Press', { tabId: 'main' })
+  })
+
   it('keeps unsent edits when results refresh and resets them for a different search', async () => {
     const pane = owner('main')
     const el = host()

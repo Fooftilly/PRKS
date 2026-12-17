@@ -686,7 +686,7 @@ def _finish(
         # The device that gated the attempt is gone: undo the counter update or the spent code too.
         raise _DeviceGone()
     login_limiter.reset(tx, pending.gating_key)
-    session = create_session(tx, user_id=pending.user_id, library_id=library, lifetime=lifetime)
+    session = create_session(tx, user_id=pending.user_id, library_id=library, lifetime=lifetime, stepped_up=True)
     if earlier is not None:
         revoke_session_id(tx, earlier)
     # Read here, so a failure rolls back the spent recovery code with the session it would have made.

@@ -135,15 +135,17 @@
         });
     }
 
-    /** `navigator.credentials.get` for the server's request options; resolves the answer as JSON. */
-    function getPasskey(win, options) {
+    /** `navigator.credentials.get` for the server's request options; resolves the answer as JSON. An aborted `signal` closes the prompt. */
+    function getPasskey(win, options, signal) {
         const credentials = webAuthn(win);
         if (!credentials) return Promise.reject(Object.assign(new Error('unsupported'), { name: 'NotSupportedError' }));
         const publicKey = Object.assign({}, options, {
             challenge: bytesFrom(options.challenge),
             allowCredentials: descriptors(options.allowCredentials),
         });
-        return credentials.get({ publicKey: publicKey }).then(function (credential) {
+        const request = { publicKey: publicKey };
+        if (signal) request.signal = signal;
+        return credentials.get(request).then(function (credential) {
             const response = credential.response;
             return {
                 id: credential.id, rawId: textFrom(credential.rawId), type: credential.type,
@@ -795,6 +797,10 @@
         prksStartSignIn: startSignIn,
     };
     Object.keys(api).forEach(function (k) { root[k] = api[k]; });
+    // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec.
+    root.prksGetPasskey = function (options, signal) { return getPasskey(root, options, signal); };
+    root.prksCreatePasskey = function (options) { return createPasskey(root, options); };
+    root.prksPasskeyFailure = webAuthnFailure;
 
     if (root.document && root.prksBrowserScope) {
         const doc = root.document;
