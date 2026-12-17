@@ -456,6 +456,10 @@ describe('command palette dialog with the real engine', () => {
     expect(window.prksCommandPaletteView?.().activeIndex).toBe(0)
     expect(engine.prksCommandPaletteIsOpen?.()).toBe(true)
     expect(document.activeElement).toBe(input)
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    await settleFocus()
+    expect(window.prksCommandPaletteView?.().activeIndex).toBe(1)
   })
 
   it('Escape on the input closes through the engine and restores the opener', async () => {
