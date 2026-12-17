@@ -1365,7 +1365,6 @@ async function prksEffectiveFolderRows(rows, ops) {
     return prksEffectiveFolders(rows, ops || await prksDurableOperationsOrNone());
 }
 
-/** The same overlay, reading the hierarchy from cache for a caller that has none. */
 /** A server Folder detail as this device shows it: pending filings, moves and edits applied. */
 async function prksProjectFolderDetail(serverFolder, ops, options) {
     const opts = options || {};
@@ -1392,6 +1391,7 @@ async function prksProjectFolderDetail(serverFolder, ops, options) {
     return folder;
 }
 
+/** The same overlay, reading the hierarchy from cache for a caller that has none. */
 async function prksEffectiveFolderCatalogue(ops, options) {
     const opts = options || {};
     let rows = [];

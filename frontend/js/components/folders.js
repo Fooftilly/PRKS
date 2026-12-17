@@ -136,6 +136,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
         };
     }
     window.prksBindComboboxKeys?.(input, results, {
+        enterCreates: !!options.create,
         onEscape: close,
         onOpen: render,
     });
