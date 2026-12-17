@@ -1342,16 +1342,46 @@ async function prksReadDurableOperations() {
     return null;
 }
 
-/** The queue after a server read, joined with the queue read before it. An operation retired
- *  during the read keeps its earlier entry: the read may predate its acknowledgement. Every
- *  operation still held takes its current state, so one refused during the read no longer projects.
- *  null when `strict` and the second read fails. */
-async function prksOperationsAcrossRead(before, strict) {
-    const after = strict ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
-    if (!after) return null;
-    const held = new Set(after.map(op => op && op.op_id));
-    return [...(before || []).filter(op => op && !held.has(op.op_id)), ...after]
-        .sort((a, b) => (a.sequence || 0) - (b.sequence || 0) || String(a.op_id).localeCompare(String(b.op_id)));
+/* A server read cannot say whether it saw a write that settled during it. */
+class PrksQueueSettledDuringRead extends Error {
+    constructor() {
+        super('Pending changes settled during the read.');
+        this.name = 'PrksQueueSettledDuringRead';
+    }
+}
+
+/* Reads that keep meeting settling changes give up rather than show a guess. */
+const PRKS_QUEUE_READ_ATTEMPTS = 3;
+
+/** True when an operation still open in `before` is acknowledged or gone in `after`. A server read
+ *  between the two may predate that commit, and a gone row may be a commit or a local cancellation. */
+function prksQueueSettledDuring(before, after) {
+    const now = new Map((after || []).map(op => [op && op.op_id, op]));
+    return (before || []).some(op => op && op.status !== 'acknowledged' && op.status !== 'conflict' &&
+        op.status !== 'discarded' && (!now.has(op.op_id) || now.get(op.op_id).status === 'acknowledged'));
+}
+
+/** The queue after a server read that began after `before` was read. Throws PrksQueueSettledDuringRead
+ *  when the server read may be stale. null when `strict` and the queue cannot be read; a lenient
+ *  caller keeps `before` then. */
+async function prksQueueAfterRead(before, strict) {
+    const after = await prksReadDurableOperations();
+    if (!after) return strict ? null : before;
+    if (prksQueueSettledDuring(before, after)) throw new PrksQueueSettledDuringRead();
+    return after;
+}
+
+/** Run `attempt(before)` with a fresh queue snapshot until no change settles during its server reads. */
+async function prksReadAcrossQueue(strict, attempt) {
+    for (let tries = 1; ; tries++) {
+        const before = strict ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
+        if (!before) throw new Error('Pending changes are unavailable.');
+        try {
+            return await attempt(before);
+        } catch (error) {
+            if (!(error instanceof PrksQueueSettledDuringRead) || tries >= PRKS_QUEUE_READ_ATTEMPTS) throw error;
+        }
+    }
 }
 
 /** Publish a successful operation list into the in-memory maps.
@@ -1406,37 +1436,39 @@ async function prksProjectFolderDetail(serverFolder, ops, options) {
 /** The same overlay, reading the hierarchy from cache for a caller that has none. */
 async function prksEffectiveFolderCatalogue(ops, options) {
     const opts = options || {};
-    /* The queue before and after the list: a create that commits during the list read is in the first,
-     * and one refused meanwhile is excluded by the second. */
-    let pending = ops;
-    const before = pending ? null
-        : opts.requireAvailable ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
-    if (!pending && !before) throw new Error('Pending changes are unavailable.');
-    let rows = [];
-    let source = 'unavailable';
-    try {
-        const result = await prksOfflineReadList(PRKS_FOLDERS_LIST_KEY, '/api/folders', {
-            domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape,
-        });
-        /* A malformed catalogue must never be mistaken for an empty one:
-         * bulk 'No folder' would unfile selected Works without showing the
-         * real choices. */
-        if (!result || result.source === 'unavailable' ||
-            !prksIsFoldersIndexShape(result.value)) {
-            if (opts.requireAvailable) throw new Error('Folder catalogue is unavailable.');
-        } else {
-            rows = result.value;
-            source = result.source || 'network';
+    const strict = opts.requireAvailable === true;
+    async function readList() {
+        try {
+            const result = await prksOfflineReadList(PRKS_FOLDERS_LIST_KEY, '/api/folders', {
+                domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape,
+            });
+            /* A malformed catalogue must never be mistaken for an empty one:
+             * bulk 'No folder' would unfile selected Works without showing the
+             * real choices. */
+            if (result && result.source !== 'unavailable' && prksIsFoldersIndexShape(result.value)) {
+                return { rows: result.value, source: result.source || 'network' };
+            }
+            if (strict) throw new Error('Folder catalogue is unavailable.');
+        } catch (error) {
+            if (strict) throw error;
         }
-    } catch (error) {
-        if (opts.requireAvailable) throw error;
+        return { rows: [], source: 'unavailable' };
     }
-    if (!pending) {
-        pending = await prksOperationsAcrossRead(before, opts.requireAvailable === true);
-        if (!pending) throw new Error('Pending changes are unavailable.');
+    let read;
+    let pending = ops;
+    if (pending) {
+        read = await readList();
+    } else {
+        // The queue on both sides of the list: a create that commits or is refused during the list read is seen.
+        pending = await prksReadAcrossQueue(strict, async (before) => {
+            read = await readList();
+            const after = await prksQueueAfterRead(before, strict);
+            if (!after) throw new Error('Pending changes are unavailable.');
+            return after;
+        });
     }
-    const effective = await prksEffectiveFolderRows(rows, pending);
-    return opts.withSource ? { rows: effective, source: source } : effective;
+    const effective = await prksEffectiveFolderRows(read.rows, pending);
+    return opts.withSource ? { rows: effective, source: read.source } : effective;
 }
 
 /** The Position list this device holds, with pending intent applied. */

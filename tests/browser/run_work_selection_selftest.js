@@ -690,7 +690,15 @@ root.prksWorkSelectionSubmitPayload({
         PRKS_FOLDERS_DOMAIN: 'folders',
         prksEffectiveFolderRows: async rows => rows,
         prksOfflineReadList: async () => { throw new Error('HTTP 500'); },
+        prksSync: { store: { listOperations: async () => [] } },
     };
+    // The catalogue reads the durable queue on both sides of the list through these.
+    for (const marker of ['class PrksQueueSettledDuringRead ', 'async function prksDurableOperationsOrNone(',
+        'async function prksReadDurableOperations(', 'function prksQueueSettledDuring(',
+        'async function prksQueueAfterRead(', 'async function prksReadAcrossQueue(']) {
+        evaluateReader(appSource, marker, catalog);
+    }
+    vm.runInNewContext(appSource.match(/^const PRKS_QUEUE_READ_ATTEMPTS = .*;$/m)[0], catalog);
     // Evaluate actual production validators, not a permissive test stub:
     // malformed HTTP and older malformed cache must both fail closed.
     for (const helper of ['prksHasUsableRowId', 'prksIsOptionalString',
