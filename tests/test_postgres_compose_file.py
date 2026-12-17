@@ -201,10 +201,6 @@ class PostgresComposeFileTests(unittest.TestCase):
         self.assertNotRegex(example, r"(?im)^\w*PASSWORD\s*=")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LogForwardingBlockTests(unittest.TestCase):
     """The forwarding block in docs/security-events.md is the one the Compose acceptance run starts."""
 
@@ -295,3 +291,7 @@ class LogForwardingBlockTests(unittest.TestCase):
         script = _read("scripts/ci/test_postgres_compose.sh")
         self.assertIn("/^<!-- compose-log-forwarding:/", script)
         self.assertIn('--file "$temp/compose.log-forwarding.yml"', script)
+
+
+if __name__ == "__main__":
+    unittest.main()
