@@ -21,6 +21,7 @@ from typing import Any
 import psycopg
 
 from backend.db.config import DEFAULT_SEARCH_PATH
+from backend.domain.identity.authorization import record_privilege_refusal
 
 APPLICATION_NAME = "prks-maintenance"
 
@@ -60,8 +61,8 @@ def maintenance_connection(conninfo: str) -> Iterator[psycopg.Connection[Any]]:
         try:
             if not conn.closed and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
                 conn.execute("SELECT pg_advisory_unlock_all()")
-        except psycopg.Error:
-            pass
+        except psycopg.Error as exc:
+            record_privilege_refusal(exc, None, None)
         conn.close()
 
 
