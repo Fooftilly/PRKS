@@ -624,6 +624,7 @@ def _attempt(
 # The refusals at the password step, also those found again under the account lock.
 _PASSWORD_STEP_REFUSALS = frozenset({
     LoginOutcome.INVALID_CREDENTIALS, LoginOutcome.STORED_HASH_INVALID, LoginOutcome.NO_LIBRARY,
+    LoginOutcome.PASSKEY_MISSING,
 })
 
 
