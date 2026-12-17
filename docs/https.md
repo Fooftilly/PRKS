@@ -59,8 +59,9 @@ With TLS on, PRKS treats the site as HTTPS:
   `PRKS_PUBLIC_ORIGIN` only when browsers use a different name or port than
   the one PRKS serves.
 
-Browsers reach PRKS by the name on the certificate. An IP literal or
-`localhost` needs no further setting; a DNS name such as `prks.home.arpa` must
+Browsers reach PRKS by the name on the certificate. Use a host name:
+every account signs in with a passkey, and browsers refuse a passkey on an
+IP literal. `localhost` (or an IP literal) needs no further setting; a DNS name such as `prks.home.arpa` must
 be listed in `PRKS_TRUSTED_HOSTS`, or PRKS answers 421 (it checks `Host` on
 every request). The host of `PRKS_PUBLIC_ORIGIN`, when it is set, is accepted
 without listing it there.
@@ -68,7 +69,7 @@ without listing it there.
 Plain HTTP is not served on the TLS port: one process speaks either HTTP or
 HTTPS. HTTP/2 is not offered.
 
-**Renewal needs a restart.** PRKS reads the certificate only at start.
+**Renewal needs a restart.** PRKS reads the certificate only at start. From 30 days before the earliest certificate that `web` serves expires, `web` logs a warning when its listener loads the file and once a day. The warning follows the chain the listener loaded, not the file: a replaced file stops it only after the restart that loads the new chain.
 After you replace the files, restart the web process (`docker compose restart
 web`). Until then it keeps serving the old certificate, and browsers start
 refusing it once it expires.

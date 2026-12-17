@@ -147,13 +147,13 @@ defineExpose({ reset, close: combobox.close })
         <div
           v-if="createName"
           class="result-item result-item--create"
-          @mousedown.prevent="create"
+          @mousedown.left.prevent="create"
         >{{ t('createForms.tags.createRow', { name: createName }) }}</div>
         <div
           v-for="row in rows"
           :key="row.key"
           class="result-item"
-          @mousedown.prevent="pick(row)"
+          @mousedown.left.prevent="pick(row)"
         >{{ row.label }}</div>
       </div>
     </div>

@@ -27,11 +27,14 @@ database="${name}-db"
 network="${name}-net"
 volume="${name}-data"
 url="https://127.0.0.1:18081"
-jar="$(mktemp)"
-sign_in="$(mktemp)"
+# The client's password, one-time code, passkey key and cookie jar.
+client="$(mktemp -d)"
+jar="$client/jar"
 tls="$(mktemp -d)"
 # shellcheck source=scripts/ci/disposable_tls.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../ci/disposable_tls.sh"
+# shellcheck source=scripts/ci/passkey_client.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../ci/passkey_client.sh"
 # The images run as user 1000, not the runner, so this throwaway key is
 # world-readable. They bind every interface, so they must serve HTTPS.
 disposable_tls "$tls" 644
@@ -45,8 +48,7 @@ cleanup() {
   docker rm -f "$name" "$database" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
-  rm -f "$jar" "$sign_in"
-  rm -rf "$tls"
+  rm -rf "$tls" "$client"
 }
 trap cleanup EXIT
 
@@ -84,15 +86,16 @@ done
 
 superuser() {
   docker exec -i "$database" psql --no-psqlrc -q -v ON_ERROR_STOP=1 -U postgres -d prks \
-    --set=password="$db_secret" --set=owner_password="$owner_db_secret" "$@"
+    --set=password="$db_secret" --set=owner_password="$owner_db_secret" --set=days=365 "$@"
 }
 
 if [[ "$old_split" == yes ]]; then
   # As docker/postgres/initdb/10-prks-role.sh.
   superuser <<'SQL'
-CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+SELECT (pg_catalog.now() + pg_catalog.make_interval(days => :days))::text AS valid_until \gset
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password' VALID UNTIL :'valid_until';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE prks_runtime PASSWORD :'password';
+CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE prks_runtime PASSWORD :'password' VALID UNTIL :'valid_until';
 ALTER DATABASE prks OWNER TO prks_owner;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
@@ -129,13 +132,29 @@ start() {
     "$1" >/dev/null
 }
 
+# The client runs in the new image: an old one may lack fido2. It signs in
+# with the password alone where the image has no passkeys.
+client_run() { passkey_client "$new" "$url" "$tls" "$client" "$@"; }
+
+# An owner set up by an image without passkeys has none after the upgrade:
+# the operator issues a one-time code, as login-security.md has it.
+enroll_upgraded_owner() {
+  docker exec "$name" python /app/prks_app.py admin reset-passkeys owner --root /data \
+    | sed -n 's/^One-time code: //p' > "$client/code"
+  [[ -s "$client/code" ]] || { echo "::error::$1 issued no one-time code for the owner."; exit 1; }
+  client_run enroll --code-file /state/code
+}
+
 signed_in() {
   for attempt in $(seq 1 60); do
-    if curl --silent --fail --max-time 2 --output /dev/null "$url/readyz" \
-      && curl --silent --fail --max-time 5 --output /dev/null --cookie-jar "$jar" \
-        --header 'Content-Type: application/json' --header "Origin: $url" \
-        --data @"$sign_in" "$url/api/login"; then
-      return 0
+    status=0
+    if curl --silent --fail --max-time 2 --output /dev/null "$url/readyz"; then
+      client_run sign-in --login owner --jar /state/jar || status=$?
+      [[ "$status" -eq 0 ]] && return 0
+      if [[ "$status" -eq 3 ]]; then
+        enroll_upgraded_owner "$1"
+        continue
+      fi
     fi
     docker inspect --format '{{.State.Running}}' "$name" | grep -qx true \
       || { echo "::error::$1 exited before it was ready."; exit 1; }
@@ -156,8 +175,19 @@ openssl rand -hex 32 | docker exec -i "$name" sh -c 'umask 077; cat > /tmp/boots
 printf '%s' "$owner_secret" | docker exec -i "$name" sh -c 'umask 077; cat > /tmp/owner-password'
 admin=(docker exec --env PRKS_BOOTSTRAP_TOKEN_FILE=/tmp/bootstrap-token "$name" python /app/prks_app.py admin bootstrap)
 "${admin[@]}" issue-token --root /data
-"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password
-printf '%s' "$owner_secret" | jq --raw-input --slurp '{login: "owner", password: .}' > "$sign_in"
+(umask 077; printf '%s' "$owner_secret" > "$client/password")
+# An image with passkeys prints a one-time code for the first passkey; it
+# goes to an owner-only file, never to the log.
+"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password \
+  | sed -n 's/^One-time code: //p' > "$client/code"
+if [[ -s "$client/code" ]]; then
+  for attempt in $(seq 1 60); do
+    curl --silent --fail --max-time 2 --output /dev/null "$url/readyz" && break
+    [[ "$attempt" -eq 60 ]] && { echo "::error::$old did not become ready."; exit 1; }
+    sleep 1
+  done
+  client_run enroll --code-file /state/code
+fi
 signed_in "$old"
 epoch="$(curl --fail --silent --show-error --cookie "$jar" "$url/api/session" | jq -er '.library.epoch')"
 curl --fail --silent --show-error --max-time 5 --cookie "$jar" --output /dev/null \
@@ -180,8 +210,10 @@ if [[ "$old_split" == no && "$new_split" == yes ]]; then
   # The role split of an existing database, as README.md has it.
   role_split="$(cat <<'SQL'
 BEGIN;
-CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+SELECT (pg_catalog.now() + pg_catalog.make_interval(days => :days))::text AS valid_until \gset
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password' VALID UNTIL :'valid_until';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+ALTER ROLE prks VALID UNTIL :'valid_until';
 REASSIGN OWNED BY prks TO prks_owner;
 GRANT prks_runtime TO prks;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
@@ -195,12 +227,20 @@ SQL
     exit 1
   fi
   left="$(superuser -tA <<<"SELECT count(*) FROM pg_roles WHERE rolname IN ('prks_owner', 'prks_runtime')
-    UNION ALL SELECT count(*) FROM pg_class WHERE relowner <> 'prks'::regrole AND relnamespace = 'prks'::regnamespace")"
-  if [[ "$left" != $'0\n0' ]]; then
+    UNION ALL SELECT count(*) FROM pg_class WHERE relowner <> 'prks'::regrole AND relnamespace = 'prks'::regnamespace
+    UNION ALL SELECT count(*) FROM pg_roles WHERE rolname = 'prks' AND rolvaliduntil IS NOT NULL")"
+  if [[ "$left" != $'0\n0\n0' ]]; then
     echo "::error::A failed role split left changes behind: $left"
     exit 1
   fi
   superuser <<<"$role_split"
+  expiring="$(superuser -tA <<<"SELECT string_agg(rolname, ',' ORDER BY rolname) FROM pg_roles
+    WHERE rolname IN ('prks', 'prks_owner')
+      AND rolvaliduntil BETWEEN now() + interval '364 days' AND now() + interval '366 days'")"
+  if [[ "$expiring" != "prks,prks_owner" ]]; then
+    echo "::error::After the role split the passwords expiring in 365 days are: $expiring"
+    exit 1
+  fi
 fi
 
 if [[ "$expect" == "upgrade" ]]; then
