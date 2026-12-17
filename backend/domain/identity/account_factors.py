@@ -33,6 +33,7 @@ from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import passkeys, recovery_codes, sessions
+from backend.domain.identity.authorization import Refusal, record_privilege_refusal, record_refusal
 from backend.domain.identity.login import stored_passkeys
 from backend.domain.identity.passkeys import CEREMONY_TIMEOUT, PasskeyRefused, RelyingParty
 from backend.domain.identity.sessions import DEFAULT_LIFETIME, STEP_UP_WINDOW, SessionLifetime, ValidSession
@@ -158,13 +159,18 @@ def _lock(tx: Transaction, session: ValidSession, lifetime: SessionLifetime, *, 
 T = TypeVar("T")
 
 
-def _run(db: Database, fn: Callable[[Transaction], T]) -> Union[T, FactorResult]:
+def _run(db: Database, session: ValidSession, fn: Callable[[Transaction], T]) -> Union[T, FactorResult]:
     try:
         return db.command(fn)
     except _Refused as exc:
         return FactorResult(exc.outcome)
-    except DatabaseError:
-        return FactorResult(FactorOutcome.UNAVAILABLE)
+    except DatabaseError as exc:
+        return _unavailable(exc, session)
+
+
+def _unavailable(exc: DatabaseError, session: ValidSession) -> FactorResult:
+    record_privilege_refusal(exc, session.user_id, session.library_id)
+    return FactorResult(FactorOutcome.UNAVAILABLE)
 
 
 _FACTORS_SQL = """
@@ -242,6 +248,20 @@ def _record(event: Event, result: FactorResult, session: ValidSession, *, target
     return result
 
 
+_ACCESS_REFUSALS = {
+    FactorOutcome.NOT_AUTHENTICATED: Refusal.NOT_AUTHENTICATED,
+    FactorOutcome.STEP_UP_REQUIRED: Refusal.STEP_UP_REQUIRED,
+}
+
+
+def _record_access(result: FactorResult, session: ValidSession) -> FactorResult:
+    """``access.refused`` for an operation that records no ``auth.*`` event of its own."""
+    refusal = _ACCESS_REFUSALS.get(result.outcome)
+    if refusal is not None:
+        record_refusal(refusal, session.user_id, session.library_id)
+    return result
+
+
 def begin_step_up(db: Database, session: ValidSession, rp: RelyingParty, *,
                   lifetime: SessionLifetime = DEFAULT_LIFETIME) -> FactorResult:
     """The request options of a step-up for ``navigator.credentials.get``."""
@@ -255,7 +275,7 @@ def begin_step_up(db: Database, session: ValidSession, rp: RelyingParty, *,
         return FactorResult(FactorOutcome.DONE, options=passkeys.assertion_options(rp, challenge=challenge,
                                                                                    credential_ids=ids))
 
-    return _run(db, write)
+    return _record_access(_run(db, session, write), session)
 
 
 def step_up(db: Database, session: ValidSession, rp: RelyingParty, answer: object, *,
@@ -268,8 +288,8 @@ def _step_up(db: Database, session: ValidSession, rp: RelyingParty, answer: obje
              lifetime: SessionLifetime) -> FactorResult:
     try:
         challenge = _take_ceremony(db, session, STEP_UP)
-    except DatabaseError:
-        return FactorResult(FactorOutcome.UNAVAILABLE)
+    except DatabaseError as exc:
+        return _unavailable(exc, session)
     if challenge is None:
         return FactorResult(FactorOutcome.CEREMONY_EXPIRED)
 
@@ -287,7 +307,7 @@ def _step_up(db: Database, session: ValidSession, rp: RelyingParty, answer: obje
                        (session.session_id, session.library_id))
         return FactorResult(FactorOutcome.DONE, step_up_seconds_left=int(STEP_UP_WINDOW.total_seconds()))
 
-    return _run(db, write)
+    return _run(db, session, write)
 
 
 def begin_add_passkey(db: Database, session: ValidSession, rp: RelyingParty, name: object = None, *,
@@ -311,7 +331,8 @@ def begin_add_passkey(db: Database, session: ValidSession, rp: RelyingParty, nam
             challenge=challenge, existing=ids,
         ))
 
-    return _run(db, write)
+    # The ceremony that follows records auth.passkey_add; a refusal here ends before it.
+    return _record_access(_run(db, session, write), session)
 
 
 def _name(raw: object) -> Optional[str]:
@@ -340,8 +361,8 @@ def _add_passkey(db: Database, session: ValidSession, rp: RelyingParty, answer: 
                  lifetime: SessionLifetime) -> FactorResult:
     try:
         challenge = _take_ceremony(db, session, ADD_PASSKEY)
-    except DatabaseError:
-        return FactorResult(FactorOutcome.UNAVAILABLE)
+    except DatabaseError as exc:
+        return _unavailable(exc, session)
     if challenge is None:
         return FactorResult(FactorOutcome.CEREMONY_EXPIRED)
     name = _name(raw_name)
@@ -365,7 +386,7 @@ def _add_passkey(db: Database, session: ValidSession, rp: RelyingParty, answer: 
         ).fetchone()
         return FactorResult(FactorOutcome.DONE, passkey=_info(row))
 
-    return _run(db, write)
+    return _run(db, session, write)
 
 
 def rename_passkey(db: Database, session: ValidSession, passkey_id: uuid.UUID, name: object, *,
@@ -386,7 +407,7 @@ def rename_passkey(db: Database, session: ValidSession, passkey_id: uuid.UUID, n
             return FactorResult(FactorOutcome.NOT_FOUND)
         return FactorResult(FactorOutcome.DONE, passkey=_info(row))
 
-    return _run(db, write)
+    return _record_access(_run(db, session, write), session)
 
 
 def remove_passkey(db: Database, session: ValidSession, passkey_id: uuid.UUID, *,
@@ -403,7 +424,7 @@ def remove_passkey(db: Database, session: ValidSession, passkey_id: uuid.UUID, *
         tx.execute("DELETE FROM prks.passkeys WHERE id = %s", (passkey_id,))
         return FactorResult(FactorOutcome.DONE)
 
-    return _record(Event.PASSKEY_REMOVE, _run(db, write), session, target=passkey_id)
+    return _record(Event.PASSKEY_REMOVE, _run(db, session, write), session, target=passkey_id)
 
 
 def new_recovery_codes(db: Database, session: ValidSession, replaces: Optional[uuid.UUID], *,
@@ -422,4 +443,4 @@ def new_recovery_codes(db: Database, session: ValidSession, replaces: Optional[u
         return FactorResult(FactorOutcome.DONE, recovery_codes=codes,
                             recovery_codes_set=recovery_codes.current_set(tx, session.user_id))
 
-    return _record(Event.RECOVERY_CODES, _run(db, write), session)
+    return _record(Event.RECOVERY_CODES, _run(db, session, write), session)

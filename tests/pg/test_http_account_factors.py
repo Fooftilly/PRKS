@@ -251,13 +251,21 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
 
     def test_changes_need_a_step_up_and_a_rename_does_not(self) -> None:
         self.expire_step_up()
+        (holder,) = self.run_sql("SELECT DISTINCT user_id, library_id FROM prks.sessions")
         passkey_id = self.send("GET", PASSKEYS).body["passkeys"][0]["id"]
-        for method, path, body in (("POST", PASSKEYS + "/options", {"name": None}),
-                                   ("POST", "/api/account/recovery-codes", {"replaces": None}),
-                                   ("DELETE", f"{PASSKEYS}/{passkey_id}", None)):
+        for method, path, body, event in (
+                ("POST", PASSKEYS + "/options", {"name": None}, "access.refused"),
+                ("POST", "/api/account/recovery-codes", {"replaces": None}, "auth.recovery_codes"),
+                ("DELETE", f"{PASSKEYS}/{passkey_id}", None, "auth.passkey_remove")):
             with self.subTest(method=method, path=path):
-                res = self.send(method, path, body)
+                # The security logger stops propagating once a setup attaches its file.
+                with self.assertLogs("prks.security", level="INFO") as captured:
+                    res = self.send(method, path, body)
                 self.assertEqual((res.status, res.body), (403, {"error": "step_up_required"}))
+                lines = [json.loads(record.getMessage()) for record in captured.records]
+                self.assertEqual([(e["event"], e["outcome"], e.get("reason"), e.get("actor"), e.get("library"))
+                                  for e in lines],
+                                 [(event, "refused", "step_up_required", str(holder["user_id"]), str(holder["library_id"]))])
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{passkey_id}", {"name": "Laptop"}).status, 200)
         encoded = "".join(f"%{ord(c):02X}" for c in passkey_id)
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{encoded}", {"name": "Desk"}).body["name"], "Desk")

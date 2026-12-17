@@ -123,7 +123,7 @@ class AfterSetupTests(unittest.TestCase):
         from backend.api.setup import handle_after_setup
         from backend.web.http import Headers
 
-        def unread() -> object:
+        def unread(_session: object) -> object:
             raise AssertionError("the body is never read after setup")
 
         return handle_after_setup(HttpRequest(
@@ -253,6 +253,28 @@ class SetupPhaseTests(SetupTestCase):
         self.assertEqual([(line["event"], line["outcome"], line["reason"]) for line in lines],
                          [("setup.complete", "failure", "unavailable")])
 
+    def test_a_token_check_postgresql_refuses_for_privilege_is_also_a_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.db.errors import map_database_error
+        from backend.domain.identity.errors import RootPairingRefused
+
+        cause = psycopg.errors.InsufficientPrivilege()
+        refused = map_database_error(cause)
+        refused.__cause__ = cause
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+        phase = self.phase(name, root)
+        with mock.patch.object(self.db(name), "query", side_effect=refused), \
+                self.assertLogs("prks.security", level="INFO") as logs, \
+                self.assertRaises(RootPairingRefused) as caught:
+            phase.complete(parse_request(body(token.reveal())))
+        self.assertEqual(caught.exception.reason, "database_unavailable")
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual([(line["event"], line["outcome"], line["reason"]) for line in lines],
+                         [("setup.complete", "failure", "unavailable"),
+                          ("control.refused", "refused", "database_privilege")])
+
     def test_an_expired_token_is_refused(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name)
@@ -318,6 +340,37 @@ class SetupPhaseTests(SetupTestCase):
         bootstrap_tokens.issue_token(self.db(name), token=token)
         self.phase(name, root).complete(parse_request(body(token.reveal())))
         self.assertFalse(os.path.exists(path))
+
+
+    def test_a_refused_ownership_check_in_the_token_file_sweep_is_one_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        name, root = self.database(), self.new_root()
+        token = bootstrap_tokens.new_token()
+        path = bootstrap_tokens.default_token_file(self.environ)
+        os.makedirs(os.path.dirname(path), mode=0o700)
+        bootstrap_tokens.issue_token(self.db(name), token=token)
+        stray = os.path.join(os.path.dirname(path), f".{bootstrap_tokens.TOKEN_FILE_NAME}.own.tmp")
+        with open(stray, "w", encoding="ascii") as handle:
+            handle.write(token.reveal() + "\n")
+        os.chmod(stray, 0o600)
+        real = bootstrap_tokens.issued_here
+
+        def refused(db: Any, held: Any) -> bool:
+            with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as conn:
+                conn.execute(b"REVOKE SELECT ON prks.bootstrap_tokens FROM prks_runtime")
+            return real(db, held)
+
+        with mock.patch.object(bootstrap_tokens, "issued_here", side_effect=refused), \
+                mock.patch.object(security_events, "record") as record:
+            self.assertTrue(self.phase(name, root).complete(parse_request(body(token.reveal()))).created)
+        refusals = [call for call in record.call_args_list if call.args[0] is Event.CONTROL_REFUSED]
+        self.assertEqual(refusals, [mock.call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                              actor=None, library=None)])
+        self.assertTrue(os.path.exists(stray))
 
 
 class SetupHttpTests(SetupTestCase):

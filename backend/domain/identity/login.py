@@ -63,6 +63,7 @@ from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_limiter, login_names, passkeys, passwords, recovery_codes
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
 from backend.domain.identity.passkeys import PasskeyRefused, RelyingParty, StoredPasskey
 from backend.domain.identity.secret_tokens import LoginDeviceToken, SignInToken
@@ -344,7 +345,8 @@ def _throttled_account(db: Database, login_key: str) -> Optional[str]:
     """The account a throttled attempt named, for the security record only; the answer never depends on it."""
     try:
         account = _account(db, login_key)
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, None)
         return None
     return None if account is None else account.user_id
 
@@ -512,7 +514,8 @@ def _commit(
                     library_id=library_id,
                 )
             )
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, account.user_id, library_id)
             return LoginResult(LoginOutcome.UNAVAILABLE)
         if isinstance(outcome, LoginResult):
             return outcome
@@ -573,7 +576,8 @@ def _attempt(
         if isinstance(gate, LoginResult):
             return gate, _throttled_account(db, login_key)
         account = _account(db, login_key)
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, library_id)
         return LoginResult(LoginOutcome.UNAVAILABLE), None
 
     if account is None or account.disabled or account.password_hash is None:
@@ -746,7 +750,8 @@ def _finish_attempt(
         recovery_code = ""
     try:
         pending = _take_pending(db, token)
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, library_id)
         return LoginResult(LoginOutcome.UNAVAILABLE), None
     if pending is None:
         return LoginResult(LoginOutcome.SIGN_IN_EXPIRED), None
@@ -757,7 +762,8 @@ def _finish_attempt(
         )), pending.user_id
     except _DeviceGone:
         return LoginResult(LoginOutcome.DEVICE_REPLACED), pending.user_id
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, pending.user_id, library_id)
         return LoginResult(LoginOutcome.UNAVAILABLE), None
 
 

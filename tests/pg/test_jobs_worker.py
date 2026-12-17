@@ -14,6 +14,7 @@ import time
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any, Optional
+from unittest import mock
 from unittest.mock import patch
 
 import psycopg
@@ -162,6 +163,22 @@ class IdleTickTests(WorkerTestCase):
         self.assertEqual(self.row(crashed)["last_error"], "lease_expired")
         self.assertEqual(worker.stats.snapshot()["reaped"], 1)
 
+    def test_a_privilege_refusal_in_a_worker_step_is_one_control_refusal(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        self.owner_sql("REVOKE SELECT ON prks.instance_effects FROM prks_runtime")
+        def read_effects(db: Database) -> None:
+            db.query(lambda tx: tx.execute("SELECT note FROM prks.instance_effects").fetchall())
+
+        self.registry.add_idle_task(read_effects)
+        worker = Worker(self.db, name="worker", registry=self.registry, settings=WorkerSettings(lease=LEASE))
+        with mock.patch.object(security_events, "record", wraps=security_events.record) as record:
+            worker._idle_tick()
+        self.assertEqual([(call.args[0], call.kwargs) for call in record.call_args_list],
+                         [(Event.CONTROL_REFUSED, {"reason": "database_privilege", "actor": None, "library": None})])
+        self.assertEqual(worker.stats.snapshot()["errors"], 1)
+
     def test_the_idle_tasks_run_once_before_the_first_claim(self) -> None:
         order: list[str] = []
         inside, go = self.blocking_handler()
@@ -242,6 +259,95 @@ class PruneTests(WorkerTestCase):
         self.assertEqual(remaining & set(old), set())
         self.assertEqual(remaining, set(kept) | {job_id})
         self.assertEqual(self.row(job_id)["progress"], {"deleted": 6})  # type: ignore[arg-type]
+
+    def test_a_job_handler_postgresql_refuses_for_privilege_is_one_control_refusal(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        self.finished("succeeded", 8)
+        self.owner_sql("REVOKE DELETE ON prks.jobs FROM prks_runtime")
+        registry = HandlerRegistry()
+        registry.register(prune.PRUNE_KIND, prune.prune_jobs)
+        job_id = self.enqueue_instance(kind=prune.PRUNE_KIND, priority=10)
+        job = self.claim()
+        assert job is not None and job.id == job_id
+        worker = Worker(self.db, name="worker", registry=registry, settings=WorkerSettings(lease=LEASE))
+        with patch.object(security_events, "record", wraps=security_events.record) as record:
+            worker._run(job)
+        self.assertEqual([(call.args[0], call.kwargs) for call in record.call_args_list],
+                         [(Event.CONTROL_REFUSED, {"reason": "database_privilege", "actor": None, "library": None})])
+        self.assertEqual(self.row(job.id)["last_error"], "DATABASE_ERROR")
+
+
+    def test_a_refused_outcome_or_release_names_the_job_account_and_library(self) -> None:
+        import dataclasses
+
+        from backend.db.errors import DatabaseError
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        class Refused(Exception):
+            sqlstate = "42501"
+
+        def refused(*args: Any, **kwargs: Any) -> Any:
+            raise DatabaseError("DATABASE_ERROR", "refused", http_status=500) from Refused()
+
+        self.enqueue_instance(kind="test.instance")
+        claimed = self.claim()
+        assert claimed is not None
+        job = dataclasses.replace(claimed, created_by="U-OWNER", library_id="LIB-ONE")
+        worker = Worker(self.db, name="worker", registry=self.registry, settings=WorkerSettings(lease=LEASE))
+        for step, patched in (("outcome", patch.object(worker_module, "run_job", refused)),
+                              ("release", patch.object(queue, "release", refused))):
+            with self.subTest(step=step):
+                with patched, patch.object(security_events, "record") as record, \
+                        self.assertLogs(worker_module.LOGGER, "WARNING"):
+                    if step == "outcome":
+                        worker._run(job)
+                    else:
+                        worker._release(job)
+                self.assertEqual([(call.args[0], call.kwargs) for call in record.call_args_list],
+                                 [(Event.CONTROL_REFUSED,
+                                   {"reason": "database_privilege", "actor": "U-OWNER", "library": "LIB-ONE"})])
+
+    def test_a_start_wait_records_a_privilege_refusal_once_per_wait_not_per_poll(self) -> None:
+        from backend.domain.identity.authorization import record_privilege_refusal
+        from backend.runtime import security_events
+
+        class Refused(Exception):
+            sqlstate = "42501"
+
+        def refused(reason: str, *, privilege: bool, retryable: bool = True) -> worker_module.StartRefused:
+            if privilege:
+                record_privilege_refusal(Refused(), None, None)
+            return worker_module.StartRefused(reason, "refused", retryable=retryable)
+
+        polls = iter([
+            ("database_unavailable", True), ("database_unavailable", True), ("database_unavailable", True),
+            ("root_unbound", False),
+            ("database_unavailable", True), ("database_unavailable", True),
+        ])
+
+        def check() -> bool:
+            step = next(polls, None)
+            if step is None:
+                return True
+            raise refused(step[0], privilege=step[1])
+
+        worker = Worker(self.db, name="worker", registry=self.registry,
+                        settings=WorkerSettings(lease=LEASE, poll=timedelta(milliseconds=1)), start_check=check)
+        with patch.object(security_events, "record") as record, self.assertLogs(worker_module.LOGGER, "WARNING"):
+            self.assertTrue(worker._wait_until_started())
+        self.assertEqual(record.call_count, 2)
+
+        def ends_the_wait() -> bool:
+            raise refused("database_unavailable", privilege=True, retryable=False)
+
+        worker = Worker(self.db, name="worker", registry=self.registry,
+                        settings=WorkerSettings(lease=LEASE, poll=timedelta(milliseconds=1)), start_check=ends_the_wait)
+        with patch.object(security_events, "record") as record, self.assertRaises(worker_module.StartRefused):
+            worker._wait_until_started()
+        self.assertEqual(record.call_count, 1)
 
 
 class GracefulStopTests(WorkerTestCase):
@@ -486,7 +592,8 @@ class SettingsTests(WorkerTestCase):
 
 class WorkerStartTests(RootPairingTestCase):
     def worker_main(
-        self, name: str, root: str, registry: HandlerRegistry, *extra: str, schema_dir: str = SCHEMA_DIR
+        self, name: str, root: str, registry: HandlerRegistry, *extra: str, schema_dir: str = SCHEMA_DIR,
+        attach_security_log: Any = None,
     ) -> dict[str, Any]:
         """Run ``prks worker`` on a thread; returns its worker, thread, exit code and stderr."""
         state: dict[str, Any] = {"stderr": io.StringIO(), "exit": []}
@@ -511,6 +618,7 @@ class WorkerStartTests(RootPairingTestCase):
                     registry=registry,
                     run_worker=run_worker,
                     schema_dir=schema_dir,
+                    **({} if attach_security_log is None else {"attach_security_log": attach_security_log}),
                 )
             )
             made.set()
@@ -667,18 +775,34 @@ class WorkerStartTests(RootPairingTestCase):
         self.assert_paired(name, root, 2)  # the worker's own bump
         self.assertEqual(self.finish(state), EXIT_OK)
 
+    def test_the_security_log_joins_the_root_only_after_the_start_check_pairs_it(self) -> None:
+        name, root = self.database(), self.new_root()
+        registry, _ran = self.counting_registry()
+        attach = mock.Mock()
+        with patch.object(root_pairing, "start_process", wraps=root_pairing.start_process) as checks:
+            state = self.worker_main(name, root, registry, attach_security_log=attach)
+            wait_until(lambda: checks.call_count >= 3, "several start checks")
+            attach.assert_not_called()
+        self.bootstrap(name, root)
+        self.assertTrue(state["worker"].started.wait(WAIT))
+        self.assertTrue(state["worker"].idle.wait(WAIT))
+        attach.assert_called_once_with(os.path.realpath(root))
+        self.assertEqual(self.finish(state), EXIT_OK)
+
     def test_a_worker_for_a_foreign_root_is_refused_and_claims_nothing(self) -> None:
         name, _root = self.bootstrapped()
         other = self.new_root("other")
         job_id = self.enqueue(name)
         registry, ran = self.counting_registry()
-        state = self.worker_main(name, other, registry)
+        attach = mock.Mock()
+        state = self.worker_main(name, other, registry, attach_security_log=attach)
         state["thread"].join(WAIT)
         self.assertEqual(state["exit"], [EXIT_REFUSED])
         self.assertIn("belongs to storage root", state["stderr"].getvalue())
         self.assertNotIn(self.harness.conninfo(name), state["stderr"].getvalue())
         self.assertFalse(ran.is_set())
         self.assertEqual(self.job_state(name, job_id), "queued")
+        attach.assert_not_called()
         # Its shared lease is gone: an exclusive holder can take the root.
         root_binding.open_storage_root(StorageConfig.for_testing(other), register=False).release()
 

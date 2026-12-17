@@ -102,7 +102,7 @@ from typing import Optional, TextIO
 
 from backend.db.config import load_database_config
 from backend.db.database import Database
-from backend.db.errors import DatabaseConfigError, DatabaseError
+from backend.db.errors import DatabaseConfigError, DatabaseError, failure_reason
 from backend.db.migrate import MigrationError, verify_schema
 from backend.domain.identity import (
     bootstrap_tokens,
@@ -112,6 +112,7 @@ from backend.domain.identity import (
     root_pairing,
     sessions,
 )
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.setup_codes import IssuedCode
@@ -153,7 +154,11 @@ def _open_database(environ: Mapping[str, str]) -> Database:
     # connection of their own.
     config = load_database_config(environ, role="worker")
     # Refuses the schema owner as web and worker do (a runtime role only).
-    verify_schema(config.conninfo)
+    try:
+        verify_schema(config.conninfo)
+    except MigrationError as exc:
+        record_privilege_refusal(exc, None, None)
+        raise
     return Database(dataclasses.replace(config, pool_min=0, pool_max=2))
 
 
@@ -566,8 +571,8 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
         bootstrap_tokens.sweep_temporary_token_files(
             os.path.dirname(default_file), lambda held: bootstrap_tokens.issued_here(db, held)
         )
-    except RootPairingRefused:
-        pass  # best effort; a later ready refusal sweeps again
+    except RootPairingRefused as exc:
+        record_privilege_refusal(exc, None, None)  # best effort; a later ready refusal sweeps again
     if result.created:
         io.say(f"Setup complete: owner {args.login!r}, Library {args.library_name!r}.")
         if not args.testing:
@@ -620,9 +625,9 @@ def _remove_dead_token_file(environ: Mapping[str, str], db: Database, io: _Io) -
         # Whoever owns the canonical file, this database's own temporary
         # leftovers are dead secrets too.
         bootstrap_tokens.sweep_temporary_token_files(os.path.dirname(path), ours)
-    except RootPairingRefused:
+    except RootPairingRefused as exc:
         # Cleanup is best effort; the caller still refuses with already_ready.
-        return
+        record_privilege_refusal(exc, None, None)
 
 
 def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int], *, bump: bool = True,
@@ -666,8 +671,9 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     def unlock() -> int:
         try:
             result = login_limiter.unlock_account(db, args.login)
-        except DatabaseError:
+        except DatabaseError as exc:
             security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="unavailable")
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         # Recorded while the root lease still holds the log's root.
@@ -718,7 +724,8 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except members.MemberRefused as exc:
             io.refuse(_RESET_REFUSALS.get(exc.code, "No account has that login."))
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         return EXIT_OK
@@ -760,8 +767,9 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
     def end() -> int:
         try:
             result = sessions.end_sessions(db, login_name)
-        except DatabaseError:
+        except DatabaseError as exc:
             security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="unavailable")
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         # Recorded while the root lease still holds the log's root.
@@ -830,7 +838,8 @@ def _membership(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except members.MemberRefused as exc:
             io.refuse(_MEMBER_REFUSALS.get(exc.code, f"Refused ({exc.code}); nothing was changed."))
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, _library_id(getattr(args, "library", None)))
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         return EXIT_OK
@@ -844,6 +853,13 @@ def _membership(args: argparse.Namespace, db: Database, io: _Io) -> int:
     for line in said:
         io.say(line)
     return code
+
+
+def _library_id(value: Optional[str]) -> Optional[str]:
+    """``value`` when it is a Library id: an event never names operator text that is not one."""
+    from backend.domain.maintenance.format import is_library_id
+
+    return value if value is not None and is_library_id(value) else None
 
 
 def _sessions(n: int) -> str:
@@ -864,7 +880,8 @@ def _rebuild_derived(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             libraries = [library_id for library_id in rebuild.library_ids(db)
                          if args.library is None or library_id == args.library]
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, _library_id(args.library))
             io.refuse("The database could not be reached; nothing was queued.")
             return EXIT_REFUSED
         if not libraries:
@@ -874,7 +891,8 @@ def _rebuild_derived(args: argparse.Namespace, db: Database, io: _Io) -> int:
         for library_id in libraries:  # one transaction each: a failure does not stop the others
             try:
                 outcome: Optional[rebuild.Requested] = rebuild.request_rebuild(db, library_id, scopes)
-            except DatabaseError:
+            except DatabaseError as exc:
+                record_privilege_refusal(exc, None, library_id)
                 outcome = None
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
         what = ", ".join(scopes)
@@ -910,7 +928,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             libraries = [library_id for library_id in rebuild.library_ids(db)
                          if args.library is None or library_id == args.library]
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, _library_id(args.library))
             io.refuse("The database could not be reached; nothing was checked.")
             return EXIT_REFUSED
         if not libraries:
@@ -920,7 +939,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         for library_id in libraries:
             try:
                 found = consistency.check(db, library_id)
-            except DatabaseError:
+            except DatabaseError as exc:
+                record_privilege_refusal(exc, None, library_id)
                 io.say(f"{library_id}: not checked, the database could not be reached.")
                 unavailable += 1
                 continue
@@ -937,7 +957,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         else:
             try:
                 objects = object_status.object_counts(db, _maintenance_storage(root))
-            except (DatabaseError, OSError, RootPairingRefused):
+            except (DatabaseError, OSError, RootPairingRefused) as exc:
+                record_privilege_refusal(exc, None, None)
                 io.say("Stored files: not checked, the data root or the database could not be read.")
                 unavailable += 1
             else:
@@ -973,17 +994,32 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
         io.refuse("The --out directory does not exist.")
         return EXIT_USAGE
 
+    library = _library_id(args.library)
+
     def run() -> int:
-        storage = _maintenance_storage(_real_root(args.root))
+        try:
+            storage = _maintenance_storage(_real_root(args.root))
+        except RootPairingRefused as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.REFUSED, reason=exc.reason, library=library)
+            raise
         try:
             result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION,
                                          originator=None)
         except ValueError:
+            security_events.record(Event.BACKUP_CREATE, Outcome.REFUSED, reason="invalid_library")
             io.refuse("That is not a Library id.")
             return EXIT_REFUSED
         except backup.BackupFailed as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=exc.reason, library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse(exc.message)
             return EXIT_REFUSED
+        except Exception as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc),
+                                   library=library)
+            record_privilege_refusal(exc, None, library)
+            raise
+        security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, library=library)
         io.say(f"Wrote {os.path.basename(result.path)} ({result.size} bytes, sha256 {result.sha256}).")
         return EXIT_OK
 
@@ -1002,18 +1038,28 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
         io.refuse("The --archive file does not exist.")
         return EXIT_USAGE
 
+    # Text that is not a Library id stays out of the security log.
+    library = _library_id(args.library)
+
     def run() -> int:
         root = _real_root(args.root)
-        storage = _maintenance_storage(root)
+        try:
+            storage = _maintenance_storage(root)
+        except RootPairingRefused as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.REFUSED, reason=exc.reason, library=library)
+            raise
         try:
             identity_key(args.owner)
             rows = db.query(lambda tx: tx.execute(_OWNER_ID_SQL, (args.owner,)).fetchall())
         except UnsupportedTextError:
             rows = []
-        except DatabaseError:
+        except DatabaseError as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=failure_reason(exc), library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         if not rows:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.REFUSED, reason="no_account", library=library)
             io.refuse("No account has that login.")
             return EXIT_REFUSED
         try:
@@ -1022,11 +1068,20 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
                                                  owner_user_id=rows[0]["id"],
                                                  staging_dir=backup_jobs.restore_dir(root))
         except restore.RestoreFailed as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse(f"The restore failed ({exc.reason}): {exc.message}")
             return EXIT_REFUSED
         except backup_jobs.CopyFailed as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=library)
             io.refuse(f"The archive could not be copied into the data root ({exc.reason}); nothing was changed.")
             return EXIT_REFUSED
+        except Exception as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=failure_reason(exc),
+                                   library=library)
+            record_privilege_refusal(exc, None, library)
+            raise
+        security_events.record(Event.BACKUP_RESTORE, Outcome.SUCCESS, library=library)
         io.say(f"Restored the Library (epoch {result.epoch}); {result.objects_held} replaced file(s) are held. "
                "The worker rebuilds search.")
         return EXIT_OK

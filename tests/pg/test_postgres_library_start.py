@@ -390,6 +390,13 @@ class PostgresLibraryStartTests(RootPairingTestCase):
                                                 dict(headers, **{"PRKS-Library-Epoch": str(restored["epoch"])}))
             self.assertEqual(status, 400)
             del later
+            with open(os.path.join(root, "prks-security.log"), encoding="utf-8") as handle:
+                events = [json.loads(line) for line in handle]
+            backups = [(e["event"], e["outcome"], e.get("reason")) for e in events if e["event"].startswith("backup.")]
+            self.assertEqual(backups, [("backup.create", "success", None), ("backup.download", "success", None),
+                                       ("backup.upload", "success", None), ("backup.restore", "success", None),
+                                       ("backup.restore", "refused", "unknown_token")])
+            self.assertTrue(all(e.get("actor") and e.get("library") for e in events if e["event"].startswith("backup.")))
         for catalogue in _CATALOGUES:
             self.assertFalse(os.path.lexists(os.path.join(root, catalogue)), catalogue)
 

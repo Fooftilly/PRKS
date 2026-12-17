@@ -85,10 +85,11 @@ _SCHEMAS_SQL = (
 class ResetRefused(Exception):
     """The reset did not run, or stopped; ``message`` says why and what to do."""
 
-    def __init__(self, reason: str, message: str) -> None:
+    def __init__(self, reason: str, message: str, *, sqlstate: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
         self.message = message
+        self.sqlstate = sqlstate
 
 
 @dataclass(frozen=True)
@@ -141,7 +142,7 @@ def _read_state(conn: psycopg.Connection[Any]) -> DatabaseState:
     try:
         prove_testing_connection(conn)
     except TestingDatabaseRefused as exc:
-        raise ResetRefused(exc.reason, f"{exc.message} Nothing was deleted.") from None
+        raise ResetRefused(exc.reason, f"{exc.message} Nothing was deleted.", sqlstate=exc.sqlstate) from None
     instance = None
     row = conn.execute("SELECT to_regclass('prks.instance') IS NOT NULL").fetchone()
     if row and row[0]:
@@ -165,11 +166,12 @@ def _plan_database(conninfo: str) -> DatabaseState:
         with psycopg.connect(conninfo, application_name=_APPLICATION_NAME) as conn:
             conn.read_only = True
             return _read_state(conn)
-    except psycopg.Error:
+    except psycopg.Error as exc:
         raise ResetRefused(
             "database_unavailable",
             "Cannot read the testing database. For --testing, start the local database with "
             "scripts/dev-postgres. Nothing was deleted.",
+            sqlstate=exc.sqlstate,
         ) from None
 
 
@@ -300,7 +302,9 @@ def _drop_schemas(plan: ResetPlan) -> None:
                     try:
                         prove_owner_session(conn, plan.runtime_conninfo)
                     except TestingDatabaseRefused as exc:
-                        raise ResetRefused(exc.reason, f"{exc.message} Nothing was deleted.") from None
+                        raise ResetRefused(
+                            exc.reason, f"{exc.message} Nothing was deleted.", sqlstate=exc.sqlstate
+                        ) from None
                     if _read_state(conn) != plan.database:
                         raise ResetRefused(
                             "database_changed",
@@ -324,10 +328,11 @@ def _drop_schemas(plan: ResetPlan) -> None:
             "Another process is using the testing database. Stop every PRKS process on it and run "
             "--reset-db again. Nothing was deleted.",
         ) from None
-    except psycopg.Error:
+    except psycopg.Error as exc:
         raise ResetRefused(
             "database_unavailable",
             "Could not empty the testing database. Nothing was deleted.",
+            sqlstate=exc.sqlstate,
         ) from None
 
 
@@ -572,6 +577,9 @@ def main_reset(conninfo: str, root: str, **kwargs: Any) -> None:
     try:
         done = run(conninfo, root, **kwargs)
     except ResetRefused as exc:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        record_privilege_refusal(exc, None, None)
         print(f"PRKS did not reset the testing instance: {exc.message}", file=sys.stderr)
         raise SystemExit(2) from None
     if not done:
