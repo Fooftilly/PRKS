@@ -45,7 +45,7 @@ function render(): void {
   // A pending quick-create owns the search until it settles: no other pick.
   if (state.personLocked.value) return
   const raw = fieldValue('upload-person-search')
-  const query = raw.trim().toLowerCase()
+  const query = raw.trim()
   const w = runtime()
   const matches = typeof w.personMatchesComboboxQuery === 'function' ? w.personMatchesComboboxQuery : null
   createLabel.value = raw.trim()
