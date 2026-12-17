@@ -1378,24 +1378,34 @@ async function prksEffectiveFolderRows(rows, ops) {
 }
 
 /** A server Folder detail as this device shows it: pending filings, moves and edits applied. */
-async function prksProjectFolderDetail(serverFolder, ops, options) {
+async function prksProjectFolderDetail(serverFolder, before, options) {
     const opts = options || {};
     const stale = opts.stale || (() => false);
     /* The browse catalogue is read only when a filing is pending: it is the
      * one place a row for a file moved in can come from, and a device with
      * nothing pending must not pay for it. */
-    let filedWorks = [];
-    const filings = prksPendingWorkFolders(ops);
-    if (filings.size) {
+    let filedWorks = null;
+    async function readFiledWorks() {
         const browse = await prksOfflineWorksBrowseFetch(opts.signal, { routeDisplay: opts.routeDisplay === true });
-        if (stale()) return null;
         filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
-        if (opts.requireIncoming) {
-            const shown = new Set([...(serverFolder.works || []), ...filedWorks].map(work => String(work && work.id)));
-            for (const [workId, folderId] of filings) {
-                if (folderId === serverFolder.id && !shown.has(workId)) {
-                    throw new Error('The works catalogue cannot show a Work filed here.');
-                }
+    }
+    if (prksPendingWorkFolders(before).size) await readFiledWorks();
+    if (stale()) return null;
+    // `before` predates the server reads. A filing refused during them must not project; one acknowledged still does.
+    const ops = await prksOperationsAcrossRead(before, opts.requireIncoming === true);
+    if (stale()) return null;
+    if (!ops) throw new Error('Pending changes are unavailable.');
+    const filings = prksPendingWorkFolders(ops);
+    if (filings.size && !filedWorks) {
+        await readFiledWorks();
+        if (stale()) return null;
+    }
+    filedWorks = filedWorks || [];
+    if (opts.requireIncoming) {
+        const shown = new Set([...(serverFolder.works || []), ...filedWorks].map(work => String(work && work.id)));
+        for (const [workId, folderId] of filings) {
+            if (folderId === serverFolder.id && !shown.has(workId)) {
+                throw new Error('The works catalogue cannot show a Work filed here.');
             }
         }
     }

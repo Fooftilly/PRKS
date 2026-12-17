@@ -2516,6 +2516,79 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def test_folder_library_drops_a_filing_that_sync_refuses_during_the_detail_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        work_b = server.ids["work_b"]
+        held = []
+        refusing = []
+        # Another device filed the Work elsewhere first.
+        refusal = {
+            "code": "REVISION_CONFLICT",
+            "work_id": work_b,
+            "current_revision": 99,
+            "current_value": server.ids["destination"],
+        }
+
+        def refuse(route):
+            route.fulfill(status=409, content_type="application/json", body=json.dumps(refusal))
+
+        def hold_sync(route):
+            if refusing:
+                refuse(route)
+            else:
+                held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            # The first Folder detail read after the filing answers with the old contents, held in the page.
+            page.evaluate(
+                """() => {
+                    const reload = window.prksReloadEntityTagsUI;
+                    window.__reloads = [];
+                    window.prksReloadEntityTagsUI = (...args) => {
+                        const done = reload(...args);
+                        window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+                        return done;
+                    };
+                    const read = window.fetchFolderDetails;
+                    window.fetchFolderDetails = (...args) => {
+                        window.fetchFolderDetails = read;
+                        const answer = read(...args).then(folder => { window.__oldDetail = folder; return folder; });
+                        return new Promise(resolve => { window.__deliverDetail = () => answer.then(resolve); });
+                    };
+                }"""
+            )
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.wait_for_function("() => window.__oldDetail !== undefined")
+            refusing.append(True)
+            for route in held:
+                refuse(route)
+            held.clear()
+            wait_for_async(
+                page,
+                """async id => (await prksDurableOperationsOrNone() || [])
+                    .some(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id && op.status === 'conflict')""",
+                arg=work_b,
+                message="sync never recorded the refused filing",
+            )
+            conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+            collector.console_errors.remove(conflict)
+            page.evaluate("async () => { window.__deliverDetail(); await Promise.all(window.__reloads); }")
+            self.assertFalse(
+                page.evaluate(
+                    "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)", work_b
+                )
+            )
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
