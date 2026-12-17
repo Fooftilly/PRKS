@@ -724,6 +724,8 @@ Dense tiled reading is the primary stress case. Prefer **composition** over indi
 
 Do not add a third in-pane title row. Right-panel Details may still show the Title field for editing — that is metadata, not chrome duplication of the tile header.
 
+**Edit metadata conflicts** use one comparison in Identity, Progress, Video source and Bibliographic details. Keep the device value first and the server value second, each beside its own action. Stack them when the panel is too narrow for two columns. Label bounded previews and retain the original discard-only state when reapplying is unavailable. The count in the sticky footer moves focus through the decisions without resolving them.
+
 **Contextual Back:** The `.prks-nav-back-row--work` row is for stacked PDF-without-header navigation. In **tiled** mode, suppress it — workspace tabs and pane chrome already provide orientation. Do not remove Back from stacked PDF Works.
 
 **PDF viewer in tiles:** Inside a tiled Work pane, the viewer must honor the pane’s height (`min-height: 0` on `.prks-pdf-viewer`). A large vendor min-height must not force Secondary panes to clip or waste chrome.
