@@ -1465,6 +1465,26 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def test_work_folder_enter_creates_the_typed_folder_when_nothing_matches(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.locator("#prks-work-folder-edit-btn").click()
+        search = page.locator("#prks-work-folder-search")
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create", has_text="Tidal channels").wait_for()
+        search.press("Enter")
+        wait_for_async(
+            page,
+            """async id => {
+                const work = await (await prksRequest('/api/works/' + encodeURIComponent(id))).json();
+                const folders = await (await prksRequest('/api/folders')).json();
+                return folders.find(f => f.id === work.folder_id)?.title === 'Tidal channels';
+            }""",
+            arg=server.ids["work_a"],
+            message="Enter did not file the Work in the new folder",
+        )
+
     def test_move_folder_results_stay_closed_when_focus_left_before_the_catalogue(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         catalogue = re.compile(r".*/api/folders(\?.*)?$")
