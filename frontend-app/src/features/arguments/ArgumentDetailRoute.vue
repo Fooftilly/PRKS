@@ -10,6 +10,7 @@ import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import ArgumentSectionJumps from './ArgumentSectionJumps.vue'
+import { jumpToSection } from '../../components/sectionJump'
 import { argumentDomScopeKey } from './dom-scope'
 import { argumentIntentsKey } from './intents'
 import { useArgumentPendingAction } from './pending-action'
@@ -62,11 +63,7 @@ const mainTextHtml = computed(() => {
 const readView = ref<HTMLElement | null>(null)
 
 function jumpTo(headingId: string): void {
-  const heading = readView.value?.querySelector<HTMLElement>('#' + headingId)
-  if (!heading) return
-  heading.tabIndex = -1
-  heading.focus({ preventScroll: true })
-  heading.scrollIntoView?.({ block: 'center' })
+  jumpToSection(readView.value?.querySelector<HTMLElement>('#' + headingId))
 }
 
 function sourceAuthorsLabel(source: ArgumentSourceRef): string {

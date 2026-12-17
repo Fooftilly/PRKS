@@ -22,7 +22,7 @@ const sections = computed(() => [
       :key="section.heading"
       :icon="section.icon"
       :title="section.label"
-      :aria-label="section.label + ' ' + formatters().number(section.count)"
+      :aria-label="t('arguments.detail.sectionCount', { section: section.label, count: formatters().number(section.count) })"
       variant="ghost"
       size="sm"
       @click="emit('jump', section.heading)"
