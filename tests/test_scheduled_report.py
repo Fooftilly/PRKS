@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import yaml
+
 from scripts.ci import github_api
 from scripts.ci import scheduled_report as report
 from scripts.ci.scheduled_report import ApiError, MutationResult
@@ -1379,7 +1381,8 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("python3 scripts/ci/scheduled_report.py failure", text)
         # Only scheduled runs: a pull request run never reaches the issue token.
         self.assertIn("github.event.workflow_run.event == 'schedule'", text)
-        self.assertIn("    branches: [master]\n    types: [completed]\n", text)
+        workflow_run = yaml.safe_load(text)[True]["workflow_run"]
+        self.assertEqual((workflow_run["branches"], workflow_run["types"]), (["master"], ["completed"]))
         self.assertNotIn("pull_request", text.split("jobs:", 1)[0].split("on:", 1)[1].split("permissions:", 1)[0])
 
     def test_only_the_non_pull_request_report_job_holds_an_issue_token(self):
@@ -1548,7 +1551,9 @@ class WorkflowWiringTests(unittest.TestCase):
                 job = text.split("\njobs:\n", 1)[1]
                 # The same job serves every trigger: only a pull request's leniency differs.
                 self.assertNotIn("github.event_name", job)
-                self.assertIn("        uses: ./.github/actions/postgres\n", job)
+                setup = job.find("        uses: ./.github/actions/postgres\n")
+                scan = job.find("scripts/ci/schemathesis_")
+                self.assertTrue(0 <= setup < scan, "PostgreSQL MUST start before the scan")
                 self.assertIn("PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres", job)
                 self.assertRegex(job, r"env:\n          PRKS_TESTING: \"1\"\n(?:.*\n)?        run: python "
                                       r"scripts/ci/schemathesis_(pilot|mutations)\.py\n")

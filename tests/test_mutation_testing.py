@@ -23,6 +23,7 @@ from scripts.ci.docs_only import AUDITED_CONFIG_FILES
 from scripts.ci.mutation_testing import (
     DEPENDABOT,
     DEPENDENCY_MANIFESTS,
+    GIT_SECONDS,
     OUTCOMES,
     PLANTED,
     SETUP_PATHS,
@@ -622,6 +623,32 @@ class PullRequestScopeTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), redirect_stdout(io.StringIO()):
                 self.assertEqual(pr_scope("someone", root), 0)
             self.assertEqual(output.read_text(encoding="utf-8"), "run=true\n")
+
+    def test_a_stalled_git_has_unknown_changes(self):
+        for stalled in range(2):
+            with self.subTest(call=stalled), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                _pull_request_merge(root, {"requirements.txt": "x==1\n"})
+                def run(argv, *, _calls=[], _stalled=stalled, _real=subprocess.run, **kwargs):  # noqa: B006
+                    _calls.append(argv)
+                    self.assertEqual(kwargs["timeout"], GIT_SECONDS)
+                    if len(_calls) - 1 == _stalled:
+                        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+                    return _real(argv, **kwargs)
+
+                output = root / "out"
+                with mock.patch("scripts.ci.mutation_testing.subprocess.run", run), \
+                        mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertEqual(pr_scope("someone", root), 0)
+                self.assertEqual(output.read_text(encoding="utf-8"), "run=true\n")
+
+    def test_a_path_that_is_not_utf8_is_read(self):
+        name = os.fsdecode(b"notes-\xff.txt")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _pull_request_merge(root, {name: "x\n", "requirements.txt": "x==1\n"})
+            self.assertEqual(sorted(pull_request_changes(root) or []), sorted([name, "requirements.txt"]))
 
     def test_the_workflow_paths_are_the_setup_and_the_manifests(self):
         text = WORKFLOW.read_text(encoding="utf-8")

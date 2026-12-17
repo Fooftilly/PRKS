@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess  # nosec B404 - runs the repository's pull script with a fake docker
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -262,26 +265,83 @@ class WorkflowSupplyChainTests(unittest.TestCase):
     def test_postgresql_image_pin_is_the_same_everywhere(self):
         canonical = _load(ROOT / "docker-compose.yml")["services"]["db"]["image"]
         self.assertRegex(canonical, PINNED_IMAGE)
-        for helper in ("scripts/test-postgres", "scripts/dev-postgres"):
-            text = (ROOT / helper).read_text(encoding="utf-8")
-            with self.subTest(helper=helper):
-                self.assertEqual(re.findall(r'(?m)^PG_IMAGE="([^"]*)"$', text), [canonical])
+        dev = (ROOT / "scripts/dev-postgres").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'(?m)^PG_IMAGE="([^"]*)"$', dev), [canonical])
         pull = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'(?m)^PRIMARY="([^"]*)"$', pull), [canonical])
         self.assertIn('BACKUPS=("mirror.gcr.io/library/${PRIMARY}" "public.ecr.aws/docker/library/${PRIMARY}")', pull)
         # CI starts PostgreSQL only through the pull script, which falls back
         # to mirrors of the same digest when Docker Hub refuses.
         ci_sources = [*WORKFLOWS, *(ROOT / ".github/actions").rglob("*.*"),
-                      ROOT / "scripts/ci/runtime_smoke.sh", ROOT / "scripts/release/upgrade_check.sh"]
+                      ROOT / "scripts/ci/runtime_smoke.sh", ROOT / "scripts/release/upgrade_check.sh",
+                      ROOT / "scripts/test-postgres"]
         for path in ci_sources:
             text = path.read_text(encoding="utf-8")
             with self.subTest(path=path.name):
-                self.assertNotRegex(text, r"postgres:[\w.-]+@sha256:")
+                self.assertNotRegex(text, r"postgres:\d")
                 self.assertNotIn("services:\n      postgres:", text)
-        for script in ("scripts/ci/runtime_smoke.sh", "scripts/release/upgrade_check.sh",
-                       ".github/actions/postgres/start.sh"):
+        for script, name in (("scripts/ci/runtime_smoke.sh", "postgres"), ("scripts/release/upgrade_check.sh", "postgres"),
+                             (".github/actions/postgres/start.sh", "image"), ("scripts/test-postgres", "  image")):
             with self.subTest(script=script):
-                self.assertIn("pull_postgres.sh", (ROOT / script).read_text(encoding="utf-8"))
+                self.assertRegex((ROOT / script).read_text(encoding="utf-8"),
+                                 rf'(?m)^{name}="\$\(bash ".*/pull_postgres\.sh"\)"(?: \|\| return 1)?$')
+
+
+class PullPostgresTests(unittest.TestCase):
+    """scripts/ci/pull_postgres.sh against a fake docker CLI."""
+
+    PRIMARY = re.search(r'(?m)^PRIMARY="([^"]*)"$',
+                        (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")).group(1)
+    MIRROR = f"mirror.gcr.io/library/{PRIMARY}"
+    ECR = f"public.ecr.aws/docker/library/{PRIMARY}"
+
+    def _run(self, cached: set[str], served: set[str]) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        with tempfile.TemporaryDirectory() as folder:
+            bin_dir = Path(folder)
+            log = bin_dir / "calls"
+            fake = bin_dir / "docker"
+            fake.write_text(
+                "#!/usr/bin/env bash\n"
+                f'echo "$*" >> "{log}"\n'
+                'ref="${@: -1}"\n'
+                'case "$1 $2" in\n'
+                f'  "image inspect") grep -qxF -- "$ref" "{bin_dir}/cached" ;;\n'
+                f'  "pull --quiet") grep -qxF -- "$ref" "{bin_dir}/served" ;;\n'
+                "  *) exit 2 ;;\n"
+                "esac\n", encoding="utf-8")
+            fake.chmod(0o755)
+            (bin_dir / "cached").write_text("".join(f"{ref}\n" for ref in cached), encoding="utf-8")
+            (bin_dir / "served").write_text("".join(f"{ref}\n" for ref in served), encoding="utf-8")
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PRKS_PULL_RETRY_SECONDS": "0"}
+            result = subprocess.run(  # nosec B603 B607 - fixed argv
+                ["bash", str(ROOT / "scripts/ci/pull_postgres.sh")],
+                capture_output=True, text=True, env=env, check=False, timeout=60)
+            calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        return result, calls
+
+    def test_docker_hub_is_tried_first(self):
+        result, calls = self._run(set(), {self.PRIMARY, self.MIRROR})
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.PRIMARY}\n"))
+        self.assertEqual(calls[-1], f"pull --quiet {self.PRIMARY}")
+        self.assertNotIn("warning", result.stderr)
+
+    def test_a_refused_pull_falls_back_to_the_mirrors_in_order(self):
+        result, calls = self._run(set(), {self.ECR})
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.ECR}\n"))
+        pulls = [call for call in calls if call.startswith("pull")]
+        self.assertEqual(pulls, [f"pull --quiet {ref}" for ref in (self.PRIMARY, self.MIRROR, self.ECR)])
+        self.assertIn("::warning title=PostgreSQL image::", result.stderr)
+
+    def test_a_cached_digest_needs_no_registry(self):
+        result, calls = self._run({self.MIRROR}, set())
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.MIRROR}\n"))
+        self.assertFalse(any(call.startswith("pull") for call in calls))
+
+    def test_no_registry_fails_without_a_reference(self):
+        result, calls = self._run(set(), set())
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(len([call for call in calls if call.startswith("pull")]), 6)
+        self.assertIn("::error title=PostgreSQL image::", result.stderr)
 
 
 if __name__ == "__main__":

@@ -106,6 +106,8 @@ SETUP_PATHS = frozenset({
     "scripts/ci/pull_postgres.sh",
 })
 DEPENDABOT = "dependabot[bot]"
+# Well inside the scope job's timeout, so a stalled git still leaves time to write run=true.
+GIT_SECONDS = 60
 RUN_TIMEOUT_S = 1500
 _APP = "frontend-app/"
 STRYKER_REPORT = "reports/mutation/mutation.json"
@@ -842,17 +844,20 @@ def pull_request_needs_run(author: str, changed: list[str] | None) -> bool:
 
 def pull_request_changes(root: Path) -> list[str] | None:
     """The files GitHub's pull request merge commit at HEAD changes on its base, or None."""
-    parents = subprocess.run(  # nosec B603 B607 - fixed git argv
-        ["git", "rev-list", "--parents", "-n", "1", "HEAD"],
-        cwd=root, capture_output=True, text=True, check=False,
-    )
-    if parents.returncode != 0 or len(parents.stdout.split()) != 3:
+    def git(*args: str) -> subprocess.CompletedProcess[str] | None:
+        try:
+            return subprocess.run(  # nosec B603 B607 - fixed git argv
+                ["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
+                errors="surrogateescape", check=False, timeout=GIT_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            return None
+
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD")
+    if parents is None or parents.returncode != 0 or len(parents.stdout.split()) != 3:
         return None
-    diff = subprocess.run(  # nosec B603 B607 - fixed git argv
-        ["git", "diff", "--name-only", "-z", "--no-renames", "HEAD^1", "HEAD"],
-        cwd=root, capture_output=True, text=True, check=False,
-    )
-    if diff.returncode != 0:
+    diff = git("diff", "--name-only", "-z", "--no-renames", "HEAD^1", "HEAD")
+    if diff is None or diff.returncode != 0:
         return None
     return [path for path in diff.stdout.split("\0") if path]
 
