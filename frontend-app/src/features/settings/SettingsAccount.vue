@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { changePassword, getAuthMode, passwordChangeError } from '../../api/account'
 import PrksButton from '../../components/PrksButton.vue'
@@ -11,7 +11,8 @@ import { prksQueryKeys } from '../../query/keys'
 import { newPasswordProblem } from '../account/password-policy'
 import SettingsAccountPasskeys from './SettingsAccountPasskeys.vue'
 import SettingsAccountSessions from './SettingsAccountSessions.vue'
-import { settingsActiveCategory } from './navigation'
+import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { onSettingsClosed } from './onSettingsClosed'
 
 /**
  * Account (#1781): change the signed-in user's password. A change ends every
@@ -47,6 +48,32 @@ function clearMessages(): void {
   done.value = false
 }
 
+let opening = 0
+
+function clearFields(): void {
+  current.value = ''
+  next.value = ''
+  again.value = ''
+}
+
+function resetForm(): void {
+  opening++
+  clearFields()
+  clearMessages()
+}
+
+onSettingsClosed(resetForm)
+watch(settingsOpenCount, () => {
+  resetForm()
+  if (settingsActiveCategory.value === 'account' && mode.isError.value) void mode.refetch()
+})
+
+function focusInvalid(): void {
+  void nextTick(() => {
+    document.querySelector<HTMLInputElement>('#prks-account-password-form input[aria-invalid="true"]')?.focus()
+  })
+}
+
 function check(): boolean {
   currentError.value = current.value ? '' : t('settings.account.enterCurrent')
   nextError.value = newPasswordProblem(next.value)
@@ -57,22 +84,23 @@ function check(): boolean {
 async function submit(): Promise<void> {
   if (busy.value) return
   clearMessages()
-  if (!check()) return
+  if (!check()) return focusInvalid()
+  const at = opening
   busy.value = true
   try {
     await changePassword(current.value, next.value)
-    done.value = true
+    if (at === opening) done.value = true
     // The change ended every listed session and gave this browser a new one.
     void queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
   } catch (error) {
+    if (at !== opening) return
     const refused = passwordChangeError(error)
     if (refused.field === 'current') currentError.value = refused.message
     else if (refused.field === 'new') nextError.value = refused.message
     else formError.value = refused.message
+    focusInvalid()
   } finally {
-    current.value = ''
-    next.value = ''
-    again.value = ''
+    if (at === opening) clearFields()
     busy.value = false
   }
 }
@@ -82,7 +110,12 @@ async function submit(): Promise<void> {
   <h4 class="prks-settings-panel__title">{{ t('settings.account.title') }}</h4>
   <section class="prks-settings-section" aria-labelledby="prks-settings-password-heading">
     <PrksSectionHeader id="prks-settings-password-heading">{{ t('settings.account.passwordHeading') }}</PrksSectionHeader>
-    <PrksInlineMessage v-if="mode.isError.value" tone="error" status>{{ t('settings.account.loadFailed') }}</PrksInlineMessage>
+    <template v-if="mode.isError.value">
+      <PrksInlineMessage tone="error" status>{{ t('settings.account.loadFailed') }}</PrksInlineMessage>
+      <PrksButton id="prks-account-retry" icon="rotate-ccw" :busy="mode.isFetching.value" @click="mode.refetch()">
+        {{ t('settings.account.retry') }}
+      </PrksButton>
+    </template>
     <p v-else-if="mode.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.account.loading') }}</p>
     <p v-else-if="mode.data.value === 'loopback-owner'" id="prks-account-loopback" class="prks-settings-hint">
       {{ t('settings.account.loopback') }}
@@ -98,6 +131,7 @@ async function submit(): Promise<void> {
             :aria-describedby="describedBy"
             class="prks-input"
             type="password"
+            :readonly="busy"
             name="current-password"
             autocomplete="current-password"
             required
@@ -120,6 +154,7 @@ async function submit(): Promise<void> {
             :aria-describedby="describedBy"
             class="prks-input"
             type="password"
+            :readonly="busy"
             name="new-password"
             autocomplete="new-password"
             required
@@ -137,6 +172,7 @@ async function submit(): Promise<void> {
             :aria-describedby="describedBy"
             class="prks-input"
             type="password"
+            :readonly="busy"
             name="new-password-again"
             autocomplete="new-password"
             required
@@ -150,6 +186,7 @@ async function submit(): Promise<void> {
       <div class="prks-form-actions">
         <PrksButton
           id="prks-account-change-password"
+          icon="key-round"
           type="submit"
           variant="primary"
           :busy="busy"
