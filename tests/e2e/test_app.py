@@ -2366,6 +2366,81 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def test_folder_library_refresh_keeps_a_filing_that_sync_commits_during_the_detail_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        source = server.ids["source"]
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        detail = re.compile(r".*/api/folders/%s$" % re.escape(source))
+        held = []
+        refused = []
+        captured = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        def refuse_browse(route):
+            refused.append(route.request.url)
+            route.fulfill(status=503, content_type="application/json", body='{"detail":"busy"}')
+
+        def read_old_detail(route):
+            captured.append((route, route.fetch()))
+
+        page.route("**/api/sync/operations", hold_sync)
+        page.route("**/api/works?projection=browse*", refuse_browse)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            outcome.filter(has_text="Added. Could not refresh the folder.").wait_for()
+            page.unroute("**/api/works?projection=browse*", refuse_browse)
+            self._drop_injected_503s(collector, "/api/works", "/api/works?projection=browse", len(refused))
+            # An unread queue is not an empty one: the retry stays.
+            page.evaluate(
+                """() => {
+                    const store = prksSync.store;
+                    const list = store.listOperations.bind(store);
+                    window.__failOperations = true;
+                    store.listOperations = () => window.__failOperations
+                        ? Promise.reject(new Error('Operations read aborted'))
+                        : list();
+                }"""
+            )
+            refresh = results.get_by_role("button", name="Refresh folder")
+            refresh.click()
+            page.wait_for_function("() => !!document.querySelector('#prks-folder-library-results button:enabled')")
+            self.assertEqual(outcome.text_content(), "Added. Could not refresh the folder.")
+            page.evaluate("() => { window.__failOperations = false; }")
+            # The server answers with the old contents; sync commits and retires the filing before that answer lands.
+            page.route(detail, read_old_detail)
+            refresh.click()
+            while not captured:
+                page.wait_for_timeout(50)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
+                message="sync never retired the filing",
+            )
+            old_detail, response = captured[0]
+            self.assertNotIn(server.ids["work_b"], [work["id"] for work in response.json().get("works", [])])
+            old_detail.fulfill(response=response)
+            page.wait_for_function(
+                "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+                arg=server.ids["work_b"],
+            )
+            self.assertEqual(results.get_by_role("button", name="Refresh folder").count(), 0)
+        finally:
+            page.unroute(detail, read_old_detail)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])

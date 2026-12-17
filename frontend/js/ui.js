@@ -5807,6 +5807,12 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         const reload = {};
         if (ctx) prksFolderReloads.set(ctx, reload);
         const newest = () => !ctx || prksFolderReloads.get(ctx) === reload;
+        const requireIncoming = options?.requireIncoming === true;
+        /* The queue before the detail, as the route reads them: a filing that commits between the two reads
+         * is then in one of them. A strict reload cannot take an unread queue for an empty one. */
+        const ops = requireIncoming ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
+        if (!newest()) return;
+        if (!ops) throw new Error('Pending changes are unavailable.');
         const read = {};
         const _tf = await fetchFolderDetails(entityId, { errorOwner: read });
         const failed = prksConsumeApiError(read);
@@ -5818,9 +5824,7 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         let folder = _tf;
         try {
             if (_tf) {
-                folder = await prksProjectFolderDetail(_tf, await prksDurableOperationsOrNone(), {
-                    requireIncoming: options?.requireIncoming === true,
-                });
+                folder = await prksProjectFolderDetail(_tf, ops, { requireIncoming });
             }
         } catch (error) {
             if (!newest()) return;
