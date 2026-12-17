@@ -469,14 +469,14 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           <div
             v-if="createLabel"
             class="result-item result-item--create"
-            @mousedown.prevent="quickCreate"
+            @mousedown.left.prevent="quickCreate"
           >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
           <div v-if="personRows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
           <div
             v-for="row in personRows"
             :key="row.key"
             class="result-item result-item--person-pick"
-            @mousedown.prevent="pickPerson(row)"
+            @mousedown.left.prevent="pickPerson(row)"
           >
             <div class="result-item__primary">{{ row.label || t('common.unnamed') }}</div>
             <div v-if="row.subtitle" class="result-item__secondary">{{ row.subtitle }}</div>
@@ -520,7 +520,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             v-for="row in workRows"
             :key="row.key"
             class="result-item role-link-file"
-            @mousedown.prevent="pickWork(row)"
+            @mousedown.left.prevent="pickWork(row)"
           >
             <span>{{ row.label || t('common.untitled') }}</span>
             <span v-if="row.work.year" class="role-link-year">{{ row.work.year }}</span>

@@ -845,6 +845,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
                 div.className = 'result-item';
                 div.textContent = p.title || prksI18n.t('playlists.index.fallbackTitle');
                 div.onmousedown = (ev) => {
+                    if (ev.button !== 0) return;
                     ev.preventDefault();
                     input.value = p.title || '';
                     hidden.value = p.id;
