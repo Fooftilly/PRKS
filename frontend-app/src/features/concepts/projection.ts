@@ -69,11 +69,12 @@ function asMentions(value: unknown): ConceptMention[] {
       const occurrences = Array.isArray(row.occurrences)
         ? row.occurrences.map((occ) => {
             if (!occ || typeof occ !== 'object') return { snippet: '' }
-            const { start, end, snippet } = occ as Record<string, unknown>
+            const { start, end, snippet, snippet_start } = occ as Record<string, unknown>
             return {
               start: typeof start === 'number' ? start : undefined,
               end: typeof end === 'number' ? end : undefined,
               snippet: asString(snippet),
+              snippet_start: typeof snippet_start === 'number' ? snippet_start : undefined,
             }
           })
         : []

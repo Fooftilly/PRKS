@@ -18,6 +18,7 @@ export interface ConceptMentionOccurrence {
   readonly start?: number
   readonly end?: number
   readonly snippet?: string
+  readonly snippet_start?: number
 }
 
 export interface ConceptMention {

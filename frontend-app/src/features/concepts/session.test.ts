@@ -173,6 +173,7 @@ describe('Concepts route bridge', () => {
   it('jumps within the current pane and renders note references as text', async () => {
     const mention = (before: string, marker: string, start = Array.from(before).length) => ({
       start, end: start + Array.from(marker).length, snippet: before + marker + '.',
+      snippet_start: Array.from(before).length,
     })
     const flattened = '🌊 ``` [[concept:Code]] ``` See '
     const clipped = '…' + '[[concept:Code]] ``` See '.padStart(80, 'x')
@@ -181,8 +182,10 @@ describe('Concepts route bridge', () => {
       mentions: [{ work_id: 'W1', title: 'Journal', occurrences: [
         mention(flattened, '[[concept-encoded:%3Cb%3E]]'),
         mention(clipped, '[[concept:Nine]]', 120),
+        mention('… see ', '[[concept:Nine]]', 500),
         { snippet: '[[concept:Unindexed]]' },
-        { start: 0, end: 16, snippet: '[[concept:Nine' },
+        { start: 0, end: 16, snippet: '[[concept:Nine', snippet_start: 0 },
+        { start: 4, end: 20, snippet: 'See [[concept:Nine]].' },
       ] }],
       mention_count: 1,
     }
@@ -197,8 +200,10 @@ describe('Concepts route bridge', () => {
     expect(Array.from(snippets, (el) => el.textContent)).toEqual([
       flattened + '<b>.',
       clipped + 'Nine.',
+      '… see Nine.',
       '[[concept:Unindexed]]',
       '[[concept:Nine',
+      'See [[concept:Nine]].',
     ])
     expect(snippets[0]!.querySelector('b')).toBeNull()
     expect(side.querySelector('.research-entity__mention-title')?.getAttribute('href')).toBe('#/works/W1')

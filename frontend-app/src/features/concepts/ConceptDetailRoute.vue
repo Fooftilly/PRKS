@@ -37,18 +37,16 @@ function jumpTo(section: 'parents' | 'mentions'): void {
 
 // Only the indexed span is known to be markup. The surrounding excerpt can
 // include literal code with its opening fence or line breaks removed.
-function mentionText({ snippet = '', start, end }: ConceptMentionOccurrence): string {
-  if (!snippet || start === undefined || end === undefined ||
-      !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+function mentionText({ snippet = '', start, end, snippet_start: offset }: ConceptMentionOccurrence): string {
+  if (!snippet || start === undefined || end === undefined || offset === undefined ||
+      !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(offset) ||
+      start < 0 || end <= start || offset < 0) {
     return snippet
   }
-  // note_snippet in backend/domain/research/rules.py uses Python code points
-  // and prepends an ellipsis when the leading context is truncated.
-  const radius = 80
-  const offset = start > radius ? radius + 1 : start
+  // snippet_start counts Python code points.
   const chars = Array.from(snippet)
   const limit = offset + (end - start)
-  if (limit > chars.length || (start > radius && chars[0] !== '…')) return snippet
+  if (limit > chars.length) return snippet
   const marker = chars.slice(offset, limit).join('')
   const [ref] = window.prksParseResearchMarkup(marker).conceptRefs
   if (!ref || ref.start !== 0 || ref.end !== marker.length) return snippet
