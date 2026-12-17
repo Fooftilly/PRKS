@@ -6270,7 +6270,7 @@ async function mountFolderLibraryAttachControls(folder) {
                 report(filingId, current === generation ? String(e?.message || fallback) : [fallback, e?.message].filter(Boolean).join(' '));
                 return;
             }
-            if (!owns()) return;
+            // The filing is saved: its Folder refreshes even after the picker closed.
             report(filingId, prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added'));
             await refreshAfterFiling(filingId, moving, keyboard, current);
         } finally {

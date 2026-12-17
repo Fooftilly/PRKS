@@ -1849,6 +1849,30 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(row.get_by_role("button").count(), 0)
         self.assertEqual(search.input_value(), "Related")
 
+    def test_folder_library_refreshes_the_folder_when_done_follows_a_saved_filing(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => add(...args).then(value => new Promise(resolve => {
+                    window.__finishAdd = () => resolve(value);
+                }));
+                const reload = window.prksReloadEntityTagsUI;
+                window.__refreshed = 0;
+                window.prksReloadEntityTagsUI = (...args) => reload(...args).finally(() => { window.__refreshed += 1; });
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        # The filing is saved; Done lands before the write call returns.
+        page.wait_for_function("() => typeof window.__finishAdd === 'function'")
+        page.locator("#prks-folder-library-edit-btn").click()
+        search.wait_for(state="detached")
+        page.evaluate("() => window.__finishAdd()")
+        page.wait_for_function("() => window.__refreshed === 1")
+
     def test_folder_library_keeps_a_reopened_picker_when_an_old_refresh_lands(self):
         _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
         search = page.locator("#prks-folder-library-search")
