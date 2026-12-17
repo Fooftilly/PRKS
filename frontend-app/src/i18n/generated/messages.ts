@@ -25,6 +25,7 @@ export interface MessageParams {
   'aliases.remove': never
   'aliases.removeAlias': { alias: string | number }
   'arguments.detail.back': never
+  'arguments.detail.discardEdits': { name: string | number }
   'arguments.detail.mainText': never
   'arguments.detail.mentions': never
   'arguments.detail.newResponse': never
@@ -1504,6 +1505,7 @@ export interface MessageParams {
   'personGroups.detail.couldNotSave': never
   'personGroups.detail.delete': never
   'personGroups.detail.description': never
+  'personGroups.detail.discardEdits': { name: string | number }
   'personGroups.detail.edit': never
   'personGroups.detail.filterMembers': never
   'personGroups.detail.hierarchy': never

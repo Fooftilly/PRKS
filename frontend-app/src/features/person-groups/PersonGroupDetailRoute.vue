@@ -13,6 +13,7 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { useDetailEditLeave } from '../detail-edit-leave'
 import { personGroupIntentsKey, type PersonGroupSaveResult } from './intents'
 import { usePersonGroupPendingAction } from './pending-action'
 import type { PersonGroupDetailProjection } from './projection'
@@ -64,6 +65,7 @@ function clearParent(): void {
   if (!input) return
   resetParentId()
   input.value = ''
+  syncLeave()
   if (input.matches(':focus')) input.dispatchEvent(new Event('input', { bubbles: true }))
   else input.focus()
 }
@@ -98,6 +100,18 @@ function readDraft(root: HTMLElement): PersonGroupFieldDraft {
     parent_name: parentSearch.value?.value ?? '',
   }
 }
+
+function fieldsChanged(): boolean {
+  const baseline = fieldBaseline.value
+  if (!editing.value || !rootEl.value || !baseline) return false
+  const current = readDraft(rootEl.value)
+  return current.name !== baseline.name.trim() || current.description !== baseline.description ||
+    current.parent_id !== baseline.parent_id ||
+    (!current.parent_id && current.parent_name.trim() !== baseline.parent_name.trim())
+}
+
+const syncLeave = useDetailEditLeave('personGroupEditing', fieldsChanged,
+  () => t('personGroups.detail.discardEdits', { name: group.value?.name ?? '' }))
 
 function viewStill(groupId: string, session: number): boolean {
   return group.value?.id === groupId && (intents?.editSession() ?? 0) === session && props.projection.editing
@@ -213,6 +227,7 @@ function stampEditor(): void {
     const remove = editor.querySelector('#gd-delete-btn')
     if (remove instanceof HTMLButtonElement) remove.onclick = () => { void onDelete() }
   }
+  syncLeave()
   intents?.bindChrome()
 }
 
@@ -263,7 +278,7 @@ onUpdated(stampEditor)
         :class="{ 'is-group-members-editing': membersEditing }"
       >
         <div class="doc-content">
-          <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit">
+          <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit" @input="syncLeave" @change="syncLeave">
             <h3 class="group-sidebar__title">{{ t('personGroups.detail.edit') }}</h3>
             <div class="form-pane group-sidebar-form">
               <section class="group-sidebar-form__section">

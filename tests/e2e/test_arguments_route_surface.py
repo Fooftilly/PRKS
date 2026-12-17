@@ -39,6 +39,35 @@ class ArgumentsRouteSurfaceTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         return server, page, context
 
+    def test_argument_draft_survives_refresh_until_discard_is_confirmed(self):
+        server, page, _context = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => prksNavigate('#/arguments/' + id)", server.ids["argument_a"])
+        page.locator("#prks-arg-edit").click()
+        name = page.locator("#prks-arg-name")
+        name.fill("Draft title")
+        page.evaluate("""() => prksRenderTabRoute(prksGetMainTabContext(), location.hash, {
+            leaveApproved: true, internalRefresh: true
+        })""")
+        self.assertEqual(name.input_value(), "Draft title")
+
+        def attempt_leave():
+            page.evaluate("() => { void prksNavigate('#/arguments') }")
+            page.locator("#prks-modal-confirm-ok").wait_for()
+
+        attempt_leave()
+        for selector in ("#prks-modal-confirm-cancel", "#prks-modal-confirm-ok"):
+            self.assertTrue(page.locator(selector).evaluate("""button => {
+                const box = button.getBoundingClientRect()
+                return box.height >= 44 && box.left >= 0 && box.right <= innerWidth
+            }"""))
+        page.get_by_role("button", name="Keep editing", exact=True).click()
+        self.assertEqual(name.input_value(), "Draft title")
+        attempt_leave()
+        page.get_by_role("button", name="Discard changes", exact=True).click()
+        page.locator("[data-prks-arguments-index-view]").wait_for()
+        self.assertNotIn("Draft title", page.locator("[data-prks-argument-rows]").inner_text())
+
     def test_index_search_survives_same_tab_arguments_refresh(self):
         _server, page, _context = self.start()
         page.evaluate("() => prksNavigate('#/arguments')")
