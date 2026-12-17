@@ -2246,6 +2246,34 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def test_folder_library_keeps_refresh_when_the_browse_catalogue_lacks_the_incoming_work(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        def browse_without_work_b(route):
+            rows = [row for row in route.fetch().json() if row.get("id") != server.ids["work_b"]]
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(rows))
+
+        page.route("**/api/sync/operations", hold_sync)
+        page.route("**/api/works?projection=browse*", browse_without_work_b)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+            results.get_by_role("button", name="Refresh folder").wait_for()
+        finally:
+            page.unroute("**/api/works?projection=browse*", browse_without_work_b)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
