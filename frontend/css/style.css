@@ -10950,10 +10950,12 @@ textarea[data-prks-autosize="1"] {
 }
 .folder-choice__label strong { font-weight: 600; }
 .folder-choice__label .meta-row { margin: 0; }
+.prks-work-folder-card .prks-work-folder-controls,
 #prks-folder-parent-edit-wrap .prks-work-folder-controls {
     margin-top: var(--space-sm);
     gap: var(--space-xs);
 }
+.prks-work-folder-card .prks-work-folder-controls .prks-btn,
 #prks-folder-parent-edit-wrap .prks-btn {
     min-height: 44px;
     padding-inline: var(--space-sm);
