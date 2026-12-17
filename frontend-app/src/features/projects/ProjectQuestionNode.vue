@@ -60,6 +60,7 @@ function blankEditor() {
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
     /** Fields of a recovered draft: changes whatever the copy holds. */
     kept: [] as string[],
+    keepSaved: {} as Record<string, boolean>,
   }
 }
 function dirty(state: ReturnType<typeof blankEditor>): boolean {
@@ -145,6 +146,7 @@ function startEdit(): void {
   draft.value = blankDraft()
   elsewhere.value = {}
   editor.kept = []
+  editor.keepSaved = {}
   status.value = null
   open.value = true
 }
@@ -156,12 +158,12 @@ function cancel(): void {
 
 async function save(): Promise<void> {
   const statement = draft.value.statement.trim()
-  if (!statement) {
+  if (!statement && !editor.keepSaved.statement) {
     statementError.value = t('projects.edit.textRequired')
     document.getElementById(`${formId}-statement`)?.focus()
     return
   }
-  const changes = changedFields({ ...draft.value, statement }, fieldsOf(base.value), editor.kept)
+  const changes = changedFields({ ...draft.value, statement }, fieldsOf(base.value), editor.kept, editor.keepSaved)
   if (Object.keys(changes).length === 0) {
     open.value = false
     return
@@ -242,7 +244,7 @@ async function save(): Promise<void> {
         :also-described-by="elsewhereNoteId(`${formId}-statement`, elsewhere.statement)"
         :label="isProblem ? t('projects.question.claim') : t('projects.question.statement')"
         :for-id="`${formId}-statement`"
-        :error="statementError"
+        :error="editor.keepSaved.statement ? null : statementError"
       >
         <input
           :id="`${formId}-statement`"
@@ -252,12 +254,19 @@ async function save(): Promise<void> {
           class="prks-input"
           maxlength="2000"
           autocomplete="off"
-          required
+          :required="!editor.keepSaved.statement"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         >
       </PrksField>
-      <ProjectSavedElsewhere :for-id="`${formId}-statement`" field="statement" :value="elsewhere.statement" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.statement"
+        :for-id="`${formId}-statement`"
+        field="statement"
+        :draft="draft.statement"
+        :value="elsewhere.statement"
+        :disabled="busy"
+      />
       <PrksChoiceGroup
         :id="`${formId}-state`"
         v-model="draft.state"
@@ -267,7 +276,14 @@ async function save(): Promise<void> {
         :disabled="busy"
         :described-by="elsewhereNoteId(`${formId}-state`, elsewhere.state)"
       />
-      <ProjectSavedElsewhere :for-id="`${formId}-state`" field="state" :value="elsewhere.state && questionStateLabel(elsewhere.state)" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.state"
+        :for-id="`${formId}-state`"
+        field="state"
+        :draft="draft.state"
+        :value="elsewhere.state && questionStateLabel(elsewhere.state)"
+        :disabled="busy"
+      />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
         :also-described-by="elsewhereNoteId(`${formId}-notes`, elsewhere.notes)"
@@ -284,7 +300,14 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
-      <ProjectSavedElsewhere :for-id="`${formId}-notes`" field="notes" :value="elsewhere.notes" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.notes"
+        :for-id="`${formId}-notes`"
+        field="notes"
+        :draft="draft.notes"
+        :value="elsewhere.notes"
+        :disabled="busy"
+      />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
         :also-described-by="elsewhereNoteId(`${formId}-resolution`, elsewhere.resolution)"
@@ -302,7 +325,14 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
-      <ProjectSavedElsewhere :for-id="`${formId}-resolution`" field="resolution" :value="elsewhere.resolution" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.resolution"
+        :for-id="`${formId}-resolution`"
+        field="resolution"
+        :draft="draft.resolution"
+        :value="elsewhere.resolution"
+        :disabled="busy"
+      />
       <div class="prks-project-form__actions">
         <PrksButton icon="check" type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}

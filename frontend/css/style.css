@@ -13288,7 +13288,8 @@ a.prks-project-link__title:focus-visible {
 
 /* In a stacked workspace main-content scrolls. Let the action bar stick to
    that viewport. Split panes keep their own scroll containers. */
-#main-content:has(.prks-workspace-canvas--stacked .prks-arg-form) {
+#main-content:has(.prks-workspace-canvas--stacked .prks-arg-form),
+#main-content:has(.prks-workspace-canvas--stacked [data-project-editor="overview"]) {
     padding-bottom: 0;
 }
 
