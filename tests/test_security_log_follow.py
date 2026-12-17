@@ -194,6 +194,15 @@ class FollowerTests(unittest.TestCase):
         self.assertEqual([json.loads(line)["event"] for line in self.forwarded()],
                          ["member.remove", "account.password_reset"])
 
+    def test_a_first_file_renamed_before_its_first_read_is_forwarded(self) -> None:
+        self.follower.poll()
+        _emit(_writer(self.path, "2026-12-14"), "setup.complete", "admin")
+        _emit(_writer(self.path, "2026-12-15"), "auth.sign_in", "web")
+        for _ in range(3):
+            self.follower.poll()
+
+        self.assertEqual([json.loads(line)["event"] for line in self.forwarded()], ["setup.complete"])
+
 
 if __name__ == "__main__":
     unittest.main()

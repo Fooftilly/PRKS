@@ -51,8 +51,7 @@ _Copy = tuple[str, int, int]
 class Follower:
     """Follows one log path across rotations, from the start of the file it finds first.
 
-    Copies that the writer renamed before the first file was opened are not
-    read. A later rotation can rename more than one file between two polls,
+    Copies that existed at the first poll are not read. A later rotation can rename more than one file between two polls,
     so every copy that appeared since is read, oldest day first, before the
     current file.
     """
@@ -63,9 +62,9 @@ class Follower:
         self._fd: Optional[int] = None
         self._offset = 0
         self._copy = re.compile(re.escape(os.path.basename(path)) + r"\.(\d{4}-\d{2}-\d{2})(?:\.([1-9]\d*))?")
-        self._known: set[_Copy] = set()
+        # Copies that existed when following began; None until the first poll.
+        self._known: Optional[set[_Copy]] = None
         self._backlog: list[int] = []
-        self._started = False
 
     def close(self) -> None:
         for fd in [self._fd, *self._backlog]:
@@ -105,14 +104,17 @@ class Follower:
         """Read up to ``_LOCKED_READ`` bytes of complete lines under the shared lock; say if more may follow."""
         lock = _open(self.path + ".lock")
         if lock is None:
+            if self._known is None:
+                self._known = {copy for _key, copy in self._copies()}
             return b"", False
         try:
             fcntl.flock(lock, fcntl.LOCK_SH)
+            if self._known is None:
+                self._known = {copy for _key, copy in self._copies()}
             if self._fd is None:
-                if not self._started:
-                    self._known = {copy for _key, copy in self._copies()}
-                self._fd = _open(self.path)
-                self._started = self._started or self._fd is not None
+                if not self._backlog:
+                    self._queue_new_copies(None)
+                self._fd = self._backlog.pop(0) if self._backlog else _open(self.path)
                 self._offset = 0
             if self._fd is None:
                 return b"", False
@@ -137,11 +139,12 @@ class Follower:
         finally:
             os.close(lock)
 
-    def _queue_new_copies(self, held: os.stat_result) -> None:
+    def _queue_new_copies(self, held: Optional[os.stat_result]) -> None:
         """Open, oldest first, every copy that appeared since the last look, except the file just read."""
         copies = self._copies()
+        known = self._known or set()
         for _key, copy in copies:
-            if copy in self._known or (copy[1], copy[2]) == (held.st_dev, held.st_ino):
+            if copy in known or (held is not None and (copy[1], copy[2]) == (held.st_dev, held.st_ino)):
                 continue
             fd = _open(os.path.join(os.path.dirname(self.path) or ".", copy[0]))
             if fd is not None:
