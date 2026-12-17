@@ -341,8 +341,8 @@ only when the file recorded it. The file does not record:
 - events of a process before it attaches the file, and every event of
   `migrate`, which writes to stderr only;
 - the events of a group past its limit per window (the `repeated` line
-  counts them): 20 per 60 seconds, or 5 per hour for a `request.refused`
-  with no `actor`, such as a refused `Host` (see Repeated events).
+  counts them). Repeated events lists the limits and the events with the
+  hourly limit.
 
 A line dropped in one of these cases is lost for good. During a collector
 outage, rely only on the events the file holds. A service does not start
