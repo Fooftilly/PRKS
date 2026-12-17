@@ -8042,10 +8042,27 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     pointer-events: auto;
 }
 
+.pdf-annotation-popup__header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+}
+
+.pdf-annotation-popup__heading {
+    flex: 1 1 5rem;
+    min-width: 0;
+}
+
+.pdf-annotation-popup__header .prks-btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .pdf-annotation-popup__meta {
     font-size: var(--text-2xs);
     color: var(--text-tertiary);
-    margin-bottom: 6px;
 }
 
 .pdf-annotation-popup__label {
@@ -8152,6 +8169,12 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {
+    .pdf-annotation-popup__text {
+        font-size: max(16px, var(--text-sm));
+        min-height: calc(3lh + 2 * var(--space-sm) + 2px);
+    }
+
+    .pdf-annotation-popup__header .prks-btn,
     .pdf-annotation-popup__actions > button,
     .annotation-row__header .prks-btn,
     .pdf-annotation-drawer__header .prks-btn,
@@ -13269,7 +13292,7 @@ a.prks-project-link__title:focus-visible {
     padding-bottom: 0;
 }
 
-.prks-workspace-canvas--stacked .prks-tile__body:has(.prks-arg-form) {
+.prks-workspace-canvas--stacked .prks-tile__body:has(.prks-arg-form, [data-project-editor="overview"]) {
     overflow: visible;
 }
 

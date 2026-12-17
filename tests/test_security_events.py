@@ -490,6 +490,15 @@ class BudgetTests(_Isolated):
                 security_events.check_settings(env)
         security_events.check_settings({budget: str(91 << 20), days: "90"})
 
+    def test_a_setting_past_the_integer_conversion_limit_gets_the_fixed_message(self) -> None:
+        huge = "9" * 5000
+        for name, fixed in ((security_events.ENV_RETENTION_DAYS, "whole number of days"),
+                            (security_events.ENV_MAX_BYTES, "whole number of bytes")):
+            with self.subTest(name), self.assertRaises(ValueError) as caught:
+                security_events.check_settings({name: huge})
+            self.assertIn(fixed, str(caught.exception))
+            self.assertTrue(str(caught.exception).startswith(name))
+
     def test_a_full_day_ends_with_one_capacity_line_and_stderr_keeps_every_event(self) -> None:
         stream = io.StringIO()
         with mock.patch("sys.stderr", stream):

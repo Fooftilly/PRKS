@@ -4909,6 +4909,11 @@ export interface components {
              * @description Cut from the Research Note; empty while the Work's reindex is pending.
              */
             snippet: string;
+            /**
+             * Snippet Start
+             * @description Code point offset of the mention in snippet; 0 when snippet is empty.
+             */
+            snippet_start: number;
             /** Start */
             start: number;
         };
