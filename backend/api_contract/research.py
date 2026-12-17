@@ -28,6 +28,7 @@ class MentionOccurrence(BaseModel):
     start: int
     end: int
     snippet: str = Field(description="Cut from the Research Note; empty while the Work's reindex is pending.")
+    snippet_start: int = Field(description="Code point offset of the mention in snippet; 0 when snippet is empty.")
 
 
 class Mention(BaseModel):
