@@ -215,12 +215,68 @@ class CollectTests(unittest.TestCase):
         self.assertIsNone(records[0]["class"])
         self.assertIsNotNone(records[0]["kind"])
 
-    def test_a_failed_context_listing_leaves_the_day_incomplete(self):
+    def test_a_failed_context_listing_leaves_the_day_incomplete_and_keeps_the_kind(self):
+        runs = [_run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z", conclusion="failure"),
+                _run(3, "e2e-gate.yml", "2026-12-16T10:20:00Z")]
+        client = FakeGitHub(runs, {2: [_job("E2E (1/8)", "failure", "Run tests")], 3: [_job("E2E (1/8)")]},
+                            context_fails=True)
+        records, gaps = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        by_id = {record["id"]: record for record in records}
+        self.assertEqual(gaps["unread"], 1)
+        self.assertIsNone(by_id[2]["class"])
+        self.assertEqual(by_id[3]["class"], "passed")
+        self.assertIsNotNone(by_id[2]["kind"])
+        self.assertEqual(by_id[3]["kind"], "full")
+        self.assertIsNotNone(by_id[2]["jobs"])
+
+    def test_a_day_without_a_cancelled_or_failed_gate_run_lists_no_newer_runs(self):
         runs = [_run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z")]
         client = FakeGitHub(runs, {2: [_job("E2E (1/8)")]}, context_fails=True)
-        records, gaps = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
-        self.assertFalse(ci_stats.is_complete(gaps))
-        self.assertIsNotNone(records[0]["jobs"])
+        _, gaps = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertTrue(ci_stats.is_complete(gaps))
+        self.assertFalse(any("/workflows/" in call for call in client.calls))
+
+    def test_a_run_missing_its_jobs_and_its_context_counts_once(self):
+        runs = [_run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z", conclusion="failure")]
+        _, gaps = collect_day(FakeGitHub(runs, {}, context_fails=True), REPO, DAY,
+                              datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertEqual(gaps["unread"], 1)
+
+    def _classic(self, second_created: str) -> tuple[dict[int, dict[str, Any]], dict[str, Any], FakeGitHub]:
+        classic = "e2e-classic-distribution-gate.yml"
+        shard = "Packaged classic bundles (1/8)"
+        runs = [_run(1, classic, "2026-12-16T10:00:00Z", event="workflow_dispatch", pull_requests=[],
+                     conclusion="failure"),
+                _run(2, classic, second_created, event="workflow_dispatch", pull_requests=[])]
+        jobs = {1: [_job(shard, "failure", "Run tests")], 2: [_job(shard)]}
+        client = FakeGitHub(runs, jobs)
+        records, gaps = collect_day(client, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC), 1)
+        return {record["id"]: record for record in records}, gaps, client
+
+    def test_a_classic_scope_comparison_stays_within_the_job_reads(self):
+        for second in ("2026-12-16T11:00:00Z", "2026-12-17T11:00:00Z"):
+            with self.subTest(second=second):
+                by_id, gaps, client = self._classic(second)
+                self.assertEqual(len([call for call in client.calls if "/jobs" in call]), 1)
+                self.assertIsNone(by_id[1]["class"])
+                self.assertIsNotNone(by_id[1]["kind"])
+                self.assertIsNotNone(by_id[1]["jobs"])
+                self.assertGreaterEqual(gaps["unread"], 1)
+                if 2 in by_id:
+                    self.assertIsNone(by_id[2]["jobs"])
+
+    def test_an_old_busy_day_fits_the_job_token_quota(self):
+        runs = [_run(run_id, "e2e-gate.yml", f"2026-12-16T{run_id % 24:02d}:{run_id % 60:02d}:00Z",
+                     head_sha=f"{run_id:040d}", conclusion="failure" if run_id % 3 else "cancelled")
+                for run_id in range(1, 400)]
+        client = FakeGitHub(runs, {run["id"]: [_job("E2E (1/8)", "failure", "Run tests")] for run in runs})
+        now = datetime.combine(DAY, datetime.min.time(), UTC) + timedelta(days=90)
+        _, gaps = collect_day(client, REPO, DAY, now, ci_stats.JOB_READS["job"], ci_stats.CLASS_READS["job"])
+        self.assertLess(len(client.calls), 1000 / 2)
+        ends = [unquote(re.search(r"created=([^&]+)", call).group(1)).split("..")[1]  # type: ignore[union-attr]
+                for call in client.calls if "/workflows/" in call]
+        self.assertTrue(ends)
+        self.assertTrue(all(end < "2026-12-19T00:00:00Z" for end in ends))
 
     def test_a_rerun_counts_each_kept_job_once(self):
         first = _job("Build")
@@ -269,7 +325,7 @@ class StorageTests(unittest.TestCase):
     def test_a_spent_quota_keeps_the_days_already_collected(self):
         calls = []
 
-        def collect(client, repo, day, now, reads):
+        def collect(client, repo, day, now, reads, class_reads):
             calls.append(day)
             if len(calls) == 2:
                 raise ApiError(403, "GET", "actions/runs", "rate limit", kind="primary-rate-limit")
@@ -310,6 +366,11 @@ class WorkflowTests(unittest.TestCase):
                          ['cp -R --no-clobber "$RUNNER_TEMP/ci-stats/." .'])
         self.assertIn("git checkout --quiet --orphan next", script)
         self.assertIn('--force-with-lease="refs/heads/${DATA_BRANCH}:${lease}"', script)
+        # No credential in a remote URL: gh's credential helper gives Git the token.
+        self.assertIn("gh auth setup-git", script)
+        self.assertIn('url="https://github.com/${GITHUB_REPOSITORY}.git"', script)
+        self.assertNotIn("GH_TOKEN}", script)
+        self.assertNotIn("@github.com", script)
 
     def test_the_branch_keeps_the_collector_retention(self):
         self.assertEqual(self.flow["env"]["RETAIN_DAYS"], str(ci_stats.RETAIN_DAYS))

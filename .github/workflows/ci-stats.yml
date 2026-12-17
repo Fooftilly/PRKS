@@ -114,7 +114,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # The token reaches Git through gh's credential helper, never in a URL.
+          gh auth setup-git
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
           store() {
             rm -rf "$RUNNER_TEMP/data"
             git init --quiet "$RUNNER_TEMP/data"

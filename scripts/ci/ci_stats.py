@@ -48,6 +48,7 @@ if str(ROOT) not in sys.path:
 from scripts.ci import ci_timing, github_api  # noqa: E402
 from scripts.ci.github_api import ApiError  # noqa: E402
 from scripts.ci.scheduled_report import (  # noqa: E402
+    _FAILED,
     CI_WORKFLOWS,
     RUN_CAP,
     Client,
@@ -74,6 +75,11 @@ BOOKKEEPING = frozenset({
 # Job lists read per collected day. The App token has 5,000 requests an hour,
 # the job token 1,000 shared with every other job of the repository.
 JOB_READS = {"app": 3000, "job": 300}
+# Requests per collected day for gate classes: newer-run listings and attempt reads.
+CLASS_READS = {"app": 1000, "job": 150}
+# A newer run that decides a class (the run that superseded a cancelled run, or
+# a later pass of a failed SHA) starts within this time.
+CONTEXT_SPAN = timedelta(days=3)
 # The data branch keeps this many days. Keep equal to RETAIN_DAYS in .github/workflows/ci-stats.yml.
 RETAIN_DAYS = 90
 PHASES = ("setup", "install", "work", "teardown")
@@ -131,12 +137,44 @@ def day_runs(client: Client, day: date) -> tuple[list[dict[str, Any]], bool]:
 
 
 def context_runs(client: Client, workflow: str, day: date, until: datetime) -> tuple[list[dict[str, Any]], bool]:
-    """The workflow's runs from ``day`` to ``until``: the newer runs that tell superseded and flaky apart.
-
-    The flag is True when a listing hit the cap.
+    """The workflow's runs from ``day`` for :data:`CONTEXT_SPAN`, at most to ``until``: the newer
+    runs that tell superseded and flaky apart. The flag is True when a listing hit the cap.
     """
     start = datetime.combine(day, time(), UTC)
-    return list_runs(client, start, until, f"actions/workflows/{workflow}/runs?")
+    return list_runs(client, start, min(until, start + CONTEXT_SPAN), f"actions/workflows/{workflow}/runs?")
+
+
+class _Metered:
+    """A client that refuses requests past ``limit``, as an ``ApiError`` of kind ``budget``."""
+
+    def __init__(self, client: Client, limit: int) -> None:
+        self._client = client
+        self.left = limit
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if self.left <= 0:
+            raise ApiError(0, method, path, "the day's request budget is spent", kind="budget")
+        self.left -= 1
+        return self._client.request(method, path, body)
+
+
+class _Reader:
+    """Each run's jobs, read once, at most ``limit`` reads: collection and scope comparisons share it."""
+
+    def __init__(self, client: Client, limit: int) -> None:
+        self._jobs = _Jobs(client)
+        self.left = limit
+
+    def __call__(self, run: dict[str, Any]) -> list[dict[str, Any]]:
+        if not self._jobs.read(run):
+            if self.left <= 0:
+                raise ApiError(0, "GET", f"actions/runs/{run['id']}/jobs", "the day's job reads are spent",
+                               kind="budget")
+            self.left -= 1
+        return self._jobs(run)
+
+    def read(self, run: dict[str, Any]) -> bool:
+        return self._jobs.read(run)
 
 
 def own_jobs(jobs: Sequence[Mapping[str, Any]], attempts: int) -> list[Mapping[str, Any]]:
@@ -196,67 +234,77 @@ def did_work(run: Mapping[str, Any]) -> bool:
             and run.get("conclusion") != "skipped")
 
 
-def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int,
+                class_reads: int | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The day's run records and its gaps: a listing that hit the cap (runs may
     be missing), runs whose jobs or class were not read, and runs that had not
-    finished at collection time.
+    finished at collection time. ``reads`` bounds the job lists, ``class_reads``
+    the other requests that gate classes need.
     """
     runs, capped = day_runs(client, day)
     unfinished = sum(1 for run in runs if workflow_file(run) not in BOOKKEEPING and run.get("status") != "completed")
-    jobs = _Jobs(client)
+    jobs = _Reader(client, reads)
+    metered = _Metered(client, reads if class_reads is None else class_reads)
+    unread: set[int] = set()
+
+    def failed(run: Mapping[str, Any], error: ApiError) -> None:
+        if error.rate_limited:
+            raise error
+        unread.add(int(run["id"]))
+
     # Gates first: a spent budget leaves the advisory runs unread, never a gate's.
     order = sorted((run for run in runs if did_work(run)),
                    key=lambda run: (workflow_file(run) not in CI_WORKFLOWS, str(run.get("created_at", ""))))
-    unread = 0
     for run in order:
-        if reads <= 0:
-            unread += 1
-            continue
         try:
             jobs(run)
         except ApiError as error:
-            if error.rate_limited:
-                raise
-            unread += 1
-        reads -= 1
-    records = {int(run["id"]): run_record(run) for run in runs}
-    for run in order:
-        if jobs.read(run):
-            records[int(run["id"])]["jobs"] = [job_record(job) for job in own_jobs(jobs(run), int(run.get("run_attempt") or 1))
-                                               if ci_timing.ran(job)]
+            failed(run, error)
 
     def deferral(run: dict[str, Any], attempt: int) -> bool | None:
         return deferred_attempt(jobs(run), attempt) if jobs.read(run) else None
 
+    records = {int(run["id"]): run_record(run) for run in runs}
     gates = sorted({workflow_file(run) for run in runs} & set(CI_WORKFLOWS))
     for workflow in gates:
         finished = [run for run in runs if workflow_file(run) == workflow and run.get("status") == "completed"]
-        try:
-            context, context_capped = context_runs(client, workflow, day, now)
-        except ApiError as error:
-            if error.rate_limited:
-                raise
-            unread += len(finished)
-            continue
-        capped = capped or context_capped
         for run in finished:
-            record = records[int(run["id"])]
-            readable = jobs if jobs.read(run) else None
-            try:
-                record["class"] = classify_run(client, workflow, repo, run, context, readable, readable, deferral)
-            except ApiError as error:
-                if error.rate_limited:
-                    raise
-                unread += 1
-            if readable is None:
+            if not jobs.read(run):
                 continue
             try:
-                record["kind"] = ci_timing.execution_kind(workflow, run, jobs(run), run_scope(workflow, run, jobs))
+                records[int(run["id"])]["kind"] = ci_timing.execution_kind(
+                    workflow, run, jobs(run), run_scope(workflow, run, jobs))
+            except ApiError as error:
+                failed(run, error)
+        # Only a cancelled or failed run needs the newer runs.
+        needs = {int(run["id"]) for run in finished
+                 if run.get("conclusion") == "cancelled" or run.get("conclusion") in _FAILED}
+        context: list[dict[str, Any]] = []
+        missing: set[int] = set()
+        if needs:
+            try:
+                context, context_capped = context_runs(metered, workflow, day, now)
+                capped = capped or context_capped
             except ApiError as error:
                 if error.rate_limited:
                     raise
-                unread += 1
-    return list(records.values()), {"capped": capped, "unread": unread, "unfinished": unfinished}
+                missing = needs
+                unread.update(needs)
+        for run in finished:
+            if int(run["id"]) in missing:
+                continue
+            readable = jobs if jobs.read(run) else None
+            try:
+                records[int(run["id"])]["class"] = classify_run(
+                    metered, workflow, repo, run, context, readable, jobs, deferral)
+            except ApiError as error:
+                failed(run, error)
+    # Jobs are stored from the final reads: classification may have read more.
+    for run in order:
+        if jobs.read(run):
+            records[int(run["id"])]["jobs"] = [job_record(job) for job in own_jobs(jobs(run), int(run.get("run_attempt") or 1))
+                                               if ci_timing.ran(job)]
+    return list(records.values()), {"capped": capped, "unread": len(unread), "unfinished": unfinished}
 
 
 def is_complete(gaps: Mapping[str, Any]) -> bool:
@@ -354,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for day in days_to_collect(last, args.days, stored):
             try:
-                records, gaps = collect_day(client, repo, day, now, JOB_READS[credential])
+                records, gaps = collect_day(client, repo, day, now, JOB_READS[credential], CLASS_READS[credential])
             except ApiError as error:
                 # The days already written are stored; the next run collects the rest.
                 if not error.rate_limited or not written:
