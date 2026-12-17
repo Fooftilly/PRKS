@@ -105,7 +105,6 @@ Trust boundaries:
 | Feature | Owner | New boundaries |
 | --- | --- | --- |
 | Multi-user Libraries, account and membership administration | #310, #1791 | TB1 (more actors), TB9 |
-| MFA | #1782 | TB1 |
 | OCR | #49, #1704 | TB4 (new native parser) |
 | LaTeX compilation | #51, #1707 | TB4 (TeX engine, shell escape) |
 | Web content ingestion, GROBID, Zotero translation | #42, #59 (web inbox), #1705, #1706 | TB5 (arbitrary public URLs), TB4 (HTML and PDF parsers) |
@@ -134,12 +133,13 @@ and the backup files.
 
 | Pathway | Who | Strength | Controls | Doc |
 | --- | --- | --- | --- | --- |
-| `POST /api/login` | Any account | Password (single factor) | Argon2id, attempt limits by account, address and login device, uniform failure, Origin check | `docs/login-security.md` |
+| `POST /api/login`, then `POST /api/login/passkey` or `/api/login/recovery` | Any account | Password, then a passkey with user verification or a one-time recovery code | Argon2id, attempt limits by account, address and login device (kept until the second step succeeds), uniform failure, Origin check; a waiting sign-in of 5 minutes, one use, bound to the password hash that matched; WebAuthn origin, relying party ID, user verification, signature counter | `docs/login-security.md` |
+| `POST /api/account/setup` (with `/api/account/setup/passkey`) | Holder of a one-time code | One-time code (256 bits, 72 h, single use) | The holder chooses the password; an account without a passkey registers its first one in the same transaction; every session and login device ends | `docs/login-security.md` |
 | `POST /api/account/password` | Signed-in member, for their own account | Session plus the current password | Login limiter (account and address), password policy, every session and login device ended, Origin check | `docs/login-security.md` |
 | Session cookie | Signed-in browser | 256-bit reference token | Server-side row, idle and maximum lifetime, revocation, Library match | `docs/login-security.md` |
 | `POST /api/setup` | First-run owner | One-time setup token | Single use, expiry, refused-token limit, same-origin check; answers 409 after setup | `docs/admin-bootstrap.md` |
 | `loopback-owner` | Testing instance only | None (loopback peer) | Refuses to start without `--testing` and a loopback bind; refuses non-loopback peers | `docs/login-security.md` |
-| Admin CLI (`python -m backend.domain.identity.admin`, `prks_app.py admin`) | Host operator | Host account and database credential | Root pairing check, start check; `reset-password` prints a one-time code; only its holder chooses the password | `docs/admin-bootstrap.md`, `docs/login-security.md` |
+| Admin CLI (`python -m backend.domain.identity.admin`, `prks_app.py admin`) | Host operator | Host account and database credential | Root pairing check, start check; `reset-password` prints a one-time code; only its holder chooses the password; `reset-passkeys` removes an account's passkeys and recovery codes and prints a code | `docs/admin-bootstrap.md`, `docs/login-security.md` |
 | Job worker | `worker` process | Job lease | `RequestContext.for_job`, `authorize()` on the job row | `docs/job-worker.md` |
 
 There is no other pathway. `tests/pg/test_http_authorization_matrix.py`
@@ -169,11 +169,13 @@ Secrecy, authentication and signing:
 | Use | Primitive | Implementation | Key or secret | Where it may be used |
 | --- | --- | --- | --- | --- |
 | Password storage | Argon2id, RFC 9106 low-memory profile (t=3, 64 MiB, p=4, 16-byte salt) | `argon2-cffi` via `passwords.py` | Per-hash random salt | Password verification only. Placeholder and timing-equalizing hashes take random input (`web_start`, `login`) |
-| Session, login-device, setup and bootstrap tokens | 256-bit `secrets.token_*`; SHA-256 digest at rest; `hmac.compare_digest` | `secret_tokens.py`, `bootstrap_tokens.py` | The token itself | Its own purpose only (typed token classes) |
+| Session, login-device, waiting sign-in, setup and bootstrap tokens | 256-bit `secrets.token_*`; SHA-256 digest at rest; `hmac.compare_digest` | `secret_tokens.py`, `bootstrap_tokens.py` | The token itself | Its own purpose only (typed token classes) |
+| Passkeys (WebAuthn) | ES256, EdDSA or RS256 assertion signatures over a 256-bit `secrets` challenge; attestation `none` | `fido2` (Yubico) and `cryptography` via `passkeys.py` | The authenticator's private key; PRKS stores the COSE public key | Second sign-in step and first-passkey registration only |
+| Recovery codes | 120-bit `secrets.choice` codes; SHA-256 at rest | `recovery_codes.py` | The code itself | Second sign-in step only, once each |
 | Storage root pairing | 128-bit `start_token`, `SR-` root id (`secrets.token_hex(16)`) | `root_marker.py`, `root_pairing.py` | The marker file in the data root | Fences a stale or forked database copy from a data root. Not a credential: no client sends it |
 | HTTPS server | TLS 1.2 and 1.3 pinned; TLS 1.2 suites ECDHE with AES-GCM or ChaCha20-Poly1305; TLS 1.3 suites and groups are OpenSSL's defaults (`settings.server_tls_context`) | Uvicorn | Operator's certificate and key (`PRKS_TLS_*`); a key below 128-bit security refuses to start | Server authentication |
 | HTTPS client | TLS with certificate and host name checks | `ssl.create_default_context()`; clamd `socket_deadline.client_tls_context` (TLS 1.2 minimum) | System trust store or `PRKS_CLAMD_CA_FILE` | Outbound requests in §5.2 and clamd |
-| Database authentication and transport | SCRAM-SHA-256 (PostgreSQL 18 default `password_encryption`); TLS per `sslmode` | libpq via psycopg; PostgreSQL server | Role passwords (`*_FILE`, `scripts/rotate-db-password`) | Role sign-in only. Transport encryption and verification depend on `sslmode` (§5.2, T-DB-3) |
+| Database authentication and transport | SCRAM-SHA-256 (PostgreSQL 18 default `password_encryption`); TLS per `sslmode` | libpq via psycopg; PostgreSQL server | Role passwords (`*_FILE`, `scripts/rotate-db-password`); Compose role passwords expire after `PRKS_DB_ROLE_VALID_DAYS` days (T-DB-5) | Role sign-in only. Transport encryption and verification depend on `sslmode` (§5.2, T-DB-3). Long-lived passwords, no client certificates: E16 |
 | Release provenance | Sigstore keyless signature (ephemeral ECDSA P-256 key, Fulcio certificate from the workflow's OIDC token) | `actions/attest-build-provenance` in `release.yml` | Short-lived certificate; no stored key | Binds the release archive and image digest to the release workflow |
 
 Integrity and identity of bytes (SHA-256 unless named):
@@ -196,8 +198,11 @@ Key handling: PRKS generates no long-term keys. The storage root id stays
 stable. Each start that advances the generation writes a new `start_token`
 to the paired database and the marker file. The operator owns the TLS
 key, the database passwords and the setup token file: owner-only files,
-passed by path (`*_FILE`). Rotation schedule and procedure per secret:
-`docs/wiki/Configuration-and-Operations.md`, "Rotating secrets". Tokens
+passed by path (`*_FILE`). A secrets manager is optional: systemd
+credentials or an agent that writes the file (E17, T-SEC-1). Lifecycle,
+rotation schedule and procedure per secret:
+`docs/wiki/Configuration-and-Operations.md`, "Secrets" and "Rotating
+secrets". Tokens
 are revoked by sign-out, expiry, account disable or membership removal.
 Argon2id parameter changes need the timing review in
 `docs/login-security.md`.
@@ -282,16 +287,19 @@ exception on a recorded date), **Planned** (feature not built).
 | T-AUTH-1 | S | Password guessing and credential stuffing | Attempt limits by account, address (`/64`), device; device tokens keep the owner in | `tests/pg/test_login_limiter.py`, `test_login.py` | Mitigated | |
 | T-AUTH-2 | I | Account enumeration by answer or timing | Uniform `invalid_credentials`; dummy Argon2id work | `tests/pg/test_login.py` | Mitigated (a parameter change needs the timing review in `docs/login-security.md`) | |
 | T-AUTH-3 | S | Weak, common or breached passwords | One policy for every new password: 15 code points, bundled breached list, whole-password context words (`password_policy.py`); only `hash_new_password` hashes a new password, and a test pins every hash call site | `tests/test_password_policy.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_password_change.py` | Mitigated (passwords set before the policy stay until changed) | |
-| T-AUTH-4 | S | Stolen password with no second factor | None | None | Open | #1782 |
+| T-AUTH-4 | S | Stolen password with no second factor | Every account signs in with a passkey (user verification required) after the password, or a one-time recovery code; an account without a passkey cannot sign in; only a one-time code adds the first passkey; a password reset keeps the passkeys; Settings > Account adds and removes passkeys and makes new recovery codes only after a step-up, and never removes the last passkey | `tests/pg/test_passkeys.py`, `tests/pg/test_account_factors.py`, `tests/e2e/test_browser_scope.py`, `tests/e2e/test_first_run.py` | Mitigated (recovery codes are a weaker second factor) | |
+| T-AUTH-8 | S | Passkey answer phished on another site, replayed, or from a cloned authenticator | Origin and relying party ID of the expected origin; challenge in one waiting sign-in deleted before the check; user handle must name the account; a signature counter that does not grow is refused; registration only with a one-time code or, signed in, after a step-up; a Settings challenge belongs to one session and is deleted before its answer is checked | `tests/pg/test_passkeys.py` (`test_answers_that_prove_no_passkey_end_the_sign_in`, `test_a_waiting_sign_in_takes_one_answer`, `test_a_signature_counter_that_does_not_grow_is_refused`), `tests/pg/test_account_factors.py` | Mitigated (synced passkeys report counter 0, so cloning is not detectable for them) | |
+| T-AUTH-9 | D | Lost passkey locks the person out, or a lost factor is replaced on weak proof | Ten recovery codes shown once; the holder replaces them and removes a lost passkey in Settings after a step-up with another passkey; whoever lost every passkey signs in with a recovery code and adds one within five minutes; the host operator removes every passkey (`admin reset-passkeys`), and the holder registers a new one with the printed code; a Library owner cannot remove a factor | `tests/pg/test_admin_reset_password.py`, `tests/pg/test_passkeys.py`, `tests/pg/test_account_factors.py` | Mitigated | |
 | T-AUTH-5 | E | Setup token reuse or guessing to claim a new instance | One-time token, expiry, refused-token limit, Origin check, 409 after setup | `tests/pg/test_web_setup.py` | Mitigated | |
 | T-AUTH-6 | E | `loopback-owner` reachable from the network | Start refused without `--testing` and loopback bind; peer check | `tests/pg/test_web_start.py` | Mitigated | |
 | T-AUTH-7 | S | Lost or compromised password with no change or reset path | Signed-in change with the current password, counted under the user's `reauth:` limiter key apart from sign-in lockouts, with the session rechecked in the write; a one-time reset code from the Library owner (Settings > Members) or the operator (`admin reset-password`), and the holder chooses the new password at `POST /api/account/setup`. The change refuses the current password; a code accepts it, so the holder learns nothing about it. Both end every session and login device (T-AUTHZ-7) | `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py`, `tests/pg/test_members.py` (`SetupCodeTests`), `tests/pg/test_http_members.py` | Mitigated (the owner or the operator hands the code over; no self-service recovery without e-mail, which is planned) | |
 | T-SES-1 | S | Session token theft by script | `HttpOnly`, CSP without inline script, token never in a body | `tests/pg/test_http_session.py`, `tests/test_frontend_csp.py` | Mitigated | |
 | T-SES-2 | S | Session token theft on the network | Under HTTPS (D4, D5): `Secure` `__Host-` cookies, bare names ignored, HSTS | `tests/pg/test_http_session.py` | Partial (accepted exception): loopback-only plain HTTP keeps bare cookies (E1, 2026-12-10) | |
-| T-SES-3 | S | Long-lived stolen session | 7-day sliding idle expiry under a 30-day maximum from sign-in; revocation; `prks admin end-sessions`; the user lists and signs out their own sessions in Settings > Account; the Library owner lists and signs out a member's sessions in Settings > Members after the owner's password | `tests/pg/test_sessions.py`, `tests/pg/test_admin_end_sessions.py`, `tests/pg/test_account_sessions.py`, `tests/pg/test_http_members.py` (`MemberSessionsTests`) | Mitigated | |
+| T-SES-3 | S | Long-lived stolen session | 1-hour sliding idle expiry under a 24-hour maximum from sign-in (NIST AAL2); revocation; `prks admin end-sessions`; the user lists and signs out their own sessions in Settings > Account; the Library owner lists and signs out a member's sessions in Settings > Members after the owner's password | `tests/pg/test_sessions.py`, `tests/pg/test_admin_end_sessions.py`, `tests/pg/test_account_sessions.py`, `tests/pg/test_http_members.py` (`MemberSessionsTests`) | Mitigated | |
 | T-SES-4 | R | User cannot end a session on a shared device | Sign out in the sidebar header and in Settings > Account; Settings > Account lists live sessions and signs out one or every other one after the current password | `frontend-app/src/app-shell/chrome.test.ts`, `tests/pg/test_account_sessions.py` | Mitigated | |
 | T-SES-5 | S | Session fixation | New token at login; earlier browser session revoked | `tests/pg/test_http_session.py` | Mitigated | |
 | T-SES-6 | T | Cross-site request forgery | `SameSite=Strict`; Origin and `Sec-Fetch-Site` check on every `/api/` mutation; JSON content type | `tests/pg/test_http_admission.py`, `test_http_trust.py` | Mitigated | |
+| T-SES-7 | E | A stolen or unattended session downloads or restores a backup, changes members or replaces a factor | Step-up: these routes need a proof in the last five minutes (`Route.step_up`, `sessions.stepped_up_at`): a passkey proved again in the running session, or a fresh sign-in (password, then a passkey or a recovery code; the route for a holder who lost every passkey). A recovery code never steps up a running session. `authorize` checks it after the capability, at admission and in the transaction that does the work; the factor changes check it again under the session lock, and a restore again when its run starts. Refusals at admission and in the route's transaction are `access.refused` events; a factor change records its own `auth.*` event with `step_up_required` | `tests/test_web_routing.py` (step-up route pin), `tests/pg/test_http_account_factors.py`, `tests/pg/test_account_factors.py`, `tests/pg/test_restore_commit.py`, `tests/e2e/test_browser_scope.py` | Mitigated (a fresh sign-in counts for five minutes; ending a member's sessions keeps the owner password instead) | |
 
 ### 6.2 Authorization and Library isolation (TB1, TB2, TB9)
 
@@ -313,6 +321,8 @@ exception on a recorded date), **Planned** (feature not built).
 | T-DB-2 | E | Superuser or `BYPASSRLS` connection skips RLS | `refuse_privileged_role` at start | `tests/pg/test_library_isolation.py` | Mitigated | |
 | T-DB-3 | I | Database traffic read on the network | Compose keeps `db` on its own network. Any host other than `db`, loopback or a Unix socket is refused at start without `sslmode=verify-full`; libpq `PG*` defaults are checked; a connection service is refused | `tests/pg/test_db_config.py`; `scripts/ci/test_postgres_compose.sh` (verify-full on a disposable TLS server; wrong CA and wrong host refused) | Mitigated beyond those hosts; Accepted (E6, 2026-12-14) for `db`, loopback and sockets | |
 | T-DB-4 | E | One credential for `migrate`, `serve` and `worker` | Compose gives the superuser and role passwords to `db` only, the schema owner's URL to `migrate` only, and the runtime URL to `web` and `worker`; `migrate` refuses a non-owner, the others refuse an owner | `tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`, `tests/pg/test_migrate.py` | Mitigated | |
+| T-DB-5 | S, E | A leaked or forgotten database role password works for years; a missed rotation goes unseen | SCRAM-SHA-256 verifiers; Compose gives `prks` and `prks_owner` a `VALID UNTIL` time `PRKS_DB_ROLE_VALID_DAYS` days ahead (default 365), and each rotation sets a new one; `serve`, `worker` and `migrate` report the expiry at start, warn within 30 days and check once a day; a login ended after the password names expiry as one possible cause; an operator-managed role without expiry is reported, never changed. The TLS certificate and the clamd CA warn within 30 days | `scripts/ci/test_postgres_compose.sh`, `tests/test_credential_expiry.py`, `tests/pg/test_role_expiry.py`, `tests/test_rotate_db_password.py` | Mitigated for Compose; Accepted (E16, 2026-12-16) for the long-lived password: up to 365 days by default, `postgres` recovery role without expiry, operator-managed roles without `VALID UNTIL` | |
+| T-SEC-1 | I, E | A backend secret (database URL, role password, TLS key, bootstrap token) leaks from the host: a log, an error, Settings, the process environment, Git, a build context or a copy left after rotation | One owner-only file per secret, read through `*_FILE` and given only to the services that use it; systemd credentials (plain or encrypted) or another manager can supply the file; start errors and the Settings deployment view never show a secret or its path; `secrets/` and `.env` are ignored by Git and the build context, and the image copies named sources only; a group- or world-readable bootstrap token file is refused; rotation, revocation and destruction per secret in the operations guide | `tests/test_secret_exposure.py`, `tests/pg/test_systemd_credentials.py` (required in CI), `tests/test_logging_privacy.py`, `tests/test_restricted_process.py` | Accepted (E17, 2026-12-16): no central secrets manager or access audit; root or the service user reads the files; a leaked secret works until it is rotated; a deleted file can stay readable on an unencrypted SSD | |
 | T-STO-1 | T, I | Path traversal into or out of the data root | `StorageKey`, `resolved_child_path`, no user path is identity | `INV-STORAGE-*` | Mitigated | |
 | T-STO-2 | T | Partial or torn writes of managed files | `INV-DURABILITY-*`, root lease and pairing | `INV-DURABILITY-*`, `tests/pg/test_restore_*` | Mitigated | |
 | T-STO-3 | I | Data at rest read from a stolen disk or backup | None (operator responsibility) | None | Proposed exception (E5) | |
@@ -425,12 +435,12 @@ V9 and V10 become applicable then.
 
 | Id | Abuse case | Threats | Outcome today |
 | --- | --- | --- | --- |
-| A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3 | Slowed by limits; new passwords are 15 or more characters and not on the breached list. A password set before the policy stays until changed |
+| A1 | Internet attacker sprays common passwords at a D4 instance | T-AUTH-1, T-AUTH-3, T-AUTH-4 | Slowed by limits; new passwords are 15 or more characters and not on the breached list. A guessed password alone signs nobody in: the account's passkey or a recovery code is also needed |
 | A2 | Former editor keeps using an old browser tab | T-AUTHZ-3 | Refused at the next command once the membership is gone; Settings > Members removes the member and ends their sessions in that Library at once (#1791) |
 | A3 | Editor uploads a PDF that loops MuPDF in the thumbnail renderer | T-DOC-1 | The child is killed at 20 s; the card shows no thumbnail; concurrent renders wait for a free child slot |
 | A4 | Editor names `http://169.254.169.254/` as a portrait URL | T-OUT-1 | Refused |
 | A5 | Owner restores a backup received from someone else | T-BAK-2, T-DOC-5 | No accounts injected; content is trusted as the owner's choice |
-| A6 | Next person at a library computer opens PRKS | T-OFF-1, T-SES-4 | Session may still be live (up to 7 days unused, 30 days at most) if nobody signed out; the owner can sign it out from another browser; offline copy present |
+| A6 | Next person at a library computer opens PRKS | T-OFF-1, T-SES-4 | Session may still be live (up to 1 hour unused, 24 hours at most) if nobody signed out; the owner can sign it out from another browser; offline copy present |
 | A7 | Malicious note markup with a script | T-WEB-1 | Sanitized; CSP blocks inline script |
 | A8 | Cross-site form posts to `/api/works` | T-SES-6 | Refused (403 `origin_not_allowed`) |
 | A9 | SQL flaw in a new query | T-DB-1, T-AUTHZ-5 | Bound parameters stop injection; if a flaw existed, the runtime role could still not disable RLS or change the schema |
@@ -444,8 +454,9 @@ V9 and V10 become applicable then.
 Ranked by impact and likelihood for the D4 deployment, the riskiest
 supported one. The full ranked work list is `asvs-verification.md` §5.
 
-1. Single-factor passwords on an Internet-facing instance (T-AUTH-4). The
-   password policy, change and reset (T-AUTH-3, T-AUTH-7) are in place.
+1. Second factors (T-AUTH-4, T-AUTH-9, T-SES-7): every sign-in needs a
+   passkey or a recovery code, and high-impact actions need a recent
+   passkey. Recovery codes stay a weaker second factor than a passkey.
 2. Native document parsers (MuPDF, Pillow, qpdf) are memory-unsafe code.
    They run only in restricted children (T-DOC-1, T-DOC-2); OCR and LaTeX
    MUST use the same boundary (T-OCR-1, T-TEX-*).

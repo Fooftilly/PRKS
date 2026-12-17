@@ -47,7 +47,8 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 from backend.web.app import App
 from backend.web.dispatch import HSTS_VALUE, SECURITY_HEADERS, begin, dispatch, finalize, finish
 from backend.web.http import Headers, Request, Response, error_response
-from backend.web.settings import server_tls_context
+from backend.runtime.credential_expiry import SERVED_CERTIFICATE
+from backend.web.settings import served_tls_context
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 
 LOGGER = logging.getLogger(__name__)
@@ -650,7 +651,10 @@ class UvicornServing:
     ) -> None:
         self.prks_app = prks_app
         # Built before the bind, so a certificate that fails its checks refuses here, in the caller's thread.
-        self._tls = server_tls_context(tls_cert_file, tls_key_file) if tls_cert_file and tls_key_file else None
+        self._tls: Optional[ssl.SSLContext] = None
+        if tls_cert_file and tls_key_file:
+            self._tls, chain = served_tls_context(tls_cert_file, tls_key_file)
+            SERVED_CERTIFICATE.loaded(chain)
         self._socket = socket.create_server(address, family=socket.AF_INET, backlog=128)
         self.server_address: tuple[str, int] = self._socket.getsockname()[:2]
         self._threads = threads

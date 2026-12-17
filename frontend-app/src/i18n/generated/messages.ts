@@ -455,6 +455,7 @@ export interface MessageParams {
   'createForms.person.iep': never
   'createForms.person.lastName': never
   'createForms.person.lastNameRequired': never
+  'createForms.person.linksSummary': never
   'createForms.person.optional': never
   'createForms.person.otherLinks': never
   'createForms.person.otherLinksPlaceholder': never
@@ -481,6 +482,7 @@ export interface MessageParams {
   'createForms.roleLink.aliases': never
   'createForms.roleLink.aliasesLabel': never
   'createForms.roleLink.busyTitle': never
+  'createForms.roleLink.clearField': { field: string | number }
   'createForms.roleLink.credit': never
   'createForms.roleLink.creditEnable': never
   'createForms.roleLink.creditHint': never
@@ -1565,6 +1567,7 @@ export interface MessageParams {
   'personMerge.noName': never
   'personMerge.offlineCopy': never
   'personMerge.openProject': never
+  'personMerge.pickSource': { person: string | number }
   'personMerge.quoted': { value: string | number }
   'personMerge.reading': never
   'personMerge.refusal.closed': never
@@ -1610,6 +1613,8 @@ export interface MessageParams {
   'playlists.delete.title': never
   'playlists.delete.withItems': { count: number; title: string | number }
   'playlists.detail.add': never
+  'playlists.detail.addNamed': { title: string | number }
+  'playlists.detail.addNamedDetails': { details: string | number; title: string | number }
   'playlists.detail.addVideo': never
   'playlists.detail.added': never
   'playlists.detail.all': never
@@ -1671,14 +1676,17 @@ export interface MessageParams {
   'positions.index.title': never
   'positions.index.unavailable': never
   'processing.card.author': never
+  'processing.card.findFolder': never
   'processing.card.folder': never
   'processing.card.hidePreview': never
   'processing.card.meta': { date: string | number; size: string | number }
+  'processing.card.moreTypes': never
   'processing.card.noFolder': never
   'processing.card.notSet': never
   'processing.card.preview': never
   'processing.card.previewFailed': never
   'processing.card.previewOf': { file: string | number }
+  'processing.card.reuseFolder': { name: string | number }
   'processing.card.saveDraft': never
   'processing.card.saved': never
   'processing.card.saving': never
@@ -2003,9 +2011,12 @@ export interface MessageParams {
   'savedViews.tryAgain': never
   'search.allLabel': never
   'search.allPlaceholder': never
+  'search.applied': never
+  'search.appliedFilter': { field: string | number; value: string | number }
   'search.author': never
   'search.authorLabel': never
   'search.authorPlaceholder': never
+  'search.clearAll': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never
@@ -2013,6 +2024,8 @@ export interface MessageParams {
   'search.publisher': never
   'search.publisherLabel': never
   'search.publisherPlaceholder': never
+  'search.removeFilter': { field: string | number; value: string | number }
+  'search.resetDraft': never
   'search.result': { count: number }
   'search.saveView': never
   'search.search': never
@@ -2079,6 +2092,7 @@ export interface MessageParams {
   'settings.backup.fileLabel': never
   'settings.backup.noFile': never
   'settings.backup.notVerified': never
+  'settings.backup.ownerOnly': never
   'settings.backup.phase.archiving': never
   'settings.backup.phase.archivingFiles': { done: string | number; total: string | number }
   'settings.backup.phase.cancelled': never
@@ -2241,7 +2255,7 @@ export interface MessageParams {
   'settings.members.addHeading': never
   'settings.members.addHint': never
   'settings.members.cancel': never
-  'settings.members.codeHint': { name: string | number; time: string | number }
+  'settings.members.codeHint': { action: string | number; name: string | number; time: string | number }
   'settings.members.codeLabel': never
   'settings.members.codeNotShown': { name: string | number }
   'settings.members.confirmDisable': { name: string | number }
@@ -2299,6 +2313,56 @@ export interface MessageParams {
   'settings.offlineCache.summary': { items: string | number; pdfs: string | number; storage: string | number }
   'settings.offlineCache.unavailable': never
   'settings.offlineCache.unsynchronized': { conflicts: string | number; pending: string | number; syncing: string | number; total: string | number }
+  'settings.passkeys.add': never
+  'settings.passkeys.addLost': never
+  'settings.passkeys.added': { name: string | number }
+  'settings.passkeys.addedAt': { time: string | number }
+  'settings.passkeys.adding': never
+  'settings.passkeys.cancel': never
+  'settings.passkeys.codesChanged': never
+  'settings.passkeys.codesConfirm': never
+  'settings.passkeys.codesHeading': never
+  'settings.passkeys.codesLeft': { count: number }
+  'settings.passkeys.codesLost': never
+  'settings.passkeys.codesMade': never
+  'settings.passkeys.codesReplaced': never
+  'settings.passkeys.codesSaved': never
+  'settings.passkeys.codesShownOnce': never
+  'settings.passkeys.enterName': never
+  'settings.passkeys.exists': never
+  'settings.passkeys.expired': never
+  'settings.passkeys.failed': never
+  'settings.passkeys.gone': never
+  'settings.passkeys.heading': never
+  'settings.passkeys.hint': never
+  'settings.passkeys.lastHint': never
+  'settings.passkeys.lastPasskey': never
+  'settings.passkeys.lastUsedAt': { time: string | number }
+  'settings.passkeys.loadFailed': never
+  'settings.passkeys.loading': never
+  'settings.passkeys.makeCodes': never
+  'settings.passkeys.making': never
+  'settings.passkeys.name': never
+  'settings.passkeys.nameInvalid': never
+  'settings.passkeys.neverUsed': never
+  'settings.passkeys.newName': never
+  'settings.passkeys.newNameHelp': never
+  'settings.passkeys.none': never
+  'settings.passkeys.refreshing': never
+  'settings.passkeys.refused': never
+  'settings.passkeys.remove': never
+  'settings.passkeys.removeConfirm': { name: string | number }
+  'settings.passkeys.removeLabel': { name: string | number }
+  'settings.passkeys.removeLost': never
+  'settings.passkeys.removed': { name: string | number }
+  'settings.passkeys.removing': never
+  'settings.passkeys.rename': never
+  'settings.passkeys.renameLabel': { name: string | number }
+  'settings.passkeys.renameLost': never
+  'settings.passkeys.renamed': { name: string | number }
+  'settings.passkeys.save': never
+  'settings.passkeys.saving': never
+  'settings.passkeys.tooMany': never
   'settings.reading.forceMobile': never
   'settings.reading.forceMobileHint': never
   'settings.reading.notesBeside': never
@@ -2315,6 +2379,10 @@ export interface MessageParams {
   'settings.scope.installation': never
   'settings.scope.libraryWide': never
   'settings.scope.thisDevice': never
+  'settings.stepUp.cancelled': never
+  'settings.stepUp.required': never
+  'settings.stepUp.unavailable': never
+  'settings.stepUp.unsupported': never
   'settings.storage.checkAgain': never
   'settings.storage.configuredAs': { path: string | number }
   'settings.storage.database': never
@@ -2378,6 +2446,9 @@ export interface MessageParams {
   'setup.backupNote': never
   'setup.checking': never
   'setup.checkingFolder': never
+  'setup.codeLost': { dataRoot: string | number }
+  'setup.codeNotHandedOff': never
+  'setup.codeUnavailable': { dataRoot: string | number }
   'setup.continue': never
   'setup.displayName': never
   'setup.displayNameHelp': never
@@ -2417,9 +2488,12 @@ export interface MessageParams {
   'setup.openedTitle': never
   'setup.opening': never
   'setup.optional': never
+  'setup.ownerLoginUnconfirmed': { login: string | number }
+  'setup.ownerLoginUnknown': { logins: string | number; ownerLogin: string | number }
   'setup.password': never
   'setup.passwordAgain': never
   'setup.reload': never
+  'setup.resetCommandTesting': never
   'setup.restartChosen': never
   'setup.restartFolder': { folder: string | number }
   'setup.restartNote': never
@@ -2612,22 +2686,41 @@ export interface MessageParams {
   'signIn.codeInvalid': never
   'signIn.codeMissing': never
   'signIn.failed': never
+  'signIn.finishSetup': never
+  'signIn.finishingSetup': never
   'signIn.invalidCredentials': never
   'signIn.login': never
   'signIn.missing': never
   'signIn.newPassword': never
   'signIn.newPasswordAgain': never
+  'signIn.passkeyBusy': never
+  'signIn.passkeyCancelled': never
+  'signIn.passkeyNotCreated': never
+  'signIn.passkeyPrompt': never
+  'signIn.passkeyRefused': never
+  'signIn.passkeyRegistrationRefused': never
+  'signIn.passkeySetupRequired': never
+  'signIn.passkeyUnsupported': never
   'signIn.password': never
   'signIn.passwordSet': never
   'signIn.passwordsDiffer': never
-  'signIn.setPassword': never
-  'signIn.settingPassword': never
+  'signIn.recoveryCode': never
+  'signIn.recoveryCodesDone': never
+  'signIn.recoveryCodesHint': never
+  'signIn.recoveryCodesTitle': never
+  'signIn.recoveryInvalid': never
+  'signIn.recoveryMissing': never
+  'signIn.resetResultLost': never
+  'signIn.setupResultLost': never
+  'signIn.signInExpired': never
   'signIn.submit': never
   'signIn.throttled': never
   'signIn.throttledWait': { count: number }
   'signIn.title': never
   'signIn.unreachable': never
   'signIn.useCode': never
+  'signIn.usePasskey': never
+  'signIn.useRecoveryCode': never
   'sync.annotationNoBase': never
   'sync.copyRetry': never
   'sync.copyText': never
@@ -2872,6 +2965,7 @@ export interface MessageParams {
   'tags.files': { count: number }
   'tags.filterTargets': never
   'tags.folders': { count: number }
+  'tags.frequent': never
   'tags.merge': never
   'tags.mergeConfirm': { source: string | number; target: string | number }
   'tags.mergeInto': never
@@ -2882,6 +2976,7 @@ export interface MessageParams {
   'tags.mergingBusy': never
   'tags.noMatch': never
   'tags.noResults': never
+  'tags.remaining': never
   'tags.searchTags': never
   'tags.title': never
   'tags.usage': { files: string | number; folders: string | number }
@@ -3023,6 +3118,7 @@ export interface MessageParams {
   'work.meta.locationPlaceholder': never
   'work.meta.pages': never
   'work.meta.progress': never
+  'work.meta.publication': never
   'work.meta.publishedDate': never
   'work.meta.publisher': never
   'work.meta.save': never
@@ -3084,6 +3180,7 @@ export interface MessageParams {
   'work.panel.docType': never
   'work.panel.done': never
   'work.panel.editMetadata': never
+  'work.panel.editStatus': never
   'work.panel.fieldLabel': { label: string | number }
   'work.panel.folder': never
   'work.panel.linkPerson': never
@@ -3159,6 +3256,7 @@ export interface MessageParams {
   'workMerge.notesOf': { title: string | number }
   'workMerge.offlineCopy': never
   'workMerge.openProject': never
+  'workMerge.pickSource': { file: string | number }
   'workMerge.quoted': { value: string | number }
   'workMerge.reading': never
   'workMerge.refusal.blocked': never
@@ -3217,6 +3315,8 @@ export interface MessageParams {
   'workspaces.opened': { name: string | number }
   'workspaces.overview.capReached': never
   'workspaces.overview.close': never
+  'workspaces.overview.empty': never
+  'workspaces.overview.filter': never
   'workspaces.overview.notReady': never
   'workspaces.overview.open': never
   'workspaces.overview.parked': { count: string | number }
