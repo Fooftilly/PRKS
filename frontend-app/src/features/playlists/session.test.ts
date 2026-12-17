@@ -309,6 +309,8 @@ describe('Playlists route surface', () => {
   })
 
   it('names actions by position and title and restores focus when leaving a rename', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksSaveWorkFieldDurably = vi.fn(async () => ({ code: '' }))
     const pane = owner()
     pane.ui.playlistEditing = true
     const el = host()
@@ -324,10 +326,17 @@ describe('Playlists route surface', () => {
     expect(el.querySelector('[data-pl-remove="W2"]')).toBeNull()
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))
     await flushView()
+    expect(window.prksSaveWorkFieldDurably).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(field)
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushView()
     expect(document.activeElement).toBe(rename())
+    rename().click()
+    await flushView()
+    const fresh = el.querySelector<HTMLInputElement>('#prks-pl-rename-input-W2')!
+    fresh.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await flushView()
+    expect(window.prksSaveWorkFieldDurably).toHaveBeenCalledTimes(1)
   })
 
   it('follows removal to a safe action or the empty playlist search', async () => {
