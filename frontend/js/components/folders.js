@@ -1100,14 +1100,18 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     let folderRows = [];
     // Inline creation needs a confirmed miss: an unavailable catalogue may still hold the typed name.
     let catalogued = false;
+    // A failed read keeps the rows already shown.
     async function readCatalogue() {
+        let rows;
         try {
-            folderRows = await fetchFolders({ requireAvailable: true });
-            catalogued = Array.isArray(folderRows);
+            rows = await fetchFolders({ requireAvailable: true });
         } catch {
-            catalogued = false;
+            rows = null;
         }
-        if (!catalogued) folderRows = [];
+        if (!Array.isArray(rows)) return false;
+        folderRows = rows;
+        catalogued = true;
+        return true;
     }
     await readCatalogue();
     if (typeof prksApplyOwnedWorkEntity === 'function' && !prksApplyOwnedWorkEntity(ctx, wid)) return;
@@ -1138,25 +1142,63 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         }
     }
 
-    /* A filing fails when sync refused its create meanwhile. A fresh catalogue
-     * without the Folder confirms the refusal; an unreadable one confirms nothing. */
+    // Folders this editor created. Sync may still refuse one after it became a choice.
+    const created = new Set();
+    function createOperation(ops, folderId) {
+        return (ops || []).find(row => row && row.operation === 'CREATE_FOLDER' && row.entity_id === folderId) || null;
+    }
+    function createRefused(op) {
+        return !!op && (op.status === 'conflict' || op.status === 'discarded' ||
+            (op.status === 'acknowledged' && !!op.server_result));
+    }
+    /* The durable refusal decides alone. A fresh catalogue without the Folder also
+     * confirms one; rows is null when no fresh catalogue could be read. */
     async function refusedCreate(folderId) {
-        let rows;
+        const op = createOperation(await prksDurableOperationsOrNone(), folderId);
+        let rows = null;
         try {
-            rows = await fetchFolders({ requireAvailable: true });
-        } catch {
-            return null;
-        }
-        if (!Array.isArray(rows) || rows.some(row => row && row.id === folderId)) return null;
-        const ops = await prksDurableOperationsOrNone() || [];
-        const op = ops.find(row => row && row.operation === 'CREATE_FOLDER' && row.entity_id === folderId);
+            const fresh = await fetchFolders({ requireAvailable: true });
+            if (Array.isArray(fresh)) rows = fresh;
+        } catch { /* the durable state below still decides */ }
+        const absent = !!rows && !rows.some(row => row && row.id === folderId);
+        if (!createRefused(op) && !absent) return null;
         const why = op && typeof prksRefusedChange === 'function' ? prksRefusedChange(op).why : '';
-        return { rows, text: [prksI18n.t('folders.attach.createFailed'), why].filter(Boolean).join(' ') };
+        return {
+            rows: rows && rows.filter(row => row && row.id !== folderId),
+            text: [prksI18n.t('folders.attach.createFailed'), why].filter(Boolean).join(' '),
+        };
     }
 
     let creating = false;
     let choices = prksFolderChoices(folderRows, new Set());
     const loadFailed = prksI18n.t('folders.detail.loadFailed');
+    // Only the refused choice leaves; without fresh choices the editor offers to read them again.
+    function dropRefusedCreate(folderId, refusal) {
+        created.delete(folderId);
+        folderRows = refusal.rows || folderRows.filter(row => row && row.id !== folderId);
+        if (refusal.rows) catalogued = true;
+        choices = prksFolderChoices(folderRows, new Set());
+        if (hidden.value === folderId) {
+            hidden.value = '';
+            prksApplyWorkFolderOfflineState(ctx);
+        }
+        if (results.classList.contains('is-open')) render();
+        if (status) status.textContent = refusal.text;
+        if (!refusal.rows) offerRetry(refusal.text);
+    }
+    // Sync events are frequent: only a durable refusal costs a catalogue read.
+    async function recheckRefusedCreates() {
+        const ops = await prksDurableOperationsOrNone();
+        if (!editorStill() || ![...created].some(id => createRefused(createOperation(ops, id)))) return;
+        await recheckCreated();
+    }
+    async function recheckCreated() {
+        for (const folderId of [...created]) {
+            const refusal = await refusedCreate(folderId);
+            if (!editorStill()) return;
+            if (refusal && created.has(folderId)) dropRefusedCreate(folderId, refusal);
+        }
+    }
     const render = prksBindFolderDestination(input, hidden, results, (...args) => choices(...args), {
         limit: 40,
         // Without a catalogue an empty list is no miss: the load error stays instead of "No matching folders".
@@ -1181,6 +1223,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                 prksHideInlineComboboxResults(results);
                 try {
                     const newId = await createFolder(rawQ, '');
+                    created.add(newId);
                     // The folder exists now: a failed filing retries against it with Set folder.
                     folderRows = [...folderRows, { id: newId, title: rawQ, parent_id: null }];
                     choices = prksFolderChoices(folderRows, new Set());
@@ -1201,14 +1244,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                             if (status) status.textContent = prksI18n.t('folders.attach.createdNotSet');
                             return;
                         }
-                        folderRows = refusal.rows;
-                        choices = prksFolderChoices(folderRows, new Set());
-                        if (hidden.value === newId) {
-                            hidden.value = '';
-                            prksApplyWorkFolderOfflineState(ctx);
-                        }
-                        if (results.classList.contains('is-open')) render();
-                        if (status) status.textContent = refusal.text;
+                        if (created.has(newId)) dropRefusedCreate(newId, refusal);
                     }
                 } catch (e) {
                     if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
@@ -1221,8 +1257,10 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             results.appendChild(row);
         },
     });
-    if (!catalogued && status) {
-        status.textContent = loadFailed;
+    let retryAction = null;
+    // A failed read keeps `kept`, the status it was offered beside.
+    function offerRetry(kept) {
+        if (!status || retryAction) return;
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'prks-btn prks-btn--secondary prks-btn--sm';
@@ -1232,26 +1270,53 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             if (document.activeElement === retry) input.focus();
             retry.disabled = true;
             status.textContent = prksI18n.t('folders.detail.loading');
-            await readCatalogue();
-            if (!folderStill() || document.getElementById('prks-work-folder-search') !== input) return;
-            if (!catalogued) {
+            const read = await readCatalogue();
+            if (!editorStill()) return;
+            if (!read) {
                 retry.disabled = false;
-                status.textContent = loadFailed;
+                status.textContent = kept;
                 return;
             }
             retry.remove();
-            status.textContent = '';
+            retryAction = null;
+            status.textContent = kept === loadFailed ? '' : kept;
             choices = prksFolderChoices(folderRows, new Set());
             prksShowWorkFolderPath(currentPath, work, folderRows);
             if (document.activeElement === input) render();
+            void recheckCreated();
         };
         status.after(retry);
+        retryAction = retry;
+    }
+    if (!catalogued && status) {
+        status.textContent = loadFailed;
+        offerRetry(loadFailed);
+    }
+    // A create that sync refuses later leaves the choices once the queue settles.
+    if (typeof prksSync !== 'undefined' && prksSync && typeof prksSync.subscribe === 'function') {
+        const stop = prksSync.subscribe(() => {
+            if (!editorStill()) {
+                stop();
+                return;
+            }
+            if (created.size) void recheckRefusedCreates();
+        });
+        if (ctx && typeof ctx.registerCleanup === 'function') ctx.registerCleanup(stop);
     }
 
     setBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
         // A new folder files the Work itself; a Set meanwhile would file it twice.
         if (!pid || creating || !folderStill()) return;
+        if (created.has(pid)) {
+            // Sync may have refused this Folder since it became the choice.
+            const refusal = await refusedCreate(pid);
+            if (!editorStill() || hidden.value !== pid) return;
+            if (refusal) {
+                dropRefusedCreate(pid, refusal);
+                return;
+            }
+        }
         try {
             if (typeof patchWorkFolder !== 'function') return;
             if (!folderStill()) return;
