@@ -6296,7 +6296,8 @@ async function mountFolderLibraryAttachControls(folder) {
             if (moving) button.textContent = action;
             else {
                 button.title = action;
-                button.innerHTML = prksIcon('plus');
+                // The text stays when the icon fails to render; the stylesheet hides it beside an SVG.
+                button.innerHTML = `${prksIcon('plus')}<span class="prks-btn__label">${escapeHtml(action)}</span>`;
             }
             button.onclick = () => void file(work.id, moving, title);
             row.appendChild(button);

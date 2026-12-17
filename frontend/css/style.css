@@ -461,6 +461,7 @@ body {
 }
 
 .prks-btn--compact:has(svg) .prks-btn__label,
+#prks-folder-library-results .prks-btn:has(svg) .prks-btn__label,
 .prks-bulk-toolbar :is([data-bulk-exit], [data-bulk-clear], [data-bulk-select-all]):has(svg) .prks-btn__label {
     position: absolute;
     width: 1px;
