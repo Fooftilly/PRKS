@@ -18,7 +18,8 @@ export function revealAboveStickyActions(event: FocusEvent): void {
   const field = event.target
   if (!(root instanceof HTMLElement) || !(field instanceof HTMLElement)) return
   const bar = root.querySelector<HTMLElement>('[data-prks-sticky-actions]')
-  if (!bar || bar.contains(field)) return
+  // Controls after the bar scroll normally; moving them on pointer focus loses the click.
+  if (!bar || !(bar.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_PRECEDING)) return
   const barTop = bar.getBoundingClientRect().top
   const { top, bottom } = field.getBoundingClientRect()
   if (bottom + GAP <= barTop) return
