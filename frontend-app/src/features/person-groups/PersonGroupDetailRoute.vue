@@ -11,6 +11,7 @@ import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { useFocusHold } from '../../components/focusHold'
+import { nameFilterKey } from '../name-filter'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -162,11 +163,11 @@ watch(memberSearch, (input, _, onCleanup) => {
 // Filter the projected list only. The add picker must still exclude every member.
 const memberQuery = ref('')
 const memberFilterFocus = useFocusHold()
-const memberKey = computed(() => memberQuery.value.trim().toLowerCase())
+const memberKey = computed(() => nameFilterKey(memberQuery.value))
 const filteredMembers = computed(() => {
   const members = group.value?.members ?? []
   if (!memberKey.value) return members
-  return members.filter(member => memberName(member).toLowerCase().includes(memberKey.value))
+  return members.filter(member => nameFilterKey(memberName(member)).includes(memberKey.value))
 })
 
 function openOnlyMember(): void {
