@@ -35,7 +35,6 @@ const title = computed(() => folder.value?.title ?? '')
 const description = computed(() => folder.value?.description || t('folders.detail.noDescription'))
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('folder') ?? '')
 const trashIcon = computed(() => window.prksIcon?.('trash', { size: 'sm' }) ?? '')
-const newFolderIcon = computed(() => window.prksIcon?.('plus', { size: 14 }) ?? '+')
 const encodedId = computed(() => encodeURIComponent(String(folder.value?.id || '')))
 
 const subfolderCount = (count: number): string => t('folders.tree.subfolders', { count })
@@ -208,10 +207,9 @@ function onDelete(): void {
   void intents?.remove(id)
 }
 
-function onNewFolder(): void {
+function onNewFolder(event: MouseEvent): void {
   const source = folder.value?.source
-  if (!source) return
-  intents?.createChild(source)
+  if (source && event.currentTarget instanceof HTMLElement) intents?.createChild(source, event.currentTarget)
 }
 
 function onToggleFolder(folderId: string): void {
@@ -299,8 +297,7 @@ watch(
             <span style="display: contents" v-html="headerIcon"></span>
             {{ title }}
           </h2>
-          <PrksButton size="sm" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
-            <span aria-hidden="true" style="display: contents" v-html="newFolderIcon"></span>
+          <PrksButton size="sm" icon="folder-plus" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
             {{ t('folders.detail.newSubfolder') }}
           </PrksButton>
         </div>

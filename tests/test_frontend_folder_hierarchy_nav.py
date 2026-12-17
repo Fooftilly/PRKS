@@ -68,7 +68,7 @@ class FrontendFolderHierarchyNavTests(unittest.TestCase):
         self.assertIn("selectionOnly", folders)
         self.assertNotIn("function prksFolderDetailSelectInTree", folders)
         # New folder on detail clears modal via shared helper + default parent.
-        self.assertIn("prksOpenFolderModalFromLibrarySearch('')", folders)
+        self.assertIn("prksOpenFolderModalFromLibrarySearch('', opener)", folders)
         app = _read(os.path.join(_ROOT, "frontend", "js", "app.js"))
         self.assertIn("sameFolderWorkspace", app)
         self.assertIn("skipPageEnter: sameFolderWorkspace", app)

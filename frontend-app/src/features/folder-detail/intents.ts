@@ -18,7 +18,7 @@ export interface FolderDetailIntentOwner extends FolderTreeChromeOwner {
 export interface FolderDetailIntents {
   owner(): FolderDetailIntentOwner | null
   remove(folderId: string): Promise<void>
-  createChild(folder: Record<string, unknown>): void
+  createChild(folder: Record<string, unknown>, opener?: HTMLElement): void
   readExpanded(): readonly string[]
   writeExpanded(expandedIds: readonly string[]): void
 }
@@ -60,10 +60,10 @@ export function browserFolderDetailIntents(
       if (typeof fn !== 'function') return
       await fn(folderId, () => ownsFolder(owner, generation, folderId))
     },
-    createChild(folder) {
+    createChild(folder, opener) {
       const id = String(folder?.id ?? '').trim()
       if (!ownsFolder(owner, generation, id)) return
-      window.prksOpenNewFolderFromDetail?.(folder)
+      window.prksOpenNewFolderFromDetail?.(folder, opener)
     },
     readExpanded() {
       return readFolderTreeChrome(owner).expandedIds

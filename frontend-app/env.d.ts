@@ -285,7 +285,7 @@ interface PrksClassicGlobals {
   ) => void
   prksMountFolderHierarchyNav?: (ctx: unknown, folder: unknown, container: ParentNode | null) => void
   prksDeleteFolderFromDetail?: (folderId: string, still?: () => boolean) => Promise<void>
-  prksOpenNewFolderFromDetail?: (folder: Record<string, unknown>) => void
+  prksOpenNewFolderFromDetail?: (folder: Record<string, unknown>, opener?: HTMLElement) => void
   prksOpenNewGroupModalFromGroupsPage?: (owner?: object) => void
   openPersonGroupEdit?: (owner?: object) => void
   closePersonGroupEdit?: (owner?: object) => void
@@ -390,7 +390,7 @@ interface PrksClassicGlobals {
   }) => void
   prksUnpublishFolderDashboardState?: (container: HTMLElement) => void
   prksBindFolderOfflineState?: (ctx: unknown, container: HTMLElement) => void
-  prksOpenFolderModalFromLibrarySearch?: (query?: string) => void
+  prksOpenFolderModalFromLibrarySearch?: (query?: string, opener?: HTMLElement) => void
   prksOfflineRecentlyAddedFetch?: () => Promise<{
     source?: string
     value?: unknown
