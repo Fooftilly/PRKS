@@ -122,11 +122,12 @@ class Follower:
             if not at_end:
                 return lines, True
             try:
-                current = os.stat(self.path, follow_symlinks=False)
+                current: Optional[os.stat_result] = os.stat(self.path, follow_symlinks=False)
             except FileNotFoundError:
-                return lines, False
+                # The writer renames before it creates the next file, and the create can fail.
+                current = None
             held = os.fstat(self._fd)
-            if (current.st_dev, current.st_ino) == (held.st_dev, held.st_ino):
+            if current is not None and (current.st_dev, current.st_ino) == (held.st_dev, held.st_ino):
                 return lines, False
             # The writer cut the unfinished line before it renamed the file, so the old file is read to its end.
             os.close(self._fd)

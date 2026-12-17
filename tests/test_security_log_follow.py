@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import io
 import json
@@ -216,6 +217,30 @@ class FollowerTests(unittest.TestCase):
         # Copies are read by day, then copy number: the 2026-12-14 copy comes first, whatever was renamed first.
         self.assertEqual([json.loads(line)["event"] for line in self.forwarded()],
                          ["account.setup_code", "member.remove", "member.add", "account.password_reset"])
+
+    def test_a_copy_is_forwarded_while_the_writer_cannot_create_the_next_file(self) -> None:
+        _emit(_writer(self.path, "2026-12-14"), "account.setup_code", "admin")
+        self.follower.poll()
+        _emit(_writer(self.path, "2026-12-15"), "member.remove", "admin")
+        create = security_events._open_owner_only
+
+        def disk_full(path: str, flags: int = security_events._OPEN_FLAGS) -> int:
+            if flags & os.O_CREAT:
+                raise OSError(errno.ENOSPC, "no space")
+            return create(path, flags)
+
+        with mock.patch.object(security_events, "_open_owner_only", disk_full):
+            _emit(_writer(self.path, "2026-12-16"), "auth.sign_in", "web")
+        self.assertFalse(os.path.exists(self.path))
+        for _ in range(3):
+            self.follower.poll()
+        self.assertEqual([json.loads(line)["event"] for line in self.forwarded()],
+                         ["account.setup_code", "member.remove"])
+
+        _emit(_writer(self.path, "2026-12-16"), "account.password_reset", "admin")
+        self.follower.poll()
+        self.assertEqual([json.loads(line)["event"] for line in self.forwarded()],
+                         ["account.setup_code", "member.remove", "account.password_reset"])
 
 
 if __name__ == "__main__":
