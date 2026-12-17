@@ -531,6 +531,37 @@ the session untouched. Then they end the server session and retire every
 open page of this browser's sign-in, and reload to the sign-in page.
 In `loopback-owner` mode neither is shown, because there is no session.
 
+### Security notices
+
+PRKS sends no mail, so it tells the account holder in the app
+(`backend/domain/identity/account_notices.py`). These events write a notice
+to the account, in the transaction that makes the change:
+
+| Notice | When |
+| --- | --- |
+| Failed sign-ins | A sign-in that names the account is refused at the password step: a wrong password, or a right password without a Library to sign in to. An attempt over a limit is not counted: the limit already stopped it |
+| Sign-ins with no second step | The right password, then a refused passkey or recovery code, an answer after the 5 minutes, or no answer at all (found at the account's next sign-in or by `sessions.prune`) |
+| Sign-ins from a new browser | A finished sign-in without a known login device, when the account already has another login device. The first browser of a new account is no notice |
+| Password changed | A change in Settings > Account |
+| Password set with a code | A one-time code spent on an account that has a passkey. A spend that registers the first passkey (a new account, or after `reset-passkeys`) is no notice |
+| Passkey added, passkey removed, new recovery codes | Changes in Settings > Account |
+| Passkeys reset | `prks admin reset-passkeys` |
+
+Each kind is one row with a count and the times of the first and the last
+event. The second step of a sign-in reads the notices before it writes its
+own, and the dialog shows them before the Library opens, under "Since you
+last signed in". **Continue** dismisses them (`POST
+/api/account/notices/dismiss`); when that fails, the sign-in goes on and the
+notices stay. Settings > Account lists the notices (`GET
+/api/account/notices`) with **Dismiss notices**. A dismissal names the
+highest `through` value it read, so a notice written after the read stays.
+`sessions.prune` deletes a notice 90 days after its last event.
+
+A refused sign-in writes its notice with one statement that looks up the
+login name, for an unknown login too, so the answer to an unknown login
+does the same database work as the answer to a known one. A failure to
+store the notice never changes the answer.
+
 ### Ending sessions from the host
 
 ```bash

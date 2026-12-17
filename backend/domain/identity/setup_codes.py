@@ -158,9 +158,7 @@ SELECT u.id, u.login_name, u.login_key, u.display_name,
 
 # The account's sessions, then its user row, then its code row: the order of
 # every password write and membership command. The clock is read after the waits.
-_LOCK_USER_SQL = (
-    "SELECT password_hash IS NOT NULL AS had_password FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
-)
+_LOCK_USER_SQL = "SELECT 1 FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE"
 _LOCK_CODE_SQL = (
     "SELECT expires_at, passkey_challenge FROM prks.account_setup_codes"
     " WHERE user_id = %s AND token_sha256 = %s FOR UPDATE"
@@ -345,8 +343,7 @@ def _set_password(
     def write(tx: Transaction) -> SetResult:
         with enter_instance_scope(tx, InstanceScope.SESSION):
             locked = lock_user_sessions(tx, holder.user_id)
-            user = tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone()
-            if user is None:
+            if tx.execute(_LOCK_USER_SQL, (holder.user_id,)).fetchone() is None:
                 return SetResult(SetOutcome.CODE_INVALID)
             # A sign-in adds its session under the user row lock, so the set is closed now. A
             # session added before it is not locked, and waiting on it could deadlock.
@@ -374,7 +371,7 @@ def _set_password(
             revoke_device_tokens(tx, holder.user_id)
             login_limiter.reset(tx, login_limiter.account_key(holder.login_key))
             login_limiter.reset(tx, login_limiter.reauth_key(holder.user_id))
-            if user["had_password"]:  # a new account's first password is no reset
+            if registered is None:  # a spend that adds the first passkey enrolls; this one resets
                 account_notices.add(tx, holder.user_id, Notice.PASSWORD_RESET)
             return SetResult(SetOutcome.SET, recovery_codes=registered)
 

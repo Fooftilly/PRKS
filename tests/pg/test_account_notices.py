@@ -136,19 +136,23 @@ class AccountChangeNoticeTests(NoticeTestCase):
         self.assertEqual(self.notices(owner),
                          {"passkey_added": 1, "passkey_removed": 1, "recovery_codes_replaced": 1})
 
-    def test_a_code_reset_is_a_notice_but_a_new_accounts_first_password_is_not(self) -> None:
+    def test_a_code_reset_is_a_notice_but_a_first_passkey_enrollment_is_not(self) -> None:
         owner = self.user("Owner")
-        fresh = self.user("Fresh", password=None, passkey=False)
-        for user_id in (owner, fresh):
+        # A new owner has the password from setup and enrolls with a code; so does a new member, without one.
+        fresh = self.user("Fresh", passkey=False)
+        member = self.user("Member", password=None, passkey=False)
+        for user_id in (owner, fresh, member):
             code = self.db.command(lambda tx, user_id=user_id: setup_codes.issue(tx.execute, user_id))
             self.assertIs(self.spend_code(code.code.reveal(), NEW_PASSWORD, hasher=self.hasher).outcome,
                           setup_codes.SetOutcome.SET)
         self.assertEqual(self.notices(owner), {"password_reset": 1})
-        self.assertEqual(self.notices(fresh), {})
+        self.assertEqual((self.notices(fresh), self.notices(member)), ({}, {}))
 
     def test_an_operator_passkey_reset_is_a_notice(self) -> None:
         owner = self.user("Owner")
-        members.operator_reset_passkeys(self.db, "Owner")
+        issued = members.operator_reset_passkeys(self.db, "Owner")
+        self.assertIs(self.spend_code(issued.code.reveal(), NEW_PASSWORD, hasher=self.hasher).outcome,
+                      setup_codes.SetOutcome.SET)
         self.assertEqual(self.notices(owner), {"passkeys_reset": 1})
 
 

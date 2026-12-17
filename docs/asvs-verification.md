@@ -123,9 +123,9 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 79 | 29 | 149 |
+| Verified | 41 | 79 | 31 | 151 |
 | Partial | 13 | 39 | 29 | 81 |
-| Missing | 1 | 1 | 13 | 15 |
+| Missing | 1 | 1 | 11 | 13 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
 | Planned | 0 | 1 | 0 | 1 |
@@ -134,7 +134,7 @@ the Compose acceptance run checks the deployed roles,
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
 120 are verified (67%). Of the 74
-applicable Level 3 rows, 29 are verified. N/A means only that the
+applicable Level 3 rows, 31 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,7 +143,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 32 | 1 |
+| Adopt | 30 | 1 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 2 |
@@ -313,9 +313,9 @@ conditions start Remaining with their disposition (§1.3).
 | 6.3.2 | 1 | Verified | No default account: the owner is created with a one-time setup token; `loopback-owner` is testing only with a random unused password (`web_start.py`). `tests/pg/test_web_setup.py`, `test_web_start.py` | | |
 | 6.3.3 | 2 | Verified | Every account of every instance with accounts signs in with its password and then a passkey with user verification, or a one-time recovery code in place of the passkey (`login.py` two-step sign-in, `passkeys.py`). An account without a passkey cannot sign in; only a one-time code adds the first one (maintainer, 2026-12-15: "every account, everywhere"; E10 withdrawn). `loopback-owner` has no sign-in (E1). `tests/pg/test_passkeys.py`, `tests/e2e/test_browser_scope.py` (`test_the_owner_adds_a_member_and_resets_a_forgotten_password_with_one_time_codes`, Chromium virtual authenticator), `tests/e2e/test_first_run.py` | L3 condition (hardware-backed, phishing-resistant factor): **Optional:** a policy that requires WebAuthn security keys | #1782 |
 | 6.3.4 | 2 | Verified | Every `/api/` request through `session.handle`; route families registered in the authorization matrix. `tests/pg/test_http_authorization_matrix.py` | | |
-| 6.3.5 | 3 | Missing | No notice to the user | **Adopt:** show failed attempts and new sign-ins at the next sign-in, from the security events | #1787 |
+| 6.3.5 | 3 | Verified | In-app security notices (`account_notices.py`; PRKS sends no mail): failed sign-ins at the password step, the right password with a refused, late or missing second step (partial authentication), and a finished sign-in from a browser without a known login device. The second step answers the notices from before the sign-in and the sign-in dialog shows them; Settings > Account lists them until dismissed (`docs/login-security.md` "Security notices"). `tests/pg/test_account_notices.py`, `tests/pg/test_http_account_factors.py`, `tests/e2e/test_browser_scope.py` (`test_a_browser_without_a_session_signs_in_on_the_page`), `frontend-app/src/features/settings/SettingsAccountNotices.test.ts` | An attacker who signs in first can dismiss the notices (T-AUTH-10) | #1787 |
 | 6.3.6 | 3 | Verified (review) | PRKS sends no mail (1.3.11); no factor uses email |  |  |
-| 6.3.7 | 3 | Missing | A change or reset ends every other session (7.4.3); nothing tells the user | **Adopt:** an in-app notice after a password reset or change, and later after a factor change (#1782) | #1787 |
+| 6.3.7 | 3 | Verified | A notice in the transaction of each change: password change, password set with a one-time code, passkey added or removed, new recovery codes, operator passkey reset (`admin reset-passkeys`). A login name never changes. Shown at the next sign-in and in Settings > Account, as 6.3.5. `tests/pg/test_account_notices.py` (`AccountChangeNoticeTests`) | | #1787 |
 | 6.3.8 | 3 | Verified | Unknown, wrong, disabled and passwordless accounts answer alike and cost the same (dummy Argon2id hash, `login.py`); unknown accounts are rate limited like real ones. No registration or self-service reset. `tests/pg/test_login.py` |  |  |
 | 6.4.1 | 1 | Verified | Setup and bootstrap tokens: 256-bit, expiring, single use, never a password. An account a Library owner creates has no password: the owner gets a 256-bit setup code (72 h, single use, replaced by a new one, only its SHA-256 stored) and only the holder chooses the password (`setup_codes.py`). `tests/pg/test_web_setup.py`, `tests/pg/test_members.py` (`SetupCodeTests`), `tests/pg/test_http_members.py` | | |
 | 6.4.2 | 1 | Verified | No hints or secret questions | | |
@@ -855,7 +855,7 @@ implementation work.
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7). Open: field validation refusals, PostgreSQL TLS failures, a deployment without forwarding (16.4.3), user notices (6.3.5, 6.3.7) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
+| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7), in-app security notices to the account holder (6.3.5, 6.3.7). Open: field validation refusals, PostgreSQL TLS failures, a deployment without forwarding (16.4.3) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
@@ -922,7 +922,6 @@ criteria with negative tests. Where an owner is already in the order of
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1784 | 8.3.2, 14.2.7 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
-| #1787 | 6.3.5, 6.3.7 |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |
