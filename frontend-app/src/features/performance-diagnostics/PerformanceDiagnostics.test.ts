@@ -84,7 +84,10 @@ describe('PerformanceDiagnostics', () => {
     expect(body.findAll('tr')).toHaveLength(5)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     await wrapper.get('#prks-perf-copy-btn').trigger('click')
-    expect(write).toHaveBeenCalledWith(expect.stringContaining('GET /api/example/7'))
+    expect(write).toHaveBeenCalledTimes(1)
+    for (const route of snapshot.routes) {
+      expect(write).toHaveBeenCalledWith(expect.stringContaining('GET ' + route.route))
+    }
     wrapper.unmount()
   })
 
@@ -280,6 +283,7 @@ describe('PerformanceDiagnostics', () => {
     vi.stubGlobal('prksCopyTextToClipboard', write)
     expect(wrapper.text()).not.toContain('Loading measurements…')
     expect(wrapper.get('#prks-perf-copy-btn').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('#prks-perf-reset-btn').attributes('disabled')).toBeUndefined()
     installFetch()
     await wrapper.get('#prks-perf-refresh-btn').trigger('click')
     await flushPromises()

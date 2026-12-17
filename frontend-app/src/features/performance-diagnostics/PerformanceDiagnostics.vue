@@ -81,7 +81,7 @@ async function onCopy(): Promise<void> {
       @click="onRefresh"
     />
     <PrksButton id="prks-perf-copy-btn" icon="copy" :disabled="!diagnostics.data.value || refreshBusy" @click="onCopy">{{ t('performance.copy') }}</PrksButton>
-    <PrksButton id="prks-perf-reset-btn" :disabled="diagnostics.isFetching.value || loadFailed" :busy="resetBusy" :busy-label="t('performance.resetting')" @click="onReset">
+    <PrksButton id="prks-perf-reset-btn" :disabled="diagnostics.isFetching.value" :busy="resetBusy" :busy-label="t('performance.resetting')" @click="onReset">
       {{ t('performance.reset') }}
     </PrksButton>
   </div>
