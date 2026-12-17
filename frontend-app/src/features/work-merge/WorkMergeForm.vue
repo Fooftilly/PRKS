@@ -363,7 +363,7 @@ defineExpose({ openFor, prepare, loadPreview })
 
 <template>
   <div class="form-pane prks-work-merge">
-    <I18nText tag="p" class="modal-helper" keypath="workMerge.intro">
+    <I18nText tag="p" class="modal-helper" :keypath="preview ? 'workMerge.intro' : 'workMerge.pickSource'">
       <template #file><strong>{{ source?.title || preview?.source.title || t('workMerge.thisFile') }}</strong></template>
     </I18nText>
     <label for="work-merge-target-search">{{ t('workMerge.keep') }}</label>
@@ -393,7 +393,7 @@ defineExpose({ openFor, prepare, loadPreview })
           :key="row.key"
           class="result-item"
           :data-work-id="row.key"
-          @mousedown.prevent="pickTarget(row)"
+          @mousedown.left.prevent="pickTarget(row)"
         >
           <span class="prks-work-merge__label">{{ row.label }}</span>
           <span class="prks-work-merge__detail">{{ row.detail }}</span>
@@ -479,6 +479,7 @@ defineExpose({ openFor, prepare, loadPreview })
       @click="openBlockingProject"
     >{{ t('workMerge.openProject') }}</PrksButton>
     <PrksButton
+      v-show="preview"
       id="work-merge-confirm-btn"
       variant="danger"
       :busy="busy"
