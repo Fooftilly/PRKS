@@ -138,6 +138,51 @@ describe('Processing queue page', () => {
     }
   })
 
+  it('keeps focus on a step that stays available after an import removes the active middle PDF', async () => {
+    const { api, finish } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b', 'c', 'd', 'e', 'f'].map(id => processingItemRow({ id, original_filename: id + '.pdf' })),
+      nextCursor: null,
+    })
+    const queue = new ProcessingQueue(api)
+    const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] }, attachTo: document.body })
+    await flushPromises()
+    queue.toggle('b', true)
+    await flushPromises()
+    await view.get('[data-processing-import-selected]').trigger('click')
+    const back = view.get<HTMLButtonElement>('[data-processing-previous]').element
+    await view.get('[data-processing-next]').trigger('click')
+    back.focus()
+    finish()
+    await flushPromises()
+    expect(view.get('[aria-current="true"]').text()).toContain('c.pdf')
+    expect(back.disabled).toBe(false)
+    expect(document.activeElement).toBe(back)
+    view.unmount()
+  })
+
+  it('moves step focus to Upload when an import empties the queue', async () => {
+    const { api, finish } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b'].map(id => processingItemRow({ id, original_filename: id + '.pdf' })),
+      nextCursor: null,
+    })
+    const queue = new ProcessingQueue(api)
+    const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] }, attachTo: document.body })
+    await flushPromises()
+    queue.toggle('a', true)
+    queue.toggle('b', true)
+    await flushPromises()
+    await view.get('[data-processing-import-selected]').trigger('click')
+    const next = view.get<HTMLButtonElement>('[data-processing-next]').element
+    next.focus()
+    finish()
+    await flushPromises()
+    expect(view.find('[data-processing-next]').exists()).toBe(false)
+    expect(document.activeElement).toBe(view.get('[data-processing-upload]').element)
+    view.unmount()
+  })
+
   for (const outcome of ['saved', 'failed', 'edited'] as const) {
     it('imports only a successfully saved, unchanged draft (' + outcome + ')', async () => {
       const { api } = deferredImports()
