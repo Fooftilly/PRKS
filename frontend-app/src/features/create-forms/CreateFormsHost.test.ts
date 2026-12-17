@@ -460,15 +460,25 @@ describe('create form host', () => {
     open(personModal)
     document.getElementById('save-person-btn')?.click()
     await flush()
-    expect(alerts[0]).toContain('Last name is required.')
+    expect(alerts).toEqual([])
+    expect(document.getElementById('person-lname-error')?.textContent).toContain('Last name is required.')
+    expect(document.activeElement?.id).toBe('person-lname')
     expect(created).toBe(0)
 
     const birth = document.getElementById('person-birth-date') as HTMLInputElement
     birth.value = 'bad'
     document.getElementById('save-person-btn')?.click()
     await flush()
-    expect(alerts.at(-1)).toContain('Birth:')
+    expect(alerts).toEqual([])
+    expect(document.activeElement?.id).toBe('person-lname')
+    expect(birth.getAttribute('aria-describedby')).toBe('person-date-help person-birth-date-error')
+    expect(birth.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById('person-birth-date-error')?.textContent).toContain('valid birth date')
     birth.value = ''
+    birth.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(birth.hasAttribute('aria-invalid')).toBe(false)
+    expect(birth.getAttribute('aria-describedby')).toBe('person-date-help')
 
     const first = document.getElementById('person-fname') as HTMLInputElement
     const last = document.getElementById('person-lname') as HTMLInputElement
@@ -514,9 +524,14 @@ describe('create form host', () => {
     open(groupModal)
     document.getElementById('save-group-btn')?.click()
     await flush()
-    expect(alerts[0]).toContain('Group name is required.')
+    expect(alerts).toEqual([])
+    expect(document.getElementById('group-name-error')?.textContent).toContain('Group name is required.')
+    expect(document.activeElement?.id).toBe('group-name')
     const name = document.getElementById('group-name') as HTMLInputElement
     name.value = 'Frankfurt'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(name.hasAttribute('aria-invalid')).toBe(false)
     document.getElementById('save-group-btn')?.click()
     await flush()
     await flush()

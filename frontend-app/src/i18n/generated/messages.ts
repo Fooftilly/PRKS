@@ -358,6 +358,7 @@ export interface MessageParams {
   'createForms.group.createFailed': never
   'createForms.group.createRow': { name: string | number }
   'createForms.group.creating': never
+  'createForms.group.name': never
   'createForms.group.namePlaceholder': never
   'createForms.group.nameRequired': never
   'createForms.group.noResults': never
@@ -455,11 +456,11 @@ export interface MessageParams {
   'createForms.person.anotherMore': { count: string | number }
   'createForms.person.anotherTitle': never
   'createForms.person.birthDate': never
-  'createForms.person.birthInvalid': { help: string | number }
+  'createForms.person.birthInvalid': never
   'createForms.person.createFailed': never
   'createForms.person.dateHelp': never
   'createForms.person.deathDate': never
-  'createForms.person.deathInvalid': { help: string | number }
+  'createForms.person.deathInvalid': never
   'createForms.person.firstName': never
   'createForms.person.iep': never
   'createForms.person.lastName': never
