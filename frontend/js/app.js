@@ -1375,7 +1375,7 @@ async function prksProjectFolderDetail(serverFolder, ops, options) {
      * nothing pending must not pay for it. */
     let filedWorks = [];
     if (prksPendingWorkFolders(ops).size) {
-        const browse = await prksOfflineWorksBrowseFetch(opts.signal, { routeDisplay: true });
+        const browse = await prksOfflineWorksBrowseFetch(opts.signal, { routeDisplay: opts.routeDisplay === true });
         if (stale()) return null;
         filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
     }
@@ -3361,7 +3361,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     break;
                 }
                 const folder = await prksProjectFolderDetail(resolvedFolder.folder, detailOps, {
-                    signal: routeSignal, stale,
+                    signal: routeSignal, stale, routeDisplay: true,
                 });
                 if (stale()) return;
                 await prksHydratePendingWorkMetadata();
