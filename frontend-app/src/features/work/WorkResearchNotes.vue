@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
-import { computed, onMounted, ref, watch, type ShallowRef } from 'vue'
-import { useNotesViewport } from './notes-viewport'
+import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import WorkNotesFind from './WorkNotesFind.vue'
+import type { NoteEditor } from './note-find'
+import { t } from '../../i18n'
+import { computed, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue'
+import { useNotesViewport } from './notes-viewport'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 
 const props = defineProps<{
+  currentEditor: () => NoteEditor | null
   initialText: string
   editorRegionId: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
@@ -24,6 +28,9 @@ const { frame, focusEditor, schedule, dismiss } = useNotesViewport(pane)
 const hasPdf = ref(false)
 const writing = ref(false)
 const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
+const finding = shallowRef<NoteEditor | null>(null)
+const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
+
 // Seed once on mount. A reactive value binding would overwrite edits on layout changes.
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
@@ -36,7 +43,7 @@ watch([writing, () => frame.value?.height], () => {
     CodeMirror?: { refresh(): void; scrollIntoView?(position: null, margin: number): void }
   }>('.CodeMirror')?.CodeMirror
   cm?.refresh()
-  if (frame.value) cm?.scrollIntoView?.(null, 16)
+  if (frame.value && !finding.value) cm?.scrollIntoView?.(null, 16)
 }, { flush: 'post' })
 
 onMounted(() => {
@@ -59,6 +66,16 @@ onMounted(() => {
         <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
       </h3>
       <div class="work-notes-pane-header-actions">
+        <PrksIconButton
+          variant="ghost"
+          data-notes-find-open
+          :label="findLabel"
+          :title="findLabel"
+          :aria-expanded="!!finding"
+          @click="finding = finding ? null : currentEditor()"
+        >
+          <PrksIcon :name="finding ? 'x' : 'search'" size="nav" />
+        </PrksIconButton>
         <button
           v-if="frame"
           type="button"
@@ -84,7 +101,7 @@ onMounted(() => {
           <PrksIcon :name="writing ? 'minimize-2' : 'maximize-2'" size="nav" />
         </button>
         <button
-          @click="writing = false; dismiss()"
+          @click="finding = null; writing = false; dismiss()"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
@@ -109,6 +126,7 @@ onMounted(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
+    <WorkNotesFind v-if="finding" :editor="finding" @close="finding = null" />
     <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <textarea
         ref="field"
@@ -118,3 +136,27 @@ onMounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.work-workspace--notes-collapsed [data-notes-find-open],
+.work-workspace--notes-collapsed [data-notes-find] { display: none; }
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+}
+[data-notes-find-open] { grid-area: 1 / 3; }
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header :is(.work-notes-focus, .work-notes-dismiss) { grid-column: 4; }
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header [data-prks-role="work-notes-collapse-btn"] { grid-column: 5; }
+.work-notes-pane-header button:focus-visible { outline-offset: -2px; }
+.document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
+.document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
+  color: var(--surface);
+  background: var(--accent-text);
+  outline: 2px solid var(--accent-text);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {
+    width: 44px;
+    height: 44px;
+  }
+}
+</style>

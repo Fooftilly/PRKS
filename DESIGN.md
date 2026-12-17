@@ -763,6 +763,10 @@ Tiling:
 - stacked mode has no visible tile chrome, and no separator
 - at most 4 TabContexts are ever mounted at once (1 Main + 3 Secondary); the cap is enforced predictably (see below), not silently
 
+### Find in Research Notes
+
+The magnifying glass in the expanded Notes header searches the current pane’s Markdown, including unsaved text. The search field, match count, previous, next and cursor controls take the formatting toolbar’s place. Enter and Shift+Enter cycle through literal matches in either direction. Only the active match is marked. Move cursor after match closes search and places the caret without selecting or replacing text. Escape or Close restores the earlier reading position. A changed note invalidates search offsets. Search has no save or sync state of its own.
+
 ### Research Notes recovery
 
 Browser recovery copies of Research Notes (#466) surface through two pieces, both inside the Work's Notes pane and both built from existing primitives:

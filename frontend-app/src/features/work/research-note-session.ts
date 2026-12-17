@@ -3,6 +3,7 @@
  * EasyMDE, pickers, and the durable note API stay in works.js.
  */
 import { h, render } from 'vue'
+import type { NoteEditor } from './note-find'
 import WorkResearchNotes from './WorkResearchNotes.vue'
 import { forgetResearchNotesRecovery, openResearchNotesRecoveryReview, researchNotesRecoveryView } from './research-notes-recovery'
 
@@ -12,6 +13,7 @@ export interface WorkResearchNoteOwner {
   root?: ParentNode | null
   ui?: object | null
   domId?: (localName: string) => string
+  getResource?: (name: string) => unknown
   getEntity?: (type: string) => { id?: unknown } | null
 }
 
@@ -27,7 +29,7 @@ function unmountRecord(record: MountedNotes | undefined): void {
   if (!record) return
   // Review belongs to the editor session it was opened for.
   forgetResearchNotesRecovery({ tabId: record.tabId })
-  if (record.anchor.isConnected) render(null, record.anchor)
+  render(null, record.anchor)
 }
 
 export function dismissWorkResearchNotes(ctx?: { tabId?: unknown }): void {
@@ -79,6 +81,10 @@ export function presentWorkResearchNotes(
     h(WorkResearchNotes, {
       initialText: String(initialText == null ? '' : initialText),
       editorRegionId,
+      currentEditor: () => {
+        const session = ctx.getResource?.('workNotes') as { workId: string; editor: NoteEditor } | undefined
+        return !ctx.destroyed && session?.workId === workId ? session.editor : null
+      },
       recovery: researchNotesRecoveryView(ctx),
       onReviewRecovery: (opener: HTMLElement | null) => {
         openResearchNotesRecoveryReview(ctx, opener)

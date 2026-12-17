@@ -56,7 +56,7 @@ export function useNotesViewport(pane: Ref<HTMLElement | null>) {
   }
 
   function focusEditor(event: FocusEvent) {
-    if (!(event.target instanceof HTMLElement) || !event.target.matches('textarea, [contenteditable="true"]')) return
+    if (!(event.target instanceof HTMLElement) || !event.target.matches('[data-notes-find] input, textarea, [contenteditable="true"]')) return
     if (!window.matchMedia?.('(any-pointer: coarse)').matches || start) return
     start = measure()
     window.addEventListener('resize', schedule)
@@ -68,7 +68,7 @@ export function useNotesViewport(pane: Ref<HTMLElement | null>) {
   function dismiss() {
     const active = document.activeElement
     if (active instanceof HTMLElement && pane.value?.contains(active) &&
-        active.matches('textarea, [contenteditable="true"]')) active.blur()
+        active.matches('[data-notes-find] input, textarea, [contenteditable="true"]')) active.blur()
     stop()
   }
 
