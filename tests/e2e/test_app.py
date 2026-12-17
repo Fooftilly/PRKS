@@ -1439,38 +1439,127 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
-    def test_folder_library_keeps_a_saved_filing_when_the_refresh_fails(self):
-        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+    _COUNT_FILINGS_AND_HOLD_REFRESH_JS = """() => {
+        window.__filings = 0;
+        const add = window.addWorkToFolder;
+        window.addWorkToFolder = (...args) => { window.__filings += 1; return add(...args); };
+        const reload = window.prksReloadEntityTagsUI;
+        window.__holdNextRefresh = () => {
+            window.prksReloadEntityTagsUI = () => new Promise((_resolve, reject) => {
+                window.prksReloadEntityTagsUI = reload;
+                window.__failRefresh = () => reject(new Error('Refresh refused'));
+            });
+        };
+    }"""
+
+    def _open_library_picker(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
+        page.evaluate(self._COUNT_FILINGS_AND_HOLD_REFRESH_JS)
+        return server, page, collector
+
+    def _fail_held_refresh(self, page):
+        page.wait_for_function("() => typeof window.__failRefresh === 'function'")
+        page.evaluate("() => { const fail = window.__failRefresh; window.__failRefresh = null; fail(); }")
+
+    def test_folder_library_keeps_a_saved_filing_when_the_refresh_fails(self):
+        server, page, collector = self._open_library_picker()
         search = page.locator("#prks-folder-library-search")
         results = page.locator("#prks-folder-library-results")
         status = page.locator("#prks-folder-library-status")
-        page.evaluate(
-            """() => {
-                const reload = window.prksReloadEntityTagsUI;
-                window.__filings = 0;
-                const add = window.addWorkToFolder;
-                window.addWorkToFolder = (...args) => { window.__filings += 1; return add(...args); };
-                window.prksReloadEntityTagsUI = (...args) => {
-                    window.prksReloadEntityTagsUI = reload;
-                    return Promise.reject(new Error('Refresh refused'));
-                };
-            }"""
-        )
         search.fill("E2E")
         old_search = search.element_handle()
+        page.evaluate("() => window.__holdNextRefresh()")
         results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        self._fail_held_refresh(page)
         status.filter(has_text="Added. Could not refresh the folder.").wait_for()
         self.assertEqual(results.locator(".folder-choice").count(), 0)
-        refresh = results.get_by_role("button", name="Refresh folder")
-        refresh.click()
+
+        # A failed detail read keeps the Folder on screen and the refresh on offer.
+        detail = re.compile(r".*/api/folders/%s$" % re.escape(server.ids["source"]))
+        refused = []
+
+        def refuse_detail(route):
+            refused.append(route.request.url)
+            route.fulfill(status=503, content_type="application/json", body='{"detail":"busy"}')
+
+        page.route(detail, refuse_detail)
+        try:
+            refresh = results.get_by_role("button", name="Refresh folder")
+            refresh.click()
+            page.wait_for_function("() => document.querySelector('#prks-folder-library-results button:enabled')")
+            self.assertGreater(len(refused), 0)
+        finally:
+            page.unroute(detail, refuse_detail)
+        collector.http_5xx[:] = [e for e in collector.http_5xx if not e.startswith("GET /api/folders/")]
+        collector.console_errors[:] = [
+            e for e in collector.console_errors
+            if not ("status of 503" in e and "/api/folders/" in e)
+        ]
+        self.assertTrue(old_search.evaluate("el => el.isConnected"))
+        self.assertEqual(status.text_content(), "Added. Could not refresh the folder.")
+        results.get_by_role("button", name="Refresh folder").click()
         page.wait_for_function("el => !el.isConnected", arg=old_search)
         search.fill("E2E")
         row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
         row.get_by_text("In this folder").wait_for()
         self.assertEqual(page.evaluate("() => window.__filings"), 1)
 
+    def test_folder_library_offers_the_refresh_to_a_keyboard_filing(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        search.fill("E2E")
+        add.wait_for()
+        old_search = search.element_handle()
+        page.evaluate("() => window.__holdNextRefresh()")
+        search.press("ArrowDown")
+        while not add.evaluate("el => el === document.activeElement"):
+            page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        self._fail_held_refresh(page)
+        refresh = results.get_by_role("button", name="Refresh folder")
+        refresh.wait_for()
+        self.assertTrue(refresh.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Enter")
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        self.assertEqual(page.evaluate("() => window.__filings"), 1)
+
+    def _hold_a_refresh_retry(self, page):
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        self._fail_held_refresh(page)
+        refresh = results.get_by_role("button", name="Refresh folder")
+        page.evaluate("() => window.__holdNextRefresh()")
+        refresh.click()
+        page.wait_for_function("() => typeof window.__failRefresh === 'function'")
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        return search, results
+
+    def test_folder_library_drops_a_late_refresh_failure_after_escape(self):
+        _server, page, _collector = self._open_library_picker()
+        search, results = self._hold_a_refresh_retry(page)
+        search.press("Escape")
+        self._fail_held_refresh(page)
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        self.assertEqual(results.get_by_role("button").count(), 0)
+        self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "")
+
+    def test_folder_library_drops_a_late_refresh_failure_after_a_new_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search, results = self._hold_a_refresh_retry(page)
+        search.fill("Research")
+        current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        current.wait_for()
+        self._fail_held_refresh(page)
+        self.assertEqual(results.get_by_role("button", name="Refresh folder").count(), 0)
+        self.assertTrue(current.is_visible())
+        self.assertNotIn("Could not refresh", page.locator("#prks-folder-library-status").text_content())
 
 class WorkDetailsPolishTests(_BrowserE2E):
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):

@@ -5798,7 +5798,11 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         }
         prksReplaceFocusedWorkDetailsPanel(ctx, fresh);
     } else {
-        const _tf = await fetchFolderDetails(entityId);
+        const read = {};
+        const _tf = await fetchFolderDetails(entityId, { errorOwner: read });
+        const failed = prksConsumeApiError(read);
+        // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
+        if (failed && failed.status !== 404) throw new Error(failed.message);
         if (!ctx || ctx.destroyed) return;
         const liveFolder = ctx.getEntity ? ctx.getEntity('folder') : null;
         if (!liveFolder || String(liveFolder.id) !== String(entityId)) return;
@@ -6141,7 +6145,10 @@ async function mountFolderLibraryAttachControls(folder) {
     let request;
     let filing = false;
 
+    let generation = 0;
+
     function dismiss({ keepStatus = false } = {}) {
+        generation += 1;
         window.clearTimeout(timer);
         request?.abort();
         request = null;
@@ -6149,46 +6156,57 @@ async function mountFolderLibraryAttachControls(folder) {
         prksHideInlineComboboxResults(results);
         if (status && !keepStatus) status.textContent = '';
     }
+    // A disabled button drops focus to the page, so a keyboard user's place moves to the search first.
+    function holdFocus() {
+        if (!results.contains(document.activeElement)) return false;
+        input.focus();
+        return true;
+    }
     // The filing is saved before this runs, so a failed refresh offers only another refresh.
-    async function refreshAfterFiling(moving) {
+    async function refreshAfterFiling(moving, keyboard, current) {
         try {
             await prksReloadEntityTagsUI('folder', fid, ownerCtx);
         } catch {
-            if (!owns()) return;
-            const focused = results.contains(document.activeElement);
+            // A dismissed or newer search owns the list now.
+            if (!owns() || current !== generation) return;
             const retry = document.createElement('button');
             retry.type = 'button';
             retry.className = 'prks-btn prks-btn--secondary';
             retry.textContent = prksI18n.t('folders.panel.refreshFolder');
             retry.onclick = () => {
+                const again = holdFocus();
                 retry.disabled = true;
-                void refreshAfterFiling(moving);
+                void refreshAfterFiling(moving, again, generation);
             };
             results.replaceChildren(retry);
             prksShowInlineComboboxResults(input, results);
             if (status) {
                 status.textContent = prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed');
             }
-            if (focused) retry.focus();
+            if (keyboard && document.activeElement === input) retry.focus();
         }
     }
     async function file(workId, moving) {
         if (filing || !owns()) return;
         filing = true;
+        const keyboard = holdFocus();
+        const current = generation;
         for (const button of results.querySelectorAll('button')) button.disabled = true;
         try {
             try {
                 if (moving) await patchWorkFolder(workId, fid, owns);
                 else await addWorkToFolder(fid, workId, owns);
             } catch (e) {
-                if (status && owns()) {
+                if (status && owns() && current === generation) {
                     status.textContent = String(e?.message || prksI18n.t(moving ? 'folders.panel.moveFileFailed' : 'folders.panel.addFailed'));
                 }
                 return;
             }
             if (!owns()) return;
-            if (status) status.textContent = prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
-            await refreshAfterFiling(moving);
+            if (status && current === generation) {
+                status.textContent = prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
+            }
+            await refreshAfterFiling(moving, keyboard, current);
         } finally {
             filing = false;
             // Focus left the picker while filing held the list open: close it, keeping the outcome.
