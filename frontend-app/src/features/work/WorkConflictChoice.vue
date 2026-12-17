@@ -66,7 +66,9 @@ const sides = computed(() => {
           <PrksIcon :name="side.action.apply ? 'monitor' : 'cloud'" size="sm" />
           {{ side.label }}
         </div>
-        <div v-if="side.size" class="work-side__size">{{ t('sync.metadataEditor.previewLabel') }} · {{ side.size }}</div>
+        <div v-if="side.size || conflict.group === 'source'" class="work-side__size">
+          {{ t('sync.metadataEditor.previewLabel') }}<template v-if="side.size"> · {{ side.size }}</template>
+        </div>
         <bdi v-if="side.value" class="work-side__value">{{ side.value.prefix }}<strong v-if="side.value.change">{{ side.value.change }}</strong>{{ side.value.suffix }}</bdi>
         <em v-else>{{ t('sync.metadataEditor.emptyValue') }}</em>
         <PrksButton size="sm" @click="emit('resolve', side.action.apply)">{{ side.action.label }}</PrksButton>

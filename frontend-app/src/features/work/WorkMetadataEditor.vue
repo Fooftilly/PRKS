@@ -90,15 +90,20 @@ function conflicts(name: string): readonly WorkMetadataConflict[] {
 const editor = ref<HTMLElement | null>(null)
 const conflictIds = computed(() => ['identity', 'status', ...(isVideo ? ['source'] : []), 'bib']
   .flatMap((name) => conflicts(name).map((item) => item.opId)))
-const lastVisited = ref<string>()
+// Remember the successor on focus, before the footer takes focus or
+// resolving the current field removes its row.
+let nextId: string | undefined
+function trackConflict(id: string): void {
+  const ids = conflictIds.value
+  nextId = ids[(ids.indexOf(id) + 1) % ids.length]
+}
 
 function nextConflict(): void {
   const ids = conflictIds.value
   if (!ids.length) return
-  const index = (ids.indexOf(lastVisited.value ?? '') + 1) % ids.length
+  const index = Math.max(0, ids.indexOf(nextId ?? ''))
   const target = editor.value?.querySelectorAll<HTMLElement>('[data-work-decision]')[index]
   if (!target) return
-  lastVisited.value = ids[index]
   target.focus({ preventScroll: true })
   target.scrollIntoView({ block: 'center', inline: 'nearest' })
 }
@@ -317,6 +322,7 @@ watch(() => props.draft.doc_type, () => {
           :key="conflict.opId"
           :data-prks-work-field-conflict="conflict.field"
           :conflict="conflict"
+          @focusin="trackConflict(conflict.opId)"
           @resolve="resolveField(conflict, $event)"
         />
       </div>
@@ -360,6 +366,7 @@ watch(() => props.draft.doc_type, () => {
           :key="conflict.opId"
           :data-prks-work-field-conflict="conflict.field"
           :conflict="conflict"
+          @focusin="trackConflict(conflict.opId)"
           @resolve="resolveField(conflict, $event)"
         />
       </div>
@@ -401,6 +408,7 @@ watch(() => props.draft.doc_type, () => {
           :key="conflict.opId"
           data-prks-work-source-conflict=""
           :conflict="conflict"
+          @focusin="trackConflict(conflict.opId)"
           @resolve="resolveSource(conflict, $event)"
         />
       </div>
@@ -608,6 +616,7 @@ watch(() => props.draft.doc_type, () => {
           :key="conflict.opId"
           :data-prks-work-field-conflict="conflict.field"
           :conflict="conflict"
+          @focusin="trackConflict(conflict.opId)"
           @resolve="resolveField(conflict, $event)"
         />
       </div>
