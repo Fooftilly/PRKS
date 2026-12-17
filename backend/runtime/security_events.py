@@ -1235,7 +1235,9 @@ def record(
     library: object = None,
 ) -> None:
     """Record one event. Never raises."""
-    if outcome is not Outcome.SUCCESS:
+    # A control refusal (a database address refused for TLS, a statement refused for privilege) says
+    # nothing about the request's fields, so a 400 after it still records invalid_input.
+    if outcome is not Outcome.SUCCESS and event is not Event.CONTROL_REFUSED:
         _REQUEST_REFUSED.set(True)
     try:
         _retry_attach()

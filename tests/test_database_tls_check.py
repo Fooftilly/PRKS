@@ -15,6 +15,7 @@ import tempfile
 import threading
 import unittest
 import uuid
+from types import SimpleNamespace
 from typing import Any, Optional
 from unittest import mock
 
@@ -28,6 +29,7 @@ from backend.db import tls_check
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseError
+from backend.domain import request_outcomes
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
 from tests.tls_certificate import self_signed
@@ -288,6 +290,12 @@ class DatabaseTlsCheckTests(unittest.TestCase):
             with database.session_lock("prks-test"):
                 pass
         self.assert_tls_event()
+        self.record.reset_mock()
+        ctx = SimpleNamespace(user_id="U-1", library_id="L-1")
+        with self.assertRaises(DatabaseError):
+            with request_outcomes.held(database, ctx, "key"):  # type: ignore[arg-type]
+                pass
+        self.assert_tls_event("U-1", "L-1")
 
     def test_backup_and_restore_side_connections_name_their_ids_once_per_run(self) -> None:
         from backend.domain.maintenance import backup, restore

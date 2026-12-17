@@ -272,6 +272,14 @@ class InputRefusalTests(_Isolated):
         security_events.record_input_refusal()
         self.assertEqual([line["reason"] for line in self.refusals()], ["invalid_input"])
 
+    def test_a_control_refusal_the_request_recovered_from_keeps_the_input_refusal(self) -> None:
+        security_events.begin_request("g" * 12)
+        security_events.note_request_actor("U-1", "L-1")
+        security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls",
+                               actor="U-1", library="L-1")
+        security_events.record_input_refusal()
+        self.assertEqual([(line["reason"], line["actor"]) for line in self.refusals()], [("invalid_input", "U-1")])
+
     def test_a_request_that_recorded_its_own_refusal_records_no_input_refusal(self) -> None:
         security_events.begin_request("e" * 12)
         security_events.record(Event.SETUP_COMPLETE, Outcome.REFUSED, reason="bootstrap_token_malformed")
