@@ -1,6 +1,7 @@
 import { nameFilterKey } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
+import { pageReference } from '../passages/model'
 import type {
   LinkRole,
   LinkTargetType,
@@ -94,6 +95,7 @@ export function matchesProjectLink(link: ProjectLink, query: string): boolean {
   return [
     linkLabel(link), targetTypeLabel(link.target.type), link.locator, link.note,
     link.target.project_title, passage?.work_title, passage?.quote, passage?.page_label_start, passage?.page_label_end,
+    passage && pageReference(passage),
   ].some(value => value && nameFilterKey(value).includes(needle))
 }
 
