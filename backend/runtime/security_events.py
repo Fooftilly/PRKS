@@ -143,30 +143,36 @@ class Policy(NamedTuple):
     budget: int
 
 
-def _whole_in(raw: str, low: int, high: int) -> bool:
+def _whole_in(raw: str, low: int, high: int) -> Optional[int]:
+    """The number ``raw`` names when it is a whole number from ``low`` to ``high``; None otherwise."""
     if not (raw.isascii() and raw.isdigit()):
-        return False
-    # The length check keeps int() off digit strings past its conversion limit.
+        return None
+    # Only the significant digits go to int(): a padded string can pass its conversion limit.
     significant = raw.lstrip("0") or "0"
-    return len(significant) <= len(str(high)) and low <= int(significant) <= high
+    if len(significant) > len(str(high)):
+        return None
+    value = int(significant)
+    return value if low <= value <= high else None
 
 
 def _explicit_days(environ: Mapping[str, str]) -> Optional[int]:
     raw = (environ.get(ENV_RETENTION_DAYS) or "").strip()
     if not raw:
         return None
-    if not _whole_in(raw, 1, MAX_RETENTION_DAYS):
+    days = _whole_in(raw, 1, MAX_RETENTION_DAYS)
+    if days is None:
         raise ValueError(f"{ENV_RETENTION_DAYS} must be a whole number of days from 1 to {MAX_RETENTION_DAYS}.")
-    return int(raw)
+    return days
 
 
 def _explicit_bytes(environ: Mapping[str, str]) -> Optional[int]:
     raw = (environ.get(ENV_MAX_BYTES) or "").strip()
     if not raw:
         return None
-    if not _whole_in(raw, 2 * MIN_DAILY_BYTES, MAX_MAX_BYTES):
+    size = _whole_in(raw, 2 * MIN_DAILY_BYTES, MAX_MAX_BYTES)
+    if size is None:
         raise ValueError(f"{ENV_MAX_BYTES} must be a whole number of bytes from {2 * MIN_DAILY_BYTES} to {MAX_MAX_BYTES}.")
-    return int(raw)
+    return size
 
 
 def _checked(days: int, budget: int) -> Policy:
