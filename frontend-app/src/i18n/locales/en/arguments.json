@@ -39,7 +39,7 @@
     }
   },
   "detail": {
-    "discardEdits": "Your edits to “{{name}}”, including sources and responses, will be discarded.",
+    "discardEdits": "Your edits to “{{name}}”, including sources and changes under “Responds to”, will be discarded.",
     "unavailable": "Argument or Stance not available offline",
     "notFound": "Argument not found.",
     "back": "Back to Arguments & Stances",
