@@ -63,8 +63,6 @@ async function submit(): Promise<void> {
   try {
     await changePassword(current.value, next.value)
     done.value = true
-    // The change ended every listed session and gave this browser a new one.
-    void queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
   } catch (error) {
     const refused = passwordChangeError(error)
     if (refused.field === 'current') currentError.value = refused.message
@@ -75,6 +73,8 @@ async function submit(): Promise<void> {
     next.value = ''
     again.value = ''
     busy.value = false
+    // Also after a lost answer: a change ends every listed session and writes a notice.
+    void queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() })
   }
 }
 </script>

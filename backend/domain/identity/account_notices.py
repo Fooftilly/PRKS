@@ -3,8 +3,8 @@
 PRKS sends no mail, so the notices stay in the database: the sign-in answer
 shows them, and Settings lists them until the holder dismisses them. Each
 kind is one counted row per account. A write runs in the transaction of
-the change it reports, as its last statement, so the notice lock is never
-held while another lock is waited for. Its foreign key check takes a key
+the change it reports, after every lock that transaction waits for, so the
+notice lock is never held while another lock is waited for. Its foreign key check takes a key
 share lock on the user row: a transaction that holds other identity row
 locks takes that user lock first, as the sign-in path holds the user row
 before it deletes waiting sign-ins.
@@ -51,19 +51,29 @@ class AccountNotice:
 Notices = tuple[AccountNotice, ...]
 
 
-# Every write of a notice ends with this: a repeat counts up and takes a new seq.
+# Every write of a notice ends with this: a repeat counts up, widens the event times and takes a new seq.
 UPSERT_SQL = (
     " ON CONFLICT (user_id, kind) DO UPDATE"
     " SET count = prks.account_notices.count + EXCLUDED.count,"
-    " last_at = EXCLUDED.last_at, seq = EXCLUDED.seq"
+    " first_at = LEAST(prks.account_notices.first_at, EXCLUDED.first_at),"
+    " last_at = GREATEST(prks.account_notices.last_at, EXCLUDED.last_at), seq = EXCLUDED.seq"
+)
+
+# Counts the waiting sign-ins a ``gone`` CTE deleted (``RETURNING user_id, expires_at``), per account, at their
+# expiry times: the cleanup can find them long after.
+MISSED_SECOND_STEPS_SQL = (
+    "INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
+    " SELECT user_id, '" + Notice.SECOND_STEP_MISSED.value + "', count(*), min(expires_at), max(expires_at),"
+    " nextval('prks.account_notice_seq') FROM gone GROUP BY user_id" + UPSERT_SQL
 )
 
 
-def add(tx: Transaction, user_id: str, kind: Notice, count: int = 1) -> None:
+def add(tx: Transaction, user_id: str, kind: Notice) -> None:
     tx.execute(
         "INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
-        " VALUES (%s, %s, %s, clock_timestamp(), clock_timestamp(), nextval('prks.account_notice_seq'))" + UPSERT_SQL,
-        (user_id, kind.value, count),
+        " VALUES (%s, %s, 1, statement_timestamp(), statement_timestamp(), nextval('prks.account_notice_seq'))"
+        + UPSERT_SQL,
+        (user_id, kind.value),
     )
 
 
@@ -75,17 +85,18 @@ def add_failed_sign_in(tx: Transaction, login_key: str) -> None:
     """
     tx.execute(
         "INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
-        " SELECT id, %s, 1, clock_timestamp(), clock_timestamp(), nextval('prks.account_notice_seq')"
+        " SELECT id, %s, 1, statement_timestamp(), statement_timestamp(), nextval('prks.account_notice_seq')"
         " FROM prks.users WHERE login_key = %s AND disabled_at IS NULL" + UPSERT_SQL,
         (Notice.SIGN_IN_FAILED.value, login_key),
     )
 
 
 def read(tx: Transaction, user_id: str) -> Notices:
+    """The account's notices, newest first; one past :data:`NOTICE_LIFETIME` is gone before the prune runs."""
     rows = tx.execute(
         "SELECT kind, count, first_at, last_at, seq FROM prks.account_notices"
-        " WHERE user_id = %s ORDER BY last_at DESC, kind",
-        (user_id,),
+        " WHERE user_id = %s AND last_at > now() - %s ORDER BY last_at DESC, kind",
+        (user_id, NOTICE_LIFETIME),
     ).fetchall()
     return tuple(
         AccountNotice(Notice(row["kind"]), int(row["count"]), row["first_at"], row["last_at"], int(row["seq"]))

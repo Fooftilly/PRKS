@@ -1306,7 +1306,8 @@ async function testSignIn() {
     ] });
     record('a sign-in answer shows one line per known notice, with its count', lines.length === 2
         && lines[0].startsWith('3 sign-ins failed at the password step. Last: ')
-        && lines[1].startsWith('Your password was changed. Last: ') && !lines.join('').includes('{{'), JSON.stringify(lines));
+        && lines[1].startsWith('Your password was changed. Last: ') && lines.every((line) => line.includes('2026'))
+        && !lines.join('').includes('{{'), JSON.stringify(lines));
     record('a sign-in answer without notices shows none', signInApi.prksSignInNoticeLines(undefined).length === 0);
 
     const fakeScope = (needs) => ({ resolve: () => Promise.resolve(null), needsSignIn: () => needs });

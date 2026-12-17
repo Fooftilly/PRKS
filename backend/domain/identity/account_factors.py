@@ -443,8 +443,8 @@ def new_recovery_codes(db: Database, session: ValidSession, replaces: Optional[u
         if recovery_codes.current_set(tx, session.user_id) != replaces:
             return FactorResult(FactorOutcome.RECOVERY_CODES_CHANGED)
         codes = tuple(recovery_codes.replace(tx, session.user_id))
+        replaced = recovery_codes.current_set(tx, session.user_id)
         account_notices.add(tx, session.user_id, Notice.RECOVERY_CODES_REPLACED)
-        return FactorResult(FactorOutcome.DONE, recovery_codes=codes,
-                            recovery_codes_set=recovery_codes.current_set(tx, session.user_id))
+        return FactorResult(FactorOutcome.DONE, recovery_codes=codes, recovery_codes_set=replaced)
 
     return _record(Event.RECOVERY_CODES, _run(db, session, write), session)

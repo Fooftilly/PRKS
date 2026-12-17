@@ -19,13 +19,23 @@ afterEach(() => {
 
 type Answer = { status: number; body: unknown }
 
+const CHANGED_NOTICE = {
+  kind: 'password_changed', count: 1, first_at: '2026-12-17T09:00:00+00:00', last_at: '2026-12-17T09:00:00+00:00',
+  version: 3,
+}
+
 function answers(change: Answer, session: unknown = SESSION): ReturnType<typeof vi.fn> {
+  let changed = false
   const fetchMock = vi.fn(async (url: string) => {
-    const { status, body } = String(url).endsWith('/api/session')
+    const path = String(url)
+    if (path.endsWith('/api/account/password')) changed = true
+    const { status, body } = path.endsWith('/api/session')
       ? { status: 200, body: session }
-      : String(url).endsWith('/api/account/sessions')
+      : path.endsWith('/api/account/sessions')
         ? { status: 200, body: { sessions: [] } }
-        : change
+        : path.endsWith('/api/account/notices')
+          ? { status: 200, body: { notices: changed && change.status === 200 ? [CHANGED_NOTICE] : [] } }
+          : change
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -85,6 +95,15 @@ describe('SettingsAccount', () => {
     expect(before).toBeGreaterThan(0)
     await fill(wrapper)
     expect(listed()).toBe(before + 1)
+  })
+
+  it('shows the notice of the change without reopening Settings', async () => {
+    answers({ status: 200, body: { changed: true } })
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('No security notices.')
+    await fill(wrapper)
+    expect(wrapper.findAll('#prks-account-notices li').map((row) => row.attributes('data-notice-kind')))
+      .toEqual(['password_changed'])
   })
 
   it('checks the fields before sending', async () => {

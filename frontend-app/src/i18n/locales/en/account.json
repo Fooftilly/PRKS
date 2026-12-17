@@ -11,7 +11,7 @@
   },
   "notices": {
     "title": "Security notices",
-    "signInTitle": "Since you last signed in",
+    "signInTitle": "Recent security notices",
     "hint": "If you did not do one of these, change your password, check your passkeys and sign out your other sessions in Settings.",
     "signInFailed_one": "1 sign-in failed at the password step. Last: {{time}}.",
     "signInFailed_other": "{{count}} sign-ins failed at the password step. Last: {{time}}.",

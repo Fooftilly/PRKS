@@ -79,7 +79,25 @@ describe('SettingsAccountNotices', () => {
     expect(wrapper.text()).toContain('PRKS could not dismiss the notices. Try again.')
   })
 
-  it('offers a retry when the read fails or the answer is malformed', async () => {
+  it('reads again from the retry after a failed read', async () => {
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      reads += 1
+      return reads === 1
+        ? new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 })
+        : new Response(JSON.stringify(NOTICES), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('PRKS could not load the security notices.')
+    const retry = wrapper.findAll('button').find((button) => button.text() === 'Try again')
+    expect(retry).toBeDefined()
+    await retry!.trigger('click')
+    await flushPromises()
+    expect(reads).toBe(2)
+    expect(wrapper.findAll('#prks-account-notices li')).toHaveLength(2)
+  })
+
+  it('offers no dismissal when the answer is malformed', async () => {
     answers([{ notices: [{ kind: 'new_device', count: 1, first_at: 'x', last_at: 'x' }] }])
     const wrapper = await mountPanel()
     expect(wrapper.text()).toContain('PRKS could not load the security notices.')

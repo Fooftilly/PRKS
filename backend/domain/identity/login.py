@@ -451,16 +451,15 @@ def _succeed(
     # The limiter count stays until the second step: a correct password earns nothing yet.
     token = SignInToken.new()
     challenge = passkeys.new_challenge()
-    missed = tx.execute(
-        "DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= clock_timestamp()",
-        (account.user_id,),
-    ).rowcount
     if device is not None:
         # A concurrent prune that has not seen the waiting sign-in rechecks this row and keeps it.
         tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
                    (device.digest,))
-    if missed:
-        account_notices.add(tx, account.user_id, Notice.SECOND_STEP_MISSED, missed)
+    tx.execute(
+        "WITH gone AS (DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= clock_timestamp()"
+        " RETURNING user_id, expires_at) " + account_notices.MISSED_SECOND_STEPS_SQL,
+        (account.user_id,),
+    )
     tx.execute(
         "INSERT INTO prks.pending_sign_ins"
         " (token_sha256, user_id, challenge, password_hash, gating_key, device_sha256, expires_at)"
@@ -612,20 +611,26 @@ def _attempt(
         _count_failure(db, login_key)
         return LoginResult(LoginOutcome.INVALID_CREDENTIALS), None if account is None else account.user_id
     stored = account.password_hash
-    refused = _refusal(stored, password, hasher)
-    if refused is not None:
+    result = _refusal(stored, password, hasher)
+    if result is None and account.library(library_id) is None:
+        result = LoginResult(LoginOutcome.NO_LIBRARY)
+    if result is None:
+        result = _commit(db, account, stored, password, hasher, gate, library_id)
+    if result.outcome in _PASSWORD_STEP_REFUSALS:
         _count_failure(db, login_key)
-        return refused, account.user_id
-    if account.library(library_id) is None:
-        _count_failure(db, login_key)
-        return LoginResult(LoginOutcome.NO_LIBRARY), account.user_id
-    return _commit(db, account, stored, password, hasher, gate, library_id), account.user_id
+    return result, account.user_id
+
+
+# The refusals at the password step, also those found again under the account lock.
+_PASSWORD_STEP_REFUSALS = frozenset({
+    LoginOutcome.INVALID_CREDENTIALS, LoginOutcome.STORED_HASH_INVALID, LoginOutcome.NO_LIBRARY,
+})
 
 
 def _count_failure(db: Database, login_key: str) -> None:
     """The holder's notice of a refused sign-in; a failure to store it never changes the answer.
 
-    Every refusal after the password check writes it, so a right password
+    Every refusal at the password step writes it once, so a right password
     without a Library costs the same database work as a wrong one.
     """
     try:
@@ -851,10 +856,8 @@ def prune_pending_sign_ins(tx: Transaction, batch: int) -> tuple[int, int]:
         " JOIN prks.users u ON u.id = p.user_id"
         " WHERE p.expires_at <= now() ORDER BY p.expires_at LIMIT %(batch)s FOR KEY SHARE OF u),"
         " gone AS (DELETE FROM prks.pending_sign_ins"
-        " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING user_id),"
-        " noticed AS (INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
-        " SELECT user_id, %(kind)s, count(*), clock_timestamp(), clock_timestamp(),"
-        " nextval('prks.account_notice_seq') FROM gone GROUP BY user_id" + account_notices.UPSERT_SQL + ")"
+        " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING user_id, expires_at),"
+        " noticed AS (" + account_notices.MISSED_SECOND_STEPS_SQL + ")"
         " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
-        {"batch": batch, "kind": Notice.SECOND_STEP_MISSED.value},
+        {"batch": batch},
     )

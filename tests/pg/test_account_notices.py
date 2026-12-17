@@ -8,7 +8,7 @@ from typing import Any, Callable
 from unittest import mock
 
 from backend.db.errors import DatabaseUnavailableError
-from backend.domain.identity import account_notices, credentials, login as login_module, members, setup_codes
+from backend.domain.identity import account_notices, credentials, login as login_module, members, passwords, setup_codes
 from backend.domain.identity.account_factors import FactorOutcome
 from backend.domain.identity.account_notices import Notice
 from backend.domain.identity.login import LoginOutcome
@@ -70,6 +70,38 @@ class SignInNoticeTests(NoticeTestCase):
         notice = result.notices[0]
         self.assertEqual(notice.first_at, notice.last_at)
 
+    def test_refusals_found_again_under_the_account_lock_are_counted(self) -> None:
+        owner = self.user("Owner")
+
+        def change_password() -> None:
+            self.hasher.on_verify = None
+            new_hash = passwords.hash_password("a different passphrase", hasher=self.hasher)
+            self.run_sql("UPDATE prks.users SET password_hash = %s WHERE id = %s", (new_hash, owner))
+
+        self.hasher.on_verify = change_password
+        self.assertIs(self.login_password(client=self.other_client(1)).outcome, LoginOutcome.INVALID_CREDENTIALS)
+        self.assertEqual(self.notices(owner), {"sign_in_failed": 1})
+
+        def leave() -> None:
+            self.hasher.on_verify = None
+            self.run_sql("DELETE FROM prks.library_memberships WHERE user_id = %s", (owner,))
+
+        self.hasher.on_verify = leave
+        self.assertIs(self.login_password("Owner", "a different passphrase", client=self.other_client(2)).outcome,
+                      LoginOutcome.NO_LIBRARY)
+        self.assertEqual(self.notices(owner), {"sign_in_failed": 2})
+
+    def test_a_missed_second_step_keeps_its_expiry_time(self) -> None:
+        owner = self.user("Owner")
+        self.login_password()
+        self.run_sql("UPDATE prks.pending_sign_ins SET created_at = now() - interval '47 minutes',"
+                     " expires_at = now() - interval '42 minutes'")
+        expired = self.run_sql("SELECT expires_at FROM prks.pending_sign_ins")[0]["expires_at"]
+        result = self.login()
+        assert result.notices is not None
+        missed = result.notices[0]
+        self.assertEqual((missed.kind, missed.first_at, missed.last_at), (Notice.SECOND_STEP_MISSED, expired, expired))
+
     def test_a_refused_second_step_is_a_notice(self) -> None:
         owner = self.user("Owner")
         first = self.login_password()
@@ -116,10 +148,11 @@ class AccountChangeNoticeTests(NoticeTestCase):
     def test_a_password_change_is_a_notice(self) -> None:
         owner = self.user("Owner")
         session = self.signed_in()
+        refused = credentials.change_password(self.db, session, "wrong", NEW_PASSWORD, hasher=self.hasher)
+        self.assertIs(refused.outcome, credentials.ChangeOutcome.CURRENT_PASSWORD_INVALID)
+        self.assertEqual(self.notices(owner), {})
         changed = credentials.change_password(self.db, session, PASSWORD, NEW_PASSWORD, hasher=self.hasher)
         self.assertIs(changed.outcome, credentials.ChangeOutcome.CHANGED)
-        refused = credentials.change_password(self.db, session, "wrong", NEW_PASSWORD + " x", hasher=self.hasher)
-        self.assertIsNot(refused.outcome, credentials.ChangeOutcome.CHANGED)
         self.assertEqual(self.notices(owner), {"password_changed": 1})
 
     def test_passkey_and_recovery_code_changes_are_notices(self) -> None:
@@ -211,8 +244,24 @@ class PruneTests(IdentityTestCase):
             self.run_sql("INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
                          " VALUES (%s, %s, 1, now() - %s::interval, now() - %s::interval, %s)",
                          (owner, kind, age, age, n + 1))
+        # The read leaves out a notice past its lifetime before the prune deletes it.
+        self.assertEqual([notice.kind for notice in self.db.query(lambda tx: account_notices.read(tx, owner))],
+                         [Notice.NEW_DEVICE])
         self.assertEqual(self.db.command(lambda tx: account_notices.prune_notices(tx, 10)), (1, 1))
         self.assertEqual(self.run_sql("SELECT kind FROM prks.account_notices"), [{"kind": "new_device"}])
+
+    def test_an_older_missed_step_found_later_widens_the_notice_times(self) -> None:
+        owner = self.user("Owner")
+        self.db.command(lambda tx: account_notices.add(tx, owner, Notice.SECOND_STEP_MISSED))
+        self.run_sql("INSERT INTO prks.pending_sign_ins (token_sha256, user_id, challenge, password_hash,"
+                     " gating_key, created_at, expires_at) VALUES (%s, %s, %s, 'x', 'acct:owner',"
+                     " now() - interval '2 hours 5 minutes', now() - interval '2 hours')",
+                     (b"o" * 32, owner, b"c" * 32))
+        before: Any = self.run_sql("SELECT last_at FROM prks.account_notices")
+        expired = self.run_sql("SELECT expires_at FROM prks.pending_sign_ins")[0]["expires_at"]
+        self.assertEqual(self.db.command(lambda tx: login_module.prune_pending_sign_ins(tx, 10)), (1, 1))
+        rows: Any = self.run_sql("SELECT count, first_at, last_at FROM prks.account_notices")
+        self.assertEqual(rows, [{"count": 2, "first_at": expired, "last_at": before[0]["last_at"]}])
 
     def test_a_pruned_waiting_sign_in_counts_per_account(self) -> None:
         owner = self.user("Owner")
@@ -258,10 +307,8 @@ class LockOrderTests(IdentityTestCase):
             tx.execute("SELECT 1 FROM prks.users WHERE id = %s FOR UPDATE", (user_id,))
             locked.set()
             release.wait(30)
-            missed = tx.execute("DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= now()",
-                                (user_id,)).rowcount
-            if missed:
-                account_notices.add(tx, user_id, Notice.SECOND_STEP_MISSED, missed)
+            tx.execute("WITH gone AS (DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= now()"
+                       " RETURNING user_id, expires_at) " + account_notices.MISSED_SECOND_STEPS_SQL, (user_id,))
 
         def guarded(work: Callable[[], Any]) -> Callable[[], None]:
             def run() -> None:
