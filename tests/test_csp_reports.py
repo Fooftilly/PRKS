@@ -189,6 +189,7 @@ class CspReportTests(unittest.TestCase):
                 body = SimpleNamespace(settimeout=lambda _seconds: None, read1=io.BytesIO(data).read1)
                 response = csp_reports.csp_report(SimpleNamespace(headers=headers, body=body))  # type: ignore[arg-type]
                 self.assertEqual(response.status, expected)
+                self.assertEqual(csp_reports._BUDGET._used, 1 if expected == 204 else 0)
 
     def test_a_flush_timer_that_cannot_start_keeps_the_count_and_the_next_drop_retries(self) -> None:
         now, timers, failures = [0.0], _Timers(), [RuntimeError("can't start new thread")]
