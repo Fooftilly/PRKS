@@ -137,6 +137,26 @@ describe('New File tag choices', () => {
     wrapper.unmount()
   })
 
+  it('keeps the first ArrowDown pressed while the tag list loads', async () => {
+    const pending: Array<() => void> = []
+    const tags = [{ id: 'm', name: 'Marsh' }, { id: 'f', name: 'Fen' }]
+    vi.stubGlobal('fetchTags', () => new Promise(resolve => { pending.push(() => resolve(tags)) }))
+    const { state, options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get('#upload-tag-search')
+    const key = (name: string) => input.element.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
+    await input.trigger('focus')
+    expect(wrapper.text()).toContain('Loading')
+    key('ArrowDown')
+    pending.shift()!()
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.get('.result-item--active').text()).toBe('Marsh')
+    key('Enter')
+    expect(state.tags.value).toEqual([{ id: 'm', name: 'Marsh' }])
+    wrapper.unmount()
+  })
+
   it('keeps a dismissed picker closed while a tag search finishes', async () => {
     let finish!: () => void
     vi.stubGlobal('fetchTags', () => new Promise(resolve => { finish = () => resolve([]) }))
