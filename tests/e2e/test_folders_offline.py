@@ -603,14 +603,28 @@ class FoldersOfflineTests(unittest.TestCase):
         o._open_work_from_home(page, WORK_A_TITLE)
         o._wait_entity_cached(page, 'work', ids['work_a'])
         before = self.generations(page)
+        index = o._cached_list(page, 'folders:index')
+        moved_to = next(row['work_count'] for row in index['value'] if row['id'] == ids['folder_child']) + 1
         page.evaluate("async ([wid, fid]) => { await patchWorkFolder(wid, fid); }",
                       [ids['work_a'], ids['folder_child']])
         self.settled(page)
         # The hierarchy's COUNTS moved between two folders and this device does
         # not know which folder the file left, so the hierarchy is staled -- but
         # the Work's own snapshot carries the new folder title exactly, so it is
-        # patched rather than dropped.
-        self.changed(page, before, {'folders'})
+        # patched rather than dropped. The open Work's folder card reads the
+        # catalogue again for its path, so the index may already be re-read.
+        for domain, generation in before.items():
+            with self.subTest(domain=domain):
+                if domain == 'folders':
+                    self.assertGreater(o._domain_generation(page, domain), generation)
+                else:
+                    self.assertEqual(o._domain_generation(page, domain), generation)
+        wait_for_async(
+            page,
+            """([key, id, count]) => window.createPrksOfflineStore().getList(key).then(row =>
+                row === null || row.value.some(f => f.id === id && f.work_count === count))""",
+            arg=['folders:index', ids['folder_child'], moved_to],
+        )
         cached = o._cached_entity(page, 'work', ids['work_a'])
         self.assertIsNotNone(cached)
         self.assertEqual(cached['value']['folder_id'], ids['folder_child'])

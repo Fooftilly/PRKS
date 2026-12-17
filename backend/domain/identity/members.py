@@ -254,6 +254,7 @@ SELECT count(*) AS n
   FROM prks.library_memberships m JOIN prks.users u ON u.id = m.user_id
  WHERE m.library_id = %(library_id)s AND m.role = 'owner' AND m.user_id <> %(user_id)s
    AND u.disabled_at IS NULL AND u.password_hash IS NOT NULL
+   AND EXISTS (SELECT 1 FROM prks.passkeys p WHERE p.user_id = u.id)
 """
 _REVOKE_LIBRARY_SESSIONS_SQL: LiteralString = (
     "UPDATE prks.sessions SET revoked_at = now() "
@@ -748,6 +749,35 @@ def operator_issue_code(db: Database, login: str) -> IssuedCode:
         if row is not None and row["disabled"]:
             raise _refused(ACCOUNT_DISABLED)
         audit.reason = "operator"
+        return setup_codes.issue(tx.execute, user_id)
+
+    return _operator(db, Event.SETUP_CODE_ISSUE, run)
+
+
+def operator_reset_passkeys(db: Database, login: str) -> IssuedCode:
+    """``prks admin reset-passkeys``: forget every passkey and recovery code of the account.
+
+    The account is signed out everywhere, its login devices and waiting
+    sign-ins end, and its holder gets a one-time code to register a new
+    passkey (and choose a password). Only the operator can do this: an owner
+    who could would take over the account with the code.
+    """
+
+    def run(tx: Transaction, audit: _Audit) -> IssuedCode:
+        user_id = _account_id(tx, login, audit)
+        locked = {row["id"] for row in tx.execute(_LOCK_SESSIONS_SQL, (user_id,))}
+        row = tx.execute(_LOCK_USER_SQL, (user_id,)).fetchone()
+        if row is not None and row["disabled"]:
+            raise _refused(ACCOUNT_DISABLED)
+        # A sign-in adds its session under the user row lock: the set is closed now.
+        if not {r["id"] for r in tx.execute(_LIVE_SESSIONS_SQL, (user_id,))} <= locked:
+            raise _LocksOutgrown()
+        audit.reason = "passkeys_reset"
+        tx.execute("DELETE FROM prks.passkeys WHERE user_id = %s", (user_id,))
+        tx.execute("DELETE FROM prks.recovery_codes WHERE user_id = %s", (user_id,))
+        tx.execute("DELETE FROM prks.pending_sign_ins WHERE user_id = %s", (user_id,))
+        tx.execute(_REVOKE_SESSIONS_SQL, (user_id,))
+        tx.execute(_FORGET_DEVICES_SQL, (user_id,))
         return setup_codes.issue(tx.execute, user_id)
 
     return _operator(db, Event.SETUP_CODE_ISSUE, run)
