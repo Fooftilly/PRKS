@@ -826,7 +826,7 @@ describe('Research Project editor drafts', () => {
     startPage()
     const base = detail(5)
     const [question, ...others] = base.questions
-    const { el } = await openDetail(() => ({ ...base, questions: [{ ...question, notes: 'Theirs', revision: 1 }, ...others] }))
+    const { el, queue } = await openDetail(() => ({ ...base, questions: [{ ...question, notes: 'Theirs', revision: 1 }, ...others] }))
     const draft = await recoveredDraft(el)
     ;(draft.querySelector('[data-prks-role=project-recovered-resume]') as HTMLButtonElement).click()
     await flush()
@@ -836,6 +836,13 @@ describe('Research Project editor drafts', () => {
     expect((form.querySelector('textarea[id$="-notes"]') as HTMLTextAreaElement).value).toBe('Mine')
     expect(form.querySelector('[data-prks-elsewhere=notes]')?.textContent).toContain('Theirs')
     expect(form.querySelector('[data-prks-elsewhere=statement]')).toBeNull()
+    form.querySelector<HTMLButtonElement>('[data-keep-saved]')!.click()
+    await flush()
+    expect((await stored()).length).toBeGreaterThan(0)
+    form.dispatchEvent(new Event('submit'))
+    await flush()
+    expect(queue.rows).toEqual([])
+    expect(form.isConnected).toBe(false)
   })
 
   it('opens a recovered overview draft on the Project as read now, after its editor was opened and cancelled', async () => {

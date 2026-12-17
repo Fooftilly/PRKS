@@ -134,7 +134,12 @@
     "pick": "Add the Passage to a Research Project"
   },
   "edit": {
-    "savedElsewhere": "Saved in another place: {{value}}",
+    "savedElsewhere": "Saved elsewhere",
+    "keepOnSave": "Keep on save",
+    "draft": "My draft",
+    "saved": "Saved",
+    "showMore": "Show full text",
+    "showLess": "Show less",
     "clearedElsewhere": "Cleared in another place.",
     "textRequired": "Type some text. Spaces only are not enough."
   },

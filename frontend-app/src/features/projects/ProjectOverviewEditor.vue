@@ -54,6 +54,7 @@ function blankEditor() {
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
     /** Fields of a recovered draft: changes whatever the copy holds. */
     kept: [] as string[],
+    keepSaved: {} as Record<string, boolean>,
   }
 }
 function dirty(state: ReturnType<typeof blankEditor>): boolean {
@@ -125,12 +126,12 @@ function done(): void {
 async function save(): Promise<void> {
   const title = draft.value.title.trim()
   if (!editing || busy.value) return
-  if (!title) {
+  if (!title && !editor.keepSaved.title) {
     titleError.value = t('projects.edit.textRequired')
     titleInput.value?.focus()
     return
   }
-  const changes = changedFields({ ...draft.value, title }, editor.opened, editor.kept)
+  const changes = changedFields({ ...draft.value, title }, editor.opened, editor.kept, editor.keepSaved)
   if (Object.keys(changes).length === 0) {
     done()
     return
@@ -177,7 +178,7 @@ async function save(): Promise<void> {
       :also-described-by="elsewhereNoteId(`${uid}-title`, elsewhere.title)"
       :label="t('projects.detail.title')"
       :for-id="`${uid}-title`"
-      :error="titleError"
+      :error="editor.keepSaved.title ? null : titleError"
     >
       <input
         :id="`${uid}-title`"
@@ -189,12 +190,19 @@ async function save(): Promise<void> {
         class="prks-input"
         maxlength="240"
         autocomplete="off"
-        required
+        :required="!editor.keepSaved.title"
         :aria-labelledby="labelledBy"
         :aria-describedby="describedBy"
       >
     </PrksField>
-    <ProjectSavedElsewhere :for-id="`${uid}-title`" field="title" :value="elsewhere.title" />
+    <ProjectSavedElsewhere
+      v-model="editor.keepSaved.title"
+      :for-id="`${uid}-title`"
+      field="title"
+      :draft="draft.title"
+      :value="elsewhere.title"
+      :disabled="busy"
+    />
     <PrksChoiceGroup
       :id="`${uid}-state`"
       v-model="draft.state"
@@ -204,7 +212,14 @@ async function save(): Promise<void> {
       :disabled="busy"
       :described-by="elsewhereNoteId(`${uid}-state`, elsewhere.state)"
     />
-    <ProjectSavedElsewhere :for-id="`${uid}-state`" field="state" :value="elsewhere.state && projectStateLabel(elsewhere.state)" />
+    <ProjectSavedElsewhere
+      v-model="editor.keepSaved.state"
+      :for-id="`${uid}-state`"
+      field="state"
+      :draft="draft.state"
+      :value="elsewhere.state && projectStateLabel(elsewhere.state)"
+      :disabled="busy"
+    />
     <div class="overview-context">
       <div>
         <PrksField
@@ -224,7 +239,14 @@ async function save(): Promise<void> {
             :aria-describedby="describedBy"
           ></textarea>
         </PrksField>
-        <ProjectSavedElsewhere :for-id="`${uid}-purpose`" field="purpose" :value="elsewhere.purpose" />
+        <ProjectSavedElsewhere
+          v-model="editor.keepSaved.purpose"
+          :for-id="`${uid}-purpose`"
+          field="purpose"
+          :draft="draft.purpose"
+          :value="elsewhere.purpose"
+          :disabled="busy"
+        />
       </div>
       <div>
         <PrksField
@@ -245,7 +267,14 @@ async function save(): Promise<void> {
             :aria-describedby="describedBy"
           ></textarea>
         </PrksField>
-        <ProjectSavedElsewhere :for-id="`${uid}-scope`" field="scope" :value="elsewhere.scope" />
+        <ProjectSavedElsewhere
+          v-model="editor.keepSaved.scope"
+          :for-id="`${uid}-scope`"
+          field="scope"
+          :draft="draft.scope"
+          :value="elsewhere.scope"
+          :disabled="busy"
+        />
       </div>
     </div>
     <PrksField
@@ -265,7 +294,14 @@ async function save(): Promise<void> {
         :aria-describedby="describedBy"
       ></textarea>
     </PrksField>
-    <ProjectSavedElsewhere :for-id="`${uid}-description`" field="description" :value="elsewhere.description" />
+    <ProjectSavedElsewhere
+      v-model="editor.keepSaved.description"
+      :for-id="`${uid}-description`"
+      field="description"
+      :draft="draft.description"
+      :value="elsewhere.description"
+      :disabled="busy"
+    />
   </form>
 </template>
 
@@ -297,6 +333,13 @@ async function save(): Promise<void> {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: var(--space-md);
 }
+.overview-context > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.overview-context .project-comparison { margin-block-start: auto; }
 .overview-status,
 .prks-project-form :is(input, textarea) {
   scroll-margin-top: calc(var(--overview-inset, 0px) + 6rem);

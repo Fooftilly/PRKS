@@ -205,9 +205,17 @@ export function movedOrder(siblings: readonly string[], id: string, step: -1 | 1
 type Fields = Record<string, unknown>
 
 /** The fields of `draft` that differ from the copy the editor opened on, and the `kept` fields of a recovered draft. */
-export function changedFields<T extends Fields>(draft: T, opened: T, kept: readonly string[] = []): Partial<T> {
+export function changedFields<T extends Fields>(
+  draft: T,
+  opened: T,
+  kept: readonly string[] = [],
+  keepSaved: Readonly<Record<string, boolean>> = {},
+): Partial<T> {
   const changed: Partial<T> = {}
   for (const key of Object.keys(opened) as (keyof T & string)[]) {
+    // Only the explicit Save passes this selection. Recovery and leave guards
+    // still own the entire draft until the save succeeds or the user cancels.
+    if (keepSaved[key]) continue
     if (draft[key] !== opened[key] || kept.includes(key)) changed[key] = draft[key]
   }
   return changed
