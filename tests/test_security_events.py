@@ -499,6 +499,11 @@ class BudgetTests(_Isolated):
             self.assertIn(fixed, str(caught.exception))
             self.assertTrue(str(caught.exception).startswith(name))
 
+    def test_a_zero_padded_setting_is_its_number(self) -> None:
+        security_events.check_settings({security_events.ENV_RETENTION_DAYS: "00090",
+                                        security_events.ENV_MAX_BYTES: "0" * 20 + str(1 << 30)})
+        self.assertEqual(security_events.retention_days({security_events.ENV_RETENTION_DAYS: "00090"}), 90)
+
     def test_a_full_day_ends_with_one_capacity_line_and_stderr_keeps_every_event(self) -> None:
         stream = io.StringIO()
         with mock.patch("sys.stderr", stream):
@@ -531,8 +536,15 @@ class BudgetTests(_Isolated):
             with open(path, encoding="utf-8") as handle:
                 lines = [json.loads(line) for line in handle]
             kept = [line for line in lines if line["event"] == "request.refused"]
-            self.assertGreater(len(kept), 0)
-            self.assertLess(len(kept), len(batch))
+            room = (4 << 10) - security_events._CAPACITY_RESERVE
+            fits, used = 0, 0
+            for text in batch:
+                used += len(text.encode()) + 1
+                if used > room:
+                    break
+                fits += 1
+            self.assertEqual(kept, [json.loads(text) for text in batch[:fits]])
+            self.assertGreater(fits, 1)
             self.assertEqual([line["n"] for line in kept], list(range(len(kept))))
             self.assertEqual(lines[-1]["event"], "log.capacity")
             self.assertLessEqual(os.path.getsize(path), handler.daily_bytes)
@@ -1017,6 +1029,18 @@ class RepeatTests(_Isolated):
         self.assertEqual((repeat["reason"], repeat["repeated"], "actor" in repeat), ("untrusted_host", 8, False))
         self.assertNotIn("repeated", after)
 
+    def test_refusals_with_no_actor_collapse_when_signed_in_groups_fill_the_tracking_limit(self) -> None:
+        from unittest import mock
+
+        with mock.patch.object(security_events, "REPEAT_KEYS_MAX", 3):
+            for user in ("U-1", "U-2", "U-3"):
+                security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor=user)
+            security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-4")
+            burst = security_events.ANONYMOUS_REPEAT_BURST
+            self.flood(burst + 5, actor=None)
+        refused = [line for line in self.lines() if line["event"] == "request.refused"]
+        self.assertEqual(len(refused), burst)
+
     def test_a_day_of_refusals_with_no_actor_fits_a_quarter_of_the_smallest_share(self) -> None:
         # Every request.refused reason a request without a session can cause (docs/security-events.md).
         reasons = ("url_nul", "invalid_host", "untrusted_host", "origin_not_allowed", "https_required",
@@ -1148,10 +1172,13 @@ class RepeatTests(_Isolated):
             done, holder = self.hold_the_handler()
             self.now += security_events.REPEAT_WINDOW_SECONDS
             security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-1")
-            time.sleep(0.2)
+            deadline = time.monotonic() + 10
+            while not security_events._REPEATS._returned and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(security_events._REPEATS._returned)
             done.set()
             holder.join(10)
-            self.now += security_events.REPEAT_RETRY_SECONDS
+            self.now = security_events._REPEATS._retry_at
             deadline = time.monotonic() + 10
             while not any("repeated" in line for line in self.lines()) and time.monotonic() < deadline:
                 time.sleep(0.05)

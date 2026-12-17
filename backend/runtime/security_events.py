@@ -144,8 +144,11 @@ class Policy(NamedTuple):
 
 
 def _whole_in(raw: str, low: int, high: int) -> bool:
+    if not (raw.isascii() and raw.isdigit()):
+        return False
     # The length check keeps int() off digit strings past its conversion limit.
-    return raw.isascii() and raw.isdigit() and len(raw) <= len(str(high)) and low <= int(raw) <= high
+    significant = raw.lstrip("0") or "0"
+    return len(significant) <= len(str(high)) and low <= int(significant) <= high
 
 
 def _explicit_days(environ: Mapping[str, str]) -> Optional[int]:
@@ -930,7 +933,7 @@ class _Repeats:
     ``ANONYMOUS_REPEAT_WINDOW_SECONDS`` instead. The rest of the window becomes one
     line with ``repeated`` and ``since``, written when the window ends, so a
     flood of one event cannot fill the day's share. stderr keeps every event.
-    A key past ``REPEAT_KEYS_MAX`` is written every time.
+    A key past ``REPEAT_KEYS_MAX`` is written every time, except a refusal with no actor.
     """
 
     def __init__(self) -> None:
@@ -958,7 +961,9 @@ class _Repeats:
             lane = self._lanes.setdefault(length, {})
             window = lane.get(key)
             if window is None:
-                if sum(map(len, self._lanes.values())) >= REPEAT_KEYS_MAX:
+                # Refusals with no actor have one key per reason, so the cap never needs to
+                # cover them, and signed-in traffic that fills it cannot lift their limit.
+                if not _anonymous_refusal(key) and sum(map(len, self._lanes.values())) >= REPEAT_KEYS_MAX:
                     return True, token
                 window = lane[key] = _Window(mono)
             if window.written < burst:
@@ -1088,10 +1093,14 @@ REPEAT_KEYS_MAX = 4096
 _REPEATS = _Repeats()
 
 
+def _anonymous_refusal(key: _Key) -> bool:
+    event, _outcome, _reason, actor, _target, _library = key
+    return event == Event.REQUEST_REFUSED.value and actor is None
+
+
 def _repeat_rule(key: _Key) -> tuple[float, int]:
     """The window length and the events the file takes per window for ``key``."""
-    event, _outcome, _reason, actor, _target, _library = key
-    if event == Event.REQUEST_REFUSED.value and actor is None:
+    if _anonymous_refusal(key):
         return ANONYMOUS_REPEAT_WINDOW_SECONDS, ANONYMOUS_REPEAT_BURST
     return REPEAT_WINDOW_SECONDS, REPEAT_BURST
 
