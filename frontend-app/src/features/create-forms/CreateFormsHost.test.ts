@@ -25,7 +25,6 @@ interface StubWindow {
   prksNavigate?: (hash: string, options?: { replace?: boolean; tabId?: string }) => void
   closeModals?: () => void
   parsePersonBirthDeathField?: (text: string) => string | null
-  PERSON_DATE_HELP?: string
   prksCreatePersonDurably?: (payload: { last_name: string; first_name: string }) => Promise<{ entity_id?: string }>
   prksTakePersonIndexCreateTabId?: () => string
   syncPersonAliasesFromNames?: () => void
@@ -77,7 +76,6 @@ describe('create form host', () => {
     delete w.prksNavigate
     delete w.closeModals
     delete w.parsePersonBirthDeathField
-    delete w.PERSON_DATE_HELP
     delete w.prksCreatePersonDurably
     delete w.prksTakePersonIndexCreateTabId
     delete w.syncPersonAliasesFromNames
@@ -435,7 +433,6 @@ describe('create form host', () => {
       if (value === 'bad') return null
       return value
     }
-    w.PERSON_DATE_HELP = 'use a date'
     let created = 0
     w.prksCreatePersonDurably = async (payload) => {
       created += 1
@@ -589,7 +586,6 @@ describe('create form host', () => {
     install()
     const w = stubs()
     w.parsePersonBirthDeathField = (text) => text.trim()
-    w.PERSON_DATE_HELP = 'use a date'
     let resolveCreate: (value: { entity_id: string }) => void = () => {}
     let creates = 0
     w.prksCreatePersonDurably = () => {

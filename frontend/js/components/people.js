@@ -66,7 +66,6 @@ function parsePersonBirthDeathField(text) {
 
 const PERSON_DATE_HELP =
     'Use dd/mm/yyyy (year last; may be negative, e.g. 15/03/-384), yyyy or -yyyy for year only, or 8 digits ddmmyyyy.';
-window.PERSON_DATE_HELP = PERSON_DATE_HELP;
 
 function personMonthName(month) {
     return new Intl.DateTimeFormat(prksI18n.formattingLocale, { month: 'long', timeZone: 'UTC' })
