@@ -903,6 +903,7 @@ export interface MessageParams {
   'folders.panel.add': never
   'folders.panel.addFailed': never
   'folders.panel.added': never
+  'folders.panel.addedNotRefreshed': never
   'folders.panel.done': never
   'folders.panel.files': never
   'folders.panel.filesHelp': never
@@ -916,6 +917,7 @@ export interface MessageParams {
   'folders.panel.moveFolder': never
   'folders.panel.moveHere': never
   'folders.panel.moved': never
+  'folders.panel.movedNotRefreshed': never
   'folders.panel.noDescription': never
   'folders.panel.noFiles': never
   'folders.panel.noMatchingFolders': never
@@ -923,6 +925,7 @@ export interface MessageParams {
   'folders.panel.notFound': never
   'folders.panel.parent': { folder: string | number }
   'folders.panel.pickDestination': never
+  'folders.panel.refreshFolder': never
   'folders.panel.searchDestination': never
   'folders.panel.searchDestinationLabel': never
   'folders.panel.searchFailed': never
