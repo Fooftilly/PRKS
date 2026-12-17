@@ -220,6 +220,32 @@ class CommandLineTests(RootPairingTestCase):
         self.assertIn("refused to start", proc.stderr)
         self.assertNotIn(other, proc.stderr)
 
+    def test_a_refused_statement_of_migrate_is_one_control_refusal_on_stderr(self) -> None:
+        import json
+
+        import psycopg
+
+        cases = (("ledger read", "SELECT ON prks.schema_migrations", "Creating prks.schema_migrations failed."),
+                 ("start generation write", "UPDATE ON prks.instance", "Cannot record the start generation."))
+        for label, privilege, message in cases:
+            with self.subTest(label):
+                name = self.database()
+                root = self.new_root(label.replace(" ", "-"))
+                self.bootstrap(name, root)
+                self.close(name)
+                log = os.path.join(root, "prks-security.log")
+                before = os.path.getsize(log) if os.path.exists(log) else None
+                with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as admin:
+                    admin.execute(f'REVOKE {privilege} FROM "{self.harness.owner}"'.encode())
+                proc = self.prks_app("migrate", "--testing", "--storage-root", root,
+                                     conninfo=self.harness.owner_conninfo(name))
+                self.assertEqual(proc.returncode, 1, proc.stderr)
+                self.assertIn(message, proc.stderr)
+                events = [json.loads(line) for line in proc.stderr.splitlines() if line.startswith("{")]
+                self.assertEqual([(e["process"], e["event"], e["outcome"], e["reason"]) for e in events],
+                                 [("migrate", "control.refused", "refused", "database_privilege")])
+                self.assertEqual(os.path.getsize(log) if os.path.exists(log) else None, before)
+
     def test_worker_bumps_on_the_selected_root_and_stops_on_sigterm(self) -> None:
         name = self.database()
         root = self.new_root()

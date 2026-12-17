@@ -679,16 +679,17 @@ def run_role(role, argv):
             proven = refuse_untested_database(conninfo)
         if proven is not None:
             open_database = proven_database(proven, "web" if role == "migrate" else "worker")
-    from backend.runtime import process_roles
+    from backend.runtime import process_roles, security_events
 
     if role == "migrate":
+        # Its start check records refusals; it never attaches the security log file.
+        security_events.configure("migrate", environ={})
         return process_roles.run_migrate(
             root=root, testing=testing, testing_runtime_conninfo=testing_runtime, open_database=open_database
         )
     configure_malware_scan()
     import logging
 
-    from backend.runtime import security_events
     from backend.runtime.log_config import stderr_handler, stderr_log_level
 
     # The web service owns the root's log policy; the worker follows whatever it stores.

@@ -219,9 +219,10 @@ def _connect(conninfo: str, lock_timeout_ms: int, *, runner: bool) -> psycopg.Co
         conn = psycopg.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
     except psycopg.OperationalError as exc:
         message = refusal(exc, conninfo) or "Cannot connect to the database."
-        raise MigrationError("database_unavailable", message) from None
-    except psycopg.Error:
-        raise MigrationError("database_unavailable", "Cannot connect to the database.") from None
+        raise MigrationError("database_unavailable", message, sqlstate=exc.sqlstate) from None
+    except psycopg.Error as exc:
+        raise MigrationError("database_unavailable", "Cannot connect to the database.",
+                             sqlstate=exc.sqlstate) from None
     try:
         # An empty search_path makes every unqualified name in a schema file an
         # error instead of a silent write to whatever schema comes first.
@@ -254,10 +255,11 @@ def _lock(conn: psycopg.Connection[Any]) -> None:
         raise MigrationError(
             "lock_timeout", "Another schema migration holds the lock; try again later."
         ) from None
-    except psycopg.Error:
+    except psycopg.Error as exc:
         # The server restarted or the waiting session was terminated.
         raise MigrationError(
-            "database_unavailable", "Lost the database connection while waiting for the lock."
+            "database_unavailable", "Lost the database connection while waiting for the lock.",
+            sqlstate=exc.sqlstate,
         ) from None
 
 
@@ -377,6 +379,7 @@ def _apply(conn: psycopg.Connection[Any], schema_file: SchemaFile) -> None:
             "schema_file_failed",
             f"Schema file {schema_file.filename} failed (SQLSTATE {sqlstate}); "
             "nothing from it was applied.",
+            sqlstate=exc.sqlstate,
         ) from None
 
 
@@ -401,15 +404,16 @@ def migrate(
         if prove_target is not None:
             try:
                 prove_target(conn)
-            except psycopg.Error:
+            except psycopg.Error as exc:
                 raise MigrationError(
-                    "database_unavailable", "Could not check that the migration targets the right database."
+                    "database_unavailable", "Could not check that the migration targets the right database.",
+                    sqlstate=exc.sqlstate,
                 ) from None
         try:
             applied = _ensure_ledger(conn)
-        except psycopg.Error:
+        except psycopg.Error as exc:
             raise MigrationError(
-                "schema_file_failed", "Creating prks.schema_migrations failed."
+                "schema_file_failed", "Creating prks.schema_migrations failed.", sqlstate=exc.sqlstate
             ) from None
         credentials = _credentials(conn)
         pending = plan(files, applied)
