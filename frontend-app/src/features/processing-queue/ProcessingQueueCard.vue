@@ -310,8 +310,9 @@ watch(draft, () => {
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="locked" :id-prefix="domId" @apply="applyLookup" />
       <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
       <div class="prks-processing-card__actions">
-        <PrksButton type="submit" icon="save" :compact-label="t('processing.card.saveDraft')" :disabled="!dirty || busy"
-          :busy="action === 'save'" :busy-label="t('processing.card.saving')" data-processing-save />
+        <PrksButton type="submit" :icon="action === 'save' ? 'clock' : 'save'"
+          :compact-label="action === 'save' ? t('processing.card.saving') : t('processing.card.saveDraft')"
+          :disabled="!dirty || busy" :busy="action === 'save'" data-processing-save />
         <PrksButton variant="primary" :disabled="busy"
           :busy="action === 'save-import' || action === 'import' || action === 'batch'"
           :busy-label="action === 'save-import' ? t('processing.card.saving') : t('processing.queue.importing')"
@@ -325,11 +326,13 @@ watch(draft, () => {
           data-processing-preview
           @click="togglePreview"
         />
-        <PrksButton variant="quiet-danger" icon="trash" :compact-label="t('common.action.remove')" :disabled="busy"
-          :busy="action === 'remove'" :busy-label="t('common.status.removing')" data-processing-remove @click="emit('remove')" />
+        <PrksButton variant="quiet-danger" :icon="action === 'remove' ? 'clock' : 'trash'"
+          :compact-label="action === 'remove' ? t('common.status.removing') : t('common.action.remove')"
+          :disabled="busy" :busy="action === 'remove'" data-processing-remove @click="emit('remove')" />
       </div>
       <p class="meta-row" role="status" data-processing-save-status>
-        <template v-if="saveStatus === 'saving'">{{ t('processing.card.saving') }}</template>
+        <template v-if="action === 'remove'">{{ t('common.status.removing') }}</template>
+        <template v-else-if="saveStatus === 'saving'">{{ t('processing.card.saving') }}</template>
         <template v-else-if="dirty">{{ t('processing.card.unsaved') }}</template>
         <template v-else-if="saveStatus === 'saved'">{{ t('processing.card.saved') }}</template>
       </p>
