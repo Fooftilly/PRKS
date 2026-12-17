@@ -1,8 +1,20 @@
 import { mount, flushPromises } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createNewFileState, NEW_FILE_STATE } from './state'
 import NewFileTags from './NewFileTags.vue'
 import '../../../../../frontend/js/research-links.js'
+import uiSource from '../../../../../frontend/js/ui.js?raw'
+
+beforeAll(async () => {
+  const nodeModule = 'node:module'
+  const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
+    createRequire: (url: string) => (id: string) => unknown
+  }
+  createRequire(import.meta.url)('../../../../../frontend/js/combobox-keys.js')
+  // The production tag predicates.
+  window.eval(uiSource)
+})
 
 function setup() {
   const state = createNewFileState()
@@ -21,11 +33,8 @@ describe('New File tag choices', () => {
   it('ranks exact names and aliases before partial matches and does not offer a duplicate tag', async () => {
     vi.stubGlobal('fetchTags', async () => [
       ...Array.from({ length: 45 }, (_, i) => ({ id: String(i), name: `Marsh birds ${i}` })),
-      { id: 'm', name: 'Marsh' },
+      { id: 'm', name: 'Marsh', aliases: ['Wetland'] },
     ])
-    vi.stubGlobal('prksTagMatchesQuery', () => true)
-    vi.stubGlobal('prksTagExactMatch', (tag: { id: string }, query: string) =>
-      tag.id === 'm' && ['marsh', 'wetland'].includes(query))
     const { state, options } = setup()
     const wrapper = mount(NewFileTags, options)
     const input = wrapper.get('#upload-tag-search')
@@ -44,11 +53,67 @@ describe('New File tag choices', () => {
     wrapper.unmount()
   })
 
+  it('folds case like the server, so a spelling variant finds the tag and offers no Create', async () => {
+    vi.stubGlobal('fetchTags', async () => [
+      { id: 's', name: 'Große Straße' },
+      { id: 'w', name: 'Weg', aliases: ['Große Brücke'] },
+    ])
+    const { state, options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get('#upload-tag-search')
+    await input.setValue('GROSSE STRASSE')
+    await flushPromises()
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Große Straße'])
+    await wrapper.get('.result-item').trigger('mousedown')
+    await input.setValue('grosse strasse')
+    await flushPromises()
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Große StraßeAlready added'])
+    await input.setValue('GROSSE BRÜCKE')
+    await flushPromises()
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Große Brücke → Weg'])
+    expect(state.tags.value).toEqual([{ id: 's', name: 'Große Straße' }])
+    wrapper.unmount()
+  })
+
+  it('never acts on an earlier query or opening while the next read is pending', async () => {
+    const pending: Array<() => void> = []
+    const tags = [{ id: 'm', name: 'Marsh' }]
+    vi.stubGlobal('fetchTags', () => new Promise(resolve => { pending.push(() => resolve(tags)) }))
+    const { state, options } = setup()
+    const creates = vi.spyOn(state, 'trackQuickCreate')
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get('#upload-tag-search')
+    await input.setValue('Fen')
+    pending.shift()!()
+    await flushPromises()
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Fen"'])
+
+    await input.setValue('Marsh')
+    const create = wrapper.get('.result-item--create')
+    expect(create.attributes('aria-disabled')).toBe('true')
+    await create.trigger('mousedown')
+    expect(creates).not.toHaveBeenCalled()
+
+    wrapper.vm.reset()
+    await nextTick()
+    expect(wrapper.findAll('.result-item')).toHaveLength(0)
+    await input.trigger('focus')
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Loading…'])
+    for (const key of ['ArrowDown', 'Enter']) {
+      input.element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    }
+    await flushPromises()
+    expect(state.tags.value).toEqual([])
+    expect(creates).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('keeps the shown tags while the next keystroke loads', async () => {
     const pending: Array<() => void> = []
     const tags = [{ id: 'm', name: 'Marsh' }, { id: 'b', name: 'Marsh birds' }]
     vi.stubGlobal('fetchTags', () => new Promise(resolve => { pending.push(() => resolve(tags)) }))
-    const wrapper = mount(NewFileTags, setup().options)
+    const { state, options } = setup()
+    const wrapper = mount(NewFileTags, options)
     const input = wrapper.get('#upload-tag-search')
     await input.setValue('Mar')
     expect(wrapper.text()).toContain('Loading')
@@ -58,9 +123,16 @@ describe('New File tag choices', () => {
     await input.setValue('Marsh b')
     expect(wrapper.text()).not.toContain('Loading')
     expect(wrapper.findAll('.result-item')).toHaveLength(3)
+    await nextTick()
+    const enter = () => input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    enter()
+    await flushPromises()
+    expect(state.tags.value).toEqual([])
     pending.shift()!()
     await flushPromises()
     expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Marsh b"', 'Marsh birds'])
+    enter()
+    expect(state.tags.value).toEqual([{ id: 'b', name: 'Marsh birds' }])
     wrapper.unmount()
   })
 
