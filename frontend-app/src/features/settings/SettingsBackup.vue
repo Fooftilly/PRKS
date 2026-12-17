@@ -352,7 +352,7 @@ onBeforeUnmount(() => {
     </div>
     <p id="prks-backup-restore-status" class="prks-settings-hint" aria-live="polite">{{ restoreStatus() }}</p>
     <div id="prks-backup-verified-panel" class="prks-backup-verified-panel" :class="{ hidden: !verified }">
-      <ul id="prks-backup-summary" class="prks-backup-summary">
+      <ul id="prks-backup-summary" role="list" class="prks-backup-summary">
         <li v-for="row in summaryRows" :key="row.label">{{ t('settings.backup.summaryRow', { label: row.label, value: row.value }) }}</li>
       </ul>
       <PrksButton id="prks-backup-restore-btn" icon="history" :disabled="restoreBusy" @click="openRestoreConfirm">{{ t('settings.restore.submit') }}</PrksButton>
