@@ -4720,10 +4720,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         }
                     }
                     ctx.setEntity('argument', effectiveArgument);
-                    // A freshly rendered route always starts read-only, even if a
-                    // previous mount left an edit session behind.
+                    // Only an internal refresh may resume an unsaved same-record draft.
                     ctx.ui.argumentEditing = false;
                     prksPresentVueRoute(ctx, contentDiv, 'argument-detail', {
+                        internalRefresh: internalRefresh,
                         availability: 'ready',
                         argument: effectiveArgument,
                         argumentId: argumentId,
