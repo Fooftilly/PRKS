@@ -135,6 +135,20 @@ class CommitTests(RestoreTestCase):
         record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
                                        actor=self.actor.user_id, library=self.actor.library_id)
 
+    def test_a_refused_lock_release_after_a_malformed_library_names_no_library(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        archive = self.backup().path
+        self.refuse_unlock_all()
+        for library_id, expected in (("TestLibraryName", None), ("LIB-" + "0" * 32, "LIB-" + "0" * 32)):
+            with self.subTest(library_id=library_id), mock.patch.object(security_events, "record") as record:
+                self.assertEqual(self.refused(archive, "library_missing", library_id=library_id,
+                                              actor=self.actor.user_id).reason, "library_missing")
+                record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                               reason="database_privilege", actor=self.actor.user_id,
+                                               library=expected)
+
     def test_a_refused_lock_release_while_staging_an_upload_is_a_control_refusal_for_the_uploader(self) -> None:
         from backend.domain.maintenance import staged
         from backend.runtime import security_events

@@ -342,6 +342,37 @@ class SetupPhaseTests(SetupTestCase):
         self.assertFalse(os.path.exists(path))
 
 
+    def test_a_refused_ownership_check_in_the_token_file_sweep_is_one_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        name, root = self.database(), self.new_root()
+        token = bootstrap_tokens.new_token()
+        path = bootstrap_tokens.default_token_file(self.environ)
+        os.makedirs(os.path.dirname(path), mode=0o700)
+        bootstrap_tokens.issue_token(self.db(name), token=token)
+        stray = os.path.join(os.path.dirname(path), f".{bootstrap_tokens.TOKEN_FILE_NAME}.own.tmp")
+        with open(stray, "w", encoding="ascii") as handle:
+            handle.write(token.reveal() + "\n")
+        os.chmod(stray, 0o600)
+        real = bootstrap_tokens.issued_here
+
+        def refused(db: Any, held: Any) -> bool:
+            with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as conn:
+                conn.execute(b"REVOKE SELECT ON prks.bootstrap_tokens FROM prks_runtime")
+            return real(db, held)
+
+        with mock.patch.object(bootstrap_tokens, "issued_here", side_effect=refused), \
+                mock.patch.object(security_events, "record") as record:
+            self.assertTrue(self.phase(name, root).complete(parse_request(body(token.reveal()))).created)
+        refusals = [call for call in record.call_args_list if call.args[0] is Event.CONTROL_REFUSED]
+        self.assertEqual(refusals, [mock.call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                              actor=None, library=None)])
+        self.assertTrue(os.path.exists(stray))
+
+
 class SetupHttpTests(SetupTestCase):
     def serve(self, phase: SetupPhase) -> int:
         # Port 0: the listener itself takes a free port, so nothing can take it first.
