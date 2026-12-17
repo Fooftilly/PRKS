@@ -1,8 +1,17 @@
 import { mount, flushPromises } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createNewFileState, NEW_FILE_STATE } from './state'
 import NewFileTags from './NewFileTags.vue'
 import '../../../../../frontend/js/research-links.js'
+
+beforeAll(async () => {
+  const nodeModule = 'node:module'
+  const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
+    createRequire: (url: string) => (id: string) => unknown
+  }
+  createRequire(import.meta.url)('../../../../../frontend/js/combobox-keys.js')
+})
 
 function setup() {
   const state = createNewFileState()
@@ -48,7 +57,8 @@ describe('New File tag choices', () => {
     const pending: Array<() => void> = []
     const tags = [{ id: 'm', name: 'Marsh' }, { id: 'b', name: 'Marsh birds' }]
     vi.stubGlobal('fetchTags', () => new Promise(resolve => { pending.push(() => resolve(tags)) }))
-    const wrapper = mount(NewFileTags, setup().options)
+    const { state, options } = setup()
+    const wrapper = mount(NewFileTags, options)
     const input = wrapper.get('#upload-tag-search')
     await input.setValue('Mar')
     expect(wrapper.text()).toContain('Loading')
@@ -58,9 +68,16 @@ describe('New File tag choices', () => {
     await input.setValue('Marsh b')
     expect(wrapper.text()).not.toContain('Loading')
     expect(wrapper.findAll('.result-item')).toHaveLength(3)
+    await nextTick()
+    const enter = () => input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    enter()
+    await flushPromises()
+    expect(state.tags.value).toEqual([])
     pending.shift()!()
     await flushPromises()
     expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Marsh b"', 'Marsh birds'])
+    enter()
+    expect(state.tags.value).toEqual([{ id: 'b', name: 'Marsh birds' }])
     wrapper.unmount()
   })
 
