@@ -56,6 +56,9 @@ class ArgumentsRouteSurfaceTests(unittest.TestCase):
             page.locator("#prks-modal-confirm-ok").wait_for()
 
         attempt_leave()
+        page.locator(".prks-modal-confirm__panel").evaluate(
+            "panel => Promise.all(panel.getAnimations().map(animation => animation.finished))"
+        )
         for selector in ("#prks-modal-confirm-cancel", "#prks-modal-confirm-ok"):
             self.assertTrue(page.locator(selector).evaluate("""button => {
                 const box = button.getBoundingClientRect()

@@ -9,11 +9,11 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
-import { detailEditOwnerKey, useDetailEditLeave } from '../detail-edit-leave'
 import { argumentDomScopeKey } from './dom-scope'
 import { argumentIntentsKey } from './intents'
 import { useArgumentPendingAction } from './pending-action'
 import { defaultArgumentVerdict } from './match'
+import { detailEditOwnerKey, useDetailEditLeave } from '../detail-edit-leave'
 import { researchMarkdownHtml } from './markdown'
 import {
   argumentEditorDraftFromForm,
