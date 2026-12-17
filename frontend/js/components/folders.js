@@ -142,6 +142,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
     });
     // A catalogue that lands after the user left keeps the text for the next focus.
     if (document.activeElement === input) render();
+    return render;
 }
 
 function prksCollectFolderDescendantIds(folderId, allList) {
@@ -1082,9 +1083,20 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     };
 
     const currentPath = document.getElementById('prks-work-folder-path');
-    let folderRows = await fetchFolders();
+    let folderRows = [];
+    // Inline creation needs a confirmed miss: an unavailable catalogue may still hold the typed name.
+    let catalogued = false;
+    async function readCatalogue() {
+        try {
+            folderRows = await fetchFolders({ requireAvailable: true });
+            catalogued = Array.isArray(folderRows);
+        } catch {
+            catalogued = false;
+        }
+        if (!catalogued) folderRows = [];
+    }
+    await readCatalogue();
     if (typeof prksApplyOwnedWorkEntity === 'function' && !prksApplyOwnedWorkEntity(ctx, wid)) return;
-    if (!Array.isArray(folderRows)) folderRows = [];
     if (folderStill()) prksShowWorkFolderPath(currentPath, work, folderRows);
     // The catalog read can straddle a disconnect; settle again on the result.
     prksApplyWorkFolderOfflineState(ctx);
@@ -1111,13 +1123,15 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     }
 
     let creating = false;
-    prksBindFolderDestination(input, hidden, results, prksFolderChoices(folderRows, new Set()), {
+    let choices = prksFolderChoices(folderRows, new Set());
+    const render = prksBindFolderDestination(input, hidden, results, (...args) => choices(...args), {
         limit: 40,
         changed() {
             prksApplyWorkFolderOfflineState(ctx);
             if (status) status.textContent = '';
         },
         create(rawQ) {
+            if (!catalogued) return;
             const row = document.createElement('div');
             row.className = 'result-item folder-choice result-item--create';
             row.innerHTML = prksIcon('plus');
@@ -1140,6 +1154,30 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             results.appendChild(row);
         },
     });
+    if (!catalogued && status) {
+        status.textContent = prksI18n.t('folders.detail.loadFailed');
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+        retry.textContent = prksI18n.t('common.action.retry');
+        retry.onclick = async () => {
+            retry.disabled = true;
+            await readCatalogue();
+            if (!folderStill() || document.getElementById('prks-work-folder-search') !== input) return;
+            if (!catalogued) {
+                retry.disabled = false;
+                return;
+            }
+            const focused = document.activeElement === retry;
+            retry.remove();
+            status.textContent = '';
+            choices = prksFolderChoices(folderRows, new Set());
+            prksShowWorkFolderPath(currentPath, work, folderRows);
+            if (focused) input.focus();
+            else if (document.activeElement === input) render();
+        };
+        status.after(retry);
+    }
 
     setBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();

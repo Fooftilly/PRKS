@@ -1377,6 +1377,43 @@ class FolderPanelFilingTests(_BrowserE2E):
             message="Enter did not file the Work in the new folder",
         )
 
+    def test_work_folder_creates_nothing_until_the_catalogue_reads(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.evaluate(
+            """() => {
+                const read = window.fetchFolders;
+                window.__restoreFolders = () => { window.fetchFolders = read; };
+                window.fetchFolders = async (options = {}) => {
+                    if (options.requireAvailable) throw new Error('Folder catalogue is unavailable.');
+                    return [];
+                };
+                const create = window.createFolder;
+                window.__creates = 0;
+                window.createFolder = (...args) => { window.__creates += 1; return create(...args); };
+            }"""
+        )
+        page.locator("#prks-work-folder-edit-btn").click()
+        search = page.locator("#prks-work-folder-search")
+        status = page.locator("#prks-work-folder-status")
+        status.filter(has_text="Could not load folders.").wait_for()
+        search.fill("Marsh")
+        search.press("Enter")
+        results = page.locator("#prks-work-folder-results")
+        self.assertEqual(results.locator(".result-item--create").count(), 0)
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
+        page.evaluate("() => window.__restoreFolders()")
+        retry = page.locator("#panel-content").get_by_role("button", name="Retry")
+        retry.click()
+        retry.wait_for(state="detached")
+        self.assertEqual(status.text_content(), "")
+        self.assertEqual(search.input_value(), "Marsh")
+        search.press("ArrowDown")
+        results.locator(".folder-choice", has_text="Field studies").first.wait_for()
+        search.press("Enter")
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["destination"])
+        self.assertEqual(page.evaluate("() => window.__creates"), 0)
+
     def test_move_folder_results_stay_closed_when_focus_left_before_the_catalogue(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         catalogue = re.compile(r".*/api/folders(\?.*)?$")
