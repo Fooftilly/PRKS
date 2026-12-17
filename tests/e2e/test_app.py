@@ -1387,13 +1387,14 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate("id => prksNavigate('#/folders/' + id, { target: 'tile' })", server.ids["source"])
         page.wait_for_function("() => !!window.prksWorkspaceSnapshot()?.secondaryTree?.tabId")
         page.evaluate("() => window.prksWorkspaceFocusTab(window.prksWorkspaceSnapshot().secondaryTree.tabId)")
+        page.locator("#prks-mobile-details-btn").click()
         page.locator("#prks-folder-library-edit-btn").click()
         search = page.locator("#prks-folder-library-add-search")
         search.fill("E2E")
         page.locator("#prks-folder-library-results .folder-choice", has_text=WORK_B_TITLE).wait_for()
         page.locator("#prks-folder-library-add-search + .folder-picker__clear").click()
-        self.assertEqual(search.input_value(), "")
-        self.assertTrue(page.locator("#prks-folder-library-results").is_hidden())
+        self.assertTrue(search.evaluate("el => el === document.activeElement && !el.value"))
+        self.assertEqual(page.locator("#prks-folder-library-results .folder-choice").count(), 0)
         self.assertEqual(library_filter.input_value(), "")
 
     def test_folder_library_shows_current_file_matches_only(self):
