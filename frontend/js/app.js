@@ -1353,13 +1353,23 @@ class PrksQueueSettledDuringRead extends Error {
 /* Reads that keep meeting settling changes give up rather than show a guess. */
 const PRKS_QUEUE_READ_ATTEMPTS = 3;
 
-/** True when an operation still open in `before` is acknowledged or gone in `after`. A server read
- *  between the two may predate that commit, and a gone row may be a commit or a local cancellation. */
+/** True for an operation that can change a Folder, its contents or its catalogue. */
+function prksChangesFolderProjection(op) {
+    return !!op && (op.entity_type === 'folder' || op.operation === 'SET_WORK_FOLDER');
+}
+
+function prksOperationOpen(op) {
+    return op.status !== 'acknowledged' && op.status !== 'conflict' && op.status !== 'discarded';
+}
+
+/** True when a Folder operation still open in `before` is settled or gone in `after`. A server read
+ *  between the two may predate that commit or refusal, and a gone row may be a commit or a local cancellation. */
 function prksQueueSettledDuring(before, after) {
     const now = new Map((after || []).map(op => [op && op.op_id, op]));
-    return (before || []).some(op => op && op.status !== 'acknowledged' && op.status !== 'conflict' &&
-        op.status !== 'discarded' && (!now.has(op.op_id) || now.get(op.op_id).status === 'acknowledged'));
+    return (before || []).some(op => prksChangesFolderProjection(op) && prksOperationOpen(op) &&
+        (!now.has(op.op_id) || !prksOperationOpen(now.get(op.op_id))));
 }
+
 
 /** The queue after a server read that began after `before` was read. Throws PrksQueueSettledDuringRead
  *  when the server read may be stale. null when `strict` and the queue cannot be read; a lenient
