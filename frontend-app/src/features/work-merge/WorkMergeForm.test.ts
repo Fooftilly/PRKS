@@ -124,26 +124,6 @@ describe('Merge dialog', () => {
     expect(rows.map((row) => row.getAttribute('data-work-id'))).toEqual([TARGET.id])
   })
 
-  it('jumps to an unanswered choice and clears answers when changing the target', async () => {
-    await open()
-    answers.push({ status: 200, body: previewPayload() })
-    await pick(TARGET.id)
-    const input = wrapper!.get('#work-merge-target-search')
-    expect(input.isVisible()).toBe(false)
-    await choose('folder', 'target')
-    expect(wrapper!.get('.merge-review-actions [role="status"]').text()).toBe('1 of 2 chosen')
-    await wrapper!.get('.merge-review-actions button').trigger('click')
-    expect(document.activeElement?.closest('fieldset')?.dataset.mergeChoice).toBe('note:research')
-    expect(confirm().disabled).toBe(true)
-    await wrapper!.get('.merge-review-bar button').trigger('click')
-    await flush()
-    expect(document.activeElement).toBe(input.element)
-    expect(input.isVisible()).toBe(true)
-    answers.push({ status: 200, body: previewPayload() })
-    await pick(TARGET.id)
-    expect(wrapper!.get('.merge-review-actions [role="status"]').text()).toBe('0 of 2 chosen')
-  })
-
   it('previews, waits for every answer, merges with the token, then opens the file kept', async () => {
     await open()
     expect(wrapper!.get('#work-merge-confirm-btn').isVisible()).toBe(false)
@@ -483,6 +463,26 @@ describe('Merge dialog', () => {
     expect(JSON.parse(String(init.body))).toEqual({ target_work_id: twin.id })
     expect(document.querySelector('[data-merge-side="target"]')?.textContent).toContain('Grace Hopper · 2001 · W-CCCCCCCC')
     expect(document.querySelector('[data-merge-side="source"]')?.textContent).toContain(SOURCE.id)
+  })
+
+  it('jumps to an unanswered choice and clears answers when changing the target', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    const input = wrapper!.get('#work-merge-target-search')
+    expect(input.isVisible()).toBe(false)
+    await choose('folder', 'target')
+    expect(wrapper!.get('.merge-review-actions [role="status"]').text()).toBe('1 of 2 chosen')
+    await wrapper!.get('.merge-review-actions button').trigger('click')
+    expect(document.activeElement?.closest('fieldset')?.dataset.mergeChoice).toBe('note:research')
+    expect(confirm().disabled).toBe(true)
+    await wrapper!.get('.merge-review-bar button').trigger('click')
+    await flush()
+    expect(document.activeElement).toBe(input.element)
+    expect(input.isVisible()).toBe(true)
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    expect(wrapper!.get('.merge-review-actions [role="status"]').text()).toBe('0 of 2 chosen')
   })
 
   it('lets two notes with one start be compared whole before choosing', async () => {

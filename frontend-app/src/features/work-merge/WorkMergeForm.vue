@@ -12,7 +12,7 @@ import { projectHref } from '../projects/view'
  * difference, and confirms. The merge carries the preview's plan token, so a
  * plan that changed since is refused and previewed again.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
 import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
@@ -195,10 +195,10 @@ function pairRow(work: { id: string, title: string }): { title: string, detail: 
 const summary = () => (preview.value ? mergeSummary(preview.value) : [])
 
 const pane = ref<HTMLElement | null>(null)
-const missing = computed(() => preview.value?.choices.filter(name => !decisions[name]) ?? [])
+const unanswered = () => preview.value?.choices.filter(name => !decisions[name]) ?? []
 
 function nextChoice(): void {
-  const first = missing.value[0]
+  const first = unanswered()[0]
   if (!first) return
   const fields = pane.value?.querySelectorAll<HTMLElement>('[data-merge-choice]')
   const group = Array.from(fields ?? []).find(el => el.dataset.mergeChoice === first)
@@ -503,8 +503,8 @@ defineExpose({ openFor, prepare, loadPreview })
     >{{ t('workMerge.openProject') }}</PrksButton>
     <div v-show="preview" class="merge-review-actions">
       <template v-if="preview && !preview.blocked.length && preview.choices.length">
-        <span role="status">{{ t('workMerge.progress', { done: preview.choices.length - missing.length, total: preview.choices.length }) }}</span>
-        <PrksButton v-if="missing.length" size="sm" :disabled="busy" @click="nextChoice">
+        <span role="status">{{ t('workMerge.progress', { done: preview.choices.length - unanswered().length, total: preview.choices.length }) }}</span>
+        <PrksButton v-if="unanswered().length" size="sm" :disabled="busy" @click="nextChoice">
           {{ t('workMerge.jump') }}
         </PrksButton>
       </template>
