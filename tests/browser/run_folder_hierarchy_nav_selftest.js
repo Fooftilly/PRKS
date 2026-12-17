@@ -204,6 +204,23 @@ const api = loadApi();
     assert('a filing destination changes the structure fingerprint', fp([create, filing('pending')]) !== fp([create]));
 })();
 
+(function testAFolderMovedIntoAnEmptyUncategorizedCountsAsItsChild() {
+    const base = [
+        { id: 'uncat', title: 'Uncategorized', parent_id: null, work_count: 0, child_count: 0 },
+        { id: 'notes', title: 'Notes', parent_id: null, work_count: 1, child_count: 0 },
+    ];
+    const move = status => ({ op_id: 'm', operation: 'SET_FOLDER_FIELD', entity_type: 'folder', entity_id: 'notes',
+        status: status, sequence: 1, payload: { field: 'parent_id', value: 'uncat' } });
+    const uncat = ops => globalThis.prksEffectiveFolders(base, ops).find(row => row.id === 'uncat');
+    assertEq('a pending move counts as a child', uncat([move('pending')]).child_count, 1);
+    assertEq('a refused move counts no child', uncat([move('conflict')]).child_count, 0);
+    assertEq('a cancelled move counts no child', uncat([]).child_count, 0);
+    const listed = ops => globalThis.prksLibraryFolders(globalThis.prksEffectiveFolders(base, ops), null)
+        .map(row => row.id).join(',');
+    assertEq('the parent of a pending move is listed', listed([move('pending')]), 'notes,uncat');
+    assertEq('a refused move leaves it hidden', listed([move('conflict')]), 'notes');
+})();
+
 (function testFolderStructureOpsFingerprint() {
     const fp = api.prksFolderHierarchyOpsFingerprintForTests;
     assertEq('empty ops fingerprint', fp([]), '');

@@ -188,6 +188,17 @@
             const row = byId.get(folderId);
             if (row) byId.set(folderId, Object.assign({}, row, { pending_filings: count }));
         });
+        /* Parent links are complete here, so child counts follow pending creates, moves and deletes. */
+        const children = new Map();
+        byId.forEach(function (row) {
+            if (row && row.parent_id) children.set(row.parent_id, (children.get(row.parent_id) || 0) + 1);
+        });
+        byId.forEach(function (row, folderId) {
+            const count = children.get(folderId) || 0;
+            if (row && Number(row.child_count || 0) !== count) {
+                byId.set(folderId, Object.assign({}, row, { child_count: count }));
+            }
+        });
         const out = Array.from(byId.values()).filter(Boolean);
         /* `work_count` is deliberately NOT adjusted for a pending filing. The
          * count moves between TWO folders, and this projection sees only the
