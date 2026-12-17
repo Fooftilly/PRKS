@@ -223,7 +223,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(store["permissions"], {"contents": "write"})
         self.assertFalse(any(str(step.get("uses", "")).startswith("actions/checkout@") for step in store["steps"]))
         self.assertNotIn("python", json.dumps(store["steps"]))
-        self.assertIn("--no-clobber", json.dumps(store["steps"]))
+        script = " ".join(str(step.get("run", "")) for step in store["steps"])
+        self.assertIn("cp -R --no-clobber", script)
+        self.assertIn("git checkout --quiet --orphan next", script)
+        self.assertIn('--force-with-lease="refs/heads/${DATA_BRANCH}:${lease}"', script)
+
+    def test_the_branch_keeps_the_collector_retention(self):
+        self.assertEqual(self.flow["env"]["RETAIN_DAYS"], str(ci_stats.RETAIN_DAYS))
+        with self.assertRaises(SystemExit):
+            ci_stats.main(["collect", "--out", "/nonexistent", "--day", "2026-12-01",
+                           "--days", str(ci_stats.RETAIN_DAYS + 1)])
 
     def test_it_runs_nightly_and_by_hand_on_master_only(self):
         self.assertEqual(set(self.flow["on"]), {"schedule", "workflow_dispatch"})

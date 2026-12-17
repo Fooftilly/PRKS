@@ -1,9 +1,9 @@
 name: CI statistics
 
-# Each night: every Actions run of the previous UTC day, with its jobs, appended
+# Each night: every Actions run of the previous UTC day, with its jobs, added
 # to the ci-stats branch (scripts/ci/ci_stats.py, docs/wiki/Testing.md "CI
-# statistics"). A stored day is never written again. A manual dispatch on
-# master can backfill earlier days.
+# statistics"). The branch keeps the last RETAIN_DAYS days as one commit. A
+# stored day is never written again. A manual dispatch on master can backfill.
 on:
   schedule:
     # After midnight UTC plus the longest gate run.
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       days:
-        description: "Days to collect, ending yesterday (UTC); stored days are skipped"
+        description: "Days to collect, ending yesterday (UTC), at most 90; stored days are skipped"
         type: string
         default: "1"
 
@@ -24,6 +24,8 @@ concurrency:
 
 env:
   DATA_BRANCH: ci-stats
+  # Keep equal to RETAIN_DAYS in scripts/ci/ci_stats.py.
+  RETAIN_DAYS: "90"
 
 jobs:
   collect:
@@ -92,7 +94,7 @@ jobs:
           if-no-files-found: error
 
   store:
-    name: Append to the data branch
+    name: Store the kept days on the data branch
     needs: collect
     if: ${{ needs.collect.outputs.new == 'true' }}
     runs-on: ubuntu-24.04
@@ -106,40 +108,51 @@ jobs:
           name: ci-stats-days
           path: ${{ runner.temp }}/ci-stats
 
-      - name: Commit and push without overwriting a stored file
+      - name: Replace the branch with one commit of the kept days
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git init --quiet data
-          cd data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for attempt in 1 2 3; do
-            status=0
-            git ls-remote --exit-code --heads "$url" "$DATA_BRANCH" > /dev/null || status=$?
+          store() {
+            rm -rf "$RUNNER_TEMP/data"
+            git init --quiet "$RUNNER_TEMP/data"
+            cd "$RUNNER_TEMP/data"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            local cutoff head lease status=0
+            cutoff="$(date -u -d "-${RETAIN_DAYS} days" +%F)"
+            head="$(git ls-remote --exit-code --heads "$url" "$DATA_BRANCH")" || status=$?
             if [ "$status" -eq 0 ]; then
+              lease="${head%%[[:space:]]*}"
               git fetch --quiet --depth 1 "$url" "$DATA_BRANCH"
-              git checkout --quiet -B "$DATA_BRANCH" FETCH_HEAD
+              git checkout --quiet --detach FETCH_HEAD
             elif [ "$status" -eq 2 ]; then
-              git checkout --quiet --orphan "$DATA_BRANCH"
+              lease=""
             else
-              exit "$status"
+              return 2
             fi
             cp -R --no-clobber "$RUNNER_TEMP/ci-stats/." .
+            find runs rollups -type f | while read -r path; do
+              day="$(basename "$path")"
+              if [[ "${day%%.*}" < "$cutoff" ]]; then rm "$path"; fi
+            done
+            # A single parentless commit: dropped days leave no history behind.
+            git checkout --quiet --orphan next
             git add --all
-            if git diff --cached --quiet; then
-              echo "Nothing new to store."
-              exit 0
-            fi
-            git commit --quiet -m "Add CI statistics from run ${GITHUB_RUN_ID}"
-            if git push --quiet "$url" "HEAD:refs/heads/$DATA_BRANCH"; then
-              exit 0
-            fi
+            git commit --quiet -m "CI statistics from ${cutoff} on (run ${GITHUB_RUN_ID})"
+            git push --quiet --force-with-lease="refs/heads/${DATA_BRANCH}:${lease}" "$url" "HEAD:refs/heads/${DATA_BRANCH}"
+          }
+          for attempt in 1 2 3; do
+            # errexit is ignored in an if or || condition, so a failed fetch
+            # there would push only the new days.
+            set +e
+            (set -e; store)
+            status=$?
+            set -e
+            [ "$status" -ne 0 ] || exit 0
+            [ "$status" -ne 2 ] || exit 2
             echo "Push refused (attempt $attempt); starting again from the branch head."
-            git reset --quiet --hard
-            git clean --quiet -fdx
             sleep $((attempt * 5))
           done
           exit 1

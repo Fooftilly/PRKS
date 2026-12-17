@@ -258,10 +258,11 @@ A new scheduled test workflow must be added to the `workflow_run` list, or named
 Rules:
 
 - A stored day is never written again. The collect job lists the files of the data branch and skips those days. The store job copies new files with `cp --no-clobber`. It is the only job with `contents: write`, and it runs no repository code.
+- The branch keeps the last 90 days (`RETAIN_DAYS`). Each night the store job deletes the files of older days and replaces the branch with one commit that has no parent. It pushes with `--force-with-lease`, so a concurrent change stops the push. Old days leave git history too, so the branch stays near 35 MB.
 - The bookkeeping workflows (`ci_stats.BOOKKEEPING`) start thousands of mostly skipped runs a day. Only the rollup counts them, and their jobs are not read. The jobs of skipped runs are not read either.
 - Reads use the PRKS CI GitHub App token when it is configured (3,000 job lists a day), else the job token (300). Gate runs are read first. A day is `complete` in its rollup only when every listing stayed under GitHub's 1,000-result cap and every run that did work had its jobs read.
 - To classify superseded and flaky runs, the collector reads each gate's runs from the day up to the collection time.
-- To backfill, run the workflow by hand on master with `days`. GitHub keeps run history for a limited time.
+- To backfill, run the workflow by hand on master with `days` (at most 90). GitHub keeps run history for a limited time.
 
 Never merge the `ci-stats` branch into master.
 

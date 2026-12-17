@@ -14,7 +14,8 @@ that did work, and writes two files under ``--out``:
 
 A stored day is never written again: ``--stored`` names the files the data
 branch already holds, and ``collect`` skips those days. The ``ci-stats``
-branch holds the files; ``.github/workflows/ci-stats.yml`` appends each night.
+branch holds the files of the last :data:`RETAIN_DAYS` days as one commit;
+``.github/workflows/ci-stats.yml`` replaces it each night.
 A day is ``complete`` when no listing hit GitHub's result cap and every run
 that did work had its jobs read.
 
@@ -72,6 +73,8 @@ BOOKKEEPING = frozenset({
 # Job lists read per collected day. The App token has 5,000 requests an hour,
 # the job token 1,000 shared with every other job of the repository.
 JOB_READS = {"app": 3000, "job": 300}
+# The data branch keeps this many days. Keep equal to RETAIN_DAYS in .github/workflows/ci-stats.yml.
+RETAIN_DAYS = 90
 PHASES = ("setup", "install", "work", "teardown")
 
 
@@ -310,8 +313,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     now = datetime.now(UTC)
     last = args.day or (now - timedelta(days=1)).date()
-    if last >= now.date() or args.days < 1:
-        parser.error("--day must be before today (UTC) and --days at least 1")
+    if last >= now.date() or not 1 <= args.days <= RETAIN_DAYS:
+        parser.error(f"--day must be before today (UTC) and --days from 1 to {RETAIN_DAYS}")
     stored = set(args.stored.read_text(encoding="utf-8").split()) if args.stored else set()
     repo = os.environ["GITHUB_REPOSITORY"]
     client = GitHubClient.from_env(user_agent="prks-ci-stats")
