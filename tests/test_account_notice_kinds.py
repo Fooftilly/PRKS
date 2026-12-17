@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from backend.api_contract.identity import AccountNotice, DismissNoticesRequest
+from backend.domain.identity import account_notices
 from backend.domain.identity.account_notices import MAX_VERSION, Notice
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +36,10 @@ class NoticeKindTests(unittest.TestCase):
         limits = [rule.max_length for rule in DismissNoticesRequest.model_fields["versions"].metadata
                   if hasattr(rule, "max_length")]
         self.assertEqual(limits, [len(Notice)])
+
+    def test_the_upsert_restarts_after_the_notice_lifetime(self) -> None:
+        self.assertEqual(account_notices.NOTICE_LIFETIME.days, 90)
+        self.assertIn("interval '90 days'", account_notices.UPSERT_SQL)
 
     def test_the_sequence_stops_at_the_highest_exact_browser_number(self) -> None:
         schema = (ROOT / "backend/db/schema/020_identity.sql").read_text(encoding="utf-8")

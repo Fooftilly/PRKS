@@ -38,7 +38,11 @@ watch(settingsOpenCount, () => {
 
 const notices = computed<AccountNotice[]>(() => list.data.value?.notices ?? [])
 const busy = ref(false)
-const error = ref('')
+// A lost answer may hide a dismissal that committed: the error stays only while a version it named is listed.
+const unconfirmed = ref<readonly number[]>([])
+const error = computed(() =>
+  notices.value.some((notice) => unconfirmed.value.includes(notice.version)) ? t('account.notices.dismissFailed') : '',
+)
 
 function text(notice: AccountNotice): string {
   return accountNoticeText(notice, formatters().dateTime(notice.lastAt) || notice.lastAt)
@@ -48,11 +52,11 @@ async function dismiss(): Promise<void> {
   const shown = notices.value
   if (busy.value || shown.length === 0) return
   busy.value = true
-  error.value = ''
+  unconfirmed.value = []
   try {
     await dismissAccountNotices(shown)
   } catch {
-    error.value = t('account.notices.dismissFailed')
+    unconfirmed.value = shown.map((notice) => notice.version)
   } finally {
     busy.value = false
     await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.notices() })

@@ -79,6 +79,22 @@ describe('SettingsAccountNotices', () => {
     expect(wrapper.text()).toContain('PRKS could not dismiss the notices. Try again.')
   })
 
+  it('drops the error when the read after a lost answer shows the dismissal committed', async () => {
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/dismiss')) throw new TypeError('Failed to fetch')
+      reads += 1
+      return new Response(JSON.stringify(reads === 1 ? NOTICES : { notices: [] }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-notices-dismiss').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No security notices.')
+    expect(wrapper.text()).not.toContain('PRKS could not dismiss the notices.')
+  })
+
   it('reads again from the retry after a failed read', async () => {
     let reads = 0
     vi.stubGlobal('fetch', vi.fn(async () => {

@@ -203,6 +203,28 @@ class AccountChangeNoticeTests(NoticeTestCase):
         self.assertEqual(self.notices(owner), {"passkeys_reset": 1})
 
 
+    def test_an_operator_reset_counts_the_waits_already_past_their_time(self) -> None:
+        owner = self.user("Owner")
+        for n in range(3):
+            self.login_password()
+        self.run_sql("UPDATE prks.pending_sign_ins SET created_at = now() - interval '10 minutes',"
+                     " expires_at = now() - interval '5 minutes' WHERE token_sha256 IN"
+                     " (SELECT token_sha256 FROM prks.pending_sign_ins ORDER BY created_at LIMIT 2)")
+        members.operator_reset_passkeys(self.db, "Owner")
+        self.assertEqual(self.notices(owner), {"passkeys_reset": 1, "second_step_missed": 2})
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.pending_sign_ins"), [{"n": 0}])
+
+    def test_a_repeat_after_the_lifetime_starts_the_notice_again(self) -> None:
+        owner = self.user("Owner")
+        self.run_sql("INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
+                     " VALUES (%s, 'password_changed', 4, now() - interval '200 days',"
+                     " now() - interval '91 days', 1)", (owner,))
+        self.db.command(lambda tx: account_notices.add(tx, owner, Notice.PASSWORD_CHANGED))
+        rows: Any = self.run_sql("SELECT count, first_at = last_at AS one, last_at > now() - interval '1 minute'"
+                                 " AS fresh FROM prks.account_notices")
+        self.assertEqual(rows, [{"count": 1, "one": True, "fresh": True}])
+
+
 class DismissTests(NoticeTestCase):
     def versions(self, user_id: str) -> list[int]:
         return [notice.version for notice in self.db.query(lambda tx: account_notices.read(tx, user_id))]
@@ -318,7 +340,7 @@ class LockOrderTests(IdentityTestCase):
             tx.execute("SELECT 1 FROM prks.users WHERE id = %s FOR UPDATE", (user_id,))
             locked.set()
             release.wait(30)
-            tx.execute("WITH gone AS (DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= now()"
+            tx.execute("WITH missed AS (DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= now()"
                        " RETURNING user_id, expires_at) " + account_notices.MISSED_SECOND_STEPS_SQL, (user_id,))
 
         def guarded(work: Callable[[], Any]) -> Callable[[], None]:

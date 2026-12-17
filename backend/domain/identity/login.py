@@ -456,7 +456,7 @@ def _succeed(
         tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
                    (device.digest,))
     tx.execute(
-        "WITH gone AS (DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= clock_timestamp()"
+        "WITH missed AS (DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= clock_timestamp()"
         " RETURNING user_id, expires_at) " + account_notices.MISSED_SECOND_STEPS_SQL,
         (account.user_id,),
     )
@@ -856,9 +856,9 @@ def prune_pending_sign_ins(tx: Transaction, batch: int) -> tuple[int, int]:
         "WITH candidates AS (SELECT p.token_sha256 FROM prks.pending_sign_ins p"
         " JOIN prks.users u ON u.id = p.user_id"
         " WHERE p.expires_at <= now() ORDER BY p.expires_at LIMIT %(batch)s FOR KEY SHARE OF u),"
-        " gone AS (DELETE FROM prks.pending_sign_ins"
+        " missed AS (DELETE FROM prks.pending_sign_ins"
         " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING user_id, expires_at),"
         " noticed AS (" + account_notices.MISSED_SECOND_STEPS_SQL + ")"
-        " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
+        " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM missed) AS deleted",
         {"batch": batch},
     )

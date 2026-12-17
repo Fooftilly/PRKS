@@ -54,20 +54,25 @@ class AccountNotice:
 Notices = tuple[AccountNotice, ...]
 
 
-# Every write of a notice ends with this: a repeat counts up, widens the event times and takes a new seq.
+# Every write of a notice ends with this: a repeat counts up, widens the event times and takes a new seq. A row
+# past its lifetime is gone for the reader, so a new event starts it again, whether or not the prune ran.
+_EXPIRED = "prks.account_notices.last_at <= now() - interval '90 days'"  # NOTICE_LIFETIME
 UPSERT_SQL = (
-    " ON CONFLICT (user_id, kind) DO UPDATE"
-    " SET count = prks.account_notices.count + EXCLUDED.count,"
-    " first_at = LEAST(prks.account_notices.first_at, EXCLUDED.first_at),"
-    " last_at = GREATEST(prks.account_notices.last_at, EXCLUDED.last_at), seq = EXCLUDED.seq"
+    " ON CONFLICT (user_id, kind) DO UPDATE SET"
+    " count = CASE WHEN " + _EXPIRED + " THEN EXCLUDED.count ELSE prks.account_notices.count + EXCLUDED.count END,"
+    " first_at = CASE WHEN " + _EXPIRED + " THEN EXCLUDED.first_at"
+    " ELSE LEAST(prks.account_notices.first_at, EXCLUDED.first_at) END,"
+    " last_at = CASE WHEN " + _EXPIRED + " THEN EXCLUDED.last_at"
+    " ELSE GREATEST(prks.account_notices.last_at, EXCLUDED.last_at) END,"
+    " seq = EXCLUDED.seq"
 )
 
-# Counts the waiting sign-ins a ``gone`` CTE deleted (``RETURNING user_id, expires_at``), per account, at their
-# expiry times: the cleanup can find them long after.
+# Counts the waiting sign-ins of a ``missed`` CTE (``user_id``, ``expires_at``), per account, at their expiry
+# times: the cleanup can find them long after.
 MISSED_SECOND_STEPS_SQL = (
     "INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
     " SELECT user_id, '" + Notice.SECOND_STEP_MISSED.value + "', count(*), min(expires_at), max(expires_at),"
-    " nextval('prks.account_notice_seq') FROM gone GROUP BY user_id" + UPSERT_SQL
+    " nextval('prks.account_notice_seq') FROM missed GROUP BY user_id" + UPSERT_SQL
 )
 
 

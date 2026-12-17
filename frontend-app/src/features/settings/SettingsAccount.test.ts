@@ -106,6 +106,41 @@ describe('SettingsAccount', () => {
       .toEqual(['password_changed'])
   })
 
+  it('reads the notices again when the first read answers after the change', async () => {
+    let changed = false
+    let releaseFirst: () => void = () => {}
+    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve })
+    let noticeReads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(String(url), location.origin).pathname
+      const json = (body: unknown) => new Response(JSON.stringify(body), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+      if (path === '/api/session') return json(SESSION)
+      if (path === '/api/account/sessions') return json({ sessions: [] })
+      if (path === '/api/account/notices') {
+        noticeReads += 1
+        const before = !changed
+        if (noticeReads === 1) {
+          await Promise.race([firstHeld, new Promise((_, reject) => init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError'))))])
+        }
+        return json({ notices: before ? [] : [CHANGED_NOTICE] })
+      }
+      if (path === '/api/account/password') {
+        changed = true
+        return json({ changed: true })
+      }
+      return json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: 'x' })
+    }))
+    const wrapper = await mountPanel()
+    await fill(wrapper)
+    releaseFirst()
+    await flushPromises()
+    expect(wrapper.findAll('#prks-account-notices li').map((row) => row.attributes('data-notice-kind')))
+      .toEqual(['password_changed'])
+  })
+
   it('checks the fields before sending', async () => {
     const fetchMock = answers({ status: 200, body: { changed: true } })
     const wrapper = await mountPanel()
