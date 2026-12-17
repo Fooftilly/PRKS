@@ -347,18 +347,21 @@ def enqueue_library_job_for_host(
     singleton_key: Optional[str] = None,
     priority: int = 0,
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    actor: Optional[str] = None,
 ) -> Optional[uuid.UUID]:
-    """Enqueue a Library job from host maintenance that acts for no actor, in the caller's transaction.
+    """Enqueue a Library job from host maintenance, in the caller's transaction.
 
-    For the checks a process runs at start or on its idle tick, and for the
-    host admin CLI (the Search lane's rebuild and repair, §8.6). The caller
+    For the checks a process runs at start or on its idle tick, for the
+    host admin CLI (the Search lane's rebuild and repair, §8.6), and for a
+    restore's follow-up jobs. ``actor`` is the account whose request the
+    one-off job serves (a signed-in restore); None otherwise. The caller
     holds the Library row lock and read ``library_epoch`` in this same
     transaction, so a restore that advances the epoch later fences the job
     as it fences any other (§11.4). Returns ``None`` on a dedupe hit.
     """
     params = _job_params(
         kind=kind, payload=payload, dedupe_key=dedupe_key, singleton_key=singleton_key,
-        priority=priority, delay=timedelta(0), max_attempts=max_attempts, created_by=None,
+        priority=priority, delay=timedelta(0), max_attempts=max_attempts, created_by=actor,
     )
     with enter_instance_scope(tx, InstanceScope.JOB_QUEUE):
         row = tx.execute(

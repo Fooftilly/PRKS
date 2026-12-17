@@ -458,16 +458,17 @@ def current_folding(scope: LibraryScope) -> str:
 
 
 def enqueue_for_host(tx: Transaction, library_id: str, epoch: int,
-                     scopes: Iterable[str] = SCOPES) -> Optional[uuid.UUID]:
+                     scopes: Iterable[str] = SCOPES, *, actor: Optional[str] = None) -> Optional[uuid.UUID]:
     """Enqueue the rebuild at ``epoch`` in the caller's transaction (host maintenance, restore's R4).
 
     The caller holds the Library row lock and read or set ``epoch`` in the
-    same transaction. None when the same rebuild is already queued.
+    same transaction. ``actor`` is the account whose restore queued it.
+    None when the same rebuild is already queued.
     """
     chosen = scope_key(scopes)
     return queue.enqueue_library_job_for_host(
         tx, library_id, epoch, KIND, {"scopes": chosen},
-        dedupe_key=f"{library_id}:{','.join(chosen)}", singleton_key=f"derived:{library_id}")
+        dedupe_key=f"{library_id}:{','.join(chosen)}", singleton_key=f"derived:{library_id}", actor=actor)
 
 
 _T = TypeVar("_T")
