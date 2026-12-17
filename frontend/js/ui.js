@@ -6210,7 +6210,10 @@ async function mountFolderLibraryAttachControls(folder) {
 
     async function search(query, controller) {
         if (!owns() || controller !== request) return;
-        const rows = await fetchSearch(query, '', { signal: controller.signal });
+        const found = await fetchSearch(query, '', { signal: controller.signal });
+        if (controller !== request || !owns() || input.value.trim() !== query) return;
+        // Membership as this device shows it: a pending filing decides Add, Move here or In this folder.
+        const rows = prksEffectiveWorkFolderRows(found, await prksDurableOperationsOrNone()) || [];
         if (controller !== request || !owns() || input.value.trim() !== query) return;
         const error = prksConsumeApiError(controller.signal);
         if (status) status.textContent = '';
@@ -6262,10 +6265,11 @@ async function mountFolderLibraryAttachControls(folder) {
         dismiss();
         input.focus();
     };
-    // A press on a row's text or the list's scrollbar must not blur the search.
+    // A press anywhere in the list keeps focus in the search: browsers that do
+    // not focus a pressed button would otherwise blur the picker before the click.
     results.onmousedown = event => {
         if (event.button !== 0) return;
-        if (!event.target.closest('button')) event.preventDefault();
+        event.preventDefault();
     };
     results.onkeydown = event => {
         if (event.isComposing) return;
