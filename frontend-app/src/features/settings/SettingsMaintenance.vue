@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { ref, shallowRef } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
-import { textIndexSummary } from './backup-format'
 
+type Outcome = 'neutral' | 'error'
 const reindexBusy = ref(false)
+const reindexTone = ref<Outcome>('neutral')
 const reindexStatus = shallowRef<LiveText>(NO_TEXT)
-const linearizeBusy = ref(false)
-const linearizeStatus = shallowRef<LiveText>(NO_TEXT)
 
 async function rebuildIndex(): Promise<void> {
   if (reindexBusy.value) return
   if (typeof window.prksReindexPdfText !== 'function') {
+    reindexTone.value = 'error'
     reindexStatus.value = () => t('settings.maintenance.textIndex.unavailable')
     return
   }
@@ -20,36 +22,20 @@ async function rebuildIndex(): Promise<void> {
   reindexStatus.value = NO_TEXT
   try {
     const out = await window.prksReindexPdfText()
-    reindexStatus.value = () => textIndexSummary(out)
+    // The worker runs later. The zero counters in this response are not results.
+    if (typeof out.queued !== 'boolean') {
+      reindexTone.value = 'error'
+      reindexStatus.value = () => t('settings.maintenance.textIndex.error')
+      return
+    }
+    reindexTone.value = 'neutral'
+    reindexStatus.value = () => t(out.queued ? 'settings.maintenance.textIndex.queued' : 'settings.maintenance.textIndex.pending')
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+    reindexTone.value = 'error'
     reindexStatus.value = () => message || t('settings.maintenance.textIndex.error')
   } finally {
     reindexBusy.value = false
-  }
-}
-
-async function linearize(): Promise<void> {
-  if (linearizeBusy.value) return
-  if (typeof window.prksLinearizeExistingPdfs !== 'function') {
-    linearizeStatus.value = () => t('settings.maintenance.linearize.unavailable')
-    return
-  }
-  linearizeBusy.value = true
-  linearizeStatus.value = NO_TEXT
-  try {
-    const out = await window.prksLinearizeExistingPdfs(true)
-    const processed = Number(out.processed || 0)
-    const changed = Number(out.changed || 0)
-    const already = Number(out.already_linearized || 0)
-    const skipped = Number(out.skipped || 0)
-    const failed = Number(out.failed || 0)
-    linearizeStatus.value = () => t('settings.maintenance.linearize.done', { processed, changed, already, skipped, failed })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : ''
-    linearizeStatus.value = () => message || t('settings.maintenance.linearize.error')
-  } finally {
-    linearizeBusy.value = false
   }
 }
 </script>
@@ -58,24 +44,40 @@ async function linearize(): Promise<void> {
   <h4 class="prks-settings-panel__title">{{ t('settings.maintenance.title') }}</h4>
   <p class="prks-settings-hint">{{ t('settings.maintenance.intro') }}</p>
   <section class="prks-settings-section" aria-labelledby="prks-settings-pdf-index-heading">
-    <PrksSectionHeader id="prks-settings-pdf-index-heading">{{ t('settings.maintenance.textIndex.heading') }}</PrksSectionHeader>
-    <p class="prks-settings-hint">{{ t('settings.maintenance.textIndex.hint') }}</p>
-    <PrksButton id="prks-reindex-pdf-text-btn" :busy="reindexBusy" :busy-label="t('settings.maintenance.textIndex.busy')" @click="rebuildIndex">
-      {{ t('settings.maintenance.textIndex.action') }}
-    </PrksButton>
-    <p id="prks-reindex-pdf-text-status" class="prks-settings-hint" aria-live="polite">{{ reindexStatus() }}</p>
+    <div class="prks-maintenance-tool">
+      <div>
+        <PrksSectionHeader id="prks-settings-pdf-index-heading">{{ t('settings.maintenance.textIndex.heading') }}</PrksSectionHeader>
+        <p id="prks-reindex-pdf-text-hint" class="prks-settings-hint">{{ t('settings.maintenance.textIndex.hint') }}</p>
+      </div>
+      <PrksButton
+        id="prks-reindex-pdf-text-btn"
+        icon="search"
+        aria-describedby="prks-reindex-pdf-text-hint"
+        :busy="reindexBusy"
+        :busy-label="t('settings.maintenance.textIndex.busy')"
+        @click="rebuildIndex"
+      >{{ t('settings.maintenance.textIndex.action') }}</PrksButton>
+    </div>
+    <div id="prks-reindex-pdf-text-status" role="status">
+      <PrksInlineMessage v-if="reindexStatus()" :tone="reindexTone" class="prks-maintenance-result">
+        <PrksIcon :name="reindexTone === 'neutral' ? 'clock' : 'triangle-alert'" size="nav" aria-hidden="true" />
+        <span>{{ reindexStatus() }}</span>
+      </PrksInlineMessage>
+    </div>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-pdf-linearize-heading">
-    <PrksSectionHeader id="prks-settings-pdf-linearize-heading">{{ t('settings.maintenance.linearize.heading') }}</PrksSectionHeader>
-    <p class="prks-settings-hint">{{ t('settings.maintenance.linearize.hint') }}</p>
-    <PrksButton
-      id="prks-linearize-existing-pdfs-btn"
-      :busy="linearizeBusy"
-      :busy-label="t('settings.maintenance.linearize.busy')"
-      @click="linearize"
-    >
-      {{ t('settings.maintenance.linearize.action') }}
-    </PrksButton>
-    <p id="prks-linearize-existing-pdfs-status" class="prks-settings-hint" aria-live="polite">{{ linearizeStatus() }}</p>
+    <div class="prks-maintenance-tool">
+      <div>
+        <PrksSectionHeader id="prks-settings-pdf-linearize-heading">{{ t('settings.maintenance.linearize.heading') }}</PrksSectionHeader>
+        <p id="prks-linearize-existing-pdfs-hint" class="prks-settings-hint">{{ t('settings.maintenance.linearize.hint') }}</p>
+      </div>
+      <!-- POST /linearize-existing-pdfs always returns 501 for immutable stored PDFs. -->
+      <PrksButton
+        id="prks-linearize-existing-pdfs-btn"
+        icon="lock"
+        aria-describedby="prks-linearize-existing-pdfs-hint"
+        disabled
+      >{{ t('settings.maintenance.linearize.unavailable') }}</PrksButton>
+    </div>
   </section>
 </template>

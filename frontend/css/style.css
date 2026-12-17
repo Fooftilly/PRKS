@@ -9215,6 +9215,36 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     white-space: normal;
     overflow-wrap: anywhere;
 }
+.prks-maintenance-tool {
+    display: grid;
+    gap: var(--space-sm);
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, 30%);
+}
+.prks-maintenance-tool .prks-settings-hint { margin: 0; }
+.prks-maintenance-tool .prks-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.prks-maintenance-result.prks-inline-message {
+    display: flex;
+    gap: var(--space-sm);
+    align-items: flex-start;
+    margin: var(--space-sm) 0 0;
+    padding: var(--space-sm);
+    background: var(--surface-muted);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+}
+.prks-maintenance-result > :first-child {
+    display: inline-flex;
+    flex: none;
+    margin-top: 2px;
+}
+#prks-settings-panel-maintenance { container-type: inline-size; }
+@container (max-width: 29rem) {
+    .prks-maintenance-tool { grid-template-columns: minmax(0, 1fr); }
+}
 /* Settings → Export → Citation style: imported styles (#41). */
 .prks-imported-styles {
     margin-top: 12px;
