@@ -66,6 +66,13 @@ export function linkRoleLabel(role: LinkRole): string {
   return t(LINK_ROLE_LABEL[role])
 }
 
+export function evidenceLabel(role: LinkRole): string {
+  if (role === 'supports') return t('projects.question.supporting')
+  if (role === 'contrary') return t('projects.question.contrary')
+  if (role === 'answer') return t('projects.question.answers')
+  return t('projects.question.related')
+}
+
 export function targetTypeLabel(type: LinkTargetType): string {
   return t(TARGET_TYPE_LABEL[type])
 }
@@ -91,12 +98,16 @@ export function linkLabel(link: Pick<ProjectLink, 'target'>): string {
 export function matchesProjectLink(link: ProjectLink, query: string): boolean {
   const needle = nameFilterKey(query.trim())
   if (!needle) return true
+  return projectLinkFields(link).some(value => value && nameFilterKey(value).includes(needle))
+}
+
+export function projectLinkFields(link: ProjectLink) {
   const passage = link.target.passage
   return [
     linkLabel(link), targetTypeLabel(link.target.type), link.locator, link.note,
     link.target.project_title, passage?.work_title, passage?.quote, passage?.page_label_start, passage?.page_label_end,
     passage && pageReference(passage),
-  ].some(value => value && nameFilterKey(value).includes(needle))
+  ] as const
 }
 
 /** Where a link's target opens. A linked question opens its Project. */
