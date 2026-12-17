@@ -72,12 +72,44 @@ const move = status => ({
 
 (async () => {
     {
-        // A filing appears after the detail read, then sync refuses it during the browse read.
+        // A filing arrives during the detail read, so the browse rows are read after it; sync refuses it during that read.
+        let queueReads = 0;
         let refused = false;
-        const reads = script({ queue: () => [filing(refused ? "conflict" : "pending")], afterBrowse: () => { refused = true; } });
-        const folder = await prksReadAcrossQueue(false, async () => prksProjectFolderDetail(serverFolder(), [], {}));
-        assert.equal(reads.browse, 1, "the late filing read the browse rows");
-        assert.deepEqual(folder.works.map(work => work.id), [WORK_A], "a filing refused during the browse read is not shown");
+        const reads = script({
+            queue: () => (queueReads += 1) === 1 ? [] : [filing(refused ? "conflict" : "pending")],
+            afterBrowse: () => { refused = true; },
+        });
+        let attempts = 0;
+        const folder = await prksReadAcrossQueue(false, async before => {
+            attempts += 1;
+            return prksProjectFolderDetail(serverFolder(), before, {});
+        });
+        assert.equal(reads.browse, 1, "the arriving filing reads the browse rows");
+        assert.equal(attempts, 2, "a filing refused during the browse read projects again");
+        assert.deepEqual(folder.works.map(work => work.id), [WORK_A], "a refused filing is not shown");
+    }
+    {
+        // A filing that arrives during the detail read and stays pending is shown.
+        let queueReads = 0;
+        const reads = script({ queue: () => (queueReads += 1) === 1 ? [] : [filing("pending")] });
+        const folder = await prksReadAcrossQueue(true, async before =>
+            prksProjectFolderDetail(serverFolder(), before, { requireIncoming: true }));
+        assert.equal(reads.browse, 1, "the arriving filing reads the browse rows once");
+        assert.deepEqual(folder.works.map(work => work.id).sort(), [WORK_A, WORK_B], "the arriving filing is shown");
+    }
+    {
+        // A filing that settles during every read gives up after the last attempt.
+        let queueReads = 0;
+        script({ queue: () => (queueReads += 1) % 2 ? [filing("pending")] : [] });
+        let attempts = 0;
+        await assert.rejects(
+            prksReadAcrossQueue(false, async before => {
+                attempts += 1;
+                return prksProjectFolderDetail(serverFolder(), before, {});
+            }),
+            error => error instanceof PrksQueueSettledDuringRead,
+            "the read fails rather than show a guess");
+        assert.equal(attempts, PRKS_QUEUE_READ_ATTEMPTS, "every attempt is used");
     }
     {
         // Sync refuses a pending parent move while the parent catalogue is read.
