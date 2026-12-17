@@ -33,14 +33,27 @@ const activeIndex = computed(() => state.items.indexOf(active.value))
 const previousButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const nextButton = ref<InstanceType<typeof PrksButton> | null>(null)
 
+const batchBar = ref<HTMLElement | null>(null)
+const canStep = computed(() => ({ previous: activeIndex.value > 0, next: activeIndex.value < state.items.length - 1 }))
+
 function step(direction: -1 | 1): void {
   const next = state.items[activeIndex.value + direction]
-  if (!next) return
-  currentId.value = next.id
-  // The pressed button disables at either end; hand focus to its partner.
-  const atEnd = direction < 0 ? activeIndex.value <= 0 : activeIndex.value >= state.items.length - 1
-  if (atEnd) void nextTick(() => (direction < 0 ? nextButton : previousButton).value?.focus())
+  if (next) currentId.value = next.id
 }
+
+// A step button that disables while focused drops focus to the page, whether a
+// step or an import moved the boundary. Runs before the patch, while focus is known.
+watch(canStep, (now) => {
+  const focused = document.activeElement
+  const on = (name: string) => focused instanceof Element && !!focused.closest(`[data-processing-${name}]`)
+  const lost = on('previous') && !now.previous ? 'previous' : on('next') && !now.next ? 'next' : null
+  if (!lost) return
+  void nextTick(() => {
+    const partner = lost === 'previous' ? (now.next ? nextButton : null) : (now.previous ? previousButton : null)
+    if (partner?.value) partner.value.focus()
+    else batchBar.value?.focus()
+  })
+}, { flush: 'pre' })
 
 // Keep the next review in the same slot after an import or removal.
 watch(() => state.items.map(item => item.id), (ids, previous) => {
@@ -209,7 +222,7 @@ onMounted(() => {
       </I18nText>
     </ul>
     <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
-    <div v-if="state.items.length" class="prks-processing-batch">
+    <div v-if="state.items.length" ref="batchBar" class="prks-processing-batch" tabindex="-1">
       <strong>{{ t('processing.queueLabel') }}<template v-if="state.items.length === 1"> · {{ state.items.length }}</template></strong>
       <label class="meta-row">
         <input type="checkbox" :checked="allSelected" :indeterminate="selectedCount > 0 && !allSelected" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
@@ -220,7 +233,7 @@ onMounted(() => {
           ref="previousButton"
           variant="ghost" size="sm" icon="chevron-left"
           :compact-label="t('processing.queue.previous')"
-          :disabled="activeIndex <= 0" data-processing-previous @click="step(-1)"
+          :disabled="!canStep.previous" data-processing-previous @click="step(-1)"
         />
         <span class="meta-row" aria-live="polite" aria-atomic="true" data-processing-position>
           {{ t('processing.queue.position', { current: activeIndex + 1, total: state.items.length }) }}
@@ -229,7 +242,7 @@ onMounted(() => {
           ref="nextButton"
           variant="ghost" size="sm" icon="chevron-right"
           :compact-label="t('processing.queue.next')"
-          :disabled="activeIndex >= state.items.length - 1" data-processing-next @click="step(1)"
+          :disabled="!canStep.next" data-processing-next @click="step(1)"
         />
       </div>
       <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved" data-processing-import-selected @click="queue.importSelected()">
