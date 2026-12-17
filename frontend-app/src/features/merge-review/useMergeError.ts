@@ -1,10 +1,9 @@
-import { ref, useTemplateRef, watch } from 'vue'
+import { ref, type TemplateRef, watch } from 'vue'
 
 /** The sticky submit button can be pressed far above the end of the preview.
  * Reveal the refusal and its optional recovery action once both have rendered. */
-export function useMergeError(messageRef: string) {
+export function useMergeError(errorMessage: TemplateRef<HTMLElement>) {
   const error = ref('')
-  const errorMessage = useTemplateRef<HTMLElement>(messageRef)
   watch(error, (message) => {
     if (!message || !errorMessage.value) return
     errorMessage.value.focus({ preventScroll: true })
