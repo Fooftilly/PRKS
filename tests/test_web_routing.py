@@ -86,10 +86,11 @@ class RouteTableTests(unittest.TestCase):
         self.assertIs(route("POST", "/a", _answer, Body.STREAM, outcome=_OUTCOME).body_kind, Body.STREAM)
 
     def test_the_served_table_builds(self) -> None:
-        # Building it refuses a duplicate; every route lives under /api/ or is a probe.
+        # Building it refuses a duplicate; every route lives under /api/, is a probe or receives CSP reports.
         table = served_routes()
         for one in table.routes:
-            self.assertTrue(one.pattern.startswith(("/api/", "/healthz", "/readyz")), one.pattern)
+            self.assertTrue(one.pattern.startswith("/api/") or one.pattern in ("/healthz", "/readyz", "/csp-report"),
+                            one.pattern)
 
 
 # Mutations without a recovery contract yet (#822). A route leaves this list

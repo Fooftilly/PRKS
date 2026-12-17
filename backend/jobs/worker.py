@@ -5,7 +5,7 @@ claim, then claim and run one job at a time until stopped. Between jobs it
 waits for a ``NOTIFY prks_jobs`` (every enqueue sends one at COMMIT), with a
 poll as the fallback, and on each idle tick it runs the reaper, the idle
 tasks of its registry (each lane's periodic enqueue) and, at most once per
-interval, enqueues the deduplicated ``jobs.prune``. A worker that never
+interval, enqueues the deduplicated ``jobs.prune`` and ``sessions.prune``. A worker that never
 runs out of jobs still ticks between them, at most once per poll interval.
 
 **Start.** The worker claims nothing until its start check says so. The
@@ -64,11 +64,12 @@ import psycopg
 from psycopg import sql
 
 from backend.db.config import load_database_config
-from backend.db.database import Database
+from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
 from backend.db.role_expiry import LOGIN_HINTS, RoleExpiry, read_role_expiries
 from backend.runtime.credential_expiry import CredentialWatch, process_certificates
+from backend.domain.identity import cleanup as identity_cleanup  # importing it registers sessions.prune
 from backend.domain.identity import root_pairing
 from backend.domain.identity.authorization import privilege_refusals_once, record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
@@ -93,6 +94,8 @@ from backend.storage.root_marker import read_marker
 LOGGER = logging.getLogger("prks.jobs")
 
 LISTEN_APPLICATION_NAME = "prks-worker-listen"
+
+_PRUNE_KINDS = (PRUNE_KIND, identity_cleanup.KIND)
 
 # A listener connect gives up after this many seconds, and a stop waits at
 # most _LISTEN_CLOSE_WAIT for the listener thread: a hung connect never holds
@@ -406,14 +409,16 @@ class Worker:
         every = self.settings.prune_every.total_seconds()
         if self._last_prune is not None and now - self._last_prune < every:
             return
-        if self.registry.get(PRUNE_KIND) is None:
+        kinds = [kind for kind in _PRUNE_KINDS if self.registry.get(kind) is not None]
+        if not kinds:
             return
+
+        def enqueue(tx: Transaction) -> None:
+            for kind in kinds:
+                queue.enqueue(tx, kind, dedupe_key=kind, singleton_key=kind, priority=-10)
+
         try:
-            self.db.command(
-                lambda tx: queue.enqueue(
-                    tx, PRUNE_KIND, dedupe_key=PRUNE_KIND, singleton_key=PRUNE_KIND, priority=-10
-                )
-            )
+            self.db.command(enqueue)
         except DatabaseError as exc:
             self._error("prune_enqueue", exc)
             return

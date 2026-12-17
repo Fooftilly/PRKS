@@ -76,7 +76,8 @@ token in the `prks_sign_in` cookie (`HttpOnly`, `SameSite=Strict`,
 `Path=/`, five minutes). The browser asks the person for a passkey of the
 account and sends the answer to `POST /api/login/passkey`. PRKS deletes the
 waiting sign-in first, in its own transaction, so no answer is checked
-twice. Then, in one transaction, it:
+twice. That transaction also marks the login device of the sign-in used.
+Then, in one transaction, it:
 
 1. locks the account and refuses the step when the account was disabled or
    its password changed since the password step;
@@ -543,9 +544,11 @@ session cookie. Passwords and login devices stay. Like every command that
 changes data, it first checks that the database is paired with that data
 root. Add `--testing` for a disposable testing instance.
 
-The `sessions.prune` job (when the job runtime arrives) deletes expired and
-revoked sessions, ended attempt windows and login-device tokens older than a
-year.
+The worker runs the `sessions.prune` job once an hour. It deletes expired
+and revoked sessions, expired waiting sign-ins, attempt windows that started
+more than 1 day ago and login-device tokens older than a year. A
+login-device token that a waiting sign-in names, or that a sign-in used in
+the last five minutes, stays, so the answer can still replace it.
 
 ## Accounts and members
 

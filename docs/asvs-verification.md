@@ -123,9 +123,9 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 79 | 28 | 148 |
+| Verified | 41 | 79 | 29 | 149 |
 | Partial | 13 | 39 | 29 | 81 |
-| Missing | 1 | 1 | 14 | 16 |
+| Missing | 1 | 1 | 13 | 15 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
 | Planned | 0 | 1 | 0 | 1 |
@@ -134,7 +134,7 @@ the Compose acceptance run checks the deployed roles,
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
 120 are verified (67%). Of the 74
-applicable Level 3 rows, 28 are verified. N/A means only that the
+applicable Level 3 rows, 29 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,10 +143,10 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 33 | 2 |
+| Adopt | 32 | 1 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
-| holds | | 1 |
+| holds | | 2 |
 | N/A | | 1 |
 
 `tests/test_asvs_matrix.py` checks both tables against the rows. The
@@ -234,7 +234,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.4.4 | 2 | Partial | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | The row covers every response. Uvicorn's own 400 for an unparsable head (before dispatch, `docs/https.md`) and responses the D4 proxy writes are not covered. Check them on a disposable D4 deployment, or propose an exception for non-renderable error responses | #1786 |
 | 3.4.5 | 2 | Verified | `Referrer-Policy: no-referrer`. `tests/pg/test_server_api_freshness.py` | | |
 | 3.4.6 | 2 | Partial | `frame-ancestors 'none'` on every response `finalize` writes and on the 503 busy answer | Same scope gap as 3.4.4: the pre-dispatch Uvicorn 400 and D4 proxy responses | #1786 |
-| 3.4.7 | 3 | Missing | No `report-to` or `report-uri` directive (`dispatch.CONTENT_SECURITY_POLICY`) | **Adopt:** a bounded, rate-limited report endpoint that logs metadata only, as a security event | #1787 |
+| 3.4.7 | 3 | Verified | Every response names a report location: CSP `report-uri /csp-report` and `report-to csp` with `Reporting-Endpoints` (`dispatch.CONTENT_SECURITY_POLICY`). `POST /csp-report` is public, reads at most 16 KiB, records one `csp.violation` event with the directive name only, and records at most 60 per hour per process (`tests/test_csp_reports.py`) | | #1787 |
 | 3.4.8 | 3 | Missing | No `Cross-Origin-Opener-Policy` header | **Adopt:** `Cross-Origin-Opener-Policy: same-origin` on every HTML response; check the YouTube player and the PDF viewer | #1786 |
 | 3.5.1 | 1 | Verified | Origin and `Sec-Fetch-Site` check on every `/api/` mutation, sign-in included (`session.origin_allowed`). `tests/pg/test_http_admission.py`, `test_http_trust.py` | | |
 | 3.5.2 | 1 | N/A | PRKS does not rely on CORS preflight; 3.5.1 applies | | |
@@ -524,7 +524,7 @@ added; reassess them then.
 | 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784, #1787 |
 | 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
-| 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 daily copies by default; staged uploads 1 hour after verification and Settings archives 24 hours after the backup finished, removed by the worker; research never pruned; a saved remote image that no content names is dropped by the weekly `remote_images.prune` (not within 1 day of its save) and its bytes by object cleanup, so a backup taken before that still holds it | **Adopt:** a scheduled cleanup job for ended identity rows (#1787: sessions, waiting sign-ins, login devices and limiter windows are refused at read; prune functions exist, but no job runs them), browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1787, #1784 |
+| 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 daily copies by default; staged uploads 1 hour after verification and Settings archives 24 hours after the backup finished, removed by the worker; ended sessions, waiting sign-ins, login devices and limiter windows deleted by the hourly `sessions.prune` job (`tests/pg/test_sessions.py`, `tests/pg/test_jobs_worker.py`); research never pruned; a saved remote image that no content names is dropped by the weekly `remote_images.prune` (not within 1 day of its save) and its bytes by object cleanup, so a backup taken before that still holds it | **Adopt:** browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1784 |
 | 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by namespace, name, size and SHA-256, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
 | 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies, member setup-code answers | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
@@ -567,7 +567,7 @@ added; reassess them then.
 | 16.2.4 | 2 | Partial | Security events: one JSON object per line with fixed fields (`docs/security-events.md`). A write or rollover first cuts a line left incomplete, only after a complete read; a rollover is one rename, so a retry never repeats a line. `tests/test_security_events.py` (`TornWriteTests`, rollover tests) | Operational lines stay `key=value` | #1787 |
 | 16.2.5 | 2 | Verified | Tokens, passwords and content never logged (`log_safety.py`). `tests/test_logging_privacy.py` | | |
 | 16.3.1 | 2 | Verified | `auth.sign_in` for every sign-in outcome (success, failure, throttled), `auth.password_change`, `account.setup_code` (the host operator's code has reason `operator`; an owner's code has reason `reset` for an account with a password and no reason for a first password; `auth.password_setup` records the spend), `auth.sessions_end`, `auth.login_unlock`, `auth.sign_out`, `auth.password_setup`, the account and membership changes (`account.*`, `member.*`: success, refusal including invalid input, and `failure`/`unavailable`, with only the ids the command found; `tests/pg/test_members.py` `AuditTests`), setup token refusals (malformed ones too, in the browser and in `admin bootstrap`, a malformed or foreign default token file in headless `issue-token`, and `already_ready`), and operator commands and setup steps whose database call failed (`failure`/`unavailable`). `tests/pg/test_security_event_wiring.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_bootstrap_tokens.py` (`SetupOutcomeTests`), `tests/pg/test_admin_*.py` (`test_cli_credential_refusals_are_recorded_once`, `test_headless_token_file_refusals_are_recorded_once`), `tests/pg/test_admin_members.py` | | |
-| 16.3.2 | 2 | Verified | `access.refused` with actor and Library for every `forbidden` or `not_authenticated` admission refusal of a signed-in request (`backend/api/session.py`), for a refusal inside a route after admission (`session.route_failure`, a concurrent membership change) and for a refused item of a batch import (`processing/commands.py`); `step_up_required` too. `tests/pg/test_security_event_wiring.py`, `tests/pg/test_http_account_factors.py` | L3 condition (log every authorization decision and sensitive access): **Adopt** in #1787 | #1787 |
+| 16.3.2 | 2 | Verified | `access.refused` with actor and Library for every `forbidden` or `not_authenticated` admission refusal of a signed-in request (`backend/api/session.py`), for a refusal inside a route after admission (`session.route_failure`, a concurrent membership change) and for a refused item of a batch import (`processing/commands.py`) and for a reader's image cache fill, served uncached (`api/remote_images.py`, `api/persons.py`); `step_up_required` too. `access.granted` for every admitted request, every identity route that authorizes a session, every image cache fill (`edit_library`) and every Library job attempt (`backend/jobs/runner.py`, once per attempt), every backup job before it reads the Library (`admin_library`, `backend/domain/maintenance/backup.py`), with its capability, actor and Library: about 15 to 80 µs per request, and the file collapses repeats (`tests/pg/test_security_event_wiring.py` `test_every_admitted_request_is_one_grant_with_its_capability`, `test_an_image_cache_fill_records_its_own_edit_decision_once`, `tests/pg/test_http_account_factors.py`, `tests/pg/test_jobs_runner.py` `GrantEventTests`, `tests/pg/test_http_search.py` `test_a_rebuild_queued_by_a_signed_in_request_runs_for_that_account`, `tests/pg/test_restore_jobs.py` `RestoreActorTests`, `tests/pg/test_backup_entry_points.py` originator tests) | L3 condition (log every authorization decision and sensitive access): holds | |
 | 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. `request.refused` for a request target with NUL, a bad or foreign `Host`, a refused `Origin` or `Sec-Fetch-Site`, plain HTTP where HTTPS is required, and a body no PRKS client sends (media type, length, size, JSON) (`dispatch.py`, `upload_body.body_refused`, `session.refused_request`). Repeats collapse to one `repeated` line in the file (`docs/security-events.md`). `tests/pg/test_security_event_wiring.py`, `tests/test_security_events.py` (`RepeatTests`) | Field and contract validation refusals (400) stay process lines | #1787 |
 | 16.3.4 | 2 | Partial | Unhandled errors logged by type and route. `control.refused` for a provider certificate that fails verification (`lookup_tls`, `oembed_tls`, `image_tls`), a clamd address or TLS refusal (`clamd_address`, `clamd_tls`) and a statement PostgreSQL refuses for privilege (`database_privilege`, SQLSTATE 42501), from web routes, the worker (every job handler and its heartbeat, in the job runner, and every worker step), the start check and `admin` commands. `tests/test_control_refusals.py`, `tests/pg/test_security_event_wiring.py`, `tests/pg/test_admin_unlock_login.py`, `tests/pg/test_jobs_worker.py`, `tests/pg/test_jobs_runner.py` | A PostgreSQL TLS failure shows as an unreachable database, not as a control failure | #1787 |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
@@ -855,7 +855,7 @@ implementation work.
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2). Open: field validation refusals, PostgreSQL TLS failures, a deployment without forwarding (16.4.3), the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
+| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7). Open: field validation refusals, PostgreSQL TLS failures, a deployment without forwarding (16.4.3), user notices (6.3.5, 6.3.7) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
@@ -922,7 +922,7 @@ criteria with negative tests. Where an owner is already in the order of
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1784 | 8.3.2, 14.2.7 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
-| #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7 (identity cleanup job), 16.3.2 (L3 condition) |
+| #1787 | 6.3.5, 6.3.7 |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |

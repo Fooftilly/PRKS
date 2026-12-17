@@ -76,6 +76,8 @@ class RequestBody:
     description: str = ""
     media_type: str = JSON
     required: bool = True
+    #: Further media types, each with its own schema.
+    alternatives: tuple[tuple[str, Schema], ...] = ()
 
 
 @dataclass(frozen=True)
