@@ -145,7 +145,8 @@
     "unavailable": "This device has no copy, and PRKS did not answer."
   },
   "references": {
-    "title": "In Research Projects"
+    "title": "In Research Projects",
+    "missing": "This reference is no longer in the project."
   },
   "leave": {
     "title": "Discard Research Project changes?",

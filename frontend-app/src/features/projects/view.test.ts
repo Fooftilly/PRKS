@@ -108,7 +108,7 @@ describe('Research Project view helpers', () => {
           target: { type: 'question', id: 'RQ-9', label: 'Q', kind: 'question', project_id: 'RP 2', project_title: 'Other' },
         }),
       ),
-    ).toBe('#/projects/RP%202')
+    ).toBe('#/projects/RP%202?question=RQ-9')
   })
 
   it('opens a linked Passage in its Work and lists Passages after Arguments', () => {
