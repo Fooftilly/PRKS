@@ -315,7 +315,18 @@ The operator MUST:
   `control.refused`, `backup.*` and `log.capacity` as the deployment needs.
 
 The syslog driver keeps up to 4 MiB in memory while the server is slow, then
-drops lines. The file in the data root keeps them. A service does not start
+drops lines. A dropped line can be recovered only from `prks-security.log`, and
+only when the file recorded it. The file does not record:
+
+- events past the day's share of `PRKS_SECURITY_LOG_MAX_BYTES` (after the
+  `log.capacity` event);
+- events of a process before it attaches the file, and every event of
+  `migrate`, which writes to stderr only;
+- the events past the first 20 of a group in 60 seconds (the `repeated`
+  line counts them, see Repeated events).
+
+A line dropped in one of these cases is lost for good. During a collector
+outage, rely only on the events the file holds. A service does not start
 when the log server is unreachable or untrusted at start.
 
 ## Not recorded yet
