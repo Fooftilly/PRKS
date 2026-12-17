@@ -919,10 +919,10 @@ _Due = tuple[_Key, int, datetime, datetime]
 
 
 class _Repeats:
-    """The file takes at most ``REPEAT_BURST`` events with the same fields per window.
+    """The file takes at most ``REPEAT_BURST`` events with the same fields per ``REPEAT_WINDOW_SECONDS``.
 
-    The window is ``REPEAT_WINDOW_SECONDS``, or ``ANONYMOUS_REPEAT_WINDOW_SECONDS``
-    for a request refused before admission. The rest of the window becomes one
+    A request refused with no actor gets ``ANONYMOUS_REPEAT_BURST`` per
+    ``ANONYMOUS_REPEAT_WINDOW_SECONDS`` instead. The rest of the window becomes one
     line with ``repeated`` and ``since``, written when the window ends, so a
     flood of one event cannot fill the day's share. stderr keeps every event.
     A key past ``REPEAT_KEYS_MAX`` is written every time.
@@ -949,13 +949,14 @@ class _Repeats:
         with self._lock:
             mono = _monotonic()
             token = self._hold(self._take_returned() + self._due(mono))
-            lane = self._lanes.setdefault(_window_seconds(key), {})
+            length, burst = _repeat_rule(key)
+            lane = self._lanes.setdefault(length, {})
             window = lane.get(key)
             if window is None:
                 if sum(map(len, self._lanes.values())) >= REPEAT_KEYS_MAX:
                     return True, token
                 window = lane[key] = _Window(mono)
-            if window.written < REPEAT_BURST:
+            if window.written < burst:
                 window.written += 1
                 return True, token
             # Writers can arrive out of time order.
@@ -1073,19 +1074,21 @@ class _Repeats:
 
 
 REPEAT_WINDOW_SECONDS = 60.0
-# Anyone can cause a refusal before admission: a day of them must stay a small part of the smallest daily share.
+# Anyone can cause a refusal with no actor: a day of them must stay a small part of the smallest daily share.
 ANONYMOUS_REPEAT_WINDOW_SECONDS = 3600.0
+ANONYMOUS_REPEAT_BURST = 5
 REPEAT_RETRY_SECONDS = 1.0
 REPEAT_BURST = 20
 REPEAT_KEYS_MAX = 4096
 _REPEATS = _Repeats()
 
 
-def _window_seconds(key: _Key) -> float:
+def _repeat_rule(key: _Key) -> tuple[float, int]:
+    """The window length and the events the file takes per window for ``key``."""
     event, _outcome, _reason, actor, _target, _library = key
     if event == Event.REQUEST_REFUSED.value and actor is None:
-        return ANONYMOUS_REPEAT_WINDOW_SECONDS
-    return REPEAT_WINDOW_SECONDS
+        return ANONYMOUS_REPEAT_WINDOW_SECONDS, ANONYMOUS_REPEAT_BURST
+    return REPEAT_WINDOW_SECONDS, REPEAT_BURST
 
 
 def _repeat_lines(due: list[_Due]) -> list[str]:
