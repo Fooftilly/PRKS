@@ -220,14 +220,30 @@ class CommandLineTests(RootPairingTestCase):
         self.assertIn("refused to start", proc.stderr)
         self.assertNotIn(other, proc.stderr)
 
-    def test_a_refused_statement_of_migrate_is_one_control_refusal_on_stderr(self) -> None:
+    def test_a_refused_statement_of_a_role_start_is_one_control_refusal_on_stderr(self) -> None:
         import json
 
         import psycopg
 
-        cases = (("ledger read", "SELECT ON prks.schema_migrations", "Creating prks.schema_migrations failed."),
-                 ("start generation write", "UPDATE ON prks.instance", "Cannot record the start generation."))
-        for label, privilege, message in cases:
+        owner, runtime = f'"{self.harness.owner}"', "prks_runtime"
+        refused = [("control.refused", "refused", "database_privilege")]
+        # (label, role, admin statements, exit status, message, events)
+        cases = (
+            ("ledger read", "migrate", [f"REVOKE SELECT ON prks.schema_migrations FROM {owner}"], 1,
+             "Creating prks.schema_migrations failed.", refused),
+            ("start generation write", "migrate", [f"REVOKE UPDATE ON prks.instance FROM {owner}"], 1,
+             "Cannot record the start generation.", refused),
+            ("setup state read", "migrate", [f"REVOKE SELECT ON prks.instance FROM {owner}",
+                                             f"GRANT SELECT (testing) ON prks.instance TO {owner}"], 1,
+             "the database cannot be reached.", refused),
+            ("migrate testing check", "migrate", [f"REVOKE SELECT ON prks.instance FROM {owner}"], 2,
+             "Could not check that the database is a testing database.", refused),
+            ("worker testing check", "worker", [f"REVOKE SELECT ON prks.instance FROM {runtime}"], 2,
+             "Could not check that the database is a testing database.", refused),
+            ("non-testing instance", "worker", ["UPDATE prks.instance SET testing = false"], 2,
+             "holds a non-testing PRKS instance", []),
+        )
+        for label, role, statements, status, message, expected in cases:
             with self.subTest(label):
                 name = self.database()
                 root = self.new_root(label.replace(" ", "-"))
@@ -236,14 +252,15 @@ class CommandLineTests(RootPairingTestCase):
                 log = os.path.join(root, "prks-security.log")
                 before = os.path.getsize(log) if os.path.exists(log) else None
                 with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as admin:
-                    admin.execute(f'REVOKE {privilege} FROM "{self.harness.owner}"'.encode())
-                proc = self.prks_app("migrate", "--testing", "--storage-root", root,
-                                     conninfo=self.harness.owner_conninfo(name))
-                self.assertEqual(proc.returncode, 1, proc.stderr)
+                    for statement in statements:
+                        admin.execute(statement.encode())
+                conninfo = self.harness.owner_conninfo(name) if role == "migrate" else self.harness.conninfo(name)
+                proc = self.prks_app(role, "--testing", "--storage-root", root, conninfo=conninfo)
+                self.assertEqual(proc.returncode, status, proc.stderr)
                 self.assertIn(message, proc.stderr)
                 events = [json.loads(line) for line in proc.stderr.splitlines() if line.startswith("{")]
-                self.assertEqual([(e["process"], e["event"], e["outcome"], e["reason"]) for e in events],
-                                 [("migrate", "control.refused", "refused", "database_privilege")])
+                self.assertEqual([(e["event"], e["outcome"], e["reason"]) for e in events], expected)
+                self.assertTrue(all(e["process"] == role for e in events))
                 self.assertEqual(os.path.getsize(log) if os.path.exists(log) else None, before)
 
     def test_worker_bumps_on_the_selected_root_and_stops_on_sigterm(self) -> None:

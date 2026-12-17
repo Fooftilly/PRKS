@@ -158,7 +158,8 @@ def run_migrate(
         except RootPairingRefused as exc:
             print(f"migrate: refused to start: {exc.message}", file=err)
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, None)
             print("migrate: the database cannot be reached.", file=err)
             return EXIT_REFUSED
     if started.status is root_pairing.StartStatus.SETUP_PENDING:
