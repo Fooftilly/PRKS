@@ -12,9 +12,10 @@ import { projectHref } from '../projects/view'
  * difference, and confirms. The merge carries the preview's plan token, so a
  * plan that changed since is refused and previewed again.
  */
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
+import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -186,6 +187,18 @@ function pickTarget(row: TargetOption): void {
   void loadPreview(row.key)
 }
 
+async function changeTarget(): Promise<void> {
+  if (busy.value || !preview.value) return
+  clearPreview()
+  error.value = ''
+  notice.value = ''
+  setFieldValue(SEARCH_ID, '')
+  quietFocus = false
+  const mine = request
+  await nextTick()
+  if (mine === request && !openerMovedOn()) document.getElementById(SEARCH_ID)?.focus()
+}
+
 function onSearchInput(): void {
   clearPreview()
   error.value = ''
@@ -202,6 +215,18 @@ function pairRow(work: { id: string, title: string }): { title: string, detail: 
   return { title: work.title || work.id, detail: workDetail(row ?? { id: work.id }) }
 }
 const summary = () => (preview.value ? mergeSummary(preview.value) : [])
+
+const pane = ref<HTMLElement | null>(null)
+const missing = computed(() => preview.value?.choices.filter(name => !decisions[name]) ?? [])
+
+function nextChoice(): void {
+  const first = missing.value[0]
+  if (!first) return
+  const fields = pane.value?.querySelectorAll<HTMLElement>('[data-merge-choice]')
+  const group = Array.from(fields ?? []).find(el => el.dataset.mergeChoice === first)
+  group?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+  group?.scrollIntoView?.({ block: 'start' })
+}
 
 function ready(): boolean {
   const plan = preview.value
@@ -415,12 +440,12 @@ defineExpose({ openFor, prepare, loadPreview })
 </script>
 
 <template>
-  <div class="form-pane prks-work-merge">
-    <I18nText tag="p" class="modal-helper" :keypath="preview ? 'workMerge.intro' : 'workMerge.pickSource'">
-      <template #file><strong>{{ source?.title || preview?.source.title || t('workMerge.thisFile') }}</strong></template>
+  <div ref="pane" class="form-pane prks-work-merge">
+    <I18nText v-if="!preview" tag="p" class="modal-helper" keypath="workMerge.pickSource">
+      <template #file><strong>{{ source?.title || t('workMerge.thisFile') }}</strong></template>
     </I18nText>
-    <label for="work-merge-target-search">{{ t('workMerge.keep') }}</label>
-    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+    <label v-show="!preview" for="work-merge-target-search">{{ t('workMerge.keep') }}</label>
+    <div v-show="!preview" class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
         <input
@@ -468,18 +493,14 @@ defineExpose({ openFor, prepare, loadPreview })
     <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
 
     <template v-if="preview">
-      <dl class="prks-work-merge__pair" data-prks-role="work-merge-pair">
-        <dt>{{ t('workMerge.goesAway') }}</dt>
-        <dd data-merge-side="source">
-          <span class="prks-work-merge__label">{{ pairRow(preview.source).title }}</span>
-          <span class="prks-work-merge__detail">{{ pairRow(preview.source).detail }}</span>
-        </dd>
-        <dt>{{ t('workMerge.kept') }}</dt>
-        <dd data-merge-side="target">
-          <span class="prks-work-merge__label">{{ pairRow(preview.target).title }}</span>
-          <span class="prks-work-merge__detail">{{ pairRow(preview.target).detail }}</span>
-        </dd>
-      </dl>
+      <MergeReviewPair
+        data-prks-role="work-merge-pair"
+        :search-id="SEARCH_ID"
+        :target="pairRow(preview.target)"
+        :source="pairRow(preview.source)"
+        :busy="busy"
+        @change="changeTarget"
+      />
       <ul class="prks-work-merge__summary" data-prks-role="work-merge-summary">
         <li v-for="line in summary()" :key="line">{{ line }}</li>
       </ul>
@@ -491,6 +512,7 @@ defineExpose({ openFor, prepare, loadPreview })
         :key="decision.name"
         class="prks-work-merge__decision"
         :data-merge-choice="decision.name"
+        :disabled="busy"
       >
         <legend class="prks-field__label">{{ decision.label }}</legend>
         <label v-for="option in decision.options" :key="option.value" class="prks-work-merge__option">
@@ -506,9 +528,9 @@ defineExpose({ openFor, prepare, loadPreview })
         <details v-if="decision.compare" class="prks-work-merge__compare" data-merge-compare>
           <summary>{{ t('workMerge.compare') }}</summary>
           <div class="prks-work-merge__notes">
-            <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
+            <p class="prks-field__label">{{ t('workMerge.targetNotes') }}</p>
             <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
-            <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
+            <p class="prks-field__label">{{ t('workMerge.sourceNotes') }}</p>
             <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
           </div>
         </details>
@@ -518,6 +540,7 @@ defineExpose({ openFor, prepare, loadPreview })
         :key="group.manifestation_id"
         class="prks-work-merge__decision"
         :data-merge-version-group="group.manifestation_id"
+        :disabled="busy"
       >
         <legend class="prks-field__label">{{ group.label }}</legend>
         <label v-for="version in group.choices" :key="version.choice" class="prks-work-merge__option">
@@ -541,14 +564,21 @@ defineExpose({ openFor, prepare, loadPreview })
       data-prks-role="work-merge-open-project"
       @click="openBlockingProject"
     >{{ t('workMerge.openProject') }}</PrksButton>
-    <PrksButton
-      v-show="preview"
-      id="work-merge-confirm-btn"
-      variant="danger"
-      :busy="busy"
-      :busy-label="t('workMerge.merging')"
-      :disabled="!ready()"
-      @click="onMerge"
-    >{{ t('workMerge.merge') }}</PrksButton>
+    <div v-show="preview" class="merge-review-actions">
+      <template v-if="preview && !preview.blocked.length && preview.choices.length">
+        <span role="status">{{ t('workMerge.progress', { done: preview.choices.length - missing.length, total: preview.choices.length }) }}</span>
+        <PrksButton v-if="missing.length" size="sm" :disabled="busy" @click="nextChoice">
+          {{ t('workMerge.jump') }}
+        </PrksButton>
+      </template>
+      <PrksButton
+        id="work-merge-confirm-btn"
+        variant="danger"
+        :busy="busy"
+        :busy-label="t('workMerge.merging')"
+        :disabled="!ready()"
+        @click="onMerge"
+      >{{ t('workMerge.merge') }}</PrksButton>
+    </div>
   </div>
 </template>

@@ -497,7 +497,7 @@ class DesignSystemContractTests(unittest.TestCase):
     def test_merge_pair_marks_the_kept_record_without_low_contrast_accent(self):
         css = _read(_CSS)
         kept = _group(
-            r"\.prks-work-merge__pair dt:last-of-type,\s*"
+            r"\.prks-work-merge__pair dt:first-of-type,\s*"
             r"\.prks-work-merge__pair \[data-merge-side=\"target\"\] \.prks-work-merge__label \{([^}]*)\}",
             css,
             "kept record rule",

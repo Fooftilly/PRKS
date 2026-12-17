@@ -213,6 +213,10 @@ export interface MessageParams {
   'common.filterAll': never
   'common.kind.concept': never
   'common.kind.position': never
+  'common.mergeReview.change': never
+  'common.mergeReview.kept': never
+  'common.mergeReview.removed': never
+  'common.mergeReview.title': never
   'common.noResults': never
   'common.noTags': never
   'common.noneYet': never
@@ -1573,6 +1577,7 @@ export interface MessageParams {
   'personGroups.save.saveFailed': never
   'personGroups.save.scopeBusy': never
   'personMerge.aliases': { aliases: string | number }
+  'personMerge.droppedValue': never
   'personMerge.field.about': never
   'personMerge.field.birthDate': never
   'personMerge.field.deathDate': never
@@ -1583,10 +1588,8 @@ export interface MessageParams {
   'personMerge.field.linkStanford': never
   'personMerge.field.linkWikipedia': never
   'personMerge.field.linksOther': never
-  'personMerge.goesAway': never
-  'personMerge.intro': { person: string | number }
   'personMerge.keep': never
-  'personMerge.kept': never
+  'personMerge.keptValue': never
   'personMerge.listFailed': never
   'personMerge.loadFailed': never
   'personMerge.merge': never
@@ -1609,7 +1612,6 @@ export interface MessageParams {
   'personMerge.summary.aliases': { aliases: string | number }
   'personMerge.summary.credits': { count: number }
   'personMerge.summary.drafts': { count: number; target: string | number }
-  'personMerge.summary.dropped': { field: string | number; kept: string | number; target: string | number; value: string | number }
   'personMerge.summary.filled': { field: string | number; target: string | number; value: string | number }
   'personMerge.summary.groups': { groups: string | number }
   'personMerge.summary.links': { source: string | number; target: string | number }
@@ -3311,15 +3313,12 @@ export interface MessageParams {
   'workMerge.excerpt': { count: string | number; shown: string | number; start: string | number }
   'workMerge.field.abstract': never
   'workMerge.field.title': never
-  'workMerge.goesAway': never
   'workMerge.inherit': { field: string | number; value: string | number }
-  'workMerge.intro': { file: string | number }
+  'workMerge.jump': never
   'workMerge.keep': never
   'workMerge.keepBoth': never
   'workMerge.keepBothDetail': never
   'workMerge.keepOwn': { field: string | number; value: string | number }
-  'workMerge.keepSide': { title: string | number }
-  'workMerge.kept': never
   'workMerge.label.authorText': never
   'workMerge.label.folder': never
   'workMerge.label.playlist': never
@@ -3331,10 +3330,10 @@ export interface MessageParams {
   'workMerge.merging': never
   'workMerge.noResults': never
   'workMerge.none': never
-  'workMerge.notesOf': { title: string | number }
   'workMerge.offlineCopy': never
   'workMerge.openProject': never
   'workMerge.pickSource': { file: string | number }
+  'workMerge.progress': { done: string | number; total: string | number }
   'workMerge.quoted': { value: string | number }
   'workMerge.reading': never
   'workMerge.refusal.blocked': never
@@ -3349,6 +3348,7 @@ export interface MessageParams {
   'workMerge.refusal.same': never
   'workMerge.search': never
   'workMerge.sourceNotes': never
+  'workMerge.sourceSide': never
   'workMerge.summary.argument': { id: string | number; name: string | number }
   'workMerge.summary.arguments': { count: number }
   'workMerge.summary.collapsedNoPages': { argument: string | number }
@@ -3360,8 +3360,9 @@ export interface MessageParams {
   'workMerge.summary.person': { name: string | number; role: string | number }
   'workMerge.summary.showsTarget': { field: string | number; value: string | number }
   'workMerge.summary.tags': { tags: string | number }
+  'workMerge.summary.withoutFiles': { target: string | number; versions: string | number }
   'workMerge.targetNotes': never
-  'workMerge.theTarget': never
+  'workMerge.targetSide': never
   'workMerge.thisFile': never
   'workMerge.title': never
   'workMerge.version': { id: string | number }
