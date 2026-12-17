@@ -5794,7 +5794,8 @@ function renderWorkTagsChips(work, options = {}) {
 const prksFolderReloads = new WeakMap();
 
 /* `options.keepPanel`: when it answers true after the read, the Folder and its route update but the right panel stays.
- * `options.requireIncoming`: a pending filing into the Folder that no catalogue can show fails the reload. */
+ * `options.requireIncoming`: a pending filing into the Folder that no catalogue can show fails the reload.
+ * A Folder reload resolves to the Folder it committed (null when gone), or undefined when it committed nothing. */
 async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken, options) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (entityType === 'work') {
@@ -5864,14 +5865,19 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         }
         if (ctx.root && ctx.mounted) {
             prksPresentVueRoute(ctx, ctx.root, 'folder-detail', {
-                availability: 'ready',
+                availability: folder ? 'ready' : 'not-found',
                 folder,
-                folderId: folder && folder.id,
+                folderId: entityId,
                 preserveWorkspace: false,
                 generation: ctx.generation,
             });
         }
-        if (!prksOwnerTabIsFocused(ctx) || options?.keepPanel?.()) return;
+        if (!prksOwnerTabIsFocused(ctx) || options?.keepPanel?.()) return folder;
+        // A Folder that is gone keeps none of its editing controls: the panel shows what the route shows.
+        if (!folder) {
+            updatePanelContent((ctx.ui && ctx.ui.rightPanelTab) || 'details');
+            return folder;
+        }
         const panel = prksPrepareRightPanelReplace(ctx);
         if (panel && ((ctx.ui && ctx.ui.rightPanelTab) || 'details') === 'details' && folder && folder.id === entityId) {
             panel.innerHTML = prksFolderRightPanelStackHtml(folder);
@@ -5882,6 +5888,7 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
                 void mountFolderLibraryAttachControls(folder);
             }
         }
+        return folder;
     }
 }
 
@@ -6216,13 +6223,15 @@ async function mountFolderLibraryAttachControls(folder) {
         return true;
     }
     // The filing is saved locally; the outcome line names a refusal that sync recorded since.
-    async function filingText(workId, moving, refreshed) {
+    // `committed` is the Folder a successful refresh read: a Work it no longer holds was filed elsewhere or cancelled.
+    async function filingText(workId, moving, refreshed, committed) {
         const filings = ((await prksReadDurableOperations()) || [])
             .filter(op => op && op.operation === 'SET_WORK_FOLDER' && op.entity_type === 'work' && op.entity_id === workId);
         const last = filings.reduce((a, op) => (!a || (op.sequence || 0) >= (a.sequence || 0) ? op : a), null);
         if (last && (last.status === 'conflict' || last.status === 'discarded') && last.payload?.folder_id === fid) {
             return prksI18n.t(moving ? 'folders.panel.moveRefused' : 'folders.panel.addRefused');
         }
+        if (committed !== undefined && !(committed?.works || []).some(work => String(work?.id) === workId)) return '';
         if (refreshed) return prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
         return prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed');
     }
@@ -6243,8 +6252,9 @@ async function mountFolderLibraryAttachControls(folder) {
             replaced = !superseded();
             return !replaced;
         };
+        let committed;
         try {
-            await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel, requireIncoming: true });
+            committed = await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel, requireIncoming: true });
         } catch {
             if (!owns()) return;
             const text = await filingText(workId, moving, false);
@@ -6255,9 +6265,14 @@ async function mountFolderLibraryAttachControls(folder) {
             reread();
             return;
         }
-        const text = await filingText(workId, moving, true);
+        // The picker this reload mounted. A later render may replace it while the outcome is read.
+        const next = replaced ? document.getElementById('prks-folder-library-search') : null;
+        const mount = next && next !== input && prksRightPanelOwnedBy(ownerCtx, next)
+            ? { input: next, outcome: document.getElementById('prks-folder-library-outcome'), generation: ownerCtx.generation }
+            : null;
+        const text = await filingText(workId, moving, true, committed);
         if (replaced) {
-            handOver(filingId, text, held);
+            handOver(filingId, text, held, mount);
             return;
         }
         // A retry that kept this picker clears its failure.
@@ -6297,13 +6312,12 @@ async function mountFolderLibraryAttachControls(folder) {
         refreshAction = retry;
         if (keyboard && document.activeElement === input) retry.focus();
     }
-    // The refresh rebuilt the panel: its new picker carries the outcome and a focus that the rebuild dropped.
-    function handOver(filingId, text, held) {
-        const next = document.getElementById('prks-folder-library-search');
-        if (!next || next === input || !prksRightPanelOwnedBy(ownerCtx, next)) return;
-        const line = document.getElementById('prks-folder-library-outcome');
-        if (line && filingId === latestFiling) line.textContent = text;
-        if (held && (!document.activeElement || document.activeElement === document.body)) next.focus();
+    // The refresh rebuilt the panel: that exact picker carries the outcome and a focus that the rebuild dropped.
+    function handOver(filingId, text, held, mount) {
+        if (!mount || !mount.input.isConnected || ownerCtx.generation !== mount.generation ||
+            !prksRightPanelOwnedBy(ownerCtx, mount.input)) return;
+        if (mount.outcome?.isConnected && filingId === latestFiling) mount.outcome.textContent = text;
+        if (held && (!document.activeElement || document.activeElement === document.body)) mount.input.focus();
     }
     async function file(workId, moving, title) {
         if (filing || !owns()) return;
@@ -6372,14 +6386,28 @@ async function mountFolderLibraryAttachControls(folder) {
     }
 
     async function search(query, controller) {
+        const current = () => controller === request && owns() && input.value.trim() === query;
         if (!owns() || controller !== request) return;
-        const found = await fetchSearch(query, '', { signal: controller.signal });
-        if (controller !== request || !owns() || input.value.trim() !== query) return;
-        // Membership as this device shows it: a pending filing decides Add, Move here or In this folder.
-        const shown = Array.isArray(found) ? found.slice(0, 40) : found;
-        const rows = prksEffectiveWorkFolderRows(shown, await prksDurableOperationsOrNone()) || [];
-        if (controller !== request || !owns() || input.value.trim() !== query) return;
-        const error = prksConsumeApiError(controller.signal);
+        let rows = [];
+        let error = null;
+        for (let tries = 1; ; tries++) {
+            // The queue on both sides of the search: a filing that commits during it may be missing from the answer.
+            const before = await prksDurableOperationsOrNone();
+            if (!current()) return;
+            const found = await fetchSearch(query, '', { signal: controller.signal });
+            if (!current()) return;
+            error = prksConsumeApiError(controller.signal);
+            const ops = await prksDurableOperationsOrNone();
+            if (!current()) return;
+            if (!error && before && ops && prksQueueSettledDuring(before, ops)) {
+                if (tries < PRKS_QUEUE_READ_ATTEMPTS) continue;
+                error = new PrksQueueSettledDuringRead();
+            }
+            // Membership as this device shows it: a pending filing decides Add, Move here or In this folder.
+            const shown = Array.isArray(found) ? found.slice(0, 40) : found;
+            rows = prksEffectiveWorkFolderRows(shown, ops) || [];
+            break;
+        }
         if (status) status.textContent = '';
         if (error) {
             const retry = document.createElement('button');

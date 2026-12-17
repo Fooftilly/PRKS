@@ -694,7 +694,8 @@ root.prksWorkSelectionSubmitPayload({
     };
     // The catalogue reads the durable queue on both sides of the list through these.
     for (const marker of ['class PrksQueueSettledDuringRead ', 'async function prksDurableOperationsOrNone(',
-        'async function prksReadDurableOperations(', 'function prksQueueSettledDuring(',
+        'async function prksReadDurableOperations(', 'function prksChangesFolderProjection(',
+        'function prksOperationOpen(', 'function prksQueueSettledDuring(',
         'async function prksQueueAfterRead(', 'async function prksReadAcrossQueue(']) {
         evaluateReader(appSource, marker, catalog);
     }
@@ -754,6 +755,32 @@ root.prksWorkSelectionSubmitPayload({
         assert('malformed ' + origin + ' Folder catalogue is not presented as data',
             Array.isArray(received) && received.length === 0);
     }
+    // Only Folder changes settling during the list read make it read again.
+    let listReads = 0;
+    catalog.prksOfflineReadList = async () => {
+        listReads += 1;
+        return {value:[validFolder],source:'network'};
+    };
+    let queueReads = 0;
+    catalog.prksSync = { store: { listOperations: async () => {
+        queueReads += 1;
+        // Recent history settles during every read.
+        return [{op_id:'R' + Math.ceil(queueReads / 2), operation:'MARK_WORK_OPENED',
+            entity_type:'work', entity_id:'W' + queueReads, status: queueReads % 2 ? 'pending' : 'acknowledged'}];
+    } } };
+    received = await catalog.prksEffectiveFolderCatalogue(undefined, strict);
+    assertEq('unrelated settling changes do not repeat the Folder read', listReads, 1);
+    assert('unrelated settling changes keep the Folder catalogue', received.rows.length === 1);
+    listReads = 0;
+    queueReads = 0;
+    catalog.prksSync = { store: { listOperations: async () => {
+        queueReads += 1;
+        return [{op_id:'C1', operation:'CREATE_FOLDER', entity_type:'folder', entity_id:'F-NEW',
+            payload:{title:'New'}, status: queueReads === 1 ? 'pending' : 'conflict'}];
+    } } };
+    received = await catalog.prksEffectiveFolderCatalogue(undefined, strict);
+    assertEq('a Folder create refused during the list read repeats it', listReads, 2);
+    catalog.prksSync = { store: { listOperations: async () => [] } };
     catalog.prksOfflineReadList = async () => ({value:[validFolder],source:'cache'});
 
     const apiContext = {

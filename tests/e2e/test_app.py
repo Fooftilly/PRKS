@@ -2742,10 +2742,11 @@ class FolderPanelFilingTests(_BrowserE2E):
                     "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)", work_b
                 )
             )
-            self.assertEqual(
-                page.locator("#prks-folder-library-outcome").text_content(),
-                "Not added: the server refused this change. Resolve it in Diagnostics.",
-            )
+            # The outcome follows one more queue read after the reload.
+            page.locator(
+                "#prks-folder-library-outcome",
+                has_text=re.compile(r"^Not added: the server refused this change\. Resolve it in Diagnostics\.$"),
+            ).wait_for()
         finally:
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
@@ -2767,6 +2768,27 @@ class FolderPanelFilingTests(_BrowserE2E):
         };
     }"""
 
+    # Deliver the held detail, then wait for the outcome: the queue reads that follow the reloads, and the
+    # microtasks that write their result, finish before the next task.
+    _DELIVER_AND_SETTLE = """async () => {
+        const read = window.prksReadDurableOperations;
+        const reads = [];
+        window.prksReadDurableOperations = (...args) => {
+            const answer = read(...args);
+            reads.push(answer.catch(() => null));
+            return answer;
+        };
+        try {
+            window.__deliverDetail();
+            const reloads = await Promise.all(window.__reloads);
+            await Promise.all(reads);
+            await new Promise(resolve => setTimeout(resolve, 0));
+            return reloads;
+        } finally {
+            window.prksReadDurableOperations = read;
+        }
+    }"""
+
     def _shown_in_folder(self, page, work_id):
         return page.evaluate(
             "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)", work_id
@@ -2777,6 +2799,12 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
         work_b = server.ids["work_b"]
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
         page.evaluate(self._HOLD_OLD_DETAIL)
         # Sync acknowledges the filing; the acknowledged row stays in the queue until released.
         page.evaluate(
@@ -2798,6 +2826,11 @@ class FolderPanelFilingTests(_BrowserE2E):
                 page.evaluate("id => (window.__oldDetail.works || []).some(w => w.id === id)", work_b),
                 "the held detail must predate the filing",
             )
+            # The commit follows the detail read.
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
             wait_for_async(
                 page,
                 """async id => (await prksReadDurableOperations() || [])
@@ -2809,6 +2842,9 @@ class FolderPanelFilingTests(_BrowserE2E):
             self.assertEqual(set(reloads), {"ok"})
             self.assertTrue(self._shown_in_folder(page, work_b))
         finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
             page.evaluate("() => { for (const release of window.__retirements.splice(0)) release(); }")
 
     def test_folder_library_drops_a_filing_cancelled_during_the_detail_read(self):
@@ -2843,9 +2879,11 @@ class FolderPanelFilingTests(_BrowserE2E):
                 arg=work_b,
                 message="the filing was never cancelled",
             )
-            reloads = page.evaluate("async () => { window.__deliverDetail(); return await Promise.all(window.__reloads); }")
+            reloads = page.evaluate(self._DELIVER_AND_SETTLE)
             self.assertEqual(set(reloads), {"ok"})
             self.assertFalse(self._shown_in_folder(page, work_b))
+            # A cancelled filing is neither added nor refused.
+            self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "")
         finally:
             page.evaluate("() => { for (const release of window.__claims.splice(0)) release(); }")
 
@@ -2906,6 +2944,224 @@ class FolderPanelFilingTests(_BrowserE2E):
             folder = page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')")
             self.assertEqual(folder["id"], folder_id)
             self.assertIn(server.ids["work_b"], [w["id"] for w in folder.get("works") or []])
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    _HOLD_PENDING_BASE = """() => {
+        const reload = window.prksReloadEntityTagsUI;
+        window.__reloads = [];
+        window.prksReloadEntityTagsUI = (...args) => {
+            const done = reload(...args);
+            window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+            return done;
+        };
+        const base = window.prksPendingCreatedFolder;
+        window.prksPendingCreatedFolder = (...args) => {
+            window.prksPendingCreatedFolder = base;
+            return new Promise(resolve => {
+                window.__continueBase = () => resolve(base(...args));
+            });
+        };
+    }"""
+
+    def _refuse_unsent_tidal(self, page, collector, hold_sync, held, folder_id):
+        """Send the held writes; the server refuses the duplicate "Tidal" create."""
+        page.unroute("**/api/sync/operations", hold_sync)
+        for route in held:
+            route.continue_()
+        held.clear()
+        wait_for_async(
+            page,
+            """async id => (await prksDurableOperationsOrNone() || [])
+                .some(op => op.operation === 'CREATE_FOLDER' && op.entity_id === id && op.status === 'conflict')""",
+            arg=folder_id,
+            message="sync never refused the duplicate create",
+        )
+        collector.console_errors[:] = [
+            e for e in collector.console_errors if not ("409 (Conflict)" in e and "/api/sync/operations" in e)
+        ]
+
+    @staticmethod
+    def _drop_missing_folder_reads(collector, folder_id):
+        collector.console_errors[:] = [
+            e for e in collector.console_errors if not ("404" in e and "/api/folders/" + folder_id in e)
+        ]
+
+    def test_folder_library_resolves_a_folder_whose_create_is_refused_during_the_refresh(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing_with_tidal)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            # The server already holds a root "Tidal": this create is refused TITLE_TAKEN.
+            folder_id = page.evaluate("() => createFolder('Tidal', '')")
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", folder_id)
+            page.wait_for_function("id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=folder_id)
+            page.locator("#prks-folder-library-edit-btn").click()
+            # The refresh chooses the pending base, then waits while sync refuses the create.
+            page.evaluate(self._HOLD_PENDING_BASE)
+            page.locator("#prks-folder-library-search").fill("E2E")
+            page.locator("#prks-folder-library-results").get_by_role(
+                "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+            ).click()
+            page.wait_for_function("() => typeof window.__continueBase === 'function'")
+            self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
+            reloads = page.evaluate("async () => { window.__continueBase(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
+            page.get_by_text("Folder not found.").first.wait_for()
+            self._drop_missing_folder_reads(collector, folder_id)
+            self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
+            self.assertEqual(page.locator("#prks-folder-library-search").count(), 0)
+            self.assertIn("#/folders/" + folder_id, page.evaluate("() => location.hash"))
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_route_resolves_a_folder_whose_create_is_refused_during_its_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing_with_tidal)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            folder_id = page.evaluate("() => createFolder('Tidal', '')")
+            page.evaluate(self._HOLD_PENDING_BASE)
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", folder_id)
+            page.wait_for_function("() => typeof window.__continueBase === 'function'")
+            self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
+            page.evaluate("() => window.__continueBase()")
+            page.get_by_text("Folder not found.").first.wait_for()
+            self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
+            self._drop_missing_folder_reads(collector, folder_id)
+            self.assertEqual(page.locator("#prks-folder-library-edit-btn").count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_keeps_a_late_outcome_out_of_the_next_folder(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        source, destination = server.ids["source"], server.ids["destination"]
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.locator("#prks-folder-library-edit-btn").click()
+        # The outcome's queue read waits after the refresh rebuilt this Folder's picker.
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.prksReloadEntityTagsUI = (...args) => reload(...args).then(value => {
+                    window.prksReloadEntityTagsUI = reload;
+                    const read = window.prksReadDurableOperations;
+                    window.prksReadDurableOperations = (...rest) => {
+                        window.prksReadDurableOperations = read;
+                        return new Promise(resolve => { window.__releaseOutcome = () => resolve(read(...rest)); });
+                    };
+                    return value;
+                });
+            }"""
+        )
+        page.locator("#prks-folder-library-search").fill("E2E")
+        page.locator("#prks-folder-library-results").get_by_role(
+            "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+        ).click()
+        page.wait_for_function("() => typeof window.__releaseOutcome === 'function'")
+        # The same tab moves to another Folder with Manage files open.
+        page.evaluate(
+            """id => {
+                window.__prksFolderDetailEditing = { ...(window.__prksFolderDetailEditing || {}), [id]: true };
+                void prksNavigate('#/folders/' + id);
+            }""",
+            destination,
+        )
+        page.wait_for_function(
+            "id => prksGetFocusedTabContext().getEntity('folder')?.id === id"
+            " && !!document.getElementById('prks-folder-library-search')",
+            arg=destination,
+        )
+        next_search = page.locator("#prks-folder-library-search").element_handle()
+        page.evaluate(
+            """async () => {
+                const read = window.prksReadDurableOperations;
+                const reads = [];
+                window.prksReadDurableOperations = (...args) => {
+                    const answer = read(...args);
+                    reads.push(answer.catch(() => null));
+                    return answer;
+                };
+                try {
+                    window.__releaseOutcome();
+                    await Promise.all(reads);
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                } finally {
+                    window.prksReadDurableOperations = read;
+                }
+            }"""
+        )
+        self.assertTrue(next_search.evaluate("el => el.isConnected"))
+        self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "")
+        self.assertFalse(next_search.evaluate("el => document.activeElement === el"))
+
+    def test_folder_library_rereads_a_replacement_search_that_a_filing_commits_during(self):
+        server, page, collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search.fill("E2E")
+            add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+            add.wait_for()
+            # The search that follows the failed refresh answers before the filing commits, and is held.
+            page.evaluate(
+                """() => {
+                    const fetch = window.fetchSearch;
+                    window.fetchSearch = (...args) => {
+                        window.fetchSearch = fetch;
+                        const answer = fetch(...args).then(rows => { window.__oldRows = rows; return rows; });
+                        return new Promise(resolve => { window.__deliverSearch = () => answer.then(resolve); });
+                    };
+                    window.__holdNextRefresh();
+                }"""
+            )
+            add.click()
+            self._fail_held_refresh(page)
+            page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+            page.wait_for_function("() => window.__oldRows !== undefined")
+            self.assertFalse(
+                page.evaluate(
+                    "([id, folder]) => window.__oldRows.some(w => w.id === id && w.folder_id === folder)",
+                    [server.ids["work_b"], server.ids["source"]],
+                ),
+                "the held search must predate the commit",
+            )
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                """async id => {
+                    const ops = await prksReadDurableOperations();
+                    return Array.isArray(ops) && !ops.some(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id);
+                }""",
+                arg=server.ids["work_b"],
+                message="sync never retired the filing",
+            )
+            page.evaluate("() => window.__deliverSearch()")
+            filed = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+            filed.get_by_text("In this folder").wait_for()
+            self.assertEqual(filed.get_by_role("button").count(), 0)
         finally:
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
@@ -3006,7 +3262,8 @@ class FolderPanelFilingTests(_BrowserE2E):
                 window.prksOfflineWorksBrowseFetch = (...args) => browse(...args).finally(() => { refused = true; });
                 try {
                     const detail = await fetchFolderDetails(folderId);
-                    const folder = await prksProjectFolderDetail(detail, [], {});
+                    // A refusal during the browse read reads again, as the route and the panel do.
+                    const folder = await prksReadAcrossQueue(false, async () => prksProjectFolderDetail(detail, [], {}));
                     return { works: (folder.works || []).map(work => work.id), browsed: refused };
                 } finally {
                     window.prksDurableOperationsOrNone = read;
