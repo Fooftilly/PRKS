@@ -184,8 +184,9 @@ one line with `repeated` (how many it left out) and `since` (the first one
 left out). That line is written when the 60 seconds end, with the next
 event when that comes first, or at process exit. When the write fails,
 the process keeps the line and tries again with the next event, or after
-one second. stderr keeps every event. A process tracks at most 4096 such groups; past that, every event reaches
-the file.
+one second. stderr keeps every event. A process tracks at most 4096 such groups; past that, every event of a
+new group reaches the file. A `request.refused` with no `actor` (below) is always tracked: it has one group per
+reason, so the limit cannot remove its collapsing.
 
 A `request.refused` event with no `actor` has a stricter limit: the file
 takes 5 per hour, not 20 per 60 seconds. Anyone can cause one without
