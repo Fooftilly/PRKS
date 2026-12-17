@@ -69,7 +69,7 @@ from backend.domain.identity.sessions import STEP_UP_WINDOW
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
 from backend.domain.maintenance.connection import maintenance_connection
-from backend.domain.maintenance.format import IO_CHUNK_SIZE
+from backend.domain.maintenance.format import IO_CHUNK_SIZE, is_library_id
 from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.objects import remote_images
@@ -572,7 +572,10 @@ def restore_library(
         if hook is not None:
             hook()
 
-    with maintenance_connection(conninfo, actor=actor, library_id=library_id) as conn, _side_connection(conninfo) as side:
+    # A malformed ``library_id`` is a lookup that fails; it never goes into an event.
+    event_library = library_id if is_library_id(library_id) else None
+    with maintenance_connection(conninfo, actor=actor, library_id=event_library) as conn, \
+            _side_connection(conninfo) as side:
         run_id = _start_run(conn, library_id, owner_user_id, lease_seconds, expected_epoch, step_up_session)
         lease = _Lease(side, run_id, lease_seconds)
         entered = False

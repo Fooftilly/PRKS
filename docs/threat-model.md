@@ -130,7 +130,8 @@ and the backup files.
 ### 4.1 Retention
 
 PRKS never deletes S2 on its own: research content stays until a member
-deletes it. The other data has a fixed end of use. For the identity rows,
+deletes it. Object bytes that a restore replaced stay longer than that (see
+"Objects a restore replaced" below). The other data has a fixed end of use. For the identity rows,
 PRKS refuses a row past its end at each read. The worker's `sessions.prune`
 job deletes ended rows once an hour (`backend/domain/identity/cleanup.py`).
 
@@ -148,6 +149,7 @@ job deletes ended rows once an hour (`backend/domain/identity/cleanup.py`).
 | Finished jobs | S4 | `succeeded` and `cancelled`: 7 days. `failed`: until dismissed | `jobs.prune` job |
 | Staged restore uploads | S2, S3, S4 | 1 hour | Worker maintenance pass, and the next upload |
 | Private restore copies | S2, S3, S4 | Until the restoring process ends | Worker maintenance pass |
+| Objects a restore replaced (PDFs, portraits, remote images) | S2 | A restore puts a hold claim on every object the old catalogue named and the new one does not, so a rollback to the earlier state still finds the bytes. Later restores keep the hold, and so does a member's deletion of a Work that names the object again. While held, the bytes stay on disk: the cleanup pass and the orphan sweep never settle a held object, and archive expiry does not release it | Nothing yet: only an explicit discard decision releases a hold, and PRKS has no command for it |
 | Backup archives made in Settings | S2, S3, S4 | An archive holds the Library's content, the display names and device labels that its revisions and sync ledger name, and its request outcomes. A stored answer can hold account data, such as a new member's login name and role. Published: downloads are refused 24 hours after creation. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
 | Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
 | Error log | S4 | The current file plus `PRKS_LOG_RETENTION_DAYS` (default 7) rotated copies. This is a count of files, not an age: a copy can hold older lines when errors are rare | The rollover at the first write after midnight UTC deletes copies past the count |
