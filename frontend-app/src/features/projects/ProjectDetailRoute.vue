@@ -10,6 +10,7 @@ import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vu
 import PrksState from '../../components/PrksState.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
+import type { ProjectDestination } from '../../routing/route-model'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
 import ProjectMatchBar from './ProjectMatchBar.vue'
 import { projectEditing, projectEditingKey } from './editing'
@@ -29,6 +30,8 @@ import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectState
 
 const props = defineProps<{
   projectId: string
+  destination?: ProjectDestination
+  isFocused: () => boolean
   intents: ProjectIntents
 }>()
 
@@ -53,6 +56,39 @@ function jumpTo(section: typeof sections[number][0]): void {
   target.focus({ preventScroll: true })
   target.scrollIntoView?.({ block: 'start' })
 }
+
+// Resolve a reference inside this pane once, even when the first read is
+// asynchronous. Subsequent sync updates must not take focus from an editor.
+const missingDestination = computed(() => {
+  const target = props.destination
+  const current = project.value
+  if (!target || !current) return false
+  const records = target.kind === 'question' ? current.questions : current.links
+  return !records.some(record => record.id === target.id)
+})
+function followReference() {
+  const destination = props.destination
+  if (!destination || !project.value || !rootEl.value) return
+  const attr = destination.kind === 'question' ? 'data-prks-project-question' : 'data-prks-project-link'
+  const rows = rootEl.value.querySelectorAll<HTMLElement>('[' + attr + ']')
+  const row = Array.from(rows).find(item => item.getAttribute(attr) === destination.id)
+  if (!row) return
+  if (linkQuery.value && row.closest('[data-prks-link-group]') && !visibleLinks.value.has(destination.id)) {
+    linkQuery.value = ''
+  }
+  row.setAttribute('data-project-arrival', '')
+  row.tabIndex = -1
+  void nextTick(() => {
+    if (!rootEl.value?.contains(row) || props.destination !== destination || !props.intents.owned()) return
+    if (!props.isFocused()) return
+    row.focus({ preventScroll: true })
+    row.scrollIntoView?.({ block: 'start' })
+  })
+}
+
+onMounted(followReference)
+watch([() => project.value?.id, () => props.destination?.kind, () => props.destination?.id],
+  followReference, { flush: 'post' })
 
 function onViewGraph(): void {
   const hash = window.prksGraphFocusHash?.('project', props.projectId)
@@ -282,6 +318,9 @@ watch(project, refreshIcons, { flush: 'post' })
           </div>
         </div>
       </div>
+      <PrksInlineMessage v-if="missingDestination" status>
+        {{ t('projects.references.missing') }}
+      </PrksInlineMessage>
       <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-project-refresh-error>
         {{ t('projects.detail.refreshError') }}
         <PrksButton variant="secondary" size="sm" data-prks-role="project-refresh-retry" @click="retry">
@@ -469,6 +508,24 @@ watch(project, refreshIcons, { flush: 'post' })
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
   margin-bottom: var(--space-md);
+}
+/* Keep the outline inside the narrow pane. Reserve the inset on arrival
+   so moving focus to Edit or Unlink never shifts a target under a tap. */
+.prks-project :deep([data-project-arrival]) {
+  scroll-margin-top: clamp(8rem, 32svh, 18rem);
+}
+.prks-project :deep(.prks-project-link[data-project-arrival]),
+.prks-project :deep([data-project-arrival] > .prks-project-question__head) {
+  padding: var(--space-sm);
+}
+.prks-project :deep(.prks-project-link[data-project-arrival]:focus),
+.prks-project :deep([data-project-arrival]:focus > .prks-project-question__head) {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.prks-project :deep(.prks-project-question[data-project-arrival]:focus) {
+  outline: none;
 }
 .prks-project > section { scroll-margin-top: 7rem; }
 .prks-project :deep(.prks-project-form) {

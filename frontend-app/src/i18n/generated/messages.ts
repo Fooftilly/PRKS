@@ -1923,6 +1923,7 @@ export interface MessageParams {
   'projects.recovered.resume': never
   'projects.recovered.tailMissing': never
   'projects.recovered.title': never
+  'projects.references.missing': never
   'projects.references.title': never
   'projects.refused.apply': never
   'projects.refused.title': never

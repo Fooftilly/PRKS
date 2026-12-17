@@ -1806,6 +1806,71 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[data-project-editor=overview]')?.textContent).toContain('This record is syncing or needs resolution.')
   })
 
+  it.each(['section', 'card'] as const)('groups references by project and keeps exact %s destinations', async variant => {
+    const row = {
+      project_id: 'RP-1', project_title: 'Quartets', project_state: 'active', role: 'supports',
+      question_id: 'RQ-1', question_kind: 'question', question_statement: 'First sketch?', link_id: 'RL-1',
+    }
+    fakeServer({ 'GET /api/projects/references': () => ({ status: 200, body: [
+      row, { ...row, link_id: 'RL-2', project_id: 'RP-2', project_title: 'Other' },
+      { ...row, link_id: 'RL-3', question_id: null, question_kind: null, question_statement: null, role: 'related' },
+    ] }) })
+    fakeQueue()
+    const wrapper = mount(ProjectReferencesSection, { props: { variant, targetType: 'person', targetId: 'P-1' } })
+    onTestFinished(() => wrapper.unmount())
+    await flush()
+    expect(wrapper.findAll('.reference-project').map(item => item.attributes('href'))).toEqual(['#/projects/RP-1', '#/projects/RP-2'])
+    const rows = wrapper.findAll('[data-prks-role="project-reference"]')
+    expect(rows.map(item => item.attributes('href'))).toEqual([
+      '#/projects/RP-1?link=RL-1', '#/projects/RP-1?link=RL-3', '#/projects/RP-2?link=RL-2',
+    ])
+    expect(rows[0].text()).toContain('First sketch?')
+    expect(rows[1].text()).toContain('Linked records')
+  })
+
+  it.each([
+    ['link', 'RL-1'], ['question', 'RQ-2'],
+  ] as const)('focuses a deep-linked %s only in its own pane and only on arrival', async (kind, id) => {
+    const { el } = await openDetail()
+    const other = host()
+    const tab = { ...owner('project-detail'), tabId: 'tab-2' }
+    presentProjectDetail({ owner: tab, host: other, projectId: 'RP-1', destination: { kind, id }, generation: 1 })
+    await flush()
+    const target = other.querySelector('[data-prks-project-' + kind + '="' + id + '"]')!
+    expect(document.activeElement).toBe(target)
+    expect(el.querySelector('[data-project-arrival]')).toBeNull()
+    const edit = other.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!
+    edit.focus()
+    await refreshProjects()
+    await flush()
+    expect(document.activeElement).toBe(edit)
+  })
+
+  it('leaves keyboard focus in the active pane when a background project loads', async () => {
+    vi.stubGlobal('prksTabContextIsFocused', () => false)
+    const { el } = await openDetail()
+    const edit = el.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!
+    edit.focus()
+    const other = host()
+    presentProjectDetail({ owner: { ...owner('project-detail'), tabId: 'tab-2' }, host: other, projectId: 'RP-1',
+      destination: { kind: 'question', id: 'RQ-1' }, generation: 1 })
+    await flush()
+    expect(other.querySelector('[data-prks-project-question="RQ-1"]')).not.toBeNull()
+    expect(document.activeElement).toBe(edit)
+  })
+
+  it('keeps a stale reference on its own project without focusing a different link', async () => {
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
+    fakeQueue()
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1',
+      destination: { kind: 'link', id: 'RL-gone' }, generation: 1 })
+    await flush()
+    expect(el.textContent).toContain('This reference is no longer in the project.')
+    expect(el.querySelector('[data-project-arrival]')).toBeNull()
+    expect(el.querySelector('[data-prks-project-link]')).not.toBeNull()
+  })
+
   it('lists the Projects that reference a record with the links this device has queued', async () => {
     let served: Reply = {
       status: 200,

@@ -257,6 +257,11 @@ export interface SearchRouteParams {
 }
 
 /** Params each parsed route carries. Every route name has exactly one shape. */
+export interface ProjectDestination {
+  readonly kind: 'link' | 'question'
+  readonly id: string
+}
+
 export interface PrksRouteParamsByName {
   folders: Record<string, never>
   'folder-detail': { readonly folderId: string }
@@ -281,7 +286,7 @@ export interface PrksRouteParamsByName {
   arguments: { readonly kind: string }
   'argument-detail': { readonly argumentId: string }
   projects: Record<string, never>
-  'project-detail': { readonly projectId: string }
+  'project-detail': { readonly projectId: string; readonly destination?: ProjectDestination }
   'research-graph': { readonly focus: string }
   progress: { readonly status: WorkStatus }
   'processing-files': Record<string, never>
@@ -449,6 +454,19 @@ export function graphFocusHash(nodeType: unknown, recordId: unknown): string {
   return graphCanonical(focus)
 }
 
+export function projectHref(projectId: string, destination?: ProjectDestination): string {
+  const base = '#/projects/' + encodePathSegment(projectId)
+  return destination ? base + '?' + destination.kind + '=' + encodePathSegment(destination.id) : base
+}
+
+function projectDestination(query: string): ProjectDestination | undefined {
+  const params = queryParams(query)
+  if (!params) return
+  const targets = [...params.getAll('link'), ...params.getAll('question')]
+  if (targets.length !== 1 || !/^[A-Za-z0-9_-]{1,100}$/.test(targets[0])) return
+  return { kind: params.has('link') ? 'link' : 'question', id: targets[0] }
+}
+
 /** Decode one id segment. Null for a malformed or empty segment. */
 function idSegment(raw: string | undefined): string | null {
   const id = safeDecode(raw)
@@ -518,7 +536,9 @@ export function parseRoute(hash: unknown): PrksParsedRoute {
   if (head === 'projects' && segs.length === 2) {
     const projectId = idSegment(segs[1])
     if (projectId == null) return unknownRoute(rawHash)
-    return routeRecord('project-detail', rawHash, '#/projects/' + encodePathSegment(projectId), { projectId })
+    const destination = projectDestination(split.query)
+    return routeRecord('project-detail', rawHash, projectHref(projectId, destination),
+      destination ? { projectId, destination } : { projectId })
   }
   if (head === 'positions' && segs.length === 1) return routeRecord('positions', rawHash, '#/positions', {})
   if (head === 'positions' && segs.length === 2) {

@@ -1,4 +1,5 @@
 import { pageReference } from '../passages/model'
+import { projectHref } from '../../routing/route-model'
 import { nameFilterKey } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
@@ -77,9 +78,7 @@ export function targetTypeLabel(type: LinkTargetType): string {
   return t(TARGET_TYPE_LABEL[type])
 }
 
-export function projectHref(projectId: string): string {
-  return `#/projects/${encodeURIComponent(projectId)}`
-}
+export { projectHref }
 
 const TARGET_ROUTES: Record<Exclude<LinkTargetType, 'question' | 'passage'>, string> = {
   work: 'works',
@@ -113,7 +112,7 @@ export function projectLinkFields(link: ProjectLink) {
 /** Where a link's target opens. A linked question opens its Project. */
 export function linkTargetHref(link: Pick<ProjectLink, 'target'>): string {
   const { type, id, project_id: projectId } = link.target
-  if (type === 'question') return projectId ? projectHref(projectId) : ''
+  if (type === 'question') return projectId ? projectHref(projectId, { kind: 'question', id }) : ''
   if (type === 'passage') {
     const workId = link.target.passage?.work_id
     return workId ? `#/works/${encodeURIComponent(workId)}` : ''
