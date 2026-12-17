@@ -7,7 +7,6 @@ import {
   dismissAccountNotices,
   listAccountNotices,
   type AccountNotice,
-  type AccountNotices,
 } from '../../api/account'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -34,7 +33,10 @@ const list = useQuery({
 
 rereadOnReturn(queryClient, prksQueryKeys.account.notices(), list)
 
-const notices = computed<AccountNotice[]>(() => list.data.value?.notices ?? [])
+// The lines read go once the dismissal commits, also when the read after it fails. A repeat has a new version.
+const dismissed = ref<readonly number[]>([])
+const notices = computed<AccountNotice[]>(() =>
+  (list.data.value?.notices ?? []).filter((notice) => !dismissed.value.includes(notice.version)))
 const busy = ref(false)
 // A lost answer may hide a dismissal that committed: the error stays only while a version it named is listed.
 const unconfirmed = ref<readonly number[]>([])
@@ -53,15 +55,12 @@ async function dismiss(): Promise<void> {
   unconfirmed.value = []
   try {
     await dismissAccountNotices(shown)
-    // The lines read go now, also when the read below fails; it brings any repeat back with its new version.
-    const gone = new Set(shown.map((notice) => notice.version))
-    queryClient.setQueryData<AccountNotices>(prksQueryKeys.account.notices(), (held) =>
-      held && { ...held, notices: held.notices.filter((notice) => !gone.has(notice.version)) })
+    dismissed.value = [...dismissed.value, ...shown.map((notice) => notice.version)]
   } catch {
     unconfirmed.value = shown.map((notice) => notice.version)
   } finally {
     busy.value = false
-    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.notices() })
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() })
   }
 }
 </script>

@@ -564,9 +564,9 @@ A notice is not shown 90 days after its last event, and `sessions.prune`
 deletes it.
 
 A refused sign-in writes its notice with one statement that looks up the
-login name, for an unknown login too, so the answer to an unknown login
-does the same database work as the answer to a known one. A failure to
-store the notice never changes the answer.
+login name, for an unknown login too, so both answers take the same number
+of database round trips. Only an enabled account adds the notice row. A
+failure to store the notice never changes the answer.
 
 ### Ending sessions from the host
 
