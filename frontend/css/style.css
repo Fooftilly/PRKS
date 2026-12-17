@@ -11022,6 +11022,13 @@ textarea[data-prks-autosize="1"] {
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+@media (any-pointer: coarse), (max-width: 900px) {
+    .form-pane .prks-doc-type-menu__trigger,
+    .prks-doc-type-menu__option {
+        min-height: 44px;
+    }
+}
+
 .prks-doc-type-menu__option:hover {
     background: var(--surface-muted);
 }

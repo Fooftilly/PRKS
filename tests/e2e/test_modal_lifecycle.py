@@ -77,6 +77,25 @@ class ModalLifecycleTests(unittest.TestCase):
     def _assert_focus(self, page, expression, message):
         self.assertTrue(_active_matches(page, expression), message)
 
+    def test_document_type_keyboard_review_and_selection(self):
+        page = self._start()
+        page.locator('#prks-ribbon-new-file').click()
+        _wait_baseline(page, 'work-modal')
+        trigger = page.locator('#work-doc-type-trigger')
+        page.get_by_role('button', name='Document type Article', exact=True).wait_for()
+        trigger.press('ArrowDown')
+        page.locator('#work-doc-type-listbox [aria-selected=true]:focus').wait_for()
+        page.keyboard.press('ArrowDown')
+        self.assertEqual(page.locator('#work-doc-type').input_value(), 'article')
+        page.keyboard.press('Enter')
+        page.get_by_role('button', name='Document type Book', exact=True).wait_for()
+        self.assertTrue(trigger.evaluate("button => button === document.activeElement"))
+        trigger.press('ArrowUp')
+        page.keyboard.press('Home')
+        page.keyboard.press('Escape')
+        self.assertEqual(page.locator('#work-doc-type').input_value(), 'book')
+        self.assertTrue(trigger.evaluate("button => button === document.activeElement"))
+
     def test_pristine_escape_closes_and_restores_focus(self):
         page = self._start()
 
