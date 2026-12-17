@@ -35,7 +35,10 @@ bounded() {
       kill -TERM "$pid" 2>/dev/null || true
       while kill -0 "$pid" 2>/dev/null && ((SECONDS - started < limit)); do sleep 0.2; done
       kill -KILL "$pid" 2>/dev/null || true
-      wait "$pid" 2>/dev/null || true
+      # A command that ended on its own just before TERM still counts.
+      local status=0
+      wait "$pid" 2>/dev/null || status=$?
+      ((status != 0)) || return 0
       echo "docker $1 ${*: -1}: no answer in ${limit} s" >&2
       return 124
     fi
