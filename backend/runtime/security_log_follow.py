@@ -1,4 +1,8 @@
-"""Pass the ``"process":"admin"`` lines of ``prks-security.log`` to stdout.
+"""Pass the admin lines and the capacity lines of ``prks-security.log`` to stdout.
+
+An admin command writes its events to the terminal that ran it, and the
+capacity line of any process is written to the file only, so the file is the
+one source of both.
 
 Run as ``python -m backend.runtime.security_log_follow PATH``. The
 ``admin-events`` Compose service runs it on a read-only mount, so it opens
@@ -30,12 +34,12 @@ def _open(path: str) -> Optional[int]:
         return None
 
 
-def _is_admin(line: bytes) -> bool:
+def _forwarded(line: bytes) -> bool:
     try:
         event = json.loads(line)
     except ValueError:
         return False
-    return isinstance(event, dict) and event.get("process") == "admin"
+    return isinstance(event, dict) and (event.get("process") == "admin" or event.get("event") == "log.capacity")
 
 
 class Follower:
@@ -53,7 +57,7 @@ class Follower:
             self._fd = None
 
     def poll(self) -> None:
-        """Pass on every admin line that is complete now."""
+        """Pass on every forwarded line that is complete now."""
         kept: list[bytes] = []
         lock = _open(self.path + ".lock")
         if lock is None:
@@ -100,7 +104,7 @@ class Follower:
             pending += chunk
             end = pending.rfind(b"\n") + 1
             if end:
-                kept += [line + b"\n" for line in pending[:end].split(b"\n")[:-1] if _is_admin(line)]
+                kept += [line + b"\n" for line in pending[:end].split(b"\n")[:-1] if _forwarded(line)]
                 self._offset += end
                 pending = pending[end:]
 

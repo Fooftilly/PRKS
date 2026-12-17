@@ -132,6 +132,19 @@ class FollowerTests(unittest.TestCase):
         follower.poll()
         self.assertEqual(out.getvalue().splitlines(keepends=True), _admin_lines(self.path))
 
+    def test_the_capacity_line_of_any_process_is_forwarded(self) -> None:
+        moment = datetime.fromisoformat("2026-12-12T12:00:00+00:00")
+        writer = security_events._FileHandler(self.path, days=1, budget=16 << 10, clock=lambda: moment)
+        writer.setFormatter(logging.Formatter("%(message)s"))
+        for _ in range(200):
+            _emit(writer, "auth.sign_in", "web")
+        self.follower.poll()
+
+        with open(self.path, "rb") as handle:
+            last = handle.read().splitlines(keepends=True)[-1]
+        self.assertEqual(json.loads(last)["event"], "log.capacity")
+        self.assertEqual(self.forwarded(), [last])
+
 
 if __name__ == "__main__":
     unittest.main()
