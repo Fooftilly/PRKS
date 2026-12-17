@@ -11,7 +11,7 @@ import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
 import { createGroupSaveGate } from './group-save'
 import { serverRuleRefusal } from './server-rules'
-import { bindComboboxKeys, createSubmitKeyHandler, focusInvalidField, focusInitialField, markComboboxRendered } from './keyboard'
+import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInvalidField, focusInitialField, markComboboxRendered } from './keyboard'
 import {
   createGroupDurably,
   finishGroupCreate,
