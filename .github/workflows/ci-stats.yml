@@ -156,3 +156,47 @@ jobs:
             sleep $((attempt * 5))
           done
           exit 1
+
+  site:
+    name: Build the CI statistics dashboard
+    needs: [collect, store]
+    if: ${{ !cancelled() && needs.collect.result == 'success' && needs.store.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout PRKS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the site from the data branch
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth 1 origin "$DATA_BRANCH"
+          mkdir "$RUNNER_TEMP/data"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/data"
+          python3 scripts/ci/ci_stats_site.py build --data "$RUNNER_TEMP/data" --out "$RUNNER_TEMP/site" --days "$RETAIN_DAYS"
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site/
+
+  deploy:
+    name: Publish the dashboard to GitHub Pages
+    needs: site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # github-pages admits the default branch only.
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write # deploy-pages proves the run's identity to Pages
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

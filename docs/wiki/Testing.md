@@ -266,6 +266,14 @@ Rules:
 
 Never merge the `ci-stats` branch into master.
 
+### Dashboard
+
+After each night's store, the `site` job builds the dashboard from the `ci-stats` branch with `scripts/ci/ci_stats_site.py build`, and the `deploy` job publishes it on GitHub Pages at <https://fooftilly.github.io/PRKS/>. The page reads one `data.json` and needs no server. Views: wait per pull request push, gate runner-minutes by outcome, job queue time by UTC hour, E2E plan mix, gate triggers, and flaky and infrastructure failures. Each view has a table.
+
+- `scripts/ci/ci_changes.json` lists dated CI changes. Each view marks them with a dashed line. Add an entry when a change should show its effect.
+- The `site` job has `contents: read` only. The `deploy` job has only `pages: write` and `id-token: write`, and runs only `actions/deploy-pages`.
+- One-time setup: Settings > Pages > Source MUST be "GitHub Actions".
+
 ## PostgreSQL model-based Work lifecycle sequences (#1285)
 
 `tests/pg/test_work_lifecycle_model.py` draws seeded random sequences (10 seeds × 14 steps) of Work–Tag links, Work Folder moves, title edits, Work and Tag deletes and replays of earlier operations, sends each through the sync protocol, and compares PostgreSQL with a small reference model after every step: live Works/Tags, links, Folders, titles and every edited scope's revision as the shared decision table predicts (future base → `FUTURE_REVISION`, stale disagreeing base → `REVISION_CONFLICT`, else acknowledged and advanced only on a real change). It also checks that no link or filing dangles, no `entity_revisions` row moves backwards, a Work delete tombstones each of its scopes exactly once, and a replay answers as the first time and leaves every `entity_revisions` row as it was, deleted targets' tombstones included. Revisions are predicted by the model, never copied from the server's answer. The PostgreSQL job has no Hypothesis, so sequences come from a seeded `random.Random`; the generator picks fixtures by creation order and the trace names them `W0`, `T1`, `F0`, so a failure's seed and printed steps replay it exactly; keep a significant counterexample as a named regression test.

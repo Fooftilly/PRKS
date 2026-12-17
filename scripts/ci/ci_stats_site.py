@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Build the CI statistics dashboard from a checkout of the ci-stats branch.
+
+``build --data DIR --out SITE`` reads the last ``--days`` days of
+``runs/`` and ``rollups/`` (``scripts/ci/ci_stats.py``) and writes
+``SITE/index.html``, ``SITE/app.js`` and ``SITE/data.json``. The page draws every view from
+``data.json`` and needs no server. ``scripts/ci/ci_changes.json`` lists the
+dated CI changes that every view marks.
+
+Usage::
+
+    python scripts/ci/ci_stats_site.py build --data DIR --out SITE [--days 90]
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import math
+import shutil
+import statistics
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.ci.scheduled_report import CI_WORKFLOWS  # noqa: E402
+
+SITE = Path(__file__).with_name("ci_stats_site")
+CHANGES = Path(__file__).with_name("ci_changes.json")
+SCHEMA = "prks-ci-stats-site/v1"
+# Class groups for the runner-minute view: three series, so color stays readable.
+USEFUL = ("passed",)
+WASTE = ("superseded", "cancelled", "deferred", "unread", "other")
+FAILURES = ("failed", "flaky", "infrastructure", "regression")
+PLAN_KINDS = ("full", "affected", "docs-only")
+QUEUE_DAYS = 14
+
+
+def _time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+
+
+def _percentile(values: Sequence[float], share: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, math.ceil(share * len(ordered)) - 1)]
+
+
+def read_days(data: Path, days: Sequence[date]) -> tuple[dict[date, dict[str, Any]], dict[date, list[dict[str, Any]]]]:
+    rollups: dict[date, dict[str, Any]] = {}
+    runs: dict[date, list[dict[str, Any]]] = {}
+    for day in days:
+        folder = f"{day:%Y}/{day:%m}"
+        rollup = data / "rollups" / folder / f"{day.isoformat()}.json"
+        raw = data / "runs" / folder / f"{day.isoformat()}.jsonl.gz"
+        if rollup.is_file():
+            rollups[day] = json.loads(rollup.read_text(encoding="utf-8"))
+        if raw.is_file():
+            with gzip.open(raw, "rt", encoding="utf-8") as handle:
+                runs[day] = [json.loads(line) for line in handle if line.strip()]
+    return rollups, runs
+
+
+def push_waits(runs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Pull request push to its last gate's end, first attempts only, by the push's day.
+
+    A push counts only when every gate run of its SHA finished on its first
+    attempt and none was cancelled, superseded or deferred.
+    """
+    by_sha: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for run in runs:
+        if run.get("event") == "pull_request" and run.get("workflow") in CI_WORKFLOWS and run.get("sha"):
+            by_sha[str(run["sha"])].append(run)
+    waits: dict[str, list[float]] = defaultdict(list)
+    last: Counter[str] = Counter()
+    for gates in by_sha.values():
+        if any(run.get("attempt") != 1 or run.get("status") != "completed"
+               or run.get("conclusion") not in ("success", "failure") or run.get("class") == "deferred"
+               for run in gates):
+            continue
+        starts = [_time(run.get("created")) for run in gates]
+        ends = [(_time(run.get("updated")), str(run["workflow"])) for run in gates]
+        if any(moment is None for moment in starts) or any(moment is None for moment, _ in ends):
+            continue
+        start = min(moment for moment in starts if moment is not None)
+        end, workflow = max((moment, name) for moment, name in ends if moment is not None)
+        waits[start.date().isoformat()].append((end - start).total_seconds() / 60)
+        last[workflow] += 1
+    return {
+        "days": {day: {"pushes": len(values), "p50": round(statistics.median(values), 1),
+                       "p90": round(_percentile(values, 0.9) or 0.0, 1)} for day, values in sorted(waits.items())},
+        "last_gate": dict(last.most_common()),
+    }
+
+
+def minutes_by_group(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str, dict[str, float]]]:
+    """Per gate (and ``all``): runner-minutes per day in three class groups."""
+    found: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
+    for day, rollup in sorted(rollups.items()):
+        total = {"useful": 0.0, "waste": 0.0, "failures": 0.0}
+        for workflow in CI_WORKFLOWS:
+            minutes = (rollup.get("workflows", {}).get(workflow) or {}).get("minutes_by_class") or {}
+            groups = {
+                "useful": sum(minutes.get(name, 0.0) for name in USEFUL),
+                "waste": sum(minutes.get(name, 0.0) for name in WASTE),
+                "failures": sum(minutes.get(name, 0.0) for name in FAILURES),
+            }
+            found[workflow][day.isoformat()] = {key: round(value) for key, value in groups.items()}
+            for key, value in groups.items():
+                total[key] += value
+        found["all"][day.isoformat()] = {key: round(value) for key, value in total.items()}
+    return dict(found)
+
+
+def queue_by_hour(runs: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Gate job queue seconds by the UTC hour the job started."""
+    hours: dict[int, list[float]] = defaultdict(list)
+    for run in runs:
+        if run.get("workflow") not in CI_WORKFLOWS:
+            continue
+        for job in run.get("jobs") or []:
+            started = _time(job.get("started"))
+            if started is not None:
+                hours[started.hour].append(float(job.get("queue_s") or 0))
+    return [{"hour": hour, "jobs": len(hours[hour]), "p50": _percentile(hours[hour], 0.5),
+             "p90": _percentile(hours[hour], 0.9)} for hour in range(24)]
+
+
+def e2e_plans(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[str, dict[str, int]]:
+    """Passed pull request runs of the E2E gate by execution kind, per day."""
+    found: dict[str, dict[str, int]] = {}
+    for day, runs in sorted(runs_by_day.items()):
+        counts = {kind: 0 for kind in (*PLAN_KINDS, "other")}
+        for run in runs:
+            if run.get("workflow") == "e2e-gate.yml" and run.get("event") == "pull_request" \
+                    and run.get("conclusion") == "success" and run.get("kind"):
+                counts[run["kind"] if run["kind"] in PLAN_KINDS else "other"] += 1
+        found[day.isoformat()] = counts
+    return found
+
+
+def triggers(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str, int]]:
+    """Gate runs per day by event: pull request, manual dispatch, everything else."""
+    found: dict[str, dict[str, int]] = {}
+    for day, rollup in sorted(rollups.items()):
+        counts = {"pull_request": 0, "workflow_dispatch": 0, "other": 0}
+        for workflow in CI_WORKFLOWS:
+            for event, count in ((rollup.get("workflows", {}).get(workflow) or {}).get("events") or {}).items():
+                counts[event if event in counts else "other"] += int(count)
+        found[day.isoformat()] = counts
+    return found
+
+
+def pushes_per_pr(runs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Distinct head SHAs per pull request, from the Test Gate's pull request runs."""
+    shas: dict[int, set[str]] = defaultdict(set)
+    for run in runs:
+        if run.get("workflow") == "test-gate.yml" and run.get("event") == "pull_request":
+            for number in run.get("prs") or []:
+                shas[int(number)].add(str(run.get("sha")))
+    counts = [len(values) for values in shas.values()]
+    return {"prs": len(counts), "p50": _percentile(counts, 0.5), "p90": _percentile(counts, 0.9)}
+
+
+def reliability(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str, int]]:
+    """Gate runs per day that were flaky or failed on infrastructure."""
+    found: dict[str, dict[str, int]] = {}
+    for day, rollup in sorted(rollups.items()):
+        counts = {"flaky": 0, "infrastructure": 0}
+        for workflow in CI_WORKFLOWS:
+            classes = (rollup.get("workflows", {}).get(workflow) or {}).get("classes") or {}
+            for name in counts:
+                counts[name] += int(classes.get(name, 0))
+        found[day.isoformat()] = counts
+    return found
+
+
+def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]]) -> dict[str, Any]:
+    window = [last - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
+    rollups, runs_by_day = read_days(data, window)
+    all_runs = [run for day in sorted(runs_by_day) for run in runs_by_day[day]]
+    recent = [run for day in sorted(runs_by_day) if day > last - timedelta(days=QUEUE_DAYS)
+              for run in runs_by_day[day]]
+    first = window[0].isoformat()
+    return {
+        "schema": SCHEMA,
+        "first": first,
+        "last": last.isoformat(),
+        "stored_days": len(rollups),
+        "incomplete_days": sorted(day.isoformat() for day, rollup in rollups.items() if not rollup.get("complete")),
+        "changes": [change for change in changes if first <= change["date"] <= last.isoformat()],
+        "gates": list(CI_WORKFLOWS),
+        "waits": push_waits(all_runs),
+        "minutes": minutes_by_group(rollups),
+        "queue": {"days": QUEUE_DAYS, "hours": queue_by_hour(recent)},
+        "plans": e2e_plans(runs_by_day),
+        "triggers": triggers(rollups),
+        "pushes_per_pr": pushes_per_pr(all_runs),
+        "reliability": reliability(rollups),
+    }
+
+
+def latest_day(data: Path) -> date | None:
+    days = [date.fromisoformat(path.name.removesuffix(".json")) for path in data.glob("rollups/*/*/*.json")]
+    return max(days) if days else None
+
+
+def load_changes(path: Path = CHANGES) -> list[dict[str, str]]:
+    changes = json.loads(path.read_text(encoding="utf-8"))
+    for change in changes:
+        date.fromisoformat(change["date"])
+        if not isinstance(change.get("label"), str) or not change["label"]:
+            raise ValueError(f"{path}: every change needs a label")
+    return sorted(changes, key=lambda change: change["date"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    command = sub.add_parser("build")
+    command.add_argument("--data", type=Path, required=True, help="a checkout of the ci-stats branch")
+    command.add_argument("--out", type=Path, required=True)
+    command.add_argument("--days", type=int, default=90)
+    args = parser.parse_args(argv)
+    last = latest_day(args.data)
+    if last is None:
+        print(f"No stored days under {args.data}", file=sys.stderr)
+        return 1
+    args.out.mkdir(parents=True, exist_ok=True)
+    payload = build(args.data, last, args.days, load_changes())
+    (args.out / "data.json").write_text(json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n",
+                                        encoding="utf-8")
+    for name in ("index.html", "app.js"):
+        shutil.copyfile(SITE / name, args.out / name)
+    print(f"Built {payload['first']}..{payload['last']}: {payload['stored_days']} stored days")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

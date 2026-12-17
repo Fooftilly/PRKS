@@ -240,6 +240,13 @@ class WorkflowTests(unittest.TestCase):
         runs = " ".join(str(step.get("run", "")) for step in self.flow["jobs"]["collect"]["steps"])
         self.assertIn('--stored "$RUNNER_TEMP/stored.txt"', runs)
 
+    def test_the_site_is_built_without_write_access(self):
+        site = self.flow["jobs"]["site"]
+        self.assertEqual(site["permissions"], {"contents": "read"})
+        self.assertEqual(site["needs"], ["collect", "store"])
+        runs = " ".join(str(step.get("run", "")) for step in site["steps"])
+        self.assertIn('--days "$RETAIN_DAYS"', runs)
+
     def test_the_bookkeeping_workflows_exist(self):
         for name in ci_stats.BOOKKEEPING:
             self.assertTrue((ROOT / ".github/workflows" / name).is_file(), name)

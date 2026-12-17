@@ -34,6 +34,7 @@ ACTIONS_READERS = {
 ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
 # The one job that signs: it attests the tested image and files, then publishes them.
 ATTESTING_JOB = ("release.yml", "publish")
+PAGES_JOB = ("ci-stats.yml", "deploy")
 RELEASE_SBOM = "${{ runner.temp }}/sbom/prks-runtime.spdx.json"
 
 
@@ -182,7 +183,15 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                     permissions.get("id-token"), permissions.get("attestations"), permissions.get("packages")
                 ):
                     signers.add((name, job_name))
-        self.assertEqual(signers, {ATTESTING_JOB})
+        self.assertEqual(signers, {ATTESTING_JOB, PAGES_JOB})
+
+    def test_the_pages_job_only_deploys_the_built_site(self):
+        name, job_name = PAGES_JOB
+        job = self.workflows[name]["jobs"][job_name]
+        self.assertEqual(job["permissions"], {"pages": "write", "id-token": "write"})
+        self.assertEqual(job["environment"]["name"], "github-pages")
+        self.assertEqual([step["uses"].split("@")[0] for step in job["steps"]], ["actions/deploy-pages"])
+        self.assertEqual(job["needs"], "site")
 
     def test_release_files_are_attested_before_they_are_published(self):
         name, job_name = ATTESTING_JOB
