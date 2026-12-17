@@ -163,8 +163,12 @@ class PlaylistsVueContracts(unittest.TestCase):
         self.assertIn("will stay in your library", with_english(delete_fn))
         detail = with_english((FEATURE / "PlaylistDetailRoute.vue").read_text())
         self.assertIn("Deleting…", detail)
-        for label in ("Saving…", "Adding…", "Removing…", "Reordering…", "Renaming…"):
+        for label in ("Saving…", "Adding…"):
             self.assertIn(f'busy-label="{label}"', detail)
+        progress = detail[detail.index("function videoProgress(") : detail.index("function videoRow(")]
+        for label in ("Removing…", "Reordering…", "Renaming…"):
+            self.assertIn(label, progress)
+        self.assertIn('class="prks-playlist-item__progress meta-row" role="status"', detail)
         self.assertIn("prksOfflineRuntimeSubscribe", detail)
         self.assertNotIn("addEventListener('online'", detail)
         self.assertNotIn(":key=\"playlist.id\"", detail)
