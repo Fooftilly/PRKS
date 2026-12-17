@@ -8,6 +8,7 @@ import {
   clashedFields,
   linkTargetHref,
   matchesProject,
+  matchesProjectLink,
   movedOrder,
   projectLinkGroups,
   targetTypeLabel,
@@ -48,6 +49,12 @@ function link(id: string, extra: Partial<ProjectLink> = {}): ProjectLink {
 }
 
 describe('Research Project view helpers', () => {
+  it('searches linked titles, types, locations and notes without exposing internal IDs', () => {
+    const record = link('RL-secret', { locator: 'p. 108', note: 'Été in Berlin' })
+    for (const query of ['moralia', 'WORK', '108', ' BERLIN ', '']) expect(matchesProjectLink(record, query)).toBe(true)
+    expect(matchesProjectLink(record, 'RL-secret')).toBe(false)
+  })
+
   it('nests subquestions under their parent and splits root kinds', () => {
     const forest = questionForest({
       questions: [

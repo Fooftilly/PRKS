@@ -4,7 +4,9 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import PrksState from '../../components/PrksState.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -20,7 +22,7 @@ import ProjectRecoveredDrafts from './ProjectRecoveredDrafts.vue'
 import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
-import { projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
+import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
 
 const props = defineProps<{
   projectId: string
@@ -75,6 +77,20 @@ const questionIds = computed(() => forest.value.questions.map((node) => node.que
 const problemIds = computed(() => forest.value.openProblems.map((node) => node.question.id))
 const linkGroups = computed(() => (project.value ? projectLinkGroups(project.value.links) : []))
 const projectLinkCount = computed(() => linkGroups.value.reduce((sum, group) => sum + group.links.length, 0))
+const linkFilterId = projectEditorDomId('linked-search')
+const linkQuery = ref('')
+const visibleLinks = computed(() => {
+  const ids = new Set<string>()
+  const query = linkQuery.value.trim()
+  for (const group of linkGroups.value) {
+    for (const link of group.links) {
+      // Keep an inline editor reachable, including a recovered draft.
+      if (!query || editing.isOpen({ kind: 'link', id: link.id }) || matchesProjectLink(link, query)) ids.add(link.id)
+    }
+  }
+  return ids
+})
+
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
 
 const summaryParts = computed(() => {
@@ -263,7 +279,11 @@ watch(project, refreshIcons, { flush: 'post' })
         </section>
         <PrksEditStatus :status="addStatus" />
 
-        <section class="research-entity__section" aria-labelledby="prks-project-links-h">
+        <section
+          class="research-entity__section"
+          :class="{ 'project-links-filtered': linkQuery }"
+          aria-labelledby="prks-project-links-h"
+        >
           <PrksResearchSectionHead
             :title="t('projects.detail.links')"
             heading-id="prks-project-links-h"
@@ -274,11 +294,33 @@ watch(project, refreshIcons, { flush: 'post' })
             :action-label="t('projects.link.linkRecord')"
             @action="linkToProject"
           />
+          <PrksNameFilter
+            v-if="projectLinkCount >= 5 || linkQuery"
+            v-model="linkQuery"
+            class="project-link-filter"
+            :input-id="linkFilterId"
+            :label="t('projects.detail.searchLinks')"
+            :placeholder="t('projects.detail.searchLinks')"
+          />
+          <PrksScopeLine v-if="linkQuery" :shown="visibleLinks.size" :total="projectLinkCount" :filter="linkQuery" />
           <template v-if="linkGroups.length">
-            <div v-for="group in linkGroups" :key="group.type" class="prks-project-evidence" :data-prks-link-group="group.type">
+            <p v-if="!visibleLinks.size" class="meta-row">{{ t('common.noResults') }}</p>
+            <div
+              v-for="group in linkGroups"
+              v-show="group.links.some(link => visibleLinks.has(link.id))"
+              :key="group.type"
+              class="prks-project-evidence"
+              :data-prks-link-group="group.type"
+            >
               <p class="prks-project-question__label">{{ targetTypeLabel(group.type) }}</p>
               <ul class="prks-project-links">
-                <ProjectLinkItem v-for="link in group.links" :key="link.id" :link="link" :on-question="false" />
+                <ProjectLinkItem
+                  v-for="link in group.links"
+                  v-show="visibleLinks.has(link.id)"
+                  :key="link.id"
+                  :link="link"
+                  :on-question="false"
+                />
               </ul>
             </div>
           </template>
@@ -340,6 +382,27 @@ watch(project, refreshIcons, { flush: 'post' })
   .prks-project :deep(.prks-btn) {
     min-height: 44px;
     min-width: 44px;
+  }
+}
+.project-link-filter {
+  margin: var(--space-sm) var(--space-xs);
+}
+.project-link-filter :deep(input) {
+  width: 100%;
+}
+@media (max-width: 900px), (pointer: coarse) {
+  /* This is the last section. While the on-screen keyboard is up, keep the
+     input from dropping behind it when the list shrinks to a few matches. */
+  .project-links-filtered:focus-within {
+    min-block-size: calc(100svh - 9rem);
+  }
+  .project-link-filter :deep(input) {
+    min-height: 44px;
+    font-size: max(1rem, 16px);
+  }
+  .project-link-filter :deep(button) {
+    width: 44px;
+    height: 44px;
   }
 }
 </style>
