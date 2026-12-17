@@ -104,13 +104,17 @@ class JudgeTests(unittest.TestCase):
             ("docs/releases.md", "tests/test_postgres_compose_file.py"),
             ("docs/releases.md", "docker-compose.yml"),
             ("docs/releases.md", "docs/security-events.md"),
+            (".env.example", "tests/test_postgres_compose_file.py"),
+            (".env.example", "tests/test_config_reference.py"),
+            ("backend/runtime/config_reference.py", "docker-compose.yml"),
+            ("backend/runtime/security_log_follow.py", "docs/security-events.md"),
         ):
             for theirs, ours in (([one], [other]), ([other], [one])):
                 with self.subTest(theirs=theirs, ours=ours):
                     self.assertEqual(_judge(theirs, ours).state, "failure")
 
     def test_compose_inputs_leave_unrelated_markdown_alone(self):
-        self.assertEqual(_judge(["docs/releases.md"], ["docs/unrelated-guide.md"]).state, "success")
+        self.assertEqual(_judge(["docs/releases.md"], ["backend/api/works.py"]).state, "success")
 
     def test_shared_paths_ignore_files_they_cannot_affect(self):
         self.assertEqual(_judge(["frontend-app/package-lock.json"], ["backend/api/works.py"]).state, "success")

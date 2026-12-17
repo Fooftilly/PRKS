@@ -132,17 +132,18 @@ class MaintenanceDirectoryTests(unittest.TestCase):
                 handle.write(b"archive")
 
         directory = staged.staged_dir(self.root)
-        failures = (("rename", OSError(errno.ENOSPC, "No space left on device")),
-                    ("utime", OSError(errno.EIO, "Input/output error")))
+        failures = ((staged.os, "rename", OSError(errno.ENOSPC, "No space left on device")),
+                    (staged.os, "utime", OSError(errno.EIO, "Input/output error")),
+                    (staged, "fsync_file_path", OSError(errno.EIO, "Input/output error")))
         with mock.patch.object(staged, "maintenance_connection", lambda _c, **_ids: contextlib.nullcontext()), \
                 mock.patch.object(staged, "open_archive", lambda *_a, **_k: contextlib.nullcontext()), \
                 mock.patch.object(staged, "check_schema"), \
                 mock.patch.object(staged, "summarize", return_value={}):
-            for name, error in failures:
+            for owner, name, error in failures:
                 with self.subTest(step=name):
                     os.makedirs(directory, exist_ok=True)
                     before = sorted(os.listdir(directory))
-                    with mock.patch.object(staged.os, name, side_effect=error), \
+                    with mock.patch.object(owner, name, side_effect=error), \
                             self.assertRaises(RestoreError) as caught:
                         staged.stage_archive("", self.root, "U-1", "L-1", jobs.restore_dir(self.root), receive)
                     self.assertEqual((caught.exception.reason, caught.exception.http_status),
@@ -298,7 +299,7 @@ class MaintenanceDirectoryTests(unittest.TestCase):
             path = staged.staged_path(self.root, "f" * 32, "U-1")
             with open(path, "wb") as handle:
                 handle.write(b"x")
-            last_moment = time.time() - staged.STAGED_TTL_SECONDS + 0.5
+            last_moment = time.time() - staged.STAGED_TTL_SECONDS + 60
             os.utime(path, (last_moment, last_moment))
             held = []
 

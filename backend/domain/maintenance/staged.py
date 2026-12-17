@@ -30,7 +30,7 @@ from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.upload import RestoreError
 from backend.runtime.log_safety import safe_error_type
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
-from backend.storage.fs_durability import fsync_directory
+from backend.storage.fs_durability import fsync_directory, fsync_file_path
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS
 
 STAGED_DIRNAME = os.path.join(".prks-maintenance", "restore-staged")
@@ -55,7 +55,7 @@ class SweepFailures:
         elif isinstance(exc, OSError) and exc.errno is not None:
             reason = errno.errorcode.get(exc.errno, "EIO")
         else:
-            reason = type(exc).__name__
+            reason = safe_error_type(exc)
         self.first = self.first or reason
         self.count += 1
 
@@ -192,6 +192,8 @@ def stage_archive(conninfo: str, root: str, user_id: str, library_id: str, resto
         try:
             os.rename(receiving, path)
             os.utime(path)
+            # The sweep dates the upload by this mtime.
+            fsync_file_path(path)
             # Without it a crash can bring the upload back as .receiving, which no token finds.
             durable = fsync_directory(os.path.dirname(path))
         except OSError:

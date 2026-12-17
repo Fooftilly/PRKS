@@ -242,7 +242,14 @@ with `PRKS_LOG_FORWARD_CA_FILE`, a CA file on the Docker host.
 An `admin` command run with `docker compose exec web` writes to the exec
 client, not to the log driver of `web`. Its events reach the collector
 through `admin-events`: this service follows `prks-security.log` read-only
-and passes on only the lines of `"process":"admin"`. Command results, such as
+and passes on only the lines of `"process":"admin"` and the `log.capacity`
+line of every process, which goes to the file only. It reads under a shared
+lock on `prks-security.log.lock` and passes on a line only when its newline
+is written, so a line that a crash cut short is never sent. After a
+rotation, it sends the rest of the renamed file, then each copy renamed
+since, oldest day first, then the new file. After the clock went back, a
+copy of an earlier day can hold later lines, so lines can arrive out of
+write order; each line still arrives once, with its own `time`. Command results, such as
 a one-time code, go to the operator's terminal only. The service has no
 network. It starts each time with the whole current file, so the collector
 can receive an admin line twice. A second copy is identical to the first, to
@@ -300,10 +307,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     network_mode: none
-    entrypoint:
-      - sh
-      - -c
-      - tail -F -n +1 /data/prks-security.log | grep --line-buffered '"process":"admin"'
+    entrypoint: ["python", "-m", "backend.runtime.security_log_follow", "/data/prks-security.log"]
     volumes:
       - "${PRKS_DATA_DIR:-./data}:/data:ro"
     restart: unless-stopped
@@ -320,8 +324,9 @@ starting.
 **systemd.** journald holds the stderr of a PRKS unit. Send it on with the
 collector you use, for example `systemd-journal-upload` over HTTPS or
 rsyslog `omfwd` with TLS. An `admin` command run from a shell writes to the
-terminal: have the collector also read the `"process":"admin"` lines of
-`prks-security.log`, for example with rsyslog `imfile`. This path has no
+terminal: have the collector also read the `"process":"admin"` and
+`log.capacity` lines of `prks-security.log`, for example with rsyslog
+`imfile`. This path has no
 PRKS test.
 
 The operator MUST:
@@ -332,7 +337,11 @@ The operator MUST:
 - give read access only to the people who review the events;
 - set its retention at least as long as `PRKS_SECURITY_LOG_RETENTION_DAYS`;
 - alert on `auth.sign_in` failures, `access.refused`, `request.refused`,
-  `control.refused`, `backup.*` and `log.capacity` as the deployment needs.
+  `control.refused` and `backup.*` as the deployment needs;
+- alert on `log.capacity` and on the plain-text `security_event_log_full`
+  line of the error log. The second is the only signal when the budget has
+  no room for the `log.capacity` line. Match it before a filter that keeps
+  only JSON lines.
 
 The syslog driver keeps up to 4 MiB in memory while the server is slow, then
 drops lines. A dropped line can be recovered only from `prks-security.log`, and
@@ -343,11 +352,17 @@ only when the file recorded it. The file does not record:
 - events of a process before it attaches the file, and every event of
   `migrate`, which writes to stderr only;
 - the events of a group past its limit per window (the `repeated` line
-  counts them): 20 per 60 seconds, or 5 per hour for a `request.refused`
-  with no `actor`, such as a refused `Host` (see Repeated events).
+  counts them). Repeated events lists the limits and the events with the
+  hourly limit.
 
 A line dropped in one of these cases is lost for good. During a collector
-outage, rely only on the events the file holds. A service does not start
+outage, rely only on the events the file holds.
+
+`admin-events` reads only the current `prks-security.log`. When it is
+stopped and the file rotates before it starts again, the `admin` lines of
+the rotated copy do not reach the log server: send them from that copy by
+hand. When it starts, it sends the current file from its first line, so
+the server can receive an `admin` line twice. A service does not start
 when the log server is unreachable or untrusted at start.
 
 ## Not recorded yet

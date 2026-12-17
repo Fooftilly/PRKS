@@ -84,6 +84,9 @@ workspace "PRKS" "Current implemented architecture - Personal Research Knowledge
             migrate = container "Migration process" "One-shot schema application and deployment root-binding checks." "Python / SQL" {
                 url "https://github.com/Fooftilly/PRKS/blob/@REVISION@/backend/runtime/process_roles.py"
             }
+            adminEvents = container "Admin event forwarder" "Optional Compose service without network; reads the security log read-only and writes the admin and capacity lines to its output for the Docker log driver." "Python" {
+                url "https://github.com/Fooftilly/PRKS/blob/@REVISION@/backend/runtime/security_log_follow.py"
+            }
             parser = container "Confined document processing child" "Transient restricted process, not a separately deployed service; reads named inputs and produces bounded scratch results." "Python / native parsers / Linux Landlock and seccomp" {
                 url "https://github.com/Fooftilly/PRKS/blob/@REVISION@/backend/runtime/restricted_process.py"
             }
@@ -104,6 +107,9 @@ workspace "PRKS" "Current implemented architecture - Personal Research Knowledge
             url "https://www.youtube.com/"
         }
         images = softwareSystem "Public image hosts" "User-selected public sources for remote image references." "External"
+        logCollector = softwareSystem "Log collector" "Optional operator-run syslog server that receives service output when forwarding is enabled." "External" {
+            url "https://github.com/Fooftilly/PRKS/blob/@REVISION@/docs/security-events.md"
+        }
 
         researcher -> prks "Uses the research library" "Web browser"
         operator -> prks "Installs and administers the instance" "CLI / Web browser"
@@ -111,6 +117,7 @@ workspace "PRKS" "Current implemented architecture - Personal Research Knowledge
         prks -> openlibrary "Looks up an ISBN on explicit request" "HTTPS"
         prks -> youtube "Uses video playback and metadata" "HTTPS"
         prks -> images "Fetches supported public image references" "HTTP/HTTPS"
+        prks -> logCollector "Service output sent by Docker's syslog driver when forwarding is enabled" "Syslog over TLS"
         researcher -> browser "Uses research views" "Web browser"
         operator -> web "Configures and administers the instance" "HTTP/HTTPS"
         operator -> migrate "Runs the schema migration role" "CLI"
@@ -128,6 +135,11 @@ workspace "PRKS" "Current implemented architecture - Personal Research Knowledge
         worker -> parser "Runs bounded extraction and other document processing" "Restricted subprocess"
         migrate -> db "Applies schema and checks pairing" "PostgreSQL protocol / SQL"
         migrate -> files "Checks storage binding and startup generation" "Filesystem I/O"
+        adminEvents -> files "Reads the security log without writing" "Filesystem I/O, read-only mount"
+        web -> logCollector "Output sent by Docker's syslog driver when forwarding is enabled" "Syslog over TLS"
+        worker -> logCollector "Output sent by Docker's syslog driver when forwarding is enabled" "Syslog over TLS"
+        migrate -> logCollector "Output sent by Docker's syslog driver when forwarding is enabled" "Syslog over TLS"
+        adminEvents -> logCollector "Admin and capacity lines sent by Docker's syslog driver" "Syslog over TLS"
 
         researcher -> vue "Uses feature views and dialogs" "Web browser"
         vue -> workspace "Sends navigation and layout intents" "Typed calls / runtime bridge"

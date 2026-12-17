@@ -82,6 +82,17 @@ fail() {
   exit 1
 }
 
+same_image_as_web() {
+  # same_image_as_web OUT COMPOSE_ARGS...: write to OUT a Compose file that runs admin-events from
+  # the image web resolves to, so a local image override (PRKS_COMPOSE_EXTRA_FILE) covers it too.
+  local out=$1 image
+  shift
+  image=$(docker compose "$@" config --format json \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["web"]["image"])') \
+    || fail "cannot resolve the image of web"
+  printf 'services:\n  admin-events:\n    image: "%s"\n' "$image" > "$out"
+}
+
 lacks() {
   # lacks VALUE FILE WHAT: fail with WHAT when FILE holds VALUE, and also when FILE cannot be searched.
   local found=0
@@ -594,9 +605,17 @@ PY
   sink_pid=$!
   wait_for 10 "the log server to listen" test -e "$3.ready"
 }
-sink_port=$((port + 1))
+sink_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 disposable_tls "$temp/log-sink"
 disposable_tls "$temp/log-sink-other"
+# Trusted as its own CA, but issued for another name: only the host name check refuses it.
+mkdir -p "$temp/log-sink-name"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+  -subj "/CN=other.invalid" -addext "subjectAltName=DNS:other.invalid" \
+  -keyout "$temp/log-sink-name/key.pem" -out "$temp/log-sink-name/cert.pem" 2>/dev/null
+chmod 755 "$temp/log-sink-name"
+chmod 600 "$temp/log-sink-name/key.pem"
+chmod 644 "$temp/log-sink-name/cert.pem"
 awk '/^<!-- compose-log-forwarding:/ { found = 1; next }
      found && /^```yaml$/ { inside = 1; next }
      inside && /^```$/ { exit }
@@ -604,6 +623,8 @@ awk '/^<!-- compose-log-forwarding:/ { found = 1; next }
 grep -q "driver: syslog" "$temp/compose.log-forwarding.yml" || fail "docs/security-events.md has no forwarding block"
 compose_forward=("${compose_ca[@]}" --file "$temp/compose.log-forwarding.yml")
 export PRKS_LOG_FORWARD_ADDRESS="127.0.0.1:$sink_port" PRKS_LOG_FORWARD_CA_FILE="$temp/log-sink/cert.pem"
+same_image_as_web "$temp/admin-events-image.yml" "${compose_forward[@]}"
+compose_forward+=(--file "$temp/admin-events-image.yml")
 log_sink "$temp/log-sink" "$sink_port" "$temp/forwarded.log"
 docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web worker admin-events \
   || fail "web, worker and admin-events do not start with log forwarding"
@@ -635,11 +656,21 @@ fi
 wait_for 10 "the log server to record the refused handshake" test -s "$temp/forwarded-other.log.handshake"
 stop_sink
 [[ ! -s "$temp/forwarded-other.log" ]] || fail "an untrusted log server received lines"
+# A trusted certificate for another host name gets nothing either.
+export PRKS_LOG_FORWARD_CA_FILE="$temp/log-sink-name/cert.pem"
+log_sink "$temp/log-sink-name" "$sink_port" "$temp/forwarded-name.log"
+if out=$(docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web 2>&1); then
+  fail "web started although the log server certificate names another host"
+fi
+[[ "$out" == *"logging driver"* && "$out" == *x509* ]] || fail "web failed to start for another reason: $out"
+wait_for 10 "the log server to record the refused handshake" test -s "$temp/forwarded-name.log.handshake"
+stop_sink
+[[ ! -s "$temp/forwarded-name.log" ]] || fail "a log server with another host name received lines"
 unset PRKS_LOG_FORWARD_ADDRESS PRKS_LOG_FORWARD_CA_FILE
 docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web \
   || fail "web does not start again without log forwarding"
 wait_for 90 "web without log forwarding to be ready" is_ready
-pass "log forwarding: security events, admin events included, reach a separate syslog server over verified TLS without command results; an untrusted server gets nothing"
+pass "log forwarding: security events, admin events included, reach a separate syslog server over verified TLS without command results; an untrusted server or one with another host name gets nothing"
 # The next volume has no server certificate.
 printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"
