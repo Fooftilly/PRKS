@@ -12,7 +12,7 @@ import type { TagsDialogKind, TagsDialogState, TagsRefreshSink } from './session
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { filterNames } from '../name-filter'
+import { directoryMatches } from '../name-filter'
 import type { TagCloudRow, TagsProjection } from './projection'
 
 const props = defineProps<{
@@ -48,14 +48,14 @@ const rows = computed(() => props.projection.rows)
 const aliasTag = computed(() => rows.value.find((row) => row.id === aliasTagId.value) ?? null)
 const mergeSource = computed(() => rows.value.find((row) => row.id === mergeSourceId.value) ?? null)
 const mergeTarget = computed(() => rows.value.find((row) => row.id === mergeTargetId.value) ?? null)
-const results = computed(() => filterNames(rows.value, filter.value))
+const results = computed(() => directoryMatches(rows.value, filter.value))
 const mergeResults = computed(() =>
-  filterNames(rows.value, mergeFilter.value, mergeSourceId.value ?? undefined),
+  directoryMatches(rows.value, mergeFilter.value, mergeSourceId.value ?? undefined),
 )
 
 function openMatch(): void {
-  const { needle, matches } = results.value
-  if (needle && matches.length === 1) props.intents.openTag(matches[0].row.name)
+  const { target } = results.value
+  if (target) props.intents.openTag(target.name)
 }
 
 function usage(row: TagCloudRow): string {
@@ -260,8 +260,8 @@ function removeTag(): void {
 }
 
 function previewMatch(): void {
-  const { needle, matches } = mergeResults.value
-  if (needle && matches.length === 1) pickMergeTarget(matches[0].row.id)
+  const { target } = mergeResults.value
+  if (target) pickMergeTarget(target.id)
 }
 
 function pickMergeTarget(id: string): void {
@@ -369,6 +369,7 @@ onUnmounted(() => {
           :data-prks-route="row.searchHash"
           data-prks-middleclick-nav="1"
           :data-tag-nav="row.encodedName"
+          :data-name-target="results.target?.id === row.id || undefined"
           @keydown="onTagKeydown(row, $event)"
         >
           <span class="tags-page__label">
@@ -569,6 +570,7 @@ onUnmounted(() => {
                   variant="secondary"
                   class="tags-page-merge-pick-btn"
                   :data-tag-merge-pick="candidate.id"
+                  :data-name-target="mergeResults.target?.id === candidate.id || undefined"
                   :style="{ '--tag-accent': candidate.color }"
                   @click="pickMergeTarget(candidate.id)"
                 >

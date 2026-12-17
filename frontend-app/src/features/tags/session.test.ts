@@ -144,6 +144,37 @@ describe('Tags route bridge', () => {
     expect(el.querySelectorAll('[data-tag-nav]')).toHaveLength(2)
   })
 
+  it('prioritizes whole aliases, leaving ambiguous prefixes and exact ties to the user', async () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const el = host()
+    const partial = { ...BETA, id: 't3', name: 'Annual Latin notes', aliases: [] }
+    const prefix = { ...BETA, id: 't4', name: 'Latin texts', aliases: [] }
+    const tags = [partial, prefix, ALPHA]
+    presentTags({ owner: owner(), host: el, tags, generation: 1 })
+    const input = filterBy(el, 'lat')
+    const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await nextTick()
+    expect(el.querySelector('[data-tag-nav]')?.textContent).toContain('Latin texts')
+    expect(el.querySelector('[data-name-target]')).toBeNull()
+    enter()
+    expect(navigate).not.toHaveBeenCalled()
+    filterBy(el, 'LATIN')
+    await nextTick()
+    expect(el.querySelector('[data-tag-nav]')?.textContent).toContain('Alpha')
+    expect(el.querySelector('[data-name-target]')?.textContent).toContain('Latin')
+    enter()
+    expect(navigate).toHaveBeenCalledTimes(1)
+
+    const other = host()
+    presentTags({ owner: owner(), host: other, tags: [...tags, { ...BETA, name: 'Latin' }], generation: 2 })
+    const tied = filterBy(other, 'latin')
+    await nextTick()
+    expect(other.querySelector('[data-name-target]')).toBeNull()
+    tied.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
   it('preserves a filter through alias refresh and resets it on a new route generation', async () => {
     const pane = owner()
     const el = host()
@@ -171,7 +202,7 @@ describe('Tags route bridge', () => {
     const el = host()
     const merge = vi.fn()
     window.prksTagsMerge = merge
-    presentTags({ owner: owner(), host: el, tags: [ALPHA, BETA], generation: 1 })
+    presentTags({ owner: owner(), host: el, tags: [{ ...BETA, id: 't3', name: 'Annual Latin notes' }, ALPHA, BETA], generation: 1 })
     filterBy(el, 'beta')
     await nextTick()
     el.querySelector<HTMLButtonElement>('[data-tag-merge="t2"]')!.click()
@@ -180,6 +211,8 @@ describe('Tags route bridge', () => {
     const input = filterBy(el, 'LATIN', '#tags-page-merge-filter')
     await nextTick()
     const target = el.querySelector<HTMLButtonElement>('[data-tag-merge-pick="t1"]')!
+    expect(el.querySelectorAll('[data-tag-merge-pick]')).toHaveLength(2)
+    expect(el.querySelector('[data-tag-merge-pick]')).toBe(target)
     expect(target.textContent).toContain('Latin')
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
     await nextTick()
