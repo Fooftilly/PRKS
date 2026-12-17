@@ -55,12 +55,12 @@ describe('editor rows', () => {
   it('refuses a page outside the file', () => {
     const errors = rowErrors([row(1, '0'), row(2, '10'), row(3, 'x'), row(4, '')], 9)
     expect([...errors.keys()]).toEqual([1, 2, 3, 4])
-    expect(errors.get(1)).toBe('Enter a PDF page from 1 to 9.')
+    expect(errors.get(1)?.page).toBe('Enter a PDF page from 1 to 9.')
   })
 
   it('refuses a second range on the same page', () => {
     const errors = rowErrors([row(1, '3'), row(2, '3')], 9)
-    expect(errors.get(2)).toBe('Another range starts on PDF page 3.')
+    expect(errors.get(2)?.page).toBe('Another range starts on PDF page 3.')
     expect(errors.has(1)).toBe(false)
   })
 
@@ -79,8 +79,8 @@ describe('editor rows', () => {
       languages: () => ['ar-EG'],
     })
     try {
-      expect(rowErrors([row(1, '13')], 12).get(1)).toBe('Enter a PDF page from 1 to 12.')
-      expect(rowErrors([row(1, '1', 'decimal', '', '0')], 12).get(1)).toContain('100000')
+      expect(rowErrors([row(1, '13')], 12).get(1)?.page).toBe('Enter a PDF page from 1 to 12.')
+      expect(rowErrors([row(1, '1', 'decimal', '', '0')], 12).get(1)?.first).toContain('100000')
     } finally {
       window.prksI18n = original
     }

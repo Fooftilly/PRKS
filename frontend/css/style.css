@@ -10736,6 +10736,9 @@ textarea[data-prks-autosize="1"] {
     font-variant-numeric: tabular-nums;
 }
 .prks-page-labels .prks-page-labels__remove { width: 44px; height: 44px; padding: 0; }
+.prks-page-labels__start-hint { display: none; margin: 0; grid-column: 1 / -1; }
+.prks-page-labels__range:has(.prks-page-labels__first:focus) .prks-page-labels__start-hint { display: block; }
+.prks-page-labels__field input[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 0 -2px var(--danger); }
 .prks-page-labels__row-error { grid-column: 1 / -1; margin: 0; }
 .prks-page-labels__preview h4 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); }
 .prks-page-labels__preview ul { margin: 0 0 var(--space-xs); padding-left: 1.2em; max-height: 10rem; overflow: auto; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
