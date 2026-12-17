@@ -1431,6 +1431,44 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
         self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "Filing refused")
 
+    def test_a_panel_refresh_keeps_the_pending_move_on_screen(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        source = server.ids["source"]
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.locator("#prks-folder-parent-edit-btn").click()
+        page.locator("#prks-folder-parent-search").fill("marsh")
+        page.locator("#prks-folder-parent-results .folder-choice strong", has_text=re.compile("^Marsh$")).click()
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        # The server keeps the old parent while the move waits in the durable queue.
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.locator("#prks-folder-parent-save-btn").click()
+            panel = page.locator("#panel-content")
+            panel.get_by_role("link", name="Marsh", exact=True).wait_for()
+            # Filing or a tag change re-reads the server detail, which still names the old parent.
+            page.evaluate("() => { document.querySelector('#panel-content > *').dataset.e2eOld = '1' }")
+            page.evaluate("id => prksReloadEntityTagsUI('folder', id)", source)
+            page.wait_for_function("() => !document.querySelector('#panel-content [data-e2e-old]')")
+            panel.get_by_role("link", name="Marsh", exact=True).wait_for()
+            self.assertEqual(panel.get_by_role("link", name="Field studies", exact=True).count(), 0)
+            # Move folder offers the old parent back and hides the effective one.
+            page.locator("#prks-folder-parent-edit-btn").click()
+            search = page.locator("#prks-folder-parent-search")
+            choices = page.locator("#prks-folder-parent-results .folder-choice strong")
+            search.fill("field")
+            choices.filter(has_text=re.compile("^Field studies$")).wait_for()
+            search.fill("marsh")
+            choices.first.wait_for()
+            self.assertEqual(choices.filter(has_text=re.compile("^Marsh$")).count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
 
 class WorkDetailsPolishTests(_BrowserE2E):
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
