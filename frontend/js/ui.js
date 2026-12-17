@@ -6266,7 +6266,10 @@ async function mountFolderLibraryAttachControls(folder) {
         retry.className = 'prks-btn prks-btn--secondary';
         retry.textContent = prksI18n.t('folders.panel.refreshFolder');
         // A press keeps focus where it is: moving it out of the search closes the list and shifts this button before the click lands.
-        retry.onmousedown = event => { if (event.button === 0) event.preventDefault(); };
+        retry.onmousedown = event => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+        };
         retry.onclick = () => {
             // A disabled button drops focus to the page, so a keyboard user's place moves to the search first.
             const again = document.activeElement === retry;
