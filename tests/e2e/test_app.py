@@ -1912,6 +1912,27 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate(self._COUNT_FILINGS_AND_HOLD_REFRESH_JS)
         return server, page, collector
 
+    def test_folder_library_add_keeps_its_text_when_icons_do_not_render(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        page.set_viewport_size({"width": 320, "height": 720})
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        search.fill("E2E")
+        add.wait_for()
+        self.assertEqual(add.locator("svg").count(), 1)
+        self.assertLessEqual(add.locator(".prks-btn__label").bounding_box()["width"], 1)
+        page.evaluate("() => { window.lucide = undefined; }")
+        search.fill("")
+        search.fill("E2E")
+        add.wait_for()
+        self.assertEqual(add.locator("svg").count(), 0)
+        self.assertEqual(add.inner_text().strip(), "Add")
+        self.assertGreater(add.locator(".prks-btn__label").bounding_box()["width"], 10)
+        box = add.bounding_box()
+        self.assertGreaterEqual(box["width"], 44)
+        self.assertGreaterEqual(box["height"], 44)
+
     def test_folder_library_rebuilt_picker_keeps_the_outcome_and_keyboard_focus(self):
         _server, page, _collector = self._open_library_picker()
         search = page.locator("#prks-folder-library-search")
