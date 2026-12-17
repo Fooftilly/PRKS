@@ -1,17 +1,24 @@
 import { ref } from 'vue'
 
-/** True while focus is inside the element that takes these listeners. */
+/**
+ * True from the filter's first focus until focus leaves its section. Releasing on
+ * the filter's own blur unmounts it on mouse down over a result and loses the click.
+ */
 export function useFocusHold() {
   const held = ref(false)
-  const listeners = {
-    focusin(): void {
-      held.value = true
+  return {
+    held,
+    filter: {
+      focusin(): void {
+        held.value = true
+      },
     },
-    focusout(event: FocusEvent): void {
-      const root = event.currentTarget
-      const next = event.relatedTarget
-      if (!(root instanceof Node) || !(next instanceof Node) || !root.contains(next)) held.value = false
+    section: {
+      focusout(event: FocusEvent): void {
+        const root = event.currentTarget
+        const next = event.relatedTarget
+        if (!(root instanceof Node) || !(next instanceof Node) || !root.contains(next)) held.value = false
+      },
     },
   }
-  return { held, listeners }
 }

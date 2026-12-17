@@ -168,7 +168,11 @@ describe('Person Groups session', () => {
     await flushView()
     expect(el.querySelector('.group-members-filter input')).toBe(input)
     expect(document.activeElement).toBe(input)
-    input.blur()
+    const result = el.querySelector<HTMLElement>('[data-person-id] a, [data-person-id] button')!
+    result.focus()
+    await flushView()
+    expect(el.querySelector('.group-members-filter input')).toBe(input)
+    result.blur()
     await flushView()
     expect(el.querySelector('.group-members-filter')).toBeNull()
   })
