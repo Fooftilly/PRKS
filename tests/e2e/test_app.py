@@ -1307,6 +1307,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         ids["source"] = folder("Estuary", field)
         folder("Marsh plots", ids["source"])
         folder_commands.file_work(db.database, ctx, ids[work_a_in], ids["work_a"])
+        ids["strasse"] = folder("Straße")
         return ids
 
     @staticmethod
@@ -1520,6 +1521,27 @@ class FolderPanelFilingTests(_BrowserE2E):
         results.locator(".folder-choice", has_text="Field studies").first.wait_for()
         search.press("Enter")
         self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["destination"])
+        self.assertEqual(page.evaluate("() => window.__creates"), 0)
+
+    def test_work_folder_enter_picks_a_folder_whose_name_folds_to_the_query(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.evaluate(
+            """() => {
+                const create = window.createFolder;
+                window.__creates = 0;
+                window.createFolder = (...args) => { window.__creates += 1; return create(...args); };
+            }"""
+        )
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        results = page.locator("#prks-work-folder-results")
+        search.fill("STRASSE")
+        results.locator(".folder-choice", has_text="Straße").wait_for()
+        self.assertEqual(results.locator(".result-item--create").count(), 0)
+        search.press("Enter")
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["strasse"])
         self.assertEqual(page.evaluate("() => window.__creates"), 0)
 
     def test_move_folder_results_stay_closed_when_focus_left_before_the_catalogue(self):

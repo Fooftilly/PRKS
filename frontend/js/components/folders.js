@@ -37,7 +37,7 @@ function prksFolderChoices(rows, excluded) {
         const parent = row.parent_id;
         if (parent && !paths.has(parent)) paths.set(parent, prksFolderPathLabel(parent, byId));
         const path = paths.get(parent) || '';
-        choices.push({ id: row.id, title, path, name: prksNormFolderTitleKey(title), ancestor: prksNormFolderTitleKey(path) });
+        choices.push({ id: row.id, title, path, name: prksNameFilterKey(title), ancestor: prksNameFilterKey(path) });
     }
     return function matches(query, limit, selected) {
         if (!query) {
@@ -85,7 +85,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
         if (input.disabled || !input.isConnected) return;
         // The chosen destination is a draft, not a filter on the next open.
         const raw = hidden.value ? '' : input.value.trim();
-        const key = prksNormFolderTitleKey(raw);
+        const key = prksNameFilterKey(raw);
         const matches = choices(key, options.limit, hidden.value);
         results.replaceChildren();
         for (const item of matches) {
@@ -907,12 +907,6 @@ async function deleteFolder(f_id, still) {
             prksI18n.t('folders.delete.failed', { reason: (e && e.message) || prksI18n.t('folders.delete.unknownError') }),
             prksI18n.t('common.dialogTitle.error'));
     }
-}
-
-function prksNormFolderTitleKey(s) {
-    return String(s || '')
-        .trim()
-        .toLowerCase();
 }
 
 function prksWorkFolderEsc(s) {
