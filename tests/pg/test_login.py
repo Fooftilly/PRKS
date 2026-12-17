@@ -565,6 +565,8 @@ class LoginDeviceTests(IdentityTestCase):
         first = self.login_password(device_cookie=device.reveal())
         self.expire(device)
         self.assertIs(self.finish_with_passkey(first, counter_step=0).outcome, LoginOutcome.PASSKEY_REFUSED)
+        self.assertEqual(self.prune_devices(), (0, 0))  # the answer marked it used
+        self.expire(device)
         self.assertEqual(self.prune_devices(), (1, 1))
 
     def test_a_device_replaced_between_the_steps_is_still_refused(self) -> None:
@@ -574,6 +576,42 @@ class LoginDeviceTests(IdentityTestCase):
         self.assertIs(self.login(device_cookie=device.reveal()).outcome, LoginOutcome.SUCCEEDED)
         self.assert_refused_with_nothing_committed(self.finish_with_passkey(first))
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.pending_sign_ins"), [{"n": 0}])
+
+    def test_a_second_answer_waiting_on_a_rolled_back_first_is_not_checked(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        for replaced in (False, True):
+            with self.subTest(device_replaced=replaced):
+                self.answer_twice_while_the_first_rolls_back(device, replaced=replaced)
+
+    def answer_twice_while_the_first_rolls_back(self, device: LoginDeviceToken, *, replaced: bool) -> None:
+        from backend.domain.identity import passkeys
+
+        first = self.login_password(device_cookie=device.reveal())
+        second: list[Any] = []
+        waiting = threading.Thread(target=lambda: second.append(self.finish_with_passkey(first)))
+
+        def let_the_second_answer_in() -> None:
+            waiting.start()
+            # The second answer either ends at once or waits on the account lock until this rolls back.
+            waiting.join(timeout=2)
+
+        def device_gone(*_args: Any, **_kwargs: Any) -> None:
+            let_the_second_answer_in()
+            return None
+
+        def session_fails(*_args: Any, **_kwargs: Any) -> Any:
+            let_the_second_answer_in()
+            raise DatabaseUnavailableError()
+
+        target, effect = ("issue_device_token", device_gone) if replaced else ("create_session", session_fails)
+        with mock.patch.object(passkeys, "verify_assertion", wraps=passkeys.verify_assertion) as verify, \
+                mock.patch.object(login_module, target, side_effect=effect):
+            result = self.finish_with_passkey(first)
+            waiting.join()
+        self.assertIs(result.outcome, LoginOutcome.DEVICE_REPLACED if replaced else LoginOutcome.UNAVAILABLE)
+        self.assertEqual([r.outcome for r in second], [LoginOutcome.SIGN_IN_EXPIRED])
+        self.assertEqual(verify.call_count, 1)
 
     def test_prune_keeps_an_expired_device_token_used_within_a_ceremony(self) -> None:
         self.user("Owner")
