@@ -69,6 +69,7 @@ class JudgeTests(unittest.TestCase):
             ("Dockerfile", "scripts/build.py"),
             ("docker/postgres/initdb/01.sh", "backend/jobs/worker.py"),
             ("scripts/test-postgres", "backend/db/database.py"),
+            ("scripts/ci/pull_postgres.sh", "tests/test_workflow_supply_chain.py"),
             ("tests/e2e/policy.py", "frontend-app/src/features/work/WorkView.vue"),
             ("tests/e2e/harness.py", "frontend/js/app.js"),
             ("scripts/ci/docs_only.py", "backend/api/works.py"),
