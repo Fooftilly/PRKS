@@ -92,6 +92,8 @@
     "moveFileFailedFor": "Could not move {{title}}.",
     "addedNotRefreshed": "Added. Could not refresh the folder.",
     "movedNotRefreshed": "Moved. Could not refresh the folder.",
+    "addRefused": "Not added: the server refused this change. Resolve it in Diagnostics.",
+    "moveRefused": "Not moved: the server refused this change. Resolve it in Diagnostics.",
     "refreshFolder": "Refresh folder"
   },
   "nav": {

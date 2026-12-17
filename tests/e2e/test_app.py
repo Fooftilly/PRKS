@@ -2020,7 +2020,11 @@ class FolderPanelFilingTests(_BrowserE2E):
         results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
         self._fail_held_refresh(page)
         outcome.filter(has_text="Added. Could not refresh the folder.").wait_for()
-        self.assertEqual(results.locator(".folder-choice").count(), 0)
+        page.locator("#prks-folder-library-refresh").wait_for()
+        # The search is read again: the filed Work shows as in this Folder, with no second action.
+        filed = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        filed.get_by_text("In this folder").wait_for()
+        self.assertEqual(filed.get_by_role("button").count(), 0)
 
         # A failed detail read keeps the Folder on screen and the refresh on offer.
         detail = re.compile(r".*/api/folders/%s$" % re.escape(server.ids["source"]))
@@ -2068,6 +2072,29 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.keyboard.press("Enter")
         page.wait_for_function("el => !el.isConnected", arg=old_search)
         self.assertEqual(page.evaluate("() => window.__filings"), 1)
+
+    def test_folder_library_keeps_keyboard_focus_on_a_newer_search_when_the_refresh_fails(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        search.fill("E2E")
+        add.wait_for()
+        page.evaluate("() => window.__holdNextRefresh()")
+        search.press("ArrowDown")
+        self.assertTrue(add.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => typeof window.__failRefresh === 'function'")
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        search.fill("Research")
+        newer = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        newer.wait_for()
+        self._fail_held_refresh(page)
+        page.locator("#prks-folder-library-refresh").wait_for()
+        newer.wait_for()
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        page.keyboard.type("x")
+        self.assertEqual(search.input_value(), "Researchx")
 
     def _hold_a_refresh_retry(self, page):
         search = page.locator("#prks-folder-library-search")
@@ -2155,7 +2182,9 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate("async () => { window.__failOlderRetry(); await new Promise(resolve => setTimeout(resolve)); }")
         self.assertEqual(outcome.text_content(), "Moved. Could not refresh the folder.")
         self.assertEqual(refresh.count(), 1)
-        self.assertEqual(results.locator(".folder-choice").count(), 0)
+        moved = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        moved.get_by_text("In this folder").wait_for()
+        self.assertEqual(moved.get_by_role("button").count(), 0)
         old_search = search.element_handle()
         refresh.click()
         page.wait_for_function("el => !el.isConnected", arg=old_search)
@@ -2712,6 +2741,10 @@ class FolderPanelFilingTests(_BrowserE2E):
                 page.evaluate(
                     "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)", work_b
                 )
+            )
+            self.assertEqual(
+                page.locator("#prks-folder-library-outcome").text_content(),
+                "Not added: the server refused this change. Resolve it in Diagnostics.",
             )
         finally:
             page.unroute("**/api/sync/operations", hold_sync)

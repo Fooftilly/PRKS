@@ -6215,8 +6215,19 @@ async function mountFolderLibraryAttachControls(folder) {
         input.focus();
         return true;
     }
+    // The filing is saved locally; the outcome line names a refusal that sync recorded since.
+    async function filingText(workId, moving, refreshed) {
+        const filings = ((await prksReadDurableOperations()) || [])
+            .filter(op => op && op.operation === 'SET_WORK_FOLDER' && op.entity_type === 'work' && op.entity_id === workId);
+        const last = filings.reduce((a, op) => (!a || (op.sequence || 0) >= (a.sequence || 0) ? op : a), null);
+        if (last && (last.status === 'conflict' || last.status === 'discarded') && last.payload?.folder_id === fid) {
+            return prksI18n.t(moving ? 'folders.panel.moveRefused' : 'folders.panel.addRefused');
+        }
+        if (refreshed) return prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
+        return prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed');
+    }
     // The filing is saved before this runs, so a failed refresh offers only another refresh.
-    async function refreshAfterFiling(filingId, moving, keyboard, current) {
+    async function refreshAfterFiling(filingId, workId, moving, keyboard, current) {
         // A newer search, or a newer mount of this picker, keeps its panel: replacing it would drop its input and any filing it starts.
         const superseded = () => current !== generation || !owns();
         // Shown or pending search rows predate the filing: read them again. A newer filing still in
@@ -6236,18 +6247,22 @@ async function mountFolderLibraryAttachControls(folder) {
             await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel, requireIncoming: true });
         } catch {
             if (!owns()) return;
-            report(filingId, prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed'));
-            offerRefresh(filingId, moving, keyboard);
+            const text = await filingText(workId, moving, false);
+            if (!owns()) return;
+            report(filingId, text);
+            // Focus follows the recovery action only from the search that started this filing.
+            offerRefresh(filingId, workId, moving, keyboard && !superseded());
             reread();
             return;
         }
+        const text = await filingText(workId, moving, true);
         if (replaced) {
-            handOver(filingId, moving, held);
+            handOver(filingId, text, held);
             return;
         }
         // A retry that kept this picker clears its failure.
         if (owns() && filingId === latestFiling) {
-            report(filingId, prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added'));
+            report(filingId, text);
             withdrawRefresh();
         }
         reread();
@@ -6258,7 +6273,7 @@ async function mountFolderLibraryAttachControls(folder) {
         refreshAction?.remove();
         refreshAction = null;
     }
-    function offerRefresh(filingId, moving, keyboard) {
+    function offerRefresh(filingId, workId, moving, keyboard) {
         if (!outcome || filingId !== latestFiling) return;
         withdrawRefresh();
         const retry = document.createElement('button');
@@ -6276,18 +6291,18 @@ async function mountFolderLibraryAttachControls(folder) {
             const again = document.activeElement === retry;
             if (again) input.focus();
             retry.disabled = true;
-            void refreshAfterFiling(filingId, moving, again, generation);
+            void refreshAfterFiling(filingId, workId, moving, again, generation);
         };
         outcome.after(retry);
         refreshAction = retry;
         if (keyboard && document.activeElement === input) retry.focus();
     }
     // The refresh rebuilt the panel: its new picker carries the outcome and a focus that the rebuild dropped.
-    function handOver(filingId, moving, held) {
+    function handOver(filingId, text, held) {
         const next = document.getElementById('prks-folder-library-search');
         if (!next || next === input || !prksRightPanelOwnedBy(ownerCtx, next)) return;
         const line = document.getElementById('prks-folder-library-outcome');
-        if (line && filingId === latestFiling) line.textContent = prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
+        if (line && filingId === latestFiling) line.textContent = text;
         if (held && (!document.activeElement || document.activeElement === document.body)) next.focus();
     }
     async function file(workId, moving, title) {
@@ -6316,7 +6331,7 @@ async function mountFolderLibraryAttachControls(folder) {
             }
             // The filing is saved: its Folder refreshes even after the picker closed.
             report(filingId, prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added'));
-            await refreshAfterFiling(filingId, moving, keyboard, current);
+            await refreshAfterFiling(filingId, workId, moving, keyboard, current);
         } finally {
             filing = false;
             // Focus left the picker while filing held the list open: close it, keeping the outcome.
