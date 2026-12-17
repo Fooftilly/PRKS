@@ -1392,6 +1392,8 @@ class FolderPanelFilingTests(_BrowserE2E):
         results.locator(".folder-choice").first.wait_for(state="detached")
         self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
         self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        # A search restarted by the returning focus would show Loading at once.
+        self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "")
         self.assertTrue(page.locator("#prks-folder-library-search").is_visible())
 
         search.fill("E2ER")
