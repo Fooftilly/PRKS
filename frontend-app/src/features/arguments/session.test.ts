@@ -339,6 +339,7 @@ describe('Arguments route bridge', () => {
     expect(Array.from(jumps, button => button.getAttribute('aria-label'))).toEqual(['Sources 1', 'Mentioned in notes 1'])
     jumps[0]!.click()
     expect(document.activeElement).toBe(el.querySelector('#prks-arg-sources-h'))
+    expect((document.activeElement as HTMLElement).dataset.prksSectionTarget).toBe('')
     jumps[1]!.click()
     expect(document.activeElement).toBe(el.querySelector('#prks-arg-mentions-h'))
     expect(readRouteSurface(pane)?.canonicalHash).toBe('#/arguments/A1')
