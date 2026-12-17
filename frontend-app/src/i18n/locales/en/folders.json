@@ -88,6 +88,8 @@
     "inFolder": "In this folder",
     "moved": "Moved.",
     "moveFileFailed": "Could not move.",
+    "addFailedFor": "Could not add {{title}}.",
+    "moveFileFailedFor": "Could not move {{title}}.",
     "addedNotRefreshed": "Added. Could not refresh the folder.",
     "movedNotRefreshed": "Moved. Could not refresh the folder.",
     "refreshFolder": "Refresh folder"

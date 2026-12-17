@@ -899,6 +899,7 @@ export interface MessageParams {
   'folders.nav.untitled': never
   'folders.panel.add': never
   'folders.panel.addFailed': never
+  'folders.panel.addFailedFor': { title: string | number }
   'folders.panel.added': never
   'folders.panel.addedNotRefreshed': never
   'folders.panel.done': never
@@ -911,6 +912,7 @@ export interface MessageParams {
   'folders.panel.manageFiles': never
   'folders.panel.moveFailed': never
   'folders.panel.moveFileFailed': never
+  'folders.panel.moveFileFailedFor': { title: string | number }
   'folders.panel.moveFolder': never
   'folders.panel.moveHere': never
   'folders.panel.moved': never

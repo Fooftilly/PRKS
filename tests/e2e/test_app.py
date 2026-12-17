@@ -1289,7 +1289,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
 
 class FolderPanelFilingTests(_BrowserE2E):
     @staticmethod
-    def _seed_filing(root):
+    def _seed_filing(root, work_a_in="source"):
         from backend.domain.organization import folder_commands
         from tests.e2e import fixtures
 
@@ -1306,8 +1306,12 @@ class FolderPanelFilingTests(_BrowserE2E):
         folder("Water quality", ids["destination"])
         ids["source"] = folder("Estuary", field)
         folder("Marsh plots", ids["source"])
-        folder_commands.file_work(db.database, ctx, ids["source"], ids["work_a"])
+        folder_commands.file_work(db.database, ctx, ids[work_a_in], ids["work_a"])
         return ids
+
+    @staticmethod
+    def _seed_work_a_in_marsh(root):
+        return FolderPanelFilingTests._seed_filing(root, work_a_in="destination")
 
     def test_move_folder_picks_an_exact_destination_without_moving_on_enter(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
@@ -1445,15 +1449,16 @@ class FolderPanelFilingTests(_BrowserE2E):
         window.addWorkToFolder = (...args) => { window.__filings += 1; return add(...args); };
         const reload = window.prksReloadEntityTagsUI;
         window.__holdNextRefresh = () => {
-            window.prksReloadEntityTagsUI = () => new Promise((_resolve, reject) => {
+            window.prksReloadEntityTagsUI = (...args) => new Promise((resolve, reject) => {
                 window.prksReloadEntityTagsUI = reload;
                 window.__failRefresh = () => reject(new Error('Refresh refused'));
+                window.__passRefresh = () => reload(...args).then(resolve, reject);
             });
         };
     }"""
 
-    def _open_library_picker(self):
-        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+    def _open_library_picker(self, seed_fn=None):
+        server, page, collector = self._start_app(seed_fn=seed_fn or self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
         page.evaluate(self._COUNT_FILINGS_AND_HOLD_REFRESH_JS)
@@ -1462,6 +1467,21 @@ class FolderPanelFilingTests(_BrowserE2E):
     def _fail_held_refresh(self, page):
         page.wait_for_function("() => typeof window.__failRefresh === 'function'")
         page.evaluate("() => { const fail = window.__failRefresh; window.__failRefresh = null; fail(); }")
+
+    @staticmethod
+    def _drop_injected_503s(collector, path, url_suffix, count):
+        """Remove the records of exactly `count` 503 answers this test injected for one URL."""
+        record = "GET %s -> 503" % path
+        for _ in range(count):
+            collector.http_5xx.remove(record)
+        dropped = 0
+        kept = []
+        for error in collector.console_errors:
+            if dropped < count and "status of 503" in error and error.endswith(url_suffix + ")"):
+                dropped += 1
+            else:
+                kept.append(error)
+        collector.console_errors[:] = kept
 
     def test_folder_library_keeps_a_saved_filing_when_the_refresh_fails(self):
         server, page, collector = self._open_library_picker()
@@ -1492,11 +1512,8 @@ class FolderPanelFilingTests(_BrowserE2E):
             self.assertGreater(len(refused), 0)
         finally:
             page.unroute(detail, refuse_detail)
-        collector.http_5xx[:] = [e for e in collector.http_5xx if not e.startswith("GET /api/folders/")]
-        collector.console_errors[:] = [
-            e for e in collector.console_errors
-            if not ("status of 503" in e and "/api/folders/" in e)
-        ]
+        detail_path = "/api/folders/" + server.ids["source"]
+        self._drop_injected_503s(collector, detail_path, detail_path, len(refused))
         self.assertTrue(old_search.evaluate("el => el.isConnected"))
         self.assertEqual(status.text_content(), "Added. Could not refresh the folder.")
         results.get_by_role("button", name="Refresh folder").click()
@@ -1516,8 +1533,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         old_search = search.element_handle()
         page.evaluate("() => window.__holdNextRefresh()")
         search.press("ArrowDown")
-        while not add.evaluate("el => el === document.activeElement"):
-            page.keyboard.press("ArrowDown")
+        self.assertTrue(add.evaluate("el => el === document.activeElement"))
         page.keyboard.press("Enter")
         self._fail_held_refresh(page)
         refresh = results.get_by_role("button", name="Refresh folder")
@@ -1560,6 +1576,54 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(results.get_by_role("button", name="Refresh folder").count(), 0)
         self.assertTrue(current.is_visible())
         self.assertNotIn("Could not refresh", page.locator("#prks-folder-library-status").text_content())
+
+
+    def test_folder_library_keeps_the_next_filing_when_a_refresh_retry_succeeds_late(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search, results = self._hold_a_refresh_retry(page)
+        page.evaluate(
+            """() => {
+                const move = window.patchWorkFolder;
+                window.patchWorkFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseMove = () => move(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        page.wait_for_function("() => typeof window.__releaseMove === 'function'")
+        old_search = search.element_handle()
+        # The retry's read lands while the move waits: the newer search keeps the panel.
+        page.evaluate("() => window.__passRefresh()")
+        self.assertTrue(old_search.evaluate("el => el.isConnected"))
+        page.evaluate("() => window.__releaseMove()")
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        search.fill("Research")
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).get_by_text("In this folder").wait_for()
+
+    def test_folder_library_reports_a_late_filing_refusal_after_a_new_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        page.evaluate(
+            """() => {
+                window.addWorkToFolder = () => new Promise((_resolve, reject) => {
+                    window.__failFiling = () => reject(new Error('Filing refused'));
+                });
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__failFiling === 'function'")
+        search.fill("Research")
+        current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        current.wait_for()
+        page.evaluate("() => window.__failFiling()")
+        page.locator(
+            "#prks-folder-library-status",
+            has_text="Could not add %s. Filing refused" % WORK_B_TITLE,
+        ).wait_for()
+        self.assertTrue(current.is_visible())
 
 class WorkDetailsPolishTests(_BrowserE2E):
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
