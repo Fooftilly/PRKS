@@ -159,20 +159,6 @@ describe('Person merge dialog', () => {
     expect(confirm().disabled).toBe(true)
   })
 
-  it('returns to the picker without committing the reviewed merge', async () => {
-    await open()
-    answers.push({ status: 200, body: previewPayload() })
-    await pick(TARGET.id)
-    const input = wrapper!.get('#person-merge-target-search')
-    expect(input.isVisible()).toBe(false)
-    await wrapper!.get('.merge-review-bar button').trigger('click')
-    await flush()
-    expect(document.activeElement).toBe(input.element)
-    expect(input.isVisible()).toBe(true)
-    expect(wrapper!.get('#person-merge-confirm-btn').isVisible()).toBe(false)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
   it('previews, merges with the token, then opens the Person kept', async () => {
     await open({ tabId: 'tab-2', owns: () => true })
     expect(wrapper!.get('#person-merge-confirm-btn').isVisible()).toBe(false)
@@ -382,6 +368,20 @@ describe('Person merge dialog', () => {
     await pick(TARGET.id)
     expect(document.getElementById('person-merge-error')?.textContent).toBe('That person no longer exists.')
     expect(confirm().disabled).toBe(true)
+  })
+
+  it('returns to the picker without committing the reviewed merge', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    const input = wrapper!.get('#person-merge-target-search')
+    expect(input.isVisible()).toBe(false)
+    await wrapper!.get('.merge-review-bar button').trigger('click')
+    await flush()
+    expect(document.activeElement).toBe(input.element)
+    expect(input.isVisible()).toBe(true)
+    expect(wrapper!.get('#person-merge-confirm-btn').isVisible()).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the previewed target while the merge runs', async () => {
