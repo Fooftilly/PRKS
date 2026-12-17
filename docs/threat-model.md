@@ -67,10 +67,12 @@ flowchart LR
     WRK["worker: job runner"]
     CHILD["restricted children (TB10):\nMuPDF text, page labels, thumbnails,\nPillow images, qpdf"]
     ADM["admin / migrate CLI"]
+    FWD["admin-events (optional):\nreads the security log read-only"]
     ROOT[("data root:\nmanaged PDFs, derived caches,\nbackups, logs")]
   end
   PG[("PostgreSQL 18\nforced RLS")]
   NET["Internet: Crossref, Open Library,\nYouTube oEmbed, user image URLs"]
+  COLL["Log collector (optional,\nthe operator's)"]
   UI -- "HTTPS or loopback HTTP,\ncookie session (TB1)" --> WEB
   SW --> WEB
   UI <--> IDB
@@ -83,6 +85,8 @@ flowchart LR
   WEB -- "thumbnail render in-process" --> ROOT
   WEB -- "outbound fetch (TB5)" --> NET
   WRK --> NET
+  ROOT -- "prks-security.log" --> FWD
+  Host -- "Docker syslog driver,\nTLS (TB11)" --> COLL
 ```
 
 Trust boundaries:
@@ -99,6 +103,7 @@ Trust boundaries:
 | TB8 | Supply chain to PRKS | Dependencies, base images, GitHub Actions, development agents. |
 | TB9 | Library to Library | Rows of different Libraries in one database (one Library per instance today). |
 | TB10 | Parent to restricted child | One child process per document job (`backend/runtime/restricted_process.py`). Landlock, seccomp and resource limits; a minimal environment; inputs read only, output only in its scratch, never a link, a folder, a removed file or a file without a name; the scratch holds at most room for the output and the result and 16 new files, checked every 50 ms, else the child is killed and nothing is published; only the parent publishes, after it opens the output without following links. seccomp also refuses changes of owner, mode, times and extended attributes, which Landlock does not check. A host that cannot confine the child (not Linux, Landlock ABI below 3, no libseccomp) refuses to parse (fail closed). |
+| TB11 | Host to log collector | Only with `compose.log-forwarding.yml` (`docs/security-events.md`, Forwarding). Docker's syslog driver, not PRKS code, sends the output of `migrate`, `web`, `worker` and `admin-events` to the operator's collector over TLS, with the server certificate and host name verified against `PRKS_LOG_FORWARD_CA_FILE`. The lines hold the security events (S3: actor and target identifiers, no content). `admin-events` has no network; it reads `prks-security.log` read-only. |
 
 ### 3.2 Planned functionality in 1.0 scope
 
@@ -186,6 +191,7 @@ fails when an `/api/` route family has no row.
 | `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` | New File YouTube autofill | Fixed host and canonical URL. Follows redirects. 6 s per socket operation, no total deadline, no body bound (T-OUT-3, #1788) |
 | User-named public image URL (HTTP or HTTPS) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode. HTTPS verifies certificate and host name; `http` has neither encryption nor server identity (E12) |
 | `www.youtube.com` player frame | Browser | User opens a video Work | CSP `frame-src` |
+| Operator's log collector (syslog over TLS, RFC 5425) | Docker syslog driver of `migrate`, `web`, `worker` and `admin-events` | The stack runs with `compose.log-forwarding.yml` (TB11) | `PRKS_LOG_FORWARD_ADDRESS`; the server certificate and host name are verified against `PRKS_LOG_FORWARD_CA_FILE`; an untrusted server gets no lines and the service does not start. The connection belongs to Docker; PRKS processes open none (`docs/security-events.md`, Forwarding) |
 | PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`. Default `sslmode=prefer`: TLS if the server offers it, else plain. Guaranteed encryption from `require`; certificate chain from `verify-ca`; chain and host name verification only from `verify-full`. Every role refuses a host other than `db`, loopback or a Unix socket without `verify-full` (`backend/db/config.py`) (T-DB-3, E6) |
 
 No other outbound request exists. CSP `connect-src` and `img-src` keep the
