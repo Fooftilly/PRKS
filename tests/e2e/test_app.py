@@ -1384,6 +1384,31 @@ class FolderPanelFilingTests(_BrowserE2E):
         results.locator(".folder-choice").first.wait_for(state="detached")
         self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
 
+    def test_folder_library_results_close_when_focus_leaves_during_a_failed_filing(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        page.evaluate(
+            """() => {
+                window.addWorkToFolder = () => new Promise((_resolve, reject) => {
+                    window.__failFiling = () => reject(new Error('Filing refused'));
+                });
+            }"""
+        )
+        search.fill("E2E")
+        add.click()
+        page.wait_for_function("() => typeof window.__failFiling === 'function'")
+        search.focus()
+        page.keyboard.press("Shift+Tab")
+        self.assertTrue(add.is_visible())
+        page.evaluate("() => window.__failFiling()")
+        results.locator(".folder-choice").first.wait_for(state="detached")
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "Filing refused")
+
 
 class WorkDetailsPolishTests(_BrowserE2E):
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):

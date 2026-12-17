@@ -6134,19 +6134,20 @@ async function mountFolderLibraryAttachControls(folder) {
     const status = document.getElementById('prks-folder-library-status');
     if (!input || !results) return;
 
-    const clear = input.closest('.folder-picker').querySelector('.folder-picker__clear');
+    const picker = input.closest('.folder-picker');
+    const clear = picker.querySelector('.folder-picker__clear');
     const owns = () => prksRightPanelOwnedBy(ownerCtx, input);
     let timer;
     let request;
     let filing = false;
 
-    function dismiss() {
+    function dismiss({ keepStatus = false } = {}) {
         window.clearTimeout(timer);
         request?.abort();
         request = null;
         results.replaceChildren();
         prksHideInlineComboboxResults(results);
-        if (status) status.textContent = '';
+        if (status && !keepStatus) status.textContent = '';
     }
     async function file(workId, moving) {
         if (filing || !owns()) return;
@@ -6164,7 +6165,9 @@ async function mountFolderLibraryAttachControls(folder) {
             }
         } finally {
             filing = false;
-            for (const button of results.querySelectorAll('button')) button.disabled = false;
+            // Focus left the picker while filing held the list open: close it, keeping the outcome.
+            if (owns() && !picker.contains(document.activeElement)) dismiss({ keepStatus: true });
+            else for (const button of results.querySelectorAll('button')) button.disabled = false;
         }
     }
 
@@ -6276,7 +6279,6 @@ async function mountFolderLibraryAttachControls(folder) {
         }
     };
     // Browsers have no onfocusout property; replace this mount's earlier listener.
-    const picker = input.closest('.folder-picker');
     if (picker.__prksFocusOut) picker.removeEventListener('focusout', picker.__prksFocusOut);
     picker.__prksFocusOut = event => {
         if (!filing && !picker.contains(event.relatedTarget)) dismiss();
