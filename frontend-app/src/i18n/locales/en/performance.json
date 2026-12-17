@@ -30,13 +30,15 @@
   "loading": "Loading measurements…",
   "copied": "Report copied.",
   "copyFailed": "Could not copy report.",
+  "showAll": "Show all {{total}} routes",
+  "fewer": "Show fewer routes",
   "routes": "Slowest API routes",
   "col": {
     "route": "Route",
     "calls": "Calls",
-    "avg": "Avg",
-    "p95": "P95",
-    "max": "Max",
+    "avg": "Avg (ms)",
+    "p95": "P95 (ms)",
+    "max": "Max (ms)",
     "db": "DB",
     "dbPerCall": "DB/call"
   },
