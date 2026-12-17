@@ -1,4 +1,6 @@
 import '../../../../frontend/js/research-links.js'
+import { assessDetailEditLeave } from '../detail-edit-leave'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
@@ -493,6 +495,57 @@ describe('Arguments route bridge', () => {
     expect(argumentBtn?.textContent?.trim()).toBe('Argument')
     expect(argumentBtn?.getAttribute('aria-label')).toBe('New Argument')
     expect(stanceBtn?.disabled).toBe(false)
+  })
+
+  it('protects a changed Argument in its pane, including across a retained refresh', async () => {
+    paintHelpers()
+    const pane = owner('editing')
+    const el = host()
+    const session = { argument_id: 'A1' }
+    window.prksPrepareArgumentEdit = vi.fn(async () => session)
+    window.prksTabContextOwnsEntityRoute = () => true
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('prksConfirmUnsavedRouteLeave', confirm)
+    presentBaseDetail(el, pane)
+    el.querySelector<HTMLButtonElement>('#prks-arg-edit')!.click()
+    await nextTick()
+    await nextTick()
+    await nextTick()
+    expect(await assessDetailEditLeave(pane)).toBeNull()
+    const name = el.querySelector<HTMLInputElement>('#prks-arg-name')!
+    const type = (value: string) => {
+      name.value = value
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    type('New claim')
+    expect(pageLeaveGuard().held()).toContain('detail-edit:editing')
+    expect(await assessDetailEditLeave(owner('other'))).toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(await assessDetailEditLeave(pane)).toMatchObject({ status: 'rejected-unsaved-edit' })
+    type('Base')
+    expect(pageLeaveGuard().held()).not.toContain('detail-edit:editing')
+    type('Keep me')
+    pageLeaveGuard().releaseTab('editing')
+    pane.ui.argumentEditing = false
+    presentBaseDetail(el, pane, 2)
+    await nextTick()
+    expect(el.querySelector<HTMLInputElement>('#prks-arg-name')?.value).toBe('Keep me')
+    expect(pane.ui.argumentEditing).toBe(true)
+    expect(pageLeaveGuard().held()).toContain('detail-edit:editing')
+    expect(window.prksPrepareArgumentEdit).toHaveBeenCalledTimes(1)
+    confirm.mockReturnValue(true)
+    expect(await assessDetailEditLeave(pane)).toBeNull()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    // Another pane can still veto a batch close. Approval cannot erase this draft.
+    expect(name.value).toBe('Keep me')
+    const save = vi.fn(async () => ({ id: 'A1' }))
+    window.prksCommitArgumentEditorDraft = save
+    el.querySelector<HTMLButtonElement>('#prks-arg-form button[type=submit]')!.click()
+    await nextTick()
+    await nextTick()
+    await nextTick()
+    expect(save).toHaveBeenCalledWith('A1', expect.objectContaining({ name: 'Keep me' }), session)
+    expect(pageLeaveGuard().held()).not.toContain('detail-edit:editing')
   })
 
   it('marks edit and save busy, then restores save after a failed commit', async () => {

@@ -20,6 +20,7 @@
     "subgroups_other": "{{count}} subgroups"
   },
   "detail": {
+    "discardEdits": "Your edits to the group “{{name}}” will be discarded.",
     "unavailable": "Group not available offline",
     "notFound": "Group not found",
     "back": "Back to groups",
