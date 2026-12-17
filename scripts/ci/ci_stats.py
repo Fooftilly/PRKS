@@ -171,6 +171,7 @@ def run_record(run: Mapping[str, Any]) -> dict[str, Any]:
         "triggered_by": (run.get("triggering_actor") or {}).get("login"),
         "created": run.get("created_at"),
         "started": run.get("run_started_at"),
+        "updated": run.get("updated_at"),
         "status": run.get("status"),
         "conclusion": run.get("conclusion"),
         "class": None,
