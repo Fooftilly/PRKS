@@ -187,16 +187,25 @@ left out). That line is written when the 60 seconds end, with the next
 event when that comes first, or at process exit. When the write fails,
 the process keeps the line and tries again with the next event, or after
 one second. stderr keeps every event. A process tracks at most 4096 such groups; past that, every event of a
-new group reaches the file. A `request.refused` with no `actor` (below) is always tracked: it has one group per
-reason, so the limit cannot remove its collapsing.
+new group reaches the file. An event without sign-in (below) is always tracked: it has one group per
+reason and account, so the limit cannot remove its collapsing.
 
-A `request.refused` event with no `actor` has a stricter limit: the file
-takes 5 per hour, not 20 per 60 seconds. Anyone can cause one without
-signing in: a refusal before admission, or a body refused on a route
-without a session, such as sign-in. A day of all ten reasons, with request
-ids and `repeated` lines, is at most about 230 KB, under a quarter of the
-minimum daily share, so such a flood cannot close the file for other
-events.
+An event that anyone can cause without signing in has a stricter limit:
+the file takes 5 per hour, not 20 per 60 seconds. These events are:
+
+- `request.refused` with no `actor`: a refusal before admission, or a body
+  refused on a route without a session, such as sign-in.
+- `auth.sign_in` that is not `success`, with or without an `actor`: the
+  `actor` is the account that the typed login matched, not a proof of
+  sign-in.
+- `setup.complete` and `setup.choose_folder` that are not `success`.
+
+A day of every `request.refused` and `auth.sign_in` reason with no
+`actor`, with request ids and `repeated` lines, is at most about 510 KB,
+under half of the minimum daily share. A day of failed sign-ins for one
+known login (wrong password and the three limiter refusals) is at most
+about 120 KB. An attacker who knows many login names can still fill a
+small share: about 90 known logins fill the default daily share.
 
 The limit does not reserve space for other events. One group that stays
 active all day can write about 28,800 lines, near 7 MB with an actor and

@@ -1045,25 +1045,59 @@ class RepeatTests(_Isolated):
         refused = [line for line in self.lines() if line["event"] == "request.refused"]
         self.assertEqual(len(refused), burst)
 
-    def test_a_day_of_refusals_with_no_actor_fits_a_quarter_of_the_smallest_share(self) -> None:
-        # Every request.refused reason a request without a session can cause (docs/security-events.md).
-        reasons = ("url_nul", "invalid_host", "untrusted_host", "origin_not_allowed", "https_required",
-                   "unsupported_media_type", "length_required", "invalid_content_length", "request_too_large",
-                   "invalid_json")
+    def test_failed_sign_ins_collapse_per_hour_with_or_without_an_account(self) -> None:
+        burst = security_events.ANONYMOUS_REPEAT_BURST
+        for actor in (None, "U-1"):
+            for _ in range(burst + 5):
+                security_events.record(Event.SIGN_IN, Outcome.FAILURE, reason="invalid_credentials", actor=actor)
+                security_events.record(Event.SIGN_IN, Outcome.REFUSED, reason="throttled_address", actor=actor)
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        self.assertEqual(len(self.lines()), 4 * burst + 1)
+        for _ in range(burst + 5):
+            security_events.record(Event.SIGN_IN, Outcome.SUCCESS, reason="passkey", actor="U-1")
+        self.assertEqual(sum(1 for line in self.lines() if line["outcome"] == "success"
+                             and line["event"] == "auth.sign_in"), burst + 5)
+
+    def day_of(self, groups: "list[tuple[Event, Outcome, str, str | None]]") -> float:
+        """The bytes a day of ``groups`` writes at the hourly limit, with request ids and ``repeated`` lines."""
         moment = datetime(2026, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
         security_events.begin_request("f" * 12)
         try:
             per_window = sum(
                 security_events.ANONYMOUS_REPEAT_BURST * (len(security_events.line(
-                    Event.REQUEST_REFUSED, Outcome.REFUSED, reason=reason, now=moment)) + 1)
-                + len(security_events._render(security_events._key(Event.REQUEST_REFUSED, Outcome.REFUSED, reason,
-                                                                   None, None, None),
+                    event, outcome, reason=reason, actor=actor, now=moment)) + 1)
+                + len(security_events._render(security_events._key(event, outcome, reason, actor, None, None),
                                               moment, repeated=(10**9, moment))) + 1
-                for reason in reasons)
+                for event, outcome, reason, actor in groups)
         finally:
             security_events.end_request()
-        windows = 24 * 3600 / security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
-        self.assertLessEqual(per_window * windows, security_events.MIN_DAILY_BYTES / 4)
+        return per_window * 24 * 3600 / security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
+
+    def test_a_day_of_events_without_sign_in_fits_half_of_the_smallest_share(self) -> None:
+        from backend.domain.identity.login import LoginOutcome
+
+        # Every request.refused reason a request without a session can cause (docs/security-events.md).
+        refusals = ("url_nul", "invalid_host", "untrusted_host", "origin_not_allowed", "https_required",
+                    "unsupported_media_type", "length_required", "invalid_content_length", "request_too_large",
+                    "invalid_json")
+        failures = [outcome.value for outcome in LoginOutcome
+                    if outcome not in (LoginOutcome.SUCCEEDED, LoginOutcome.PASSKEY_REQUIRED, LoginOutcome.THROTTLED)]
+        groups: "list[tuple[Event, Outcome, str, str | None]]" = [
+            (Event.REQUEST_REFUSED, Outcome.REFUSED, reason, None) for reason in refusals]
+        groups += [(Event.SIGN_IN, Outcome.FAILURE, reason, None) for reason in failures]
+        groups += [(Event.SIGN_IN, Outcome.REFUSED, f"throttled_{kind}", None)
+                   for kind in ("account", "address", "device")]
+        self.assertLessEqual(self.day_of(groups), security_events.MIN_DAILY_BYTES / 2)
+
+    def test_a_day_of_failed_sign_ins_for_one_known_login_is_about_120_kb(self) -> None:
+        # A login name without its password: a wrong password, then each limiter's refusal.
+        actor = "U-" + "a" * 32
+        groups: "list[tuple[Event, Outcome, str, str | None]]" = [
+            (Event.SIGN_IN, Outcome.FAILURE, "invalid_credentials", actor)]
+        groups += [(Event.SIGN_IN, Outcome.REFUSED, f"throttled_{kind}", actor)
+                   for kind in ("account", "address", "device")]
+        self.assertLessEqual(self.day_of(groups), 125_000)
 
     def test_events_that_differ_in_any_field_are_counted_apart(self) -> None:
         burst = security_events.REPEAT_BURST
