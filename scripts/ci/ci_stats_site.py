@@ -43,6 +43,8 @@ PLAN_KINDS = ("full", "affected", "docs-only")
 # Conclusions of a gate run that ran to its end.
 ENDED = ("success", "failure", "timed_out", "startup_failure")
 RECENT_DAYS = 7
+# Classes that say nothing of when the push was tested, or that are unknown.
+UNCOUNTED = frozenset({None, "unread", "deferred", "superseded", "cancelled"})
 QUEUE_DAYS = 14
 
 
@@ -75,12 +77,27 @@ def read_days(data: Path, days: Sequence[date]) -> tuple[dict[date, dict[str, An
     return rollups, runs
 
 
+def executions(gates: Iterable[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
+    """One SHA's gate runs split where a gate starts again: a reopened pull
+    request runs every gate again on the same SHA."""
+    found: list[list[Mapping[str, Any]]] = []
+    current: list[Mapping[str, Any]] = []
+    for run in sorted(gates, key=lambda run: str(run.get("created") or "")):
+        if any(seen.get("workflow") == run.get("workflow") for seen in current):
+            found.append(current)
+            current = []
+        current.append(run)
+    if current:
+        found.append(current)
+    return found
+
+
 def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "") -> dict[str, Any]:
     """Pull request push to its last gate's end, first attempts only, by the push's day.
 
-    A push counts only when every gate run of its SHA finished on its first
-    attempt and none was cancelled, superseded or deferred. ``recent`` is over
-    the pushes of the days from ``recent_from`` on.
+    A push counts only when every gate run of its execution finished on its
+    first attempt with a known class, and none was cancelled, superseded or
+    deferred. ``recent`` is over the pushes of the days from ``recent_from`` on.
     """
     by_sha: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for run in runs:
@@ -88,9 +105,9 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "") -> dict
             by_sha[str(run["sha"])].append(run)
     waits: dict[str, list[float]] = defaultdict(list)
     last: Counter[str] = Counter()
-    for gates in by_sha.values():
+    for gates in (execution for found in by_sha.values() for execution in executions(found)):
         if any(run.get("attempt") != 1 or run.get("status") != "completed"
-               or run.get("conclusion") not in ENDED or run.get("class") in ("deferred", "superseded")
+               or run.get("conclusion") not in ENDED or run.get("class") in UNCOUNTED
                for run in gates):
             continue
         starts = [_time(run.get("created")) for run in gates]

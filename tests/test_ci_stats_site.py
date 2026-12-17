@@ -10,7 +10,7 @@ from scripts.ci import ci_stats_site as site
 
 def _run(workflow, sha, created, updated, **extra):
     return {"workflow": workflow, "event": "pull_request", "sha": sha, "attempt": 1, "status": "completed",
-            "conclusion": "success", "created": created, "updated": updated, **extra}
+            "conclusion": "success", "class": "passed", "created": created, "updated": updated, **extra}
 
 
 class PushWaitTests(unittest.TestCase):
@@ -41,6 +41,26 @@ class PushWaitTests(unittest.TestCase):
         found = site.push_waits([_run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T11:00:00Z",
                                       conclusion="timed_out")])
         self.assertEqual(found["days"]["2026-12-16"]["p50"], 60.0)
+
+    def test_a_reopened_pull_request_is_a_separate_push(self):
+        found = site.push_waits([
+            _run("test-gate.yml", "a", "2026-12-10T10:00:00Z", "2026-12-10T10:05:00Z"),
+            _run("e2e-gate.yml", "a", "2026-12-10T10:00:10Z", "2026-12-10T10:07:00Z"),
+            _run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z"),
+            _run("e2e-gate.yml", "a", "2026-12-16T10:00:10Z", "2026-12-16T10:09:00Z"),
+        ])
+        self.assertEqual(found["days"]["2026-12-10"], {"pushes": 1, "p50": 7.0, "p90": 7.0})
+        self.assertEqual(found["days"]["2026-12-16"], {"pushes": 1, "p50": 9.0, "p90": 9.0})
+
+    def test_a_gate_without_a_known_class_is_left_out(self):
+        for unknown in (None, "unread"):
+            with self.subTest(unknown=unknown):
+                found = site.push_waits([
+                    _run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:01:00Z",
+                         conclusion="failure", **{"class": unknown}),
+                    _run("e2e-gate.yml", "a", "2026-12-16T10:00:10Z", "2026-12-16T10:07:00Z"),
+                ])
+                self.assertEqual(found["days"], {})
 
     def test_reruns_cancellations_and_deferrals_are_left_out(self):
         found = site.push_waits([

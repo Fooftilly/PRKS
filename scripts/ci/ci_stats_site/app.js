@@ -104,7 +104,8 @@ function lineChart(parent, days, series, unit, changes) {
       d += (d && s.values[i - 1] !== null ? "L" : "M") + xAt(i, days.length) + " " + yAt(v, max);
     });
     svgEl("path", { d, fill: "none", stroke: COLORS[k], "stroke-width": 2, "stroke-linejoin": "round" }, svg);
-    s.values.forEach((v, i) => { if (v !== null && days.length <= 31) svgEl("circle", { cx: xAt(i, days.length), cy: yAt(v, max), r: 3, fill: COLORS[k], stroke: "var(--surface-1)", "stroke-width": 2 }, svg); });
+    const alone = i => (i === 0 || s.values[i - 1] === null) && (i === s.values.length - 1 || s.values[i + 1] === null);
+    s.values.forEach((v, i) => { if (v !== null && (days.length <= 31 || alone(i))) svgEl("circle", { cx: xAt(i, days.length), cy: yAt(v, max), r: 3, fill: COLORS[k], stroke: "var(--surface-1)", "stroke-width": 2 }, svg); });
   });
   const cross = svgEl("line", { y1: M.top, y2: H - M.bottom, class: "crosshair", visibility: "hidden" }, svg);
   const hit = svgEl("rect", { x: M.left, y: M.top, width: W - M.left - M.right, height: H - M.top - M.bottom, fill: "transparent" }, svg);
