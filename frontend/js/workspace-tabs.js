@@ -3091,6 +3091,10 @@
             void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false });
             return;
         }
+        // Capture consumes the click before a Diagnostics link can close
+        // Settings. Reveal the destination even if it is already the active file.
+        if (navEl.closest && navEl.closest('#settings-modal [data-sync-diagnostics]') &&
+            typeof root.closeModals === 'function') root.closeModals();
         if (intent === 'tile') {
             void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId });
             return;

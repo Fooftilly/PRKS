@@ -690,6 +690,10 @@ class WorkMergeRedirectTests(unittest.TestCase):
         page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard this change?").wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         self.assertEqual(panel.locator('[data-prks-role="merged-change"]').count(), 1)
+        # The kept file is already active. Even a same-route click must reveal it.
+        row.locator('[data-prks-role="merged-change-target"]').click()
+        page.locator('#settings-modal').wait_for(state='hidden')
+        self.assertEqual(page.evaluate('location.hash'), '#/works/' + target)
 
 
 class ResearchAckFenceTests(unittest.TestCase):
