@@ -124,7 +124,7 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
 function stackedBars(parent, days, series, unit, changes, labels) {
   legend(parent, series);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
-  const totals = days.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
+  const totals = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
   const max = niceMax(Math.max(0, ...totals));
   frame(svg, max, labels || days, unit);
   markChanges(svg, days, changes);
