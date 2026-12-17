@@ -39,10 +39,13 @@ describe('WorkMetadataEditor field inputs', () => {
       expect(jump.text()).toBe('4')
       const decisions = wrapper.findAll<HTMLElement>('[data-work-decision]')
       expect(decisions).toHaveLength(4)
+      const calls = () => choose.mock.calls.length + chooseSource.mock.calls.length
       for (const [index, decision] of decisions.entries()) {
         decision.element.scrollIntoView = scroll
         await jump.trigger('click')
+        expect(calls()).toBe(index * 2)
         expect(document.activeElement).toBe(decision.element)
+        if (names[index] === 'source') expect(decision.text().match(/Preview/g)).toHaveLength(2)
         const [local, server] = decision.findAll('[role=group]')
         if (names[index] === 'bib') {
           expect(local.get('bdi').text()).toBe('10.1/a.014')
@@ -55,6 +58,7 @@ describe('WorkMetadataEditor field inputs', () => {
         }
         for (const [side, apply] of [[local, true], [server, false]] as const) {
           await side.get('button').trigger('click')
+          expect(calls()).toBe(index * 2 + (apply ? 1 : 2))
           const name = names[index]
           if (name === 'source') expect(chooseSource).toHaveBeenLastCalledWith(name, apply)
           else expect(choose).toHaveBeenLastCalledWith(name, apply, name)
@@ -63,6 +67,14 @@ describe('WorkMetadataEditor field inputs', () => {
       await jump.trigger('click')
       expect(document.activeElement).toBe(decisions[0].element)
       expect(scroll).toHaveBeenCalledTimes(5)
+      expect(calls()).toBe(8)
+      decisions[1].get('button').element.focus()
+      await jump.trigger('click')
+      expect(document.activeElement).toBe(decisions[2].element)
+      await wrapper.setProps({ chrome: { groups: { ...groups, source: group([], '') }, fieldError: null } })
+      await jump.trigger('click')
+      expect(document.activeElement).toBe(decisions[3].element)
+      expect(calls()).toBe(8)
     } finally {
       wrapper.unmount()
       vi.unstubAllGlobals()

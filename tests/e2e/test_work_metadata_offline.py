@@ -2010,10 +2010,13 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         server, page, context = self.start()
         work = server.ids['work_a']
         self.offline(page, context)
-        page.locator('[data-prks-work-field="abstract"]').fill('D' * 5000)
+        # The first difference lies beyond the default display window but
+        # within the bounded preview supplied by the server.
+        prefix = 'Common text ' * 20
+        page.locator('[data-prks-work-field="abstract"]').fill(prefix + 'Device ' + 'D' * 4753)
         self.save(page)
         self.pending(page, 1)
-        self.db_for(server).run(work_commands.update_metadata, work, {'abstract': 'S' * 5000})
+        self.db_for(server).run(work_commands.update_metadata, work, {'abstract': prefix + 'Server ' + 'S' * 4753})
         self.reconnect(page, context)
         self.settled_conflicts(page, 1)
 
@@ -2024,6 +2027,8 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(row['server_result']['current_bytes'], 5000)
         status = page.locator('[data-prks-role="work-bib-sync"]').inner_text()
         self.assertIn('Abstract differs', status)
+        emphasis = page.locator('[data-prks-work-field-conflict="abstract"] strong').all_text_contents()
+        self.assertEqual([value.split()[0] for value in emphasis], ['Device', 'Server'])
         self.assertLess(len(status), 1200, 'the conflict line stays readable')
 
         page.get_by_role('button', name='Use server', exact=True).click()

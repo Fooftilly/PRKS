@@ -308,12 +308,28 @@
 
     const PREVIEW_CHARS = 160;
 
-    /** Bounded, code-point safe, and never the whole value. */
-    function preview(text) {
-        const points = Array.from(String(text == null ? '' : text));
-        return points.length <= PREVIEW_CHARS
-            ? points.join('')
-            : points.slice(0, PREVIEW_CHARS).join('') + '…';
+    // Keep the same 160-point display budget, but use all the server preview
+    // to locate a difference. Never scan an entire large abstract for the UI.
+    function comparisonPreviews(mine, server, serverBytes) {
+        const remote = Array.from(server);
+        const local = Array.from(mine.slice(0, server.length + 2 * PREVIEW_CHARS + 2));
+        const common = Math.min(local.length, remote.length);
+        let first = 0;
+        while (first < common && local[first] === remote[first]) first++;
+        const truncated = serverBytes > root.prksWorkFieldUtf8Bytes(server);
+        // An identical prefix ending at the server limit is not evidence
+        // that the server deleted everything after it.
+        const unknown = truncated && first === remote.length;
+        const start = unknown || first < PREVIEW_CHARS ? 0 : first - PREVIEW_CHARS / 2;
+        const end = start + PREVIEW_CHARS;
+        function clip(points, more) {
+            return (start ? '…' : '') + points.slice(start, end).join('') +
+                (more || points.length > end ? '…' : '');
+        }
+        return {
+            local: clip(unknown ? local.slice(0, common) : local, unknown && local.length > common),
+            server: clip(remote, truncated),
+        };
     }
 
     function sizeLabel(bytes) {
@@ -337,9 +353,8 @@
                 comparison = {
                     field: label,
                     localSize: sizeLabel(root.prksWorkFieldUtf8Bytes(mine)),
-                    local: preview(mine),
+                    ...comparisonPreviews(mine, result.current_preview, result.current_bytes),
                     serverSize: sizeLabel(result.current_bytes),
-                    server: preview(result.current_preview),
                 };
                 text = root.prksI18n.t('sync.metadataEditor.differsSized', comparison) + ' ';
             } else {
