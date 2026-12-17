@@ -16,8 +16,9 @@ A stored day is never written again: ``--stored`` names the files the data
 branch already holds, and ``collect`` skips those days. The ``ci-stats``
 branch holds the files of the last :data:`RETAIN_DAYS` days as one commit;
 ``.github/workflows/ci-stats.yml`` replaces it each night.
-A day is ``complete`` when no listing hit GitHub's result cap and every run
-that did work had its jobs read.
+A day is ``complete`` when no listing hit GitHub's result cap, every run
+that did work had its jobs read, every gate run had its class read, and every
+run had finished. The rollup's ``gaps`` counts what is missing.
 
 Usage::
 
