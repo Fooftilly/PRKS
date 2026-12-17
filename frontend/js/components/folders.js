@@ -1318,7 +1318,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     setBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
         // A new folder files the Work itself; a Set meanwhile would file it twice.
-        if (!pid || creating || !folderStill()) return;
+        if (!pid || creating || !editorStill()) return;
         if (created.has(pid)) {
             // Sync may have refused this Folder since it became the choice.
             const refusal = await refusedCreate(pid);
@@ -1330,12 +1330,13 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         }
         try {
             if (typeof patchWorkFolder !== 'function') return;
-            if (!folderStill()) return;
-            const coherenceToken = await patchWorkFolder(wid, pid, folderStill);
-            if (!folderStill()) return;
+            if (!editorStill()) return;
+            const coherenceToken = await patchWorkFolder(wid, pid, editorStill);
+            if (!editorStill()) return;
             if (status) status.textContent = prksI18n.t('folders.attach.updated');
             if (typeof fetchWorkDetails === 'function') {
                 const _uw = await fetchWorkDetails(wid, { coherenceToken });
+                if (!editorStill()) return;
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _uw)) {
                     if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -1351,14 +1352,15 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
     clearBtn.onclick = async () => {
         try {
-            if (!folderStill() || typeof patchWorkFolder !== 'function') return;
-            const coherenceToken = await patchWorkFolder(wid, null, folderStill);
-            if (!folderStill()) return;
+            if (!editorStill() || typeof patchWorkFolder !== 'function') return;
+            const coherenceToken = await patchWorkFolder(wid, null, editorStill);
+            if (!editorStill()) return;
             input.value = '';
             hidden.value = '';
             if (status) status.textContent = prksI18n.t('folders.attach.removed');
             if (typeof fetchWorkDetails === 'function') {
                 const _rw = await fetchWorkDetails(wid, { coherenceToken });
+                if (!editorStill()) return;
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rw)) {
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                     if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
