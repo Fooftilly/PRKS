@@ -61,7 +61,11 @@ watch(() => active.value?.id, () => {
 const selectedCount = computed(() => state.items.filter((one) => state.selected.has(one.id)).length)
 const selectedUnsaved = computed(() => state.items.some((one) => state.selected.has(one.id) && state.dirty.has(one.id)))
 const selectedBusy = computed(() => state.items.some((one) => state.selected.has(one.id) && state.busy.has(one.id)))
-const allSelected = computed(() => state.items.length > 0 && selectedCount.value === state.items.length)
+// Select all operates on the same rows as the individual checkboxes.
+const selectable = computed(() => state.items.filter((item) => !state.busy.has(item.id)))
+const allSelected = computed(() => selectable.value.length
+  ? selectable.value.every((item) => state.selected.has(item.id))
+  : selectedCount.value > 0 && selectedCount.value === state.items.length)
 
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
@@ -132,7 +136,7 @@ function mergeInto(sourceId: string, target: { id: string, title: string }, even
 }
 
 function selectAll(on: boolean): void {
-  for (const item of state.items) props.queue.toggle(item.id, on)
+  for (const item of selectable.value) props.queue.toggle(item.id, on)
 }
 
 onMounted(() => {
@@ -219,7 +223,7 @@ onMounted(() => {
     <div v-if="state.items.length" class="prks-processing-batch">
       <strong>{{ t('processing.queueLabel') }}<template v-if="state.items.length === 1"> · {{ state.items.length }}</template></strong>
       <label class="meta-row">
-        <input type="checkbox" :checked="allSelected" :indeterminate="selectedCount > 0 && !allSelected" :disabled="state.busy.size > 0" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
+        <input type="checkbox" :checked="allSelected" :indeterminate="selectedCount > 0 && !allSelected" :disabled="queue.batchPending || !selectable.length" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
         {{ t('processing.queue.selectAll') }}
       </label>
       <div v-if="state.items.length > 1" class="processing-review__steps">

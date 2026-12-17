@@ -64,6 +64,25 @@ describe('Processing queue page', () => {
     expect([...queue.state.selected]).toEqual(['a'])
   })
 
+  it('selects and clears idle cards while another card is saving', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: [processingItemRow({ id: 'a' }), processingItemRow({ id: 'b' })], nextCursor: null,
+    })
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    queue.state.busy.set('a', 'save')
+    await flushPromises()
+    const selectAll = wrapper.get('[data-processing-select-all]')
+    expect(selectAll.attributes('disabled')).toBeUndefined()
+    await selectAll.setValue(true)
+    expect([...queue.state.selected]).toEqual(['b'])
+    await selectAll.setValue(false)
+    expect(queue.state.selected.size).toBe(0)
+    wrapper.unmount()
+  })
+
   it('names the queued PDF and preserves the unsaved draft on cancel', async () => {
     const { api } = deferredImports()
     const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
