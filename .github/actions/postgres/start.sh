@@ -5,9 +5,10 @@ image="$(bash "$GITHUB_WORKSPACE/scripts/ci/pull_postgres.sh")"
 # a stalled daemon must fail the step, not use the shard's 10 minutes.
 DEADLINE=$((SECONDS + ${PRKS_POSTGRES_START_SECONDS:-90}))
 docker_call() {
-  local left=$((DEADLINE - SECONDS))
+  local cap=$1 left=$((DEADLINE - SECONDS))
+  shift
   ((left > 0)) || return 124
-  ((left < 8)) || left=8
+  ((left < cap)) || left=$cap
   timeout --kill-after=2 "$left" docker "$@"
 }
 fail() {
@@ -15,16 +16,17 @@ fail() {
   echo "::error title=PostgreSQL::$1" >&2
   exit 1
 }
-docker_call run -d --name prks-ci-postgres --publish 127.0.0.1:5432:5432 \
+# Creating the container on a busy runner can take many seconds.
+docker_call "$DEADLINE" run -d --name prks-ci-postgres --publish 127.0.0.1:5432:5432 \
   --env POSTGRES_HOST_AUTH_METHOD=trust --env POSTGRES_INITDB_ARGS="$INITDB_ARGS" \
   "$image" >/dev/null || fail "The server container did not start."
 # The entrypoint's initdb server listens on the socket only: TCP readiness
 # means the final server is up.
 while ((SECONDS < DEADLINE)); do
-  if docker_call exec prks-ci-postgres pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+  if docker_call 8 exec prks-ci-postgres pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
     exit 0
   fi
-  if [[ "$(docker_call inspect -f '{{.State.Running}}' prks-ci-postgres 2>/dev/null)" == false ]]; then
+  if [[ "$(docker_call 8 inspect -f '{{.State.Running}}' prks-ci-postgres 2>/dev/null)" == false ]]; then
     fail "The server stopped before it was ready."
   fi
   sleep 1

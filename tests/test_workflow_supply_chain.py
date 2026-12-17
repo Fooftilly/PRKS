@@ -384,14 +384,16 @@ class PullPostgresTests(unittest.TestCase):
         self.assertEqual(len([call for call in calls if call.startswith("pull")]), 6)
         self.assertGreaterEqual(time.monotonic() - started, 2)
 
-    def _start(self, stalled: str, **limits: str) -> tuple[subprocess.CompletedProcess[str], float]:
-        """.github/actions/postgres/start.sh with a cached image and a fake docker whose ``stalled`` verb hangs."""
+    def _start(self, stalled: str, slow: str = "none", **limits: str) -> tuple[subprocess.CompletedProcess[str], float]:
+        """.github/actions/postgres/start.sh with a cached image and a fake docker whose ``stalled`` verb hangs
+        and whose ``slow`` verb answers after 9 seconds."""
         with tempfile.TemporaryDirectory() as folder:
             bin_dir = Path(folder)
             fake = bin_dir / "docker"
             fake.write_text(
                 "#!/usr/bin/env bash\n"
                 f'if [[ "$1" == {stalled} ]]; then trap "" TERM; exec sleep 30; fi\n'
+                f'if [[ "$1" == {slow} ]]; then sleep 9; fi\n'
                 'case "$1" in\n'
                 f'  image) [[ "${{@: -1}}" == "{self.PRIMARY}" ]] ;;\n'
                 "  inspect) echo true ;;\n"
@@ -409,6 +411,11 @@ class PullPostgresTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
     def test_the_server_start_answers_when_docker_does(self):
         result, _ = self._start("none")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
+    def test_a_slow_container_creation_has_the_whole_deadline(self):
+        result, _ = self._start("none", slow="run")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
