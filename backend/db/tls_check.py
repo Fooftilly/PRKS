@@ -91,7 +91,7 @@ def _record_attributed(exc: BaseException) -> None:
 def _polled_connect(conninfo: str) -> PQGenConn[PGconn]:
     """psycopg's connect generator, reading libpq's message after each poll.
 
-    With ``sslmode=prefer`` or ``allow`` libpq can retry an address without
+    With ``sslmode=prefer`` libpq can retry an address without
     TLS after a refused handshake; it keeps the refusal in the message only
     until that retry connects.
     """
@@ -99,7 +99,8 @@ def _polled_connect(conninfo: str) -> PQGenConn[PGconn]:
     while True:
         if conn.status == pq.ConnStatus.BAD:
             raise psycopg.OperationalError(
-                f"connection is bad: {conn.get_error_message(conninfo_encoding(conninfo))}", pgconn=conn)
+                f"connection is bad: {conn.get_error_message(conninfo_encoding(conninfo))}",
+                pgconn=finish_pgconn(conn))
         status = conn.connect_poll()
         if status in (pq.PollingStatus.READING, pq.PollingStatus.WRITING):
             if conn.error_message:
