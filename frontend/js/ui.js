@@ -6204,7 +6204,7 @@ async function mountFolderLibraryAttachControls(folder) {
     let listed = false;
     let latestFiling = 0;
 
-    function dismiss({ keepStatus = false } = {}) {
+    function dismiss() {
         generation += 1;
         listed = false;
         window.clearTimeout(timer);
@@ -6212,7 +6212,7 @@ async function mountFolderLibraryAttachControls(folder) {
         request = null;
         results.replaceChildren();
         prksHideInlineComboboxResults(results);
-        if (status && !keepStatus) status.textContent = '';
+        if (status) status.textContent = '';
     }
     // Only the latest filing speaks on the outcome line.
     function report(filingId, text) {
@@ -6278,22 +6278,24 @@ async function mountFolderLibraryAttachControls(folder) {
             handOver(filingId, text, held, mount);
             return;
         }
-        // A retry that kept this picker clears its failure.
-        if (owns() && filingId === latestFiling) {
-            report(filingId, text);
-            withdrawRefresh();
-        }
+        // A retry that kept this picker clears its failure; an older filing's retry keeps the newer outcome.
+        if (owns() && filingId === latestFiling) report(filingId, text);
+        if (owns() && (filingId === latestFiling || filingId === refreshFor)) withdrawRefresh();
         reread();
     }
-    // The recovery action sits beside the outcome, so a newer search keeps it.
+    // The recovery action sits beside the outcome, so a newer search keeps it. It stays until a
+    // folder refresh succeeds: a newer filing whose write fails leaves the folder as stale as before.
     let refreshAction = null;
+    let refreshFor = 0;
     function withdrawRefresh() {
         refreshAction?.remove();
         refreshAction = null;
+        refreshFor = 0;
     }
     function offerRefresh(filingId, workId, moving, keyboard) {
-        if (!outcome || filingId !== latestFiling) return;
+        if (!outcome || (filingId !== latestFiling && filingId !== refreshFor)) return;
         withdrawRefresh();
+        refreshFor = filingId;
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.id = 'prks-folder-library-refresh';
@@ -6320,8 +6322,11 @@ async function mountFolderLibraryAttachControls(folder) {
         if (!mount || !mount.input.isConnected || ownerCtx.generation !== mount.generation ||
             !prksRightPanelOwnedBy(ownerCtx, mount.input)) return;
         // A filing that the rebuilt picker started since owns its outcome line.
-        if (mount.outcome?.isConnected && filingId === latestFiling &&
-            (mount.outcome.dataset.prksFilings ?? '') === mount.filings) mount.outcome.textContent = text;
+        // An older filing's refresh carries the newer outcome over.
+        const shown = filingId === latestFiling ? text : outcome?.textContent || '';
+        if (mount.outcome?.isConnected && (mount.outcome.dataset.prksFilings ?? '') === mount.filings) {
+            mount.outcome.textContent = shown;
+        }
         if (held && (!document.activeElement || document.activeElement === document.body)) mount.input.focus();
     }
     async function file(workId, moving, title) {
@@ -6332,7 +6337,6 @@ async function mountFolderLibraryAttachControls(folder) {
         const keyboard = holdFocus();
         const current = generation;
         report(filingId, '');
-        withdrawRefresh();
         for (const button of results.querySelectorAll('button')) button.disabled = true;
         try {
             try {
@@ -6355,7 +6359,7 @@ async function mountFolderLibraryAttachControls(folder) {
         } finally {
             filing = false;
             // Focus left the picker while filing held the list open: close it, keeping the outcome.
-            if (owns() && !picker.contains(document.activeElement)) dismiss({ keepStatus: true });
+            if (owns() && !picker.contains(document.activeElement)) dismiss();
             else for (const button of results.querySelectorAll('button')) button.disabled = false;
         }
     }

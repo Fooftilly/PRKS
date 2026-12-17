@@ -2466,8 +2466,42 @@ class FolderPanelFilingTests(_BrowserE2E):
         refresh = page.locator("#prks-folder-library-refresh")
         refresh.wait_for()
         self.assertTrue(refresh.evaluate("el => el === document.activeElement"))
+        # The search the filing scheduled was cancelled with the list: its status goes with it.
+        page.wait_for_function("() => document.getElementById('prks-folder-library-status').textContent === ''")
         page.keyboard.press("Enter")
         page.wait_for_function("el => !el.isConnected", arg=old_search)
+        self.assertEqual(page.evaluate("() => window.__filings"), 1)
+
+    def test_folder_library_keeps_the_refresh_when_the_next_filing_fails(self):
+        server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        refresh = page.locator("#prks-folder-library-refresh")
+        search.fill("E2E")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        self._fail_held_refresh(page)
+        outcome.filter(has_text="Added. Could not refresh the folder.").wait_for()
+        refresh.wait_for()
+        self.assertFalse(self._shown_in_folder(page, server.ids["work_b"]))
+        # The next filing fails before its write: the folder still lacks the first Work.
+        page.evaluate("() => { window.patchWorkFolder = () => Promise.reject(new Error('Move refused')); }")
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        outcome.filter(has_text="Move refused").wait_for()
+        self.assertTrue(refresh.is_visible())
+        old_search = search.element_handle()
+        refresh.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        wait_for_async(
+            page,
+            "async id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+            arg=server.ids["work_b"],
+            message="the refresh never showed the first Work",
+        )
+        self.assertEqual(outcome.text_content(), "Move refused")
+        self.assertEqual(refresh.count(), 0)
         self.assertEqual(page.evaluate("() => window.__filings"), 1)
 
     def test_folder_library_keeps_keyboard_focus_on_a_newer_search_when_the_refresh_fails(self):
