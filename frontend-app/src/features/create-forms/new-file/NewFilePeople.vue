@@ -59,7 +59,7 @@ function render(): void {
     }))
   const key = query ? nameFilterKey(query) : ''
   rows.value = rankOptions(options, query, row => row.label, row =>
-    String(row.person.aliases || '').split(/\r?\n/).some(alias => !!alias.trim() && nameFilterKey(alias.trim()) === key),
+    String(row.person.aliases || '').split(',').some(alias => !!alias.trim() && nameFilterKey(alias.trim()) === key),
   )
   combobox.shown()
 }

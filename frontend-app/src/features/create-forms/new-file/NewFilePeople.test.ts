@@ -29,7 +29,7 @@ it('keeps a direct name ahead of alias, partial and biography matches without lo
   vi.stubGlobal('allPersons', [
     { id: 'about', first_name: 'Ana', last_name: 'Alves', about: 'Lina Marsh' },
     { id: 'partial', first_name: 'Elina', last_name: 'Marshall' },
-    { id: 'alias', first_name: 'Lina', last_name: 'Lee', aliases: 'L. M.\nLina Marsh' },
+    { id: 'alias', first_name: 'Lina', last_name: 'Lee', aliases: 'L. M., Lina Marsh' },
     { id: 'exact', first_name: 'Lina', last_name: 'Marsh' },
   ])
   vi.stubGlobal('formatPersonComboboxSubtitle', () => '')
@@ -63,7 +63,7 @@ it('matches and ranks an alias that differs only by case folding like an exact a
   document.body.appendChild(modal)
   vi.stubGlobal('allPersons', [
     { id: 'partial', first_name: 'Grosse', last_name: 'Strasseburg' },
-    { id: 'alias', first_name: 'Hans', last_name: 'Weg', aliases: 'H. W.\nGroße Straße' },
+    { id: 'alias', first_name: 'Hans', last_name: 'Weg', aliases: 'H. W., Große Straße' },
     { id: 'about', first_name: 'Ida', last_name: 'Ro', about: 'Lived on the GROSSE STRASSE' },
     { id: 'other', first_name: 'Ute', last_name: 'Kern' },
   ])

@@ -6413,7 +6413,7 @@ function personMatchesComboboxQuery(p, q) {
     const has = (value) => prksNameFilterKey(String(value || '')).includes(key);
     return (
         has(`${p.first_name || ''} ${p.last_name || ''}`) ||
-        String(p.aliases || '').split(/\r?\n/).some(has) ||
+        String(p.aliases || '').split(',').some(has) ||
         has(p.about) ||
         (Array.isArray(p.assigned_roles) && p.assigned_roles.some(has)) ||
         (Array.isArray(p.groups) && p.groups.some((g) => has(g.name)))
