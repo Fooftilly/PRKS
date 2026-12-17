@@ -3344,9 +3344,18 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     if (stale()) return;
                     filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
                 }
-                const folder = typeof prksEffectiveFolderDetail === 'function'
+                let folder = typeof prksEffectiveFolderDetail === 'function'
                     ? prksEffectiveFolderDetail(resolvedFolder.folder, detailOps, filedWorks)
                     : resolvedFolder.folder;
+                // A queued move changes parent_id before the server's nested
+                // parent link catches up. Project both from the same snapshot.
+                if (folder && folder.parent_id !== resolvedFolder.folder.parent_id) {
+                    const parentId = folder.parent_id;
+                    const catalogue = parentId ? await prksEffectiveFolderCatalogue(detailOps) : [];
+                    if (stale()) return;
+                    const parent = catalogue.find(row => row.id === parentId);
+                    folder = { ...folder, parent: parentId ? { id: parentId, title: parent?.title || parentId } : null };
+                }
                 await prksHydratePendingWorkMetadata();
                 if (stale()) return;
                 ctx.setEntity('folder', folder);

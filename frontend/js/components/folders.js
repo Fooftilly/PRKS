@@ -25,6 +25,123 @@ function prksFolderRowLabel(folder, allList) {
     return prksFolderRowLabeler(allList)(folder);
 }
 
+/** Resolve parent paths once per catalogue, then rank before the display cap.
+ * Keep the visible name separate so it never repeats at the end of the path. */
+function prksFolderChoices(rows, excluded) {
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const paths = new Map();
+    const choices = [];
+    for (const row of rows) {
+        if (excluded.has(row.id)) continue;
+        const title = row.title || prksI18n.t('folders.tree.fallbackTitle');
+        const parent = row.parent_id;
+        if (parent && !paths.has(parent)) paths.set(parent, prksFolderPathLabel(parent, byId));
+        const path = paths.get(parent) || '';
+        choices.push({ id: row.id, title, path, name: prksNormFolderTitleKey(title), ancestor: prksNormFolderTitleKey(path) });
+    }
+    return function matches(query, limit, selected) {
+        if (!query) {
+            const current = selected && choices.find(item => item.id === selected);
+            return current
+                ? [current, ...choices.filter(item => item !== current).slice(0, limit - 1)]
+                : choices.slice(0, limit);
+        }
+        const groups = [[], [], [], []];
+        for (const item of choices) {
+            if (item.name === query) groups[0].push(item);
+            else if (item.name.startsWith(query)) groups[1].push(item);
+            else if (item.name.includes(query)) groups[2].push(item);
+            else if (item.ancestor.includes(query) || (item.ancestor + ' → ' + item.name).includes(query)) groups[3].push(item);
+        }
+        return groups.flat().slice(0, limit);
+    };
+}
+
+function prksFolderChoiceLabel(title, path) {
+    const label = document.createElement('span');
+    label.className = 'folder-choice__label';
+    const name = document.createElement('strong');
+    name.textContent = title;
+    label.appendChild(name);
+    if (path) {
+        const detail = document.createElement('span');
+        detail.className = 'meta-row';
+        detail.textContent = path;
+        label.appendChild(detail);
+    }
+    return label;
+}
+
+function prksBindFolderDestination(input, hidden, results, choices, options) {
+    const clear = input.closest?.('.folder-picker')?.querySelector('.folder-picker__clear');
+    const selection = document.getElementById(input.id + '-selection');
+    let blurTimer;
+    function close() {
+        clearTimeout(blurTimer);
+        prksHideInlineComboboxResults(results);
+    }
+    function render() {
+        clearTimeout(blurTimer);
+        if (input.disabled || !input.isConnected) return;
+        // The chosen destination is a draft, not a filter on the next open.
+        const raw = hidden.value ? '' : input.value.trim();
+        const key = prksNormFolderTitleKey(raw);
+        const matches = choices(key, options.limit, hidden.value);
+        results.replaceChildren();
+        for (const item of matches) {
+            const row = document.createElement('div');
+            row.className = 'result-item folder-choice';
+            row.innerHTML = prksIcon(item.id === hidden.value ? 'check' : 'folder');
+            row.appendChild(prksFolderChoiceLabel(item.title, item.path));
+            row.onmousedown = event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                if (!input.isConnected || input.disabled) return;
+                hidden.value = item.id;
+                input.value = item.title;
+                if (selection) selection.textContent = item.path;
+                options.changed();
+                close();
+            };
+            results.appendChild(row);
+        }
+        if (options.create && key && !matches.some(item => item.name === key)) options.create(raw);
+        if (!results.childElementCount) {
+            const empty = document.createElement('div');
+            empty.className = 'result-item no-results';
+            empty.textContent = prksI18n.t('folders.panel.noMatchingFolders');
+            results.appendChild(empty);
+        }
+        prksRefreshIcons(results);
+        prksShowInlineComboboxResults(input, results);
+    }
+    input.onfocus = render;
+    input.onmousedown = () => {
+        if (document.activeElement === input && !results.classList.contains('is-open')) render();
+    };
+    input.oninput = () => {
+        hidden.value = '';
+        if (selection) selection.textContent = '';
+        options.changed();
+        render();
+    };
+    input.onblur = () => { blurTimer = setTimeout(close, 200); };
+    if (clear) {
+        clear.onmousedown = event => event.preventDefault();
+        clear.onclick = () => {
+            if (input.disabled) return;
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.focus();
+        };
+    }
+    window.prksBindComboboxKeys?.(input, results, {
+        onEscape: close,
+        onOpen: render,
+    });
+    if (document.activeElement === input || input.value) render();
+}
+
 function prksCollectFolderDescendantIds(folderId, allList) {
     const out = new Set();
     const list = Array.isArray(allList) ? allList : [];
