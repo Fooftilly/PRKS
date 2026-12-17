@@ -8496,7 +8496,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .modal--settings {
     width: 860px !important;
     max-width: 94vw;
-    max-height: 90vh;
+    top: calc(var(--prks-dialog-top, 0px) + var(--prks-dialog-height, 100dvh) / 2);
+    max-height: min(90dvh, var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
     overflow: hidden;
 }
 .modal--settings:not(.hidden) {
@@ -8515,21 +8516,72 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     min-height: 0;
 }
 .prks-settings-search {
+    display: flex;
+    flex-direction: column;
+    flex: none;
     padding: var(--space-sm) var(--space-md);
     border-bottom: 1px solid var(--border);
 }
 
+.prks-settings-search .prks-name-filter {
+    flex: none;
+}
+
+.prks-settings-search :focus-visible {
+    outline-offset: -2px;
+}
+
 .prks-settings-results {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
     overflow: auto;
-    max-height: 30dvh;
+    overscroll-behavior: contain;
+    margin-top: var(--space-xs);
+    max-height: min(22rem, 40dvh, max(56px, var(--prks-dialog-height, 100dvh) - 14rem));
 }
 
 .prks-settings-results .prks-btn {
     justify-content: flex-start;
+    gap: var(--space-md);
+    padding: var(--space-sm);
     white-space: normal;
+    overflow-wrap: anywhere;
     text-align: start;
     height: auto;
+    min-height: 44px;
+}
+
+.prks-settings-results .prks-btn:focus-visible {
+    background: var(--surface-selected);
+}
+
+.prks-settings-result__text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    color: var(--text-primary);
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+}
+
+.prks-settings-result__section {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: normal;
+}
+
+@media (any-pointer: coarse), (max-width: 640px) {
+    .prks-settings-search .prks-input {
+        font-size: max(1rem, 16px);
+        min-height: 44px;
+    }
+
+    .prks-settings-search .prks-icon-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
 }
 
 .prks-settings-workspace {

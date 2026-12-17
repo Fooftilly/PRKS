@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
-import { SETTINGS_CATEGORIES } from './categories'
+import { SETTINGS_CATEGORIES, type SettingsCategoryId } from './categories'
 import {
   activateSettingsCategory,
   bindSettingsNavOrientation,
@@ -25,6 +26,10 @@ import SettingsReading from './SettingsReading.vue'
 import SettingsStorage from './SettingsStorage.vue'
 
 const search = ref('')
+const resultList = ref<HTMLElement | null>(null)
+watch(search, () => {
+  if (resultList.value) resultList.value.scrollTop = 0
+})
 watch(settingsOpenCount, () => { search.value = ''; pendingControl = '' })
 watch(settingsActiveCategory, () => { pendingControl = '' })
 
@@ -53,13 +58,27 @@ function focusAccountField(): void {
   }
 }
 
+interface SettingChoice {
+  id: SettingsCategoryId
+  section: string
+  label: string
+  field: string
+  resolveTarget: () => HTMLElement | null
+  options?: string[]
+}
+
+function searchKey(value: string): string {
+  return value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase()
+}
+
 const matches = computed(() => {
-  const query = search.value.trim().toLocaleLowerCase()
+  const query = searchKey(search.value)
   if (!query) return []
-  return SETTINGS_CATEGORIES.flatMap(({ id, labelKey }) => {
+  const terms = query.split(' ')
+  const choices = SETTINGS_CATEGORIES.flatMap(({ id, labelKey, icon }) => {
     const panel = document.getElementById('prks-settings-panel-' + id)
     const section = t(labelKey)
-    const entries = [{ id, section, label: section, resolveTarget: () => panel, field: '' }]
+    const entries: SettingChoice[] = [{ id, section, label: section, resolveTarget: () => panel, field: '' }]
     if (id === 'account' && !panel?.querySelector('#prks-account-loopback')) {
       for (const [field, key, sectionKey] of accountFields) {
         if (field === 'prks-account-sessions-current' && sessionsPasswordAvailable.value === false) continue
@@ -70,13 +89,15 @@ const matches = computed(() => {
       '.prks-setting-row__label, label[for], [id^="prks-settings-"][id$="-heading"]',
     ) ?? []) {
       if (node.id === 'prks-settings-language-heading') continue
-      const label = node.textContent?.trim()
+      // A scope badge describes where a preference applies, not its name.
+      const heading = node.cloneNode(true) as HTMLElement
+      heading.querySelector('.prks-settings-scope')?.remove()
+      const label = heading.textContent?.trim()
       if (!label || label === section) continue
       const control = node.getAttribute('for')
       if (entries.some((entry) => entry.field && entry.field === (control ?? node.id))) continue
       entries.push({ id, section, label, resolveTarget: () => control ? document.getElementById(control) : node, field: '' })
     }
-    const results = entries.filter(({ label }) => label.toLocaleLowerCase().includes(query))
     if (id === 'general') {
       const languageId = 'prks-settings-language'
       const language = document.getElementById(languageId)
@@ -85,26 +106,41 @@ const matches = computed(() => {
           t('settings.language.legend'), t('settings.language.label'),
           ...Array.from(language.querySelectorAll('button, option'), (choice) => choice.textContent ?? ''),
         ]
-        if (names.some((name) => name.toLocaleLowerCase().includes(query))) {
-          results.push({
-            id, section, label: t('settings.language.label'), field: '',
-            resolveTarget: () => {
-              const picker = document.getElementById(languageId)
-              return picker?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? picker
-            },
-          })
-        }
+        entries.push({
+          id, section, label: t('settings.language.label'), field: '', options: names,
+          resolveTarget: () => {
+            const picker = document.getElementById(languageId)
+            return picker?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? picker
+          },
+        })
       }
-      const label = t('settings.general.appearance')
-      if (panel && [label, t('settings.general.chooseTheme')].some((text) => text.toLocaleLowerCase().includes(query))) {
-        results.push({
-          id, section, label, field: '',
+      if (panel) {
+        entries.push({
+          id, section, label: t('settings.general.appearance'), field: '',
+          options: [
+            t('settings.general.chooseTheme'),
+            ...Array.from(panel.querySelectorAll('.prks-theme-picker button'), button => button.textContent ?? ''),
+          ],
           resolveTarget: () => panel.querySelector<HTMLElement>('.prks-theme-picker [aria-pressed="true"]'),
         })
       }
     }
-    return results
+    return entries.map(result => ({ ...result, icon, category: section }))
   })
+  return choices.flatMap(choice => {
+    const name = searchKey(choice.label)
+    const fields = [name, ...(choice.options ?? []).map(searchKey)]
+    const rank = fields.includes(query) ? 0 : fields.some(text => text.startsWith(query)) ? 1
+      : fields.some(text => text.includes(query)) ? 2 : 3
+    if (rank === 3) {
+      // A category can qualify a field, but searching for a category alone
+      // should not return every control inside it.
+      const context = searchKey(choice.category + ' ' + choice.section)
+      if (!terms.some(term => fields.some(text => text.includes(term)))) return []
+      if (!terms.every(term => context.includes(term) || fields.some(text => text.includes(term)))) return []
+    }
+    return [{ ...choice, rank }]
+  }).sort((a, b) => a.rank - b.rank)
 })
 
 async function goTo(result: typeof matches.value[number]): Promise<void> {
@@ -123,10 +159,27 @@ async function goTo(result: typeof matches.value[number]): Promise<void> {
   focusAccountField()
 }
 
-function clearSearch(event: KeyboardEvent): void {
-  if (!search.value) return
-  event.stopPropagation()
-  search.value = ''
+function onSearchKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+  const host = event.currentTarget
+  if (!(host instanceof HTMLElement)) return
+  const input = host.querySelector('input')
+  if (event.key === 'Escape' && search.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    search.value = ''
+    input?.focus()
+    return
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>('.prks-settings-results button'))
+  if (!buttons.length) return
+  const index = buttons.findIndex(button => button === event.target)
+  if (index < 0 && event.target !== input) return
+  event.preventDefault()
+  if (event.key === 'ArrowUp' && index === 0) input?.focus()
+  else if (event.key === 'ArrowUp') buttons[index < 0 ? buttons.length - 1 : index - 1]?.focus()
+  else buttons[Math.min(index + 1, buttons.length - 1)]?.focus()
 }
 
 function onNavKeydown(event: KeyboardEvent): void {
@@ -153,15 +206,23 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="prks-settings-search">
-    <input v-model="search" class="prks-input" type="search" autocomplete="off"
-      :aria-label="t('settings.findSetting')" :placeholder="t('settings.findSetting')"
-      @keydown.enter.prevent="matches[0] && goTo(matches[0])"
-      @keydown.esc="clearSearch">
-    <div v-if="search.trim()" class="prks-settings-results">
+  <div class="prks-settings-search" @keydown="onSearchKeydown">
+    <PrksNameFilter
+      v-model="search"
+      input-id="prks-settings-find"
+      :label="t('settings.findSetting')"
+      :placeholder="t('settings.findSetting')"
+      @submit="matches[0] && goTo(matches[0])"
+    />
+    <div v-if="search.trim()" ref="resultList" class="prks-settings-results">
       <p v-if="!matches.length" role="status">{{ t('settings.noMatches') }}</p>
-      <PrksButton v-for="(result, i) in matches" :key="i" variant="ghost" @click="goTo(result)">
-        {{ result.label }} <span v-if="result.section !== result.label" class="meta-row">{{ result.section }}</span>
+      <PrksButton v-for="(result, i) in matches" :key="i" variant="ghost"
+        :icon="result.icon" @click="goTo(result)">
+        <span class="prks-settings-result__text">
+          <span>{{ result.label }}</span>
+          <span v-if="result.section !== result.label" class="prks-settings-result__section">{{ result.section }}</span>
+        </span>
+        <PrksIcon name="chevronRight" size="sm" />
       </PrksButton>
     </div>
   </div>

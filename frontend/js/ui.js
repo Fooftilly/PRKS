@@ -427,6 +427,16 @@ function prksCloseStandalonePageModal(modal) {
 function prksDismissModalInnerEscapeLayer() {
     const modal = document.querySelector('.modal:not(.hidden)');
     if (!modal) return false;
+    // The shell captures Escape before the Settings search receives it.
+    // Delegate to the existing Clear button so Vue also restores input focus.
+    if (modal.id === 'settings-modal') {
+        const search = modal.querySelector('.prks-settings-search');
+        const clear = search?.querySelector('#prks-settings-find-clear');
+        if (clear && search.contains(document.activeElement)) {
+            clear.click();
+            return true;
+        }
+    }
     // A Vue dialog's own open list is dismissed by the modal host before
     // this runs (#1036).
     const openPanel = modal.querySelector('.prks-doc-type-menu__panel:not(.hidden)');
