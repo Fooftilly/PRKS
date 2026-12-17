@@ -124,11 +124,13 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timezone
+from urllib.parse import unquote
 from backend.web.http import Headers
 from typing import Any, Optional, Union
 
 from backend.db.errors import DatabaseError, TransientDatabaseError
-from backend.domain.identity import credentials, login as login_module, sessions, setup_codes
+from backend.domain.identity import account_factors, credentials, login as login_module, sessions, setup_codes
+from backend.domain.identity.account_factors import FactorOutcome, FactorResult, PasskeyInfo
 from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
 from backend.domain.identity.credentials import ChangeOutcome, EndOutcome
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
@@ -161,6 +163,11 @@ SESSIONS_PATH = "/api/account/sessions"
 END_SESSIONS_PATH = "/api/account/sessions/end"
 SETUP_PASSWORD_PATH = "/api/account/setup"
 SETUP_PASSKEY_PATH = "/api/account/setup/passkey"
+PASSKEYS_PATH = "/api/account/passkeys"
+PASSKEY_OPTIONS_PATH = "/api/account/passkeys/options"
+RECOVERY_CODES_PATH = "/api/account/recovery-codes"
+STEP_UP_PATH = "/api/account/step-up"
+STEP_UP_OPTIONS_PATH = "/api/account/step-up/options"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _READ_METHODS = frozenset({"GET", "HEAD"})
@@ -252,6 +259,8 @@ class HttpRequest:
     # The resolved route answers a recorded request outcome before it fences
     # the epoch (``Route.recalls_outcome``).
     recalls_outcome: bool = False
+    # The resolved route needs a step-up (``Route.step_up``).
+    needs_step_up: bool = False
 
     def all(self, name: str) -> list[str]:
         return self.headers.get_all(name)
@@ -271,11 +280,19 @@ def _refused(refusal: Refusal) -> Reply:
 _UNAVAILABLE = _error(503, "unavailable")
 
 
-def _access_refused(refusal: Refusal, session: Optional[ValidSession]) -> Reply:
+_EVENT_REFUSALS = (Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED)
+
+
+def _record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optional[str]) -> None:
     """An authorization refusal of a signed-in user is a security event; epoch and maintenance answers are not."""
-    if session is not None and refusal in (Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED):
+    if refusal in _EVENT_REFUSALS:
         security_events.record(Event.ACCESS_REFUSED, SecurityOutcome.REFUSED, reason=refusal.code,
-                               actor=session.user_id, library=session.library_id)
+                               actor=user_id, library=library_id)
+
+
+def _access_refused(refusal: Refusal, session: Optional[ValidSession]) -> Reply:
+    if session is not None:
+        _record_refusal(refusal, session.user_id, session.library_id)
     return _refused(refusal)
 
 
@@ -823,6 +840,176 @@ def _end_member_sessions(auth: WebAuth, request: HttpRequest, member_id: str) ->
     return Reply(200, {"ended": result.ended})
 
 
+# --- passkeys, recovery codes and step-up --------------------------------------------------
+
+
+def _passkey_body(key: PasskeyInfo) -> dict[str, Any]:
+    return {"id": str(key.passkey_id), "name": key.name, "created_at": _iso(key.created_at),
+            "last_used_at": None if key.last_used_at is None else _iso(key.last_used_at)}
+
+
+def _factor_refusal(result: FactorResult) -> Reply:
+    return _error(result.http_status, result.outcome.value)
+
+
+def _list_factors(auth: WebAuth, request: HttpRequest) -> Reply:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    try:
+        found = account_factors.factors(auth.db, session, lifetime=auth.settings.lifetime)
+    except DatabaseError:
+        return _UNAVAILABLE
+    if found is None:
+        return _refused(Refusal.NOT_AUTHENTICATED)
+    return Reply(200, {"passkeys": [_passkey_body(key) for key in found.passkeys],
+                       "recovery_codes_left": found.recovery_codes_left,
+                       "recovery_codes_set": None if found.recovery_codes_set is None else str(found.recovery_codes_set),
+                       "step_up_seconds_left": found.step_up_seconds_left})
+
+
+def _options_reply(result: FactorResult) -> Reply:
+    if result.outcome is not FactorOutcome.DONE:
+        return _factor_refusal(result)
+    return Reply(200, {"passkey": result.options})
+
+
+def _add_passkey_options(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    data = _object_body(request)
+    if not isinstance(data, dict):
+        return data
+    return _options_reply(account_factors.begin_add_passkey(
+        auth.db, session, relying_party(request, auth), data.get("name"), lifetime=auth.settings.lifetime))
+
+
+def _step_up_options(auth: WebAuth, request: HttpRequest) -> Reply:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    return _options_reply(account_factors.begin_step_up(
+        auth.db, session, relying_party(request, auth), lifetime=auth.settings.lifetime))
+
+
+def _object_body(request: HttpRequest) -> Union[dict[str, Any], Reply, _Answered]:
+    data = request.read_json()
+    if isinstance(data, _Answered):
+        return data
+    if not isinstance(data, dict):
+        return _error(400, "invalid_request")
+    return data
+
+
+def _step_up(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    data = _object_body(request)
+    if not isinstance(data, dict):
+        return data
+    result = account_factors.step_up(auth.db, session, relying_party(request, auth), data.get("credential"),
+                                     lifetime=auth.settings.lifetime)
+    if result.outcome is not FactorOutcome.DONE:
+        return _factor_refusal(result)
+    return Reply(200, {"step_up_seconds_left": result.step_up_seconds_left})
+
+
+def _add_passkey(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    data = _object_body(request)
+    if not isinstance(data, dict):
+        return data
+    result = account_factors.add_passkey(auth.db, session, relying_party(request, auth), data.get("credential"),
+                                         data.get("name"), lifetime=auth.settings.lifetime)
+    if result.outcome is not FactorOutcome.DONE or result.passkey is None:
+        return _factor_refusal(result)
+    return Reply(201, _passkey_body(result.passkey))
+
+
+def _one_passkey(auth: WebAuth, request: HttpRequest, raw_id: str) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    try:
+        passkey_id = uuid.UUID(unquote(raw_id))
+    except ValueError:
+        return _error(404, FactorOutcome.NOT_FOUND.value)
+    if request.method == "DELETE":
+        result = account_factors.remove_passkey(auth.db, session, passkey_id, lifetime=auth.settings.lifetime)
+        return _factor_refusal(result) if result.outcome is not FactorOutcome.DONE else Reply(200, {"removed": True})
+    data = _object_body(request)
+    if not isinstance(data, dict):
+        return data
+    result = account_factors.rename_passkey(auth.db, session, passkey_id, data.get("name"),
+                                            lifetime=auth.settings.lifetime)
+    if result.outcome is not FactorOutcome.DONE or result.passkey is None:
+        return _factor_refusal(result)
+    return Reply(200, _passkey_body(result.passkey))
+
+
+_MISSING = object()
+
+
+def _set_id(data: dict[str, Any]) -> Any:
+    """``replaces``: ``None`` or a set id; ``_MISSING`` when the key is absent or not a UUID."""
+    raw = data.get("replaces", _MISSING)
+    if raw is None:
+        return None
+    try:
+        return uuid.UUID(raw) if isinstance(raw, str) else _MISSING
+    except ValueError:
+        return _MISSING
+
+
+def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    data = _object_body(request)
+    if not isinstance(data, dict):
+        return data
+    replaces = _set_id(data)
+    if replaces is _MISSING:
+        return _error(400, "invalid_request")
+    result = account_factors.new_recovery_codes(auth.db, session, replaces, lifetime=auth.settings.lifetime)
+    if result.outcome is not FactorOutcome.DONE or result.recovery_codes is None:
+        return _factor_refusal(result)
+    return Reply(200, {"recovery_codes": list(result.recovery_codes),
+                       "recovery_codes_set": str(result.recovery_codes_set)})
+
+
+_ONE_PASSKEY = re.compile(r"^/api/account/passkeys/([^/]+)$")
+_FACTOR_ROUTES: dict[str, tuple[str, Callable[[WebAuth, HttpRequest], Union[Reply, _Answered]]]] = {
+    PASSKEYS_PATH: ("GET, POST", lambda auth, request: (
+        _list_factors(auth, request) if request.method == "GET" else _add_passkey(auth, request))),
+    PASSKEY_OPTIONS_PATH: ("POST", _add_passkey_options),
+    STEP_UP_OPTIONS_PATH: ("POST", _step_up_options),
+    STEP_UP_PATH: ("POST", _step_up),
+    RECOVERY_CODES_PATH: ("POST", _new_recovery_codes),
+}
+
+
+def _factor_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
+    path, method = request.path, request.method
+    known = _FACTOR_ROUTES.get(path)
+    one = None if known is not None else _ONE_PASSKEY.fullmatch(path)
+    if known is None and one is None:
+        return None
+    if auth.mode is AuthMode.LOOPBACK_OWNER:
+        return _error(404, "not_found")
+    allowed = known[0] if known is not None else "PATCH, DELETE"
+    if method not in allowed.split(", "):
+        return _error(405, "method_not_allowed", (("Allow", allowed),))
+    if known is not None:
+        return known[1](auth, request)
+    assert one is not None
+    return _one_passkey(auth, request, one.group(1))
+
+
 _MEMBER_SESSIONS = re.compile(r"^/api/members/([^/]+)/sessions(/end)?$")
 
 
@@ -847,6 +1034,9 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     member_sessions = _member_sessions_route(auth, request)
     if member_sessions is not None:
         return member_sessions
+    factor = _factor_route(auth, request)
+    if factor is not None:
+        return factor
     if path == SESSION_PATH:
         if method not in _READ_METHODS:
             return _error(405, "method_not_allowed", (("Allow", "GET, HEAD"),))
@@ -878,6 +1068,29 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
 # --- admission -----------------------------------------------------------------------------
 
 
+def _authorized(auth: WebAuth, request: HttpRequest, session: ValidSession, capability: Capability, fenced: bool,
+                epoch: Optional[int]) -> Admitted:
+    method, path = request.method, request.path
+    step_up = request.needs_step_up and auth.mode is AuthMode.SESSION
+    if not fenced:
+        ctx = RequestContext.for_session(session, step_up=step_up)
+        current = library_query(auth.db, ctx, _current_epoch, capability=capability)
+        if fills_derived_cache(method, path):
+            ctx = RequestContext.for_session(session, epoch=current, step_up=step_up)
+        return Admitted(current, ctx)
+    if request.route_fences_epoch and (path in _LEDGERED_MUTATIONS or request.recalls_outcome):
+        # A replay of a ledgered operation or a recorded request outcome
+        # answers whatever the epoch is now; anything else meets the
+        # route's own epoch fence, so the claim (None when missing)
+        # travels with the context.
+        ctx = RequestContext.for_session(session, epoch=epoch, step_up=step_up)
+        return Admitted(library_query(auth.db, ctx, _current_epoch, capability=capability), ctx)
+    # A missing or malformed claim is None, which library_command refuses
+    # (LIBRARY_EPOCH_REQUIRED) before any database work.
+    ctx = RequestContext.for_session(session, epoch=epoch, step_up=step_up)
+    return Admitted(library_command(auth.db, ctx, capability, _current_epoch), ctx)
+
+
 def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
     method, path = request.method, request.path
     capability = route_capability(method, path)
@@ -888,23 +1101,7 @@ def _admit(auth: WebAuth, request: HttpRequest) -> Union[Reply, Admitted]:
         session = _principal(auth, request)
         if session is None:
             return _refused(Refusal.NOT_AUTHENTICATED)
-        if not fenced:
-            ctx = RequestContext.for_session(session)
-            current = library_query(auth.db, ctx, _current_epoch, capability=capability)
-            if fills_derived_cache(method, path):
-                ctx = RequestContext.for_session(session, epoch=current)
-            return Admitted(current, ctx)
-        if request.route_fences_epoch and (path in _LEDGERED_MUTATIONS or request.recalls_outcome):
-            # A replay of a ledgered operation or a recorded request outcome
-            # answers whatever the epoch is now; anything else meets the
-            # route's own epoch fence, so the claim (None when missing)
-            # travels with the context.
-            ctx = RequestContext.for_session(session, epoch=epoch)
-            return Admitted(library_query(auth.db, ctx, _current_epoch, capability=capability), ctx)
-        # A missing or malformed claim is None, which library_command refuses
-        # (LIBRARY_EPOCH_REQUIRED) before any database work.
-        ctx = RequestContext.for_session(session, epoch=epoch)
-        return Admitted(library_command(auth.db, ctx, capability, _current_epoch), ctx)
+        return _authorized(auth, request, session, capability, fenced, epoch)
     except AccessRefused as exc:
         return _access_refused(exc.refusal, session)
     except DatabaseError:
@@ -923,18 +1120,26 @@ def handle(auth: WebAuth, request: HttpRequest) -> Outcome:
     return _admit(auth, request)
 
 
-def route_failure(exc: BaseException) -> Optional[Reply]:
+def record_route_refusal(exc: AccessRefused, ctx: Optional[RequestContext]) -> None:
+    """Record a route's refusal as admission records it, also when another failure decides the answer."""
+    if ctx is not None and ctx.session_id is not None:
+        _record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
+
+
+def route_failure(exc: BaseException, ctx: Optional[RequestContext] = None) -> Optional[Reply]:
     """What an admitted route answers when a PostgreSQL call in it raised ``exc``.
 
     Admission decided in its own transaction; the route's facade calls
     authorize again in theirs (§9.4), so a membership, maintenance flag or
     Library epoch that changed in between refuses there. That
-    :class:`AccessRefused` is answered as admission answers it. A mapped
+    :class:`AccessRefused` is answered as admission answers it, and is the
+    same ``access.refused`` event when ``ctx`` holds a session. A mapped
     :class:`DatabaseError` (§5.4) is its code and status: a registered
     constraint's domain refusal, or a transient 503 with ``Retry-After``.
     ``None`` for anything else, which the server answers as a logged 500.
     """
     if isinstance(exc, AccessRefused):
+        record_route_refusal(exc, ctx)
         return _refused(exc.refusal)
     if isinstance(exc, TransientDatabaseError) or (isinstance(exc, DatabaseError) and exc.http_status < 500):
         headers = (("Retry-After", str(exc.retry_after)),) if exc.retry_after else ()

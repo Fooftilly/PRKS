@@ -41,6 +41,9 @@ LONGEST_MAX_HOURS = 24
 # sliding expiry costs at most one write per session per minute.
 RENEW_AFTER = timedelta(seconds=60)
 
+# How long a proof of a passkey or recovery code admits the routes that need a step-up.
+STEP_UP_WINDOW = timedelta(minutes=5)
+
 
 class SessionConfigError(ValueError):
     """A session lifetime setting is not usable; the process does not start."""
@@ -117,14 +120,19 @@ def create_session(
     user_id: str,
     library_id: str,
     lifetime: SessionLifetime = DEFAULT_LIFETIME,
+    stepped_up: bool = False,
 ) -> NewSession:
-    """Insert a session for an existing membership, inside the caller's transaction."""
+    """Insert a session for an existing membership, inside the caller's transaction.
+
+    ``stepped_up`` when the caller just checked a passkey or recovery code.
+    """
     token = SessionToken.new()
     with enter_instance_scope(tx, InstanceScope.SESSION):
         row = tx.execute(
-            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
-            "VALUES (%s, %s, %s, now() + make_interval(secs => %s)) RETURNING id, expires_at",
-            (token.digest, user_id, library_id, lifetime.idle.total_seconds()),
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+            "VALUES (%s, %s, %s, now() + make_interval(secs => %s), CASE WHEN %s THEN clock_timestamp() END) "
+            "RETURNING id, expires_at",
+            (token.digest, user_id, library_id, lifetime.idle.total_seconds(), stepped_up),
         ).fetchone()
     if row is None:  # pragma: no cover - INSERT … RETURNING always returns the row
         raise RuntimeError("session insert returned no row")

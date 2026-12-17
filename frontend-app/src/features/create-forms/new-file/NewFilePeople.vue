@@ -350,7 +350,7 @@ defineExpose({ reset, close })
           v-for="(row, index) in rows"
           :key="row.key"
           class="result-item result-item--person-pick"
-          @mousedown.prevent="pick(row)"
+          @mousedown.left.prevent="pick(row)"
         >
           <FilePickerOption
             icon="user"
@@ -362,7 +362,7 @@ defineExpose({ reset, close })
         <div
           v-if="createLabel"
           class="result-item result-item--create"
-          @mousedown.prevent="quickCreate"
+          @mousedown.left.prevent="quickCreate"
         >
           <FilePickerOption
             icon="user-plus"

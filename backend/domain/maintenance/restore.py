@@ -4,7 +4,8 @@
 connection (:func:`connection.maintenance_connection`; never pooled):
 
 - **Setup.** Under the Library row lock: the Library exists, the restoring
-  user owns it and it is not in maintenance; a ``restore_runs`` row with a
+  user owns it, it is not in maintenance and, with ``step_up_session``, that
+  session still holds a fresh step-up proof; a ``restore_runs`` row with a
   lease is inserted. A second autocommit connection renews the lease (and
   records the phase) while the main connection sits in R1's long
   transaction; a lease that has already expired is never renewed, so a run
@@ -62,6 +63,8 @@ from psycopg import errors, sql
 
 from backend.db.database import Isolation, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
+from backend.domain.identity.authorization import AccessRefused, Refusal
+from backend.domain.identity.sessions import STEP_UP_WINDOW
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
 from backend.domain.maintenance.connection import maintenance_connection
@@ -129,6 +132,13 @@ SELECT l.maintenance, l.epoch,
                 WHERE m.library_id = l.id AND m.user_id = %(user_id)s AND m.role = 'owner') AS is_owner
   FROM prks.libraries l WHERE l.id = %(library_id)s FOR NO KEY UPDATE
 """
+_PROOF_SQL: LiteralString = """
+SELECT s.stepped_up_at
+  FROM prks.sessions s
+ WHERE s.id = %(session_id)s AND s.user_id = %(user_id)s AND s.library_id = %(library_id)s
+   AND s.revoked_at IS NULL
+   FOR SHARE
+"""
 _INSERT_RUN_SQL: LiteralString = (
     "INSERT INTO prks.restore_runs (library_id, locked_until) "
     "VALUES (%s, now() + make_interval(secs => %s)) RETURNING id"
@@ -144,13 +154,23 @@ _FAIL_RUN_SQL: LiteralString = (
 
 
 def _start_run(conn: psycopg.Connection[Any], library_id: str, owner_user_id: str,
-               lease_seconds: int, expected_epoch: Optional[int]) -> uuid.UUID:
+               lease_seconds: int, expected_epoch: Optional[int],
+               step_up_session: Optional[uuid.UUID]) -> uuid.UUID:
     with _across_libraries(conn):
         row = conn.execute(_START_SQL, {"library_id": library_id, "user_id": owner_user_id}).fetchone()
         if row is None:
             raise RestoreFailed("library_missing", "The Library does not exist.")
         if not row[2]:
             raise RestoreFailed("forbidden", "Only an owner of the Library can restore it.")
+        if step_up_session is not None:
+            proof = conn.execute(_PROOF_SQL, {"session_id": step_up_session,
+                                              "user_id": owner_user_id, "library_id": library_id}).fetchone()
+            if proof is None or proof[0] is None:
+                raise AccessRefused(Refusal.STEP_UP_REQUIRED)
+            # A separate statement: the locking SELECT may evaluate its target list before the lock wait.
+            fresh = conn.execute("SELECT %s > clock_timestamp()", (proof[0] + STEP_UP_WINDOW,)).fetchone()
+            if fresh is None or not fresh[0]:
+                raise AccessRefused(Refusal.STEP_UP_REQUIRED)
         if row[0] is not None:
             raise RestoreFailed("MAINTENANCE", "The Library is under maintenance; try the restore again later.")
         _check_epoch(row[1], expected_epoch)
@@ -522,12 +542,17 @@ def restore_library(
     drain_timeout_seconds: float = DEFAULT_DRAIN_TIMEOUT_SECONDS,
     hooks: Optional[dict[str, Callable[[], None]]] = None,
     expected_epoch: Optional[int] = None,
+    step_up_session: Optional[uuid.UUID] = None,
 ) -> RestoreResult:
     """Restore ``archive_path`` over ``library_id``; see the module docstring.
 
     With ``expected_epoch`` (the epoch the caller acted on) the restore is
     refused with ``LIBRARY_EPOCH_CHANGED`` when the Library is at another
     epoch, both before the run starts and under the row lock that enters R2.
+
+    With ``step_up_session`` the run starts only while that session's
+    step-up proof is fresh, checked after the Library row lock; otherwise
+    :class:`AccessRefused` (``STEP_UP_REQUIRED``) and nothing is changed.
 
     Raises :class:`RestoreFailed` (the run is marked failed with the same
     reason) unless R4 committed. ``hooks`` maps a ``HOOK_*`` name to a
@@ -541,7 +566,7 @@ def restore_library(
             hook()
 
     with maintenance_connection(conninfo) as conn, _side_connection(conninfo) as side:
-        run_id = _start_run(conn, library_id, owner_user_id, lease_seconds, expected_epoch)
+        run_id = _start_run(conn, library_id, owner_user_id, lease_seconds, expected_epoch, step_up_session)
         lease = _Lease(side, run_id, lease_seconds)
         entered = False
         archive: Optional[Archive] = None

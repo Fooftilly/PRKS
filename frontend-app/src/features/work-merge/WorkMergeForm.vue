@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { refreshProjects } from '../projects/records'
 import { projectHref } from '../projects/view'
 /**
@@ -263,6 +264,10 @@ async function onMerge(): Promise<void> {
 }
 
 async function listWorks(): Promise<WorkRow[]> {
+  return effectiveWorkBrowseRows(await acknowledgedWorks())
+}
+
+async function acknowledgedWorks(): Promise<WorkRow[]> {
   const w = runtime()
   try {
     const result = typeof w.prksOfflineWorksBrowseFetch === 'function' ? await w.prksOfflineWorksBrowseFetch() : null
@@ -358,7 +363,7 @@ defineExpose({ openFor, prepare, loadPreview })
 
 <template>
   <div class="form-pane prks-work-merge">
-    <I18nText tag="p" class="modal-helper" keypath="workMerge.intro">
+    <I18nText tag="p" class="modal-helper" :keypath="preview ? 'workMerge.intro' : 'workMerge.pickSource'">
       <template #file><strong>{{ source?.title || preview?.source.title || t('workMerge.thisFile') }}</strong></template>
     </I18nText>
     <label for="work-merge-target-search">{{ t('workMerge.keep') }}</label>
@@ -388,7 +393,7 @@ defineExpose({ openFor, prepare, loadPreview })
           :key="row.key"
           class="result-item"
           :data-work-id="row.key"
-          @mousedown.prevent="pickTarget(row)"
+          @mousedown.left.prevent="pickTarget(row)"
         >
           <span class="prks-work-merge__label">{{ row.label }}</span>
           <span class="prks-work-merge__detail">{{ row.detail }}</span>
@@ -437,10 +442,12 @@ defineExpose({ openFor, prepare, loadPreview })
         </label>
         <details v-if="decision.compare" class="prks-work-merge__compare" data-merge-compare>
           <summary>{{ t('workMerge.compare') }}</summary>
-          <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
-          <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
-          <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
-          <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
+          <div class="prks-work-merge__notes">
+            <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
+            <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
+            <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
+            <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
+          </div>
         </details>
       </fieldset>
       <fieldset
@@ -472,6 +479,7 @@ defineExpose({ openFor, prepare, loadPreview })
       @click="openBlockingProject"
     >{{ t('workMerge.openProject') }}</PrksButton>
     <PrksButton
+      v-show="preview"
       id="work-merge-confirm-btn"
       variant="danger"
       :busy="busy"

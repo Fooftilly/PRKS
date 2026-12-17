@@ -2,6 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createNewFileState, NEW_FILE_STATE } from './state'
 import NewFileTags from './NewFileTags.vue'
+import '../../../../../frontend/js/research-links.js'
 
 function setup() {
   const state = createNewFileState()
@@ -40,6 +41,26 @@ describe('New File tag choices', () => {
     expect(wrapper.get('.result-item').text()).toContain('Already added')
     await wrapper.get('.result-item').trigger('mousedown')
     expect(state.tags.value).toEqual([{ id: 'm', name: 'Marsh' }])
+    wrapper.unmount()
+  })
+
+  it('keeps the shown tags while the next keystroke loads', async () => {
+    const pending: Array<() => void> = []
+    const tags = [{ id: 'm', name: 'Marsh' }, { id: 'b', name: 'Marsh birds' }]
+    vi.stubGlobal('fetchTags', () => new Promise(resolve => { pending.push(() => resolve(tags)) }))
+    const wrapper = mount(NewFileTags, setup().options)
+    const input = wrapper.get('#upload-tag-search')
+    await input.setValue('Mar')
+    expect(wrapper.text()).toContain('Loading')
+    pending.shift()!()
+    await flushPromises()
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Mar"', 'Marsh', 'Marsh birds'])
+    await input.setValue('Marsh b')
+    expect(wrapper.text()).not.toContain('Loading')
+    expect(wrapper.findAll('.result-item')).toHaveLength(3)
+    pending.shift()!()
+    await flushPromises()
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Marsh b"', 'Marsh birds'])
     wrapper.unmount()
   })
 

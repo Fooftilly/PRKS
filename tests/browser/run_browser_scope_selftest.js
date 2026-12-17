@@ -1280,6 +1280,25 @@ async function testSignIn() {
     record('a refused recovery code stays a refusal', refusedRecovery.ok === false
         && refusedRecovery.error === 'recovery_code_invalid');
 
+    // Settings passes its Stop signal through prksGetPasskey to close the browser prompt.
+    const saved = ['PublicKeyCredential', 'isSecureContext', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+    const passed = [];
+    try {
+        Object.defineProperty(globalThis, 'PublicKeyCredential', { value: function () {}, configurable: true, writable: true });
+        Object.defineProperty(globalThis, 'isSecureContext', { value: true, configurable: true, writable: true });
+        Object.defineProperty(globalThis, 'navigator', { value: { credentials: { get: (o) => { passed.push(o); return new Promise(() => {}); } } },
+            configurable: true, writable: true });
+        const stop = new AbortController();
+        void globalThis.prksGetPasskey({ challenge: 'AQID' }, stop.signal);
+        void globalThis.prksGetPasskey({ challenge: 'AQID' });
+        record('the Settings passkey prompt gets the Stop signal', passed[0].signal === stop.signal && !('signal' in passed[1]));
+    } finally {
+        for (const [k, d] of saved) {
+            if (d) Object.defineProperty(globalThis, k, d);
+            else delete globalThis[k];
+        }
+    }
+
     const fakeScope = (needs) => ({ resolve: () => Promise.resolve(null), needsSignIn: () => needs });
     record('startSignIn without a scope shows nothing', (await signInApi.prksStartSignIn(null, {}, () => {})) === false);
     record('startSignIn with a session shows nothing', (await signInApi.prksStartSignIn(fakeScope(false), {}, () => {})) === false);
