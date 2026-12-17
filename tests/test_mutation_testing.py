@@ -644,10 +644,17 @@ class PullRequestScopeTests(unittest.TestCase):
                 self.assertEqual(output.read_text(encoding="utf-8"), "run=true\n")
 
     def test_a_path_that_is_not_utf8_is_read(self):
-        name = os.fsdecode(b"notes-\xff.txt")
+        raw = b"notes-\xff.txt"
+        name = raw.decode("utf-8", "surrogateescape")
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            _pull_request_merge(root, {name: "x\n", "requirements.txt": "x==1\n"})
+            _pull_request_merge(root, {"requirements.txt": "x==1\n"})
+            # Only the index holds the path: some filesystems refuse a name that is not UTF-8.
+            blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=root, input=b"x\n",  # nosec B603,B607 - fixture git
+                                  check=True, capture_output=True).stdout.strip()
+            subprocess.run(["git", "update-index", "-z", "--index-info"], cwd=root,  # nosec B603,B607 - fixture git
+                           input=b"100644 blob " + blob + b"\t" + raw + b"\0", check=True, capture_output=True)
+            _git(root, "commit", "-q", "--amend", "--no-edit")
             self.assertEqual(sorted(pull_request_changes(root) or []), sorted([name, "requirements.txt"]))
 
     def test_the_workflow_paths_are_the_setup_and_the_manifests(self):
