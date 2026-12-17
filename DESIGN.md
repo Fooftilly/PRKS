@@ -658,7 +658,7 @@ Keep **Search or jump** as the accessible dialog and input name. Show it once in
 
 When arriving results remove the focused Split or New tab button, return focus to the query. An open confirmation or unsaved-changes prompt takes precedence over the palette.
 
-Show search scopes in two columns with distinct icons. Keep the full query in each scope's accessible name and tooltip. Results and toolbar buttons have at least 44 px of height on narrow and touch screens. The phone footer keeps the current workspace location without the desktop shortcut list. When a software keyboard reduces the visible area, the palette follows the visual viewport, hides the hint strip and leaves results scrollable between the input and active action. Pinch zoom keeps native behavior. Composition keys belong to the input method.
+Show search scopes in two columns with distinct icons. Keep the full query in each scope's accessible name and tooltip. Results and toolbar buttons have at least 44 px of height on narrow and touch screens. The phone footer keeps the current workspace location without the desktop shortcut list. When a software keyboard reduces the visible area, the palette follows the visual viewport, hides the hint strip and leaves results scrollable between the input and active action. Keep the active file and action on one line, truncating long labels with an ellipsis while preserving their full names and tooltips. Restore normal layout when the keyboard closes, the palette closes or the user pinch-zooms. Composition keys belong to the input method.
 
 ### Workspace / tab visual contract
 

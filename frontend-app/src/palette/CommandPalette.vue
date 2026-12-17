@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../components/PrksButton.vue'
 import type { PaletteView } from './types'
 import { t } from '../i18n'
@@ -23,6 +23,7 @@ const CLOSED: PaletteView = {
 
 const view = ref<PaletteView>(CLOSED)
 const narrow = ref(true)
+const actionLabel = computed(() => narrow.value ? t('palette.tabAction') : t('palette.splitAction'))
 const rootEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLInputElement | null>(null)
 let stopSubscribe: (() => void) | null = null
@@ -293,7 +294,7 @@ watch(
         <div v-if="view.rows[view.activeIndex]?.canSplit" class="palette-target">
           <span :title="view.rows[view.activeIndex]?.label">{{ view.rows[view.activeIndex]?.label }}</span>
           <PrksButton :icon="narrow ? 'square-plus' : 'columns-2'" @click="openBeside">
-            {{ narrow ? t('palette.tabAction') : t('palette.splitAction') }}
+            <span :title="actionLabel">{{ actionLabel }}</span>
           </PrksButton>
         </div>
         <p
@@ -337,5 +338,13 @@ watch(
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-[data-palette-constrained] .palette-target > button { flex: none; }
+[data-palette-constrained] .palette-target > button {
+  flex: none;
+  white-space: nowrap;
+}
+[data-palette-constrained] .palette-target > button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 </style>
