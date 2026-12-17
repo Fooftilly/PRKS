@@ -5610,6 +5610,7 @@ function renderFolderDetailsPanel(folder) {
             <p class="meta-row">${escapeHtml(prksI18n.t(editing ? 'folders.panel.searchHelp' : 'folders.panel.filesHelp'))}</p>
             ${searchBlock}
             <p id="prks-folder-library-status" class="meta-row meta-row--spaced" aria-live="polite"></p>
+            <p id="prks-folder-library-outcome" class="meta-row" aria-live="polite"></p>
         </div>
         <div class="doc-meta-card">
             <h3>${escapeHtml(prksI18n.t('folders.panel.tags'))}</h3>
@@ -5789,7 +5790,7 @@ function renderWorkTagsChips(work, options = {}) {
         .join('');
 }
 
-/* `options.stale`: when it answers true after the read, the caller no longer wants this panel replaced. */
+/* `options.keepPanel`: when it answers true after the read, the Folder and its route update but the right panel stays. */
 async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken, options) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (entityType === 'work') {
@@ -5804,7 +5805,6 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         const failed = prksConsumeApiError(read);
         // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
         if (failed && failed.status !== 404) throw new Error(failed.message);
-        if (options?.stale?.()) return;
         if (!ctx || ctx.destroyed) return;
         const liveFolder = ctx.getEntity ? ctx.getEntity('folder') : null;
         if (!liveFolder || String(liveFolder.id) !== String(entityId)) return;
@@ -5832,7 +5832,7 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
                 generation: ctx.generation,
             });
         }
-        if (!prksOwnerTabIsFocused(ctx)) return;
+        if (!prksOwnerTabIsFocused(ctx) || options?.keepPanel?.()) return;
         const panel = prksPrepareRightPanelReplace(ctx);
         if (panel && ((ctx.ui && ctx.ui.rightPanelTab) || 'details') === 'details' && _tf && _tf.id === entityId) {
             panel.innerHTML = prksFolderRightPanelStackHtml(_tf);
@@ -6138,6 +6138,7 @@ async function mountFolderLibraryAttachControls(folder) {
     const input = document.getElementById('prks-folder-library-search');
     const results = document.getElementById('prks-folder-library-results');
     const status = document.getElementById('prks-folder-library-status');
+    const outcome = document.getElementById('prks-folder-library-outcome');
     if (!input || !results) return;
 
     const picker = input.closest('.folder-picker');
@@ -6148,9 +6149,11 @@ async function mountFolderLibraryAttachControls(folder) {
     let filing = false;
 
     let generation = 0;
+    let listed = null;
 
     function dismiss({ keepStatus = false } = {}) {
         generation += 1;
+        listed = null;
         window.clearTimeout(timer);
         request?.abort();
         request = null;
@@ -6158,20 +6161,38 @@ async function mountFolderLibraryAttachControls(folder) {
         prksHideInlineComboboxResults(results);
         if (status && !keepStatus) status.textContent = '';
     }
+    function report(text) {
+        if (outcome && owns()) outcome.textContent = text;
+    }
     // A disabled button drops focus to the page, so a keyboard user's place moves to the search first.
     function holdFocus() {
         if (!results.contains(document.activeElement)) return false;
         input.focus();
         return true;
     }
+    // Rows a newer search showed before the filing was saved: project them again.
+    async function repaint() {
+        const shown = listed;
+        if (!shown || !owns()) return;
+        const rows = prksEffectiveWorkFolderRows(shown.rows, await prksDurableOperationsOrNone()) || [];
+        if (listed !== shown || !owns()) return;
+        holdFocus();
+        results.replaceChildren(...rows.map(result));
+        prksRefreshIcons(results);
+    }
     // The filing is saved before this runs, so a failed refresh offers only another refresh.
     async function refreshAfterFiling(moving, keyboard, current) {
+        // A newer search keeps its picker: replacing the panel would drop its input and any filing it starts.
+        const superseded = () => current !== generation;
         try {
-            // A newer search may be filing another Work; replacing the panel would drop that write.
-            await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { stale: () => current !== generation });
+            await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel: superseded });
         } catch {
-            // A dismissed or newer search owns the list now.
-            if (!owns() || current !== generation) return;
+            if (!owns()) return;
+            report(prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed'));
+            if (superseded()) {
+                await repaint();
+                return;
+            }
             const retry = document.createElement('button');
             retry.type = 'button';
             retry.className = 'prks-btn prks-btn--secondary';
@@ -6183,39 +6204,35 @@ async function mountFolderLibraryAttachControls(folder) {
             };
             results.replaceChildren(retry);
             prksShowInlineComboboxResults(input, results);
-            if (status) {
-                status.textContent = prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed');
-            }
             if (keyboard && document.activeElement === input) retry.focus();
+            return;
         }
+        if (superseded()) await repaint();
     }
     async function file(workId, moving, title) {
         if (filing || !owns()) return;
         filing = true;
         const keyboard = holdFocus();
         const current = generation;
+        report('');
         for (const button of results.querySelectorAll('button')) button.disabled = true;
         try {
             try {
                 if (moving) await patchWorkFolder(workId, fid, owns);
                 else await addWorkToFolder(fid, workId, owns);
             } catch (e) {
-                if (!status || !owns()) return;
-                if (current === generation) {
-                    status.textContent = String(e?.message || prksI18n.t(moving ? 'folders.panel.moveFileFailed' : 'folders.panel.addFailed'));
-                } else {
-                    // A newer search owns the list; the refusal still names its Work.
-                    status.textContent = [
-                        prksI18n.t(moving ? 'folders.panel.moveFileFailedFor' : 'folders.panel.addFailedFor', { title }),
-                        e?.message,
-                    ].filter(Boolean).join(' ');
-                }
+                // Once the search changed, the refusal names its Work.
+                const fallback = prksI18n.t(
+                    current === generation
+                        ? (moving ? 'folders.panel.moveFileFailed' : 'folders.panel.addFailed')
+                        : (moving ? 'folders.panel.moveFileFailedFor' : 'folders.panel.addFailedFor'),
+                    { title },
+                );
+                report(current === generation ? String(e?.message || fallback) : [fallback, e?.message].filter(Boolean).join(' '));
                 return;
             }
             if (!owns()) return;
-            if (status && current === generation) {
-                status.textContent = prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
-            }
+            report(prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added'));
             await refreshAfterFiling(moving, keyboard, current);
         } finally {
             filing = false;
@@ -6277,6 +6294,7 @@ async function mountFolderLibraryAttachControls(folder) {
             if (status) status.textContent = prksI18n.t('folders.panel.noFiles');
             return;
         } else {
+            listed = { rows: shown };
             for (const work of rows) results.appendChild(result(work));
             prksRefreshIcons(results);
         }

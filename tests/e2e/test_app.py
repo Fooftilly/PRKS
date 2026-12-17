@@ -1412,7 +1412,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate("() => window.__failFiling()")
         results.locator(".folder-choice").first.wait_for(state="detached")
         self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
-        self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "Filing refused")
+        self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "Filing refused")
 
     def test_folder_library_results_show_a_pending_filing(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
@@ -1487,13 +1487,13 @@ class FolderPanelFilingTests(_BrowserE2E):
         server, page, collector = self._open_library_picker()
         search = page.locator("#prks-folder-library-search")
         results = page.locator("#prks-folder-library-results")
-        status = page.locator("#prks-folder-library-status")
+        outcome = page.locator("#prks-folder-library-outcome")
         search.fill("E2E")
         old_search = search.element_handle()
         page.evaluate("() => window.__holdNextRefresh()")
         results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
         self._fail_held_refresh(page)
-        status.filter(has_text="Added. Could not refresh the folder.").wait_for()
+        outcome.filter(has_text="Added. Could not refresh the folder.").wait_for()
         self.assertEqual(results.locator(".folder-choice").count(), 0)
 
         # A failed detail read keeps the Folder on screen and the refresh on offer.
@@ -1515,7 +1515,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         detail_path = "/api/folders/" + server.ids["source"]
         self._drop_injected_503s(collector, detail_path, detail_path, len(refused))
         self.assertTrue(old_search.evaluate("el => el.isConnected"))
-        self.assertEqual(status.text_content(), "Added. Could not refresh the folder.")
+        self.assertEqual(outcome.text_content(), "Added. Could not refresh the folder.")
         results.get_by_role("button", name="Refresh folder").click()
         page.wait_for_function("el => !el.isConnected", arg=old_search)
         search.fill("E2E")
@@ -1605,6 +1605,40 @@ class FolderPanelFilingTests(_BrowserE2E):
         _server, page, _collector = self._open_library_picker()
         search = page.locator("#prks-folder-library-search")
         results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        refusal = "Could not add %s. Filing refused" % WORK_B_TITLE
+        page.evaluate(
+            """() => {
+                window.addWorkToFolder = () => new Promise((_resolve, reject) => {
+                    window.__failFiling = () => reject(new Error('Filing refused'));
+                });
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__failFiling === 'function'")
+        # The refusal lands first and the newer search last.
+        page.evaluate(
+            """() => {
+                const read = window.fetchSearch;
+                window.fetchSearch = (...args) => new Promise(resolve => {
+                    window.fetchSearch = read;
+                    window.__releaseSearch = () => read(...args).then(resolve);
+                });
+            }"""
+        )
+        search.fill("Research")
+        page.wait_for_function("() => typeof window.__releaseSearch === 'function'")
+        page.evaluate("() => window.__failFiling()")
+        outcome.filter(has_text=refusal).wait_for()
+        page.evaluate("() => window.__releaseSearch()")
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).wait_for()
+        self.assertEqual(outcome.text_content(), refusal)
+
+    def test_folder_library_reports_a_refusal_that_lands_after_the_newer_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
         page.evaluate(
             """() => {
                 window.addWorkToFolder = () => new Promise((_resolve, reject) => {
@@ -1620,10 +1654,42 @@ class FolderPanelFilingTests(_BrowserE2E):
         current.wait_for()
         page.evaluate("() => window.__failFiling()")
         page.locator(
-            "#prks-folder-library-status",
+            "#prks-folder-library-outcome",
             has_text="Could not add %s. Filing refused" % WORK_B_TITLE,
         ).wait_for()
         self.assertTrue(current.is_visible())
+
+    def test_folder_library_keeps_the_folder_current_when_a_filing_lands_after_a_new_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseAdd = () => add(...args).then(resolve, reject);
+                });
+                const reload = window.prksReloadEntityTagsUI;
+                window.__refreshes = 0;
+                window.prksReloadEntityTagsUI = (...args) => { window.__refreshes += 1; return reload(...args); };
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__releaseAdd === 'function'")
+        # The newer query still matches the Work being filed.
+        search.fill("Related")
+        row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        row.get_by_role("button").wait_for()
+        old_search = search.element_handle()
+        page.evaluate("() => window.__releaseAdd()")
+        row.get_by_text("In this folder").wait_for()
+        self.assertEqual(row.get_by_role("button").count(), 0)
+        # The Folder itself is read again; only the picker stays.
+        page.wait_for_function("() => window.__refreshes === 1")
+        self.assertTrue(old_search.evaluate("el => el.isConnected"))
+        self.assertEqual(search.input_value(), "Related")
+        self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "Added.")
 
 class WorkDetailsPolishTests(_BrowserE2E):
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
