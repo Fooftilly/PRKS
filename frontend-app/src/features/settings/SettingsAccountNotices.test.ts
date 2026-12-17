@@ -117,6 +117,25 @@ describe('SettingsAccountNotices', () => {
     expect(wrapper.text()).not.toContain('PRKS could not')
   })
 
+  it('drops the dismissed lines when the read after a dismissal fails', async () => {
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/dismiss')) {
+        return new Response(JSON.stringify({ dismissed: 2 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      reads += 1
+      if (reads === 2) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify(NOTICES), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-notices-dismiss').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#prks-account-notices').exists()).toBe(false)
+    expect(wrapper.find('#prks-account-notices-dismiss').exists()).toBe(false)
+    expect(wrapper.text()).toContain('PRKS could not load the security notices.')
+    expect(wrapper.text()).not.toContain('PRKS could not dismiss')
+  })
+
   it.each([
     ['Settings reopens', () => openSettingsToLastCategory()],
     ['the Account category returns', () => { activateSettingsCategory('general'); activateSettingsCategory('account') }],

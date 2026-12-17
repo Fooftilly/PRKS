@@ -2,7 +2,13 @@
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
-import { accountNoticeText, dismissAccountNotices, listAccountNotices, type AccountNotice } from '../../api/account'
+import {
+  accountNoticeText,
+  dismissAccountNotices,
+  listAccountNotices,
+  type AccountNotice,
+  type AccountNotices,
+} from '../../api/account'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
@@ -47,6 +53,10 @@ async function dismiss(): Promise<void> {
   unconfirmed.value = []
   try {
     await dismissAccountNotices(shown)
+    // The lines read go now, also when the read below fails; it brings any repeat back with its new version.
+    const gone = new Set(shown.map((notice) => notice.version))
+    queryClient.setQueryData<AccountNotices>(prksQueryKeys.account.notices(), (held) =>
+      held && { ...held, notices: held.notices.filter((notice) => !gone.has(notice.version)) })
   } catch {
     unconfirmed.value = shown.map((notice) => notice.version)
   } finally {
