@@ -257,6 +257,9 @@ onBeforeUnmount(() => {
         <label class="pdf-annotation-popup__label" :for="commentId">{{ t('work.annotations.comment') }}</label>
         <div class="pdf-annotation-popup__meta">{{ state.meta }}</div>
       </div>
+      <PrksButton v-if="state.deletable" variant="quiet-danger" icon="trash" @click="onDelete(ticket())">
+        {{ t('work.annotations.deleteAnnotation') }}
+      </PrksButton>
       <PrksButton icon="x" :compact-label="t('common.action.cancel')" @click="onClose(ticket())" />
     </div>
     <textarea
@@ -276,7 +279,6 @@ onBeforeUnmount(() => {
         :busy-label="t('passages.capture.busy')"
         @click="quote"
       >{{ t('passages.capture.action') }}</PrksButton>
-      <PrksButton v-if="state.deletable" variant="danger" @click="onDelete(ticket())">{{ t('work.annotations.deleteAnnotation') }}</PrksButton>
       <PrksButton
         variant="primary"
         aria-keyshortcuts="Control+Enter Meta+Enter"
