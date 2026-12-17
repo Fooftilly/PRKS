@@ -85,8 +85,11 @@ def executions(gates: Iterable[Mapping[str, Any]]) -> list[list[Mapping[str, Any
     request runs every gate again on the same SHA, later. A group in which a
     gate ran twice had two triggers close together; it is left out, because
     its runs cannot be told apart."""
-    timed = sorted(((moment, run) for run in gates if (moment := _time(run.get("created"))) is not None),
-                   key=lambda pair: pair[0])
+    moments = [(_time(run.get("created")), run) for run in gates]
+    # A run without a time could belong to any group, so no group can be trusted.
+    if any(moment is None for moment, _ in moments):
+        return []
+    timed = sorted(((moment, run) for moment, run in moments if moment is not None), key=lambda pair: pair[0])
     groups: list[list[Mapping[str, Any]]] = []
     first: datetime | None = None
     for moment, run in timed:

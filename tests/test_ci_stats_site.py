@@ -69,6 +69,13 @@ class PushWaitTests(unittest.TestCase):
         ])
         self.assertEqual(found["days"], {})
 
+    def test_a_gate_run_without_a_start_leaves_its_sha_out(self):
+        found = site.push_waits([
+            _run("test-gate.yml", "a", None, "2026-12-16T10:05:00Z"),
+            _run("e2e-gate.yml", "a", "2026-12-16T10:00:10Z", "2026-12-16T10:09:00Z"),
+        ])
+        self.assertEqual(found["days"], {})
+
     def test_a_gate_without_a_known_class_is_left_out(self):
         for unknown in (None, "unread"):
             with self.subTest(unknown=unknown):
