@@ -4,6 +4,7 @@ let memberPickerSequence = 0
 </script>
 
 <script setup lang="ts">
+import { revealAboveStickyActions } from '../../components/stickyActions'
 import { t } from '../../i18n'
 import { computed, inject, nextTick, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -277,7 +278,7 @@ onUpdated(stampEditor)
         :class="{ 'is-group-members-editing': membersEditing }"
       >
         <div class="doc-content">
-          <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit">
+          <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit" @focusin="revealAboveStickyActions">
             <h3 class="group-sidebar__title">{{ t('personGroups.detail.edit') }}</h3>
             <div class="form-pane group-sidebar-form">
               <section class="group-sidebar-form__section">
@@ -321,7 +322,7 @@ onUpdated(stampEditor)
                 <textarea id="gd-description" class="prks-textarea prks-textarea--short"></textarea>
               </section>
             </div>
-            <div class="form-actions prks-form-actions--split group-sidebar__sticky-actions">
+            <div class="form-actions prks-form-actions--split group-sidebar__sticky-actions" data-prks-sticky-actions>
               <PrksButton icon="x" data-prks-group-edit-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
               <PrksButton icon="check" id="gd-save-btn" variant="primary">{{ t('personGroups.detail.saveChanges') }}</PrksButton>
             </div>
