@@ -237,11 +237,11 @@ class WorkFilingTests(FolderTestCase):
         self.refused("work_id is required", partial(folder_commands.move_work, self.db, self.ctx), " ", folder_id)
         self.assertEqual((self.filed(), self.revisions("work-folder")), ([], {}))
 
-    def test_the_uncategorized_folder_is_one_root_folder_hidden_while_empty(self) -> None:
+    def test_the_uncategorized_folder_is_one_root_folder_listed_while_empty(self) -> None:
         first = folder_commands.ensure_uncategorized(self.db, self.ctx)
         self.assertEqual(folder_commands.ensure_uncategorized(self.db, self.ctx), first)
-        self.assertEqual(folder_commands.catalog(self.db, self.ctx), [])
-        self.assertTrue(folder_commands.exists(self.db, self.ctx, first))
+        self.assertEqual([(row["id"], row["work_count"]) for row in folder_commands.catalog(self.db, self.ctx)],
+                         [(first, 0)])
         folder_commands.file_work(self.db, self.ctx, first, works_fixtures.add_work(self.db, self.ctx, self.storage, "W"))
         self.assertEqual(folders_named(folder_commands.catalog(self.db, self.ctx)), ["Uncategorized"])
         self.refused(_TAKEN, partial(folder_commands.create, self.db, self.ctx), "UNCATEGORIZED")
@@ -720,7 +720,7 @@ class AnswerTests(AnswerAssertions, FolderTestCase):
         db, ctx = self.db, self.actor.context
         uncategorized = self.labels.name(folder_commands.ensure_uncategorized(db, ctx), "<F Uncategorized>")
         self.assertEqual(folder_commands.ensure_uncategorized(db, ctx), uncategorized)
-        self.assertEqual(self.catalog(), [])  # hidden while empty
+        self.answer([(row["id"], row["work_count"]) for row in self.catalog()], [("<F Uncategorized>", 0)])
         talks = self.named("Talks")
         first, second = self.named_work("First"), self.named_work("Second")
         person = people_fixtures.add_person(self.db, self.ctx, "", "Lee")

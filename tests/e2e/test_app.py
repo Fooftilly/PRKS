@@ -1502,6 +1502,33 @@ class FolderPanelFilingTests(_BrowserE2E):
             message="Enter did not file the Work in the new folder",
         )
 
+    def test_work_folder_enter_picks_the_empty_uncategorized_folder_the_library_hides(self):
+        def seed(root):
+            from backend.domain.organization import folder_commands
+            from tests.e2e import fixtures
+
+            ids = self._seed_filing(root)
+            db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+            ids["uncategorized"] = folder_commands.ensure_uncategorized(db.database, fixtures.current_context())
+            return ids
+
+        server, page, _collector = self._start_app(seed_fn=seed)
+        page.evaluate("() => { void prksNavigate('#/folders') }")
+        page.locator("#main-content a[href='#/folders/%s']" % server.ids["destination"]).first.wait_for()
+        self.assertEqual(page.locator("a[href='#/folders/%s']" % server.ids["uncategorized"]).count(), 0)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.locator("#prks-work-folder-edit-btn").click()
+        search = page.locator("#prks-work-folder-search")
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search.fill("Uncategorized")
+        results = page.locator("#prks-work-folder-results")
+        results.locator(".folder-choice strong", has_text=re.compile("^Uncategorized$")).wait_for()
+        self.assertEqual(results.locator(".result-item--create").count(), 0)
+        search.press("Enter")
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["uncategorized"])
+        self.assertEqual(page.evaluate("""async () => (await prksReadDurableOperations() || [])
+            .filter(op => op.operation === 'CREATE_FOLDER').length"""), 0)
+
     def test_work_folder_creates_nothing_until_the_catalogue_reads(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
