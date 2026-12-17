@@ -87,9 +87,10 @@ class Operation:
     request: Optional[RequestBody] = None
     params: tuple[Param, ...] = ()
     description: str = ""
-    #: The session cookie an ``/api/`` operation needs: ``none`` for sign-in
-    #: and setup, ``optional`` where admission answers without one too.
-    session: Literal["required", "optional", "none"] = "required"
+    #: The cookie an ``/api/`` operation needs: ``none`` for the password step
+    #: and setup, ``optional`` where admission answers without a session too,
+    #: ``sign_in`` for the waiting sign-in cookie of the second step.
+    session: Literal["required", "optional", "none", "sign_in"] = "required"
 
     def head(self) -> Operation:
         """The same operation answered to ``HEAD``: no bodies, the same headers."""
