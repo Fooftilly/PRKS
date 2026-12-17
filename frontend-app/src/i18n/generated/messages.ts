@@ -2077,6 +2077,7 @@ export interface MessageParams {
   'search.title.queryAuthorPublisher': { author: string | number; publisher: string | number; q: string | number }
   'search.title.queryPublisher': { publisher: string | number; q: string | number }
   'search.title.tag': { tag: string | number }
+  'search.tryAll': { q: string | number }
   'search.unsavable': never
   'settings.account.again': never
   'settings.account.change': never
