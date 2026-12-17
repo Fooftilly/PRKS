@@ -2712,6 +2712,166 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    _HOLD_OLD_DETAIL = """() => {
+        const reload = window.prksReloadEntityTagsUI;
+        window.__reloads = [];
+        window.prksReloadEntityTagsUI = (...args) => {
+            const done = reload(...args);
+            window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+            return done;
+        };
+        const read = window.fetchFolderDetails;
+        window.fetchFolderDetails = (...args) => {
+            window.fetchFolderDetails = read;
+            const answer = read(...args).then(folder => { window.__oldDetail = folder; return folder; });
+            return new Promise(resolve => { window.__deliverDetail = () => answer.then(resolve); });
+        };
+    }"""
+
+    def _shown_in_folder(self, page, work_id):
+        return page.evaluate(
+            "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)", work_id
+        )
+
+    def test_folder_library_shows_a_filing_acknowledged_while_its_row_awaits_retirement(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        work_b = server.ids["work_b"]
+        page.evaluate(self._HOLD_OLD_DETAIL)
+        # Sync acknowledges the filing; the acknowledged row stays in the queue until released.
+        page.evaluate(
+            """() => {
+                const store = prksSync.store;
+                const retire = store.deleteAcknowledgedOperation.bind(store);
+                window.__retirements = [];
+                store.deleteAcknowledgedOperation = id =>
+                    new Promise(resolve => window.__retirements.push(() => resolve(retire(id))));
+            }"""
+        )
+        try:
+            page.locator("#prks-folder-library-search").fill("E2E")
+            page.locator("#prks-folder-library-results").get_by_role(
+                "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+            ).click()
+            page.wait_for_function("() => window.__oldDetail !== undefined")
+            self.assertFalse(
+                page.evaluate("id => (window.__oldDetail.works || []).some(w => w.id === id)", work_b),
+                "the held detail must predate the filing",
+            )
+            wait_for_async(
+                page,
+                """async id => (await prksReadDurableOperations() || [])
+                    .some(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id && op.status === 'acknowledged')""",
+                arg=work_b,
+                message="sync never acknowledged the filing",
+            )
+            reloads = page.evaluate("async () => { window.__deliverDetail(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
+            self.assertTrue(self._shown_in_folder(page, work_b))
+        finally:
+            page.evaluate("() => { for (const release of window.__retirements.splice(0)) release(); }")
+
+    def test_folder_library_drops_a_filing_cancelled_during_the_detail_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        work_b = server.ids["work_b"]
+        page.evaluate(self._HOLD_OLD_DETAIL)
+        # Sync cannot claim the filing, so another editor may still cancel it locally.
+        page.evaluate(
+            """() => {
+                const store = prksSync.store;
+                const claim = store.claimOperation.bind(store);
+                window.__claims = [];
+                store.claimOperation = (...args) =>
+                    new Promise(resolve => window.__claims.push(() => resolve(claim(...args))));
+            }"""
+        )
+        try:
+            page.locator("#prks-folder-library-search").fill("E2E")
+            page.locator("#prks-folder-library-results").get_by_role(
+                "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+            ).click()
+            page.wait_for_function("() => window.__oldDetail !== undefined")
+            page.evaluate("id => patchWorkFolder(id, null)", work_b)
+            wait_for_async(
+                page,
+                """async id => {
+                    const ops = await prksReadDurableOperations();
+                    return Array.isArray(ops) && !ops.some(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id);
+                }""",
+                arg=work_b,
+                message="the filing was never cancelled",
+            )
+            reloads = page.evaluate("async () => { window.__deliverDetail(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
+            self.assertFalse(self._shown_in_folder(page, work_b))
+        finally:
+            page.evaluate("() => { for (const release of window.__claims.splice(0)) release(); }")
+
+    def test_folder_library_reads_a_folder_whose_create_is_acknowledged_during_the_refresh(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            folder_id = page.evaluate("() => createFolder('Unsent shelf', '')")
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", folder_id)
+            page.wait_for_function(
+                "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=folder_id
+            )
+            page.locator("#prks-folder-library-edit-btn").click()
+            # The refresh chooses the pending base, then waits while sync acknowledges the create.
+            page.evaluate(
+                """() => {
+                    const reload = window.prksReloadEntityTagsUI;
+                    window.__reloads = [];
+                    window.prksReloadEntityTagsUI = (...args) => {
+                        const done = reload(...args);
+                        window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+                        return done;
+                    };
+                    const base = window.prksPendingCreatedFolder;
+                    window.prksPendingCreatedFolder = (...args) => {
+                        window.prksPendingCreatedFolder = base;
+                        return new Promise(resolve => {
+                            window.__continueBase = () => resolve(base(...args));
+                        });
+                    };
+                }"""
+            )
+            page.locator("#prks-folder-library-search").fill("E2E")
+            page.locator("#prks-folder-library-results").get_by_role(
+                "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+            ).click()
+            page.wait_for_function("() => typeof window.__continueBase === 'function'")
+            self.assertEqual(len(held), 1)
+            held.pop().continue_()
+            wait_for_async(
+                page,
+                """async id => {
+                    const ops = await prksReadDurableOperations();
+                    return Array.isArray(ops) &&
+                        ops.some(op => op.operation === 'CREATE_FOLDER' && op.entity_id === id && op.status === 'acknowledged');
+                }""",
+                arg=folder_id,
+                message="sync never acknowledged the Folder",
+            )
+            reloads = page.evaluate("async () => { window.__continueBase(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
+            page.locator("#prks-folder-library-outcome", has_text=re.compile("^Added\\.$")).wait_for()
+            folder = page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')")
+            self.assertEqual(folder["id"], folder_id)
+            self.assertIn(server.ids["work_b"], [w["id"] for w in folder.get("works") or []])
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_folder_library_files_into_a_folder_that_has_not_reached_the_server(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         held = []
@@ -2800,8 +2960,10 @@ class FolderPanelFilingTests(_BrowserE2E):
                 // The filing appears after the detail read, then sync refuses it during the browse read.
                 let refused = false;
                 const read = window.prksDurableOperationsOrNone;
+                const strictRead = window.prksReadDurableOperations;
                 const browse = window.prksOfflineWorksBrowseFetch;
                 window.prksDurableOperationsOrNone = async () => [filing(refused ? 'conflict' : 'pending')];
+                window.prksReadDurableOperations = window.prksDurableOperationsOrNone;
                 window.prksOfflineWorksBrowseFetch = (...args) => browse(...args).finally(() => { refused = true; });
                 try {
                     const detail = await fetchFolderDetails(folderId);
@@ -2809,6 +2971,7 @@ class FolderPanelFilingTests(_BrowserE2E):
                     return { works: (folder.works || []).map(work => work.id), browsed: refused };
                 } finally {
                     window.prksDurableOperationsOrNone = read;
+                    window.prksReadDurableOperations = strictRead;
                     window.prksOfflineWorksBrowseFetch = browse;
                 }
             }""",
@@ -2847,7 +3010,8 @@ class FolderPanelFilingTests(_BrowserE2E):
             search.fill("E2E")
             results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
             page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
-            self.assertEqual(results.locator(".folder-choice").count(), 0)
+            # The search is read again and shows the pending filing.
+            results.locator(".folder-choice", has_text=WORK_B_TITLE).get_by_text("In this folder").wait_for()
             page.unroute("**/api/works?projection=browse*", refuse_browse)
             self._drop_injected_503s(collector, "/api/works", "/api/works?projection=browse", len(refused))
             # A lost connection with no cached catalogue cannot show the incoming Work either.

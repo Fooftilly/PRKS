@@ -5810,40 +5810,41 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         // A navigation away and back starts a new route generation: this read belongs to the old one.
         const newest = () => !ctx || (prksFolderReloads.get(ctx) === reload && ctx.generation === generation);
         const requireIncoming = options?.requireIncoming === true;
-        /* The queue before the detail, as the route reads them: a filing that commits between the two reads
-         * is then in one of them. A strict reload cannot take an unread queue for an empty one. */
-        const ops = requireIncoming ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
-        if (!newest()) return;
-        if (!ops) throw new Error('Pending changes are unavailable.');
-        // As on the route: a Folder this device created and has not sent has no server copy to read.
-        const unsent = !prksPendingFolderDeletions(ops).has(entityId) &&
-            prksPendingFolderCreates(ops).some(op => op.entity_id === entityId);
         let _tf = null;
-        let base;
-        if (unsent) {
-            base = await prksPendingCreatedFolder(entityId);
-            if (!newest()) return;
-        } else {
-            const read = {};
-            _tf = await fetchFolderDetails(entityId, { errorOwner: read });
-            const failed = prksConsumeApiError(read);
-            if (!newest()) return;
-            // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
-            if (failed && failed.status !== 404) throw new Error(failed.message);
-            base = _tf;
-        }
-        if (!ctx || ctx.destroyed) return;
-        // The route shows pending filings and moves; a raw server read must not undo them on screen.
-        let folder = base;
+        let folder;
         try {
-            if (base) {
-                folder = await prksProjectFolderDetail(base, ops, { requireIncoming });
-            }
+            /* The queue before the detail, as the route reads them, and again after: a change that settles
+             * between them reads the detail again. A strict reload cannot take an unread queue for an empty one. */
+            folder = await prksReadAcrossQueue(requireIncoming, async (ops) => {
+                if (!newest()) return null;
+                // As on the route: a Folder this device created and has not sent has no server copy to read.
+                const unsent = !prksPendingFolderDeletions(ops).has(entityId) &&
+                    prksPendingFolderCreates(ops).some(op => op.entity_id === entityId);
+                let base;
+                _tf = null;
+                if (unsent) {
+                    base = await prksPendingCreatedFolder(entityId, ops);
+                    if (!newest()) return null;
+                    if (!base) throw new Error('The pending Folder cannot be read.');
+                } else {
+                    const read = {};
+                    const fresh = await fetchFolderDetails(entityId, { errorOwner: read });
+                    const failed = prksConsumeApiError(read);
+                    if (!newest()) return null;
+                    // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
+                    if (failed && failed.status !== 404) throw new Error(failed.message);
+                    _tf = fresh;
+                    base = fresh;
+                }
+                if (!ctx || ctx.destroyed) return null;
+                // The route shows pending filings and moves; a raw server read must not undo them on screen.
+                return base ? await prksProjectFolderDetail(base, ops, { requireIncoming }) : base;
+            });
         } catch (error) {
             if (!newest()) return;
             throw error;
         }
-        if (ctx.destroyed || !newest()) return;
+        if (!ctx || ctx.destroyed || !newest()) return;
         const liveFolder = ctx.getEntity ? ctx.getEntity('folder') : null;
         if (!liveFolder || String(liveFolder.id) !== String(entityId)) return;
         const route = ctx.lastResolvedRoute || ctx.route;
