@@ -126,7 +126,7 @@ Person profile and Work metadata drafts are runtime-only TabContext state, never
 
 Work Edit metadata has one `Save` button in its sticky footer, beside Close. It saves every section that holds an unsaved edit, each section as its own transaction. Ctrl/Cmd+S and Ctrl/Cmd+Enter anywhere in the editor press it. A section whose fields differ from what the session last saved reads `Unsaved changes`, never `All changes synced`. A video's source URL keeps its own `Save video source`, because it replaces which video the file is.
 
-**Edit metadata conflicts** use one comparison in Identity, Progress, Video source and Bibliographic details. Keep the device value first and the server value second, each beside its own action. Stack them when the panel is too narrow for two columns. Label bounded previews and retain the original discard-only state when reapplying is unavailable. The count in the sticky footer moves focus through the decisions without resolving them.
+**Edit metadata conflicts** use one comparison in Identity, Progress, Video source and Bibliographic details. Keep the device value first and the server value second, each beside its own action. Stack them when the panel is too narrow for two columns. Label bounded previews and retain the original discard-only state when reapplying is unavailable. Details owns scrolling so the footer stays reachable. Its count button moves focus through unresolved fields in panel order without resolving them.
 
 On group detail, show the parent once beside All groups. Each subgroup opens directly. The member count moves focus to the membership controls in the same pane without changing modes.
 
