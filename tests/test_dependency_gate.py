@@ -1794,6 +1794,26 @@ class RepoGateLiveTests(unittest.TestCase):
         )
         self.assertTrue(result.ok)
 
+    def test_runtime_gate_refuses_a_cryptography_older_than_the_pin(self):
+        # fido2 alone allows cryptography 40, which lacks not_valid_after_utc.
+        pins = parse_requirements_pins((_PROJECT / "requirements.txt").read_text())
+        self.assertEqual(pins.get("cryptography"), "51.0.1")
+        result = run_runtime_gate(
+            repo_root=_PROJECT,
+            version_lookup=lambda n: "41.0.7" if n == "cryptography" else pins.get(n),
+            current_python=(3, 14, 0),
+            ctx=detect_platform_context(
+                prefix="/tmp/venv",
+                base_prefix="/usr",
+                executable="/tmp/venv/bin/python",
+                system="Linux",
+                environ={},
+                externally_managed=False,
+            ),
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual([i.code for i in result.issues if "cryptography" in i.message], ["version_mismatch"])
+
     def test_dockerfile_has_container_marker(self):
         docker = (_PROJECT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("PRKS_CONTAINER=1", docker)
@@ -1836,7 +1856,9 @@ class RepoGateLiveTests(unittest.TestCase):
         self.assertIn("PyMuPDF==", static_install)
         self.assertIn("pydantic==", static_install)
         self.assertIn("uvicorn==", static_install)
-        self.assertEqual(static_install.count("requirements.txt"), 7)
+        self.assertEqual(static_install.count("requirements.txt"), 8)
+        self.assertIn("^(fido2|cryptography)==", static_install)
+        self.assertNotIn("requirements-lock.txt", static_install)
         # Every validated pin group must actually reach pip.
         pip_line = next(
             line for line in static_install.splitlines()
@@ -1844,7 +1866,7 @@ class RepoGateLiveTests(unittest.TestCase):
         )
         for group in (
             "pg_pins", "argon_pins", "pillow_pins", "pymupdf_pins", "pydantic_pins", "uvicorn_pins",
-            "script_pins",
+            "passkey_pins", "script_pins",
         ):
             self.assertIn(f'"${{{group}[@]}}"', pip_line)
         # scripts/ (#1269) and tests/ (#1273) are in the typed slice: only

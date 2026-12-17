@@ -142,6 +142,8 @@ def stage_upload(library: Any, ctx: Any, root: str, receive: Callable[[str], Non
 
 def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> tuple[int, dict[str, Any], Optional[int]]:
     """Restore a staged archive over the actor's Library: ``(status, body, new epoch or None)``."""
+    from backend.api.session import record_route_refusal
+    from backend.domain.identity.authorization import AccessRefused
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance import restore, staged
     from backend.domain.objects.jobs import root_storage
@@ -157,17 +159,24 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     if storage is None:
         return 409, {"error": "This data root still holds a SQLite catalogue.", "reason": "sqlite_catalogue"}, None
     try:
-        with backup_jobs.private_copy(archive, root) as private:
+        with backup_jobs.held_staged(archive, root) as private:
             result = restore.restore_library(library.database.config.conninfo, storage, private,
                                              ctx.library_id, owner_user_id=ctx.user_id,
                                              staging_dir=backup_jobs.restore_dir(root),
-                                             expected_epoch=ctx.epoch)
+                                             expected_epoch=ctx.epoch,
+                                             step_up_session=ctx.session_id if ctx.step_up else None)
     except restore.RestoreFailed as exc:
         return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
                      "reason": exc.reason}, None
     except backup_jobs.CopyFailed as exc:
-        return 507, {"error": "The backup could not be copied for the restore; nothing was changed.",
+        return 507, {"error": "The backup could not be prepared for the restore; nothing was changed.",
                      "reason": exc.reason}, None
+    except backup_jobs.StagedLost as exc:
+        if isinstance(exc.__cause__, AccessRefused):
+            # The refusal stays a security event although the lost upload decides the answer.
+            record_route_refusal(exc.__cause__, ctx)
+        return 507, {"error": "The uploaded backup could not be kept; nothing was changed. "
+                              "Choose the backup file again.", "reason": "staged_lost"}, None
     try:
         staged.discard(archive)
     except OSError as exc:
@@ -329,16 +338,17 @@ ROUTES = (
          415: error("Not sent as application/octet-stream (unsupported_media_type).", BackupRefusal)},
         request=body(BINARY, media_type="application/octet-stream"),
         params=(Param("Content-Length", "header", {"type": "integer", "minimum": 0}, required=True),))),
-    route("POST", "/api/backups/restore", restore, outcome=Outcome.UNPROTECTED, contract=Operation(
+    route("POST", "/api/backups/restore", restore, outcome=Outcome.UNPROTECTED, step_up=True, contract=Operation(
         "restoreBackup", "Restore a staged archive over the Library", _TAG,
         {200: ok(Restored, "Restored.",
                  headers={"PRKS-Library-Epoch": Header("The Library's new epoch.", EPOCH_SCHEMA, required=True)}),
          400: error("No `confirm: RESTORE` (confirmation_required) or an unknown token (unknown_token).",
                     BackupRefusal),
          409: error("The restore failed and nothing changed (`reason`).", BackupRefusal),
-         507: error("The archive could not be copied for the restore; nothing changed.", BackupRefusal)},
+         507: error("The staged archive could not be prepared for the restore, or could not be kept after a "
+                    "restore that did not run (staged_lost: the token is gone); nothing changed.", BackupRefusal)},
         request=body(RestoreRequest))),
-    route("GET", "/api/backups/download", download, contract=Operation(
+    route("GET", "/api/backups/download", download, step_up=True, contract=Operation(
         "downloadBackup", "Download a published backup archive", _TAG,
         {200: ok(BINARY, "The archive.", media_type="application/octet-stream",
                  headers={**_NO_STORE, "Content-Disposition": Header("attachment; filename=...")}),
