@@ -373,7 +373,7 @@ _SCOPE_TEXT = {
     Scope.COMPOSE: (
         "Compose (`.env`)",
         "Read by `docker-compose.yml` itself; `.env.example` lists them. The `PRKS_LOG_FORWARD_*` keys are read "
-        "only by the forwarding file of `docs/security-events.md`. Never put a password or a database URL in "
+        "only by the optional `compose.log-forwarding.yml` that `docs/security-events.md` (Forwarding) gives. Never put a password or a database URL in "
         "`.env`.",
     ),
     Scope.LIBRARY: (
