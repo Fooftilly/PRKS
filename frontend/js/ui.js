@@ -6252,6 +6252,34 @@ async function mountFolderLibraryAttachControls(folder) {
         dismiss();
         input.focus();
     };
+    // A press on a row's text or the list's scrollbar must not blur the search.
+    results.onmousedown = event => {
+        if (!event.target.closest('button')) event.preventDefault();
+    };
+    results.onkeydown = event => {
+        if (event.isComposing) return;
+        const buttons = [...results.querySelectorAll('button:enabled')];
+        const index = buttons.indexOf(document.activeElement);
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            dismiss();
+            input.focus();
+        } else if (event.key === 'ArrowDown' && index !== -1) {
+            event.preventDefault();
+            buttons[Math.min(index + 1, buttons.length - 1)].focus();
+        } else if (event.key === 'ArrowUp' && index !== -1) {
+            event.preventDefault();
+            (index > 0 ? buttons[index - 1] : input).focus();
+        }
+    };
+    // Browsers have no onfocusout property; replace this mount's earlier listener.
+    const picker = input.closest('.folder-picker');
+    if (picker.__prksFocusOut) picker.removeEventListener('focusout', picker.__prksFocusOut);
+    picker.__prksFocusOut = event => {
+        if (!filing && !picker.contains(event.relatedTarget)) dismiss();
+    };
+    picker.addEventListener('focusout', picker.__prksFocusOut);
 }
 
 async function prksRemoveWorkTag(workId, tagId, btn) {
