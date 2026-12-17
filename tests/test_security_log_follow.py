@@ -8,10 +8,13 @@ import json
 import logging
 import os
 import tempfile
+import time
 import unittest
 from datetime import datetime
+from unittest import mock
 
 from backend.runtime import security_events
+from backend.runtime import security_log_follow
 from backend.runtime.security_log_follow import Follower
 
 
@@ -144,6 +147,28 @@ class FollowerTests(unittest.TestCase):
             last = handle.read().splitlines(keepends=True)[-1]
         self.assertEqual(json.loads(last)["event"], "log.capacity")
         self.assertEqual(self.forwarded(), [last])
+
+    def test_a_writer_appends_while_a_long_replay_parses(self) -> None:
+        writer = _writer(self.path, "2026-12-12")
+        for _ in range(40):
+            _emit(writer, "auth.sign_in", "web")
+        forwarded = security_log_follow._forwarded
+        waits: list[float] = []
+
+        def parse_then_write(line: bytes) -> bool:
+            if not waits:
+                started = time.monotonic()
+                _emit(writer, "member.remove", "admin")
+                waits.append(time.monotonic() - started)
+            return forwarded(line)
+
+        with mock.patch.object(security_log_follow, "_LOCKED_READ", 1024), \
+                mock.patch.object(security_log_follow, "_forwarded", parse_then_write):
+            self.follower.poll()
+
+        self.assertLess(waits[0], 1.0)
+        self.assertEqual(self.forwarded(), _admin_lines(self.path))
+        self.assertEqual([json.loads(line)["event"] for line in self.forwarded()], ["member.remove"])
 
 
 if __name__ == "__main__":

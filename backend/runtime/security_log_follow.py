@@ -10,7 +10,8 @@ nothing for writing. It reads under a shared lock on the writer's lock file:
 a writer holds that lock exclusively while it rotates, appends, or cuts a
 line that a crash or a failed write left unfinished. The offset moves only
 past a newline, so a part of a line is read again from disk until it is
-complete or cut.
+complete or cut. Each lock hold reads about 1 MiB at most; parsing and output
+happen after the unlock, because a writer gives up after two seconds.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from typing import BinaryIO, Optional
 
 POLL_SECONDS = 0.5
 _CHUNK = 1 << 16
+_LOCKED_READ = 1 << 20
 _READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 
 
@@ -58,55 +60,61 @@ class Follower:
 
     def poll(self) -> None:
         """Pass on every forwarded line that is complete now."""
-        kept: list[bytes] = []
+        while True:
+            lines, more = self._take()
+            # Parsed and written after the unlock: writers wait at most one bounded read.
+            kept = [line + b"\n" for line in lines.split(b"\n")[:-1] if _forwarded(line)]
+            if kept:
+                self.out.write(b"".join(kept))
+                self.out.flush()
+            if not more:
+                return
+
+    def _take(self) -> tuple[bytes, bool]:
+        """Read up to ``_LOCKED_READ`` bytes of complete lines under the shared lock; say if more may follow."""
         lock = _open(self.path + ".lock")
         if lock is None:
-            return
+            return b"", False
         try:
             fcntl.flock(lock, fcntl.LOCK_SH)
-            self._read_complete(kept)
+            if self._fd is None:
+                self._fd = _open(self.path)
+                self._offset = 0
+            if self._fd is None:
+                return b"", False
+            lines, at_end = self._read(self._fd)
+            if not at_end:
+                return lines, True
+            try:
+                current = os.stat(self.path, follow_symlinks=False)
+            except FileNotFoundError:
+                return lines, False
+            held = os.fstat(self._fd)
+            if (current.st_dev, current.st_ino) == (held.st_dev, held.st_ino):
+                return lines, False
+            # The writer cut the unfinished line before it renamed the file, so the old file is read to its end.
+            self.close()
+            return lines, True
         finally:
             os.close(lock)
-        # Written after the unlock: a stalled stdout must not keep writers from the log.
-        if kept:
-            self.out.write(b"".join(kept))
-            self.out.flush()
 
-    def _read_complete(self, kept: list[bytes]) -> None:
-        if self._fd is None:
-            self._fd = _open(self.path)
-            self._offset = 0
-        if self._fd is None:
-            return
-        self._drain(self._fd, kept)
-        try:
-            current = os.stat(self.path, follow_symlinks=False)
-        except FileNotFoundError:
-            return
-        held = os.fstat(self._fd)
-        if (current.st_dev, current.st_ino) != (held.st_dev, held.st_ino):
-            # The writer cut the unfinished line before it renamed the file, so the drain above read all of it.
-            self.close()
-            self._fd = _open(self.path)
-            self._offset = 0
-            if self._fd is not None:
-                self._drain(self._fd, kept)
-
-    def _drain(self, fd: int, kept: list[bytes]) -> None:
+    def _read(self, fd: int) -> tuple[bytes, bool]:
         size = os.fstat(fd).st_size
         if size < self._offset:
             self._offset = 0
         pending = b""
         while self._offset + len(pending) < size:
-            chunk = os.pread(fd, _CHUNK, self._offset + len(pending))
+            chunk = os.pread(fd, min(_CHUNK, size - self._offset - len(pending)), self._offset + len(pending))
             if not chunk:
                 break
             pending += chunk
             end = pending.rfind(b"\n") + 1
-            if end:
-                kept += [line + b"\n" for line in pending[:end].split(b"\n")[:-1] if _forwarded(line)]
+            if end and len(pending) >= _LOCKED_READ:
                 self._offset += end
-                pending = pending[end:]
+                return pending[:end], False
+        end = pending.rfind(b"\n") + 1
+        self._offset += end
+        return pending[:end], True
 
 
 def main(argv: list[str]) -> int:
