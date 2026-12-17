@@ -519,7 +519,7 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     let rows = null;
     if (load) {
         try {
-            rows = await load(false, signal);
+            rows = await load(!!opts.force, signal);
         } catch (_e) {
             rows = null;
         }
@@ -571,6 +571,10 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
         selectedId: String(commitFolder.id),
         selectionOnly: false,
     });
+    // A Retry recovers the catalogue for the compact band too, which keeps its failure until repainted.
+    if (opts.force && typeof prksPaintFolderHierarchyNav === 'function') {
+        prksPaintFolderHierarchyNav(container, commitFolder, rows);
+    }
 }
 
 /**
