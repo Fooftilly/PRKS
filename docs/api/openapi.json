@@ -22591,12 +22591,18 @@
             "description": "Cut from the Research Note; empty while the Work's reindex is pending.",
             "title": "Snippet",
             "type": "string"
+          },
+          "snippet_start": {
+            "description": "Code point offset of the mention in snippet; 0 when snippet is empty.",
+            "title": "Snippet Start",
+            "type": "integer"
           }
         },
         "required": [
           "start",
           "end",
-          "snippet"
+          "snippet",
+          "snippet_start"
         ],
         "type": "object"
       },

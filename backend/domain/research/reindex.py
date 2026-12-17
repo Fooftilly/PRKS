@@ -286,7 +286,7 @@ def mention_count(scope: LibraryScope, kind: str, record_id: str) -> int:
 def backlinks(scope: LibraryScope, kind: str, record_id: str) -> list[dict[str, Any]]:
     """``concept_backlinks`` / ``argument_backlinks``: per Work, by id, its occurrences in note order.
 
-    ``{work_id, title, occurrences: [{start, end, snippet}]}``; the snippet is
+    ``{work_id, title, occurrences: [{start, end, snippet, snippet_start}]}``; the snippet is
     cut from the Research Note as SQLite cuts it, and a Work gone since it
     was indexed is left out. While a Work's reindex is pending the offsets
     belong to the note it replaced, so its snippets are empty until the job
@@ -311,6 +311,7 @@ def backlinks(scope: LibraryScope, kind: str, record_id: str) -> list[dict[str, 
         bucket = grouped.setdefault(wid, {"work_id": wid, "title": work["title"] or "", "occurrences": []})
         body = bodies[wid]
         start, end = int(row["start_offset"]), int(row["end_offset"])
-        snippet = note_snippet(body, start, end) if body is not None else ""
-        bucket["occurrences"].append({"start": start, "end": end, "snippet": snippet})
+        snippet, snippet_start = note_snippet(body, start, end) if body is not None else ("", 0)
+        bucket["occurrences"].append(
+            {"start": start, "end": end, "snippet": snippet, "snippet_start": snippet_start})
     return [grouped[wid] for wid in work_ids if wid in grouped]

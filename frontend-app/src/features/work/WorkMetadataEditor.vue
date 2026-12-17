@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { revealAboveStickyActions } from '../../components/stickyActions'
 import { t } from '../../i18n'
 import { workStatusLabel } from '../../domain/labels'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -229,7 +230,7 @@ watch(() => props.draft.doc_type, () => {
 </script>
 
 <template>
-  <div class="doc-meta-card form-pane doc-meta-card--editing work-meta-editor" @keydown="onKeydown">
+  <div class="doc-meta-card form-pane doc-meta-card--editing work-meta-editor" @keydown="onKeydown" @focusin="revealAboveStickyActions">
     <div class="card-heading-row">
       <h3 class="doc-meta-card__accent-title">{{ t('work.meta.heading') }}</h3>
       <PrksIconButton variant="ghost" class="inline-action-btn inline-action-btn--close" :label="t('work.meta.close')" @click="closeEditor"><span aria-hidden="true">&times;</span></PrksIconButton>
@@ -579,7 +580,7 @@ watch(() => props.draft.doc_type, () => {
       </div>
     </section>
 
-    <div class="prks-form-actions prks-form-actions--split form-actions work-meta-editor__sticky-actions">
+    <div class="prks-form-actions prks-form-actions--split form-actions work-meta-editor__sticky-actions" data-prks-sticky-actions>
       <PrksButton @click="closeEditor">{{ t('common.action.close') }}</PrksButton>
       <PrksButton icon="check" id="save-work-metadata-btn" variant="primary" :disabled="editsSaveDisabled" @click="saveEdits">{{ t('work.meta.save') }}</PrksButton>
     </div>
