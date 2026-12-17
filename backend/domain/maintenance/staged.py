@@ -188,10 +188,14 @@ def stage_archive(conninfo: str, root: str, user_id: str, library_id: str, resto
                 open_archive(receiving, staging_dir=restore_dir) as archive:
             check_schema(conn, archive)
             summary = summarize(archive)
-        os.rename(receiving, path)
-        os.utime(path)
-        # Without it a crash can bring the upload back as .receiving, which no token finds.
-        if not fsync_directory(os.path.dirname(path)):
+        try:
+            os.rename(receiving, path)
+            os.utime(path)
+            # Without it a crash can bring the upload back as .receiving, which no token finds.
+            durable = fsync_directory(os.path.dirname(path))
+        except OSError:
+            durable = False
+        if not durable:
             raise RestoreError("staged_not_durable", "The upload could not be stored durably. Upload it again.",
                                http_status=507)
     except BaseException:
