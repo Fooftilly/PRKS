@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any, Optional
 from unittest.mock import patch
 
@@ -22,6 +23,7 @@ from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseUnavailableError
 from backend.db.migrate import SCHEMA_DIR, migrate
+from backend.db.role_expiry import LOGIN_REFUSED
 from backend.domain.identity import root_pairing
 from backend.jobs import diagnostics, prune, queue
 from backend.jobs import worker as worker_module
@@ -546,6 +548,31 @@ class WorkerStartTests(RootPairingTestCase):
         self.assertTrue(ran.wait(WAIT))
         wait_until(lambda: self.job_state(name, job_id) == "succeeded", "the job to finish")
         self.assertEqual(self.finish(state), EXIT_OK)
+
+    def test_a_worker_reports_its_role_expiry_and_a_refused_login_while_the_schema_is_pending(self) -> None:
+        name = self.database()
+        schema_dir = os.path.join(self.tmp, "schema")
+        shutil.copytree(SCHEMA_DIR, schema_dir)
+        with open(os.path.join(schema_dir, "990_not_applied.sql"), "w", encoding="utf-8") as out:
+            out.write("SELECT 1;\n")
+        refused = psycopg.OperationalError("connection failed", pgconn=SimpleNamespace(used_password=True))  # type: ignore[arg-type]
+        with self.assertLogs("prks.credentials", "INFO") as credentials, \
+                self.assertLogs("prks.jobs", "WARNING") as logs:
+            state = self.worker_main(name, os.path.join(self.tmp, "unused"), HandlerRegistry(), schema_dir=schema_dir)
+
+            def waited(line: str) -> int:
+                return sum(line in logged for logged in logs.output)
+
+            wait_until(lambda: waited("worker_waiting reason=pending") == 1, "the worker to wait for the schema")
+            self.assertIn("credential_expiry The password of the database role PRKS signs in as", "\n".join(credentials.output))
+            with patch.object(psycopg, "connect", side_effect=refused) as expired:  # VALID UNTIL passed
+                wait_until(lambda: waited(LOGIN_REFUSED) == 1, "the worker to name a possible expiry")
+                wait_until(lambda: expired.call_count >= 4, "more polls of the refused login")
+                self.assertEqual(waited("worker_waiting reason=database_unavailable"), 1)
+                self.assertEqual(waited(LOGIN_REFUSED), 1)
+            wait_until(lambda: waited("worker_waiting reason=pending") == 2, "the renewed role to sign in again")
+        self.assertFalse(state["worker"].started.is_set())
+        self.assertEqual(waited(LOGIN_REFUSED), 1)
 
     def stop_main(self, state: dict[str, Any]) -> None:
         worker = state.get("worker")
