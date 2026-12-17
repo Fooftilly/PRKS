@@ -14,6 +14,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { useFocusHold } from '../../components/focusHold'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
@@ -69,6 +70,7 @@ watch(modeHost, (host) => {
 
 const fileFilterId = `person-linked-files-${++fileFilterSequence}`
 const fileQuery = ref('')
+const fileFilterFocus = useFocusHold()
 const filesHeading = ref<HTMLElement | null>(null)
 const worksHost = ref<HTMLElement | null>(null)
 const draft = ref<PersonFieldDraft>(emptyFields())
@@ -511,8 +513,9 @@ useWorkCardCollection(worksHost, {
               </div>
             </div>
             <PrksNameFilter
-              v-if="person.works.length && (person.works.length > 2 || fileQuery)"
+              v-if="person.works.length && (person.works.length > 2 || fileQuery || fileFilterFocus.held.value)"
               v-model="fileQuery"
+              v-on="fileFilterFocus.listeners"
               :input-id="fileFilterId"
               class="person-files-filter"
               :label="t('folders.library.searchFiles')"
