@@ -84,8 +84,8 @@ function statusText(value: string): string {
 /** One question per decision the plan needs. */
 export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
   const sides = (source: string, target: string): MergeOption[] => [
-    { value: 'target', label: t('workMerge.keepSide', { title: preview.target.title || t('workMerge.theTarget') }), detail: target },
-    { value: 'source', label: t('workMerge.keepSide', { title: preview.source.title || t('workMerge.thisFile') }), detail: source },
+    { value: 'target', label: t('workMerge.targetSide'), detail: target },
+    { value: 'source', label: t('workMerge.sourceSide'), detail: source },
   ]
   return preview.choices.map((name): MergeDecision => {
     if (name === 'folder') {
@@ -156,12 +156,12 @@ export function mergeVersionChoices(preview: WorkMergePreview): MergeVersionGrou
 /** What moves, in short sentences, for the summary list. */
 export function mergeSummary(preview: WorkMergePreview): string[] {
   const list = (items: string[]): string => formatters().list(items, 'unit')
+  const versions = t('workMerge.versionCount', { count: preview.versions.moved })
+  const target = quoted(preview.target.title)
   const lines = [
-    t('workMerge.summary.moved', {
-      versions: t('workMerge.versionCount', { count: preview.versions.moved }),
-      count: preview.versions.files,
-      target: quoted(preview.target.title),
-    }),
+    preview.versions.files
+      ? t('workMerge.summary.moved', { versions, count: preview.versions.files, target })
+      : t('workMerge.summary.withoutFiles', { versions, target }),
   ]
   if (preview.tags.added.length) lines.push(t('workMerge.summary.tags', { tags: list(preview.tags.added.map((tag) => tag.name)) }))
   if (preview.roles.moved.length) {
