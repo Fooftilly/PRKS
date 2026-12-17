@@ -105,6 +105,7 @@ class JudgeTests(unittest.TestCase):
             ("docs/releases.md", "docker-compose.yml"),
             ("docs/releases.md", "docs/security-events.md"),
             (".env.example", "tests/test_postgres_compose_file.py"),
+            (".env.example", "tests/test_config_reference.py"),
             ("backend/runtime/config_reference.py", "docker-compose.yml"),
         ):
             for theirs, ours in (([one], [other]), ([other], [one])):
