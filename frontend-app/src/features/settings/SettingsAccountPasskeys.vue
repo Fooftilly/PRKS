@@ -329,23 +329,21 @@ function replaceCodes(): void {
               <PrksButton
                 :id="`prks-passkey-rename-${key.id}`"
                 icon="pencil"
+                :compact-label="t('settings.passkeys.rename')"
                 variant="secondary"
                 :aria-label="t('settings.passkeys.renameLabel', { name: key.name })"
                 :disabled="locked"
                 @click="startRename(key)"
-              >
-                {{ t('settings.passkeys.rename') }}
-              </PrksButton>
+              />
               <PrksButton
                 :id="`prks-passkey-remove-${key.id}`"
                 icon="trash"
+                :compact-label="t('settings.passkeys.remove')"
                 variant="quiet-danger"
                 :aria-label="t('settings.passkeys.removeLabel', { name: key.name })"
                 :disabled="locked || onlyOne"
                 @click="openRemove(key)"
-              >
-                {{ t('settings.passkeys.remove') }}
-              </PrksButton>
+              />
             </div>
           </template>
         </li>

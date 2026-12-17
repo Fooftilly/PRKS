@@ -8850,6 +8850,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     }
     #prks-account-sessions .prks-btn { padding-inline: var(--space-sm); }
     #prks-account-passkeys .prks-form-actions { flex-wrap: wrap; }
+    #prks-account-passkeys .prks-form-actions:has(.prks-btn--compact) {
+        flex: none;
+        gap: var(--space-xs);
+        max-width: 100%;
+    }
 }
 
 .prks-account-sessions {
