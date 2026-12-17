@@ -88,8 +88,10 @@ function prksCloseAllDocTypeMenus(exceptWrap) {
         if (exceptWrap && w === exceptWrap) return;
         const p = w.querySelector('.prks-doc-type-menu__panel');
         const t = w.querySelector('.prks-doc-type-menu__trigger');
+        const hadFocus = p && p.contains(document.activeElement);
         if (p) p.classList.add('hidden');
         if (t) t.setAttribute('aria-expanded', 'false');
+        if (hadFocus && t) t.focus();
     });
 }
 
@@ -110,6 +112,7 @@ function prksRefreshDocTypeMenu(wrap) {
         b.type = 'button';
         b.className = 'prks-doc-type-menu__option' + (d.value === current ? ' is-selected' : '');
         b.setAttribute('role', 'option');
+        b.tabIndex = -1;
         b.setAttribute('data-value', d.value);
         b.setAttribute('aria-selected', d.value === current ? 'true' : 'false');
         b.innerHTML =
@@ -171,6 +174,47 @@ function initPrksDocTypeMenu(hiddenInputId, opts) {
     if (wrap.dataset.prksDocMenuInit === '1') return;
     wrap.dataset.prksDocMenuInit = '1';
 
+    function openPanel() {
+        prksCloseAllDocTypeMenus(wrap);
+        panel.classList.remove('hidden');
+        trigger.setAttribute('aria-expanded', 'true');
+        const option = panel.querySelector('[aria-selected="true"]') || panel.firstElementChild;
+        if (option) option.focus();
+    }
+
+    // Moving focus previews a choice. Only activating the button changes the draft.
+    wrap.addEventListener('keydown', (e) => {
+        if (trigger.disabled || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.target === trigger && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            openPanel();
+            return;
+        }
+        if (!panel.contains(e.target)) return;
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            prksCloseAllDocTypeMenus(null);
+            return;
+        }
+        const option = e.target.closest('[role="option"]');
+        if (!option) return;
+        let next;
+        if (e.key === 'Home') next = panel.firstElementChild;
+        else if (e.key === 'End') next = panel.lastElementChild;
+        else if (e.key === 'ArrowDown') next = option.nextElementSibling;
+        else if (e.key === 'ArrowUp') next = option.previousElementSibling;
+        else return;
+        e.preventDefault();
+        if (next) next.focus();
+    });
+
+    wrap.addEventListener('focusout', (e) => {
+        if (!e.relatedTarget || wrap.contains(e.relatedTarget)) return;
+        panel.classList.add('hidden');
+        trigger.setAttribute('aria-expanded', 'false');
+    });
+
     wrap.addEventListener('click', (e) => {
         const optBtn = e.target.closest('.prks-doc-type-menu__option');
         if (optBtn && panel.contains(optBtn)) {
@@ -183,6 +227,7 @@ function initPrksDocTypeMenu(hiddenInputId, opts) {
             prksRefreshDocTypeMenu(wrap);
             panel.classList.add('hidden');
             trigger.setAttribute('aria-expanded', 'false');
+            trigger.focus();
             return;
         }
         if (e.target.closest('.prks-doc-type-menu__trigger')) {
@@ -193,9 +238,7 @@ function initPrksDocTypeMenu(hiddenInputId, opts) {
                 panel.classList.add('hidden');
                 trigger.setAttribute('aria-expanded', 'false');
             } else {
-                prksCloseAllDocTypeMenus(wrap);
-                panel.classList.remove('hidden');
-                trigger.setAttribute('aria-expanded', 'true');
+                openPanel();
             }
         }
     });
