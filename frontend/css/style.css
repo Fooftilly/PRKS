@@ -377,7 +377,8 @@ body {
 .tab-link:focus-visible,
 .prks-input:focus-visible,
 .prks-select:focus-visible,
-.prks-textarea:focus-visible {
+.prks-textarea:focus-visible,
+[data-prks-section-target]:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
 }

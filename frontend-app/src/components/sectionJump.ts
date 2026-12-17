@@ -2,6 +2,7 @@
 export function focusSection(target: HTMLElement | null | undefined): HTMLElement | null {
   if (!target) return null
   target.tabIndex = -1
+  target.dataset.prksSectionTarget = ''
   target.focus({ preventScroll: true })
   return target
 }
