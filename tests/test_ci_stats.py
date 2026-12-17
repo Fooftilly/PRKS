@@ -327,6 +327,8 @@ class WorkflowTests(unittest.TestCase):
         site = self.flow["jobs"]["site"]
         self.assertEqual(site["permissions"], {"contents": "read"})
         self.assertEqual(site["needs"], ["collect", "store"])
+        # A night with no new day skips store and still publishes.
+        self.assertEqual(site["if"], "${{ !cancelled() && needs.collect.result == 'success' && needs.store.result != 'failure' }}")
         runs = " ".join(str(step.get("run", "")) for step in site["steps"])
         self.assertIn('--days "$RETAIN_DAYS"', runs)
 

@@ -40,6 +40,9 @@ USEFUL = ("passed",)
 WASTE = ("superseded", "cancelled", "deferred", "unread", "other")
 FAILURES = ("failed", "flaky", "infrastructure", "regression")
 PLAN_KINDS = ("full", "affected", "docs-only")
+# Conclusions of a gate run that ran to its end.
+ENDED = ("success", "failure", "timed_out", "startup_failure")
+RECENT_DAYS = 7
 QUEUE_DAYS = 14
 
 
@@ -72,11 +75,12 @@ def read_days(data: Path, days: Sequence[date]) -> tuple[dict[date, dict[str, An
     return rollups, runs
 
 
-def push_waits(runs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "") -> dict[str, Any]:
     """Pull request push to its last gate's end, first attempts only, by the push's day.
 
     A push counts only when every gate run of its SHA finished on its first
-    attempt and none was cancelled, superseded or deferred.
+    attempt and none was cancelled, superseded or deferred. ``recent`` is over
+    the pushes of the days from ``recent_from`` on.
     """
     by_sha: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for run in runs:
@@ -86,7 +90,7 @@ def push_waits(runs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     last: Counter[str] = Counter()
     for gates in by_sha.values():
         if any(run.get("attempt") != 1 or run.get("status") != "completed"
-               or run.get("conclusion") not in ("success", "failure") or run.get("class") == "deferred"
+               or run.get("conclusion") not in ENDED or run.get("class") in ("deferred", "superseded")
                for run in gates):
             continue
         starts = [_time(run.get("created")) for run in gates]
@@ -97,10 +101,12 @@ def push_waits(runs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         end, workflow = max((moment, name) for moment, name in ends if moment is not None)
         waits[start.date().isoformat()].append((end - start).total_seconds() / 60)
         last[workflow] += 1
+    recent = [wait for day, values in waits.items() if day >= recent_from for wait in values]
     return {
         "days": {day: {"pushes": len(values), "p50": round(statistics.median(values), 1),
                        "p90": round(_percentile(values, 0.9) or 0.0, 1)} for day, values in sorted(waits.items())},
-        "last_gate": dict(last.most_common()),
+        "recent": {"pushes": len(recent), "p50": round(statistics.median(recent), 1) if recent else None},
+        "last_gate": [[name, count] for name, count in last.most_common()],
     }
 
 
@@ -190,6 +196,9 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
     window = [last - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
     rollups, runs_by_day = read_days(data, window)
     all_runs = [run for day in sorted(runs_by_day) for run in runs_by_day[day]]
+    # A capped listing can miss a push's gate run, so its waits would be short.
+    whole = [run for day in sorted(runs_by_day) if not (rollups.get(day) or {}).get("gaps", {}).get("capped", True)
+             for run in runs_by_day[day]]
     recent = [run for day in sorted(runs_by_day) if day > last - timedelta(days=QUEUE_DAYS)
               for run in runs_by_day[day]]
     first = window[0].isoformat()
@@ -201,7 +210,7 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
         "incomplete_days": sorted(day.isoformat() for day, rollup in rollups.items() if not rollup.get("complete")),
         "changes": [change for change in changes if first <= change["date"] <= last.isoformat()],
         "gates": list(CI_WORKFLOWS),
-        "waits": push_waits(all_runs),
+        "waits": push_waits(whole, (last - timedelta(days=RECENT_DAYS - 1)).isoformat()),
         "minutes": minutes_by_group(rollups),
         "queue": {"days": QUEUE_DAYS, "hours": queue_by_hour(recent)},
         "plans": e2e_plans(runs_by_day),
@@ -233,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--out", type=Path, required=True)
     command.add_argument("--days", type=int, default=90)
     args = parser.parse_args(argv)
+    if args.days < 1:
+        parser.error("--days must be at least 1")
     last = latest_day(args.data)
     if last is None:
         print(f"No stored days under {args.data}", file=sys.stderr)

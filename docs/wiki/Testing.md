@@ -269,9 +269,9 @@ Never merge the `ci-stats` branch into master.
 
 ### Dashboard
 
-After each night's store, the `site` job builds the dashboard from the `ci-stats` branch with `scripts/ci/ci_stats_site.py build`, and the `deploy` job publishes it on GitHub Pages at <https://fooftilly.github.io/PRKS/>. The page reads one `data.json` and needs no server. Views: wait per pull request push, gate runner-minutes by outcome, job queue time by UTC hour, E2E plan mix, gate triggers, and flaky and infrastructure failures. Each view has a table.
+After each night's store, the `site` job builds the dashboard from the `ci-stats` branch with `scripts/ci/ci_stats_site.py build`, and the `deploy` job publishes it on GitHub Pages at <https://fooftilly.github.io/PRKS/>. The page reads one `data.json` and needs no server. Views: wait per pull request push (days whose run listing hit the cap are left out, because a missing gate run would shorten the wait), gate runner-minutes by outcome, job queue time by UTC hour, E2E plan mix, gate triggers, and flaky and infrastructure failures. Each view has a table.
 
-- `scripts/ci/ci_changes.json` lists dated CI changes. Each view marks them with a dashed line. Add an entry when a change should show its effect.
+- `scripts/ci/ci_changes.json` lists dated CI changes. Each view by day marks them with a dashed line. Add an entry when a change should show its effect.
 - The `site` job has `contents: read` only. The `deploy` job has only `pages: write` and `id-token: write`, and runs only `actions/deploy-pages`.
 - One-time setup: Settings > Pages > Source MUST be "GitHub Actions".
 

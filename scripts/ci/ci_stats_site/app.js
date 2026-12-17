@@ -66,6 +66,11 @@ function markChanges(svg, days, changes) {
   }
 }
 
+function chartName(parent, unit) {
+  const heading = parent.closest("section").querySelector("h2");
+  return `${heading.textContent}, in ${unit}. The table below the chart has the values.`;
+}
+
 function legend(parent, series) {
   if (series.length < 2) return;
   const box = el("div", { class: "legend" }, parent);
@@ -88,7 +93,7 @@ function table(parent, header, rows) {
 
 function lineChart(parent, days, series, unit, changes) {
   legend(parent, series);
-  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": unit }, parent);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
   const max = niceMax(Math.max(0, ...series.flatMap(s => s.values.filter(v => v !== null))));
   frame(svg, max, days, unit);
   markChanges(svg, days, changes);
@@ -117,7 +122,7 @@ function lineChart(parent, days, series, unit, changes) {
 
 function stackedBars(parent, days, series, unit, changes, labels) {
   legend(parent, series);
-  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": unit }, parent);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
   const totals = days.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
   const max = niceMax(Math.max(0, ...totals));
   frame(svg, max, labels || days, unit);
@@ -169,11 +174,10 @@ function render(data) {
     `${data.first} to ${data.last}, ${data.stored_days} stored days` +
     (data.incomplete_days.length ? `, ${data.incomplete_days.length} with unread jobs or capped listings` : "");
 
-  const recent = days.slice(-7).map(d => data.waits.days[d]).filter(Boolean);
-  const pushes = recent.reduce((n, w) => n + w.pushes, 0);
-  tile("Median wait per push, last 7 days", recent.length ? fmt(recent.reduce((s, w) => s + w.p50 * w.pushes, 0) / pushes) + " min" : "–");
+  const recent = data.waits.recent;
+  tile("Median wait per push, last 7 days", recent.pushes ? fmt(recent.p50) + " min" : "–");
   tile("Pushes per pull request (median / p90)", `${fmt(data.pushes_per_pr.p50, 0)} / ${fmt(data.pushes_per_pr.p90, 0)}`);
-  const lastGate = Object.entries(data.waits.last_gate);
+  const lastGate = data.waits.last_gate;
   tile("Gate that finishes last most often", lastGate.length ? lastGate[0][0].replace(".yml", "") : "–");
 
   let box = section("Wait per push", "A pull request push until its last gate finished, first attempts that ran to the end only.");

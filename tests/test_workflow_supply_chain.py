@@ -191,6 +191,10 @@ class WorkflowSupplyChainTests(unittest.TestCase):
         self.assertEqual(job["permissions"], {"pages": "write", "id-token": "write"})
         self.assertEqual(job["environment"]["name"], "github-pages")
         self.assertEqual([step["uses"].split("@")[0] for step in job["steps"]], ["actions/deploy-pages"])
+        self.assertEqual(job["steps"][0]["with"], {"artifact_name": "github-pages"})
+        upload = [step for step in self.workflows[name]["jobs"]["site"]["steps"]
+                  if step.get("uses", "").startswith("actions/upload-pages-artifact@")]
+        self.assertEqual([step["with"]["name"] for step in upload], ["github-pages"])
         self.assertEqual(job["needs"], "site")
 
     def test_release_files_are_attested_before_they_are_published(self):
