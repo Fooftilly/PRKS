@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue'
+import { useCopyFeedback } from '../copy-feedback'
+import { computed, inject } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
@@ -12,7 +13,7 @@ const props = defineProps<{ intents: ProjectIntents }>()
 
 const editing = inject(projectEditingKey)
 const drafts = computed(() => editing?.recoveredDrafts() ?? [])
-const copied = ref<{ key: string; ok: boolean } | null>(null)
+const { copyText, result: copied } = useCopyFeedback()
 
 function heading(draft: RecoveredDraft): string {
   if (draft.record.kind === 'link') return t('projects.stranded.linkTitle', { record: draft.title })
@@ -28,13 +29,7 @@ function note(draft: RecoveredDraft): string {
 
 async function copy(draft: RecoveredDraft): Promise<void> {
   const text = draft.fields.map((field) => `${field.label}:\n${field.value}`).join('\n\n')
-  try {
-    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
-    await navigator.clipboard.writeText(text)
-    copied.value = { key: draft.draftId, ok: true }
-  } catch {
-    copied.value = { key: draft.draftId, ok: false }
-  }
+  await copyText(draft.draftId, text)
 }
 
 async function discard(draft: RecoveredDraft): Promise<void> {
@@ -60,7 +55,7 @@ async function discard(draft: RecoveredDraft): Promise<void> {
       :count="drafts.length"
     />
     <ul class="prks-project-links">
-      <li v-for="draft in drafts" :key="draft.draftId" class="prks-project-link" data-prks-recovered-draft>
+      <li v-for="draft in drafts" :key="draft.draftId" class="prks-project-link prks-project-draft" data-prks-recovered-draft>
         <p class="prks-project-link__title">{{ heading(draft) }}</p>
         <PrksInlineMessage tone="warning">
           {{ note(draft) }}
@@ -85,6 +80,7 @@ async function discard(draft: RecoveredDraft): Promise<void> {
             v-if="draft.fields.length"
             variant="secondary"
             size="sm"
+            icon="copy"
             data-prks-role="project-recovered-copy"
             @click="copy(draft)"
           >
@@ -93,7 +89,7 @@ async function discard(draft: RecoveredDraft): Promise<void> {
           <PrksButton variant="quiet-danger" size="sm" data-prks-role="project-recovered-discard" @click="discard(draft)">
             {{ t('projects.stranded.discard') }}
           </PrksButton>
-          <span v-if="copied?.key === draft.draftId" class="meta-row" role="status">
+          <span v-if="copied?.id === draft.draftId" class="meta-row" role="status">
             {{ copied.ok ? t('common.status.copied') : t('common.status.copyFailed') }}
           </span>
         </div>

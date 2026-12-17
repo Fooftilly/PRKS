@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCopyFeedback } from '../copy-feedback'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PassageQuote from './PassageQuote.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
@@ -63,7 +64,7 @@ const picking = ref(false)
 /* The reader waits for the rectangle: once it is picked, the text prompt owns the capture. */
 const selecting = ref(false)
 const regionFailure = ref('')
-const copiedRefused = ref<{ id: string; ok: boolean } | null>(null)
+const { result: copiedRefused, copyText: copyQuote, clear: clearQuote } = useCopyFeedback()
 const queueUnread = ref(false)
 const editing = ref<string | null>(null)
 const draft = ref('')
@@ -74,7 +75,7 @@ const titleField = ref<HTMLInputElement[]>([])
 const moving = ref<{ id: string; links: ProjectReference[]; chosen: string[]; to: string } | null>(null)
 const moved = ref<{ id: string; message: string } | null>(null)
 const stranded = ref<TitleDraft[]>([])
-const copied = ref<{ passageId: string; ok: boolean } | null>(null)
+const { result: copied, copyText, clear: clearTitle } = useCopyFeedback()
 
 let held: PassageRow[] | null = null
 let waiting: string[] = []
@@ -191,7 +192,8 @@ watch(
     filter.value = ''
     refused.value = []
     correcting.value = ''
-    copiedRefused.value = null
+    clearQuote()
+    clearTitle()
     queueUnread.value = false
     editing.value = null
     stranded.value = []
@@ -271,13 +273,7 @@ function reason(capture: RefusedCapture): string {
 }
 
 async function copyRefused(capture: RefusedCapture): Promise<void> {
-  try {
-    if (!window.prksCopyTextToClipboard) throw new Error('clipboard unavailable')
-    await window.prksCopyTextToClipboard(capture.quote)
-    copiedRefused.value = { id: capture.opId, ok: true }
-  } catch {
-    copiedRefused.value = { id: capture.opId, ok: false }
-  }
+  await copyQuote(capture.opId, capture.quote)
 }
 
 async function discard(capture: RefusedCapture): Promise<void> {
@@ -448,13 +444,7 @@ async function deleteMessage(row: PassageRow): Promise<string> {
 }
 
 async function copyStranded(held: TitleDraft): Promise<void> {
-  try {
-    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
-    await navigator.clipboard.writeText(held.value)
-    copied.value = { passageId: held.passageId, ok: true }
-  } catch {
-    copied.value = { passageId: held.passageId, ok: false }
-  }
+  await copyText(held.passageId, held.value)
 }
 
 async function discardStranded(held: TitleDraft): Promise<void> {
@@ -560,7 +550,7 @@ async function remove(row: PassageRow): Promise<void> {
         <PrksButton variant="quiet-danger" size="sm" data-prks-role="stranded-title-discard" @click="discardStranded(held)">
           {{ t('passages.stranded.discard') }}
         </PrksButton>
-        <span v-if="copied?.passageId === held.passageId" class="meta-row" role="status">
+        <span v-if="copied?.id === held.passageId" class="meta-row" role="status">
           {{ copied.ok ? t('common.status.copied') : t('common.status.copyFailed') }}
         </span>
       </div>

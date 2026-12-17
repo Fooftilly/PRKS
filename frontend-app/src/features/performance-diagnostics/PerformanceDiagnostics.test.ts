@@ -35,6 +35,26 @@ function mountDiagnostics(queryClient = createPrksQueryClient()) {
 }
 
 describe('PerformanceDiagnostics', () => {
+  it('stops loading on failure and offers a copyable report after retry', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })))
+    const write = vi.fn(async () => undefined)
+    vi.stubGlobal('prksCopyTextToClipboard', write)
+    const { wrapper } = mountDiagnostics()
+    activatePerformanceDiagnostics()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Loading measurements…')
+    expect(wrapper.get('#prks-perf-copy-btn').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('#prks-perf-status').text()).toContain('Could not load')
+    installFetch()
+    await wrapper.get('#prks-perf-refresh-btn').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-perf-copy-btn').trigger('click')
+    await flushPromises()
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('PRKS performance report'))
+    expect(wrapper.get('#prks-perf-status').text()).toBe('Report copied.')
+    wrapper.unmount()
+  })
+
   it('does not fetch until Diagnostics is activated, then reuses the cache', async () => {
     const calls = installFetch()
     const { wrapper, queryClient } = mountDiagnostics()
