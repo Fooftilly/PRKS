@@ -6254,6 +6254,7 @@ async function mountFolderLibraryAttachControls(folder) {
     };
     // A press on a row's text or the list's scrollbar must not blur the search.
     results.onmousedown = event => {
+        if (event.button !== 0) return;
         if (!event.target.closest('button')) event.preventDefault();
     };
     results.onkeydown = event => {
