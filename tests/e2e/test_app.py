@@ -1357,6 +1357,53 @@ class FolderPanelFilingTests(_BrowserE2E):
         parent.wait_for()
         self.assertEqual(parent.get_attribute("href"), "#/folders/" + server.ids["destination"])
 
+    def test_folder_library_shows_current_file_matches_only(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        current.get_by_text("In this folder", exact=False).first.wait_for()
+        self.assertEqual(current.locator("button").count(), 0)
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        add.wait_for()
+        search.press("ArrowDown")
+        self.assertTrue(add.evaluate("el => el === document.activeElement"))
+        search.fill("Research")
+        self.assertEqual(add.count(), 0)
+        current.wait_for()
+        page.locator("#prks-folder-library-search + .folder-picker__clear").click()
+        self.assertTrue(search.evaluate("el => el === document.activeElement && !el.value"))
+        self.assertEqual(results.locator(".folder-choice").count(), 0)
+
+    def test_folder_library_results_close_on_escape_and_blur(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        search.fill("E2E")
+        add.wait_for()
+        search.press("ArrowDown")
+        page.keyboard.press("Escape")
+        results.locator(".folder-choice").first.wait_for(state="detached")
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        self.assertTrue(page.locator("#prks-folder-library-search").is_visible())
+
+        search.fill("E2ER")
+        search.fill("E2E")
+        add.wait_for()
+        results.locator(".folder-choice").first.locator(".folder-choice__label").click()
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        self.assertTrue(add.is_visible())
+        page.keyboard.press("Shift+Tab")
+        results.locator(".folder-choice").first.wait_for(state="detached")
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+
 
 class WorkDetailsPolishTests(_BrowserE2E):
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
