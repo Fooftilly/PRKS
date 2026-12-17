@@ -35,6 +35,9 @@
     "unconfirmed": "PRKS did not confirm the import. Try again: PRKS imports these entries only once."
   },
   "card": {
+    "moreTypes": "More types",
+    "findFolder": "Find a folder",
+    "reuseFolder": "Use {{name}} again",
     "select": "Select {{file}} for import",
     "meta": "{{size}} · uploaded {{date}}",
     "titlePlaceholder": "Library title",
@@ -68,6 +71,9 @@
     "andMore": "and more",
     "imported": "Imported {{work}}.",
     "theWork": "the Work",
+    "previous": "Previous PDF",
+    "next": "Next PDF",
+    "position": "{{current}} / {{total}}",
     "selectAll": "Select all shown",
     "importSelected": "Import selected ({{count}})",
     "unsavedSelected": "Save the selected drafts before importing them.",

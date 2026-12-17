@@ -433,6 +433,42 @@ async function run() {
         assertTitles('final', dom.liveHost.__prksFolderDetailTreeSnapshot, ['v3-final', 'Other'], ['v1']);
         prksDestroyAllTabContexts();
     }
+
+    // --- Retry after a failed catalogue read: only a forced fill reads again ---
+    {
+        delete globalThis.prksFolderHierarchyNavLoadForTests;
+        delete globalThis.prksOfflineListFetch;
+        require(path.join(rootDir, 'frontend/js/folder-hierarchy-nav.js'));
+        let reads = 0;
+        globalThis.fetchFolders = async function () {
+            reads += 1;
+            if (reads === 1) throw new Error('catalogue unavailable');
+            return [row('root', 'Recovered')];
+        };
+        const painted = [];
+        globalThis.prksPaintFolderHierarchyNav = function (container, folder, rows) {
+            painted.push({ container: container, folder: folder, rows: rows });
+        };
+        const root = { id: 'root', title: 'Root' };
+        const ctx = mountCtx('retry', root);
+        const dom = detailTreeDom();
+        await fillTree(ctx, root, dom.container);
+        same('retry first read fails', dom.liveHost.__prksFolderDetailTreeSnapshot.status, 'error');
+        await fillTree(ctx, root, dom.container);
+        same('retry unforced fill keeps the cached failure', reads, 1);
+        same('retry failed fills leave the compact band alone', painted.length, 0);
+        await fillTree(ctx, root, dom.container, { force: true });
+        same('retry repaints the compact band once', painted.length, 1);
+        ok('retry repaints the band of this Folder detail', painted[0].container === dom.container && painted[0].folder === root);
+        assertTitles('retry band', { rows: painted[0].rows }, ['Recovered'], []);
+        same('retry forced fill reads again', reads, 2);
+        same('retry forced fill is ready', dom.liveHost.__prksFolderDetailTreeSnapshot.status, 'ready');
+        assertTitles('retry', dom.liveHost.__prksFolderDetailTreeSnapshot, ['Recovered'], []);
+        globalThis.prksFolderHierarchyNavResetForTests();
+        delete globalThis.fetchFolders;
+        delete globalThis.prksPaintFolderHierarchyNav;
+        prksDestroyAllTabContexts();
+    }
 }
 
 run()

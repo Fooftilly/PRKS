@@ -172,7 +172,8 @@ class ResetPasswordTests(RootPairingTestCase):
         self.open_session()
         with psycopg.connect(self.harness.conninfo(self.name)) as conn:
             conn.execute("SELECT set_config('prks.scope', 'instance', true)")
-            conn.execute("INSERT INTO prks.recovery_codes (user_id, code_sha256) SELECT id, %s FROM prks.users",
+            conn.execute("INSERT INTO prks.recovery_codes (user_id, code_sha256, set_id)"
+                         " SELECT id, %s, gen_random_uuid() FROM prks.users",
                          (b"r" * 32,))
         user_id = self.sql("SELECT id FROM prks.users")[0]
         with self.assertLogs("prks.security", level="INFO") as logs:
