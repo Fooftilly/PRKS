@@ -5815,7 +5815,7 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         if (!ctx || ctx.destroyed) return;
         // The route shows pending filings and moves; a raw server read must not undo them on screen.
         const folder = _tf ? await prksProjectFolderDetail(_tf, await prksDurableOperationsOrNone()) : _tf;
-        if (ctx.destroyed) return;
+        if (ctx.destroyed || !newest()) return;
         const liveFolder = ctx.getEntity ? ctx.getEntity('folder') : null;
         if (!liveFolder || String(liveFolder.id) !== String(entityId)) return;
         const route = ctx.lastResolvedRoute || ctx.route;

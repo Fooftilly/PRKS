@@ -2035,6 +2035,61 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held_sync + held_browse:
                 route.continue_()
 
+    def test_folder_library_keeps_a_newer_refresh_when_an_older_browse_read_lands_last(self):
+        server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        edit = page.locator("#prks-folder-library-edit-btn")
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        both = sorted([server.ids["work_a"], server.ids["work_b"]])
+        has_both = (
+            "ids => { const got = (prksGetFocusedTabContext().getEntity('folder')?.works || []).map(w => w.id).sort();"
+            " return got.length === ids.length && got.every((id, i) => id === ids[i]); }"
+        )
+        # The first filing's refresh waits on its browse read; later reads pass.
+        page.evaluate(
+            """() => {
+                const browse = window.prksOfflineWorksBrowseFetch;
+                window.prksOfflineWorksBrowseFetch = (...args) => new Promise((resolve, reject) => {
+                    window.prksOfflineWorksBrowseFetch = browse;
+                    window.__releaseOlderBrowse = () => browse(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.wait_for_function("() => typeof window.__releaseOlderBrowse === 'function'")
+            # Done, then Manage files again: the second filing comes from a new picker.
+            edit.click()
+            search.wait_for(state="detached")
+            edit.click()
+            search.fill("Research")
+            results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+            page.wait_for_function(has_both, arg=both)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
+                message="sync never retired the filings",
+            )
+            page.evaluate(
+                "async () => { await window.__releaseOlderBrowse(); await new Promise(resolve => setTimeout(resolve)); }"
+            )
+            self.assertTrue(page.evaluate(has_both, both))
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
