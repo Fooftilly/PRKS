@@ -168,9 +168,11 @@ def prune_staged(root: str, *, now: Optional[float] = None) -> int:
     return removed
 
 
-def stage_archive(conninfo: str, root: str, user_id: str, restore_dir: str,
+def stage_archive(conninfo: str, root: str, user_id: str, library_id: str, restore_dir: str,
                   receive: Callable[[str], None]) -> Staged:
     """Receive an archive with ``receive(path)``, verify it (R0) and keep it for ``user_id``.
+
+    ``library_id`` is the Library the upload was authorized for.
 
     Raises :class:`~backend.domain.maintenance.archive.ArchiveRefused` for an
     archive that fails verification; on any failure the staged file is removed.
@@ -182,7 +184,7 @@ def stage_archive(conninfo: str, root: str, user_id: str, restore_dir: str,
     lock = ExclusiveFileLock.acquire(receiving)
     try:
         receive(receiving)
-        with maintenance_connection(conninfo) as conn, \
+        with maintenance_connection(conninfo, actor=user_id, library_id=library_id) as conn, \
                 open_archive(receiving, staging_dir=restore_dir) as archive:
             check_schema(conn, archive)
             summary = summarize(archive)

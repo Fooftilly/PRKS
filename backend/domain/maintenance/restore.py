@@ -572,7 +572,7 @@ def restore_library(
         if hook is not None:
             hook()
 
-    with maintenance_connection(conninfo) as conn, _side_connection(conninfo) as side:
+    with maintenance_connection(conninfo, actor=actor, library_id=library_id) as conn, _side_connection(conninfo) as side:
         run_id = _start_run(conn, library_id, owner_user_id, lease_seconds, expected_epoch, step_up_session)
         lease = _Lease(side, run_id, lease_seconds)
         entered = False
@@ -630,14 +630,13 @@ def _side_connection(conninfo: str) -> Iterator[psycopg.Connection[Any]]:
 
 
 def _release(conn: psycopg.Connection[Any], run_id: uuid.UUID, actor: Optional[str], library_id: str) -> None:
-    """R5: drop the staging schema and release the advisory locks; best effort."""
+    """R5: drop the staging schema; best effort. The maintenance connection releases the locks on exit."""
     try:
         if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             conn.rollback()
         drop_staging(conn, run_id)
-        conn.execute("SELECT pg_advisory_unlock_all()")
     except psycopg.Error as exc:
-        # Closing the connection releases the locks; recover() drops the schema.
+        # recover() drops the schema.
         record_privilege_refusal(exc, actor, library_id)
 
 

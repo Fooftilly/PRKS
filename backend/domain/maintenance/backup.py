@@ -460,7 +460,7 @@ def write_backup(
     if not is_library_id(library_id):
         raise ValueError("invalid library id")
     hooks = hooks or {}
-    with maintenance_connection(conninfo) as conn:
+    with maintenance_connection(conninfo, actor=originator, library_id=library_id) as conn:
         run_id = _start_run(conn, library_id, lease_seconds)
         path = os.path.join(dest_dir, f"{run_id}{BACKUP_EXTENSION}")
         try:
