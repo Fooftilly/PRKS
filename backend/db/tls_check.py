@@ -1,8 +1,8 @@
 """A database connection that libpq refused for TLS is a security event (ASVS 16.3.4).
 
 libpq decides whether the server passed the TLS rules of the connection
-(``sslmode``, roots, CRLs, SNI, protocol bounds, ALPN, host name rules); its
-refusal reaches PRKS only as message text. A PRKS process never sets
+(``sslmode``, ``sslcertmode``, roots, CRLs, SNI, protocol bounds, ALPN, host
+name rules); its refusal reaches PRKS only as message text. A PRKS process never sets
 ``LC_MESSAGES``, so libpq writes the untranslated text matched here.
 ``tests/test_database_tls_check.py`` pins that text against the bundled libpq.
 """
@@ -16,20 +16,30 @@ from contextvars import ContextVar
 from typing import Any, Optional, Self
 
 import psycopg
+from psycopg.abc import PQGenConn
 from psycopg.rows import TupleRow
 
 from backend.runtime import security_events
 
 _REASON = "database_tls"
 
-# A local file problem ("root certificate file ... does not exist") and a lost
-# connection ("SSL error: unexpected eof", "SSL SYSCALL error") are no server TLS failure.
+# libpq writes "connection to server ... failed: <reason>" (psycopg adds "connection failed: ").
+# Only the reason is matched, so a server message, a database name or a file path never matches.
+# A local file problem and a lost connection ("SSL error: unexpected eof", "SSL SYSCALL error")
+# are no server TLS failure.
 _TLS_REFUSED = re.compile(
+    r'^(?:connection failed: )?connection to server (?:at "[^"\n]*"(?: \([^)\n]*\))?, port \d+|on socket "[^"\n]*") failed: (?:'
     r"server does not support SSL, but SSL was required"
-    r"|does not match host name"
+    r'|server certificate for "'
     r"|could not get server's host name from server certificate"
-    r"|ALPN"
-    r"|SSL error: (?!unexpected eof)"
+    r"|SSL certificate's (?:name|address) "
+    r"|certificate contains IP address with invalid length"
+    r"|server did not request an SSL certificate"
+    r"|server accepted connection without a valid SSL certificate"
+    r"|SSL connection was established with unexpected ALPN protocol"
+    r"|direct SSL connection was established without ALPN protocol negotiation extension"
+    r"|SSL error: (?!unexpected eof))",
+    re.MULTILINE,
 )
 
 
@@ -51,7 +61,7 @@ def tls_failures_once(recorded: set[str]) -> Generator[None, None, None]:
         _RECORDED_IN_WAIT.reset(token)
 
 
-def record_tls_failure(exc: BaseException, *, actor: Optional[str] = None, library: Optional[str] = None) -> None:
+def _record_tls_failure(exc: BaseException, *, actor: Optional[str] = None, library: Optional[str] = None) -> None:
     """A ``control.refused`` event when ``exc`` is a libpq TLS refusal."""
     if not tls_refused(exc):
         return
@@ -64,23 +74,41 @@ def record_tls_failure(exc: BaseException, *, actor: Optional[str] = None, libra
                            reason=_REASON, actor=actor, library=library)
 
 
-def connect(conninfo: str, *, actor: Optional[str] = None, library: Optional[str] = None,
-            **kwargs: Any) -> psycopg.Connection[TupleRow]:
-    """``psycopg.connect``; a TLS refusal is recorded for ``actor`` and ``library``."""
-    try:
-        return psycopg.connect(conninfo, **kwargs)
-    except psycopg.OperationalError as exc:
-        record_tls_failure(exc, actor=actor, library=library)
-        raise
+_ATTRIBUTION: ContextVar[tuple[Optional[str], Optional[str]]] = ContextVar("prks_tls_attribution",
+                                                                       default=(None, None))
 
 
-class PooledConnection(psycopg.Connection[TupleRow]):
-    """The pool's connection class: a TLS refusal of a new connection is recorded."""
+class CheckedConnection(psycopg.Connection[TupleRow]):
+    """A connection whose TLS refusal is recorded once per ``connect``, for each address libpq tries.
+
+    psycopg drops the error of an address when a later address connects, so the refusal is caught
+    where each attempt fails. ``tests/test_database_tls_check.py`` pins this psycopg internal.
+    """
+
+    @classmethod
+    def _connect_gen(cls, conninfo: str = "") -> PQGenConn[Self]:
+        try:
+            return (yield from super()._connect_gen(conninfo))
+        except psycopg.OperationalError as exc:
+            actor, library = _ATTRIBUTION.get()
+            _record_tls_failure(exc, actor=actor, library=library)
+            raise
 
     @classmethod
     def connect(cls, conninfo: str = "", **kwargs: Any) -> Self:  # type: ignore[override]
+        token = _RECORDED_IN_WAIT.set(set()) if _RECORDED_IN_WAIT.get() is None else None
         try:
             return super().connect(conninfo, **kwargs)
-        except psycopg.OperationalError as exc:
-            record_tls_failure(exc)
-            raise
+        finally:
+            if token is not None:
+                _RECORDED_IN_WAIT.reset(token)
+
+
+def connect(conninfo: str, *, actor: Optional[str] = None, library: Optional[str] = None,
+            **kwargs: Any) -> CheckedConnection:
+    """``psycopg.connect``; a TLS refusal is recorded for ``actor`` and ``library``."""
+    token = _ATTRIBUTION.set((actor, library))
+    try:
+        return CheckedConnection.connect(conninfo, **kwargs)
+    finally:
+        _ATTRIBUTION.reset(token)

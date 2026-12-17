@@ -169,7 +169,7 @@ class Database:
         self._sleep = sleep
         self._pool = ConnectionPool(
             conninfo=config.conninfo,
-            connection_class=tls_check.PooledConnection,
+            connection_class=tls_check.CheckedConnection,
             kwargs={"autocommit": True, "application_name": config.application_name},
             min_size=config.pool_min,
             max_size=config.pool_max,

@@ -74,13 +74,22 @@ def _ca_leaf_and_crl(directory: str, revoked: bool) -> tuple[str, str, str, str]
 
 
 class _FakeServer:
-    """Answers the PostgreSQL SSLRequest with ``reply`` (None: stays silent), then serves TLS after ``b"S"``."""
+    """Answers the PostgreSQL SSLRequest with ``reply`` (None: stays silent), then serves TLS after ``b"S"``.
+
+    ``direct`` serves TLS at once, as a server reached with ``sslnegotiation=direct``, without ALPN.
+    ``signed_in`` answers the startup message over TLS with AuthenticationOk, without asking for a
+    client certificate; ``ready`` adds ReadyForQuery, so the connection opens.
+    """
 
     def __init__(self, test: unittest.TestCase, reply: Optional[bytes], cert_file: str, key_file: str, *,
                  tls_min: Optional[ssl.TLSVersion] = None, tls_max: Optional[ssl.TLSVersion] = None,
-                 plain: bool = False) -> None:
+                 plain: bool = False, direct: bool = False, signed_in: bool = False,
+                 ready: bool = False) -> None:
         self.reply = reply
         self.plain = plain
+        self.direct = direct
+        self.signed_in = signed_in
+        self.ready = ready
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(cert_file, key_file)
         self.context.minimum_version = tls_min or ssl.TLSVersion.TLSv1_2
@@ -107,6 +116,10 @@ class _FakeServer:
             with conn:
                 conn.settimeout(10)
                 try:
+                    if self.direct:
+                        with self.context.wrap_socket(conn, server_side=True) as tls:
+                            tls.recv(1)
+                        continue
                     conn.recv(8)
                     if self.reply is None:
                         self.stop.wait(3)
@@ -116,9 +129,26 @@ class _FakeServer:
                         conn.recv(1)  # the client hangs up first, so it reads the reply, not a reset
                     elif self.reply == b"S":
                         with self.context.wrap_socket(conn, server_side=True) as tls:
-                            tls.recv(1)
+                            tls.recv(8192)
+                            if self.signed_in:
+                                tls.sendall(_AUTHENTICATION_OK + (_READY_FOR_QUERY if self.ready else b""))
+                                tls.recv(1)
                 except (OSError, ssl.SSLError):
                     pass
+
+
+def _missing_database(name: str) -> bytes:
+    """The ErrorResponse a server sends for a missing database."""
+    fields = b"".join(code + text.encode() + b"\0" for code, text in (
+        (b"S", "FATAL"), (b"V", "FATAL"), (b"C", "3D000"), (b"M", f'database "{name}" does not exist')))
+    body = fields + b"\0"
+    return b"E" + (len(body) + 4).to_bytes(4, "big") + body
+
+
+_AUTHENTICATION_OK = b"R" + (8).to_bytes(4, "big") + (0).to_bytes(4, "big")
+_READY_FOR_QUERY = b"Z" + (5).to_bytes(4, "big") + b"I"
+_MISSING_ALPN_DATABASE = _missing_database("ALPN")
+_LOOKALIKE = "x failed: SSL error: certificate verify failed"
 
 
 class DatabaseTlsCheckTests(unittest.TestCase):
@@ -140,7 +170,12 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         os.mkdir(served)
         os.mkdir(other)
         self.cert, self.key = self_signed(served)
-        self.untrusted_root, _ = self_signed(other)
+        self.untrusted_root, self.untrusted_key = self_signed(other)
+        client = os.path.join(directory.name, "client")
+        os.mkdir(client)
+        self.client_cert, client_key = self_signed(client)
+        os.chmod(client_key, 0o600)
+        self.client = f"sslcert={self.client_cert} sslkey={client_key}"
 
     def conninfo(self, server: _FakeServer, root: str, extra: str = "") -> str:
         return (f"host=127.0.0.1 port={server.port} dbname=prks user=prks sslmode=verify-full "
@@ -170,6 +205,10 @@ class DatabaseTlsCheckTests(unittest.TestCase):
             ("direct TLS to a plain server", b"E\x00\x00\x00\x08junk", self.cert, self.key, self.cert, "sslnegotiation=direct",
              {"plain": True}),
             ("revoked certificate", b"S", leaf, leaf_key, ca, f"sslcrl={crl}", {}),
+            ("direct TLS without ALPN", None, self.cert, self.key, self.cert, "sslnegotiation=direct",
+             {"direct": True}),
+            ("server never asks for the required client certificate", b"S", self.cert, self.key, self.cert,
+             f"{self.client} sslcertmode=require", {"signed_in": True}),
         )
         for name, reply, cert, key, root, extra, bounds in cases:
             with self.subTest(name):
@@ -189,6 +228,13 @@ class DatabaseTlsCheckTests(unittest.TestCase):
             ("server closes before replying", b"", self.cert, "", {}),
             ("server stays silent", None, self.cert, "", {}),
             ("root file missing", b"S", "/nonexistent/root.crt", "", {}),
+            ("root file missing in a directory named ALPN", b"S", "/nonexistent/ALPN/root.crt", "", {}),
+            ("client certificate allowed, not asked for", b"S", self.cert, f"{self.client} sslcertmode=allow",
+             {"signed_in": True}),
+            ("no database named ALPN, without TLS", _MISSING_ALPN_DATABASE, self.cert, "sslmode=disable dbname=ALPN",
+             {"plain": True}),
+            ("no database named like a TLS refusal, without TLS", _missing_database(_LOOKALIKE), self.cert,
+             f"sslmode=disable dbname='{_LOOKALIKE}'", {"plain": True}),
         )
         for name, reply, root, extra, bounds in cases:
             with self.subTest(name):
@@ -197,6 +243,21 @@ class DatabaseTlsCheckTests(unittest.TestCase):
                 self.record.assert_not_called()
         self.connect(f"host=127.0.0.1 port={closed_port} sslmode=verify-full sslrootcert={self.cert}")
         self.record.assert_not_called()
+
+    def test_a_refused_address_is_recorded_when_the_next_one_connects(self) -> None:
+        refused = _FakeServer(self, b"S", self.untrusted_root, self.untrusted_key)
+        following = _FakeServer(self, b"S", self.cert, self.key, signed_in=True, ready=True)
+        with tls_check.connect(f"host=127.0.0.1,127.0.0.1 port={refused.port},{following.port} dbname=prks "
+                               f"user=prks sslmode=verify-full sslrootcert={self.cert} connect_timeout=2",
+                               actor="U-1", library="L-1") as conn:
+            self.assertEqual(conn.info.port, following.port)
+        self.assert_tls_event("U-1", "L-1")
+
+    def test_one_connect_records_one_event_for_every_refused_address(self) -> None:
+        first, second = (_FakeServer(self, b"N", self.cert, self.key) for _ in range(2))
+        self.connect(f"host=127.0.0.1,127.0.0.1 port={first.port},{second.port} dbname=prks user=prks "
+                     f"sslmode=verify-full sslrootcert={self.cert} connect_timeout=2")
+        self.assert_tls_event()
 
     def test_connect_names_the_actor_and_library(self) -> None:
         self.connect(self.conninfo(_FakeServer(self, b"N", self.cert, self.key), self.cert),
