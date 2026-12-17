@@ -943,11 +943,11 @@ _Due = tuple[_Key, int, datetime, datetime]
 class _Repeats:
     """The file takes at most ``REPEAT_BURST`` events with the same fields per ``REPEAT_WINDOW_SECONDS``.
 
-    A request refused with no actor gets ``ANONYMOUS_REPEAT_BURST`` per
-    ``ANONYMOUS_REPEAT_WINDOW_SECONDS`` instead. The rest of the window becomes one
+    An event anyone can cause without signing in (``_unsigned``) gets
+    ``ANONYMOUS_REPEAT_BURST`` per ``ANONYMOUS_REPEAT_WINDOW_SECONDS`` instead. The rest of the window becomes one
     line with ``repeated`` and ``since``, written when the window ends, so a
     flood of one event cannot fill the day's share. stderr keeps every event.
-    A key past ``REPEAT_KEYS_MAX`` is written every time, except a refusal with no actor.
+    A key past ``REPEAT_KEYS_MAX`` is written every time, except an unsigned one.
     """
 
     def __init__(self) -> None:
@@ -978,9 +978,9 @@ class _Repeats:
             lane = self._lanes.setdefault(length, {})
             window = lane.get(key)
             if window is None:
-                # Refusals with no actor have one key per reason, so the cap never needs to
+                # Unsigned events have one key per reason and account, so the cap never needs to
                 # cover them, and signed-in traffic that fills it cannot lift their limit.
-                if not _anonymous_refusal(key) and sum(map(len, self._lanes.values())) >= REPEAT_KEYS_MAX:
+                if not _unsigned(key) and sum(map(len, self._lanes.values())) >= REPEAT_KEYS_MAX:
                     return True, token
                 window = lane[key] = _Window(mono)
             if window.written < burst:
@@ -1132,14 +1132,22 @@ REPEAT_KEYS_MAX = 4096
 _REPEATS = _Repeats()
 
 
-def _anonymous_refusal(key: _Key) -> bool:
-    event, _outcome, _reason, actor, _target, _library = key
-    return event == Event.REQUEST_REFUSED.value and actor is None
+# Events anyone can cause without signing in, also when they name the account a typed login matched.
+_UNSIGNED_EVENTS = frozenset({Event.SIGN_IN.value, Event.SETUP_COMPLETE.value, Event.SETUP_CHOOSE_FOLDER.value})
+
+
+def _unsigned(key: _Key) -> bool:
+    event, outcome, _reason, actor, _target, _library = key
+    if outcome == Outcome.SUCCESS.value:
+        return False
+    if event == Event.REQUEST_REFUSED.value:
+        return actor is None
+    return event in _UNSIGNED_EVENTS
 
 
 def _repeat_rule(key: _Key) -> tuple[float, int]:
     """The window length and the events the file takes per window for ``key``."""
-    if _anonymous_refusal(key):
+    if _unsigned(key):
         return ANONYMOUS_REPEAT_WINDOW_SECONDS, ANONYMOUS_REPEAT_BURST
     return REPEAT_WINDOW_SECONDS, REPEAT_BURST
 
