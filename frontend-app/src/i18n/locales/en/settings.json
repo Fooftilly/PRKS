@@ -263,8 +263,8 @@
       "confirmFallback": "Clear offline cache stored on this device?",
       "cleared": "Offline cache cleared.",
       "clearFailed": "Could not clear offline cache.",
-      "heading": "Offline cache",
-      "hint": "Read-only convenience copies of previously opened files and PDFs, kept on this device only. PRKS's own database and files are never affected by anything here.",
+      "heading": "Offline cache and sync",
+      "hint": "Clear removes cached copies from this device. Unsynced changes stay here. Files on the server are unaffected.",
       "loading": "Loading offline cache status…",
       "refresh": "Refresh",
       "clearing": "Clearing…"
@@ -310,8 +310,8 @@
   "categories": "Settings categories",
   "offlineCache": {
     "unavailable": "Offline cache is unavailable in this browser. PRKS still works normally online.",
-    "summary": "Cached items: {{items}}. Cached PDFs: {{pdfs}}. Approx. PRKS browser storage on this device: {{storage}}.",
-    "unsynchronized": "Unsynchronized changes: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}). Clearing the cache preserves these changes.",
+    "summary": "Cached items: {{items}} · PDFs: {{pdfs}} · Total browser storage for PRKS: about {{storage}}.",
+    "unsynchronized": "Unsynced: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}).",
     "dropped": "Open events dropped this session: {{count}}.",
     "loadFailed": "Could not load offline cache status."
   },

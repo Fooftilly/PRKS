@@ -485,7 +485,10 @@
             const row = document.createElement('p');
             row.dataset.prksRole = 'restored-change';
             row.dataset.opId = op.op_id;
-            row.appendChild(document.createTextNode(describe(op) + ' · ' + op.entity_id + sizeNote(op) + ' '));
+            const title = document.createElement('span');
+            title.textContent = describe(op);
+            row.appendChild(title);
+            appendDetails(row, op, false);
             const copy = document.createElement('button');
             copy.type = 'button';
             copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
@@ -504,7 +507,7 @@
             };
             const discard = document.createElement('button');
             discard.type = 'button';
-            discard.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+            discard.className = 'prks-btn prks-btn--quiet-danger prks-btn--sm';
             discard.textContent = root.prksI18n.t('sync.restored.discard');
             discard.onclick = async () => {
                 // This row may be the only copy of what was typed: never on one click.
@@ -537,6 +540,21 @@
 
     /* Renders overlap (a refresh while the panel opens): only the latest may fill the section. */
     const renders = new WeakMap();
+
+    function appendDetails(row, op, showStatus) {
+        row.className = 'prks-sync-change';
+        const details = document.createElement('span');
+        details.className = 'prks-sync-change__details';
+        details.textContent = op.entity_id + sizeNote(op);
+        if (showStatus) {
+            const state = document.createElement('span');
+            state.className = 'prks-sync-change__state';
+            if (op.status === 'conflict' || op.last_error) state.className += ' prks-sync-change__state--attention';
+            state.textContent = status(op);
+            details.append(document.createTextNode(' · '), state, document.createTextNode(conflictDetail(op)));
+        }
+        row.appendChild(details);
+    }
 
     root.prksRenderSyncDiagnostics = async host => {
         let section = host.parentElement.querySelector('[data-sync-diagnostics]');
@@ -579,8 +597,8 @@
                         ? '#/works/' + encodeURIComponent((op.local_context && op.local_context.work_id) || '')
                     : '#/works/' + encodeURIComponent(op.entity_id);
             link.textContent = describe(op);
-            row.append(link, document.createTextNode(
-                ' · ' + op.entity_id + sizeNote(op) + ' · ' + status(op) + conflictDetail(op) + ' '));
+            row.appendChild(link);
+            appendDetails(row, op, true);
             /* The merged entity's route now opens the one it was merged into,
              * and its editor with it: this row is the only full copy left of
              * what was typed. Reapplying it to the kept one is not offered yet. */
@@ -619,7 +637,7 @@
             if (op.status === 'conflict') {
                 const discard = document.createElement('button');
                 discard.type = 'button';
-                discard.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+                discard.className = 'prks-btn prks-btn--quiet-danger prks-btn--sm';
                 discard.textContent = root.prksI18n.t('sync.discardLocal');
                 discard.onclick = async () => {
                     if (merged) {

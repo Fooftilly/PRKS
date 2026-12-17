@@ -2590,6 +2590,63 @@ body.prks-workspace-dragging * {
 }
 
 /* Creates and deletes the server refused, on the page where the item belongs. */
+/* Settings → Diagnostics → Offline cache and sync */
+.prks-sync-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-sm);
+    margin-bottom: var(--space-xs);
+}
+.prks-sync-heading .prks-settings-section__title {
+    margin: 0;
+    line-height: 1.6;
+    scroll-margin-block-start: var(--space-md);
+}
+.prks-sync-heading .prks-settings-section__title:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+[data-sync-diagnostics]:not(:empty) { margin-block: var(--space-sm); }
+.prks-sync-change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs) var(--space-sm);
+    padding-block: var(--space-sm);
+    border-top: 1px solid var(--border);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.prks-sync-change > :first-child,
+.prks-sync-change__details {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+.prks-sync-change > a { color: var(--accent-text); }
+.prks-sync-change > :first-child { font-weight: var(--weight-semibold); }
+.prks-sync-change__details { color: var(--text-secondary); }
+.prks-sync-change__state--attention { color: var(--text-warning); font-weight: var(--weight-semibold); }
+.prks-sync-change .prks-btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+[data-prks-role="restored-changes-heading"] {
+    font-weight: var(--weight-semibold);
+    font-size: var(--text-sm);
+    margin-block: var(--space-sm);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-sync-change > a {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+    }
+    .prks-sync-change .prks-btn { min-height: 44px; }
+}
+
 .prks-refused-changes {
     flex: 0 0 auto;
     display: flex;
