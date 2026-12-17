@@ -1610,6 +1610,79 @@ class FolderPanelFilingTests(_BrowserE2E):
         results.locator(".folder-choice", has_text=WORK_A_TITLE).wait_for()
         self.assertEqual(outcome.text_content(), "Move refused")
 
+    def test_folder_library_keeps_a_newer_refresh_button_when_an_older_retry_fails(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search, results = self._hold_a_refresh_retry(page)
+        outcome = page.locator("#prks-folder-library-outcome")
+        page.evaluate(
+            """() => {
+                window.__failOlderRetry = window.__failRefresh;
+                window.__failRefresh = null;
+                window.__moves = 0;
+                const move = window.patchWorkFolder;
+                window.patchWorkFolder = (...args) => { window.__moves += 1; return move(...args); };
+            }"""
+        )
+        search.fill("Research")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        self._fail_held_refresh(page)
+        refresh = results.get_by_role("button", name="Refresh folder")
+        refresh.wait_for()
+        page.evaluate("async () => { window.__failOlderRetry(); await new Promise(resolve => setTimeout(resolve)); }")
+        self.assertEqual(outcome.text_content(), "Moved. Could not refresh the folder.")
+        self.assertEqual(refresh.count(), 1)
+        self.assertEqual(results.locator(".folder-choice").count(), 0)
+        old_search = search.element_handle()
+        refresh.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        outcome.filter(has_text="Moved.").wait_for()
+        self.assertEqual(page.evaluate("() => window.__moves"), 1)
+
+    def test_folder_library_reissues_a_search_that_was_pending_when_the_filing_landed(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseAdd = () => add(...args).then(resolve, reject);
+                });
+                const reload = window.prksReloadEntityTagsUI;
+                window.__refreshed = 0;
+                window.prksReloadEntityTagsUI = (...args) => reload(...args).finally(() => { window.__refreshed += 1; });
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__releaseAdd === 'function'")
+        # The newer query reads the server before the filing reaches it.
+        page.evaluate(
+            """() => {
+                const read = window.fetchSearch;
+                window.fetchSearch = (...args) => new Promise(resolve => {
+                    window.fetchSearch = read;
+                    const answer = read(...args);
+                    window.__releaseSearch = () => answer.then(resolve);
+                });
+            }"""
+        )
+        search.fill("Related")
+        page.wait_for_function("() => typeof window.__releaseSearch === 'function'")
+        page.evaluate("() => window.__releaseAdd()")
+        wait_for_async(
+            page,
+            "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
+            message="sync never retired the filing",
+        )
+        page.wait_for_function("() => window.__refreshed === 1")
+        page.evaluate("async () => { await window.__releaseSearch(); await new Promise(resolve => setTimeout(resolve)); }")
+        row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        row.get_by_text("In this folder").wait_for()
+        self.assertEqual(row.get_by_role("button").count(), 0)
+        self.assertEqual(search.input_value(), "Related")
+
     def test_folder_library_keeps_a_reopened_picker_when_an_old_refresh_lands(self):
         _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
         search = page.locator("#prks-folder-library-search")
