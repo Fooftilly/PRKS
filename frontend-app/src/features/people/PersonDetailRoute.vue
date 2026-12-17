@@ -514,7 +514,7 @@ useWorkCardCollection(worksHost, {
               </div>
             </div>
             <PrksNameFilter
-              v-if="person.works.length && (person.works.length > 2 || fileQuery || fileFilterFocus.held.value)"
+              v-if="person.works.length > 2 || fileQuery || fileFilterFocus.held.value"
               v-model="fileQuery"
               v-on="fileFilterFocus.listeners"
               :input-id="fileFilterId"

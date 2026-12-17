@@ -488,6 +488,44 @@ describe('People route surface', () => {
     expect(el.querySelector<HTMLInputElement>('.person-files-filter input')?.value).toBe('')
   })
 
+  it('keeps an active linked file search when a refresh removes every file', async () => {
+    const pane = owner()
+    const el = host()
+    const works = [
+      { id: 'W1', title: 'Field notes', role_type: 'Author', order_index: '0' },
+      { id: 'W2', title: 'Maps', role_type: 'Author', order_index: '0' },
+      { id: 'W3', title: 'Letters', role_type: 'Author', order_index: '0' },
+    ]
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works }, generation: 1 })
+    await flushView()
+    const input = el.querySelector<HTMLInputElement>('.person-files-filter input')!
+    input.value = 'map'
+    input.dispatchEvent(new Event('input'))
+    await flushView()
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works: [] }, generation: 2 })
+    await flushView()
+    expect(el.querySelector('.person-files-filter input')).toBe(input)
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works: [works[2]!] }, generation: 3 })
+    await flushView()
+    expect(el.querySelector('.person-profile__works .prks-scope-line')?.textContent).toMatch(/0\D+1/)
+    el.querySelector<HTMLButtonElement>('.person-files-filter button')!.click()
+    await flushView()
+    expect(el.querySelector('[data-work-id="W3"]')).not.toBeNull()
+    expect(document.activeElement).toBe(input)
+    input.value = 'map'
+    input.dispatchEvent(new Event('input'))
+    input.blur()
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works: [] }, generation: 4 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('.person-files-filter button')!.click()
+    await flushView()
+    expect(input.value).toBe('')
+    expect(document.activeElement).toBe(input)
+    input.blur()
+    await flushView()
+    expect(el.querySelector('.person-files-filter')).toBeNull()
+  })
+
   it('keeps the linked file search and its focus when a refresh leaves too few files to show it', async () => {
     const pane = owner()
     const el = host()
