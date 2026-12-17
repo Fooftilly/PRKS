@@ -98,7 +98,8 @@ LISTEN_APPLICATION_NAME = "prks-worker-listen"
 
 _PRUNE_KINDS = (PRUNE_KIND, identity_cleanup.KIND)
 
-# A listener connect gives up after this many seconds, and a stop waits at
+# A listener connect gives up after this many seconds (a failed connect adds
+# at most tls_check.CHECK_SECONDS for its TLS check), and a stop waits at
 # most _LISTEN_CLOSE_WAIT for the listener thread: a hung connect never holds
 # a stop (the thread is a daemon and exits once its connect returns).
 LISTEN_CONNECT_TIMEOUT = 10
@@ -287,13 +288,14 @@ class Worker:
         waiting_for: Optional[str] = None
         hinted: Optional[str] = None
         refusals: set[tuple[Optional[str], Optional[str]]] = set()
+        tls_failures: set[str] = set()
         while not self._stop.is_set():
             if self._start_check is None:
                 return True
             hint = None
-            before = set(refusals)
+            before, tls_before = set(refusals), set(tls_failures)
             try:
-                with privilege_refusals_once(refusals):
+                with privilege_refusals_once(refusals), tls_check.tls_failures_once(tls_failures):
                     started = self._start_check()
                 if started:
                     self.waiting_for = None
@@ -309,6 +311,7 @@ class Worker:
                 waiting_for = reason
                 self.waiting_for = reason
                 refusals -= before  # a new wait keeps only what this poll recorded
+                tls_failures -= tls_before
             if hint != hinted:  # a login the server may have refused, once until the wait changes
                 if hint is not None:
                     LOGGER.warning("worker_waiting %s", hint)

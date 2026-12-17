@@ -238,6 +238,8 @@ lines that start with `{"time":`. The `PRKS_LOG_LEVEL` and
 The file in the data root is under the control of the PRKS user. A person
 or process with that user's rights can change it or delete it. To keep a
 copy that PRKS cannot change, send the events to a separate log server.
+Forwarding is optional: without it, the events stay on the host only
+(accepted exception E19 in `docs/asvs-verification.md`).
 PRKS has no forwarding code: a standard collector reads stderr, and the
 admin lines of the file, and sends them.
 
