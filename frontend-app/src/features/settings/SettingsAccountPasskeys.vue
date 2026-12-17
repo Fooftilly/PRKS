@@ -17,7 +17,7 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
-import { refreshAccount } from './accountRefresh'
+import { refreshAccount, rereadOnReturn } from './accountRefresh'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
 
 /**
@@ -77,16 +77,8 @@ function reset(): void {
   status.value = ''
 }
 
-function readBefore(): boolean {
-  return list.data.value !== undefined || list.isError.value
-}
-watch(settingsActiveCategory, (now, before) => {
-  if (now === 'account' && before !== 'account' && readBefore()) void list.refetch()
-})
-watch(settingsOpenCount, () => {
-  reset()
-  if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
-})
+rereadOnReturn(queryClient, prksQueryKeys.account.passkeys(), list)
+watch(settingsOpenCount, reset)
 
 // New codes that a later replacement made worthless must not be trusted, also after the holder
 // saved them. Only a read started after the codes arrived can tell: an earlier one may predate

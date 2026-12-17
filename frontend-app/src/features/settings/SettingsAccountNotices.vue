@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
 import { accountNoticeText, dismissAccountNotices, listAccountNotices, type AccountNotice } from '../../api/account'
@@ -7,7 +7,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
-import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { rereadOnReturn } from './accountRefresh'
+import { settingsActiveCategory } from './navigation'
 
 /**
  * Security notices (ASVS 6.3.5, 6.3.7): failed and partial sign-ins, sign-ins
@@ -25,16 +26,7 @@ const list = useQuery({
   queryFn: ({ signal }) => listAccountNotices(signal),
 })
 
-// Settings keeps this panel mounted, so read again when the category or the modal reopens.
-function readBefore(): boolean {
-  return list.data.value !== undefined || list.isError.value
-}
-watch(settingsActiveCategory, (now, before) => {
-  if (now === 'account' && before !== 'account' && readBefore()) void list.refetch()
-})
-watch(settingsOpenCount, () => {
-  if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
-})
+rereadOnReturn(queryClient, prksQueryKeys.account.notices(), list)
 
 const notices = computed<AccountNotice[]>(() => list.data.value?.notices ?? [])
 const busy = ref(false)
@@ -67,6 +59,7 @@ async function dismiss(): Promise<void> {
 <template>
   <section class="prks-settings-section" aria-labelledby="prks-settings-notices-heading">
     <PrksSectionHeader id="prks-settings-notices-heading">{{ t('account.notices.title') }}</PrksSectionHeader>
+    <!-- A failed read keeps the lines it had: they stay after a failed dismissal and its failed refresh. -->
     <template v-if="list.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('account.notices.loadFailed') }}</PrksInlineMessage>
       <PrksButton variant="secondary" @click="list.refetch()">{{ t('account.notices.retry') }}</PrksButton>
@@ -75,7 +68,7 @@ async function dismiss(): Promise<void> {
       {{ t('account.notices.loading') }}
     </p>
     <p v-else-if="notices.length === 0" class="prks-settings-hint">{{ t('account.notices.none') }}</p>
-    <template v-else>
+    <template v-if="notices.length > 0">
       <ul id="prks-account-notices">
         <li v-for="notice in notices" :key="notice.kind" :data-notice-kind="notice.kind">{{ text(notice) }}</li>
       </ul>

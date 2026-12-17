@@ -2,7 +2,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPrksQueryClient } from '../../query/client'
-import { activateSettingsCategory, resetSettingsNavigationForTests } from './navigation'
+import { activateSettingsCategory, openSettingsToLastCategory, resetSettingsNavigationForTests } from './navigation'
 import SettingsAccountNotices from './SettingsAccountNotices.vue'
 
 const NOTICES = {
@@ -93,6 +93,67 @@ describe('SettingsAccountNotices', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('No security notices.')
     expect(wrapper.text()).not.toContain('PRKS could not dismiss the notices.')
+  })
+
+  it('keeps the notices beside both errors when the dismissal and its refresh fail', async () => {
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/dismiss')) throw new TypeError('Failed to fetch')
+      reads += 1
+      if (reads === 2) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify(reads === 1 ? NOTICES : { notices: [] }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-account-notices-dismiss').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('#prks-account-notices li')).toHaveLength(2)
+    expect(wrapper.text()).toContain('PRKS could not load the security notices.')
+    expect(wrapper.text()).toContain('PRKS could not dismiss the notices. Try again.')
+    await wrapper.findAll('button').find((button) => button.text() === 'Try again')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No security notices.')
+    expect(wrapper.text()).not.toContain('PRKS could not')
+  })
+
+  it.each([
+    ['Settings reopens', () => openSettingsToLastCategory()],
+    ['the Account category returns', () => { activateSettingsCategory('general'); activateSettingsCategory('account') }],
+  ])('reads again when %s while the first read is still out', async (_case, reopen) => {
+    let releaseFirst: () => void = () => {}
+    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve })
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      reads += 1
+      const body = reads === 1 ? { notices: [] } : NOTICES
+      if (reads === 1) {
+        await Promise.race([firstHeld, new Promise((_, reject) => init?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError'))))])
+      }
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const wrapper = await mountPanel()
+    reopen()
+    await flushPromises()
+    releaseFirst()
+    await flushPromises()
+    expect(reads).toBe(2)
+    expect(wrapper.findAll('#prks-account-notices li')).toHaveLength(2)
+  })
+
+  it('reads once when Settings first opens on Account', async () => {
+    const fetchMock = answers([NOTICES])
+    resetSettingsNavigationForTests()
+    const wrapper = mount(SettingsAccountNotices, {
+      global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+    })
+    mounted.push(wrapper)
+    activateSettingsCategory('account')
+    openSettingsToLastCategory()
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('#prks-account-notices li')).toHaveLength(2)
   })
 
   it('reads again from the retry after a failed read', async () => {
