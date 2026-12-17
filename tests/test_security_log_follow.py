@@ -1,0 +1,116 @@
+"""The admin-events follower passes on only complete admin lines of the security log."""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import tempfile
+import unittest
+from datetime import datetime
+
+from backend.runtime import security_events
+from backend.runtime.security_log_follow import Follower
+
+
+def _writer(path: str, day: str) -> security_events._FileHandler:
+    moment = datetime.fromisoformat(f"{day}T12:00:00+00:00")
+    handler = security_events._FileHandler(path, days=5, budget=64 << 20, clock=lambda: moment)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    return handler
+
+
+def _line(event: str, process: str, day: str = "2026-12-12") -> str:
+    return json.dumps({"time": f"{day}T12:00:00.000Z", "event": event, "outcome": "success", "process": process})
+
+
+def _emit(handler: logging.Handler, event: str, process: str) -> None:
+    handler.handle(logging.makeLogRecord({"msg": _line(event, process), "levelno": logging.INFO}))
+
+
+def _same_day(path: str) -> None:
+    """Give the file the writer's day again: a write stamps it, and the follower must not see a rotation here."""
+    moment = datetime.fromisoformat("2026-12-12T12:00:00+00:00").timestamp()
+    os.utime(path, (moment, moment))
+
+
+def _admin_lines(*paths: str) -> list[bytes]:
+    lines: list[bytes] = []
+    for path in paths:
+        with open(path, "rb") as handle:
+            lines += [line for line in handle if json.loads(line)["process"] == "admin"]
+    return lines
+
+
+class FollowerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        security_events.detach()
+        self.addCleanup(security_events.detach)
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.path = os.path.join(work.name, security_events.FILE_NAME)
+        self.out = io.BytesIO()
+        self.follower = Follower(self.path, self.out)
+        self.addCleanup(self.follower.close)
+
+    def forwarded(self) -> list[bytes]:
+        return self.out.getvalue().splitlines(keepends=True)
+
+    def test_an_unfinished_line_that_the_writer_cuts_is_never_forwarded(self) -> None:
+        writer = _writer(self.path, "2026-12-12")
+        _emit(writer, "account.setup_code", "admin")
+        # A crash cut this admin line short; the next write removes it.
+        with open(self.path, "ab") as handle:
+            handle.write(_line("auth.sign_out", "admin").encode()[:55])
+        _same_day(self.path)
+
+        self.follower.poll()
+        self.assertEqual(len(self.forwarded()), 1)
+
+        _emit(writer, "account.password_reset", "admin")
+        _emit(writer, "auth.sign_in", "web")
+        _emit(writer, "member.remove", "admin")
+        self.follower.poll()
+
+        self.assertEqual(self.forwarded(), _admin_lines(self.path))
+        self.assertEqual([json.loads(line)["event"] for line in self.forwarded()],
+                         ["account.setup_code", "account.password_reset", "member.remove"])
+
+    def test_a_partial_admin_line_waits_until_its_newline(self) -> None:
+        _emit(_writer(self.path, "2026-12-12"), "auth.sign_in", "web")
+        line = _line("member.remove", "admin").encode()
+        with open(self.path, "ab") as handle:
+            handle.write(line[:30])
+        _same_day(self.path)
+        self.follower.poll()
+        self.assertEqual(self.forwarded(), [])
+
+        with open(self.path, "ab") as handle:
+            handle.write(line[30:] + b"\n")
+        self.follower.poll()
+        self.assertEqual(self.forwarded(), [line + b"\n"])
+
+    def test_lines_written_before_a_rotation_are_forwarded_once_in_order(self) -> None:
+        first = _writer(self.path, "2026-12-12")
+        _emit(first, "account.setup_code", "admin")
+        self.follower.poll()
+        _emit(first, "account.password_reset", "admin")
+        # The next day's first write renames the file before it appends.
+        _emit(_writer(self.path, "2026-12-13"), "member.remove", "admin")
+        self.follower.poll()
+        self.follower.poll()
+
+        self.assertEqual(self.forwarded(), _admin_lines(self.path + ".2026-12-12", self.path))
+        self.assertEqual(len(self.forwarded()), 3)
+
+    def test_it_waits_for_the_log_to_exist(self) -> None:
+        self.follower.poll()
+        self.assertEqual(self.forwarded(), [])
+        _emit(_writer(self.path, "2026-12-12"), "member.remove", "admin")
+        self.follower.poll()
+        self.assertEqual(self.forwarded(), _admin_lines(self.path))
+
+
+if __name__ == "__main__":
+    unittest.main()

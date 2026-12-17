@@ -240,7 +240,10 @@ with `PRKS_LOG_FORWARD_CA_FILE`, a CA file on the Docker host.
 An `admin` command run with `docker compose exec web` writes to the exec
 client, not to the log driver of `web`. Its events reach the collector
 through `admin-events`: this service follows `prks-security.log` read-only
-and passes on only the lines of `"process":"admin"`. Command results, such as
+and passes on only the lines of `"process":"admin"`. It reads under a shared
+lock on `prks-security.log.lock` and passes on a line only when its newline
+is written, so a line that a crash cut short is never sent. After a
+rotation, it sends the rest of the renamed file, then the new file. Command results, such as
 a one-time code, go to the operator's terminal only. The service has no
 network. It starts each time with the whole current file, so the collector
 can receive an admin line twice. A second copy is identical to the first, to
@@ -298,10 +301,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     network_mode: none
-    entrypoint:
-      - sh
-      - -c
-      - tail -F -n +1 /data/prks-security.log | grep --line-buffered '"process":"admin"'
+    entrypoint: ["python", "-m", "backend.runtime.security_log_follow", "/data/prks-security.log"]
     volumes:
       - "${PRKS_DATA_DIR:-./data}:/data:ro"
     restart: unless-stopped

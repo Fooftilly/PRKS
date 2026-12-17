@@ -107,6 +107,7 @@ class JudgeTests(unittest.TestCase):
             (".env.example", "tests/test_postgres_compose_file.py"),
             (".env.example", "tests/test_config_reference.py"),
             ("backend/runtime/config_reference.py", "docker-compose.yml"),
+            ("backend/runtime/security_log_follow.py", "docs/security-events.md"),
         ):
             for theirs, ours in (([one], [other]), ([other], [one])):
                 with self.subTest(theirs=theirs, ours=ours):
