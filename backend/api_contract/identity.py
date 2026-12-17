@@ -63,6 +63,7 @@ class AccountNotice(BaseModel):
     count: int
     first_at: str = Field(description="ISO 8601, UTC.")
     last_at: str = Field(description="ISO 8601, UTC.")
+    version: int = Field(description="Changes on every repeat. POST /api/account/notices/dismiss names it.")
 
 
 class AccountNotices(BaseModel):
@@ -70,13 +71,12 @@ class AccountNotices(BaseModel):
 
     model_config = _FORBID
     notices: list[AccountNotice]
-    through: Optional[int] = Field(
-        description="What POST /api/account/notices/dismiss names to dismiss these; null when there are none.")
 
 
 class DismissNoticesRequest(BaseModel):
     model_config = _IGNORE
-    through: int = Field(description="The through value of the notices read. A notice written since stays.")
+    versions: list[int] = Field(
+        max_length=9, description="The versions of the notices shown. A notice repeated since has a new version.")
 
 
 class NoticesDismissed(BaseModel):

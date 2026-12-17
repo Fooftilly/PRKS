@@ -150,11 +150,12 @@ export interface AccountNotice {
   count: number
   firstAt: string
   lastAt: string
+  /** Changes on every repeat; a dismissal names it. */
+  version: number
 }
 
 export interface AccountNotices {
   notices: AccountNotice[]
-  through: number | null
 }
 
 /** The message of one notice; `time` is its last occurrence, already formatted. */
@@ -166,30 +167,29 @@ export function accountNoticeText(notice: AccountNotice, time: string): string {
 function noticeRow(value: unknown): AccountNotice | 'unknown' | null {
   const row = value as Record<string, unknown> | null
   if (!row || typeof row.kind !== 'string') return null
-  const { count, first_at: firstAt, last_at: lastAt } = row
+  const { count, first_at: firstAt, last_at: lastAt, version } = row
   if (typeof count !== 'number' || typeof firstAt !== 'string' || typeof lastAt !== 'string') return null
+  if (typeof version !== 'number') return null
   if (!Object.hasOwn(NOTICE_KEYS, row.kind)) return 'unknown'
-  return { kind: row.kind as AccountNoticeKind, count, firstAt, lastAt }
+  return { kind: row.kind as AccountNoticeKind, count, firstAt, lastAt, version }
 }
 
 /** GET /api/account/notices: what happened to the account since the user last dismissed it, newest first. */
 export async function listAccountNotices(signal?: AbortSignal): Promise<AccountNotices> {
-  const payload = (await prksApiRequest('/api/account/notices', { signal })) as
-    | { notices?: unknown; through?: unknown }
-    | null
+  const payload = (await prksApiRequest('/api/account/notices', { signal })) as { notices?: unknown } | null
   const rows = payload?.notices
-  const through = payload?.through
   const parsed = Array.isArray(rows) ? rows.map(noticeRow) : [null]
-  if (parsed.includes(null) || !(through === null || typeof through === 'number')) {
+  if (parsed.includes(null)) {
     throw new PrksApiError(t('account.notices.loadFailed'), 200, 'invalid_response', null, true)
   }
   // A kind added on the server before this page knows it is left out, not an error.
-  return { notices: parsed.filter((row): row is AccountNotice => row !== null && row !== 'unknown'), through }
+  return { notices: parsed.filter((row): row is AccountNotice => row !== null && row !== 'unknown') }
 }
 
-/** POST /api/account/notices/dismiss: delete the notices read up to `through`; a newer one stays. */
-export async function dismissAccountNotices(through: number): Promise<void> {
-  await prksApiRequest('/api/account/notices/dismiss', { method: 'POST', body: JSON.stringify({ through }) })
+/** POST /api/account/notices/dismiss: delete the notices shown; one repeated since has a new version and stays. */
+export async function dismissAccountNotices(shown: readonly AccountNotice[]): Promise<void> {
+  const versions = shown.map((notice) => notice.version)
+  await prksApiRequest('/api/account/notices/dismiss', { method: 'POST', body: JSON.stringify({ versions }) })
 }
 
 /** The part of `prksBrowserScope` that sign-out uses. */

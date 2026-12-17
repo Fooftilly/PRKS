@@ -351,14 +351,19 @@
 
 
     /** One line per security notice of a sign-in answer; a kind this page does not know is left out. */
+    // A kind added on the server before this page knows it is left out, and stays for Settings.
+    function knownNotices(notices) {
+        return ((notices && notices.notices) || []).filter(function (notice) {
+            return notice && Object.prototype.hasOwnProperty.call(NOTICE_KEYS, notice.kind);
+        });
+    }
+
     function noticeLines(notices) {
         const format = root.prksI18n && root.prksI18n.format;
-        return ((notices && notices.notices) || []).map(function (notice) {
-            if (!notice || !Object.prototype.hasOwnProperty.call(NOTICE_KEYS, notice.kind)) return null;
-            const key = NOTICE_KEYS[notice.kind];
+        return knownNotices(notices).map(function (notice) {
             const time = (format && format.dateTime(notice.last_at)) || notice.last_at;
-            return T(key, { count: notice.count, time: time });
-        }).filter(Boolean);
+            return T(NOTICE_KEYS[notice.kind], { count: notice.count, time: time });
+        });
     }
 
     function element(doc, tag, attrs, text) {
@@ -643,9 +648,9 @@
                     if (lostSpend && lostSpend.passkeyId && result.passkeyId === lostSpend.passkeyId) {
                         forgetHandoff(win, lostSpend.code);
                     }
-                    const lines = noticeLines(result.body && result.body.notices);
-                    if (lines.length) {
-                        showNotices(lines, result.body.notices.through);
+                    const notices = result.body && result.body.notices;
+                    if (knownNotices(notices).length) {
+                        showNotices(notices);
                         return result;
                     }
                     // The button stays busy until the page reloads.
@@ -664,10 +669,10 @@
                 return result;
             });
         }
-        let noticesThrough = null;
-        function showNotices(lines, through) {
-            noticesThrough = through;
-            lines.forEach(function (text) { noticesList.appendChild(element(doc, 'li', {}, text)); });
+        let shownVersions = [];
+        function showNotices(notices) {
+            shownVersions = knownNotices(notices).map(function (notice) { return notice.version; });
+            noticeLines(notices).forEach(function (text) { noticesList.appendChild(element(doc, 'li', {}, text)); });
             passkeyForm.replaceWith(noticesView);
             noticesTitle.focus();
         }
@@ -678,7 +683,7 @@
             dismissing = true;
             setBusy(true, noticesDone, T('account.notices.dismissing'));
             function done() { reload(); }
-            postJson(coordinatedFetch, DISMISS_NOTICES_PATH, { through: noticesThrough }).then(done, done);
+            postJson(coordinatedFetch, DISMISS_NOTICES_PATH, { versions: shownVersions }).then(done, done);
         });
         passkeyForm.addEventListener('submit', function (event) {
             event.preventDefault();

@@ -165,7 +165,7 @@
         "tags": [
           "identity"
         ],
-        "description": "A notice written after the read keeps a higher through and stays.",
+        "description": "A notice repeated after the read has a new version and stays.",
         "x-prks-outcome": "idempotent",
         "requestBody": {
           "required": true,
@@ -179,7 +179,7 @@
         },
         "responses": {
           "200": {
-            "description": "Deleted the notices written at or before through.",
+            "description": "Deleted the notices still at one of the versions.",
             "content": {
               "application/json": {
                 "schema": {
@@ -189,7 +189,7 @@
             }
           },
           "400": {
-            "description": "The body is not an object, or through is not an integer (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "description": "The body is not an object, or versions is not a list of at most 9 positive integers (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17992,13 +17992,19 @@
             "description": "ISO 8601, UTC.",
             "title": "Last At",
             "type": "string"
+          },
+          "version": {
+            "description": "Changes on every repeat. POST /api/account/notices/dismiss names it.",
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "kind",
           "count",
           "first_at",
-          "last_at"
+          "last_at",
+          "version"
         ],
         "type": "object"
       },
@@ -18012,23 +18018,10 @@
             },
             "title": "Notices",
             "type": "array"
-          },
-          "through": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What POST /api/account/notices/dismiss names to dismiss these; null when there are none.",
-            "title": "Through"
           }
         },
         "required": [
-          "notices",
-          "through"
+          "notices"
         ],
         "type": "object"
       },
@@ -20517,14 +20510,18 @@
       },
       "DismissNoticesRequest": {
         "properties": {
-          "through": {
-            "description": "The through value of the notices read. A notice written since stays.",
-            "title": "Through",
-            "type": "integer"
+          "versions": {
+            "description": "The versions of the notices shown. A notice repeated since has a new version.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 9,
+            "title": "Versions",
+            "type": "array"
           }
         },
         "required": [
-          "through"
+          "versions"
         ],
         "type": "object"
       },

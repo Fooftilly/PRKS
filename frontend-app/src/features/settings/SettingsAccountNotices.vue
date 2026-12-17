@@ -12,8 +12,8 @@ import { settingsActiveCategory, settingsOpenCount } from './navigation'
 /**
  * Security notices (ASVS 6.3.5, 6.3.7): failed and partial sign-ins, sign-ins
  * from a new browser, and changes to the password, passkeys and recovery
- * codes, until the user dismisses them. A dismissal names the notices read,
- * so one written since stays.
+ * codes, until the user dismisses them. A dismissal names the versions
+ * shown, so a notice repeated since stays.
  */
 const queryClient = useQueryClient()
 const list = useQuery({
@@ -45,12 +45,12 @@ function text(notice: AccountNotice): string {
 }
 
 async function dismiss(): Promise<void> {
-  const through = list.data.value?.through
-  if (busy.value || through == null) return
+  const shown = notices.value
+  if (busy.value || shown.length === 0) return
   busy.value = true
   error.value = ''
   try {
-    await dismissAccountNotices(through)
+    await dismissAccountNotices(shown)
   } catch {
     error.value = t('account.notices.dismissFailed')
   } finally {

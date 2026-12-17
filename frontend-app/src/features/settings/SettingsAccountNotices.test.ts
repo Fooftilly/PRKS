@@ -7,11 +7,10 @@ import SettingsAccountNotices from './SettingsAccountNotices.vue'
 
 const NOTICES = {
   notices: [
-    { kind: 'sign_in_failed', count: 3, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-17T09:00:00+00:00' },
-    { kind: 'a_future_kind', count: 1, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-16T08:00:00+00:00' },
-    { kind: 'passkey_added', count: 1, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-16T08:00:00+00:00' },
+    { kind: 'sign_in_failed', count: 3, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-17T09:00:00+00:00', version: 41 },
+    { kind: 'a_future_kind', count: 1, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-16T08:00:00+00:00', version: 7 },
+    { kind: 'passkey_added', count: 1, first_at: '2026-12-16T08:00:00+00:00', last_at: '2026-12-16T08:00:00+00:00', version: 5 },
   ],
-  through: 41,
 }
 
 const mounted: VueWrapper[] = []
@@ -62,12 +61,12 @@ describe('SettingsAccountNotices', () => {
     expect(rows[1].text()).toMatch(/^1 passkey was added\. Last: /)
   })
 
-  it('dismisses what it read and reads again', async () => {
-    const fetchMock = answers([NOTICES, { notices: [], through: null }])
+  it('dismisses the versions it showed and reads again', async () => {
+    const fetchMock = answers([NOTICES, { notices: [] }])
     const wrapper = await mountPanel()
     await wrapper.get('#prks-account-notices-dismiss').trigger('click')
     await flushPromises()
-    expect(dismissals(fetchMock)).toEqual([{ through: 41 }])
+    expect(dismissals(fetchMock)).toEqual([{ versions: [41, 5] }])
     expect(wrapper.text()).toContain('No security notices.')
   })
 
@@ -81,7 +80,7 @@ describe('SettingsAccountNotices', () => {
   })
 
   it('offers a retry when the read fails or the answer is malformed', async () => {
-    answers([{ notices: [{ kind: 'new_device' }], through: 1 }])
+    answers([{ notices: [{ kind: 'new_device', count: 1, first_at: 'x', last_at: 'x' }] }])
     const wrapper = await mountPanel()
     expect(wrapper.text()).toContain('PRKS could not load the security notices.')
     expect(wrapper.find('#prks-account-notices-dismiss').exists()).toBe(false)

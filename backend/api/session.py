@@ -48,8 +48,8 @@ either runs the route (:class:`Admitted`) or sends the :class:`Reply`.
   clears its cookie.
 
 - ``GET /api/account/notices``: the signed-in user's security notices
-  (:mod:`account_notices`) and the ``through`` value that ``POST
-  /api/account/notices/dismiss`` ``{"through"}`` names to delete them.
+  (:mod:`account_notices`), each with the ``version`` that ``POST
+  /api/account/notices/dismiss`` ``{"versions"}`` names to delete it.
 
 - ``POST /api/account/setup/passkey`` ``{"code", "new_password"}``: needs
   no session. The passkey creation options for the code's account, or
@@ -136,7 +136,7 @@ from typing import Any, Optional, Union
 from backend.db.errors import DatabaseError, TransientDatabaseError
 from backend.domain.identity import account_factors, account_notices, credentials, login as login_module, sessions, setup_codes
 from backend.domain.identity.account_factors import FactorOutcome, FactorResult, PasskeyInfo
-from backend.domain.identity.account_notices import Notices
+from backend.domain.identity.account_notices import Notice, Notices
 from backend.domain.identity.authorization import (
     AccessRefused,
     Capability,
@@ -1011,10 +1011,21 @@ def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _An
                        "recovery_codes_set": str(result.recovery_codes_set)})
 
 
+def _notice_versions(value: object) -> Optional[list[int]]:
+    """``value`` when it names at most one version per kind, each a positive bigint."""
+    if not isinstance(value, list) or len(value) > len(Notice):
+        return None
+    versions: list[int] = []
+    for version in value:
+        if isinstance(version, bool) or not isinstance(version, int) or not 0 < version < 2 ** 63:
+            return None
+        versions.append(version)
+    return versions
+
+
 def _notices_body(found: Notices) -> dict[str, Any]:
     return {"notices": [{"kind": notice.kind.value, "count": notice.count, "first_at": _iso(notice.first_at),
-                         "last_at": _iso(notice.last_at)} for notice in found.notices],
-            "through": found.through}
+                         "last_at": _iso(notice.last_at), "version": notice.version} for notice in found]}
 
 
 def _list_notices(auth: WebAuth, request: HttpRequest) -> Reply:
@@ -1035,11 +1046,11 @@ def _dismiss_notices(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answe
     data = _object_body(request, session)
     if not isinstance(data, dict):
         return data
-    through = data.get("through")
-    if not isinstance(through, int) or isinstance(through, bool):
+    versions = _notice_versions(data.get("versions"))
+    if versions is None:
         return _error(400, "invalid_request")
     try:
-        dismissed = auth.db.command(lambda tx: account_notices.dismiss(tx, session.user_id, through))
+        dismissed = auth.db.command(lambda tx: account_notices.dismiss(tx, session.user_id, versions))
     except DatabaseError as exc:
         return database_unavailable(exc, session)
     return Reply(200, {"dismissed": dismissed})

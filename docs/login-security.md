@@ -553,8 +553,10 @@ own, and the dialog shows them before the Library opens, under "Since you
 last signed in". **Continue** dismisses them (`POST
 /api/account/notices/dismiss`); when that fails, the sign-in goes on and the
 notices stay. Settings > Account lists the notices (`GET
-/api/account/notices`) with **Dismiss notices**. A dismissal names the
-highest `through` value it read, so a notice written after the read stays.
+/api/account/notices`) with **Dismiss notices**. Each notice has a version
+that changes on every repeat. A dismissal names the versions shown, so a
+notice written or repeated after the read stays. A page does not show a kind
+it does not know, and does not dismiss it.
 `sessions.prune` deletes a notice 90 days after its last event.
 
 A refused sign-in writes its notice with one statement that looks up the

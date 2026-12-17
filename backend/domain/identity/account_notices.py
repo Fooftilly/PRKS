@@ -4,7 +4,10 @@ PRKS sends no mail, so the notices stay in the database: the sign-in answer
 shows them, and Settings lists them until the holder dismisses them. Each
 kind is one counted row per account. A write runs in the transaction of
 the change it reports, as its last statement, so the notice lock is never
-held while another lock is waited for.
+held while another lock is waited for. Its foreign key check takes a key
+share lock on the user row: a transaction that holds other identity row
+locks takes that user lock first, as the sign-in path holds the user row
+before it deletes waiting sign-ins.
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Optional
+from typing import Sequence
 
 from backend.db.database import Transaction
 from backend.domain.identity import login_limiter
@@ -36,18 +39,16 @@ NOTICE_LIFETIME = timedelta(days=90)
 
 @dataclass(frozen=True)
 class AccountNotice:
+    """One kind of notice; ``version`` changes on every repeat, and a dismissal names it."""
+
     kind: Notice
     count: int
     first_at: datetime
     last_at: datetime
+    version: int
 
 
-@dataclass(frozen=True)
-class Notices:
-    """The account's notices, newest first; ``through`` is what a dismissal names, ``None`` when there are none."""
-
-    notices: tuple[AccountNotice, ...]
-    through: Optional[int]
+Notices = tuple[AccountNotice, ...]
 
 
 # Every write of a notice ends with this: a repeat counts up and takes a new seq.
@@ -86,16 +87,20 @@ def read(tx: Transaction, user_id: str) -> Notices:
         " WHERE user_id = %s ORDER BY last_at DESC, kind",
         (user_id,),
     ).fetchall()
-    return Notices(
-        tuple(AccountNotice(Notice(row["kind"]), int(row["count"]), row["first_at"], row["last_at"]) for row in rows),
-        max((int(row["seq"]) for row in rows), default=None),
+    return tuple(
+        AccountNotice(Notice(row["kind"]), int(row["count"]), row["first_at"], row["last_at"], int(row["seq"]))
+        for row in rows
     )
 
 
-def dismiss(tx: Transaction, user_id: str, through: int) -> int:
-    """Delete the notices written at or before ``through``; one written since stays."""
+def dismiss(tx: Transaction, user_id: str, versions: Sequence[int]) -> int:
+    """Delete the notices still at one of ``versions``; a repeat since the read has a new version and stays.
+
+    Sequence values are not given out in commit order, so no "at or before"
+    bound is safe: a notice can commit with a lower value after the read.
+    """
     return tx.execute(
-        "DELETE FROM prks.account_notices WHERE user_id = %s AND seq <= %s", (user_id, through)
+        "DELETE FROM prks.account_notices WHERE user_id = %s AND seq = ANY(%s)", (user_id, list(versions))
     ).rowcount
 
 

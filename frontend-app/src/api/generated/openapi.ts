@@ -38,7 +38,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss the security notices the user read
-         * @description A notice written after the read keeps a higher through and stays.
+         * @description A notice repeated after the read has a new version and stays.
          */
         post: operations["dismissAccountNotices"];
         delete?: never;
@@ -3015,16 +3015,16 @@ export interface components {
              * @description ISO 8601, UTC.
              */
             last_at: string;
+            /**
+             * Version
+             * @description Changes on every repeat. POST /api/account/notices/dismiss names it.
+             */
+            version: number;
         };
         /** @description The account's security notices, newest first. */
         AccountNotices: {
             /** Notices */
             notices: components["schemas"]["AccountNotice"][];
-            /**
-             * Through
-             * @description What POST /api/account/notices/dismiss names to dismiss these; null when there are none.
-             */
-            through: number | null;
         };
         /** @description One passkey of the signed-in user. */
         AccountPasskey: {
@@ -4080,10 +4080,10 @@ export interface components {
         };
         DismissNoticesRequest: {
             /**
-             * Through
-             * @description The through value of the notices read. A notice written since stays.
+             * Versions
+             * @description The versions of the notices shown. A notice repeated since has a new version.
              */
-            through: number;
+            versions: number[];
         };
         /** @description ``{"status": ...}``: what the request did. */
         Done: {
@@ -9792,7 +9792,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Deleted the notices written at or before through. */
+            /** @description Deleted the notices still at one of the versions. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9801,7 +9801,7 @@ export interface operations {
                     "application/json": components["schemas"]["NoticesDismissed"];
                 };
             };
-            /** @description The body is not an object, or through is not an integer (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            /** @description The body is not an object, or versions is not a list of at most 9 positive integers (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
             400: {
                 headers: {
                     [name: string]: unknown;

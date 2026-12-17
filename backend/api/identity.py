@@ -340,11 +340,12 @@ IDENTITY_ROUTES = (
     route("POST", "/api/account/notices/dismiss", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
           contract=Operation(
         "dismissAccountNotices", "Dismiss the security notices the user read", _TAG,
-        {200: ok(NoticesDismissed, "Deleted the notices written at or before through."),
-         400: error("The body is not an object, or through is not an integer (invalid_request)."),
+        {200: ok(NoticesDismissed, "Deleted the notices still at one of the versions."),
+         400: error("The body is not an object, or versions is not a list of at most 9 positive integers "
+                    "(invalid_request)."),
          401: _SIGNED_OUT, 403: _NOT_MEMBER_OR_ORIGIN, 404: _LOOPBACK, 503: _UNAVAILABLE},
         request=body(DismissNoticesRequest), session="required",
-        description="A notice written after the read keeps a higher through and stays.")),
+        description="A notice repeated after the read has a new version and stays.")),
     route("GET", "/api/session", _answered_by_admission, contract=_SESSION_READ),
     route("HEAD", "/api/session", _answered_by_admission, contract=_SESSION_READ.head()),
     route("GET", "/api/setup", _answered_by_admission, contract=_SETUP_READ),

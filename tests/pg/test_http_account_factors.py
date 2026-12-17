@@ -299,7 +299,7 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         self.assertEqual((cross.status, cross.body), (403, {"error": "origin_not_allowed"}))
 
     def test_the_sign_in_answer_shows_the_notices_and_the_reader_dismisses_them(self) -> None:
-        self.assertEqual(self.send("GET", NOTICES).body, {"notices": [], "through": None})
+        self.assertEqual(self.send("GET", NOTICES).body, {"notices": []})
         refused = self.sign_in_password(password="not the passphrase")
         self.assertEqual(refused.status, 401)
         signed_in = self.sign_in()
@@ -311,20 +311,22 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         listed = self.send("GET", NOTICES, cookies=cookies).body
         # The sign-in from a new browser of this used account is a notice too, written after the answer read.
         self.assertEqual({n["kind"] for n in listed["notices"]}, {"sign_in_failed", "new_device"})
-        self.assertGreater(listed["through"], notices["through"])
-        dismissed = self.send("POST", NOTICES + "/dismiss", {"through": notices["through"]}, cookies=cookies)
+        shown = [n["version"] for n in notices["notices"]]
+        dismissed = self.send("POST", NOTICES + "/dismiss", {"versions": shown}, cookies=cookies)
         self.assertEqual((dismissed.status, dismissed.body), (200, {"dismissed": 1}))
         self.assertEqual([n["kind"] for n in self.send("GET", NOTICES, cookies=cookies).body["notices"]],
                          ["new_device"])
 
-    def test_a_dismissal_needs_a_whole_number(self) -> None:
-        for body in ({}, {"through": "1"}, {"through": True}, {"through": 1.5}, []):
+    def test_a_dismissal_needs_a_short_list_of_versions(self) -> None:
+        for body in ({}, {"versions": 1}, {"versions": ["1"]}, {"versions": [True]}, {"versions": [1.5]},
+                     {"versions": [0]}, {"versions": [2 ** 63]}, {"versions": list(range(1, 11))}, []):
             with self.subTest(body=body):
                 res = self.send("POST", NOTICES + "/dismiss", body)
                 self.assertEqual((res.status, res.body), (400, {"error": "invalid_request"}))
         self.assertEqual(self.call("GET", NOTICES).status, 401)
         self.assertEqual(self.send("PUT", NOTICES, {}).header("Allow"), ["GET"])
-        cross = self.call("POST", NOTICES + "/dismiss", body={"through": 1}, cookies=self.cookies,
+        self.assertEqual(self.send("POST", NOTICES + "/dismiss", {"versions": []}).body, {"dismissed": 0})
+        cross = self.call("POST", NOTICES + "/dismiss", body={"versions": [1]}, cookies=self.cookies,
                           origin="https://evil.example")
         self.assertEqual((cross.status, cross.body), (403, {"error": "origin_not_allowed"}))
 

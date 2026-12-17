@@ -7,7 +7,7 @@ import typing
 import unittest
 from pathlib import Path
 
-from backend.api_contract.identity import AccountNotice
+from backend.api_contract.identity import AccountNotice, DismissNoticesRequest
 from backend.domain.identity.account_notices import Notice
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +30,11 @@ class NoticeKindTests(unittest.TestCase):
         self.assertEqual(set(typing.get_args(AccountNotice.model_fields["kind"].annotation)), kinds)
         self.assertEqual(_keys_of("frontend/js/sign-in.js"), kinds)
         self.assertEqual(_keys_of("frontend-app/src/api/account.ts"), kinds)
+
+    def test_a_dismissal_names_at_most_one_version_per_kind(self) -> None:
+        limits = [rule.max_length for rule in DismissNoticesRequest.model_fields["versions"].metadata
+                  if hasattr(rule, "max_length")]
+        self.assertEqual(limits, [len(Notice)])
 
 
 if __name__ == "__main__":

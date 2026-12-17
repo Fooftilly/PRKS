@@ -1299,7 +1299,7 @@ async function testSignIn() {
         }
     }
 
-    const lines = signInApi.prksSignInNoticeLines({ through: 7, notices: [
+    const lines = signInApi.prksSignInNoticeLines({ notices: [
         { kind: 'sign_in_failed', count: 3, first_at: '2026-12-17T08:00:00+00:00', last_at: '2026-12-17T09:00:00+00:00' },
         { kind: 'password_changed', count: 1, first_at: '2026-12-17T10:00:00+00:00', last_at: '2026-12-17T10:00:00+00:00' },
         { kind: 'constructor', count: 1, first_at: '2026-12-17T10:00:00+00:00', last_at: '2026-12-17T10:00:00+00:00' },

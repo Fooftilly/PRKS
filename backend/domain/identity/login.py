@@ -653,12 +653,20 @@ RETURNING user_id, challenge, password_hash, gating_key, device_sha256, expires_
 """
 
 
+_LOCK_PENDING_USER_SQL = (
+    "SELECT 1 FROM prks.users u JOIN prks.pending_sign_ins p ON p.user_id = u.id"
+    " WHERE p.token_sha256 = %s FOR KEY SHARE OF u"
+)
+
+
 def _take_pending(db: Database, token: SignInToken) -> Optional[_Pending]:
     """Delete the waiting sign-in ``token`` names, in its own transaction; it when it was still live.
 
     The deletion commits whatever the answer proves, so one challenge gets one answer.
     """
     def take(tx: Transaction) -> Any:
+        # User row before waiting row: a sign-in holds the user row while it deletes expired waits.
+        tx.execute(_LOCK_PENDING_USER_SQL, (token.digest,))
         row = tx.execute(_TAKE_PENDING_SQL, (token.digest,)).fetchone()
         if row is not None and row["live"] and row["device_sha256"] is not None:
             # The prune keeps a token used within one ceremony, so the answer can still consume it.
@@ -833,12 +841,15 @@ def prune_pending_sign_ins(tx: Transaction, batch: int) -> tuple[int, int]:
 
     Each one deleted had the right password and no second step: its account
     gets a notice. Returns the candidates read and the rows deleted; a second
-    step may end a candidate first.
+    step may end a candidate first. The user rows are locked before the
+    deletion, in the order of a sign-in that holds its user row and deletes
+    that user's expired waits.
     """
     return login_limiter.prune_counts(
         tx,
-        "WITH candidates AS (SELECT token_sha256 FROM prks.pending_sign_ins"
-        " WHERE expires_at <= now() ORDER BY expires_at LIMIT %(batch)s),"
+        "WITH candidates AS (SELECT p.token_sha256 FROM prks.pending_sign_ins p"
+        " JOIN prks.users u ON u.id = p.user_id"
+        " WHERE p.expires_at <= now() ORDER BY p.expires_at LIMIT %(batch)s FOR KEY SHARE OF u),"
         " gone AS (DELETE FROM prks.pending_sign_ins"
         " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING user_id),"
         " noticed AS (INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+import threading
+import time
+from typing import Any, Callable
 from unittest import mock
 
 from backend.db.errors import DatabaseUnavailableError
@@ -11,6 +13,7 @@ from backend.domain.identity.account_factors import FactorOutcome
 from backend.domain.identity.account_notices import Notice
 from backend.domain.identity.login import LoginOutcome
 from backend.domain.identity.login_limiter import ClientAddress
+from backend.domain.identity.secret_tokens import SignInToken
 from tests.pg.identity_fixtures import PASSWORD, IdentityTestCase
 from tests.pg.test_account_factors import AccountFactorsTestCase
 
@@ -18,7 +21,7 @@ NEW_PASSWORD = "another long enough passphrase"
 
 
 def kinds(found: account_notices.Notices) -> dict[str, int]:
-    return {notice.kind.value: notice.count for notice in found.notices}
+    return {notice.kind.value: notice.count for notice in found}
 
 
 class NoticeTestCase(AccountFactorsTestCase):
@@ -62,9 +65,9 @@ class SignInNoticeTests(NoticeTestCase):
         self.login_password(password="wrong", client=self.other_client(1))
         result = self.login()
         self.assertIs(result.outcome, LoginOutcome.SUCCEEDED)
-        assert result.notices is not None and result.notices.through is not None
+        assert result.notices is not None
         self.assertEqual(kinds(result.notices), {"sign_in_failed": 1})
-        notice = result.notices.notices[0]
+        notice = result.notices[0]
         self.assertEqual(notice.first_at, notice.last_at)
 
     def test_a_refused_second_step_is_a_notice(self) -> None:
@@ -157,25 +160,48 @@ class AccountChangeNoticeTests(NoticeTestCase):
 
 
 class DismissTests(NoticeTestCase):
-    def test_a_dismissal_keeps_a_notice_written_after_the_read(self) -> None:
+    def versions(self, user_id: str) -> list[int]:
+        return [notice.version for notice in self.db.query(lambda tx: account_notices.read(tx, user_id))]
+
+    def test_a_dismissal_keeps_a_notice_repeated_after_the_read(self) -> None:
         owner = self.user("Owner")
         self.db.command(lambda tx: account_notices.add(tx, owner, Notice.PASSKEY_ADDED))
         self.db.command(lambda tx: account_notices.add(tx, owner, Notice.NEW_DEVICE))
-        through = self.db.query(lambda tx: account_notices.read(tx, owner)).through
-        assert through is not None
+        shown = self.versions(owner)
         self.db.command(lambda tx: account_notices.add(tx, owner, Notice.NEW_DEVICE))
-        self.assertEqual(self.db.command(lambda tx: account_notices.dismiss(tx, owner, through)), 1)
+        self.assertEqual(self.db.command(lambda tx: account_notices.dismiss(tx, owner, shown)), 1)
         self.assertEqual(self.notices(owner), {"new_device": 2})
+
+    def test_a_dismissal_keeps_an_older_version_that_commits_after_the_read(self) -> None:
+        owner = self.user("Owner")
+        db = self.open_db()
+        written, release = threading.Event(), threading.Event()
+
+        def late(tx: Any) -> None:
+            account_notices.add(tx, owner, Notice.PASSWORD_CHANGED)
+            written.set()
+            release.wait(30)
+
+        writer = threading.Thread(target=lambda: db.command(late))
+        writer.start()
+        try:
+            self.assertTrue(written.wait(30))
+            self.db.command(lambda tx: account_notices.add(tx, owner, Notice.NEW_DEVICE))
+            shown = self.versions(owner)
+        finally:
+            release.set()
+            writer.join(30)
+        self.assertEqual(self.db.command(lambda tx: account_notices.dismiss(tx, owner, shown)), 1)
+        self.assertEqual(self.notices(owner), {"password_changed": 1})
 
     def test_a_dismissal_touches_only_its_own_account(self) -> None:
         owner = self.user("Owner")
         other = self.user("Other")
         for user_id in (owner, other):
             self.db.command(lambda tx, user_id=user_id: account_notices.add(tx, user_id, Notice.PASSKEY_ADDED))
-        through = self.db.query(lambda tx: account_notices.read(tx, other)).through
-        assert through is not None
-        self.db.command(lambda tx: account_notices.dismiss(tx, owner, through))
-        self.assertEqual((self.notices(owner), self.notices(other)), ({}, {"passkey_added": 1}))
+        shown = self.versions(other)
+        self.assertEqual(self.db.command(lambda tx: account_notices.dismiss(tx, owner, shown)), 0)
+        self.assertEqual((self.notices(owner), self.notices(other)), ({"passkey_added": 1}, {"passkey_added": 1}))
 
 
 class PruneTests(IdentityTestCase):
@@ -199,3 +225,79 @@ class PruneTests(IdentityTestCase):
         rows: Any = self.run_sql("SELECT kind, count FROM prks.account_notices")
         self.assertEqual(rows, [{"kind": "second_step_missed", "count": 3}])
 
+
+class LockOrderTests(IdentityTestCase):
+    """A sign-in holds the user row while it deletes that user's expired waits and writes their notice."""
+
+    def expired_wait(self, user_id: str) -> SignInToken:
+        token = SignInToken.new()
+        self.run_sql("INSERT INTO prks.pending_sign_ins (token_sha256, user_id, challenge, password_hash,"
+                     " gating_key, created_at, expires_at) VALUES (%s, %s, %s, 'x', 'acct:owner',"
+                     " now() - interval '10 minutes', now() - interval '5 minutes')",
+                     (token.digest, user_id, b"c" * 32))
+        return token
+
+    def another_backend_waits(self) -> bool:
+        waiting = ("SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)"
+                   " WHERE NOT l.granted AND a.datname = current_database() AND a.pid <> pg_backend_pid()")
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if self.run_sql(waiting):
+                return True
+            time.sleep(0.01)
+        return False
+
+    def race_with_a_sign_in(self, user_id: str, other: Callable[[Any], Any]) -> list[Any]:
+        """Run ``other`` while a sign-in holds the user row, then let the sign-in delete the expired waits."""
+        db = self.open_db()
+        locked, release = threading.Event(), threading.Event()
+        results: list[Any] = []
+        errors: list[BaseException] = []
+
+        def sign_in(tx: Any) -> None:
+            tx.execute("SELECT 1 FROM prks.users WHERE id = %s FOR UPDATE", (user_id,))
+            locked.set()
+            release.wait(30)
+            missed = tx.execute("DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= now()",
+                                (user_id,)).rowcount
+            if missed:
+                account_notices.add(tx, user_id, Notice.SECOND_STEP_MISSED, missed)
+
+        def guarded(work: Callable[[], Any]) -> Callable[[], None]:
+            def run() -> None:
+                try:
+                    results.append(work())
+                except BaseException as exc:  # noqa: BLE001 - the main thread reports it
+                    errors.append(exc)
+            return run
+
+        signing_in = threading.Thread(target=guarded(lambda: db.command(sign_in)))
+        signing_in.start()
+        self.assertTrue(locked.wait(30))
+        racer = threading.Thread(target=guarded(lambda: other(db)))
+        try:
+            racer.start()
+            self.assertTrue(self.another_backend_waits(), "the racing statement never waited on the user row")
+        finally:
+            release.set()
+            signing_in.join(30)
+            racer.join(30)
+        self.assertEqual(errors, [])
+        return [result for result in results if result is not None]
+
+    def test_the_prune_waits_for_the_sign_in_without_a_deadlock(self) -> None:
+        owner = self.user("Owner")
+        self.expired_wait(owner)
+        pruned = self.race_with_a_sign_in(
+            owner, lambda db: db.command(lambda tx: login_module.prune_pending_sign_ins(tx, 10)))
+        self.assertEqual(pruned, [(1, 0)])
+        self.assertEqual(self.run_sql("SELECT kind, count FROM prks.account_notices"),
+                         [{"kind": "second_step_missed", "count": 1}])
+
+    def test_a_late_answer_waits_for_the_sign_in_without_a_deadlock(self) -> None:
+        owner = self.user("Owner")
+        token = self.expired_wait(owner)
+        taken = self.race_with_a_sign_in(owner, lambda db: login_module._take_pending(db, token))
+        self.assertEqual(taken, [])
+        self.assertEqual(self.run_sql("SELECT kind, count FROM prks.account_notices"),
+                         [{"kind": "second_step_missed", "count": 1}])
