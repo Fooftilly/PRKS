@@ -2,6 +2,9 @@
 import { t } from '../../../i18n'
 import { nextTick, ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
+import PrksButton from '../../../components/PrksButton.vue'
+import FilePickerOption from './FilePickerOption.vue'
+import { rankOptions } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type TagRow } from './runtime'
 import { useNewFileState } from './state'
@@ -12,10 +15,13 @@ interface TagOption {
   key: string
   tag: TagRow
   label: string
+  added: boolean
 }
 
 const rows = ref<TagOption[]>([])
 const createName = ref('')
+const loading = ref(false)
+const hasQuery = ref(false)
 let renderSeq = 0
 
 function attachedIds(): Set<string> {
@@ -30,21 +36,30 @@ function attach(id: string, name: string): void {
 async function render(): Promise<void> {
   const seq = ++renderSeq
   const w = runtime()
-  const all = await loadList(() => (w.fetchTags ? w.fetchTags({ used: false }) : Promise.resolve([])))
-  // A newer keystroke started its own render: never show older rows.
-  if (seq !== renderSeq) return
   const value = fieldValue('upload-tag-search').trim()
   const lower = value.toLowerCase()
+  const opening = state.currentOpening()
+  hasQuery.value = !!value
+  // Keep the previous choices on screen until this keystroke's list arrives.
+  loading.value = !rows.value.length && !createName.value
+  combobox.shown()
+  const all = await loadList(() => (w.fetchTags ? w.fetchTags({ used: false }) : Promise.resolve([])))
+  if (seq !== renderSeq) return
+  if (!combobox.open.value || !state.isOpening(opening)) return
+  loading.value = false
   const attached = attachedIds()
-  const available = all.filter((tag) => !attached.has(tag.id))
-  const matches = (tag: TagRow) => (w.prksTagMatchesQuery ? w.prksTagMatchesQuery(tag, lower) : true)
-  const exact = available.some((tag) => (w.prksTagExactMatch ? w.prksTagExactMatch(tag, lower) : false))
-  const filtered = (value ? available.filter(matches) : available).slice(0, 40)
-  createName.value = value && !exact ? value : ''
-  rows.value = filtered.map((tag) => ({
+  const name = (tag: TagRow) => String(tag.name || '')
+  const exact = (tag: TagRow) => !!value && (w.prksTagExactMatch?.(tag, lower) ?? name(tag).trim().toLowerCase() === lower)
+  const matches = all.filter(tag => {
+    if (attached.has(tag.id)) return exact(tag)
+    return !value || (w.prksTagMatchesQuery?.(tag, lower) ?? name(tag).toLowerCase().includes(lower))
+  })
+  createName.value = value && !all.some(exact) ? value : ''
+  rows.value = rankOptions(matches, lower, name, exact).slice(0, 40).map(tag => ({
     key: tag.id,
     tag,
-    label: w.prksTagComboboxLabel ? w.prksTagComboboxLabel(tag, lower) : String(tag.name || ''),
+    label: w.prksTagComboboxLabel?.(tag, lower) ?? name(tag),
+    added: attached.has(tag.id),
   }))
   if (!createName.value && rows.value.length === 0) {
     combobox.hide()
@@ -57,6 +72,18 @@ const combobox = useInlineCombobox('upload-tag-search', 'upload-tag-results', {
   onOpen: () => void render(),
   enterCreates: true,
 })
+
+function blur(): void {
+  renderSeq += 1
+  combobox.onBlur()
+}
+
+function clearSearch(): void {
+  setFieldValue('upload-tag-search', '')
+  const input = document.getElementById('upload-tag-search')
+  if (document.activeElement === input) void render()
+  else input?.focus()
+}
 
 function pick(row: TagOption): void {
   attach(row.tag.id, String(row.tag.name || ''))
@@ -86,8 +113,13 @@ function create(): void {
         const created = await w.prksCreateTagDurably({ name, color: '#6d6cf7' }, known)
         if (!stillApplies()) return false
         attach(created.entity_id, name)
-        setFieldValue('upload-tag-search', '')
-        combobox.hide()
+        if (fieldValue('upload-tag-search').trim() === name) {
+          renderSeq += 1
+          setFieldValue('upload-tag-search', '')
+          combobox.hide()
+        } else if (combobox.open.value && document.activeElement === document.getElementById('upload-tag-search')) {
+          void render()
+        }
         return true
       } catch (error) {
         if (!stillApplies()) return false
@@ -123,9 +155,9 @@ defineExpose({ reset, close: combobox.close })
 <template>
   <div id="work-upload-tags-block" class="prks-field">
     <p class="tag-add-field__caption">{{ t('createForms.tags.label') }}</p>
-    <div class="tag-add-shell combobox-container tag-add-shell--flush">
+    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-file-picker">
       <div class="tag-add-shell__field">
-        <span class="tag-add-shell__icon"><i data-lucide="plus" class="prks-icon" aria-hidden="true"></i></span>
+        <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
         <input
           id="upload-tag-search"
           type="text"
@@ -136,25 +168,44 @@ defineExpose({ reset, close: combobox.close })
           :aria-label="t('createForms.tags.search')"
           @focus="combobox.cancelBlur(); render()"
           @input="render()"
-          @blur="combobox.onBlur"
+          @click="!combobox.open.value && render()"
+          @blur="blur"
         >
+        <PrksButton
+          class="prks-file-picker__clear"
+          variant="ghost"
+          icon="x"
+          :compact-label="t('common.clearSearch')"
+          @mousedown.prevent
+          @click="clearSearch"
+        />
       </div>
       <div
         id="upload-tag-results"
         class="combobox-results combobox-results--tag-panel"
         :class="{ hidden: combobox.hidden.value, 'is-open': combobox.open.value }"
       >
+        <div v-if="loading" class="result-item no-results">{{ t('common.status.loading') }}</div>
         <div
           v-if="createName"
           class="result-item result-item--create"
           @mousedown.left.prevent="create"
-        >{{ t('createForms.tags.createRow', { name: createName }) }}</div>
+        >
+          <FilePickerOption icon="plus" :label="t('createForms.tags.createRow', { name: createName })" :enter="!rows.length" />
+        </div>
         <div
-          v-for="row in rows"
+          v-for="(row, index) in rows"
           :key="row.key"
           class="result-item"
           @mousedown.left.prevent="pick(row)"
-        >{{ row.label }}</div>
+        >
+          <FilePickerOption
+            :icon="row.added ? 'check' : 'tag'"
+            :label="row.label"
+            :detail="row.added ? t('createForms.tags.alreadyAdded') : undefined"
+            :enter="index === 0 && hasQuery"
+          />
+        </div>
       </div>
     </div>
     <div id="upload-tags-list" class="tag-cloud work-tags-list">
