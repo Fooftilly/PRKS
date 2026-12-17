@@ -22,6 +22,8 @@ const rows = ref<TagOption[]>([])
 const createName = ref('')
 const loading = ref(false)
 const hasQuery = ref(false)
+/** The shown rows answer an earlier query until this read lands: neither pick nor create acts on them. */
+const pending = ref(false)
 let renderSeq = 0
 
 function attachedIds(): Set<string> {
@@ -37,28 +39,27 @@ async function render(): Promise<void> {
   const seq = ++renderSeq
   const w = runtime()
   const value = fieldValue('upload-tag-search').trim()
-  const lower = value.toLowerCase()
   const opening = state.currentOpening()
   hasQuery.value = !!value
   // Keep the previous choices on screen until this keystroke's list arrives.
   loading.value = !rows.value.length && !createName.value
-  combobox.shown()
+  pending.value = true
+  combobox.reveal()
   const all = await loadList(() => (w.fetchTags ? w.fetchTags({ used: false }) : Promise.resolve([])))
   if (seq !== renderSeq) return
   if (!combobox.open.value || !state.isOpening(opening)) return
   loading.value = false
+  pending.value = false
   const attached = attachedIds()
   const name = (tag: TagRow) => String(tag.name || '')
-  const exact = (tag: TagRow) => !!value && (w.prksTagExactMatch?.(tag, lower) ?? name(tag).trim().toLowerCase() === lower)
-  const matches = all.filter(tag => {
-    if (attached.has(tag.id)) return exact(tag)
-    return !value || (w.prksTagMatchesQuery?.(tag, lower) ?? name(tag).toLowerCase().includes(lower))
-  })
+  // Names and aliases are one identity namespace: match, rank and offer Create on one folded key.
+  const exact = (tag: TagRow) => w.prksTagExactMatch?.(tag, value) === true
+  const matches = all.filter(tag => (attached.has(tag.id) ? exact(tag) : w.prksTagMatchesQuery?.(tag, value) === true))
   createName.value = value && !all.some(exact) ? value : ''
-  rows.value = rankOptions(matches, lower, name, exact).slice(0, 40).map(tag => ({
+  rows.value = rankOptions(matches, value, name, exact).slice(0, 40).map(tag => ({
     key: tag.id,
     tag,
-    label: w.prksTagComboboxLabel?.(tag, lower) ?? name(tag),
+    label: w.prksTagComboboxLabel?.(tag, value) ?? name(tag),
     added: attached.has(tag.id),
   }))
   if (!createName.value && rows.value.length === 0) {
@@ -86,6 +87,7 @@ function clearSearch(): void {
 }
 
 function pick(row: TagOption): void {
+  if (pending.value) return
   attach(row.tag.id, String(row.tag.name || ''))
   setFieldValue('upload-tag-search', '')
   combobox.hide()
@@ -96,7 +98,7 @@ const creating = new Set<string>()
 
 function create(): void {
   const name = createName.value
-  if (!name) return
+  if (!name || pending.value) return
   const key = name.toLowerCase()
   if (creating.has(key)) return
   creating.add(key)
@@ -145,6 +147,11 @@ function reset(): void {
   // A catalogue answer for the last opening must not reopen this list.
   renderSeq += 1
   creating.clear()
+  rows.value = []
+  createName.value = ''
+  hasQuery.value = false
+  loading.value = false
+  pending.value = false
   setFieldValue('upload-tag-search', '')
   combobox.hideNow()
 }
@@ -189,21 +196,23 @@ defineExpose({ reset, close: combobox.close })
         <div
           v-if="createName"
           class="result-item result-item--create"
+          :aria-disabled="pending || undefined"
           @mousedown.left.prevent="create"
         >
-          <FilePickerOption icon="plus" :label="t('createForms.tags.createRow', { name: createName })" :enter="!rows.length" />
+          <FilePickerOption icon="plus" :label="t('createForms.tags.createRow', { name: createName })" :enter="!pending && !rows.length" />
         </div>
         <div
           v-for="(row, index) in rows"
           :key="row.key"
           class="result-item"
+          :aria-disabled="pending || undefined"
           @mousedown.left.prevent="pick(row)"
         >
           <FilePickerOption
             :icon="row.added ? 'check' : 'tag'"
             :label="row.label"
             :detail="row.added ? t('createForms.tags.alreadyAdded') : undefined"
-            :enter="index === 0 && hasQuery"
+            :enter="!pending && index === 0 && hasQuery"
           />
         </div>
       </div>

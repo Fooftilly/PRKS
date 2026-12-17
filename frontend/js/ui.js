@@ -5906,24 +5906,28 @@ function prksTagAliasesList(tag) {
     return Array.isArray(tag.aliases) ? tag.aliases : [];
 }
 
-function prksTagMatchesQuery(tag, valLower) {
-    if (!valLower) return true;
-    const n = (tag.name || '').toLowerCase();
-    if (n.includes(valLower)) return true;
-    return prksTagAliasesList(tag).some((a) => String(a || '').toLowerCase().includes(valLower));
+/* Tag names and aliases share one identity namespace on the server, so every
+ * tag picker matches them through the same folded key. */
+function prksTagNameKeys(tag) {
+    return [tag.name, ...prksTagAliasesList(tag)].map((value) => prksNameFilterKey(String(value || '')));
 }
 
-function prksTagExactMatch(tag, valLower) {
-    if (!valLower) return false;
-    if ((tag.name || '').trim().toLowerCase() === valLower) return true;
-    return prksTagAliasesList(tag).some((a) => String(a || '').trim().toLowerCase() === valLower);
+function prksTagMatchesQuery(tag, query) {
+    const key = prksNameFilterKey(query || '');
+    return !key || prksTagNameKeys(tag).some((name) => name.includes(key));
+}
+
+function prksTagExactMatch(tag, query) {
+    const key = prksNameFilterKey(query || '');
+    return !!key && prksTagNameKeys(tag).includes(key);
 }
 
 /** Dropdown label: highlight alias → canonical when the query matches an alias. */
-function prksTagComboboxLabel(tag, valLower) {
+function prksTagComboboxLabel(tag, query) {
     const name = tag.name || '';
-    if (!valLower) return name;
-    const hit = prksTagAliasesList(tag).find((a) => String(a || '').toLowerCase().includes(valLower));
+    const key = prksNameFilterKey(query || '');
+    if (!key) return name;
+    const hit = prksTagAliasesList(tag).find((a) => prksNameFilterKey(String(a || '')).includes(key));
     if (hit) return String(hit) + ' → ' + name;
     return name;
 }
@@ -6404,19 +6408,16 @@ function formatPersonComboboxSubtitle(p) {
 }
 
 function personMatchesComboboxQuery(p, q) {
-    const val = (q || '').toLowerCase().trim();
-    if (!val) return true;
-    const label = `${p.first_name || ''} ${p.last_name || ''}`.trim().toLowerCase();
-    if (label.includes(val)) return true;
-    if ((p.aliases || '').toLowerCase().includes(val)) return true;
-    if ((p.about || '').toLowerCase().includes(val)) return true;
-    if (Array.isArray(p.assigned_roles) && p.assigned_roles.some((r) => String(r).toLowerCase().includes(val))) {
-        return true;
-    }
-    if (Array.isArray(p.groups) && p.groups.some((g) => (g.name || '').toLowerCase().includes(val))) {
-        return true;
-    }
-    return false;
+    const key = prksNameFilterKey(q || '');
+    if (!key) return true;
+    const has = (value) => prksNameFilterKey(String(value || '')).includes(key);
+    return (
+        has(`${p.first_name || ''} ${p.last_name || ''}`) ||
+        String(p.aliases || '').split(/\r?\n/).some(has) ||
+        has(p.about) ||
+        (Array.isArray(p.assigned_roles) && p.assigned_roles.some(has)) ||
+        (Array.isArray(p.groups) && p.groups.some((g) => has(g.name)))
+    );
 }
 
 const PRKS_INLINE_COMBOBOX_COLLAPSE_MS = 220;
