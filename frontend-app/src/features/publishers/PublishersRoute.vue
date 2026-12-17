@@ -325,7 +325,6 @@ onUnmounted(() => {
           </PrksIconButton>
         </div>
         <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
-          <p class="modal-helper">{{ t('publishers.aliasHelp') }}</p>
           <I18nText tag="p" class="tags-page-alias-panel__for" keypath="aliases.canonical">
             <template #name><strong id="publishers-page-alias-canonical">{{ aliasPublisher.name }}</strong></template>
           </I18nText>
@@ -336,6 +335,7 @@ onUnmounted(() => {
               type="text"
               class="prks-input"
               maxlength="200"
+              enterkeyhint="done"
               :placeholder="t('aliases.newPlaceholder')"
               autocomplete="off"
               :aria-label="t('aliases.new')"
@@ -365,55 +365,58 @@ onUnmounted(() => {
           >
             {{ aliasAddError() }}
           </PrksInlineMessage>
-          <ul id="publishers-page-alias-list" class="tags-page-alias-list">
-            <li v-if="!aliasPublisher.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
-            <li v-for="alias in aliasPublisher.aliases" :key="alias" class="tags-page-alias-list__item">
-              <span class="tags-page-alias-list__text">{{ alias }}</span>
-              <PrksIconButton
-                variant="danger"
-                :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
-                :data-publisher-alias-remove="alias"
-                :label="t('aliases.removeAlias', { alias })"
-                :title="t('aliases.remove')"
-                :busy="actionBusy(`alias-remove:${alias}`)"
-                :busy-label="t('common.status.removing')"
-                :disabled="actionBlocked(`alias-remove:${alias}`)"
-                @click="removeAlias(alias)"
-              >
-                <PrksIcon name="x" size="nav" />
-              </PrksIconButton>
-            </li>
-          </ul>
-          <PrksInlineMessage
-            v-if="aliasRemoveError()"
-            id="publishers-page-alias-remove-error"
-            tone="error"
-            status
-            data-publishers-alias-remove-error
-          >
-            {{ aliasRemoveError() }}
-          </PrksInlineMessage>
-          <div class="tags-page-alias-delete">
-            <PrksButton
-              id="publishers-page-delete-btn"
-              icon="trash"
-              variant="quiet-danger"
-              :busy="actionBusy('delete')"
-              :disabled="actionBlocked('delete')"
-              :busy-label="t('common.status.deleting')"
-              @click="removePublisher"
-            >
-              {{ t('publishers.deletePublisher') }}
-            </PrksButton>
+          <div class="tags-page-alias-records">
+            <p class="modal-helper">{{ t('publishers.aliasHelp') }}</p>
+            <ul id="publishers-page-alias-list" class="tags-page-alias-list">
+              <li v-if="!aliasPublisher.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
+              <li v-for="alias in aliasPublisher.aliases" :key="alias" class="tags-page-alias-list__item">
+                <span class="tags-page-alias-list__text">{{ alias }}</span>
+                <PrksIconButton
+                  variant="danger"
+                  :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
+                  :data-publisher-alias-remove="alias"
+                  :label="t('aliases.removeAlias', { alias })"
+                  :title="t('aliases.remove')"
+                  :busy="actionBusy(`alias-remove:${alias}`)"
+                  :busy-label="t('common.status.removing')"
+                  :disabled="actionBlocked(`alias-remove:${alias}`)"
+                  @click="removeAlias(alias)"
+                >
+                  <PrksIcon name="x" size="nav" />
+                </PrksIconButton>
+              </li>
+            </ul>
             <PrksInlineMessage
-              v-if="aliasDeleteError()"
-              id="publishers-page-delete-error"
+              v-if="aliasRemoveError()"
+              id="publishers-page-alias-remove-error"
               tone="error"
               status
-              data-publishers-delete-error
+              data-publishers-alias-remove-error
             >
-              {{ aliasDeleteError() }}
+              {{ aliasRemoveError() }}
             </PrksInlineMessage>
+            <div class="tags-page-alias-delete">
+              <PrksButton
+                id="publishers-page-delete-btn"
+                icon="trash"
+                variant="quiet-danger"
+                :busy="actionBusy('delete')"
+                :disabled="actionBlocked('delete')"
+                :busy-label="t('common.status.deleting')"
+                @click="removePublisher"
+              >
+                {{ t('publishers.deletePublisher') }}
+              </PrksButton>
+              <PrksInlineMessage
+                v-if="aliasDeleteError()"
+                id="publishers-page-delete-error"
+                tone="error"
+                status
+                data-publishers-delete-error
+              >
+                {{ aliasDeleteError() }}
+              </PrksInlineMessage>
+            </div>
           </div>
         </div>
       </div>

@@ -1568,6 +1568,7 @@ export interface MessageParams {
   'personMerge.noName': never
   'personMerge.offlineCopy': never
   'personMerge.openProject': never
+  'personMerge.pickSource': { person: string | number }
   'personMerge.quoted': { value: string | number }
   'personMerge.reading': never
   'personMerge.refusal.closed': never
@@ -1676,14 +1677,17 @@ export interface MessageParams {
   'positions.index.title': never
   'positions.index.unavailable': never
   'processing.card.author': never
+  'processing.card.findFolder': never
   'processing.card.folder': never
   'processing.card.hidePreview': never
   'processing.card.meta': { date: string | number; size: string | number }
+  'processing.card.moreTypes': never
   'processing.card.noFolder': never
   'processing.card.notSet': never
   'processing.card.preview': never
   'processing.card.previewFailed': never
   'processing.card.previewOf': { file: string | number }
+  'processing.card.reuseFolder': { name: string | number }
   'processing.card.saveDraft': never
   'processing.card.saved': never
   'processing.card.saving': never
@@ -2962,6 +2966,7 @@ export interface MessageParams {
   'tags.files': { count: number }
   'tags.filterTargets': never
   'tags.folders': { count: number }
+  'tags.frequent': never
   'tags.merge': never
   'tags.mergeConfirm': { source: string | number; target: string | number }
   'tags.mergeInto': never
@@ -2972,6 +2977,7 @@ export interface MessageParams {
   'tags.mergingBusy': never
   'tags.noMatch': never
   'tags.noResults': never
+  'tags.remaining': never
   'tags.searchTags': never
   'tags.title': never
   'tags.usage': { files: string | number; folders: string | number }
@@ -3251,6 +3257,7 @@ export interface MessageParams {
   'workMerge.notesOf': { title: string | number }
   'workMerge.offlineCopy': never
   'workMerge.openProject': never
+  'workMerge.pickSource': { file: string | number }
   'workMerge.quoted': { value: string | number }
   'workMerge.reading': never
   'workMerge.refusal.blocked': never
@@ -3309,6 +3316,8 @@ export interface MessageParams {
   'workspaces.opened': { name: string | number }
   'workspaces.overview.capReached': never
   'workspaces.overview.close': never
+  'workspaces.overview.empty': never
+  'workspaces.overview.filter': never
   'workspaces.overview.notReady': never
   'workspaces.overview.open': never
   'workspaces.overview.parked': { count: string | number }

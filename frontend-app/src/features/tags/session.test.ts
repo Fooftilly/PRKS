@@ -120,6 +120,23 @@ describe('Tags route bridge', () => {
     expect(mainHost.querySelector('#tags-page-alias-modal')).toBeNull()
   })
 
+  it('ranks frequent tags once and keeps alias search flat', async () => {
+    const el = host()
+    const extra = Array.from({ length: 4 }, (_, n) => ({
+      ...ALPHA, aliases: [], id: 'other' + n, name: 'Other ' + n,
+    }))
+    const tags = [{ ...ALPHA, folder_count: 1 }, BETA, ...extra]
+    presentTags({ owner: owner(), host: el, tags, generation: 1 })
+    await nextTick()
+    expect(el.querySelectorAll('.tags-group')).toHaveLength(2)
+    expect(el.querySelectorAll('[data-tag-nav]')).toHaveLength(6)
+    expect(el.querySelector('[data-tag-nav]')?.textContent).toContain('Beta')
+    filterBy(el, 'latin')
+    await nextTick()
+    expect(el.querySelector('.tags-group')).toBeNull()
+    expect(el.querySelector('[data-tag-nav]')?.textContent).toContain('Alpha')
+  })
+
   it('finds a single alias locally and opens its canonical name in the right pane', async () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate
