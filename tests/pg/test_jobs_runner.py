@@ -11,7 +11,7 @@ from backend.domain.identity.authorization import AccessRefused, Capability
 from backend.jobs import queue
 from backend.jobs.queue import LeaseLost
 from backend.jobs.runner import JobRun, Outcome, run_job
-from tests.pg.jobs_fixtures import LEASE, NO_BACKOFF, JobsTestCase, set_revision
+from tests.pg.jobs_fixtures import LEASE, NO_BACKOFF, SET_KIND, JobsTestCase, set_revision
 
 INSERT_EFFECT = "INSERT INTO prks.instance_effects (note) VALUES (%s)"
 
@@ -321,7 +321,49 @@ class GrantEventTests(RunnerTestCase):
         with mock.patch.object(security_events, "record") as record:
             outcome = self.run_one(job)
         self.assertEqual(outcome, Outcome.SUCCEEDED, self.row(job.id)["last_error"])
-        self.assertEqual(self.grants(record), [("edit_library", job.created_by, self.lib_a)])
+        owner = self.owner_of(self.lib_a)
+        self.assertEqual(job.created_by, owner)
+        self.assertEqual(self.grants(record), [("edit_library", owner, self.lib_a)])
+
+    def test_a_job_queued_by_a_job_names_the_same_account(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        def chain(run: JobRun) -> None:
+            run.library_command(Capability.EDIT_LIBRARY, lambda scope: queue.enqueue_library_job(
+                scope, SET_KIND, {"scope_id": "a1", "value": 9}))
+
+        self.registry.register("test.chain", chain)
+        self.enqueue_library(kind="test.chain")
+        first = self.claim()
+        assert first is not None
+        self.assertEqual(self.run_one(first), Outcome.SUCCEEDED, self.row(first.id)["last_error"])
+        second = self.claim()
+        assert second is not None
+        owner = self.owner_of(self.lib_a)
+        self.assertEqual((second.kind, second.created_by), (SET_KIND, owner))
+        with mock.patch.object(security_events, "record") as record:
+            self.assertEqual(self.run_one(second), Outcome.SUCCEEDED, self.row(second.id)["last_error"])
+        self.assertEqual(self.grants(record), [("edit_library", owner, self.lib_a)])
+
+    def test_a_host_queued_job_names_no_account(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        def enqueue(tx: Any) -> Any:
+            row = tx.execute("SELECT epoch FROM prks.libraries WHERE id = %s FOR SHARE", (self.lib_a,)).fetchone()
+            return queue.enqueue_library_job_for_host(tx, self.lib_a, int(row["epoch"]), SET_KIND,
+                                                      {"scope_id": "a1", "value": 3})
+
+        self.db.command(enqueue)
+        job = self.claim()
+        assert job is not None
+        self.assertIsNone(job.created_by)
+        with mock.patch.object(security_events, "record") as record:
+            self.assertEqual(self.run_one(job), Outcome.SUCCEEDED, self.row(job.id)["last_error"])
+        self.assertEqual(self.grants(record), [("edit_library", None, self.lib_a)])
 
     def test_a_fenced_attempt_records_no_grant(self) -> None:
         from unittest import mock

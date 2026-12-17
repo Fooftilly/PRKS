@@ -255,17 +255,18 @@ def enqueue_library_job(
     priority: int = 0,
     delay: timedelta = timedelta(0),
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
-    created_by: Optional[str] = None,
 ) -> Optional[uuid.UUID]:
     """Enqueue a job of the scope's Library inside a ``library_command``.
 
     The job records the epoch the command checked (``scope.epoch``), so a
     restore that advances the epoch fences it: it is never claimed, and its
-    handler's commands are refused (§11.4). Returns ``None`` on a dedupe hit.
+    handler's commands are refused (§11.4). It records ``scope.actor`` as
+    ``created_by``: a job queued by a job names the same account. Returns
+    ``None`` on a dedupe hit.
     """
     params = _job_params(
         kind=kind, payload=payload, dedupe_key=dedupe_key, singleton_key=singleton_key,
-        priority=priority, delay=delay, max_attempts=max_attempts, created_by=created_by,
+        priority=priority, delay=delay, max_attempts=max_attempts, created_by=scope.actor,
     )
     row = scope.execute(_INSERT_SQL, {**params, "library_epoch": scope.epoch}).fetchone()
     if row is None:
