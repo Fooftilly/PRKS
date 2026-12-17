@@ -917,17 +917,19 @@ _Due = tuple[_Key, int, datetime, datetime]
 
 
 class _Repeats:
-    """The file takes at most ``REPEAT_BURST`` events with the same fields per ``REPEAT_WINDOW_SECONDS``.
+    """The file takes at most ``REPEAT_BURST`` events with the same fields per window.
 
-    The rest of the window becomes one line with ``repeated`` and ``since``,
-    written when the window ends, so a flood of one event cannot fill the
-    day's share. stderr keeps every event. A key past ``REPEAT_KEYS_MAX`` is
-    written every time.
+    The window is ``REPEAT_WINDOW_SECONDS``, or ``ANONYMOUS_REPEAT_WINDOW_SECONDS``
+    for a request refused before admission. The rest of the window becomes one
+    line with ``repeated`` and ``since``, written when the window ends, so a
+    flood of one event cannot fill the day's share. stderr keeps every event.
+    A key past ``REPEAT_KEYS_MAX`` is written every time.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._windows: dict[_Key, _Window] = {}
+        # One dict per window length, each in the order its windows started.
+        self._lanes: dict[float, dict[_Key, _Window]] = {}
         # Batches an event's writer took and has not written yet; the exit flush writes those left.
         self._taken: dict[int, list[_Due]] = {}
         # Batches a writer gave back unwritten; the next take or event writer takes them first.
@@ -945,11 +947,12 @@ class _Repeats:
         with self._lock:
             mono = _monotonic()
             token = self._hold(self._take_returned() + self._due(mono))
-            window = self._windows.get(key)
+            lane = self._lanes.setdefault(_window_seconds(key), {})
+            window = lane.get(key)
             if window is None:
-                if len(self._windows) >= REPEAT_KEYS_MAX:
+                if sum(map(len, self._lanes.values())) >= REPEAT_KEYS_MAX:
                     return True, token
-                window = self._windows[key] = _Window(mono)
+                window = lane[key] = _Window(mono)
             if window.written < REPEAT_BURST:
                 window.written += 1
                 return True, token
@@ -1025,14 +1028,15 @@ class _Repeats:
 
     def _due(self, mono: float) -> list[_Due]:
         due: list[_Due] = []
-        # Windows are kept in the order they started, so the ended ones come first.
-        while self._windows:
-            key, window = next(iter(self._windows.items()))
-            if mono - window.started < REPEAT_WINDOW_SECONDS:
-                break
-            if window.left_out and window.first is not None and window.last is not None:
-                due.append((key, window.left_out, window.first, window.last))
-            del self._windows[key]
+        for length, lane in self._lanes.items():
+            # The ended windows of a lane come first.
+            while lane:
+                key, window = next(iter(lane.items()))
+                if mono - window.started < length:
+                    break
+                if window.left_out and window.first is not None and window.last is not None:
+                    due.append((key, window.left_out, window.first, window.last))
+                del lane[key]
         return due
 
     def _wake_flusher(self) -> None:
@@ -1047,7 +1051,7 @@ class _Repeats:
             self._flusher = flusher
 
     def _next_end(self) -> Optional[float]:
-        ends = [w.started + REPEAT_WINDOW_SECONDS for w in self._windows.values() if w.left_out]
+        ends = [w.started + length for length, lane in self._lanes.items() for w in lane.values() if w.left_out]
         if self._returned:
             ends.append(self._retry_at)
         return min(ends) if ends else None
@@ -1067,10 +1071,19 @@ class _Repeats:
 
 
 REPEAT_WINDOW_SECONDS = 60.0
+# Anyone can cause a refusal before admission: a day of them must stay a small part of the smallest daily share.
+ANONYMOUS_REPEAT_WINDOW_SECONDS = 3600.0
 REPEAT_RETRY_SECONDS = 1.0
 REPEAT_BURST = 20
 REPEAT_KEYS_MAX = 4096
 _REPEATS = _Repeats()
+
+
+def _window_seconds(key: _Key) -> float:
+    event, _outcome, _reason, actor, _target, _library = key
+    if event == Event.REQUEST_REFUSED.value and actor is None:
+        return ANONYMOUS_REPEAT_WINDOW_SECONDS
+    return REPEAT_WINDOW_SECONDS
 
 
 def _repeat_lines(due: list[_Due]) -> list[str]:
