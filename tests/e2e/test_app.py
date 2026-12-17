@@ -1851,11 +1851,13 @@ class FolderPanelFilingTests(_BrowserE2E):
             held.append(route)
 
         page.route(catalogue, hold_catalogue)
+        # The request event comes before the route callback: wait for the held route itself.
+        page.expose_function("__prksHeldCatalogue", lambda: bool(held))
         try:
             page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
-            # The editor's own catalogue read is intercepted before the route goes.
             with page.expect_request(catalogue):
                 page.locator("#prks-folder-parent-edit-btn").click()
+            wait_for_async(page, "() => window.__prksHeldCatalogue()", message="the editor's catalogue read was not held")
             search = page.locator("#prks-folder-parent-search")
             search.fill("marsh")
             search.evaluate("el => el.blur()")
@@ -2187,10 +2189,9 @@ class FolderPanelFilingTests(_BrowserE2E):
         search.fill("Related")
         page.wait_for_function("() => Array.isArray(window.__staleRows)")
         # The held answer still shows the Work outside this Folder.
-        self.assertEqual(
-            page.evaluate("id => window.__staleRows.find(row => row.id === id)?.folder_id || null", server.ids["work_b"]),
-            None,
-        )
+        stale_row = page.evaluate("id => window.__staleRows.find(row => row.id === id) || null", server.ids["work_b"])
+        self.assertIsNotNone(stale_row)
+        self.assertFalse(stale_row.get("folder_id"))
         page.evaluate("() => window.__releaseAdd()")
         wait_for_async(
             page,
