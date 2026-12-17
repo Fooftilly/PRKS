@@ -203,6 +203,20 @@ class FollowerTests(unittest.TestCase):
 
         self.assertEqual([json.loads(line)["event"] for line in self.forwarded()], ["setup.complete"])
 
+    def test_a_numbered_copy_after_the_clock_went_back_is_forwarded_once(self) -> None:
+        _emit(_writer(self.path, "2026-12-14"), "account.setup_code", "admin")
+        self.follower.poll()
+        _emit(_writer(self.path, "2026-12-15"), "member.add", "admin")
+        _emit(_writer(self.path, "2026-12-14"), "member.remove", "admin")
+        _emit(_writer(self.path, "2026-12-15"), "account.password_reset", "admin")
+        for _ in range(3):
+            self.follower.poll()
+
+        self.assertTrue(os.path.exists(self.path + ".2026-12-14.2"))
+        # Copies are read by day, then copy number: the 2026-12-14 copy comes first, whatever was renamed first.
+        self.assertEqual([json.loads(line)["event"] for line in self.forwarded()],
+                         ["account.setup_code", "member.remove", "member.add", "account.password_reset"])
+
 
 if __name__ == "__main__":
     unittest.main()

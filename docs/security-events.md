@@ -245,7 +245,9 @@ line of every process, which goes to the file only. It reads under a shared
 lock on `prks-security.log.lock` and passes on a line only when its newline
 is written, so a line that a crash cut short is never sent. After a
 rotation, it sends the rest of the renamed file, then each copy renamed
-since, oldest day first, then the new file. Command results, such as
+since, oldest day first, then the new file. After the clock went back, a
+copy of an earlier day can hold later lines, so lines can arrive out of
+write order; each line still arrives once, with its own `time`. Command results, such as
 a one-time code, go to the operator's terminal only. The service has no
 network. It starts each time with the whole current file, so the collector
 can receive an admin line twice. A second copy is identical to the first, to
