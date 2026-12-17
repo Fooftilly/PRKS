@@ -1,9 +1,13 @@
-"""A PostgreSQL server that fails the TLS check is a ``control.refused`` event (#1787, ASVS 16.3.4)."""
+"""A PostgreSQL connection libpq refuses for TLS is a ``control.refused`` event (#1787, ASVS 16.3.4).
+
+The fake servers make the bundled libpq refuse for real, so a libpq whose text changes fails here.
+"""
 
 from __future__ import annotations
 
 import datetime as dt
 import ipaddress
+import locale
 import os
 import socket
 import ssl
@@ -100,7 +104,7 @@ class _FakeServer:
                 try:
                     conn.recv(8)
                     if self.reply == b"silent":
-                        self.stop.wait(5)
+                        self.stop.wait(3)
                         continue
                     conn.sendall(self.reply)
                     if self.reply == b"S-tls1.1":
@@ -110,6 +114,12 @@ class _FakeServer:
                             warnings.simplefilter("ignore", DeprecationWarning)  # an old protocol on purpose
                             old.minimum_version = old.maximum_version = ssl.TLSVersion.TLSv1_1
                         with old.wrap_socket(conn, server_side=True) as tls:
+                            tls.recv(1)
+                    elif self.reply == b"S-tls1.2":
+                        capped = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                        capped.load_cert_chain(*self.pair)
+                        capped.maximum_version = ssl.TLSVersion.TLSv1_2
+                        with capped.wrap_socket(conn, server_side=True) as tls:
                             tls.recv(1)
                     elif self.reply == b"S":
                         with self.context.wrap_socket(conn, server_side=True) as tls:
@@ -132,154 +142,70 @@ class DatabaseTlsCheckTests(unittest.TestCase):
         self.cert, self.key = self_signed(served)
         self.untrusted_root, _ = self_signed(other)
 
-    def conninfo(self, server: _FakeServer, root: str, sslmode: str = "verify-full",
-                 host: Optional[str] = None) -> str:
-        return (f"host={host or '127.0.0.1'} port={server.port} dbname=prks user=prks "
-                f"sslmode={sslmode} sslrootcert={root} connect_timeout=5")
+    def conninfo(self, server: _FakeServer, root: str, extra: str = "") -> str:
+        return (f"host=127.0.0.1 port={server.port} dbname=prks user=prks sslmode=verify-full "
+                f"sslrootcert={root} connect_timeout=2 {extra}")
 
-    def assert_tls_event(self) -> None:
+    def connect(self, conninfo: str, **ids: Optional[str]) -> None:
+        with self.assertRaises(psycopg.OperationalError):
+            tls_check.connect(conninfo, **ids)
+
+    def assert_tls_event(self, actor: Optional[str] = None, library: Optional[str] = None) -> None:
         self.record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls",
-                                            actor=None, library=None)
+                                            actor=actor, library=library)
 
-    def test_a_certificate_the_root_does_not_sign(self) -> None:
-        server = _FakeServer(self, b"S", self.cert, self.key)
-        conninfo = self.conninfo(server, self.untrusted_root)
-        self.assertTrue(tls_check.server_fails_tls(conninfo))
-        tls_check.record_tls_failure(conninfo)
-        self.assert_tls_event()
-
-    def test_a_server_that_refuses_tls(self) -> None:
-        server = _FakeServer(self, b"N", self.cert, self.key)
-        self.assertTrue(tls_check.server_fails_tls(self.conninfo(server, self.cert)))
-
-    def test_libpq_defaults_from_the_environment_apply(self) -> None:
-        server = _FakeServer(self, b"S", self.cert, self.key)
-        conninfo = f"host=127.0.0.1 port={server.port} dbname=prks user=prks connect_timeout=5"
-        with mock.patch.dict(os.environ, {"PGSSLMODE": "verify-full", "PGSSLROOTCERT": self.untrusted_root}):
-            self.assertTrue(tls_check.server_fails_tls(conninfo))
-        with mock.patch.dict(os.environ, {"PGSSLMODE": "verify-full", "PGSSLROOTCERT": self.cert}):
-            self.assertFalse(tls_check.server_fails_tls(conninfo))
-        with mock.patch.dict(os.environ, {"PGSSLMODE": "verify-full", "PGSSLROOTCERT": self.cert}):
-            self.assertTrue(tls_check.server_fails_tls(conninfo + f" sslrootcert={self.untrusted_root}"))
-
-    def test_a_certificate_for_another_host_name(self) -> None:
-        server = _FakeServer(self, b"S", self.cert, self.key)
-        self.assertTrue(tls_check.server_fails_tls(
-            self.conninfo(server, self.cert, host="localhost") + " hostaddr=127.0.0.1"))
-
-    def test_a_verified_certificate_is_no_event(self) -> None:
-        server = _FakeServer(self, b"S", self.cert, self.key)
-        conninfo = self.conninfo(server, self.cert)
-        self.assertFalse(tls_check.server_fails_tls(conninfo))
-        tls_check.record_tls_failure(conninfo)
-        self.record.assert_not_called()
-
-    def test_only_verify_full_is_checked(self) -> None:
-        server = _FakeServer(self, b"N", self.cert, self.key)
-        for mode in ("disable", "prefer", "require", "verify-ca"):
-            with self.subTest(mode=mode):
-                self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, self.cert, sslmode=mode)))
-
-    def test_a_socket_host_and_an_unreadable_root_are_no_event(self) -> None:
-        self.assertFalse(tls_check.server_fails_tls(
-            "host=/tmp port=5432 dbname=prks sslmode=verify-full sslrootcert=/nonexistent"))
-        server = _FakeServer(self, b"N", self.cert, self.key)
-        self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, "/nonexistent/root.crt")))
-
-    def test_a_closed_port_is_no_event(self) -> None:
-        with socket.create_server(("127.0.0.1", 0)) as unused:
-            port = unused.getsockname()[1]
-        self.assertFalse(tls_check.server_fails_tls(
-            f"host=127.0.0.1 port={port} sslmode=verify-full sslrootcert={self.cert}"))
-
-    def test_a_silent_server_is_no_event(self) -> None:
-        server = _FakeServer(self, b"silent", self.cert, self.key)
-        with mock.patch.object(tls_check, "CHECK_SECONDS", 0.5):
-            self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, self.cert)))
-
-    def test_a_reply_other_than_s_or_n_is_no_event(self) -> None:
-        for reply in (b"", b"E"):
-            with self.subTest(reply=reply):
-                server = _FakeServer(self, reply, self.cert, self.key)
-                self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, self.cert)))
-
-    def test_a_handshake_the_server_fails_after_s(self) -> None:
-        server = _FakeServer(self, b"S-tls1.1", self.cert, self.key)
-        self.assertTrue(tls_check.server_fails_tls(self.conninfo(server, self.cert)))
-
-    def test_connect_names_the_actor_and_library(self) -> None:
-        server = _FakeServer(self, b"S", self.cert, self.key)
-        with self.assertRaises(psycopg.OperationalError):
-            tls_check.connect(self.conninfo(server, self.untrusted_root), actor="U-1", library="L-1")
-        self.record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls",
-                                            actor="U-1", library="L-1")
-
-    def test_a_connection_libpq_refuses_records_the_event_and_raises(self) -> None:
-        server = _FakeServer(self, b"S", self.cert, self.key)
-        with self.assertRaises(psycopg.OperationalError):
-            tls_check.connect(self.conninfo(server, self.untrusted_root))
-        self.assert_tls_event()
-
-    def test_the_pool_connection_class_records_the_event_and_raises(self) -> None:
-        server = _FakeServer(self, b"S", self.cert, self.key)
-        with self.assertRaises(psycopg.OperationalError):
-            tls_check.PooledConnection.connect(self.conninfo(server, self.untrusted_root))
-        self.assert_tls_event()
-
-    def test_a_failed_check_never_raises_and_logs_only_the_error_type(self) -> None:
-        with mock.patch.object(tls_check, "server_fails_tls", side_effect=RuntimeError("secret-text")), \
-                self.assertLogs(tls_check.LOGGER, "WARNING") as logs:
-            tls_check.record_tls_failure("host=127.0.0.1 sslmode=verify-full password=secret-text")
-        self.record.assert_not_called()
-        self.assertEqual(logs.output, ["WARNING:backend.db.tls_check:database_tls_check_failed error=RuntimeError"])
-
-    def crl_server(self, revoked: bool) -> tuple[_FakeServer, str, str]:
+    def test_libpq_tls_refusals_are_events(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        ca, leaf, key, crl = _ca_leaf_and_crl(directory.name, revoked)
-        return _FakeServer(self, b"S", leaf, key), ca, crl
+        ca, leaf, leaf_key, crl = _ca_leaf_and_crl(directory.name, revoked=True)
+        cases = (
+            ("untrusted certificate", b"S", self.cert, self.key, self.untrusted_root, ""),
+            ("server refuses TLS", b"N", self.cert, self.key, self.cert, ""),
+            ("another host name", b"S", self.cert, self.key, self.cert, "host=localhost hostaddr=127.0.0.1"),
+            ("protocol version", b"S-tls1.1", self.cert, self.key, self.cert, ""),
+            ("below the connection's minimum version", b"S-tls1.2", self.cert, self.key, self.cert,
+             "ssl_min_protocol_version=TLSv1.3"),
+            ("direct TLS to a plain server", b"S", self.cert, self.key, self.cert, "sslnegotiation=direct"),
+            ("revoked certificate", b"S", leaf, leaf_key, ca, f"sslcrl={crl}"),
+        )
+        for name, reply, cert, key, root, extra in cases:
+            with self.subTest(name):
+                self.record.reset_mock()
+                self.connect(self.conninfo(_FakeServer(self, reply, cert, key), root, extra))
+                self.assert_tls_event()
 
-    def test_a_revoked_certificate_in_the_named_crl(self) -> None:
-        server, ca, crl = self.crl_server(revoked=True)
-        self.assertTrue(tls_check.server_fails_tls(self.conninfo(server, ca) + f" sslcrl={crl}"))
-        self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, ca)))
+    def test_other_connection_failures_are_no_events(self) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as unused:
+            closed_port = unused.getsockname()[1]
+        cases = (
+            ("verified, then the server hangs up", b"S", self.cert, ""),
+            ("TLS 1.2 within the connection's bounds", b"S-tls1.2", self.cert, ""),
+            ("server error during the TLS request", b"E", self.cert, ""),
+            ("server closes before replying", b"", self.cert, ""),
+            ("server stays silent", b"silent", self.cert, ""),
+            ("root file missing", b"S", "/nonexistent/root.crt", ""),
+        )
+        for name, reply, root, extra in cases:
+            with self.subTest(name):
+                self.record.reset_mock()
+                self.connect(self.conninfo(_FakeServer(self, reply, self.cert, self.key), root, extra))
+                self.record.assert_not_called()
+        self.connect(f"host=127.0.0.1 port={closed_port} sslmode=verify-full sslrootcert={self.cert}")
+        self.record.assert_not_called()
 
-    def test_a_crl_that_revokes_nothing_passes(self) -> None:
-        server, ca, crl = self.crl_server(revoked=False)
-        self.assertFalse(tls_check.server_fails_tls(self.conninfo(server, ca) + f" sslcrl={crl}"))
-
-    def test_the_default_crl_of_libpq_applies(self) -> None:
-        server, ca, crl = self.crl_server(revoked=True)
-        home = tempfile.TemporaryDirectory()
-        self.addCleanup(home.cleanup)
-        os.mkdir(os.path.join(home.name, ".postgresql"))
-        os.rename(crl, os.path.join(home.name, ".postgresql", "root.crl"))
-        with mock.patch.dict(os.environ, {"HOME": home.name}):
-            self.assertTrue(tls_check.server_fails_tls(self.conninfo(server, ca)))
-
-    def test_one_deadline_covers_every_host(self) -> None:
-        clock = iter([0.0, 0.0, 4.0, 6.0])
-        timeouts: list[float] = []
-
-        def silent(address: tuple[str, int], timeout: float) -> socket.socket:
-            timeouts.append(timeout)
-            raise TimeoutError()
-
-        with mock.patch.object(tls_check.time, "monotonic", lambda: next(clock)), \
-                mock.patch.object(tls_check.socket, "create_connection", silent):
-            self.assertFalse(tls_check.server_fails_tls(
-                f"host=127.0.0.1,127.0.0.2,127.0.0.3 port=5432 sslmode=verify-full sslrootcert={self.cert}"))
-        self.assertEqual(timeouts, [tls_check.CHECK_SECONDS, tls_check.CHECK_SECONDS - 4.0])
+    def test_connect_names_the_actor_and_library(self) -> None:
+        self.connect(self.conninfo(_FakeServer(self, b"N", self.cert, self.key), self.cert),
+                     actor="U-1", library="L-1")
+        self.assert_tls_event("U-1", "L-1")
 
     def test_a_wait_records_one_event(self) -> None:
-        server = _FakeServer(self, b"S", self.cert, self.key)
-        conninfo = self.conninfo(server, self.untrusted_root)
+        conninfo = self.conninfo(_FakeServer(self, b"N", self.cert, self.key), self.cert)
         recorded: set[str] = set()
         for _ in range(3):
             with tls_check.tls_failures_once(recorded):
-                tls_check.record_tls_failure(conninfo)
+                self.connect(conninfo)
         self.assert_tls_event()
-        tls_check.record_tls_failure(conninfo)
+        self.connect(conninfo)
         self.assertEqual(self.record.call_count, 2)
 
     def test_the_pool_and_the_lock_connection_record_the_event(self) -> None:
@@ -295,6 +221,9 @@ class DatabaseTlsCheckTests(unittest.TestCase):
             with database.session_lock("prks-test"):
                 pass
         self.assert_tls_event()
+
+    def test_a_process_keeps_libpq_messages_untranslated(self) -> None:
+        self.assertEqual(locale.setlocale(locale.LC_MESSAGES), "C")
 
 
 if __name__ == "__main__":

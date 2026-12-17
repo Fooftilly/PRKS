@@ -191,7 +191,7 @@ def _fail_run(conninfo: str, library_id: str, run_id: uuid.UUID, reason: str, me
               originator: Optional[str]) -> None:
     """Mark the run failed on a fresh connection; best effort, recovery handles the rest."""
     try:
-        # The run's own connection already had its TLS failure checked.
+        # The run's own connection already recorded a TLS refusal.
         with psycopg.connect(conninfo, autocommit=True) as conn, conn.transaction():
             enter_library(conn, library_id)
             conn.execute(_FAIL_SQL, (reason[:64], message, run_id))

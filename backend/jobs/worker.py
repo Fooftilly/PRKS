@@ -98,8 +98,7 @@ LISTEN_APPLICATION_NAME = "prks-worker-listen"
 
 _PRUNE_KINDS = (PRUNE_KIND, identity_cleanup.KIND)
 
-# A listener connect gives up after this many seconds (a failed connect adds
-# at most tls_check.CHECK_SECONDS for its TLS check), and a stop waits at
+# A listener connect gives up after this many seconds, and a stop waits at
 # most _LISTEN_CLOSE_WAIT for the listener thread: a hung connect never holds
 # a stop (the thread is a daemon and exits once its connect returns).
 LISTEN_CONNECT_TIMEOUT = 10
