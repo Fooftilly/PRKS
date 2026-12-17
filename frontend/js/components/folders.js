@@ -1148,9 +1148,13 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                     // The folder exists now: a failed filing retries against it with Set folder.
                     folderRows = [...folderRows, { id: newId, title: rawQ, parent_id: null }];
                     choices = prksFolderChoices(folderRows, new Set());
+                    // A list reopened during the save still offers to create rawQ.
                     if (input.value.trim() === rawQ && !hidden.value) {
                         hidden.value = newId;
                         prksApplyWorkFolderOfflineState(ctx);
+                        prksHideInlineComboboxResults(results);
+                    } else if (results.classList.contains('is-open')) {
+                        render();
                     }
                     try {
                         await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));

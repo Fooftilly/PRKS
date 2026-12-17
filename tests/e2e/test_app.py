@@ -1594,6 +1594,49 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["strasse"])
         self.assertEqual(page.evaluate("() => window.__creates"), 0)
 
+    def test_work_folder_drops_the_create_row_reopened_while_the_folder_saves(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.evaluate(
+            """() => {
+                const create = window.createFolder;
+                window.__creates = [];
+                window.__createCalls = 0;
+                let release;
+                window.__releaseCreate = new Promise(resolve => { release = resolve; });
+                window.__letCreateFinish = release;
+                window.createFolder = (...args) => (window.__createCalls += 1, window.__releaseCreate)
+                    .then(() => create(...args))
+                    .then(id => { window.__creates.push(id); return id; });
+                const file = window.patchWorkFolder;
+                window.__filings = [];
+                window.patchWorkFolder = (workId, folderId, ...rest) => {
+                    window.__filings.push(folderId);
+                    if (window.__filings.length === 1) return Promise.reject(new Error('Filing refused'));
+                    return file(workId, folderId, ...rest);
+                };
+            }"""
+        )
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        results = page.locator("#prks-work-folder-results")
+        results.locator(".result-item--create").wait_for()
+        search.press("Enter")
+        search.press("ArrowDown")
+        results.locator(".result-item--create").wait_for()
+        page.evaluate("() => window.__letCreateFinish()")
+        page.locator("#prks-work-folder-status", has_text="Folder created. Could not set it.").wait_for()
+        created = page.evaluate("() => window.__creates")
+        self.assertEqual(len(created), 1)
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), created[0])
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        # The Create row calls createFolder synchronously from its mousedown.
+        search.press("Enter")
+        self.assertEqual(page.evaluate("() => window.__createCalls"), 1)
+        self.assertEqual(page.evaluate("() => window.__filings"), created)
+
     def test_move_folder_results_stay_closed_when_focus_left_before_the_catalogue(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         catalogue = re.compile(r".*/api/folders(\?.*)?$")
