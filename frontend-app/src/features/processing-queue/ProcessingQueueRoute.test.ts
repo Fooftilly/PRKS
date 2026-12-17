@@ -191,16 +191,17 @@ describe('Processing queue page', () => {
       await view.get('[data-processing-import-selected]').trigger('click')
       const back = view.get<HTMLButtonElement>('[data-processing-previous]').element
       const next = view.get<HTMLButtonElement>('[data-processing-next]').element
-      const selectAll = view.get<HTMLInputElement>('[data-processing-select-all]').element
+      const upload = view.get<HTMLButtonElement>('[data-processing-upload]').element
+      expect(view.get<HTMLInputElement>('[data-processing-select-all]').element.disabled).toBe(true)
       next.focus()
       next.click()
       await flushPromises()
       expect(view.get('[aria-current="true"]').text()).toContain('b.pdf')
-      if (!focusNext) selectAll.focus()
+      if (!focusNext) upload.focus()
       finish()
       await flushPromises()
       expect(next.disabled).toBe(true)
-      expect(document.activeElement).toBe(focusNext ? back : selectAll)
+      expect(document.activeElement).toBe(focusNext ? back : upload)
       view.unmount()
     }
   })
