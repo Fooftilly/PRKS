@@ -1023,6 +1023,12 @@ function prksRefreshOwnedWorkFolder(ctx, work) {
     }
 }
 
+// The panel holds one Work folder editor; replacing the panel releases its sync subscription.
+let prksWorkFolderEditorRelease = null;
+function prksReleaseWorkFolderEditor() {
+    if (prksWorkFolderEditorRelease) prksWorkFolderEditorRelease();
+}
+
 async function mountFolderAttachControlsForWork(work, ownerCtx) {
     const wid = work && work.id ? String(work.id) : '';
     if (!wid) return;
@@ -1176,7 +1182,8 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     function dropRefusedCreate(folderId, refusal) {
         created.delete(folderId);
         folderRows = refusal.rows || folderRows.filter(row => row && row.id !== folderId);
-        if (refusal.rows) catalogued = true;
+        // Kept rows predate the refusal, so they cannot show that a typed title is free.
+        catalogued = !!refusal.rows;
         choices = prksFolderChoices(folderRows, new Set());
         if (hidden.value === folderId) {
             hidden.value = '';
@@ -1294,14 +1301,22 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     }
     // A create that sync refuses later leaves the choices once the queue settles.
     if (typeof prksSync !== 'undefined' && prksSync && typeof prksSync.subscribe === 'function') {
+        prksReleaseWorkFolderEditor();
         const stop = prksSync.subscribe(() => {
             if (!editorStill()) {
-                stop();
+                release();
                 return;
             }
             if (created.size) void recheckRefusedCreates();
         });
-        if (ctx && typeof ctx.registerCleanup === 'function') ctx.registerCleanup(stop);
+        let unregister = () => {};
+        function release() {
+            if (prksWorkFolderEditorRelease === release) prksWorkFolderEditorRelease = null;
+            unregister();
+            stop();
+        }
+        prksWorkFolderEditorRelease = release;
+        if (ctx && typeof ctx.registerCleanup === 'function') unregister = ctx.registerCleanup(release) || (() => {});
     }
 
     setBtn.onclick = async () => {
@@ -1363,6 +1378,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
 window.renderFolderAttachControlsHtml = renderFolderAttachControlsHtml;
 window.mountFolderAttachControlsForWork = mountFolderAttachControlsForWork;
+window.prksReleaseWorkFolderEditor = prksReleaseWorkFolderEditor;
 window.prksRefreshOwnedWorkFolder = prksRefreshOwnedWorkFolder;
 window.prksFolderRowLabel = prksFolderRowLabel;
 window.prksFolderRowLabeler = prksFolderRowLabeler;

@@ -1819,12 +1819,15 @@ class FolderPanelFilingTests(_BrowserE2E):
             self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
             retry = page.locator(".prks-work-folder-card button", has_text="Retry")
             retry.wait_for()
-            # The refused Folder left the kept choices.
+            # The refused Folder left the kept choices, which cannot show that "Tidal" is free.
             search.fill("Tidal")
             results = page.locator("#prks-work-folder-results")
-            results.locator(".result-item--create").wait_for()
+            status.filter(has_text="Could not load folders.").wait_for()
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
             self.assertEqual(results.locator(".folder-choice strong", has_text=re.compile("^Tidal$")).count(), 0)
-            self.assertNotEqual(page.locator("#prks-work-folder-id").input_value(), refused)
+            search.press("ArrowDown")
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
             retry.click()
             retry.wait_for(state="detached")
             self.assertTrue(status.inner_text().startswith("Could not create folder."))
@@ -1835,10 +1838,33 @@ class FolderPanelFilingTests(_BrowserE2E):
             search.press("ArrowDown")
             search.press("Enter")
             self.assertEqual(page.locator("#prks-work-folder-id").input_value(), tidal)
+            self.assertEqual(
+                page.evaluate(
+                    "async () => (await prksReadDurableOperations())"
+                    ".filter(op => op.operation === 'CREATE_FOLDER').map(op => op.entity_id)"
+                ),
+                [refused],
+            )
         finally:
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
+
+    def test_work_folder_editor_reopened_keeps_one_tab_cleanup(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        edit = page.locator("#prks-work-folder-edit-btn")
+        cleanups = "() => prksGetFocusedTabContext().cleanupCallbacks.size"
+        counts = []
+        edit.click()
+        for _ in range(5):
+            page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+            counts.append(page.evaluate(cleanups))
+            edit.click()
+            page.locator("#prks-work-folder-search").wait_for(state="detached")
+            edit.click()
+        # The first open also mounts panel parts that stay with the tab.
+        self.assertEqual(len(set(counts[1:])), 1, counts)
 
     def test_work_folder_drops_a_create_that_sync_refuses_after_its_filing_failed(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
