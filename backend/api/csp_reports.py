@@ -3,8 +3,8 @@
 Public: a browser sends reports without a session. A report becomes one
 ``csp.violation`` security event that names only the violated directive,
 never a URL, a sample or a source position, since those can hold page or
-research text. At most :data:`REPORTS_PER_MINUTE` reports per process are
-recorded; the rest are answered alike and counted in the error log.
+research text. At most :data:`REPORTS_PER_WINDOW` reports per process and
+hour are recorded; the rest are answered alike and counted in the error log.
 """
 
 from __future__ import annotations
@@ -31,8 +31,9 @@ LOGGER = logging.getLogger("prks.server")
 PATH = "/csp-report"
 ENDPOINT = "csp"
 MAX_REPORT_BYTES = 16 * 1024
-REPORTS_PER_MINUTE = 60
-WINDOW_SECONDS = 60.0
+# Anyone can send reports: a day of them must stay a small part of the smallest daily log share.
+REPORTS_PER_WINDOW = 60
+WINDOW_SECONDS = 3600.0
 
 # report-uri sends application/csp-report; report-to sends application/reports+json.
 _LEGACY = "application/csp-report"
@@ -45,7 +46,7 @@ _DIRECTIVES = frozenset({
 
 
 class _Budget:
-    """A fixed one-minute window per process: enough to see a pattern, too few to fill the log."""
+    """A fixed one-hour window per process: enough to see a pattern, too few to fill the log."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic,
                  timer: Callable[[float, Callable[[], None]], Any] = threading.Timer) -> None:
@@ -63,7 +64,7 @@ class _Budget:
             if now - self._start >= WINDOW_SECONDS:
                 ended, self._dropped = self._dropped, 0
                 self._start, self._used = now, 0
-            if self._used < REPORTS_PER_MINUTE:
+            if self._used < REPORTS_PER_WINDOW:
                 self._used += 1
                 taken = True
             else:

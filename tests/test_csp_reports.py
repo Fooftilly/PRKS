@@ -177,27 +177,27 @@ class CspReportTests(unittest.TestCase):
         self.assertEqual(self.record.call_count, 0)
         self.assertEqual(csp_reports._BUDGET._used, 0)
 
-    def test_reports_past_the_minute_budget_are_answered_and_not_recorded(self) -> None:
+    def test_reports_past_the_hour_budget_are_answered_and_not_recorded(self) -> None:
         now = [0.0]
         with patch.object(csp_reports, "_BUDGET", csp_reports._Budget(clock=lambda: now[0], timer=_Timers())):
-            for _ in range(csp_reports.REPORTS_PER_MINUTE + 5):
+            for _ in range(csp_reports.REPORTS_PER_WINDOW + 5):
                 self.assertEqual(self.post(LEGACY)[0], 204)
-            self.assertEqual(self.record.call_count, csp_reports.REPORTS_PER_MINUTE)
-            now[0] = 61.0
+            self.assertEqual(self.record.call_count, csp_reports.REPORTS_PER_WINDOW)
+            now[0] = 3601.0
             with self.assertLogs("prks.server", "ERROR") as logs:
                 self.assertEqual(self.post(LEGACY)[0], 204)
         self.assertEqual(logs.output, ["ERROR:prks.server:csp_reports_dropped count=5"])
-        self.assertEqual(self.record.call_count, csp_reports.REPORTS_PER_MINUTE + 1)
+        self.assertEqual(self.record.call_count, csp_reports.REPORTS_PER_WINDOW + 1)
 
     def test_drops_are_logged_once_when_the_window_ends_with_no_later_report(self) -> None:
         now, timers = [0.0], _Timers()
         budget = csp_reports._Budget(clock=lambda: now[0], timer=timers)
         with patch.object(csp_reports, "_BUDGET", budget):
             now[0] = 10.0
-            for _ in range(csp_reports.REPORTS_PER_MINUTE + 5):
+            for _ in range(csp_reports.REPORTS_PER_WINDOW + 5):
                 self.assertEqual(self.post(LEGACY)[0], 204)
-        self.assertEqual([delay for delay, _fn in timers.started], [50.0])
-        now[0] = 60.0
+        self.assertEqual([delay for delay, _fn in timers.started], [3590.0])
+        now[0] = 3600.0
         with self.assertLogs("prks.server", "ERROR") as logs:
             timers.started[0][1]()
             budget.take()
@@ -206,13 +206,27 @@ class CspReportTests(unittest.TestCase):
 
     def test_drops_of_the_current_window_are_logged_at_exit(self) -> None:
         budget = csp_reports._Budget(clock=lambda: 0.0, timer=_Timers())
-        for _ in range(csp_reports.REPORTS_PER_MINUTE + 2):
+        for _ in range(csp_reports.REPORTS_PER_WINDOW + 2):
             budget.take()
         with self.assertLogs("prks.server", "ERROR") as logs:
             budget.window_ended()
             budget.close()
             budget.close()
         self.assertEqual(logs.output, ["ERROR:prks.server:csp_reports_dropped count=2"])
+
+    def test_a_day_of_recorded_reports_fits_in_a_small_part_of_the_smallest_daily_share(self) -> None:
+        from backend.runtime import security_events
+
+        token = security_events._REQUEST_ID.set("f" * 32)
+        try:
+            with patch.object(security_events._STATE, "process", "web"):
+                longest = max(len(security_events.line(security_events.Event.CSP_VIOLATION,
+                                                       security_events.Outcome.REFUSED, reason=name).encode())
+                              for name in (*csp_reports._DIRECTIVES, "other"))
+        finally:
+            security_events._REQUEST_ID.reset(token)
+        per_day = 24 * 3600 / csp_reports.WINDOW_SECONDS * csp_reports.REPORTS_PER_WINDOW
+        self.assertLessEqual(per_day * longest, security_events.MIN_DAILY_BYTES / 4)
 
     def test_every_response_names_the_report_endpoint(self) -> None:
         conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)
