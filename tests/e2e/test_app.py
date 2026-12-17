@@ -1383,7 +1383,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.set_viewport_size({"width": 1600, "height": 900})
         page.evaluate("() => prksNavigate('#/folders')")
         library_filter = page.locator("#main-content #prks-folder-library-search")
-        library_filter.wait_for()
+        library_filter.fill("Marsh")
         page.evaluate("id => prksNavigate('#/folders/' + id, { target: 'tile' })", server.ids["source"])
         page.wait_for_function("() => !!window.prksWorkspaceSnapshot()?.secondaryTree?.tabId")
         page.evaluate("() => window.prksWorkspaceFocusTab(window.prksWorkspaceSnapshot().secondaryTree.tabId)")
@@ -1395,7 +1395,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.locator("#prks-folder-library-add-search + .folder-picker__clear").click()
         self.assertTrue(search.evaluate("el => el === document.activeElement && !el.value"))
         self.assertEqual(page.locator("#prks-folder-library-results .folder-choice").count(), 0)
-        self.assertEqual(library_filter.input_value(), "")
+        self.assertEqual(library_filter.input_value(), "Marsh")
 
     def test_folder_library_shows_current_file_matches_only(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
