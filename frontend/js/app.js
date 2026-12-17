@@ -2406,8 +2406,11 @@ async function prksLoadOfflineCacheStatus() {
             }
             if (typeof prksRenderSyncDiagnostics === 'function') await prksRenderSyncDiagnostics(summaryEl, active);
         }
-    } catch (e) {
-        if (active() && summaryEl) summaryEl.textContent = prksI18n.t('settings.offlineCache.loadFailed');
+    } catch (_) {
+        if (!active()) return;
+        // A storage error can contain private Library data.
+        console.warn('PRKS offline diagnostics read failed.');
+        if (summaryEl) summaryEl.textContent = prksI18n.t('settings.offlineCache.loadFailed');
     }
 }
 window.prksLoadOfflineCacheStatus = prksLoadOfflineCacheStatus;

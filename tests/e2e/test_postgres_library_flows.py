@@ -679,6 +679,8 @@ class WorkMergeRedirectTests(unittest.TestCase):
         panel.locator("#prks-offline-cache-refresh-btn").click()
         row = panel.locator('[data-prks-role="merged-change"]')
         row.wait_for(timeout=20000)
+        self.assertEqual(row.get_by_role("link").count(), 1)
+        self.assertNotIn(source, row.inner_text())
         self.assertEqual(row.locator('[data-prks-role="merged-change-target"]').get_attribute("href"),
                          "#/works/" + target)
         context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)

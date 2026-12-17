@@ -634,8 +634,10 @@
         row.dataset.prksRole = merged ? 'merged-change' : 'field-conflict';
         const header = part('prks-sync-review__header', '');
         const state = merged ? t(file ? 'sync.review.fileMerged' : 'sync.review.personMerged') : t('sync.editor.conflict');
-        link.textContent = (label ? label + ' · ' : '') + op.entity_id;
-        header.append(link, part('prks-sync-review__state', state, merged ? 'git-merge' : 'git-compare'));
+        // Merged-away IDs redirect to the kept record. Offer that destination once.
+        const title = merged ? part('prks-sync-review__subject', label || t('sync.review.device')) : link;
+        if (!merged) link.textContent = field + ' · ' + op.entity_id;
+        header.append(title, part('prks-sync-review__state', state, merged ? 'git-merge' : 'git-compare'));
         const panels = part('prks-sync-review__sides', '');
         const error = part('prks-sync-review__error', '');
         error.setAttribute('role', 'alert');
@@ -647,6 +649,7 @@
             button.textContent = caption;
             button.onclick = async () => {
                 if (scopeRetired() || !current()) return;
+                const restoreFocus = row.contains(document.activeElement);
                 const apply = choice === 'apply';
                 const confirmed = typeof root.prksConfirmDestructive === 'function' &&
                     await root.prksConfirmDestructive({
@@ -657,7 +660,6 @@
                         danger: !apply,
                     });
                 if (!confirmed || scopeRetired() || !current()) return;
-                const restoreFocus = row.contains(document.activeElement);
                 const buttons = row.querySelectorAll('button');
                 for (const item of buttons) item.disabled = true;
                 error.textContent = '';
@@ -672,7 +674,8 @@
                 if (!apply) notifyDiscard(op);
                 if (!current()) return;
                 const heading = document.getElementById('prks-settings-offline-heading');
-                if (heading && restoreFocus && document.activeElement === document.body) {
+                if (heading && restoreFocus && !heading.closest('[hidden], [inert], .hidden') &&
+                    (document.activeElement === document.body || row.contains(document.activeElement))) {
                     heading.focus({ preventScroll: true });
                 }
                 row.remove();
