@@ -67,10 +67,12 @@ flowchart LR
     WRK["worker: job runner"]
     CHILD["restricted children (TB10):\nMuPDF text, page labels, thumbnails,\nPillow images, qpdf"]
     ADM["admin / migrate CLI"]
+    FWD["admin-events (optional):\nreads the security log read-only"]
     ROOT[("data root:\nmanaged PDFs, derived caches,\nbackups, logs")]
   end
   PG[("PostgreSQL 18\nforced RLS")]
   NET["Internet: Crossref, Open Library,\nYouTube oEmbed, user image URLs"]
+  COLL["Log collector (optional,\nthe operator's)"]
   UI -- "HTTPS or loopback HTTP,\ncookie session (TB1)" --> WEB
   SW --> WEB
   UI <--> IDB
@@ -83,6 +85,8 @@ flowchart LR
   WEB -- "thumbnail render in-process" --> ROOT
   WEB -- "outbound fetch (TB5)" --> NET
   WRK --> NET
+  ROOT -- "prks-security.log" --> FWD
+  Host -- "Docker syslog driver,\nTLS (TB11)" --> COLL
 ```
 
 Trust boundaries:
@@ -99,6 +103,7 @@ Trust boundaries:
 | TB8 | Supply chain to PRKS | Dependencies, base images, GitHub Actions, development agents. |
 | TB9 | Library to Library | Rows of different Libraries in one database (one Library per instance today). |
 | TB10 | Parent to restricted child | One child process per document job (`backend/runtime/restricted_process.py`). Landlock, seccomp and resource limits; a minimal environment; inputs read only, output only in its scratch, never a link, a folder, a removed file or a file without a name; the scratch holds at most room for the output and the result and 16 new files, checked every 50 ms, else the child is killed and nothing is published; only the parent publishes, after it opens the output without following links. seccomp also refuses changes of owner, mode, times and extended attributes, which Landlock does not check. A host that cannot confine the child (not Linux, Landlock ABI below 3, no libseccomp) refuses to parse (fail closed). |
+| TB11 | Host to log collector | Only with `compose.log-forwarding.yml` (`docs/security-events.md`, Forwarding). Docker's syslog driver, not PRKS code, sends the output of `migrate`, `web`, `worker` and `admin-events` to the operator's collector over TLS, with the server certificate and host name verified against `PRKS_LOG_FORWARD_CA_FILE`. The lines hold the security events (S3: actor and target identifiers, no content). `admin-events` has no network; it reads `prks-security.log` read-only. |
 
 ### 3.2 Planned functionality in 1.0 scope
 
@@ -118,7 +123,7 @@ Trust boundaries:
 | --- | --- | --- | --- |
 | S1 Secrets | Session and login-device tokens, setup and bootstrap tokens, password hashes, database credentials, TLS private key | Cookies, `prks.sessions` (SHA-256 only), `prks.users`, secrets files, environment | Never logged, never in URLs, never in responses except `Set-Cookie`. Tokens stored as digests. Owner-only files. |
 | S2 Private research content | Works, notes, annotations, PDFs, search terms, Person data, Library names | PostgreSQL, data root, backups, browser stores | Library member access only. No shared cache. Not in logs, issues or metrics. |
-| S3 Account data | Login names, display names, roles, sessions, login devices | PostgreSQL | Instance scope only. Refusals do not reveal existence. |
+| S3 Account data | Login names, display names, roles, sessions, login devices | PostgreSQL, backups (display names and device labels; request outcomes can hold login names and roles) | Instance scope only. Refusals do not reveal existence. |
 | S4 Operational metadata | Request ids, route templates, timings, error types, job states | Logs, `/api/diagnostics/*`, `Server-Timing` | Metadata only (`log_safety.py`). Retention 7 days for the log file by default. |
 | S5 Public | Application code, static assets, OpenAPI schema, citation style catalog | Frontend directory, repository | Integrity only. |
 
@@ -126,6 +131,39 @@ The data root, the database and every backup hold S2 in plain form. PRKS
 does not encrypt data at rest. That is a proposed exception (E5 in
 `asvs-verification.md`): the operator protects the disk, the database volume
 and the backup files.
+
+### 4.1 Retention
+
+PRKS never deletes research content on its own: it stays until a member
+deletes it. Saved copies of remote images are the exception (row
+"Saved remote images" below). Object bytes that a restore replaced stay longer than that (see
+"Objects a restore replaced" below). The last column of each other row gives the end of
+its use; some rows (failed jobs, bootstrap tokens) stay until an event, with no fixed time. For the identity rows,
+PRKS refuses a row past its end at each read, but no job deletes it yet:
+the row stays until the event in the last column (cleanup job: #1787).
+
+| Data | Class | Kept | Removed by |
+| --- | --- | --- | --- |
+| Sessions | S1, S3 | Usable until 1 h idle or 24 h after sign-in (`PRKS_SESSION_IDLE_MINUTES`, `PRKS_SESSION_MAX_HOURS`), or until revoked | Deleted with its membership (the member's removal) or the account. A disable, a password change or reset, an operator passkey reset or sign-out revokes it: the row stays until then (#1787) |
+| Session ceremonies (step-up, add passkey) | S1 | Usable 5 minutes; one per session. The row stays until removed | The answer, the session's next ceremony (replaces it), or the session row's deletion (#1787) |
+| Waiting second sign-in steps | S1 | Usable 5 minutes | The second step, the account's next sign-in (expired rows), an operator passkey reset (`admin reset-passkeys`), or account deletion |
+| Login device tokens | S1 | Usable 365 days | A successful sign-in that presents it (replaced by a new token), a password change or reset, a disable, the removal of the account's last membership, an operator passkey reset, or account deletion |
+| Sign-in limiter windows | S3 | A window counts attempts for one window length (default 15 minutes). The row has no end: the next attempt after a window ends reuses the row for a new window. No job deletes rows (#1787) | Address (`ip:`): never reset. Account (`acct:`, counted for sign-ins from a device without a login device token): a successful sign-in it gated, a password change or reset, `admin unlock-login`. Device (`dev:`): a successful sign-in it gated. Reauthentication (`reauth:`): a correct current password, a password change or reset. Account deletion leaves the row |
+| Setup and reset codes | S1 (digest) | Valid 72 h. The row stays until one of the removals in the next column | The command that spends or replaces it, a new Library membership (`admin add-member`), a password change, a disable, the removal of the account's last membership, or account deletion |
+| Instance setup (bootstrap) tokens | S1 (digest) | Valid 24 h by default (`admin bootstrap issue-token --ttl-hours`). A new token marks the earlier one revoked; setup marks it consumed. Every row stays, with its digest, while the instance exists: setup checks earlier digests so a used token never works again and a finished setup is recognized | Not deleted |
+| Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner (a used recovery code is deleted; a new set replaces the old one), an operator passkey reset (`admin reset-passkeys`), or account deletion |
+| Request outcomes (replay ledger) | S2, S3, S4 | While the Library exists. A replayed answer can hold research text (a new Passage's quote, prefix and suffix), and that copy outlives the deleted source. A restore replaces the ledger with the one in the backup | Library deletion (#66 decides a shorter end) |
+| Saved remote images (Work thumbnails, note figures) | S2 | While the Library's content names the URL. A copy that no content names stays until the next weekly `remote_images.prune` run that finds it, and is never dropped within 1 day of its save. Until then, a new backup still holds its URL and bytes | The `remote_images.prune` job (every 7 days while the Library holds copies) drops the row and claims the file; object cleanup then deletes the bytes. Deleted with the Library |
+| Finished jobs | S3 (`created_by`, the account that asked for the job, such as a Settings backup), S4 | `succeeded` and `cancelled`: 7 days. `failed`: no end. No job deletes a failed row and no command dismisses it | `succeeded` and `cancelled`: the `jobs.prune` job. A job of a Library: deleted with that Library |
+| Staged restore uploads | S2, S3, S4 | 1 hour | Worker maintenance pass, and the next upload |
+| Private restore copies | S2, S3, S4 | Until the restoring process ends | Worker maintenance pass |
+| Objects a restore replaced (PDFs, portraits, remote images) | S2 | A restore puts a hold claim on every object the old catalogue named and the new one does not, so a rollback to the earlier state still finds the bytes. Later restores keep the hold, and so does a member's deletion of a Work that names the object again. While held, the bytes stay on disk: the cleanup pass and the orphan sweep never settle a held object, and archive expiry does not release it | Nothing yet: only an explicit discard decision releases a hold, and PRKS has no command for it |
+| Backup archives made in Settings | S2, S3, S4 | An archive holds the Library's content, the display names and device labels that its revisions and sync ledger name, and its request outcomes. A stored answer can hold account data, such as a new member's login name and role. Published: downloads are refused 24 hours after the backup finished. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
+| Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
+| Error log | S4 | The current file plus `PRKS_LOG_RETENTION_DAYS` (default 7) rotated copies. This is a count of files, not an age: a copy can hold older lines when errors are rare | The rollover at the first write after midnight UTC deletes copies past the count |
+| Process log (stderr) | S3, S4 (every security event, with its actor and target ids) | The supervisor's own policy (journal, container log driver), separate from the log server's minimum for forwarded events | The operator's supervisor |
+| Forwarded security events | S3, S4 (actor and target ids) | At least `PRKS_SECURITY_LOG_RETENTION_DAYS`, by the operator's log server | The operator's log server (`docs/security-events.md` "Forwarding") |
+| Browser stores | S1 to S3 | #1784 | #1784 |
 
 ## 5. Inventories
 
@@ -153,6 +191,7 @@ fails when an `/api/` route family has no row.
 | `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` | New File YouTube autofill | Fixed host and canonical URL. Follows redirects. 6 s per socket operation, no total deadline, no body bound (T-OUT-3, #1788) |
 | User-named public image URL (HTTP or HTTPS) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode. HTTPS verifies certificate and host name; `http` has neither encryption nor server identity (E12) |
 | `www.youtube.com` player frame | Browser | User opens a video Work | CSP `frame-src` |
+| Operator's log collector (syslog over TLS, RFC 5425) | Docker syslog driver of `migrate`, `web`, `worker` and `admin-events` | The stack runs with `compose.log-forwarding.yml` (TB11) | `PRKS_LOG_FORWARD_ADDRESS`; the server certificate and host name are verified against `PRKS_LOG_FORWARD_CA_FILE`; an untrusted server gets no lines and the service does not start. The connection belongs to Docker; PRKS processes open none (`docs/security-events.md`, Forwarding) |
 | PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`. Default `sslmode=prefer`: TLS if the server offers it, else plain. Guaranteed encryption from `require`; certificate chain from `verify-ca`; chain and host name verification only from `verify-full`. Every role refuses a host other than `db`, loopback or a Unix socket without `verify-full` (`backend/db/config.py`) (T-DB-3, E6) |
 
 No other outbound request exists. CSP `connect-src` and `img-src` keep the
@@ -409,7 +448,7 @@ exception on a recorded date), **Planned** (feature not built).
 | Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
 | T-LOG-1 | I | Research content or secrets in logs | `log_safety.py`, `PrivacySafeFormatter`, Uvicorn TRACE off | `tests/test_logging_privacy.py` | Mitigated (review check only for new log lines) | |
-| T-LOG-2 | R | No record of sign-ins, refusals or administrative changes | Security events through one interface (`backend/runtime/security_events.py`, `docs/security-events.md`): sign-in, sign-out, password change and reset, sessions ended, login unlock, account and membership changes, authorization refusals with the actor, setup, backup create, download, upload and restore, Host, Origin and body refusals, control failures, security log policy changes. Serve, worker and admin write them. JSON lines in owner-only `prks-security.log` and on stderr; repeats collapse in the file | `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`, `tests/pg/test_http_backup_stage.py`, `tests/test_control_refusals.py` | Partial: field validation refusals and PostgreSQL TLS failures are not events; retention, protection and forwarding are open | #1787 |
+| T-LOG-2 | R | No record of sign-ins, refusals or administrative changes | Security events through one interface (`backend/runtime/security_events.py`, `docs/security-events.md`): sign-in, sign-out, password change and reset, sessions ended, login unlock, account and membership changes, authorization refusals with the actor, setup, backup create, download, upload and restore, Host, Origin and body refusals, control failures, security log policy changes. Serve, worker and admin write them. JSON lines in owner-only `prks-security.log` and on stderr; repeats collapse in the file | `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`, `tests/pg/test_http_backup_stage.py`, `tests/test_control_refusals.py` | Partial: field validation refusals and PostgreSQL TLS failures are not events; without forwarding (`docs/security-events.md` "Forwarding") the PRKS user can change the file (accepted exception E18, ASVS 16.4.2); `admin` events reach a log server only through the file | #1787 |
 | T-LOG-3 | T | Log injection | Labels limited to `[A-Za-z0-9_-]`, ids validated | `tests/test_logging_privacy.py` | Mitigated | |
 | T-LOG-4 | R | Timestamps without a zone | Error, process and security logs write UTC with `Z` | `tests/test_log_config.py`, `tests/test_security_events.py` | Mitigated | |
 | T-LOG-5 | D | A flood of events, or several processes at once, fill the data root through the security log | `PRKS_SECURITY_LOG_MAX_BYTES` counted over the files kept, with an equal share per day; one process-shared lock covers rollover, check and write; a full day ends with one `log.capacity` line that latches it for every process and restart, a `CRITICAL` notice, and stderr only; nothing is deleted early; events that need no sign-in (`request.refused` with no actor, failed or refused `auth.sign_in`, refused web setup) are kept 5 times per hour per reason and account, also when signed-in events fill the 4096 tracked groups, so a day of them with no account stays under half of the smallest daily share; residual: about 120 KB per day per known login name, so about 90 known login names fill the default daily share, and stderr keeps every event (`docs/security-events.md`) | `tests/test_security_events.py` (`BudgetTests`, multiprocess case, `RepeatTests` hourly and sign-in cases) | Mitigated | |
@@ -462,6 +501,7 @@ supported one. The full ranked work list is `asvs-verification.md` §5.
    MUST use the same boundary (T-OCR-1, T-TEX-*).
 3. Session lifecycle on shared devices (T-SES-3, T-SES-4, T-OFF-1).
 4. Incomplete security event trail: authentication, authorization, backup,
-   restore and protocol refusals are recorded; retention, protection and
-   forwarding are not complete yet (T-LOG-2).
+   restore and protocol refusals are recorded and can be forwarded over TLS;
+   without forwarding, the PRKS user can change the local file (T-LOG-2,
+   accepted exception E18).
 5. Shared-cache and raw-file response policy (T-WEB-3, T-WEB-4).

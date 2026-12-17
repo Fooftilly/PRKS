@@ -11388,6 +11388,15 @@ export interface operations {
                 };
             };
             503: components["responses"]["UnavailableOrMaintenance"];
+            /** @description The upload could not be stored durably (staged_not_durable); send it again. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRefusal"];
+                };
+            };
         };
     };
     getWorkBibtex: {

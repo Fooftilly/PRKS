@@ -176,7 +176,7 @@ class SourceCheckoutTests(unittest.TestCase):
 
     def test_the_launcher_is_the_only_way_to_start_a_role(self) -> None:
         # A module that runs as a script would start outside the checkout refusal.
-        # admin has its own launcher route; the rest are confined children or reports.
+        # admin has its own launcher route; the rest are confined children, reports or the read-only log follower.
         entry_points = sorted(
             os.path.relpath(os.path.join(folder, name), _ROOT)
             for folder, _, names in os.walk(os.path.join(_ROOT, "backend"))
@@ -192,6 +192,7 @@ class SourceCheckoutTests(unittest.TestCase):
             "backend/pdf/pdf_text.py",
             "backend/runtime/config_reference.py",
             "backend/runtime/restricted_process.py",
+            "backend/runtime/security_log_follow.py",
         ])
         self.assertEqual(
             [name for name in ("worker", "migrate", "serve") if os.path.exists(

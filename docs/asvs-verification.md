@@ -15,7 +15,7 @@ and it claims no "Level 2+" and no Level 3. §2.4 gives the counts.
 | Item | Value |
 | --- | --- |
 | Standard | OWASP ASVS 5.0.0 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`, release `v5.0.0_release`). Cite a row as `v5.0.0-<id>`, for example `v5.0.0-6.2.1`. |
-| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. The exceptions E1 to E17 in §4 are proposals until the maintainer accepts each one. |
+| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. The exceptions E1 to E18 in §4 are proposals until the maintainer accepts each one. |
 | Supporting guidance | OWASP Cheat Sheet Series; NIST SP 800-218 (SSDF 1.1); NIST SP 800-63B-4 (identity and sessions); IBM Security and Privacy by Design (lifecycle). Cross-references to OpenCRE, CWE, WSTG and NIST: §8 and `asvs-crosswalk.json` |
 | Assessed commit | Levels 1 and 2: `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master, 2026-12-10, after #1790). Level 3 and the L3 conditions: `1c92d56911cf6abc0c79f0015fbcb3d365df2b9e` (#1825 head, 2026-12-14) |
 | Deployments | D1 to D5 in `threat-model.md` §2. The rows below assume D4 (behind an HTTPS reverse proxy) unless a row says otherwise. |
@@ -124,8 +124,8 @@ the Compose acceptance run checks the deployed roles,
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
 | Verified | 41 | 79 | 28 | 148 |
-| Partial | 13 | 38 | 29 | 80 |
-| Missing | 1 | 2 | 14 | 17 |
+| Partial | 13 | 39 | 29 | 81 |
+| Missing | 1 | 1 | 14 | 16 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
 | Planned | 0 | 1 | 0 | 1 |
@@ -517,14 +517,14 @@ added; reassess them then.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 14.1.1 | 2 | Verified | Classification in TM §4 | | |
-| 14.1.2 | 2 | Partial | Requirements per class in TM §4 | Browser retention (#1784) and log retention policy (#1787) | #1784, #1787 |
+| 14.1.2 | 2 | Partial | Requirements per class in TM §4; server retention per data class in TM §4.1 (security log, error log, sessions, codes, jobs, staged uploads, backup archives 24 h: `tests/pg/test_backup_entry_points.py`) | Browser retention (#1784) | #1784 |
 | 14.2.1 | 1 | Partial | Tokens never in URLs. Search terms and remote image URLs travel in query strings; `no-referrer` and `safe_route` logging contain them | Exception E9 or move search terms to the body | #1786 |
 | 14.2.2 | 2 | Partial | Most private responses `no-store` or `private` | Thumbnails `public, max-age=86400`; JSON without ETag has no `Cache-Control` (T-WEB-3) | #1786 |
 | 14.2.3 | 2 | Verified | No trackers; CSP `connect-src 'self'` and YouTube only | | |
 | 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784, #1787 |
 | 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
-| 14.2.7 | 3 | Partial | Expired sessions and login devices pruned; log file kept 7 days; staging and scratch removed | **Adopt:** one retention table per data class (TM §4), with browser stores (#1784) and the sync ledger (#66); never prune research or pending intents | #1787 |
+| 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 daily copies by default; staged uploads 1 hour after verification and Settings archives 24 hours after the backup finished, removed by the worker; research never pruned; a saved remote image that no content names is dropped by the weekly `remote_images.prune` (not within 1 day of its save) and its bytes by object cleanup, so a backup taken before that still holds it | **Adopt:** a scheduled cleanup job for ended identity rows (#1787: sessions, waiting sign-ins, login devices and limiter windows are refused at read; prune functions exist, but no job runs them), browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1787, #1784 |
 | 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by namespace, name, size and SHA-256, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
 | 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies, member setup-code answers | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
@@ -571,8 +571,8 @@ added; reassess them then.
 | 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. `request.refused` for a request target with NUL, a bad or foreign `Host`, a refused `Origin` or `Sec-Fetch-Site`, plain HTTP where HTTPS is required, and a body no PRKS client sends (media type, length, size, JSON) (`dispatch.py`, `upload_body.body_refused`, `session.refused_request`). Repeats collapse to one `repeated` line in the file (`docs/security-events.md`). `tests/pg/test_security_event_wiring.py`, `tests/test_security_events.py` (`RepeatTests`) | Field and contract validation refusals (400) stay process lines | #1787 |
 | 16.3.4 | 2 | Partial | Unhandled errors logged by type and route. `control.refused` for a provider certificate that fails verification (`lookup_tls`, `oembed_tls`, `image_tls`), a clamd address or TLS refusal (`clamd_address`, `clamd_tls`) and a statement PostgreSQL refuses for privilege (`database_privilege`, SQLSTATE 42501), from web routes, the worker (every job handler and its heartbeat, in the job runner, and every worker step), the start check and `admin` commands. `tests/test_control_refusals.py`, `tests/pg/test_security_event_wiring.py`, `tests/pg/test_admin_unlock_login.py`, `tests/pg/test_jobs_worker.py`, `tests/pg/test_jobs_runner.py` | A PostgreSQL TLS failure shows as an unreachable database, not as a control failure | #1787 |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
-| 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | Integrity and access policy | #1787 |
-| 16.4.3 | 2 | Missing | No forwarding | Operator-configured forwarding | #1787 |
+| 16.4.2 | 2 | Partial (accepted exception) | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | E18 (accepted 2026-12-16) covers the file in the data root, which the PRKS user can change (§4.1). A copy the PRKS user cannot change exists only when the operator forwards the events (16.4.3) | #1787 |
+| 16.4.3 | 2 | Partial | Security events go to stderr; the Compose block in `docs/security-events.md` ("Forwarding") sends `migrate`, `web` and `worker` output through Docker's syslog driver as RFC 5424 over TLS with a verified server certificate. `admin` commands run with `docker compose exec`, so their stderr goes to the operator's terminal: the `admin-events` service of the same block follows `prks-security.log` and forwards only its `"process":"admin"` lines and the `log.capacity` line of every process, never command results. It passes on a line only when the line is complete, reads under a shared lock on the writer's lock file, and follows a rotation (`tests/test_security_log_follow.py`). `scripts/ci/test_postgres_compose.sh` checks delivery of a `request.refused` event and of the `account.setup_code` event of an `admin reset-password` run with `docker compose exec` to a disposable TLS syslog server, that the command's one-time code does not reach it, and that an untrusted server, or a trusted one whose certificate names another host, gets no lines and fails the TLS handshake. The systemd path (journald plus the operator's collector) has no PRKS test | Forwarding is optional: a deployment without it keeps events on the host only, and no separate system receives them | #1787 |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |
 | 16.5.3 | 2 | Partial | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success | One config parse falls back instead of refusing (T-BAK-3) | #1780 |
@@ -622,6 +622,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Only Library members read the file; fetched images are re-encoded without metadata (restored image objects are not, row 14.2.8). Retention consent and removal for derived and export copies stay #1801 work (row 14.2.8) |
 | E16 | 13.2.1 | The PRKS database roles sign in with long-lived SCRAM passwords, not certificates or short-lived credentials. **Accepted 2026-12-16 by the maintainer** (§4.1) | SCRAM-SHA-256; separate owner and runtime roles; `verify-full` beyond `db`, loopback and sockets (E6); Compose passwords expire after 365 days with a 30-day warning; rotation with recovery after a failed or expired rotation |
 | E17 | 13.3.1 | Backend secrets are files (`*_FILE`, Compose secrets), not a secrets manager. External managers stay optional and write the same files. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only files per service; secrets out of logs, Settings, Git and build artifacts (tested); systemd credentials integration tested in CI; documented lifecycle per secret; rotation tooling for database passwords |
+| E18 | 16.4.2 | The security event file in the data root stays changeable by the PRKS user; a copy it cannot change exists only when the operator forwards the events. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only regular file, opened without links; one retention and budget policy per root; tested TLS forwarding reference for Compose (16.4.3); operator duties for the log server in `docs/security-events.md` "Forwarding" |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -795,6 +796,47 @@ reads its backend secrets from files and uses no secrets manager.
   outside service), when an operator asks for central secret audit, or when
   ASVS raises 13.3.1 for Level 2 deployments like these.
 
+**E18, row 16.4.2** (accepted by the maintainer, 2026-12-16, #1787): the
+security event file in the data root can be changed by the PRKS user.
+
+- Scope: `prks-security.log`, its daily copies and its policy file in the
+  data root, on every deployment. E18 does not cover the copy on a log
+  server: when the operator forwards the events, that copy is outside the
+  PRKS user's control.
+- Justification: PRKS writes the file as the PRKS user. A process with that
+  user's rights can change or delete what that user wrote. A hash chain or
+  a signature with a key on the same host does not stop this: the attacker
+  can compute it again. A copy that PRKS cannot change needs a second
+  system, which an ordinary self-hosted instance does not always have.
+  Forwarding stays optional, with a tested reference and no sender in PRKS.
+- Compensating controls: the file opens only as a regular file that the
+  PRKS user owns, owner-only before any write, with no symlink, hard link
+  or FIFO; it joins a root only after the start check; `PRKS_LOG_FILE`
+  cannot name it; one retention and budget policy per root, with
+  `config.change` when it changes; every event of `migrate`, `web` and
+  `worker` also goes to stderr, where Docker or journald keeps its own copy
+  (an `admin` command writes its stderr to the operator's terminal); the
+  Compose block in `docs/security-events.md` ("Forwarding") sends the
+  output of `migrate`, `web` and `worker`, and the `admin` lines of the file,
+  over verified TLS to a separate server, tested in the Compose acceptance
+  run (16.4.3); the same section lists the operator duties for that server.
+- Residual risk: without forwarding, an attacker who runs code as the PRKS
+  user, or a host administrator, can change or delete local events, and
+  nothing shows the change. Events written before the change are lost
+  unless the container runtime or journald kept them. With forwarding, the
+  events the syslog driver had not sent yet can be lost: its buffer holds
+  4 MiB, and while the server stays slow or unreachable, every later line
+  is dropped, so a long outage loses more. An
+  `admin` event reaches the server only through the file: an event that
+  the file did not keep (budget full), or that the command recorded before
+  it proved the data root, stays on the operator's terminal. An attacker
+  with the PRKS user's rights can change an `admin` line in the short time
+  before `admin-events` reads it.
+- Review conditions: review E18 when a hosted PRKS offering is planned,
+  when PRKS gains a component that runs under other credentials than the
+  PRKS user, when a deployment class must prove log integrity to a third
+  party, or when ASVS changes 16.4.2.
+
 ## 5. Remaining work, ranked
 
 Priority: P1 blocks the Level 2 target for an Internet-facing (D4) 1.0;
@@ -813,7 +855,7 @@ implementation work.
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing. Open: field validation refusals, PostgreSQL TLS failures, retention and protection, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
+| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2). Open: field validation refusals, PostgreSQL TLS failures, a deployment without forwarding (16.4.3), the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
@@ -878,9 +920,9 @@ criteria with negative tests. Where an owner is already in the order of
 | Owner | Rows |
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
-| #1784 | 8.3.2 |
+| #1784 | 8.3.2, 14.2.7 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
-| #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
+| #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7 (identity cleanup job), 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |

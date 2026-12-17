@@ -243,6 +243,10 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("PRKS_PUBLISH_HOST", Scope.COMPOSE, "Host address the web port is published on.", "127.0.0.1",
             ("compose",)),
     Setting("PRKS_PUBLISH_PORT", Scope.COMPOSE, "Host port the web port is published on.", "8080", ("compose",)),
+    Setting("PRKS_LOG_FORWARD_ADDRESS", Scope.COMPOSE, "Only with compose.log-forwarding.yml: host:port of the "
+            "TLS syslog server that receives the service logs and the admin events.", "unset", ("compose",)),
+    Setting("PRKS_LOG_FORWARD_CA_FILE", Scope.COMPOSE, "Only with compose.log-forwarding.yml: host file with "
+            "the CA certificate that signs the log server's certificate.", "unset", ("compose",)),
     Setting("PRKS_TLS_DIR", Scope.COMPOSE, "Host directory with cert.pem and key.pem; web serves HTTPS from them.",
             "./secrets/tls", ("compose",)),
     # --- library (Settings) -----------------------------------------------------------
@@ -368,8 +372,9 @@ _SCOPE_TEXT = {
     ),
     Scope.COMPOSE: (
         "Compose (`.env`)",
-        "Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a password or a database "
-        "URL in `.env`.",
+        "Read by `docker-compose.yml` itself; `.env.example` lists them. The `PRKS_LOG_FORWARD_*` keys are read "
+        "only by the optional `compose.log-forwarding.yml` that `docs/security-events.md` (Forwarding) gives. Never put a password or a database URL in "
+        "`.env`.",
     ),
     Scope.LIBRARY: (
         "Library (Settings)",
