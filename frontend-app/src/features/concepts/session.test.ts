@@ -170,6 +170,45 @@ describe('Concepts route bridge', () => {
     expect(decoy.textContent).not.toContain('Early')
   })
 
+  it('jumps within the current pane and renders note references as text', async () => {
+    const mention = (before: string, marker: string, start = Array.from(before).length) => ({
+      start, end: start + Array.from(marker).length, snippet: before + marker + '.',
+      snippet_start: Array.from(before).length,
+    })
+    const flattened = '🌊 ``` [[concept:Code]] ``` See '
+    const clipped = '…' + '[[concept:Code]] ``` See '.padStart(80, 'x')
+    const concept = {
+      id: 'C9', name: 'Nine', description: '', aliases: [], parents: [], children: [],
+      mentions: [{ work_id: 'W1', title: 'Journal', occurrences: [
+        mention(flattened, '[[concept-encoded:%3Cb%3E]]'),
+        mention(clipped, '[[concept:Nine]]', 120),
+        mention('… see ', '[[concept:Nine]]', 500),
+        { snippet: '[[concept:Unindexed]]' },
+        { start: 0, end: 16, snippet: '[[concept:Nine', snippet_start: 0 },
+        { start: 4, end: 20, snippet: 'See [[concept:Nine]].' },
+      ] }],
+      mention_count: 1,
+    }
+    const main = host()
+    const side = host()
+    presentConceptDetail({ owner: owner('main'), host: main, concept, generation: 1 })
+    presentConceptDetail({ owner: owner('side'), host: side, concept, generation: 1 })
+    await nextTick()
+    side.querySelector<HTMLButtonElement>('.concept-jumps button')!.click()
+    expect(document.activeElement).toBe(side.querySelector('#prks-concept-mentions-h'))
+    const snippets = side.querySelectorAll('.research-entity__mention-snippet')
+    expect(Array.from(snippets, (el) => el.textContent)).toEqual([
+      flattened + '<b>.',
+      clipped + 'Nine.',
+      '… see Nine.',
+      '[[concept:Unindexed]]',
+      '[[concept:Nine',
+      'See [[concept:Nine]].',
+    ])
+    expect(snippets[0]!.querySelector('b')).toBeNull()
+    expect(side.querySelector('.research-entity__mention-title')?.getAttribute('href')).toBe('#/works/W1')
+  })
+
   it('repaints the relation summary when parents/mentions change in place', async () => {
     window.prksResearchMarkdownHtml = (text) => `<p>${text || ''}</p>`
     window.prksRefreshIcons = () => {}

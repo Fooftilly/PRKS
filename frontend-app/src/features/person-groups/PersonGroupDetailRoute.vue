@@ -4,11 +4,16 @@ let memberPickerSequence = 0
 </script>
 
 <script setup lang="ts">
+import { revealAboveStickyActions } from '../../components/stickyActions'
 import { t } from '../../i18n'
 import { computed, inject, nextTick, onMounted, onUpdated, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { useFocusHold } from '../../components/focusHold'
+import { nameFilterKey } from '../name-filter'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -170,6 +175,32 @@ watch(memberSearch, (input, _, onCleanup) => {
   }
 }, { flush: 'post' })
 
+// Filter the projected list only. The add picker must still exclude every member.
+const memberQuery = ref('')
+const memberFilterFocus = useFocusHold()
+const memberKey = computed(() => nameFilterKey(memberQuery.value))
+const filteredMembers = computed(() => {
+  const members = group.value?.members ?? []
+  if (!memberKey.value) return members
+  return members.filter(member => nameFilterKey(memberName(member)).includes(memberKey.value))
+})
+
+function openOnlyMember(): void {
+  if (memberKey.value && filteredMembers.value.length === 1) {
+    rootEl.value?.querySelector<HTMLAnchorElement>('.group-detail__members .prks-people-list__link')?.click()
+  }
+}
+
+function clearMemberFilter(): void {
+  memberQuery.value = ''
+  memberSearch.value?.focus()
+}
+
+// After adding or removing a member, show the updated full list.
+watch([() => group.value?.id, () => group.value?.members.length], ([id], [previous]) => {
+  if (id !== previous || membersEditing.value) memberQuery.value = ''
+})
+
 async function onToggleMembers(): Promise<void> {
   const opening = !membersEditing.value
   intents?.toggleMembers()
@@ -262,7 +293,7 @@ onUpdated(stampEditor)
         :class="{ 'is-group-members-editing': membersEditing }"
       >
         <div class="doc-content">
-          <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit" @input="syncLeave" @change="syncLeave">
+          <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit" @input="syncLeave" @change="syncLeave" @focusin="revealAboveStickyActions">
             <h3 class="group-sidebar__title">{{ t('personGroups.detail.edit') }}</h3>
             <div class="form-pane group-sidebar-form">
               <section class="group-sidebar-form__section">
@@ -306,7 +337,7 @@ onUpdated(stampEditor)
                 <textarea id="gd-description" class="prks-textarea prks-textarea--short"></textarea>
               </section>
             </div>
-            <div class="form-actions prks-form-actions--split group-sidebar__sticky-actions">
+            <div class="form-actions prks-form-actions--split group-sidebar__sticky-actions" data-prks-sticky-actions>
               <PrksButton icon="x" data-prks-group-edit-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
               <PrksButton icon="check" id="gd-save-btn" variant="primary">{{ t('personGroups.detail.saveChanges') }}</PrksButton>
             </div>
@@ -340,7 +371,7 @@ onUpdated(stampEditor)
               </li>
             </ul>
           </section>
-          <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`">
+          <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`" v-on="memberFilterFocus.section">
             <div class="group-detail__section-head">
               <h3 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h3>
               <span class="group-detail__count">{{ group.members.length }}</span>
@@ -378,14 +409,35 @@ onUpdated(stampEditor)
                 {{ t('personGroups.detail.add') }}
               </PrksButton>
             </div>
+            <PrksNameFilter
+              v-if="!membersEditing && (group.members.length > 5 || memberQuery || memberFilterFocus.held.value)"
+              v-model="memberQuery"
+              v-on="memberFilterFocus.filter"
+              class="group-members-filter"
+              :input-id="`${memberPickerId}-filter`"
+              :label="t('personGroups.detail.filterMembers')"
+              :placeholder="t('personGroups.detail.filterMembers')"
+              :maxlength="300"
+              @submit="openOnlyMember"
+            />
+            <PrksButton
+              v-else-if="membersEditing && memberKey"
+              variant="ghost"
+              icon="x"
+              class="group-members-clear"
+              :title="t('common.clearSearch')"
+              :aria-label="t('common.clearSearch')"
+              @click="clearMemberFilter"
+            >{{ memberQuery }}</PrksButton>
+            <PrksScopeLine v-if="memberKey" :shown="filteredMembers.length" :total="group.members.length" :filter="true" />
             <div
-              v-if="group.members.length"
+              v-if="filteredMembers.length"
               class="prks-people-library__scroll prks-people-library__scroll--embedded"
               data-prks-group-members-host
             >
               <div class="prks-people-list" role="list">
                 <div
-                  v-for="member in group.members"
+                  v-for="member in filteredMembers"
                   :key="member.id"
                   class="prks-people-list__row"
                   :class="{ 'prks-people-list__row--removable': membersEditing }"
@@ -413,6 +465,7 @@ onUpdated(stampEditor)
                 </div>
               </div>
             </div>
+            <p v-else-if="group.members.length" class="meta-row">{{ t('people.index.noMatch') }}</p>
             <p v-else class="meta-row">{{ t('personGroups.detail.noMembers') }}</p>
           </section>
         </div>
@@ -420,3 +473,20 @@ onUpdated(stampEditor)
     </template>
   </div>
 </template>
+
+<style scoped>
+.group-members-filter :deep(input) {
+  width: 100%;
+  min-width: 0;
+}
+.group-members-clear.prks-btn {
+  max-width: 100%;
+  justify-self: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 48rem), (any-pointer: coarse) {
+  .group-members-filter :deep(input), .group-members-filter :deep(button) { min-height: 44px; }
+  .group-members-filter :deep(input) { font-size: max(1rem, 16px); }
+}
+</style>
