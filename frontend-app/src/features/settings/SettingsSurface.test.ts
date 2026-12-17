@@ -450,6 +450,63 @@ describe('Settings surface', () => {
     expect(escape.defaultPrevented).toBe(false)
   })
 
+  it('keeps an unsaved name for Retry and restores the confirmed author for new annotations', async () => {
+    vi.useFakeTimers()
+    installMatchMedia(false)
+    window.prksLoadAppSettings = vi.fn(async () => ({ annotation_author: 'Sam' }))
+    window.__prksAnnotationAuthor = 'Sam'
+    const cache = vi.fn()
+    window.prksSetAnnotationAuthorCache = cache
+    const patch = vi.fn().mockRejectedValueOnce(new Error('private detail')).mockResolvedValue({})
+    window.prksPatchAppSettings = patch
+    mountSurface()
+    await vi.advanceTimersByTimeAsync(0)
+    const input = document.getElementById('annotation-author-input') as HTMLInputElement
+    input.value = 'Mira'
+    input.dispatchEvent(new Event('input'))
+    await vi.advanceTimersByTimeAsync(450)
+    input.dispatchEvent(new Event('change'))
+    await vi.advanceTimersByTimeAsync(450)
+    expect(patch).toHaveBeenCalledTimes(1)
+    expect(cache).toHaveBeenLastCalledWith('Sam')
+    expect(input.value).toBe('Mira')
+    const status = document.getElementById('prks-author-status')
+    expect(status?.textContent).toContain('Name not saved')
+    expect(status?.textContent).not.toContain('private detail')
+    document.getElementById('prks-author-retry')?.click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(patch).toHaveBeenCalledTimes(2)
+    expect(cache).toHaveBeenLastCalledWith('Mira')
+    expect(status?.textContent).toContain('Name saved')
+    delete window.__prksAnnotationAuthor
+    vi.useRealTimers()
+  })
+
+  it('sends only the latest waiting name after an earlier save settles', async () => {
+    vi.useFakeTimers()
+    installMatchMedia(false)
+    window.prksLoadAppSettings = vi.fn(async () => ({}))
+    let release!: () => void
+    const patch = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve }))
+      .mockResolvedValue({})
+    window.prksPatchAppSettings = patch
+    mountSurface()
+    await vi.advanceTimersByTimeAsync(0)
+    const input = document.getElementById('annotation-author-input') as HTMLInputElement
+    for (const name of ['First', 'Second', 'Last']) {
+      input.value = name
+      input.dispatchEvent(new Event('input'))
+      await vi.advanceTimersByTimeAsync(450)
+    }
+    expect(patch).toHaveBeenCalledTimes(1)
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(patch).toHaveBeenCalledTimes(2)
+    expect(patch).toHaveBeenLastCalledWith({ annotation_author: 'Last' })
+    expect(input.value).toBe('Last')
+    vi.useRealTimers()
+  })
+
   it('keeps a typed annotation author when the category changes and patches through the settings API', async () => {
     vi.useFakeTimers()
     installMatchMedia(false)

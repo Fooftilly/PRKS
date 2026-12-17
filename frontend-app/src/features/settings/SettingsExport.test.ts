@@ -391,6 +391,24 @@ describe('SettingsExport BibTeX toggles', () => {
     warn.mockRestore()
   })
 
+  it('hides unconfirmed defaults and retries a failed profile read in place', async () => {
+    win.prksLoadAppSettings = vi.fn(async () => ({}))
+    const wrapper = mount(SettingsExport)
+    await flushPromises()
+    expect(wrapper.get('#prks-bibtex-profile').attributes('hidden')).toBeDefined()
+    win.prksLoadAppSettings = vi.fn(async () => {
+      bib.prksSetBibtexExportFieldsCache?.({ doi: false })
+      return { bibtex_export_fields: { doi: false } }
+    })
+    await wrapper.get('#prks-bibtex-read-retry').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#prks-bibtex-read-retry').exists()).toBe(false)
+    expect(wrapper.get('#prks-bibtex-profile').attributes('hidden')).toBeUndefined()
+    expect(isOn(wrapper, 'doi')).toBe(false)
+    expect(patches).toEqual([])
+    wrapper.unmount()
+  })
+
   it('keeps the toggles off until PRKS answers a settings read', async () => {
     delete bib.__prksBibtexExportFields
     const seen = serveCitations()
