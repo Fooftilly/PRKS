@@ -17,6 +17,8 @@ from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
     FOLDER_PARENT_TITLE,
     FOLDER_TAG_NAME,
+    PLAYLIST_VIDEO_ONE_TITLE,
+    PLAYLIST_VIDEO_TWO_TITLE,
     WORK_A_TITLE,
     WORK_B_TITLE,
     open_library,
@@ -473,6 +475,30 @@ class BrowseOfflineTests(unittest.TestCase):
         sheet.get_by_role("button", name="Completed").click()
         self.assertIn("6 files", sheet.locator(".prks-bulk-sheet__confirm").inner_text())
         self.assertNotIn("/api/works/bulk", seen)
+
+    def test_filtering_file_type_preserves_bulk_selection_and_scopes_select_all(self):
+        server, page, _context, _collector = self.start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.type_detail(page, "online")
+        main = page.locator(".prks-tile--main")
+        search = main.locator(".prks-collection-filter input")
+        first = server.ids["playlist_video_one"]
+        second = server.ids["playlist_video_two"]
+        search.fill(PLAYLIST_VIDEO_ONE_TITLE)
+        search.press("Enter")
+        main.locator(f'[data-work-id="{first}"] .work-card__link:focus').wait_for()
+        main.locator(".prks-work-select-btn").click()
+        page.locator("[data-bulk-select-all]").click()
+        self.assertEqual(page.evaluate("prksWorkSelectionGetIds()"), [first])
+        search.fill(PLAYLIST_VIDEO_TWO_TITLE)
+        search.press("Enter")
+        main.locator(f'[data-work-id="{second}"] .work-card__checkbox:focus').wait_for()
+        page.keyboard.press("Space")
+        search.press("Escape")
+        self.assertEqual(search.input_value(), "")
+        self.assertCountEqual(page.evaluate("prksWorkSelectionGetIds()"), [first, second])
+        search.press("Escape")
+        self.assertFalse(page.evaluate("prksWorkSelectionIsActive()"))
 
     def test_progress_shortcuts_follow_main_pane_width(self):
         server, page, _context, _collector = self.start(seed=_seed_bulk_selection)

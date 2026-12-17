@@ -3896,6 +3896,22 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     inset-inline-end: 0;
 }
 
+.prks-name-filter :focus-visible {
+    outline-offset: -2px;
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+    .prks-name-filter .prks-input {
+        min-height: 44px;
+        font-size: max(1rem, 16px);
+    }
+
+    .prks-name-filter .prks-icon-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
 .publishers-page__add-row,
 .tags-page .tags-page-alias-add {
     display: flex;
@@ -3914,6 +3930,18 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+/* The tinted row is the one Enter opens or previews. Keep the tag color
+   and edit buttons outside the shortcut's hit area. */
+.tags-page [data-name-target] {
+    background: var(--surface-selected);
+    color: var(--text-primary);
+    box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.tags-page [data-name-target]:hover {
+    box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .publishers-page__list-item {

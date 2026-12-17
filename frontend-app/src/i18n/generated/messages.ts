@@ -268,6 +268,7 @@ export interface MessageParams {
   'components.sectionHead.edit': never
   'components.workCard.author': { name: string | number }
   'components.workCard.editor': { name: string | number }
+  'components.workCard.filter': never
   'components.workCard.noPreview': never
   'components.workCard.noVideoPreview': never
   'components.workCard.previewOffline': never
