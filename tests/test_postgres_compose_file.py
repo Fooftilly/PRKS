@@ -251,6 +251,36 @@ class LogForwardingBlockTests(unittest.TestCase):
                     self.assertEqual(done.returncode, status, done.stderr)
                     self.assertIn(message, done.stderr)
 
+    def test_admin_events_follows_a_local_image_override(self) -> None:
+        if shutil.which("docker") is None or subprocess.run(
+                ["docker", "compose", "version"], capture_output=True, check=False).returncode != 0:
+            self.skipTest("docker compose is not installed")
+        script = _read("scripts/ci/test_postgres_compose.sh")
+        found = [re.search(r"^%s\(\) \{\n.*?^\}\n" % name, script, re.S | re.M) for name in ("fail", "same_image_as_web")]
+        self.assertNotIn(None, found)
+        functions = "\n".join(match.group(0) for match in found if match)
+        tag = "prks:review-local"
+        with tempfile.TemporaryDirectory() as work:
+            files = {"extra.yml": "services:\n" + "".join(f"  {name}:\n    image: {tag}\n"
+                                                           for name in ("migrate", "web", "worker")),
+                     "forwarding.yml": self.block}
+            for name, text in files.items():
+                with open(os.path.join(work, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            args = ["--project-name", "prks-test", "--file", os.path.join(_PROJECT_DIR, "docker-compose.yml"),
+                    "--file", os.path.join(work, "extra.yml"), "--file", os.path.join(work, "forwarding.yml")]
+            sidecar = os.path.join(work, "admin-events-image.yml")
+            env = {**os.environ, "PRKS_LOG_FORWARD_ADDRESS": "127.0.0.1:6514", "PRKS_LOG_FORWARD_CA_FILE": "/ca.pem"}
+            done = subprocess.run(["bash", "-c", functions + '\nsame_image_as_web "$@"', "bash", sidecar, *args],
+                                  capture_output=True, text=True, check=False, env=env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            config = subprocess.run(["docker", "compose", *args, "--file", sidecar, "config", "--format", "json"],
+                                    capture_output=True, text=True, check=True, env=env)
+        services = json.loads(config.stdout)["services"]
+        for name in ("migrate", "web", "worker", "admin-events"):
+            with self.subTest(service=name):
+                self.assertEqual(services[name]["image"], tag)
+
     def release_config(self, digest: str) -> dict[str, Any]:
         """``docker compose config`` of a forwarding release installation pinned to ``digest``."""
         release = re.search(r"^   ```yaml\n(.*?)^   ```$", _read("docs/releases.md"), re.S | re.M)

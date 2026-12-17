@@ -82,6 +82,17 @@ fail() {
   exit 1
 }
 
+same_image_as_web() {
+  # same_image_as_web OUT COMPOSE_ARGS...: write to OUT a Compose file that runs admin-events from
+  # the image web resolves to, so a local image override (PRKS_COMPOSE_EXTRA_FILE) covers it too.
+  local out=$1 image
+  shift
+  image=$(docker compose "$@" config --format json \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["web"]["image"])') \
+    || fail "cannot resolve the image of web"
+  printf 'services:\n  admin-events:\n    image: "%s"\n' "$image" > "$out"
+}
+
 lacks() {
   # lacks VALUE FILE WHAT: fail with WHAT when FILE holds VALUE, and also when FILE cannot be searched.
   local found=0
@@ -612,6 +623,8 @@ awk '/^<!-- compose-log-forwarding:/ { found = 1; next }
 grep -q "driver: syslog" "$temp/compose.log-forwarding.yml" || fail "docs/security-events.md has no forwarding block"
 compose_forward=("${compose_ca[@]}" --file "$temp/compose.log-forwarding.yml")
 export PRKS_LOG_FORWARD_ADDRESS="127.0.0.1:$sink_port" PRKS_LOG_FORWARD_CA_FILE="$temp/log-sink/cert.pem"
+same_image_as_web "$temp/admin-events-image.yml" "${compose_forward[@]}"
+compose_forward+=(--file "$temp/admin-events-image.yml")
 log_sink "$temp/log-sink" "$sink_port" "$temp/forwarded.log"
 docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web worker admin-events \
   || fail "web, worker and admin-events do not start with log forwarding"
