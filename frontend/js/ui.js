@@ -6264,8 +6264,9 @@ async function mountFolderLibraryAttachControls(folder) {
         if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
-            dismiss();
+            // Focus first: the input's focus handler reopens a dismissed search.
             input.focus();
+            dismiss();
         } else if (event.key === 'ArrowDown' && index !== -1) {
             event.preventDefault();
             buttons[Math.min(index + 1, buttons.length - 1)].focus();
