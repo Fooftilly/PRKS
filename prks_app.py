@@ -838,6 +838,9 @@ def _refusing_unreadable(read):
         try:
             return read()
         except DatabaseError as exc:  # DatabaseConfigError too: no usable settings
+            from backend.domain.identity.authorization import record_privilege_refusal
+
+            record_privilege_refusal(exc, None, None)
             raise StorageRootRefused(
                 "choose_database_unavailable",
                 "PRKS could not read its database to check that setup has not started. "
@@ -859,8 +862,11 @@ def run_storage(argv, environ=None, *, out=None, err=None, setup_state=None):
     setup started (it reads ``PRKS_DATABASE_URL`` like a start; unreachable
     refuses). Exit 0 when recorded, 2 when refused.
     """
+    from backend.runtime import security_events
     from backend.storage.choose import choose_root
 
+    # Stderr only: the root is not paired yet, and this command never sets the log policy.
+    security_events.configure("storage", environ={})
     parser = argparse.ArgumentParser(
         prog="prks_app.py storage", description="Choose where this installation keeps its Library files."
     )
