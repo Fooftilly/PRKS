@@ -430,7 +430,15 @@ function prksDismissModalInnerEscapeLayer() {
     // A Vue dialog's own open list is dismissed by the modal host before
     // this runs (#1036).
     const openPanel = modal.querySelector('.prks-doc-type-menu__panel:not(.hidden)');
-    if (!openPanel) return false;
+    if (!openPanel) {
+        // Settings has a classic shell. Let the visible member panel handle
+        // cancellation and focus return before Escape closes the whole shell.
+        if (modal.id !== 'settings-modal') return false;
+        const cancel = modal.querySelector('[data-prks-member-action="cancel"]');
+        if (!cancel || !cancel.getClientRects().length) return false;
+        cancel.click();
+        return true;
+    }
     if (typeof prksCloseAllDocTypeMenus === 'function') {
         prksCloseAllDocTypeMenus(null);
     } else {

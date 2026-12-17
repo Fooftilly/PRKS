@@ -462,6 +462,17 @@ class BrowserScopeTests(unittest.TestCase):
         page.locator("#prks-settings-tab-members").click()
         page.locator('[data-prks-member="reader"]').wait_for(state="visible")
 
+        reader = page.locator('[data-prks-member="reader"]')
+        for action in ("role", "disable"):
+            opener = reader.locator(f'[data-prks-member-action="{action}"]')
+            opener.click()
+            cancel = reader.locator('[data-prks-member-action="cancel"]')
+            cancel.wait_for(state="visible")
+            page.keyboard.press("Escape")
+            cancel.wait_for(state="detached")
+            self.assertTrue(opener.is_visible())
+            self.assertTrue(opener.evaluate("button => button === document.activeElement"))
+
         page.fill("#prks-member-login", "newcomer")
         page.locator('#prks-member-new-role input[value="editor"]').check()
         page.locator("#prks-members-create").click()
