@@ -6149,11 +6149,12 @@ async function mountFolderLibraryAttachControls(folder) {
     let filing = false;
 
     let generation = 0;
-    let listed = null;
+    let listed = false;
+    let latestFiling = 0;
 
     function dismiss({ keepStatus = false } = {}) {
         generation += 1;
-        listed = null;
+        listed = false;
         window.clearTimeout(timer);
         request?.abort();
         request = null;
@@ -6161,8 +6162,9 @@ async function mountFolderLibraryAttachControls(folder) {
         prksHideInlineComboboxResults(results);
         if (status && !keepStatus) status.textContent = '';
     }
-    function report(text) {
-        if (outcome && owns()) outcome.textContent = text;
+    // Only the latest filing speaks on the outcome line.
+    function report(filingId, text) {
+        if (outcome && owns() && filingId === latestFiling) outcome.textContent = text;
     }
     // A disabled button drops focus to the page, so a keyboard user's place moves to the search first.
     function holdFocus() {
@@ -6170,29 +6172,26 @@ async function mountFolderLibraryAttachControls(folder) {
         input.focus();
         return true;
     }
-    // Rows a newer search showed before the filing was saved: project them again.
-    async function repaint() {
-        const shown = listed;
-        if (!shown || !owns()) return;
-        const rows = prksEffectiveWorkFolderRows(shown.rows, await prksDurableOperationsOrNone()) || [];
-        if (listed !== shown || !owns()) return;
-        holdFocus();
-        results.replaceChildren(...rows.map(result));
-        prksRefreshIcons(results);
-    }
     // The filing is saved before this runs, so a failed refresh offers only another refresh.
-    async function refreshAfterFiling(moving, keyboard, current) {
-        // A newer search keeps its picker: replacing the panel would drop its input and any filing it starts.
-        const superseded = () => current !== generation;
+    async function refreshAfterFiling(filingId, moving, keyboard, current) {
+        // A newer search, or a newer mount of this picker, keeps its panel: replacing it would drop its input and any filing it starts.
+        const superseded = () => current !== generation || !owns();
+        // A newer filing still in flight refreshes the panel itself; re-searching now would mark it superseded.
+        function reread() {
+            if (!listed || !owns() || (filing && filingId !== latestFiling)) return;
+            holdFocus();
+            schedule();
+        }
         try {
             await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel: superseded });
         } catch {
             if (!owns()) return;
-            report(prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed'));
+            report(filingId, prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed'));
             if (superseded()) {
-                await repaint();
+                reread();
                 return;
             }
+            if (filingId !== latestFiling) return;
             const retry = document.createElement('button');
             retry.type = 'button';
             retry.className = 'prks-btn prks-btn--secondary';
@@ -6200,21 +6199,23 @@ async function mountFolderLibraryAttachControls(folder) {
             retry.onclick = () => {
                 const again = holdFocus();
                 retry.disabled = true;
-                void refreshAfterFiling(moving, again, generation);
+                void refreshAfterFiling(filingId, moving, again, generation);
             };
             results.replaceChildren(retry);
             prksShowInlineComboboxResults(input, results);
             if (keyboard && document.activeElement === input) retry.focus();
             return;
         }
-        if (superseded()) await repaint();
+        // Rows a newer search showed predate the filing: read them again.
+        if (superseded()) reread();
     }
     async function file(workId, moving, title) {
         if (filing || !owns()) return;
         filing = true;
+        const filingId = ++latestFiling;
         const keyboard = holdFocus();
         const current = generation;
-        report('');
+        report(filingId, '');
         for (const button of results.querySelectorAll('button')) button.disabled = true;
         try {
             try {
@@ -6228,12 +6229,12 @@ async function mountFolderLibraryAttachControls(folder) {
                         : (moving ? 'folders.panel.moveFileFailedFor' : 'folders.panel.addFailedFor'),
                     { title },
                 );
-                report(current === generation ? String(e?.message || fallback) : [fallback, e?.message].filter(Boolean).join(' '));
+                report(filingId, current === generation ? String(e?.message || fallback) : [fallback, e?.message].filter(Boolean).join(' '));
                 return;
             }
             if (!owns()) return;
-            report(prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added'));
-            await refreshAfterFiling(moving, keyboard, current);
+            report(filingId, prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added'));
+            await refreshAfterFiling(filingId, moving, keyboard, current);
         } finally {
             filing = false;
             // Focus left the picker while filing held the list open: close it, keeping the outcome.
@@ -6294,7 +6295,7 @@ async function mountFolderLibraryAttachControls(folder) {
             if (status) status.textContent = prksI18n.t('folders.panel.noFiles');
             return;
         } else {
-            listed = { rows: shown };
+            listed = true;
             for (const work of rows) results.appendChild(result(work));
             prksRefreshIcons(results);
         }
