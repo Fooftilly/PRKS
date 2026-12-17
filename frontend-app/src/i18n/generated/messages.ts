@@ -2,6 +2,26 @@
 
 /** Every message key and the parameters it takes. `never` means no parameters. */
 export interface MessageParams {
+  'account.notices.continue': never
+  'account.notices.dismiss': never
+  'account.notices.dismissFailed': never
+  'account.notices.dismissing': never
+  'account.notices.hint': never
+  'account.notices.loadFailed': never
+  'account.notices.loading': never
+  'account.notices.newDevice': { count: number; time: string | number }
+  'account.notices.none': never
+  'account.notices.passkeyAdded': { count: number; time: string | number }
+  'account.notices.passkeyRemoved': { count: number; time: string | number }
+  'account.notices.passkeysReset': { count: number; time: string | number }
+  'account.notices.passwordChanged': { count: number; time: string | number }
+  'account.notices.passwordReset': { count: number; time: string | number }
+  'account.notices.recoveryCodesReplaced': { count: number; time: string | number }
+  'account.notices.retry': never
+  'account.notices.secondStepMissed': { count: number; time: string | number }
+  'account.notices.signInFailed': { count: number; time: string | number }
+  'account.notices.signInTitle': never
+  'account.notices.title': never
   'account.password.common': never
   'account.password.context': never
   'account.password.help': never
