@@ -1715,6 +1715,74 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def _hold_work_folder_writes(self, page):
+        page.evaluate(
+            """() => {
+                const create = window.createFolder;
+                window.__creates = [];
+                window.createFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseCreate = () => create(...args)
+                        .then(id => { window.__creates.push(id); return id; }).then(resolve, reject);
+                });
+                const file = window.patchWorkFolder;
+                window.__filings = [];
+                window.patchWorkFolder = (workId, folderId, ...rest) => {
+                    window.__filings.push(folderId);
+                    return new Promise((resolve, reject) => {
+                        window.__releaseFiling = () => file(workId, folderId, ...rest).then(resolve, reject);
+                    });
+                };
+            }"""
+        )
+
+    def test_work_folder_create_leaves_a_reopened_editor_alone(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        self._hold_work_folder_writes(page)
+        edit = page.locator("#prks-work-folder-edit-btn")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
+        old_search = search.element_handle()
+        edit.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search.fill("marsh")
+        page.evaluate("() => window.__releaseCreate()")
+        wait_for_async(
+            page,
+            "async () => (await fetchFolders()).some(row => row.title === 'Tidal channels')",
+            message="the folder was never created",
+        )
+        self.assertEqual(page.evaluate("() => window.__filings"), [])
+        self.assertEqual(search.input_value(), "marsh")
+        self.assertEqual(page.locator("#prks-work-folder-edit-btn").get_attribute("aria-expanded"), "true")
+
+    def test_work_folder_set_waits_for_the_new_folder_filing(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        self._hold_work_folder_writes(page)
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
+        page.evaluate("() => window.__releaseCreate()")
+        page.wait_for_function("() => typeof window.__releaseFiling === 'function'")
+        page.locator("#prks-work-folder-set-btn").click()
+        created = page.evaluate("() => window.__creates")
+        self.assertEqual(page.evaluate("() => window.__filings"), created)
+        page.evaluate("() => window.__releaseFiling()")
+        page.locator("#prks-work-folder-edit-btn", has_text="Edit").wait_for()
+        self.assertEqual(page.evaluate("() => window.__filings"), created)
+
     def test_work_folder_drops_the_create_row_reopened_while_the_folder_saves(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])

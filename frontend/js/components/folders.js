@@ -1101,16 +1101,18 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
     if (document.getElementById('prks-work-folder-search') !== input || !folderStill()) return;
 
+    // A create that outlives this editor leaves its Folder unfiled: a reopened editor holds its own draft.
+    const editorStill = () => folderStill() && document.getElementById('prks-work-folder-search') === input;
     async function assignToNewFolderAndRefresh(newFolderId, message) {
-        if (!folderStill() || typeof patchWorkFolder !== 'function') return;
+        if (!editorStill() || typeof patchWorkFolder !== 'function') return;
         const coherenceToken = await patchWorkFolder(wid, newFolderId, folderStill);
-        if (!folderStill()) return;
+        if (!editorStill()) return;
         folderRows = await fetchFolders();
         if (!Array.isArray(folderRows)) folderRows = [];
         if (status) status.textContent = message || prksI18n.t('folders.attach.setDone');
         if (typeof fetchWorkDetails === 'function') {
             const _fw = await fetchWorkDetails(wid, { coherenceToken });
-            if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _fw)) {
+            if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _fw) && editorStill()) {
                 if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                 const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                 if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
@@ -1199,7 +1201,8 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
     setBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
-        if (!pid || !folderStill()) return;
+        // A new folder files the Work itself; a Set meanwhile would file it twice.
+        if (!pid || creating || !folderStill()) return;
         try {
             if (typeof patchWorkFolder !== 'function') return;
             if (!folderStill()) return;
