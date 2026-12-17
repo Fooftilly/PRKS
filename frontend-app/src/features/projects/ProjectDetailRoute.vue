@@ -297,6 +297,7 @@ watch(project, refreshIcons, { flush: 'post' })
           class="research-entity__section"
           :class="{ 'project-links-filtered': linkQuery }"
           aria-labelledby="prks-project-links-h"
+          v-on="linkFilterFocus.section"
         >
           <PrksResearchSectionHead
             :title="t('projects.detail.links')"
@@ -311,7 +312,7 @@ watch(project, refreshIcons, { flush: 'post' })
           <PrksNameFilter
             v-if="projectLinkCount >= 5 || linkQuery || linkFilterFocus.held.value"
             v-model="linkQuery"
-            v-on="linkFilterFocus.listeners"
+            v-on="linkFilterFocus.filter"
             class="project-link-filter"
             :input-id="linkFilterId"
             :label="t('projects.detail.searchLinks')"

@@ -132,7 +132,11 @@ describe('Research Projects session', () => {
     await flush()
     expect(el.querySelector('.project-link-filter input')).toBe(filter)
     expect(document.activeElement).toBe(filter)
-    filter.blur()
+    const result = el.querySelector<HTMLElement>('[data-prks-project-link] a, [data-prks-project-link] button')!
+    result.focus()
+    await flush()
+    expect(el.querySelector('.project-link-filter input')).toBe(filter)
+    result.blur()
     await flush()
     expect(el.querySelector('.project-link-filter')).toBeNull()
   })

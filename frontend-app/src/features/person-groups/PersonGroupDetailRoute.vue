@@ -356,7 +356,7 @@ onUpdated(stampEditor)
               </li>
             </ul>
           </section>
-          <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`">
+          <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`" v-on="memberFilterFocus.section">
             <div class="group-detail__section-head">
               <h3 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h3>
               <span class="group-detail__count">{{ group.members.length }}</span>
@@ -397,7 +397,7 @@ onUpdated(stampEditor)
             <PrksNameFilter
               v-if="!membersEditing && (group.members.length > 5 || memberQuery || memberFilterFocus.held.value)"
               v-model="memberQuery"
-              v-on="memberFilterFocus.listeners"
+              v-on="memberFilterFocus.filter"
               class="group-members-filter"
               :input-id="`${memberPickerId}-filter`"
               :label="t('personGroups.detail.filterMembers')"
