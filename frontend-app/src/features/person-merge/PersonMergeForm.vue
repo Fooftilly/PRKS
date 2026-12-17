@@ -12,7 +12,7 @@ import { projectHref } from '../projects/view'
  */
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
 import { useMergeError } from '../merge-review/useMergeError'
 import PrksButton from '../../components/PrksButton.vue'
@@ -65,7 +65,7 @@ function runtime(): MergeWindow {
 const source = ref<{ id: string, name: string } | null>(null)
 const people = ref<PersonMergeRow[]>([])
 const preview = ref<PersonMergePreview | null>(null)
-const error = useMergeError('errorMessage')
+const error = useMergeError(useTemplateRef<HTMLElement>('errorMessage'))
 const notice = ref('')
 /** The Research Project whose link notes refused the merge, while its error shows. */
 const blockingProject = ref<{ id: string, owner: PersonMergeOpener | null } | null>(null)

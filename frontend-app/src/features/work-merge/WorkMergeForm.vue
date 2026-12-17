@@ -12,7 +12,7 @@ import { projectHref } from '../projects/view'
  * difference, and confirms. The merge carries the preview's plan token, so a
  * plan that changed since is refused and previewed again.
  */
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
 import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
@@ -81,7 +81,7 @@ const retrying = ref(false)
 const preview = ref<WorkMergePreview | null>(null)
 const decisions = reactive<Record<string, MergeAnswer | undefined>>({})
 const inherit = reactive<Record<string, boolean | undefined>>({})
-const error = useMergeError('errorMessage')
+const error = useMergeError(useTemplateRef<HTMLElement>('errorMessage'))
 const notice = ref('')
 /** The Research Project whose link notes refused the merge, while its error shows. */
 const blockingProject = ref<{ id: string, owner: MergeOpener | null } | null>(null)
