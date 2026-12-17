@@ -14,6 +14,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
@@ -485,7 +486,7 @@ useWorkCardCollection(worksHost, {
           >
             <div class="person-profile__works-head">
               <h2 ref="filesHeading" tabindex="-1" id="person-profile-works-heading" class="person-profile__works-title">{{ t('people.detail.linkedFiles') }}</h2>
-              <span class="person-profile__works-count" aria-live="polite">{{ matchingFiles?.size ?? person.works.length }}</span>
+              <span class="person-profile__works-count">{{ person.works.length }}</span>
               <div class="person-files-controls">
                 <PrksButton
                   icon="link"
@@ -519,8 +520,9 @@ useWorkCardCollection(worksHost, {
               :maxlength="300"
               @submit="openOnlyFile"
             />
+            <PrksScopeLine v-if="matchingFiles" :shown="matchingFiles.size" :total="person.works.length" :filter="true" />
             <PrksInlineMessage v-if="!person.works.length">{{ t('people.detail.noWorks') }}</PrksInlineMessage>
-            <PrksInlineMessage v-else-if="matchingFiles?.size === 0" status>
+            <PrksInlineMessage v-else-if="matchingFiles?.size === 0">
               {{ t('folders.recent.noMatch') }}
             </PrksInlineMessage>
             <div
@@ -582,8 +584,6 @@ useWorkCardCollection(worksHost, {
 .person-profile__works--editing .person-profile__card-unlink {
   position: static;
   box-shadow: none;
-  width: 44px;
-  min-height: 44px;
   height: auto;
   overflow-wrap: anywhere;
   white-space: normal;
@@ -604,10 +604,14 @@ useWorkCardCollection(worksHost, {
 .person-files-filter :deep(input) {
   min-width: 0;
   width: 100%;
-  font-size: max(1rem, 16px);
 }
 @media (max-width: 48rem), (any-pointer: coarse) {
   .person-files-filter :deep(input), .person-files-filter :deep(button), .person-files-jump {
+    min-height: 44px;
+  }
+  .person-files-filter :deep(input) { font-size: max(1rem, 16px); }
+  .person-profile__works--editing .person-profile__card-unlink {
+    width: 44px;
     min-height: 44px;
   }
 }
