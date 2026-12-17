@@ -3020,6 +3020,48 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertNotIn(server.ids["work_b"], works["works"])
         self.assertIn(server.ids["work_a"], works["works"])
 
+    def test_folder_projection_drops_a_move_refused_during_the_parent_catalogue_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.wait_for_function(
+            "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=server.ids["source"]
+        )
+        result = page.evaluate(
+            """async ([folderId, destination]) => {
+                const move = status => ({
+                    op_id: 'late-move', operation: 'SET_FOLDER_FIELD', entity_type: 'folder', entity_id: folderId,
+                    status, sequence: 1, payload: { field: 'parent_id', value: destination },
+                });
+                // Sync refuses the move while the parent catalogue is read.
+                let refused = false;
+                let catalogueReads = 0;
+                const read = window.prksDurableOperationsOrNone;
+                const strictRead = window.prksReadDurableOperations;
+                const list = window.prksOfflineReadList;
+                window.prksDurableOperationsOrNone = async () => [move(refused ? 'conflict' : 'pending')];
+                window.prksReadDurableOperations = window.prksDurableOperationsOrNone;
+                window.prksOfflineReadList = (key, ...args) => {
+                    const answer = list(key, ...args);
+                    if (key !== PRKS_FOLDERS_LIST_KEY) return answer;
+                    catalogueReads += 1;
+                    return answer.finally(() => { refused = true; });
+                };
+                try {
+                    const folder = await prksReadAcrossQueue(false, async before =>
+                        prksProjectFolderDetail(await fetchFolderDetails(folderId), before, {}));
+                    return { parentId: folder.parent_id, parent: folder.parent?.id || null, catalogueReads };
+                } finally {
+                    window.prksDurableOperationsOrNone = read;
+                    window.prksReadDurableOperations = strictRead;
+                    window.prksOfflineReadList = list;
+                }
+            }""",
+            [server.ids["source"], server.ids["destination"]],
+        )
+        self.assertEqual(result["catalogueReads"], 1)
+        self.assertNotEqual(result["parentId"], server.ids["destination"])
+        self.assertNotEqual(result["parent"], server.ids["destination"])
+
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
