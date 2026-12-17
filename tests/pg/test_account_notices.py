@@ -381,3 +381,72 @@ class LockOrderTests(IdentityTestCase):
         self.assertEqual(taken, [])
         self.assertEqual(self.run_sql("SELECT kind, count FROM prks.account_notices"),
                          [{"kind": "second_step_missed", "count": 1}])
+
+
+class ResetLockOrderTests(LockOrderTests):
+    """An operator reset writes two kinds of notice under the user row lock; a dismissal or prune waits for it."""
+
+    def notice(self, user_id: str, kind: Notice, age: str) -> None:
+        self.run_sql("INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
+                     " VALUES (%s, %s, 1, now() - %s::interval, now() - %s::interval,"
+                     " nextval('prks.account_notice_seq'))", (user_id, kind.value, age, age))
+
+    def race_with_a_reset(self, other: Callable[[Any], Any]) -> Any:
+        """Run ``other`` while the reset has written its missed-step notice but not its reset notice."""
+        db = self.open_db()
+        paused, release = threading.Event(), threading.Event()
+        real_add = account_notices.add
+        results: list[Any] = []
+        errors: list[BaseException] = []
+
+        def add(tx: Any, user_id: str, kind: Notice, at: Any = None) -> None:
+            if kind is Notice.PASSKEYS_RESET:
+                paused.set()
+                release.wait(30)
+            real_add(tx, user_id, kind, at)
+
+        def guarded(work: Callable[[], Any]) -> Callable[[], None]:
+            def run() -> None:
+                try:
+                    results.append(work())
+                except BaseException as exc:  # noqa: BLE001 - the main thread reports it
+                    errors.append(exc)
+            return run
+
+        with mock.patch.object(account_notices, "add", add):
+            resetting = threading.Thread(target=guarded(lambda: members.operator_reset_passkeys(self.db, "Owner")))
+            resetting.start()
+            racer = threading.Thread(target=guarded(lambda: other(db)))
+            try:
+                self.assertTrue(paused.wait(30))
+                racer.start()
+                self.assertTrue(self.another_backend_waits(), "the racing statement never waited")
+            finally:
+                release.set()
+                resetting.join(30)
+                racer.join(30)
+        self.assertEqual(errors, [])
+        return [result for result in results if not isinstance(result, setup_codes.IssuedCode)]
+
+    def test_a_dismissal_waits_for_a_repeated_reset_without_a_deadlock(self) -> None:
+        owner = self.user("Owner")
+        self.notice(owner, Notice.PASSKEYS_RESET, "2 days")
+        self.notice(owner, Notice.SECOND_STEP_MISSED, "1 day")
+        shown = [notice.version for notice in self.db.query(lambda tx: account_notices.read(tx, owner))]
+        self.expired_wait(owner)
+        dismissed = self.race_with_a_reset(
+            lambda db: db.command(lambda tx: account_notices.dismiss(tx, owner, shown)))
+        self.assertEqual(dismissed, [0])
+        self.assertEqual(kinds(self.db.query(lambda tx: account_notices.read(tx, owner))),
+                         {"passkeys_reset": 2, "second_step_missed": 2})
+
+    def test_the_notice_prune_waits_for_a_reset_without_a_deadlock(self) -> None:
+        owner = self.user("Owner")
+        self.notice(owner, Notice.PASSKEYS_RESET, "100 days")
+        self.notice(owner, Notice.SECOND_STEP_MISSED, "95 days")
+        self.expired_wait(owner)
+        pruned = self.race_with_a_reset(lambda db: db.command(lambda tx: account_notices.prune_notices(tx, 10)))
+        self.assertEqual(len(pruned), 1)
+        self.assertEqual(pruned[0][1], 0)
+        self.assertEqual(kinds(self.db.query(lambda tx: account_notices.read(tx, owner))),
+                         {"passkeys_reset": 1, "second_step_missed": 1})

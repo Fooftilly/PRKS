@@ -8,6 +8,12 @@ notice lock is never held while another lock is waited for. Its foreign key chec
 share lock on the user row: a transaction that holds other identity row
 locks takes that user lock first, as the sign-in path holds the user row
 before it deletes waiting sign-ins.
+
+Notice row locks: a transaction that writes more than one kind for an
+account holds the user row for update first. A dismissal or a prune takes
+the user row for key share before any notice row, so it waits for that
+writer. A statement that writes or deletes more than one notice row takes
+them in (user_id, kind) order.
 """
 
 from __future__ import annotations
@@ -72,7 +78,7 @@ UPSERT_SQL = (
 MISSED_SECOND_STEPS_SQL = (
     "INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
     " SELECT user_id, '" + Notice.SECOND_STEP_MISSED.value + "', count(*), min(expires_at), max(expires_at),"
-    " nextval('prks.account_notice_seq') FROM missed GROUP BY user_id" + UPSERT_SQL
+    " nextval('prks.account_notice_seq') FROM missed GROUP BY user_id ORDER BY user_id" + UPSERT_SQL
 )
 
 
@@ -119,8 +125,14 @@ def dismiss(tx: Transaction, user_id: str, versions: Sequence[int]) -> int:
     Sequence values are not given out in commit order, so no "at or before"
     bound is safe: a notice can commit with a lower value after the read.
     """
+    tx.execute("SELECT 1 FROM prks.users WHERE id = %s FOR KEY SHARE", (user_id,))
+    # A row given a new version while this waited for its lock fails the recheck and stays.
     return tx.execute(
-        "DELETE FROM prks.account_notices WHERE user_id = %s AND seq = ANY(%s)", (user_id, list(versions))
+        "WITH locked AS (SELECT kind FROM prks.account_notices WHERE user_id = %(user)s AND seq = ANY(%(versions)s)"
+        " ORDER BY kind FOR UPDATE)"
+        " DELETE FROM prks.account_notices n USING locked l"
+        " WHERE n.user_id = %(user)s AND n.kind = l.kind AND n.seq = ANY(%(versions)s)",
+        {"user": user_id, "versions": list(versions)},
     ).rowcount
 
 
@@ -131,10 +143,13 @@ def prune_notices(tx: Transaction, batch: int) -> tuple[int, int]:
     """
     return login_limiter.prune_counts(
         tx,
-        "WITH candidates AS (SELECT user_id, kind FROM prks.account_notices"
-        " WHERE last_at <= now() - %(lifetime)s ORDER BY last_at LIMIT %(batch)s),"
-        " gone AS (DELETE FROM prks.account_notices n USING candidates c"
-        " WHERE n.user_id = c.user_id AND n.kind = c.kind AND n.last_at <= now() - %(lifetime)s RETURNING 1)"
+        "WITH candidates AS (SELECT n.user_id, n.kind FROM prks.account_notices n JOIN prks.users u ON u.id = n.user_id"
+        " WHERE n.last_at <= now() - %(lifetime)s ORDER BY n.last_at LIMIT %(batch)s FOR KEY SHARE OF u),"
+        " locked AS (SELECT n.user_id, n.kind FROM prks.account_notices n JOIN candidates c"
+        " ON n.user_id = c.user_id AND n.kind = c.kind WHERE n.last_at <= now() - %(lifetime)s"
+        " ORDER BY n.user_id, n.kind FOR UPDATE OF n),"
+        " gone AS (DELETE FROM prks.account_notices n USING locked l"
+        " WHERE n.user_id = l.user_id AND n.kind = l.kind AND n.last_at <= now() - %(lifetime)s RETURNING 1)"
         " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
         {"lifetime": NOTICE_LIFETIME, "batch": batch},
     )
