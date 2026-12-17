@@ -187,6 +187,23 @@ const api = loadApi();
     assertEq('a filled Uncategorized is a match', api.prksFolderHierarchyFilter(rows, 'unc', 10).length, 1);
 })();
 
+(function testAPendingFilingKeepsANewUncategorizedListed() {
+    const create = { op_id: 'c', operation: 'CREATE_FOLDER', entity_type: 'folder', entity_id: 'uncat',
+        status: 'pending', sequence: 1, payload: { title: 'Uncategorized', parent_id: null } };
+    const filing = status => ({ op_id: 'f', operation: 'SET_WORK_FOLDER', entity_type: 'work', entity_id: 'w',
+        status: status, sequence: 2, payload: { folder_id: 'uncat' } });
+    const base = [{ id: 'notes', title: 'Notes', parent_id: null, work_count: 1, child_count: 0 }];
+    const listed = ops => globalThis.prksLibraryFolders(globalThis.prksEffectiveFolders(base, ops), null)
+        .map(row => row.id).join(',');
+    assertEq('a pending create and filing are listed', listed([create, filing('pending')]), 'notes,uncat');
+    assertEq('a cancelled filing leaves the empty create hidden', listed([create]), 'notes');
+    assertEq('a refused filing leaves the empty create hidden', listed([create, filing('conflict')]), 'notes');
+    const rows = globalThis.prksEffectiveFolders(base, [create, filing('pending')]);
+    assertEq('the switcher lists it', api.prksFolderHierarchyContext('notes', rows).siblings.length, 2);
+    const fp = api.prksFolderHierarchyOpsFingerprintForTests;
+    assert('a filing destination changes the structure fingerprint', fp([create, filing('pending')]) !== fp([create]));
+})();
+
 (function testFolderStructureOpsFingerprint() {
     const fp = api.prksFolderHierarchyOpsFingerprintForTests;
     assertEq('empty ops fingerprint', fp([]), '');

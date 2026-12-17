@@ -1529,6 +1529,39 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(page.evaluate("""async () => (await prksReadDurableOperations() || [])
             .filter(op => op.operation === 'CREATE_FOLDER').length"""), 0)
 
+    def test_library_lists_a_new_uncategorized_that_holds_a_pending_filing(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+            page.locator("#prks-work-folder-edit-btn").click()
+            search = page.locator("#prks-work-folder-search")
+            page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+            search.fill("Uncategorized")
+            page.locator("#prks-work-folder-results .result-item--create", has_text="Uncategorized").wait_for()
+            search.press("Enter")
+            folder_id = wait_for_async(
+                page,
+                """async () => {
+                    const ops = await prksReadDurableOperations() || [];
+                    const create = ops.find(op => op.operation === 'CREATE_FOLDER');
+                    return create && ops.some(op => op.operation === 'SET_WORK_FOLDER' &&
+                        op.payload.folder_id === create.entity_id) && create.entity_id;
+                }""",
+                message="the create and its filing were not queued",
+            )
+            page.evaluate("() => { void prksNavigate('#/folders') }")
+            page.locator("#main-content a[href='#/folders/%s']" % folder_id).first.wait_for()
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
     def test_work_folder_creates_nothing_until_the_catalogue_reads(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
