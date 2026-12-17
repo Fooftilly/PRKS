@@ -1378,11 +1378,29 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(parent.get_attribute("href"), "#/folders/" + server.ids["destination"])
         self.assertEqual(page.evaluate("() => JSON.parse(sessionStorage.getItem('__moves'))"), [server.ids["destination"]])
 
+    def test_folder_library_in_a_secondary_pane_beside_the_library_searches_and_clears(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.set_viewport_size({"width": 1600, "height": 900})
+        page.evaluate("() => prksNavigate('#/folders')")
+        library_filter = page.locator("#main-content #prks-folder-library-search")
+        library_filter.wait_for()
+        page.evaluate("id => prksNavigate('#/folders/' + id, { target: 'tile' })", server.ids["source"])
+        page.wait_for_function("() => !!window.prksWorkspaceSnapshot()?.secondaryTree?.tabId")
+        page.evaluate("() => window.prksWorkspaceFocusTab(window.prksWorkspaceSnapshot().secondaryTree.tabId)")
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        search.fill("E2E")
+        page.locator("#prks-folder-library-results .folder-choice", has_text=WORK_B_TITLE).wait_for()
+        page.locator("#prks-folder-library-add-search + .folder-picker__clear").click()
+        self.assertEqual(search.input_value(), "")
+        self.assertTrue(page.locator("#prks-folder-library-results").is_hidden())
+        self.assertEqual(library_filter.input_value(), "")
+
     def test_folder_library_shows_current_file_matches_only(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         search.fill("E2E")
         current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
@@ -1395,7 +1413,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search.fill("Research")
         self.assertEqual(add.count(), 0)
         current.wait_for()
-        page.locator("#prks-folder-library-search + .folder-picker__clear").click()
+        page.locator("#prks-folder-library-add-search + .folder-picker__clear").click()
         self.assertTrue(search.evaluate("el => el === document.activeElement && !el.value"))
         self.assertEqual(results.locator(".folder-choice").count(), 0)
 
@@ -1403,7 +1421,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
         search.fill("E2E")
@@ -1415,7 +1433,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertTrue(search.evaluate("el => el === document.activeElement"))
         # A search restarted by the returning focus would show Loading at once.
         self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "")
-        self.assertTrue(page.locator("#prks-folder-library-search").is_visible())
+        self.assertTrue(page.locator("#prks-folder-library-add-search").is_visible())
 
         search.fill("E2ER")
         search.fill("E2E")
@@ -1431,7 +1449,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
         page.evaluate(
@@ -1457,7 +1475,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
         held = []
@@ -2084,7 +2102,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_add_keeps_its_text_when_icons_do_not_render(self):
         _server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         page.set_viewport_size({"width": 320, "height": 720})
         add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
@@ -2105,7 +2123,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_rebuilt_picker_keeps_the_outcome_and_keyboard_focus(self):
         _server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         search.fill("E2E")
         add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
@@ -2114,7 +2132,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.keyboard.press("Enter")
         page.wait_for_function("el => !el.isConnected", arg=old_search)
         page.locator("#prks-folder-library-outcome", has_text="Added.").wait_for()
-        page.wait_for_function("() => document.activeElement?.id === 'prks-folder-library-search'")
+        page.wait_for_function("() => document.activeElement?.id === 'prks-folder-library-add-search'")
 
     def _fail_held_refresh(self, page):
         page.wait_for_function("() => typeof window.__failRefresh === 'function'")
@@ -2156,7 +2174,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_keeps_a_saved_filing_when_the_refresh_fails(self):
         server, page, collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         outcome = page.locator("#prks-folder-library-outcome")
         search.fill("E2E")
@@ -2200,7 +2218,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_offers_the_refresh_to_a_keyboard_filing(self):
         _server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
         search.fill("E2E")
@@ -2220,7 +2238,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_keeps_keyboard_focus_on_a_newer_search_when_the_refresh_fails(self):
         _server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
         search.fill("E2E")
@@ -2242,7 +2260,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertEqual(search.input_value(), "Researchx")
 
     def _hold_a_refresh_retry(self, page):
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         search.fill("E2E")
         page.evaluate("() => window.__holdNextRefresh()")
@@ -2338,7 +2356,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_reissues_a_search_that_was_pending_when_the_filing_landed(self):
         server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         page.evaluate(
             """() => {
@@ -2386,7 +2404,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_refreshes_the_folder_when_done_follows_a_saved_filing(self):
         _server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         page.evaluate(
             """() => {
@@ -2414,7 +2432,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_keeps_a_reopened_picker_when_an_old_refresh_lands(self):
         _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         edit = page.locator("#prks-folder-library-edit-btn")
         search.fill("E2E")
@@ -2470,7 +2488,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_reports_a_late_filing_refusal_after_a_new_search(self):
         _server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         outcome = page.locator("#prks-folder-library-outcome")
         refusal = "Could not add %s. Filing refused" % WORK_B_TITLE
@@ -2504,7 +2522,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_reports_a_refusal_that_lands_after_the_newer_search(self):
         _server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         page.evaluate(
             """() => {
@@ -2528,7 +2546,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_keeps_the_folder_current_when_a_filing_lands_after_a_new_search(self):
         _server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         page.evaluate(
             """() => {
@@ -2560,7 +2578,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_projects_a_pending_filing_that_lands_after_a_new_search(self):
         server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         held = []
 
@@ -2598,7 +2616,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_rereads_rows_when_sync_acknowledges_during_the_browse_read(self):
         server, page, _collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         held_sync = []
         held_browse = []
@@ -2659,7 +2677,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_keeps_a_newer_refresh_when_an_older_browse_read_lands_last(self):
         server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         edit = page.locator("#prks-folder-library-edit-btn")
         held = []
@@ -2716,7 +2734,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         held = []
 
@@ -2745,7 +2763,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         source = server.ids["source"]
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
         page.locator("#prks-folder-library-edit-btn").click()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         outcome = page.locator("#prks-folder-library-outcome")
         held = []
@@ -2822,7 +2840,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         work_b = server.ids["work_b"]
         held = []
@@ -2962,7 +2980,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             }"""
         )
         try:
-            page.locator("#prks-folder-library-search").fill("E2E")
+            page.locator("#prks-folder-library-add-search").fill("E2E")
             page.locator("#prks-folder-library-results").get_by_role(
                 "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
             ).click()
@@ -3009,7 +3027,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             }"""
         )
         try:
-            page.locator("#prks-folder-library-search").fill("E2E")
+            page.locator("#prks-folder-library-add-search").fill("E2E")
             page.locator("#prks-folder-library-results").get_by_role(
                 "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
             ).click()
@@ -3066,7 +3084,7 @@ class FolderPanelFilingTests(_BrowserE2E):
                     };
                 }"""
             )
-            page.locator("#prks-folder-library-search").fill("E2E")
+            page.locator("#prks-folder-library-add-search").fill("E2E")
             page.locator("#prks-folder-library-results").get_by_role(
                 "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
             ).click()
@@ -3150,20 +3168,20 @@ class FolderPanelFilingTests(_BrowserE2E):
             page.locator("#prks-folder-library-edit-btn").click()
             # The refresh chooses the pending base, then waits while sync refuses the create.
             page.evaluate(self._HOLD_PENDING_BASE)
-            page.locator("#prks-folder-library-search").fill("E2E")
+            page.locator("#prks-folder-library-add-search").fill("E2E")
             page.locator("#prks-folder-library-results").get_by_role(
                 "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
             ).click()
             page.wait_for_function("() => typeof window.__continueBase === 'function'")
             # A newer search keeps a live Folder's picker, but not a gone one's.
-            page.locator("#prks-folder-library-search").fill("E2E B")
+            page.locator("#prks-folder-library-add-search").fill("E2E B")
             self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
             reloads = page.evaluate("async () => { window.__continueBase(); return await Promise.all(window.__reloads); }")
             self.assertEqual(set(reloads), {"ok"})
             page.get_by_text("Folder not found.").first.wait_for()
             self._drop_missing_folder_reads(collector, folder_id)
             self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
-            self.assertEqual(page.locator("#prks-folder-library-search").count(), 0)
+            self.assertEqual(page.locator("#prks-folder-library-add-search").count(), 0)
             self.assertIn("#/folders/" + folder_id, page.evaluate("() => location.hash"))
         finally:
             page.unroute("**/api/sync/operations", hold_sync)
@@ -3220,7 +3238,7 @@ class FolderPanelFilingTests(_BrowserE2E):
                 });
             }"""
         )
-        page.locator("#prks-folder-library-search").fill("E2E")
+        page.locator("#prks-folder-library-add-search").fill("E2E")
         page.locator("#prks-folder-library-results").get_by_role(
             "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
         ).click()
@@ -3235,10 +3253,10 @@ class FolderPanelFilingTests(_BrowserE2E):
         )
         page.wait_for_function(
             "id => prksGetFocusedTabContext().getEntity('folder')?.id === id"
-            " && !!document.getElementById('prks-folder-library-search')",
+            " && !!document.getElementById('prks-folder-library-add-search')",
             arg=destination,
         )
-        next_search = page.locator("#prks-folder-library-search").element_handle()
+        next_search = page.locator("#prks-folder-library-add-search").element_handle()
         # The held read itself, then one task: the picker's continuation runs in between.
         page.evaluate(
             """async () => {
@@ -3252,7 +3270,7 @@ class FolderPanelFilingTests(_BrowserE2E):
 
     def test_folder_library_rereads_a_replacement_search_that_a_filing_commits_during(self):
         server, page, collector = self._open_library_picker()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         held = []
 
@@ -3324,7 +3342,7 @@ class FolderPanelFilingTests(_BrowserE2E):
                 "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=folder_id
             )
             page.locator("#prks-folder-library-edit-btn").click()
-            search = page.locator("#prks-folder-library-search")
+            search = page.locator("#prks-folder-library-add-search")
             results = page.locator("#prks-folder-library-results")
             search.fill("E2E")
             results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
@@ -3362,7 +3380,7 @@ class FolderPanelFilingTests(_BrowserE2E):
                 };
             }"""
         )
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         search.fill("E2E")
         results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
@@ -3386,7 +3404,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
         page.locator("#prks-folder-library-edit-btn").click()
-        search = page.locator("#prks-folder-library-search")
+        search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         held = []
         refused = []
