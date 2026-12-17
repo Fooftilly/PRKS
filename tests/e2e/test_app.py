@@ -1311,18 +1311,45 @@ class WorkDetailsPolishTests(_BrowserE2E):
         gamma_chip = page.locator("#work-tags-list .work-tag-chip").filter(has_text=gamma)
         gamma_chip.wait_for()
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content button", has_text=re.compile("^Done$"))
+        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
         done.wait_for()
 
         gamma_chip.locator(".work-tag-remove").click()
         gamma_chip.wait_for(state="detached")
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content button", has_text=re.compile("^Done$"))
+        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
         done.wait_for()
         done.click()
 
         self.assertEqual(page.locator("#work-tag-search").count(), 0)
         page.locator("#panel-content button", has_text="Manage tags").wait_for()
+
+    def test_section_shortcuts_focus_the_control_they_open_and_done_returns(self):
+        _server, page, _collector = self._start_app()
+        _open_work_from_home(page, WORK_A_TITLE)
+        panel = page.locator("#panel-content")
+        panel.locator(".card-title", has_text=WORK_A_TITLE).wait_for()
+        focused = "sel => { const el = document.activeElement; return !!el && el.matches(sel); }"
+
+        status = panel.locator(".work-status-shortcut")
+        self.assertTrue(status.get_attribute("title"))
+        self.assertIn("Edit status", status.inner_text())
+        status.click()
+        page.wait_for_function(
+            focused, arg='[data-prks-role="work-status-editor"] [aria-checked="true"]')
+        panel.locator(".work-meta-editor__sticky-actions").get_by_role("button", name="Close", exact=True).click()
+
+        people = panel.get_by_role("button", name="Manage relationships", exact=True)
+        people.click()
+        page.wait_for_function(focused, arg="#panel-content .work-link-person-btn:enabled")
+        panel.get_by_role("button", name="Done", exact=True).click()
+        page.wait_for_function(focused, arg='#panel-content [data-work-focus="people"]')
+
+        tags = panel.get_by_role("button", name="Manage tags", exact=True)
+        tags.click()
+        page.wait_for_function(focused, arg="#work-tag-search:enabled")
+        panel.get_by_role("button", name="Done", exact=True).click()
+        page.wait_for_function(focused, arg='#panel-content [data-work-focus="tags"]')
 
     def test_metadata_draft_isolated_to_its_work_context(self):
         server, page, _collector = self._start_app()
@@ -1943,6 +1970,24 @@ class ResearchGraphChromeTests(_BrowserE2E):
 
         legend_btn.click()
         self.assertFalse(legend_panel.is_visible())
+
+    def test_narrow_toolbar_hides_tool_names_only_beside_a_rendered_icon(self):
+        server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        page.evaluate("() => { document.querySelector('.research-graph__toolbar').style.width = '20rem' }")
+        label_width = """(role) => document.querySelector(`[data-prks-role="${role}"] .research-graph__tool-label`)
+            .getBoundingClientRect().width"""
+        roles = ("graph-fit", "graph-filters-toggle", "graph-legend-toggle")
+        for role in roles:
+            page.wait_for_function(f"() => document.querySelector('[data-prks-role=\"{role}\"] svg')")
+            self.assertLessEqual(page.evaluate(label_width, role), 1, role)
+        page.evaluate(
+            """(roles) => roles.forEach((role) =>
+                document.querySelectorAll(`[data-prks-role="${role}"] svg`).forEach((icon) => icon.remove()))""",
+            roles,
+        )
+        for role in roles:
+            self.assertGreater(page.evaluate(label_width, role), 1, role)
 
     def test_escape_closes_filters_and_returns_focus(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
@@ -7712,7 +7757,7 @@ class TabContextHostRootTests(_BrowserE2E):
 
         _open_work_from_home(page, WORK_A_TITLE)
         page.wait_for_selector(".work-detail")
-        page.locator("#panel-content button.inline-action-btn", has_text="Edit").click()
+        page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
         page.wait_for_selector("#meta-title")
         page.wait_for_function(
             "() => { const b = document.getElementById('save-work-metadata-btn');"
@@ -7739,7 +7784,7 @@ class TabContextHostRootTests(_BrowserE2E):
             self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
             page.wait_for_function("id => location.hash.indexOf('#/works/' + id) === 0", arg=work_b)
             page.wait_for_selector(".work-detail")
-            page.locator("#panel-content button.inline-action-btn", has_text="Edit").click()
+            page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
             page.wait_for_selector("#meta-title")
             page.wait_for_function(
                 "() => { const b = document.getElementById('save-work-metadata-btn');"
@@ -10161,6 +10206,180 @@ class WorkspaceTilingTests(_BrowserE2E):
         parked = overview.locator(".prks-workspace-overview__section-label", has_text="Parked")
         self.assertTrue(parked.count() >= 1)
         page.keyboard.press("Escape")
+
+    def test_workspace_overview_find_tab_on_phone(self):
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        for route in ("projects", "people", "works/" + server.ids["work_a"], "playlists", "tags"):
+            page.evaluate(
+                """route => window.prksNavigate('#/' + route, { target: 'new-tab', activate: true })""",
+                arg=route,
+            )
+            page.wait_for_function("route => location.hash === '#/' + route", arg=route)
+
+        opener = page.locator("#prks-workspace-overview-btn")
+        for button in (
+            opener,
+            page.locator("#prks-workspaces-btn"),
+            page.locator("#prks-workspace-new-tab"),
+            page.locator("#prks-workspace-tab-overflow"),
+            page.locator("#prks-workspace-tile-layout"),
+            page.locator(".is-main .prks-workspace-tab__close"),
+        ):
+            if not button.is_visible():
+                continue
+            box = button.bounding_box()
+            self.assertIsNotNone(box)
+            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+        parked = page.locator(".prks-workspace-tab.is-parked", has=page.locator(".prks-workspace-tab__split"))
+        parked.scroll_into_view_if_needed()
+        sizes = parked.evaluate("""tab => ({
+            activate: tab.querySelector('.prks-workspace-tab__activate').getBoundingClientRect().width,
+            title: tab.querySelector('.prks-workspace-tab__title').getBoundingClientRect().width,
+            split: tab.querySelector('.prks-workspace-tab__split').getBoundingClientRect().width,
+            close: tab.querySelector('.prks-workspace-tab__close').getBoundingClientRect().width,
+        })""")
+        self.assertGreaterEqual(sizes["activate"], 44, sizes)
+        self.assertGreaterEqual(sizes["title"], 40, sizes)
+        self.assertGreaterEqual(min(sizes["split"], sizes["close"]), 44, sizes)
+        # Every tab is wider than the strip here; arrow keys keep the focused title in view.
+        title_in_view = """() => {
+            const strip = document.getElementById('prks-workspace-tabs').getBoundingClientRect();
+            const title = document.activeElement.querySelector('.prks-workspace-tab__title').getBoundingClientRect();
+            return Math.min(title.right, strip.right) - Math.max(title.left, strip.left);
+        }"""
+        page.locator(".prks-workspace-tab__activate").first.focus()
+        steps = page.locator(".prks-workspace-tab").count() - 1
+        for key in ["ArrowRight"] * steps + ["ArrowLeft"] * steps:
+            page.keyboard.press(key)
+            self.assertGreaterEqual(page.evaluate(title_in_view), 20, key)
+
+        # A save status repaint keeps a keyboard-focused Close in view.
+        work_tab = parked.get_attribute("data-tab-id")
+        work = page.locator(f'.prks-workspace-tab[data-tab-id="{work_tab}"]')
+        work.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("Tab")
+        close_in_view = """() => {
+            const strip = document.getElementById('prks-workspace-tabs').getBoundingClientRect();
+            const box = document.activeElement.getBoundingClientRect();
+            return document.activeElement.classList.contains('prks-workspace-tab__close')
+                && box.left >= strip.left - 1 && box.right <= strip.right + 1;
+        }"""
+        self.assertTrue(page.evaluate(close_in_view))
+        # Tab to a partly clipped Close brings it fully into the strip.
+        for width in range(330, 441, 5):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 720})
+                work.locator(".prks-workspace-tab__activate").focus()
+                work.evaluate("""tab => {
+                    const strip = document.getElementById('prks-workspace-tabs');
+                    const start = tab.querySelector('.prks-workspace-tab__activate').getBoundingClientRect().left;
+                    strip.scrollLeft += start - strip.getBoundingClientRect().left;
+                }""")
+                page.keyboard.press("Tab")
+                self.assertTrue(page.evaluate(close_in_view))
+                page.keyboard.press("Shift+Tab")
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.set_viewport_size({"width": 320, "height": 720})
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("Tab")
+        page.evaluate("""id => {
+            window.__realPendingSync = window.prksHasPendingWorkAnnotationSync;
+            window.prksHasPendingWorkAnnotationSync = () => true;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertTrue(page.evaluate(close_in_view))
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status").wait_for(state="detached")
+
+        # Arrow focus on another tab survives a status repaint of Main.
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("ArrowRight")
+        self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        neighbor = page.evaluate_handle("() => document.activeElement")
+        self.assertFalse(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = () => true;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertTrue(neighbor.evaluate("el => el === document.activeElement"))
+        self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status").wait_for(state="detached")
+        # Shift+Tab back from Split and Close of a parked tab shows its title again.
+        main_tab = work.locator("xpath=preceding-sibling::*[@data-tab-id][1]")
+        main_tab.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => !location.hash.startsWith('#/works/')")
+        self.assertIn("is-parked", work.get_attribute("class"))
+        for width in range(320, 441, 10):
+            with self.subTest(width=width, path="Tab and Shift+Tab across a parked tab"):
+                page.set_viewport_size({"width": width, "height": 720})
+                main_tab.locator(".prks-workspace-tab__activate").focus()
+                page.keyboard.press("ArrowRight")
+                for key in ("Tab", "Tab", "Shift+Tab", "Shift+Tab"):
+                    page.keyboard.press(key)
+                self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        work.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        # Rotation narrows the strip with no new key press; the focused title stays in view.
+        for landscape, portrait in (({"width": 640, "height": 360}, {"width": 360, "height": 640}),
+                                    ({"width": 568, "height": 320}, {"width": 320, "height": 568})):
+            with self.subTest(rotate_to=portrait["width"]):
+                page.set_viewport_size(landscape)
+                work.locator(".prks-workspace-tab__activate").focus()
+                page.keyboard.press("ArrowLeft")
+                page.keyboard.press("ArrowRight")
+                self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+                page.set_viewport_size(portrait)
+                page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.set_viewport_size({"width": 320, "height": 720})
+        opener.click()
+        search = page.locator("[data-prks-tab-filter]")
+        search.fill("missing tab")
+        self.assertTrue(page.locator("[data-prks-tab-empty]").is_visible())
+        self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 0)
+        search.press("Escape")
+        self.assertTrue(opener.evaluate("button => button === document.activeElement"))
+        opener.click()
+        self.assertEqual(search.input_value(), "")
+        search.fill("  ReSeArCh WoRk ")
+        self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
+        search.dispatch_event("keydown", {"key": "Escape", "isComposing": True})
+        self.assertTrue(search.is_visible())
+        self.assertEqual(search.input_value(), "  ReSeArCh WoRk ")
+        search.fill("#/projects")
+        self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
+        search.press("Enter")
+        page.wait_for_function("() => location.hash === '#/projects'")
+        self.assertEqual(opener.get_attribute("aria-expanded"), "false")
+
+        # A tap on the centre of the parked Work's Close closes that tab, not its neighbour.
+        tabs = page.locator(".prks-workspace-tab")
+        count = tabs.count()
+        close = parked.locator(".prks-workspace-tab__close")
+        close.scroll_into_view_if_needed()
+        box = close.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.assertTrue(close.evaluate("(button, [x, y]) => button.contains(document.elementFromPoint(x, y))", [x, y]))
+        page.mouse.click(x, y)
+        parked.wait_for(state="detached")
+        self.assertEqual(tabs.count(), count - 1)
+        self.assertEqual(page.evaluate("() => location.hash"), "#/projects")
 
     def test_workspace_overview_narrow_fallback_main_only(self):
         server, page, _collector = self._start_app()
@@ -15011,11 +15230,13 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         rows.first.wait_for()
         self.assertEqual(page.locator("#upload-role-row-0").input_value(), "Author")
         self.assertEqual(page.locator("#upload-person-search").input_value(), "")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "upload-person-search")
 
         # Pointer pick adds a second person immediately.
         page.fill("#upload-person-search", "Lovel")
         page.locator("#person-results .result-item--person-pick", has_text="Ada Lovelace").click()
         page.wait_for_function("() => document.querySelectorAll('#upload-roles-list li').length === 2")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "upload-person-search")
         page.select_option("#upload-role-row-1", "Translator")
 
         # The same person again takes the next free role, and a duplicate
