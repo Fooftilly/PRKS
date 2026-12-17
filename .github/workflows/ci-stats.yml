@@ -14,7 +14,7 @@ on:
       days:
         description: "Days to collect, ending yesterday (UTC), at most 90; stored days are skipped"
         type: string
-        default: "1"
+        default: "7"
 
 permissions: {}
 
@@ -79,7 +79,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PRKS_CI_READ_TOKEN: ${{ steps.app.outputs.token }}
-          DAYS: ${{ inputs.days || '1' }}
+          # Stored days are skipped, so a missed night is collected on the next one.
+          DAYS: ${{ inputs.days || '7' }}
         run: |
           python3 scripts/ci/ci_stats.py collect --out "$RUNNER_TEMP/ci-stats" --days "$DAYS" --stored "$RUNNER_TEMP/stored.txt"
           if [ -d "$RUNNER_TEMP/ci-stats" ]; then echo "new=true" >> "$GITHUB_OUTPUT"; fi
