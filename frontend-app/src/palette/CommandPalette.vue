@@ -62,6 +62,40 @@ function revealActive(): void {
   }
 }
 
+// Mobile keyboards can shrink or pan only the visual viewport. Keep the
+// results scrollable between the query and its action without moving the page.
+function watchVisibleArea(): () => void {
+  const viewport = window.visualViewport
+  const root = rootEl.value
+  if (!viewport || !root) return () => {}
+  function reset(): void {
+    root?.style.removeProperty('--palette-top')
+    root?.style.removeProperty('--palette-height')
+    root?.removeAttribute('data-palette-constrained')
+  }
+  function update(): void {
+    if (!viewport || !root) return
+    if (Math.abs(viewport.scale - 1) > 0.02 || viewport.height <= 0 || viewport.height >= window.innerHeight - 1) {
+      reset()
+      return
+    }
+    root.style.setProperty('--palette-top', Math.max(0, viewport.offsetTop) + 'px')
+    root.style.setProperty('--palette-height', viewport.height + 'px')
+    root.dataset.paletteConstrained = ''
+    if (ownsFocus()) revealActive()
+  }
+  viewport.addEventListener('resize', update)
+  viewport.addEventListener('scroll', update)
+  window.addEventListener('resize', update)
+  update()
+  return () => {
+    viewport.removeEventListener('resize', update)
+    viewport.removeEventListener('scroll', update)
+    window.removeEventListener('resize', update)
+    reset()
+  }
+}
+
 function onInput(event: Event): void {
   const target = event.target
   if (!(target instanceof HTMLInputElement)) return
@@ -142,6 +176,7 @@ watch(
   () => view.value.open,
   (open, was, onCleanup) => {
     if (!open) return
+    const stopWatching = watchVisibleArea()
     document.addEventListener('keydown', cycleFocus, true)
     // The workspace publishes its current canvas state immediately and on each transition.
     const stop = window.prksWorkspaceSubscribe?.((projection) => {
@@ -149,6 +184,7 @@ watch(
     })
     onCleanup(() => {
       document.removeEventListener('keydown', cycleFocus, true)
+      stopWatching()
       stop?.()
     })
     if (!was) focusInput()
@@ -255,7 +291,7 @@ watch(
           </template>
         </div>
         <div v-if="view.rows[view.activeIndex]?.canSplit" class="palette-target">
-          <span>{{ view.rows[view.activeIndex]?.label }}</span>
+          <span :title="view.rows[view.activeIndex]?.label">{{ view.rows[view.activeIndex]?.label }}</span>
           <PrksButton :icon="narrow ? 'square-plus' : 'columns-2'" @click="openBeside">
             {{ narrow ? t('palette.tabAction') : t('palette.splitAction') }}
           </PrksButton>
@@ -292,4 +328,14 @@ watch(
 }
 .palette-target > span { min-width: 0; max-height: 4.5em; overflow: auto; font-size: var(--text-sm); }
 .palette-target > button { max-width: 55%; white-space: normal; }
+[data-palette-constrained] .palette-target {
+  padding: var(--space-xs) var(--space-sm);
+  gap: var(--space-sm);
+}
+[data-palette-constrained] .palette-target > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+[data-palette-constrained] .palette-target > button { flex: none; }
 </style>
