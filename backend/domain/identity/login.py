@@ -756,7 +756,9 @@ def _finish(
     # Read before this sign-in adds its own notice: the answer shows what happened since the last one.
     notices = account_notices.read(tx, pending.user_id)
     known_elsewhere = pending.device_digest is None and tx.execute(
-        "SELECT 1 FROM prks.login_device_tokens WHERE user_id = %s LIMIT 1", (pending.user_id,)
+        "SELECT 1 FROM prks.login_device_tokens WHERE user_id = %s"
+        " AND created_at > now() - make_interval(secs => %s) LIMIT 1",
+        (pending.user_id, DEVICE_TOKEN_LIFETIME.total_seconds()),
     ).fetchone() is not None
     token = issue_device_token(tx, pending.user_id, replacing=pending.device_digest)
     if token is None:

@@ -543,7 +543,7 @@ own transaction, as the last part below says:
 | --- | --- |
 | Failed sign-ins | A sign-in that names an enabled account is refused at the password step: a wrong password, or a right password without a Library to sign in to or without a passkey (after an operator passkey reset, until the holder spends the code). An attempt over a limit is not counted: the limit already stopped it |
 | Sign-ins with no second step | The right password, then a refused passkey or recovery code, an answer after the 5 minutes, or no answer at all (found at the account's next sign-in or by `sessions.prune`) |
-| Sign-ins from a new browser | A finished sign-in without a known login device, when the account already has another login device. The first browser of a new account is no notice |
+| Sign-ins from a new browser | A finished sign-in without a known login device, when the account already has another login device younger than one year. The first browser of a new account is no notice |
 | Password changed | A change in Settings > Account |
 | Password set with a code | A one-time code spent on an account that has a passkey. A spend that registers the first passkey (a new account, or after `reset-passkeys`) is no notice |
 | Passkey added, passkey removed, new recovery codes | Changes in Settings > Account |

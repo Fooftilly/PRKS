@@ -155,6 +155,13 @@ class SignInNoticeTests(NoticeTestCase):
         self.assertEqual(self.notices(owner), {"new_device": 1})
 
 
+    def test_a_new_browser_after_the_only_device_expired_is_no_notice(self) -> None:
+        owner = self.user("Owner")
+        self.login()
+        self.run_sql("UPDATE prks.login_device_tokens SET created_at = now() - interval '365 days 10 minutes'")
+        self.login(client=self.other_client(1))
+        self.assertEqual(self.notices(owner), {})
+
 class AccountChangeNoticeTests(NoticeTestCase):
     def test_a_password_change_is_a_notice(self) -> None:
         owner = self.user("Owner")
