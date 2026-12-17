@@ -10,6 +10,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -354,7 +355,7 @@ onUpdated(stampEditor)
           <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`">
             <div class="group-detail__section-head">
               <h3 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h3>
-              <span class="group-detail__count" aria-live="polite">{{ filteredMembers.length }}</span>
+              <span class="group-detail__count">{{ group.members.length }}</span>
               <PrksButton
                 :icon="membersEditing ? 'check' : 'user-plus'"
                 :aria-expanded="membersEditing"
@@ -408,6 +409,7 @@ onUpdated(stampEditor)
               :aria-label="t('common.clearSearch')"
               @click="clearMemberFilter"
             >{{ memberQuery }}</PrksButton>
+            <PrksScopeLine v-if="memberKey" :shown="filteredMembers.length" :total="group.members.length" :filter="true" />
             <div
               v-if="filteredMembers.length"
               class="prks-people-library__scroll prks-people-library__scroll--embedded"
@@ -443,7 +445,7 @@ onUpdated(stampEditor)
                 </div>
               </div>
             </div>
-            <p v-else-if="group.members.length" class="meta-row" role="status">{{ t('people.index.noMatch') }}</p>
+            <p v-else-if="group.members.length" class="meta-row">{{ t('people.index.noMatch') }}</p>
             <p v-else class="meta-row">{{ t('personGroups.detail.noMembers') }}</p>
           </section>
         </div>
@@ -456,7 +458,6 @@ onUpdated(stampEditor)
 .group-members-filter :deep(input) {
   width: 100%;
   min-width: 0;
-  font-size: max(1rem, 16px);
 }
 .group-members-clear.prks-btn {
   max-width: 100%;
@@ -466,5 +467,6 @@ onUpdated(stampEditor)
 }
 @media (max-width: 48rem), (any-pointer: coarse) {
   .group-members-filter :deep(input), .group-members-filter :deep(button) { min-height: 44px; }
+  .group-members-filter :deep(input) { font-size: max(1rem, 16px); }
 }
 </style>

@@ -124,6 +124,8 @@ describe('Person Groups session', () => {
     await search('missing')
     expect(el.textContent).toContain('No people match')
     await search(' KIM b ')
+    expect(el.querySelector('.group-detail__count')?.textContent).toBe('6')
+    expect(el.querySelector('.group-detail__members .prks-scope-line')?.textContent).toMatch(/1\D+6/)
     const link = el.querySelector<HTMLAnchorElement>('.prks-people-list__link')!
     expect(link.getAttribute('href')).toBe('#/people/P5')
     const click = vi.spyOn(link, 'click').mockImplementation(() => {})
