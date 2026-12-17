@@ -54,33 +54,41 @@ class Follower:
 
     def poll(self) -> None:
         """Pass on every admin line that is complete now."""
+        kept: list[bytes] = []
         lock = _open(self.path + ".lock")
         if lock is None:
             return
         try:
             fcntl.flock(lock, fcntl.LOCK_SH)
-            if self._fd is None:
-                self._fd = _open(self.path)
-                self._offset = 0
-            if self._fd is None:
-                return
-            self._drain(self._fd)
-            try:
-                current = os.stat(self.path, follow_symlinks=False)
-            except FileNotFoundError:
-                return
-            held = os.fstat(self._fd)
-            if (current.st_dev, current.st_ino) != (held.st_dev, held.st_ino):
-                # The writer cut the unfinished line before it renamed the file, so the drain above read all of it.
-                self.close()
-                self._fd = _open(self.path)
-                self._offset = 0
-                if self._fd is not None:
-                    self._drain(self._fd)
+            self._read_complete(kept)
         finally:
             os.close(lock)
+        # Written after the unlock: a stalled stdout must not keep writers from the log.
+        if kept:
+            self.out.write(b"".join(kept))
+            self.out.flush()
 
-    def _drain(self, fd: int) -> None:
+    def _read_complete(self, kept: list[bytes]) -> None:
+        if self._fd is None:
+            self._fd = _open(self.path)
+            self._offset = 0
+        if self._fd is None:
+            return
+        self._drain(self._fd, kept)
+        try:
+            current = os.stat(self.path, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        held = os.fstat(self._fd)
+        if (current.st_dev, current.st_ino) != (held.st_dev, held.st_ino):
+            # The writer cut the unfinished line before it renamed the file, so the drain above read all of it.
+            self.close()
+            self._fd = _open(self.path)
+            self._offset = 0
+            if self._fd is not None:
+                self._drain(self._fd, kept)
+
+    def _drain(self, fd: int, kept: list[bytes]) -> None:
         size = os.fstat(fd).st_size
         if size < self._offset:
             self._offset = 0
@@ -92,15 +100,9 @@ class Follower:
             pending += chunk
             end = pending.rfind(b"\n") + 1
             if end:
-                self._send(pending[:end])
+                kept += [line + b"\n" for line in pending[:end].split(b"\n")[:-1] if _is_admin(line)]
                 self._offset += end
                 pending = pending[end:]
-
-    def _send(self, lines: bytes) -> None:
-        kept = [line + b"\n" for line in lines.split(b"\n")[:-1] if _is_admin(line)]
-        if kept:
-            self.out.write(b"".join(kept))
-            self.out.flush()
 
 
 def main(argv: list[str]) -> int:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import io
 import json
 import logging
@@ -110,6 +111,26 @@ class FollowerTests(unittest.TestCase):
         _emit(_writer(self.path, "2026-12-12"), "member.remove", "admin")
         self.follower.poll()
         self.assertEqual(self.forwarded(), _admin_lines(self.path))
+
+    def test_it_writes_after_it_releases_the_lock(self) -> None:
+        _emit(_writer(self.path, "2026-12-12"), "member.remove", "admin")
+        path = self.path
+
+        class _Checking(io.BytesIO):
+            def write(self, data: object) -> int:
+                # A writer must get the lock while the follower writes to a stdout that may stall.
+                fd = os.open(path + ".lock", os.O_RDONLY)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally:
+                    os.close(fd)
+                return super().write(data)  # type: ignore[arg-type]
+
+        out = _Checking()
+        follower = Follower(self.path, out)
+        self.addCleanup(follower.close)
+        follower.poll()
+        self.assertEqual(out.getvalue().splitlines(keepends=True), _admin_lines(self.path))
 
 
 if __name__ == "__main__":
