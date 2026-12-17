@@ -1132,7 +1132,9 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         if (status) status.textContent = message || prksI18n.t('folders.attach.setDone');
         if (typeof fetchWorkDetails === 'function') {
             const _fw = await fetchWorkDetails(wid, { coherenceToken });
-            if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _fw) && editorStill()) {
+            // A reopened editor holds a newer Work than this read.
+            if (!editorStill()) return;
+            if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _fw)) {
                 if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                 const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                 if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
