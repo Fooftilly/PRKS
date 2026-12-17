@@ -86,15 +86,16 @@ done
 
 superuser() {
   docker exec -i "$database" psql --no-psqlrc -q -v ON_ERROR_STOP=1 -U postgres -d prks \
-    --set=password="$db_secret" --set=owner_password="$owner_db_secret" "$@"
+    --set=password="$db_secret" --set=owner_password="$owner_db_secret" --set=days=365 "$@"
 }
 
 if [[ "$old_split" == yes ]]; then
   # As docker/postgres/initdb/10-prks-role.sh.
   superuser <<'SQL'
-CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+SELECT (pg_catalog.now() + pg_catalog.make_interval(days => :days))::text AS valid_until \gset
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password' VALID UNTIL :'valid_until';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE prks_runtime PASSWORD :'password';
+CREATE ROLE prks LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE prks_runtime PASSWORD :'password' VALID UNTIL :'valid_until';
 ALTER DATABASE prks OWNER TO prks_owner;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
@@ -209,8 +210,10 @@ if [[ "$old_split" == no && "$new_split" == yes ]]; then
   # The role split of an existing database, as README.md has it.
   role_split="$(cat <<'SQL'
 BEGIN;
-CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+SELECT (pg_catalog.now() + pg_catalog.make_interval(days => :days))::text AS valid_until \gset
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password' VALID UNTIL :'valid_until';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+ALTER ROLE prks VALID UNTIL :'valid_until';
 REASSIGN OWNED BY prks TO prks_owner;
 GRANT prks_runtime TO prks;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
@@ -224,12 +227,20 @@ SQL
     exit 1
   fi
   left="$(superuser -tA <<<"SELECT count(*) FROM pg_roles WHERE rolname IN ('prks_owner', 'prks_runtime')
-    UNION ALL SELECT count(*) FROM pg_class WHERE relowner <> 'prks'::regrole AND relnamespace = 'prks'::regnamespace")"
-  if [[ "$left" != $'0\n0' ]]; then
+    UNION ALL SELECT count(*) FROM pg_class WHERE relowner <> 'prks'::regrole AND relnamespace = 'prks'::regnamespace
+    UNION ALL SELECT count(*) FROM pg_roles WHERE rolname = 'prks' AND rolvaliduntil IS NOT NULL")"
+  if [[ "$left" != $'0\n0\n0' ]]; then
     echo "::error::A failed role split left changes behind: $left"
     exit 1
   fi
   superuser <<<"$role_split"
+  expiring="$(superuser -tA <<<"SELECT string_agg(rolname, ',' ORDER BY rolname) FROM pg_roles
+    WHERE rolname IN ('prks', 'prks_owner')
+      AND rolvaliduntil BETWEEN now() + interval '364 days' AND now() + interval '366 days'")"
+  if [[ "$expiring" != "prks,prks_owner" ]]; then
+    echo "::error::After the role split the passwords expiring in 365 days are: $expiring"
+    exit 1
+  fi
 fi
 
 if [[ "$expect" == "upgrade" ]]; then

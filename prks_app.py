@@ -163,7 +163,7 @@ def prepare_identity(args, config, environ=None, target=None):
     from backend.web.settings import tls_configured
     from backend.db.config import load_database_config, testing_owner_conninfo, with_testing_default
     from backend.db.database import Database
-    from backend.db.errors import DatabaseConfigError
+    from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
     from backend.domain.identity.login_limiter import LimiterConfigError
     from backend.domain.identity.sessions import SessionConfigError
     from backend.domain.identity.web_start import WebAuthConfigError, settings_from_env
@@ -200,7 +200,11 @@ def prepare_identity(args, config, environ=None, target=None):
             target = refuse_untested_pair(db_config.conninfo, owner_conninfo)
             owner_conninfo = target.owner_conninfo
             db_config = dataclasses.replace(db_config, conninfo=target.runtime_conninfo)
-    db = Database(db_config)
+    try:
+        db = Database(db_config)
+    except DatabaseError as exc:
+        print(f"PRKS cannot start: {unreachable_reason(exc)}", file=sys.stderr)
+        raise SystemExit(2) from None
     schema_on_start(db, owner_conninfo, testing=testing)
     if owner_conninfo is not None:
         # Now that the schema grants the runtime role its reads, it proves the instance too.
@@ -514,7 +518,7 @@ def schema_on_start(db, owner_conninfo, *, testing=False):
     try:
         if owner_conninfo is not None:
             migrate(owner_conninfo, prove_target=functools.partial(prove_owner_session, runtime_conninfo=db.config.conninfo))
-        verify_schema(db.config.conninfo)
+        credentials = verify_schema(db.config.conninfo)
     except TestingDatabaseRefused as exc:
         db.close()
         print(f"PRKS refuses to start: {exc.message}", file=sys.stderr)
@@ -532,6 +536,9 @@ def schema_on_start(db, owner_conninfo, *, testing=False):
             )
         print(f"PRKS cannot start: {message}", file=sys.stderr)
         raise SystemExit(2) from None
+    from backend.runtime.credential_expiry import print_notices, process_certificates, start_notices
+
+    print_notices(start_notices(credentials, process_certificates(os.environ, serves_https=True)), "PRKS: ", sys.stderr)
 
 
 def readiness_for(auth, root):
@@ -550,7 +557,7 @@ def start_jobs(auth, environ=None):
     shutdown (``None`` then). Any refusal exits with status 2.
     """
     env = os.environ if environ is None else environ
-    from backend.db.errors import DatabaseConfigError, DatabaseError
+    from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
     from backend.jobs.embedded import EmbeddedWorkerConfigError, web_jobs
 
     try:
@@ -559,8 +566,8 @@ def start_jobs(auth, environ=None):
         print(f"PRKS cannot start its job worker: {exc}", file=sys.stderr)
     except DatabaseConfigError as exc:
         print(f"PRKS cannot start its job worker: {exc.message}", file=sys.stderr)
-    except DatabaseError:
-        print("PRKS cannot start its job worker: the database cannot be reached.", file=sys.stderr)
+    except DatabaseError as exc:
+        print(f"PRKS cannot start its job worker: {unreachable_reason(exc)}", file=sys.stderr)
     auth.db.close()
     raise SystemExit(2)
 
@@ -1070,7 +1077,14 @@ def serve_identity(args, config, identity, http_settings):
     """
     from backend.runtime.startup_profile import phase as startup_phase
 
+    from backend.db.role_expiry import read_role_expiries
+    from backend.runtime.credential_expiry import CredentialWatch, process_certificates
+
     library_database = identity[0]
+    watch = CredentialWatch(
+        lambda: library_database.query(read_role_expiries), process_certificates(os.environ, serves_https=True)
+    )
+    watch.start()
     try:
         # Held until this process exits: root.lock shared, beside worker and
         # migrate (L-D-1 #630).
@@ -1119,6 +1133,7 @@ def serve_identity(args, config, identity, http_settings):
             print(f"PRKS cannot start its HTTP server: {exc.message}", file=sys.stderr)
             raise SystemExit(2) from None
     finally:
+        watch.stop()
         library_database.close()
 
 

@@ -40,9 +40,8 @@ async function render(): Promise<void> {
   const lower = value.toLowerCase()
   const opening = state.currentOpening()
   hasQuery.value = !!value
-  loading.value = true
-  createName.value = ''
-  rows.value = []
+  // Keep the previous choices on screen until this keystroke's list arrives.
+  loading.value = !rows.value.length && !createName.value
   combobox.shown()
   const all = await loadList(() => (w.fetchTags ? w.fetchTags({ used: false }) : Promise.resolve([])))
   if (seq !== renderSeq) return
@@ -190,7 +189,7 @@ defineExpose({ reset, close: combobox.close })
         <div
           v-if="createName"
           class="result-item result-item--create"
-          @mousedown.prevent="create"
+          @mousedown.left.prevent="create"
         >
           <FilePickerOption icon="plus" :label="t('createForms.tags.createRow', { name: createName })" :enter="!rows.length" />
         </div>
@@ -198,7 +197,7 @@ defineExpose({ reset, close: combobox.close })
           v-for="(row, index) in rows"
           :key="row.key"
           class="result-item"
-          @mousedown.prevent="pick(row)"
+          @mousedown.left.prevent="pick(row)"
         >
           <FilePickerOption
             :icon="row.added ? 'check' : 'tag'"

@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
+import { nameFilterKey } from '../../name-filter'
 import { rankOptions } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
@@ -20,9 +21,8 @@ let edit = 0
 let playlists: PlaylistRow[] = []
 
 function normalize(value: unknown): string {
-  return String(value || '')
-    .trim()
-    .toLowerCase()
+  const text = String(value || '').trim()
+  return text ? nameFilterKey(text) : ''
 }
 
 function render(): void {
@@ -178,7 +178,7 @@ defineExpose({ reset, close: combobox.close })
         <div
           v-if="createTitle"
           class="result-item result-item--create"
-          @mousedown.prevent="create"
+          @mousedown.left.prevent="create"
         >
           <FilePickerOption icon="plus" :label="t('createForms.playlist.createRow', { title: createTitle })" :enter="!rows.length" />
         </div>
@@ -188,7 +188,7 @@ defineExpose({ reset, close: combobox.close })
           :key="row.id"
           class="result-item"
           :aria-current="state.playlistId.value === row.id ? 'true' : undefined"
-          @mousedown.prevent="pick(row)"
+          @mousedown.left.prevent="pick(row)"
         >
           <FilePickerOption
             :icon="state.playlistId.value === row.id ? 'check' : 'list-video'"

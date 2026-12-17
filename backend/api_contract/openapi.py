@@ -16,7 +16,7 @@ declare only their own:
   (``backend.web.dispatch.read_json_body``);
 - an ``/api/`` route: admission (``backend/api/session.py``): ``401``
   without a live session, ``403`` without the capability or from another
-  Origin, ``503`` when the Library is unavailable or in maintenance; a
+  Origin (or ``step_up_required`` on a route that needs a step-up), ``503`` when the Library is unavailable or in maintenance; a
   mutation also ``400 LIBRARY_EPOCH_REQUIRED`` and ``409`` for another
   Library epoch.
 """
@@ -49,6 +49,9 @@ _SHARED: dict[str, str] = {
     "UnsupportedMediaType": "No or another Content-Type than application/json (unsupported_media_type).",
     "NotAuthenticated": "No live session (not_authenticated).",
     "Forbidden": "The session's role lacks the route's capability, or the Origin is not allowed.",
+    "ForbiddenOrStepUp": ("The session's role lacks the route's capability, the Origin is not allowed, or no "
+                          "passkey or recovery code was proved in the last 5 minutes (step_up_required: "
+                          "POST /api/account/step-up, then send it again)."),
     "Unavailable": "The Library is unavailable (unavailable).",
     "UnavailableOrMaintenance": "The Library is unavailable or in maintenance (unavailable, MAINTENANCE).",
     "EpochRequired": "No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
@@ -155,6 +158,8 @@ def _shared_for(route: Any, admission: bool) -> dict[str, str]:
     shared: dict[str, str] = {}
     if _is_api(route) and not admission:
         shared.update({"401": "NotAuthenticated", "403": "Forbidden", "503": "Unavailable"})
+        if getattr(route, "step_up", False):
+            shared["403"] = "ForbiddenOrStepUp"
         if epoch_fenced(route.method, route.pattern):  # library_command: the maintenance lock and epoch fence
             shared.update({"400": "EpochRequired", "409": "EpochChanged", "503": "UnavailableOrMaintenance"})
         elif fills_derived_cache(route.method, route.pattern):  # a miss fills the cache through library_command
