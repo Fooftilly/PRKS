@@ -292,7 +292,7 @@
     "filter": "Filter by setting source",
     "allCount": "All ({{total}})",
     "setCount": "Set ({{total}})",
-    "hint": "Edit the host environment, Compose {{envFile}} or secret files. Each change needs a restart. Secrets and host paths stay hidden.",
+    "hint": "Read-only here. The administrator sets these values on the host, in Compose {{envFile}} or in secret files. Each change needs a restart. Secrets and host paths stay hidden.",
     "checkHint": "To check a change before restarting, run {{command}} there.",
     "loading": "Loading deployment settings…",
     "allDefault": "Every setting has its default.",
