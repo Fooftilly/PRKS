@@ -1401,13 +1401,41 @@ class FolderPanelFilingTests(_BrowserE2E):
         search.fill("E2E")
         add.click()
         page.wait_for_function("() => typeof window.__failFiling === 'function'")
-        search.focus()
+        # A pointer press keeps focus in the search, as in browsers that never focus a pressed button.
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
         page.keyboard.press("Shift+Tab")
         self.assertTrue(add.is_visible())
         page.evaluate("() => window.__failFiling()")
         results.locator(".folder-choice").first.wait_for(state="detached")
         self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
         self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "Filing refused")
+
+    def test_folder_library_results_show_a_pending_filing(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        # The server keeps Work B unfiled while its filing waits in the durable queue.
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search.fill("E2E")
+            row.get_by_role("button", name=re.compile("^Add")).click()
+            page.locator("#prks-folder-library-status", has_text="Added").wait_for()
+            search.fill("E2ER")
+            search.fill("E2E")
+            row.get_by_text("In this folder").wait_for()
+            self.assertEqual(row.get_by_role("button").count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
 
 
 class WorkDetailsPolishTests(_BrowserE2E):
