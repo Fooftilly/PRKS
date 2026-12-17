@@ -62,6 +62,8 @@ describe('Processing queue page', () => {
     await back.trigger('click')
     expect((title.element as HTMLInputElement).value).toBe('My edited title')
     expect([...queue.state.selected]).toEqual(['a'])
+  })
+
   it('names the queued PDF and preserves the unsaved draft on cancel', async () => {
     const { api } = deferredImports()
     const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
