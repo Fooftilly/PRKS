@@ -412,8 +412,7 @@ async function end(target: string | 'all'): Promise<void> {
           />
         </div>
         <div v-if="confirming?.userId === member.userId" :id="`prks-member-panel-${member.userId}`"
-          class="prks-members__confirm" role="group" :aria-label="named(t('settings.members.confirmLabel'), member)"
-          @keydown.esc.stop.prevent="cancelPanel">
+          class="prks-members__confirm" role="group" :aria-label="named(t('settings.members.confirmLabel'), member)">
           <PrksChoiceGroup
             v-if="confirming.action === 'role'"
             :id="`prks-role-choices-${member.userId}`"
