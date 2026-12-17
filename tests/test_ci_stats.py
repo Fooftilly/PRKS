@@ -242,6 +242,22 @@ class CollectTests(unittest.TestCase):
                               datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
         self.assertEqual(gaps["unread"], 1)
 
+    def test_retried_attempts_count_against_the_class_budget(self):
+        class Retrying:
+            def __init__(self) -> None:
+                self.usage = mock.Mock(total=0)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                self.usage.total += 3
+                return {}
+
+        metered = ci_stats._Metered(Retrying(), 5)
+        metered.request("GET", "a")
+        metered.request("GET", "b")
+        with self.assertRaises(ApiError) as caught:
+            metered.request("GET", "c")
+        self.assertEqual(caught.exception.kind, "budget")
+
     def _classic(self, second_created: str) -> tuple[dict[int, dict[str, Any]], dict[str, Any], FakeGitHub]:
         classic = "e2e-classic-distribution-gate.yml"
         shard = "Packaged classic bundles (1/8)"
@@ -273,6 +289,8 @@ class CollectTests(unittest.TestCase):
         now = datetime.combine(DAY, datetime.min.time(), UTC) + timedelta(days=90)
         _, gaps = collect_day(client, REPO, DAY, now, ci_stats.JOB_READS["job"], ci_stats.CLASS_READS["job"])
         self.assertLess(len(client.calls), 1000 / 2)
+        self.assertEqual(len([call for call in client.calls if "/jobs" in call]), ci_stats.JOB_READS["job"])
+        self.assertFalse(ci_stats.is_complete(gaps))
         ends = [unquote(re.search(r"created=([^&]+)", call).group(1)).split("..")[1]  # type: ignore[union-attr]
                 for call in client.calls if "/workflows/" in call]
         self.assertTrue(ends)

@@ -144,8 +144,17 @@ def context_runs(client: Client, workflow: str, day: date, until: datetime) -> t
     return list_runs(client, start, min(until, start + CONTEXT_SPAN), f"actions/workflows/{workflow}/runs?")
 
 
+def _sent(client: Client) -> int | None:
+    usage = getattr(client, "usage", None)
+    total = getattr(usage, "total", None)
+    return total if isinstance(total, int) else None
+
+
 class _Metered:
-    """A client that refuses requests past ``limit``, as an ``ApiError`` of kind ``budget``."""
+    """A client that refuses requests past ``limit``, as an ``ApiError`` of kind ``budget``.
+
+    A retried request counts every attempt that reached GitHub.
+    """
 
     def __init__(self, client: Client, limit: int) -> None:
         self._client = client
@@ -154,8 +163,12 @@ class _Metered:
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         if self.left <= 0:
             raise ApiError(0, method, path, "the day's request budget is spent", kind="budget")
-        self.left -= 1
-        return self._client.request(method, path, body)
+        before = _sent(self._client)
+        try:
+            return self._client.request(method, path, body)
+        finally:
+            after = _sent(self._client)
+            self.left -= max(1, after - before) if before is not None and after is not None else 1
 
 
 class _Reader:
