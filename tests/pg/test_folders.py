@@ -280,6 +280,7 @@ class IsolationTests(FolderTestCase):
         other = self.other_actor()
         with facade_context.acting_as(other.context):
             theirs = folder_commands.create(self.db, self.ctx, "Theirs")
+            their_uncategorized = folder_commands.ensure_uncategorized(self.db, self.ctx)
             their_work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Their work")
         mine = works_fixtures.add_work(self.db, self.ctx, self.storage, "Mine")
         self.assertIsNone(folder_commands.detail(self.db, self.ctx, theirs))
@@ -292,9 +293,14 @@ class IsolationTests(FolderTestCase):
         self.refused("Folder not found.", partial(folder_commands.update, self.db, self.ctx), theirs, {"title": "Mine"})
         # Titles are per Library.
         self.add("Theirs")
-        self.assertEqual(folder_commands.catalog(self.db, self.ctx)[0]["title"], "Theirs")
+        mine_listed = folder_commands.catalog(self.db, self.ctx)
+        self.assertEqual([row["title"] for row in mine_listed], ["Theirs"])
+        self.assertNotIn(their_uncategorized, [row["id"] for row in mine_listed])
         with facade_context.acting_as(other.context):
-            self.assertEqual([row["id"] for row in folder_commands.catalog(self.db, self.ctx)], [theirs])
+            listed = {row["id"]: row for row in folder_commands.catalog(self.db, self.ctx)}
+        self.assertEqual(set(listed), {theirs, their_uncategorized})
+        empty = listed[their_uncategorized]
+        self.assertEqual((empty["title"], empty["work_count"], empty["child_count"]), ("Uncategorized", 0, 0))
 
     def test_a_reader_reads_folders_but_cannot_change_them(self) -> None:
         folder_id, work_id = self.add("A"), works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
