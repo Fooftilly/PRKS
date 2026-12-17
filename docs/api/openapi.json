@@ -2850,6 +2850,16 @@
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
+          },
+          "507": {
+            "description": "The upload could not be stored durably (staged_not_durable); send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRefusal"
+                }
+              }
+            }
           }
         },
         "security": [

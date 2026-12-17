@@ -30,13 +30,14 @@ from backend.db.errors import DatabaseError
 from backend.domain.identity import admin
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.maintenance import jobs as backup_jobs
-from backend.domain.maintenance import backup, restore
+from backend.domain.maintenance import backup, restore, staged
 from backend.domain.objects import jobs as object_jobs
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs import runner
 from backend.jobs.runner import JobRun
 from backend.runtime.security_events import Event, Outcome as SecurityOutcome
+from tests.pg.facade_context import provision_actor
 from tests.pg.test_backup_export import BackupTestCase
 from tests.pg.test_root_pairing import OWNER, RootPairingTestCase
 
@@ -370,6 +371,59 @@ class BackupJobTests(BackupTestCase):
         self.assertEqual(states[crashed], "failed")
 
 
+    def test_a_published_archive_is_offered_and_kept_for_24_hours_only(self) -> None:
+        kept, run_id = self.published_archive_file()
+        self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
+        stranger = provision_actor(self.db, name="Other")
+        self.assertIsNone(backup_jobs.published_archive(self.db, stranger.context, self.storage.root, run_id))
+        self.finished(run_id, "23 hours 59 minutes")
+        self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
+        self.lane.tick(self.db)
+        self.assertTrue(os.path.exists(kept))
+        self.finished(run_id, "24 hours 1 minute")
+        self.assertIsNone(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id))
+        self.lane.tick(self.db)
+        self.assertFalse(os.path.exists(kept))
+        self.assertEqual({row["id"]: row["state"] for row in self.runs()}[run_id], "published")
+
+    def test_a_failed_archive_removal_leaves_every_other_removal_running(self) -> None:
+        kept, run_id = self.published_archive_file()
+        self.finished(run_id, "25 hours")
+        orphan = os.path.join(os.path.dirname(kept), f"ffffffff-ffff-4fff-bfff-{'f' * 12}.prks-backup")
+        abandoned_copy = os.path.join(backup_jobs.restore_dir(self.storage.root), f"{uuid.uuid4()}.upload")
+        old_upload = staged.staged_path(self.storage.root, "e" * 32, "U-1")
+        for path in (orphan, abandoned_copy, old_upload):
+            with open(path, "wb") as handle:
+                handle.write(b"x")
+        two_hours_ago = time.time() - 2 * 60 * 60
+        os.utime(old_upload, (two_hours_ago, two_hours_ago))
+        unlink = os.unlink
+
+        def undeletable_first_archive(path: str) -> None:
+            if path == kept:
+                raise PermissionError(13, "Permission denied", path)
+            unlink(path)
+
+        with mock.patch.object(backup_jobs.os, "unlink", side_effect=undeletable_first_archive), \
+                self.assertLogs(backup_jobs.LOGGER, "WARNING") as logs:
+            self.lane.tick(self.db)
+        self.assertEqual([os.path.exists(path) for path in (kept, orphan, abandoned_copy, old_upload)],
+                         [True, False, False, False])
+        self.assertEqual(logs.output, [f"WARNING:{backup_jobs.LOGGER.name}:maintenance_sweep_incomplete "
+                                       "sweep=archives reason=EACCES count=1"])
+        self.lane.tick(self.db)
+        self.assertFalse(os.path.exists(kept))
+
+    def published_archive_file(self) -> tuple[str, uuid.UUID]:
+        published = self.backup(library_id=None)
+        kept = os.path.join(backup_jobs.archive_dir(self.storage.root), os.path.basename(published.path))
+        os.replace(published.path, kept)
+        return kept, uuid.UUID(os.path.basename(kept).split(".")[0])
+
+    def finished(self, run_id: uuid.UUID, age: str) -> None:
+        self.sql("UPDATE prks.backup_runs SET finished_at = now() - %s::interval WHERE id = %s", (age, run_id))
+
+
 class RestoreCopyTests(BackupTestCase):
     def test_a_live_copy_is_kept_and_a_dead_ones_copy_is_removed(self) -> None:
         source = os.path.join(self.staging_root(), "archive.prks-backup")
@@ -392,6 +446,19 @@ class RestoreCopyTests(BackupTestCase):
             handle.write(b"not ours")
         backup_jobs.recover_now(self.conninfo, self.storage.root)
         self.assertEqual(os.listdir(directory), ["notes.txt"])
+
+    def test_the_maintenance_pass_keeps_a_staged_upload_for_one_hour_only(self) -> None:
+        older = staged.staged_path(self.storage.root, "0" * 32, "U-1")
+        younger = staged.staged_path(self.storage.root, "1" * 32, "U-1")
+        for path, minutes in ((older, 61), (younger, 59)):
+            with open(path, "wb") as handle:
+                handle.write(b"staged")
+            moment = time.time() - minutes * 60
+            os.utime(path, (moment, moment))
+        self.assertEqual((staged.find_staged(self.storage.root, "0" * 32, "U-1"),
+                          staged.find_staged(self.storage.root, "1" * 32, "U-1")), (None, younger))
+        backup_jobs.recover_now(self.conninfo, self.storage.root)
+        self.assertEqual(os.listdir(staged.staged_dir(self.storage.root)), [os.path.basename(younger)])
 
     def staging_root(self) -> str:
         path = tempfile.mkdtemp(prefix="prks-pg-copy-")
@@ -611,6 +678,27 @@ class AdminBackupRestoreTests(RootPairingTestCase):
         self.assertNotIn("/secret/path", err)
         self.assertEqual(os.listdir(backup_jobs.restore_dir(self.root)), [])
         self.assertEqual(self.sql("SELECT count(*) FROM prks.restore_runs")[0][0], 0)
+
+    def test_backup_refuses_the_directories_the_worker_sweeps(self) -> None:
+        for managed in (backup_jobs.archive_dir(self.root), backup_jobs.restore_dir(self.root),
+                        os.path.join(self.root, backup_jobs.MAINTENANCE_DIRNAME)):
+            with self.subTest(managed=managed):
+                code, _out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", managed)
+                self.assertEqual(code, admin.EXIT_USAGE)
+                self.assertIn(".prks-maintenance", err)
+                self.assertEqual(os.listdir(backup_jobs.archive_dir(self.root)), [])
+        self.assertEqual(self.events, [])
+
+    def test_backup_refuses_another_spelling_of_the_swept_directory(self) -> None:
+        from unittest import mock
+
+        # A case-insensitive volume keeps the spelling it was given; an unresolved "." stands in for that here.
+        alias = os.path.join(self.root, ".", os.path.relpath(backup_jobs.archive_dir(self.root), self.root))
+        with mock.patch.object(admin.os.path, "realpath", side_effect=lambda path: path):
+            code, _out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", alias)
+        self.assertEqual(code, admin.EXIT_USAGE)
+        self.assertIn(".prks-maintenance", err)
+        self.assertEqual(os.listdir(backup_jobs.archive_dir(self.root)), [])
 
     def test_backup_refuses_a_missing_out_directory_and_an_unknown_library(self) -> None:
         code, _out, _err = self.run_cli("backup", "--library", self.boot.library_id,

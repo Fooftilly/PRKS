@@ -213,7 +213,7 @@ stderr keeps them. Size the share for the floods you expect: set
 `PRKS_SECURITY_LOG_MAX_BYTES` to at least the expected daily volume
 multiplied by `PRKS_SECURITY_LOG_RETENTION_DAYS` + 1. The default
 (1 GiB over 91 days) gives each day about 11 MiB. Forward the events
-to a collector to keep them when the local share fills.
+(see Forwarding) to keep them when the local share fills.
 
 ## Collecting events
 
@@ -222,9 +222,149 @@ reads the process output (Docker, systemd) receives them. Filter on the
 lines that start with `{"time":`. The `PRKS_LOG_LEVEL` and
 `PRKS_LOG_FILE_LEVEL` settings do not filter security events.
 
+## Forwarding
+
+The file in the data root is under the control of the PRKS user. A person
+or process with that user's rights can change it or delete it. To keep a
+copy that PRKS cannot change, send the events to a separate log server.
+PRKS has no forwarding code: a standard collector reads stderr, and the
+admin lines of the file, and sends them.
+
+**Compose (tested in CI).** Save the block below as
+`compose.log-forwarding.yml` beside `docker-compose.yml`. It gives
+`migrate`, `web` and `worker` Docker's syslog log driver. It sends every
+output line as RFC 5424 syslog over TLS (RFC 5425) to
+`PRKS_LOG_FORWARD_ADDRESS` and verifies the server certificate and host name
+with `PRKS_LOG_FORWARD_CA_FILE`, a CA file on the Docker host.
+
+An `admin` command run with `docker compose exec web` writes to the exec
+client, not to the log driver of `web`. Its events reach the collector
+through `admin-events`: this service follows `prks-security.log` read-only
+and passes on only the lines of `"process":"admin"` and the `log.capacity`
+line of every process, which goes to the file only. It reads under a shared
+lock on `prks-security.log.lock` and passes on a line only when its newline
+is written, so a line that a crash cut short is never sent. After a
+rotation, it sends the rest of the renamed file, then each copy renamed
+since, oldest day first, then the new file. After the clock went back, a
+copy of an earlier day can hold later lines, so lines can arrive out of
+write order; each line still arrives once, with its own `time`. Command results, such as
+a one-time code, go to the operator's terminal only. The service has no
+network. It starts each time with the whole current file, so the collector
+can receive an admin line twice. A second copy is identical to the first, to
+the millisecond in `time`. An admin event that the file does not keep (see
+Storage budget), or that a command records before it proves the data root,
+is not forwarded.
+
+Start the stack with both files:
+
+```sh
+PRKS_LOG_FORWARD_ADDRESS=logs.example.org:6514 \
+PRKS_LOG_FORWARD_CA_FILE=/etc/prks/log-ca.pem \
+docker compose -f docker-compose.yml -f compose.log-forwarding.yml up -d
+```
+
+A release installation (`docs/releases.md`) has no local `prks:latest`
+image. In `compose.log-forwarding.yml`, replace `image: prks:latest` of
+`admin-events` with the digest that `compose.release.yml` pins. Give the
+release file before the forwarding file, and pull `admin-events` too:
+
+```sh
+export PRKS_LOG_FORWARD_ADDRESS=logs.example.org:6514 PRKS_LOG_FORWARD_CA_FILE=/etc/prks/log-ca.pem
+docker compose -f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml pull migrate web worker admin-events
+docker compose -f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml up --detach --no-build
+```
+
+Use the same files in this order, and both pins, for every upgrade and
+rollback (`docs/releases.md`). Without the forwarding file, Compose recreates
+the services without the syslog driver.
+
+<!-- compose-log-forwarding: scripts/ci/test_postgres_compose.sh runs this block -->
+```yaml
+x-forward-logs: &forward-logs
+  driver: syslog
+  options:
+    syslog-address: "tcp+tls://${PRKS_LOG_FORWARD_ADDRESS:?set PRKS_LOG_FORWARD_ADDRESS to host:port}"
+    syslog-tls-ca-cert: "${PRKS_LOG_FORWARD_CA_FILE:?set PRKS_LOG_FORWARD_CA_FILE to the CA file of the log server}"
+    syslog-format: rfc5424micro
+    tag: "prks-{{.Name}}"
+    mode: non-blocking
+    max-buffer-size: 4m
+
+services:
+  migrate:
+    logging: *forward-logs
+  web:
+    logging: *forward-logs
+  worker:
+    logging: *forward-logs
+  admin-events:
+    image: prks:latest
+    user: "${UID:-1000}:${GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    entrypoint: ["python", "-m", "backend.runtime.security_log_follow", "/data/prks-security.log"]
+    volumes:
+      - "${PRKS_DATA_DIR:-./data}:/data:ro"
+    restart: unless-stopped
+    logging: *forward-logs
+```
+
+The acceptance run (`scripts/ci/test_postgres_compose.sh`) uses this block.
+It checks that a refused request and the event of an `admin reset-password`
+run with `docker compose exec` reach a disposable TLS syslog server, that the
+one-time code of that command does not, and that a server the CA did not
+sign gets no lines, fails the TLS handshake and stops the service from
+starting.
+
+**systemd.** journald holds the stderr of a PRKS unit. Send it on with the
+collector you use, for example `systemd-journal-upload` over HTTPS or
+rsyslog `omfwd` with TLS. An `admin` command run from a shell writes to the
+terminal: have the collector also read the `"process":"admin"` and
+`log.capacity` lines of `prks-security.log`, for example with rsyslog
+`imfile`. This path has no
+PRKS test.
+
+The operator MUST:
+
+- use TLS and verify the server certificate;
+- keep the log server under other credentials than the PRKS host, with
+  append-only storage or write access for the collector only;
+- give read access only to the people who review the events;
+- set its retention at least as long as `PRKS_SECURITY_LOG_RETENTION_DAYS`;
+- alert on `auth.sign_in` failures, `access.refused`, `request.refused`,
+  `control.refused` and `backup.*` as the deployment needs;
+- alert on `log.capacity` and on the plain-text `security_event_log_full`
+  line of the error log. The second is the only signal when the budget has
+  no room for the `log.capacity` line. Match it before a filter that keeps
+  only JSON lines.
+
+The syslog driver keeps up to 4 MiB in memory while the server is slow, then
+drops lines. A dropped line can be recovered only from `prks-security.log`, and
+only when the file recorded it. The file does not record:
+
+- events past the day's share of `PRKS_SECURITY_LOG_MAX_BYTES` (after the
+  `log.capacity` event);
+- events of a process before it attaches the file, and every event of
+  `migrate`, which writes to stderr only;
+- the events of a group past its limit per window (the `repeated` line
+  counts them). Repeated events lists the limits and the events with the
+  hourly limit.
+
+A line dropped in one of these cases is lost for good. During a collector
+outage, rely only on the events the file holds.
+
+`admin-events` reads only the current `prks-security.log`. When it is
+stopped and the file rotates before it starts again, the `admin` lines of
+the rotated copy do not reach the log server: send them from that copy by
+hand. When it starts, it sends the current file from its first line, so
+the server can receive an `admin` line twice. A service does not start
+when the log server is unreachable or untrusted at start.
+
 ## Not recorded yet
 
 Every authorization decision and every read of sensitive data (the Level 3
-condition of ASVS 16.3.2), log forwarding to another host, and notices to
-users are #1787 work. Deployment settings other than the security log
+condition of ASVS 16.3.2) and notices to users are #1787 work. Deployment settings other than the security log
 policy change only with a restart: their change is not an event.
