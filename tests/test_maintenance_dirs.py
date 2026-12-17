@@ -151,6 +151,43 @@ class MaintenanceDirectoryTests(unittest.TestCase):
             result = staged.stage_archive("", self.root, "U-1", "L-1", jobs.restore_dir(self.root), receive)
             self.assertIsNotNone(staged.find_staged(self.root, result.token, "U-1"))
 
+    def test_a_cleanup_failure_keeps_the_publication_error_and_releases_the_lock(self):
+        import errno
+
+        from backend.domain.maintenance.upload import RestoreError
+
+        def receive(path):
+            with open(path, "wb") as handle:
+                handle.write(b"archive")
+
+        denied = OSError(errno.EACCES, "Permission denied")
+
+        def unlink(path):
+            if not os.path.lexists(path):
+                raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+            raise denied
+
+        with mock.patch.object(staged, "maintenance_connection", lambda _c, **_ids: contextlib.nullcontext()), \
+                mock.patch.object(staged, "open_archive", lambda *_a, **_k: contextlib.nullcontext()), \
+                mock.patch.object(staged, "check_schema"), \
+                mock.patch.object(staged, "summarize", return_value={}):
+            with mock.patch.object(staged.os, "rename", side_effect=denied), \
+                    mock.patch.object(staged.os, "unlink", side_effect=unlink), \
+                    self.assertLogs(staged.LOGGER, "WARNING") as logs, \
+                    self.assertRaises(RestoreError) as caught:
+                staged.stage_archive("", self.root, "U-1", "L-1", jobs.restore_dir(self.root), receive)
+            self.assertEqual((caught.exception.reason, caught.exception.http_status), ("staged_not_durable", 507))
+            self.assertEqual(logs.output, ["WARNING:prks.maintenance:staged_remove_failed error_type=PermissionError"])
+            (left,) = [name for name in os.listdir(staged.staged_dir(self.root)) if name.endswith(".receiving")]
+            left = os.path.join(staged.staged_dir(self.root), left)
+            with ExclusiveFileLock.acquire(left, create=False):
+                pass
+            self.assertNotIn(self.root, "\n".join(logs.output))
+            os.utime(left, (0, 0))
+            self.assertEqual(staged.prune_staged(self.root), 1)
+            result = staged.stage_archive("", self.root, "U-1", "L-1", jobs.restore_dir(self.root), receive)
+            self.assertIsNotNone(staged.find_staged(self.root, result.token, "U-1"))
+
     def test_an_abandoned_reception_is_swept_and_a_held_one_is_kept(self):
         directory = staged.staged_dir(self.root)
         abandoned = os.path.join(directory, "a" * 32 + ".owner.receiving")
