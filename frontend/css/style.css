@@ -13102,7 +13102,7 @@ textarea[data-prks-autosize="1"] {
 }
 
 .work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:empty {
-    display: none;
+    grid-column: 1 / -1;
 }
 
 .work-notes-pane .work-notes-toggle-btn:focus-visible {
@@ -13337,24 +13337,35 @@ textarea[data-prks-autosize="1"] {
 }
 
 .prks-private-notes-card__head {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-sm);
-    margin: 0 0 var(--space-sm);
+    gap: 0 var(--space-sm);
+    margin-bottom: var(--space-xs);
+    overflow-wrap: anywhere;
+}
+
+.prks-private-notes-card__head-text {
+    margin: 0;
     font-size: var(--text-md);
     font-weight: var(--weight-bold);
     color: var(--text-primary);
 }
 
-.prks-private-notes-card__head-text {
-    flex: 1;
-    min-width: 0;
+.prks-private-notes-card__head-text label {
+    display: block;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+    cursor: text;
 }
 
 .prks-private-notes-card__hint-btn {
-    width: 1.35rem;
-    height: 1.35rem;
+    grid-area: 1 / 3;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
+    font-size: var(--text-md);
+    color: var(--text-secondary);
 }
 
 .prks-private-notes-input {
@@ -13378,11 +13389,33 @@ textarea[data-prks-autosize="1"] {
     border-color: var(--accent);
 }
 
-.prks-private-notes-status {
-    min-height: 1em;
+.prks-private-notes-card .prks-private-notes-status {
+    grid-area: 1 / 2;
+    max-width: 8rem;
     margin: 0;
-    font-size: var(--text-2xs);
-    color: var(--text-tertiary);
+    white-space: normal;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}
+
+/* Keep longer notices above the textarea, including when the keyboard is open. */
+.prks-private-notes-card .prks-private-notes-status[data-i18n]:not([data-i18n="notes.reminders.saved"], [data-i18n="notes.reminders.drafting"]) {
+    grid-area: 2 / 1 / auto / -1;
+    max-width: none;
+    padding-block: var(--space-xs);
+}
+
+.prks-private-notes-card .prks-private-notes-status:is([data-i18n="notes.reminders.refused"], [data-i18n="notes.reminders.conflict"], [data-i18n="notes.reminders.failed"]),
+.document-view--work .work-editor-status:is([data-i18n="work.notes.conflict"], [data-i18n="work.notes.refused"]) {
+    color: var(--text-danger);
+    border-inline-start: 3px solid var(--danger);
+    padding-inline-start: var(--space-sm);
+    line-height: var(--line-normal);
+}
+
+@media (pointer: coarse), (max-width: 48rem) {
+    .prks-private-notes-card .prks-private-notes-card__hint-btn { width: 44px; height: 44px; }
+    .prks-private-notes-card .prks-private-notes-input { font-size: max(16px, var(--text-md)); }
 }
 
 .annotation-help {

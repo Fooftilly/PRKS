@@ -2249,24 +2249,31 @@ function prksReplaceFocusedWorkDetailsPanel(ctx, work) {
 function renderPrksPrivateNotesCard(entityType, entityId, initialText) {
     const text = prksPrivateNotesTextForEntity(entityType, entityId, initialText);
     const hintKey = entityType === 'work' ? 'notes-private-file' : 'notes-private-folder';
-    const hintBtn = prksHintBtnHtml(hintKey, 'About reminders', 'prks-private-notes-card__hint-btn');
+    const hintBtn = prksHintBtnHtml(hintKey, prksI18n.t('work.surface.aboutReminders'), 'prks-private-notes-card__hint-btn');
+    const suffix = escapeHtml(entityType + '-' + entityId);
     /* Folder Reminders recovery notice (#534): filled by the Vue presenter once bound. */
     const recoveryHost = entityType === 'folder'
         ? `<div data-prks-role="private-notes-recovery-host" data-prks-notes-id="${escapeHtml(String(entityId))}"></div>`
         : '';
     const card = `
         <div class="doc-meta-card prks-private-notes-card">
-            <h3 class="prks-private-notes-card__head"><span class="prks-private-notes-card__head-text">Reminders</span>${hintBtn}</h3>
+            <div class="prks-private-notes-card__head">
+                <h3 class="prks-private-notes-card__head-text">
+                    <label for="prks-private-notes-${suffix}" data-i18n="work.surface.reminders">${escapeHtml(prksI18n.t('work.surface.reminders'))}</label>
+                </h3>
+                ${hintBtn}
+                <p class="meta-row prks-private-notes-status" id="prks-private-notes-status-${suffix}" role="status" aria-atomic="true"></p>
+            </div>
             ${recoveryHost}<textarea
                 class="prks-private-notes-input"
-                id="prks-private-notes-${entityType}-${entityId}"
+                id="prks-private-notes-${suffix}"
                 rows="4"
                 maxlength="8000"
                 spellcheck="true"
-                data-prks-notes-entity="${entityType}"
-                data-prks-notes-id="${entityId}"
-                placeholder="e.g. Need this for…">${escapeHtml(text)}</textarea>
-            <p class="meta-row prks-private-notes-status" id="prks-private-notes-status-${entityType}-${entityId}" aria-live="polite"></p>
+                data-prks-notes-entity="${escapeHtml(entityType)}"
+                data-prks-notes-id="${escapeHtml(String(entityId))}"
+                data-i18n-attr="placeholder:work.surface.remindersPlaceholder"
+                placeholder="${escapeHtml(prksI18n.t('work.surface.remindersPlaceholder'))}">${escapeHtml(text)}</textarea>
         </div>`;
     if (entityType !== 'work') return card;
     return `<div data-prks-role="work-private-notes-anchor">${card}</div>`;
@@ -6432,10 +6439,12 @@ function renderWorkMetaEditTab(work, draft) {
 }
 
 function prksHintBtnHtml(hintType, ariaLabel, extraClass) {
+    const translated = hintType === 'notes-private-file' || hintType === 'notes-private-folder'
+        ? ' data-i18n-attr="aria-label:work.surface.aboutReminders"' : '';
     const type = escapeHtml(hintType || '');
     const aria = escapeHtml(ariaLabel || 'Help');
     const xcls = extraClass ? ` ${extraClass}` : '';
-    return `<button type="button" class="prks-hint-btn${xcls}" data-prks-hint-type="${type}" aria-label="${aria}" aria-expanded="false" aria-controls="prks-hint-popover">?</button>`;
+    return `<button type="button" class="prks-hint-btn${xcls}" data-prks-hint-type="${type}" aria-label="${aria}"${translated} aria-expanded="false" aria-controls="prks-hint-popover">?</button>`;
 }
 
 function prksRouteSidebarTitleRow(titleInnerHtml, hintType, ariaLabel) {
