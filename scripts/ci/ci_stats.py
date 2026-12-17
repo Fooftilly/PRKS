@@ -195,11 +195,10 @@ def did_work(run: Mapping[str, Any]) -> bool:
             and run.get("conclusion") != "skipped")
 
 
-def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int) -> tuple[list[dict[str, Any]], bool]:
-    """The day's run records and whether the day is complete.
-
-    A day is incomplete when a listing hit the cap, a run that did work has no
-    jobs or no class read, or a run had not finished at collection time.
+def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The day's run records and its gaps: a listing that hit the cap (runs may
+    be missing), runs whose jobs or class were not read, and runs that had not
+    finished at collection time.
     """
     runs, capped = day_runs(client, day)
     unfinished = sum(1 for run in runs if workflow_file(run) not in BOOKKEEPING and run.get("status") != "completed")
@@ -256,7 +255,11 @@ def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int)
                 if error.rate_limited:
                     raise
                 unread += 1
-    return list(records.values()), not capped and unread == 0 and unfinished == 0
+    return list(records.values()), {"capped": capped, "unread": unread, "unfinished": unfinished}
+
+
+def is_complete(gaps: Mapping[str, Any]) -> bool:
+    return not gaps["capped"] and not gaps["unread"] and not gaps["unfinished"]
 
 
 def _percentile(values: Sequence[float], share: float) -> float | None:
@@ -266,7 +269,7 @@ def _percentile(values: Sequence[float], share: float) -> float | None:
     return ordered[min(len(ordered) - 1, math.ceil(share * len(ordered)) - 1)]
 
 
-def rollup(day: date, records: Iterable[Mapping[str, Any]], complete: bool) -> dict[str, Any]:
+def rollup(day: date, records: Iterable[Mapping[str, Any]], gaps: Mapping[str, Any]) -> dict[str, Any]:
     workflows: dict[str, dict[str, Any]] = {}
     queues: dict[str, list[float]] = {}
     for record in records:
@@ -296,7 +299,7 @@ def rollup(day: date, records: Iterable[Mapping[str, Any]], complete: bool) -> d
             entry[key] = dict(sorted(entry[key].items()))
         entry["queue_s"] = {"jobs": len(waits), "p50": _percentile(waits, 0.5), "p90": _percentile(waits, 0.9),
                             "mean": round(statistics.fmean(waits), 1) if waits else None}
-    return {"schema": SCHEMA, "day": day.isoformat(), "complete": complete,
+    return {"schema": SCHEMA, "day": day.isoformat(), "complete": is_complete(gaps), "gaps": dict(gaps),
             "workflows": dict(sorted(workflows.items()))}
 
 
@@ -305,7 +308,7 @@ def day_paths(day: date) -> tuple[str, str]:
     return f"runs/{folder}/{day.isoformat()}.jsonl.gz", f"rollups/{folder}/{day.isoformat()}.json"
 
 
-def write_day(out: Path, day: date, records: list[dict[str, Any]], complete: bool) -> None:
+def write_day(out: Path, day: date, records: list[dict[str, Any]], gaps: Mapping[str, Any]) -> None:
     runs_path, rollup_path = (out / path for path in day_paths(day))
     for path in (runs_path, rollup_path):
         if path.exists():
@@ -320,7 +323,7 @@ def write_day(out: Path, day: date, records: list[dict[str, Any]], complete: boo
     with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as handle:
         handle.write(lines.encode("utf-8"))
     runs_path.write_bytes(buffer.getvalue())
-    rollup_path.write_text(json.dumps(rollup(day, records, complete), indent=1, sort_keys=True) + "\n",
+    rollup_path.write_text(json.dumps(rollup(day, records, gaps), indent=1, sort_keys=True) + "\n",
                            encoding="utf-8")
 
 
@@ -350,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for day in days_to_collect(last, args.days, stored):
             try:
-                records, complete = collect_day(client, repo, day, now, JOB_READS[credential])
+                records, gaps = collect_day(client, repo, day, now, JOB_READS[credential])
             except ApiError as error:
                 # The days already written are stored; the next run collects the rest.
                 if not error.rate_limited or not written:
@@ -358,9 +361,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"::warning title=CI statistics::API quota spent at {day}; "
                       f"{written} days collected, later days wait for the next run")
                 break
-            write_day(args.out, day, records, complete)
+            write_day(args.out, day, records, gaps)
             written += 1
-            print(f"{day}: {len(records)} runs, {'complete' if complete else 'incomplete'}")
+            print(f"{day}: {len(records)} runs, {'complete' if is_complete(gaps) else f'incomplete {gaps}'}")
     finally:
         github_api.emit_usage(client.usage, "ci_stats collect")
     return 0

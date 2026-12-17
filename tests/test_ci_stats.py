@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/ci-stats.yml"
 DAY = date(2026, 12, 16)
 REPO = "Fooftilly/PRKS"
+NO_GAPS = {"capped": False, "unread": 0, "unfinished": 0}
 
 
 def _run(run_id: int, workflow: str, created: str, **fields: Any) -> dict[str, Any]:
@@ -157,12 +158,12 @@ class CollectTests(unittest.TestCase):
         skipped = {"name": "Packaged E2E plan", "conclusion": "skipped", "run_attempt": 1, "steps": []}
         jobs = {1: [_job("E2E (1/8)", "cancelled")], 2: [_job("E2E (1/8)"), skipped], 5: [_job("Analyze")]}
         client = FakeGitHub(runs, jobs)
-        records, complete = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), reads)
-        return sorted(records, key=lambda record: record["id"]), complete, client
+        records, gaps = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), reads)
+        return sorted(records, key=lambda record: record["id"]), gaps, client
 
     def test_every_run_of_the_day_is_stored_and_jobs_read_only_for_work(self):
-        records, complete, client = self._day()
-        self.assertTrue(complete)
+        records, gaps, client = self._day()
+        self.assertTrue(ci_stats.is_complete(gaps))
         self.assertEqual([record["id"] for record in records], [1, 2, 3, 4, 5])
         read = {record["id"] for record in records if record["jobs"] is not None}
         self.assertEqual(read, {1, 2, 5})
@@ -179,44 +180,46 @@ class CollectTests(unittest.TestCase):
         self.assertEqual([job["name"] for job in by_id[2]["jobs"]], ["E2E (1/8)"])
 
     def test_a_spent_budget_reads_gates_first_and_leaves_the_day_incomplete(self):
-        records, complete, _ = self._day(reads=2)
-        self.assertFalse(complete)
+        records, gaps, _ = self._day(reads=2)
+        self.assertFalse(ci_stats.is_complete(gaps))
         read = {record["id"] for record in records if record["jobs"] is not None}
         self.assertEqual(read, {1, 2})
 
     def test_a_run_without_its_jobs_leaves_the_day_incomplete(self):
         runs = [_run(1, "codeql.yml", "2026-12-16T10:00:00Z")]
-        records, complete = collect_day(FakeGitHub(runs, {}), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
-        self.assertFalse(complete)
+        records, gaps = collect_day(FakeGitHub(runs, {}), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertFalse(ci_stats.is_complete(gaps))
         self.assertIsNone(records[0]["jobs"])
 
     def test_a_capped_hour_leaves_the_day_incomplete(self):
-        _, complete = collect_day(FakeGitHubAlwaysCapped(), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 0)
-        self.assertFalse(complete)
+        _, gaps = collect_day(FakeGitHubAlwaysCapped(), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 0)
+        self.assertFalse(ci_stats.is_complete(gaps))
+        self.assertTrue(gaps["capped"])
+        self.assertEqual(rollup(DAY, [], gaps)["gaps"]["capped"], True)
 
     def test_an_unfinished_run_leaves_the_day_incomplete(self):
         runs = [_run(1, "codeql.yml", "2026-12-16T23:59:00Z", status="in_progress", conclusion=None),
                 _run(2, "suppress-noisy-bot-comments.yml", "2026-12-16T23:59:00Z", status="queued")]
-        records, complete = collect_day(FakeGitHub(runs), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
-        self.assertFalse(complete)
+        records, gaps = collect_day(FakeGitHub(runs), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertFalse(ci_stats.is_complete(gaps))
         self.assertEqual(len(records), 2)
         # A queued bookkeeping run alone never holds a day back.
-        _, complete = collect_day(FakeGitHub(runs[1:]), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
-        self.assertTrue(complete)
+        _, gaps = collect_day(FakeGitHub(runs[1:]), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertTrue(ci_stats.is_complete(gaps))
 
     def test_a_failed_classification_read_leaves_the_day_incomplete_and_keeps_the_kind(self):
         runs = [_run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z", run_attempt=2)]
         client = FakeGitHub(runs, {2: [_job("E2E (1/8)")]}, attempts_fail=True)
-        records, complete = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
-        self.assertFalse(complete)
+        records, gaps = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertFalse(ci_stats.is_complete(gaps))
         self.assertIsNone(records[0]["class"])
         self.assertIsNotNone(records[0]["kind"])
 
     def test_a_failed_context_listing_leaves_the_day_incomplete(self):
         runs = [_run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z")]
         client = FakeGitHub(runs, {2: [_job("E2E (1/8)")]}, context_fails=True)
-        records, complete = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
-        self.assertFalse(complete)
+        records, gaps = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertFalse(ci_stats.is_complete(gaps))
         self.assertIsNotNone(records[0]["jobs"])
 
     def test_a_rerun_counts_each_kept_job_once(self):
@@ -232,8 +235,8 @@ class CollectTests(unittest.TestCase):
                          [("Build", 1), ("E2E (1/8)", 1), ("E2E (1/8)", 2)])
 
     def test_rollup_counts_runs_classes_minutes_and_queue(self):
-        records, complete, _ = self._day()
-        summary = rollup(DAY, records, complete)
+        records, gaps, _ = self._day()
+        summary = rollup(DAY, records, gaps)
         gate = summary["workflows"]["e2e-gate.yml"]
         self.assertEqual(gate["runs"], 2)
         self.assertEqual(gate["classes"], {"passed": 1, "superseded": 1})
@@ -249,8 +252,8 @@ class StorageTests(unittest.TestCase):
                    ci_stats.run_record(_run(1, "e2e-gate.yml", "2026-12-16T09:00:00Z")),
                    ci_stats.run_record(_run(3, "suppress-noisy-bot-comments.yml", "2026-12-16T09:00:00Z"))]
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
-            write_day(Path(one), DAY, records, True)
-            write_day(Path(two), DAY, list(reversed(records)), True)
+            write_day(Path(one), DAY, records, NO_GAPS)
+            write_day(Path(two), DAY, list(reversed(records)), NO_GAPS)
             runs, summary = day_paths(DAY)
             self.assertEqual(runs, "runs/2026/12/2026-12-16.jsonl.gz")
             self.assertEqual(summary, "rollups/2026/12/2026-12-16.json")
@@ -261,7 +264,7 @@ class StorageTests(unittest.TestCase):
             rolled = json.loads((Path(one) / summary).read_text(encoding="utf-8"))
             self.assertEqual(rolled["workflows"]["suppress-noisy-bot-comments.yml"]["runs"], 1)
             with self.assertRaises(FileExistsError):
-                write_day(Path(one), DAY, records, True)
+                write_day(Path(one), DAY, records, NO_GAPS)
 
     def test_a_spent_quota_keeps_the_days_already_collected(self):
         calls = []
@@ -270,7 +273,7 @@ class StorageTests(unittest.TestCase):
             calls.append(day)
             if len(calls) == 2:
                 raise ApiError(403, "GET", "actions/runs", "rate limit", kind="primary-rate-limit")
-            return [], True
+            return [], NO_GAPS
 
         with tempfile.TemporaryDirectory() as out, \
                 mock.patch.object(ci_stats, "collect_day", collect), \
