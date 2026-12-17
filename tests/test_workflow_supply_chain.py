@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess  # nosec B404 - runs the repository's pull script with a fake docker
 import tempfile
 import time
@@ -405,10 +406,12 @@ class PullPostgresTests(unittest.TestCase):
                 capture_output=True, text=True, env=env, check=False, timeout=60)
         return result, time.monotonic() - started
 
+    @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
     def test_the_server_start_answers_when_docker_does(self):
         result, _ = self._start("none")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
     def test_a_stalled_docker_ends_the_server_start_at_its_deadline(self):
         for verb in ("run", "exec"):
             with self.subTest(verb=verb):
