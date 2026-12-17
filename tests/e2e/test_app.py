@@ -1335,6 +1335,35 @@ class FolderPanelFilingTests(_BrowserE2E):
         parent.wait_for()
         self.assertEqual(parent.get_attribute("href"), "#/folders/" + server.ids["destination"])
 
+    def test_a_panel_refresh_keeps_the_pending_move_on_screen(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        source = server.ids["source"]
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.locator("#prks-folder-parent-edit-btn").click()
+        page.locator("#prks-folder-parent-search").fill("marsh")
+        page.locator("#prks-folder-parent-results .folder-choice strong", has_text=re.compile("^Marsh$")).click()
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        # The server keeps the old parent while the move waits in the durable queue.
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.locator("#prks-folder-parent-save-btn").click()
+            panel = page.locator("#panel-content")
+            panel.get_by_role("link", name="Marsh", exact=True).wait_for()
+            # Filing or a tag change re-reads the server detail, which still names the old parent.
+            page.evaluate("() => { document.querySelector('#panel-content > *').dataset.e2eOld = '1' }")
+            page.evaluate("id => prksReloadEntityTagsUI('folder', id)", source)
+            page.wait_for_function("() => !document.querySelector('#panel-content [data-e2e-old]')")
+            panel.get_by_role("link", name="Marsh", exact=True).wait_for()
+            self.assertEqual(panel.get_by_role("link", name="Field studies", exact=True).count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
 
 class WorkDetailsPolishTests(_BrowserE2E):
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):

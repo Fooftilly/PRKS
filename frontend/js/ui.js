@@ -5800,6 +5800,9 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
     } else {
         const _tf = await fetchFolderDetails(entityId);
         if (!ctx || ctx.destroyed) return;
+        // The route shows pending filings and moves; a raw server read must not undo them on screen.
+        const folder = _tf ? await prksProjectFolderDetail(_tf, await prksDurableOperationsOrNone()) : _tf;
+        if (ctx.destroyed) return;
         const liveFolder = ctx.getEntity ? ctx.getEntity('folder') : null;
         if (!liveFolder || String(liveFolder.id) !== String(entityId)) return;
         const route = ctx.lastResolvedRoute || ctx.route;
@@ -5811,7 +5814,7 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         ) {
             return;
         }
-        if (typeof ctx.setEntity === 'function') ctx.setEntity('folder', _tf);
+        if (typeof ctx.setEntity === 'function') ctx.setEntity('folder', folder);
         /* A fresh Folder read refreshes the Reminders base (#534). */
         if (_tf && typeof prksRememberFolderNotesCanonical === 'function') {
             prksRememberFolderNotesCanonical(ctx, _tf, 'server');
@@ -5820,20 +5823,20 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         if (ctx.root && ctx.mounted) {
             prksPresentVueRoute(ctx, ctx.root, 'folder-detail', {
                 availability: 'ready',
-                folder: _tf,
-                folderId: _tf && _tf.id,
+                folder,
+                folderId: folder && folder.id,
                 preserveWorkspace: false,
                 generation: ctx.generation,
             });
         }
         if (!prksOwnerTabIsFocused(ctx)) return;
         const panel = prksPrepareRightPanelReplace(ctx);
-        if (panel && ((ctx.ui && ctx.ui.rightPanelTab) || 'details') === 'details' && _tf && _tf.id === entityId) {
-            panel.innerHTML = prksFolderRightPanelStackHtml(_tf);
+        if (panel && ((ctx.ui && ctx.ui.rightPanelTab) || 'details') === 'details' && folder && folder.id === entityId) {
+            panel.innerHTML = prksFolderRightPanelStackHtml(folder);
             initPrksPrivateNotesEditor('folder', entityId, ctx);
             initFolderTagCombobox(entityId);
             if (typeof mountFolderLibraryAttachControls === 'function') {
-                void mountFolderLibraryAttachControls(_tf);
+                void mountFolderLibraryAttachControls(folder);
             }
         }
     }

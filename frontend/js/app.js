@@ -1366,6 +1366,32 @@ async function prksEffectiveFolderRows(rows, ops) {
 }
 
 /** The same overlay, reading the hierarchy from cache for a caller that has none. */
+/** A server Folder detail as this device shows it: pending filings, moves and edits applied. */
+async function prksProjectFolderDetail(serverFolder, ops, options) {
+    const opts = options || {};
+    const stale = opts.stale || (() => false);
+    /* The browse catalogue is read only when a filing is pending: it is the
+     * one place a row for a file moved in can come from, and a device with
+     * nothing pending must not pay for it. */
+    let filedWorks = [];
+    if (prksPendingWorkFolders(ops).size) {
+        const browse = await prksOfflineWorksBrowseFetch(opts.signal, { routeDisplay: true });
+        if (stale()) return null;
+        filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
+    }
+    let folder = prksEffectiveFolderDetail(serverFolder, ops, filedWorks);
+    // A queued move changes parent_id before the server's nested parent link
+    // catches up. Project both from the same snapshot.
+    if (folder && folder.parent_id !== serverFolder.parent_id) {
+        const parentId = folder.parent_id;
+        const catalogue = parentId ? await prksEffectiveFolderCatalogue(ops) : [];
+        if (stale()) return null;
+        const parent = catalogue.find(row => row.id === parentId);
+        folder = { ...folder, parent: parentId ? { id: parentId, title: parent?.title || parentId } : null };
+    }
+    return folder;
+}
+
 async function prksEffectiveFolderCatalogue(ops, options) {
     const opts = options || {};
     let rows = [];
@@ -3334,28 +3360,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     titleOpts = { notFound: true, notFoundTitle: 'Folder not available offline' };
                     break;
                 }
-                /* The browse catalogue is read only when a filing is pending:
-                 * it is the one place a row for a file moved in can come from,
-                 * and a device with nothing pending must not pay for it. */
-                let filedWorks = [];
-                if (typeof prksPendingWorkFolders === 'function' &&
-                    prksPendingWorkFolders(detailOps).size) {
-                    const browse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
-                    if (stale()) return;
-                    filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
-                }
-                let folder = typeof prksEffectiveFolderDetail === 'function'
-                    ? prksEffectiveFolderDetail(resolvedFolder.folder, detailOps, filedWorks)
-                    : resolvedFolder.folder;
-                // A queued move changes parent_id before the server's nested
-                // parent link catches up. Project both from the same snapshot.
-                if (folder && folder.parent_id !== resolvedFolder.folder.parent_id) {
-                    const parentId = folder.parent_id;
-                    const catalogue = parentId ? await prksEffectiveFolderCatalogue(detailOps) : [];
-                    if (stale()) return;
-                    const parent = catalogue.find(row => row.id === parentId);
-                    folder = { ...folder, parent: parentId ? { id: parentId, title: parent?.title || parentId } : null };
-                }
+                const folder = await prksProjectFolderDetail(resolvedFolder.folder, detailOps, {
+                    signal: routeSignal, stale,
+                });
+                if (stale()) return;
                 await prksHydratePendingWorkMetadata();
                 if (stale()) return;
                 ctx.setEntity('folder', folder);
