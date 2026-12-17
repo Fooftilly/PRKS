@@ -503,6 +503,10 @@ class BudgetTests(_Isolated):
         security_events.check_settings({security_events.ENV_RETENTION_DAYS: "00090",
                                         security_events.ENV_MAX_BYTES: "0" * 20 + str(1 << 30)})
         self.assertEqual(security_events.retention_days({security_events.ENV_RETENTION_DAYS: "00090"}), 90)
+        padded = "0" * 5000
+        self.assertEqual(security_events.retention_days({security_events.ENV_RETENTION_DAYS: padded + "90"}), 90)
+        self.assertEqual(security_events._explicit_bytes({security_events.ENV_MAX_BYTES: padded + str(1 << 30)}),
+                         1 << 30)
 
     def test_a_full_day_ends_with_one_capacity_line_and_stderr_keeps_every_event(self) -> None:
         stream = io.StringIO()
