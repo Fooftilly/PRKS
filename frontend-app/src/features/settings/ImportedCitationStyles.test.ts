@@ -112,13 +112,14 @@ describe('ImportedCitationStyles', () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('could not be listed')
+    const beforeReload = calls.length
     const reload = wrapper.get('#prks-csl-reload')
     await Promise.all([reload.trigger('click'), reload.trigger('click')])
     await flushPromises()
     expect(names(wrapper)).toEqual(['House Style'])
     expect(wrapper.find('#prks-csl-reload').exists()).toBe(false)
     expect(wrapper.emitted('changed')).toBeUndefined()
-    expect(calls.map((call) => call.method)).toEqual(['GET'])
+    expect(calls.slice(beforeReload).map((call) => call.method)).toEqual(['GET'])
     wrapper.unmount()
   })
 

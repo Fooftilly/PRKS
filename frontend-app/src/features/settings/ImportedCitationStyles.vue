@@ -59,7 +59,7 @@ async function reloadList(event: MouseEvent): Promise<void> {
   reloading.value = true
   try {
     await refresh()
-    if (!listError() && document.activeElement === button) {
+    if (!listError.value() && document.activeElement === button) {
       document.getElementById('prks-citation-style')?.focus()
     }
   } finally {
