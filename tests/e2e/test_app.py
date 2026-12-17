@@ -2021,6 +2021,8 @@ class FolderPanelFilingTests(_BrowserE2E):
         edit = page.locator("#prks-work-folder-edit-btn")
         cleanups = "() => prksGetFocusedTabContext().cleanupCallbacks.size"
         counts = []
+        # Work Notes registers its own tab cleanup once its deferred setup runs.
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesCollapseSync')")
         edit.click()
         for _ in range(5):
             page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
@@ -2028,8 +2030,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             edit.click()
             page.locator("#prks-work-folder-search").wait_for(state="detached")
             edit.click()
-        # The first open also mounts panel parts that stay with the tab.
-        self.assertEqual(len(set(counts[1:])), 1, counts)
+        self.assertEqual(len(set(counts)), 1, counts)
 
     def test_work_folder_drops_a_create_that_sync_refuses_after_its_filing_failed(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
