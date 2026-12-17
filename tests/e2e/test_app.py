@@ -2657,6 +2657,78 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def test_folder_library_files_into_a_folder_that_has_not_reached_the_server(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            folder_id = page.evaluate("() => createFolder('Unsent shelf', '')")
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", folder_id)
+            page.wait_for_function(
+                "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=folder_id
+            )
+            page.locator("#prks-folder-library-edit-btn").click()
+            search = page.locator("#prks-folder-library-search")
+            results = page.locator("#prks-folder-library-results")
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.locator("#prks-folder-library-outcome", has_text=re.compile("^Added\\.$")).wait_for()
+            page.wait_for_function(
+                """([id, work]) => {
+                    const folder = prksGetFocusedTabContext().getEntity('folder');
+                    return folder?.id === id && (folder.works || []).some(w => w.id === work);
+                }""",
+                arg=[folder_id, server.ids["work_b"]],
+            )
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_refresh_from_an_earlier_visit_does_not_publish(self):
+        server, page, _collector = self._open_library_picker()
+        source = server.ids["source"]
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.__reloads = [];
+                window.prksReloadEntityTagsUI = (...args) => {
+                    const done = reload(...args);
+                    window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+                    return done;
+                };
+                const read = window.fetchFolderDetails;
+                window.fetchFolderDetails = (...args) => {
+                    window.fetchFolderDetails = read;
+                    // Marked so a publication of this read shows.
+                    const answer = read(...args).then(folder => ({ ...folder, title: 'From the earlier visit' }));
+                    return new Promise(resolve => { window.__deliverDetail = () => answer.then(resolve); });
+                };
+            }"""
+        )
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__deliverDetail === 'function'")
+        generation = page.evaluate("() => prksGetFocusedTabContext().generation")
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["destination"])
+        page.wait_for_function(
+            "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=server.ids["destination"]
+        )
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.wait_for_function(
+            "([id, old]) => prksGetFocusedTabContext().getEntity('folder')?.id === id"
+            " && prksGetFocusedTabContext().generation !== old",
+            arg=[source, generation],
+        )
+        page.evaluate("async () => { window.__deliverDetail(); await Promise.all(window.__reloads); }")
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder').title"), "Estuary")
+
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])

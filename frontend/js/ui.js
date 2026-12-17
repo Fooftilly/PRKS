@@ -5806,25 +5806,38 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
     } else {
         const reload = {};
         if (ctx) prksFolderReloads.set(ctx, reload);
-        const newest = () => !ctx || prksFolderReloads.get(ctx) === reload;
+        const generation = ctx?.generation;
+        // A navigation away and back starts a new route generation: this read belongs to the old one.
+        const newest = () => !ctx || (prksFolderReloads.get(ctx) === reload && ctx.generation === generation);
         const requireIncoming = options?.requireIncoming === true;
         /* The queue before the detail, as the route reads them: a filing that commits between the two reads
          * is then in one of them. A strict reload cannot take an unread queue for an empty one. */
         const ops = requireIncoming ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
         if (!newest()) return;
         if (!ops) throw new Error('Pending changes are unavailable.');
-        const read = {};
-        const _tf = await fetchFolderDetails(entityId, { errorOwner: read });
-        const failed = prksConsumeApiError(read);
-        if (!newest()) return;
-        // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
-        if (failed && failed.status !== 404) throw new Error(failed.message);
+        // As on the route: a Folder this device created and has not sent has no server copy to read.
+        const unsent = !prksPendingFolderDeletions(ops).has(entityId) &&
+            prksPendingFolderCreates(ops).some(op => op.entity_id === entityId);
+        let _tf = null;
+        let base;
+        if (unsent) {
+            base = await prksPendingCreatedFolder(entityId);
+            if (!newest()) return;
+        } else {
+            const read = {};
+            _tf = await fetchFolderDetails(entityId, { errorOwner: read });
+            const failed = prksConsumeApiError(read);
+            if (!newest()) return;
+            // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
+            if (failed && failed.status !== 404) throw new Error(failed.message);
+            base = _tf;
+        }
         if (!ctx || ctx.destroyed) return;
         // The route shows pending filings and moves; a raw server read must not undo them on screen.
-        let folder = _tf;
+        let folder = base;
         try {
-            if (_tf) {
-                folder = await prksProjectFolderDetail(_tf, ops, { requireIncoming });
+            if (base) {
+                folder = await prksProjectFolderDetail(base, ops, { requireIncoming });
             }
         } catch (error) {
             if (!newest()) return;
