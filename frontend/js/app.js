@@ -2375,12 +2375,15 @@ function prksFormatBytesApprox(n) {
     return prksI18n.t('common.fileSize.megabytes', { size: (num / (1024 * 1024)).toFixed(1) });
 }
 
+let prksOfflineStatusRequest = 0;
 async function prksLoadOfflineCacheStatus() {
+    const request = ++prksOfflineStatusRequest;
+    const active = () => request === prksOfflineStatusRequest;
     const summaryEl = document.getElementById('prks-offline-cache-summary');
     try {
         if (typeof prksOfflineDiagnostics !== 'function') throw new Error('Offline cache unavailable.');
         const diag = await prksOfflineDiagnostics();
-        if (!summaryEl) return;
+        if (!summaryEl || !active()) return;
         if (!diag.available) {
             summaryEl.textContent = prksI18n.t('settings.offlineCache.unavailable');
             return;
@@ -2396,6 +2399,7 @@ async function prksLoadOfflineCacheStatus() {
         });
         if (typeof prksSyncDiagnostics === 'function') {
             const sync = await prksSyncDiagnostics();
+            if (!active()) return;
             summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.unsynchronized', {
                 total: sync.pendingTotal,
                 pending: sync.byStatus.pending,
@@ -2408,10 +2412,10 @@ async function prksLoadOfflineCacheStatus() {
             if (sync.discarded && sync.discarded.length) {
                 summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.dropped', { count: sync.discarded.length });
             }
-            if (typeof prksRenderSyncDiagnostics === 'function') await prksRenderSyncDiagnostics(summaryEl);
+            if (typeof prksRenderSyncDiagnostics === 'function') await prksRenderSyncDiagnostics(summaryEl, active);
         }
     } catch (e) {
-        if (summaryEl) summaryEl.textContent = (e && e.message) || prksI18n.t('settings.offlineCache.loadFailed');
+        if (active() && summaryEl) summaryEl.textContent = prksI18n.t('settings.offlineCache.loadFailed');
     }
 }
 window.prksLoadOfflineCacheStatus = prksLoadOfflineCacheStatus;
