@@ -5790,6 +5790,9 @@ function renderWorkTagsChips(work, options = {}) {
         .join('');
 }
 
+/* The latest Folder reload of each tab: an older read that lands later must not roll back a newer one. */
+const prksFolderReloads = new WeakMap();
+
 /* `options.keepPanel`: when it answers true after the read, the Folder and its route update but the right panel stays. */
 async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken, options) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
@@ -5800,9 +5803,13 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         }
         prksReplaceFocusedWorkDetailsPanel(ctx, fresh);
     } else {
+        const reload = {};
+        if (ctx) prksFolderReloads.set(ctx, reload);
+        const newest = () => !ctx || prksFolderReloads.get(ctx) === reload;
         const read = {};
         const _tf = await fetchFolderDetails(entityId, { errorOwner: read });
         const failed = prksConsumeApiError(read);
+        if (!newest()) return;
         // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
         if (failed && failed.status !== 404) throw new Error(failed.message);
         if (!ctx || ctx.destroyed) return;
@@ -6183,9 +6190,10 @@ async function mountFolderLibraryAttachControls(folder) {
     async function refreshAfterFiling(filingId, moving, keyboard, current) {
         // A newer search, or a newer mount of this picker, keeps its panel: replacing it would drop its input and any filing it starts.
         const superseded = () => current !== generation || !owns();
-        // A newer filing still in flight refreshes the panel itself; re-searching now would mark it superseded.
+        // Shown or pending search rows predate the filing: read them again. A newer filing still in
+        // flight refreshes the panel itself; re-searching now would mark it superseded.
         function reread() {
-            if (!listed || !owns() || (filing && filingId !== latestFiling)) return;
+            if ((!listed && !request) || !owns() || (filing && filingId !== latestFiling)) return;
             holdFocus();
             schedule();
         }
@@ -6214,6 +6222,12 @@ async function mountFolderLibraryAttachControls(folder) {
                 retry.disabled = true;
                 void refreshAfterFiling(filingId, moving, again, generation);
             };
+            // The recovery action replaces the search: no rows or pending query stay to be re-read over it.
+            window.clearTimeout(timer);
+            request?.abort();
+            request = null;
+            listed = false;
+            if (status) status.textContent = '';
             results.replaceChildren(retry);
             prksShowInlineComboboxResults(input, results);
             if (keyboard && document.activeElement === input) retry.focus();
@@ -6223,8 +6237,7 @@ async function mountFolderLibraryAttachControls(folder) {
             handOver(filingId, moving, held);
             return;
         }
-        // Rows a newer search showed predate the filing: read them again.
-        if (superseded()) reread();
+        reread();
     }
     // The refresh rebuilt the panel: its new picker carries the outcome and a focus that the rebuild dropped.
     function handOver(filingId, moving, held) {
@@ -6338,16 +6351,18 @@ async function mountFolderLibraryAttachControls(folder) {
         timer = window.setTimeout(() => void search(query, controller), 280);
     }
     input.oninput = schedule;
-    input.onfocus = () => { if (!request && input.value.trim()) schedule(); };
+    input.onfocus = () => { if (!request && !prksComboboxPanelIsOpen(results) && input.value.trim()) schedule(); };
     input.onkeydown = event => {
         if (event.isComposing) return;
-        if (event.key === 'Escape' && request) {
+        // A recovery action stands in for the search rows, with no query behind it.
+        const open = request || prksComboboxPanelIsOpen(results);
+        if (event.key === 'Escape' && open) {
             event.preventDefault();
             event.stopPropagation();
             dismiss();
         } else if (event.key === 'ArrowDown') {
             event.preventDefault();
-            if (request) results.querySelector('button:enabled')?.focus();
+            if (open) results.querySelector('button:enabled')?.focus();
             else schedule();
         }
     };
