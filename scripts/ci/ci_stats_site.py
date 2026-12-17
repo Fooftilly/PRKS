@@ -80,18 +80,21 @@ def read_days(data: Path, days: Sequence[date]) -> tuple[dict[date, dict[str, An
 
 
 def executions(gates: Iterable[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
-    """One SHA's gate runs split where a gate starts again: a reopened pull
-    request runs every gate again on the same SHA."""
-    found: list[list[Mapping[str, Any]]] = []
-    current: list[Mapping[str, Any]] = []
-    for run in sorted(gates, key=lambda run: str(run.get("created") or "")):
-        if any(seen.get("workflow") == run.get("workflow") for seen in current):
-            found.append(current)
-            current = []
-        current.append(run)
-    if current:
-        found.append(current)
-    return found
+    """One SHA's gate runs grouped by trigger: a run created within
+    :data:`PUSH_SPREAD` of a group's first run belongs to it. A reopened pull
+    request runs every gate again on the same SHA, later. A group in which a
+    gate ran twice had two triggers close together; it is left out, because
+    its runs cannot be told apart."""
+    timed = sorted(((moment, run) for run in gates if (moment := _time(run.get("created"))) is not None),
+                   key=lambda pair: pair[0])
+    groups: list[list[Mapping[str, Any]]] = []
+    first: datetime | None = None
+    for moment, run in timed:
+        if first is None or moment - first > PUSH_SPREAD:
+            groups.append([])
+            first = moment
+        groups[-1].append(run)
+    return [group for group in groups if len({run.get("workflow") for run in group}) == len(group)]
 
 
 def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
@@ -121,6 +124,7 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
         if any(moment is None for moment in starts) or any(moment is None for moment, _ in ends):
             continue
         start = min(moment for moment in starts if moment is not None)
+        # Every gate run of the push started by start + PUSH_SPREAD, so these days hold them all.
         if trusted is not None and not {start.date().isoformat(), (start + PUSH_SPREAD).date().isoformat()} <= trusted:
             continue
         end, workflow = max((moment, name) for moment, name in ends if moment is not None)

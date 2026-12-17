@@ -61,6 +61,14 @@ class PushWaitTests(unittest.TestCase):
         self.assertEqual(found["days"], {"2026-12-15": {"pushes": 1, "p50": 5.0, "p90": 5.0}})
         self.assertEqual(site.push_waits(runs, listed={"2026-12-15", "2026-12-16"})["days"]["2026-12-15"]["pushes"], 2)
 
+    def test_two_triggers_close_together_are_left_out(self):
+        found = site.push_waits([
+            _run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z"),
+            _run("test-gate.yml", "a", "2026-12-16T10:00:05Z", "2026-12-16T10:06:00Z"),
+            _run("e2e-gate.yml", "a", "2026-12-16T10:00:10Z", "2026-12-16T10:09:00Z"),
+        ])
+        self.assertEqual(found["days"], {})
+
     def test_a_gate_without_a_known_class_is_left_out(self):
         for unknown in (None, "unread"):
             with self.subTest(unknown=unknown):
