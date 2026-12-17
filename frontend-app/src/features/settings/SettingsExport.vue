@@ -300,8 +300,10 @@ onBeforeUnmount(() => {
     </div>
     <div id="prks-bibtex-profile" :hidden="!profileKnown">
       <div class="prks-export-actions">
-        <p v-show="!savingFields" id="prks-bibtex-export-summary" class="prks-settings-hint prks-bibtex-export-summary" aria-live="polite">{{ summary }}</p>
-        <span role="status" class="prks-settings-hint prks-export-progress">{{ savingFields ? t('common.status.saving') : '' }}</span>
+        <div class="prks-export-readout">
+          <p id="prks-bibtex-export-summary" class="prks-settings-hint prks-bibtex-export-summary" aria-live="polite">{{ summary }}</p>
+          <span role="status" class="prks-settings-hint">{{ savingFields ? t('common.status.saving') : '' }}</span>
+        </div>
         <PrksButton
           id="prks-bibtex-export-reset"
           icon="rotate-ccw"

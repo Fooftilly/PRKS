@@ -8723,7 +8723,12 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     margin-top: var(--space-md);
 }
 .prks-export-actions .prks-settings-hint { margin: 0; }
-.prks-export-actions .prks-export-progress:empty { display: none; }
+.prks-export-readout {
+    display: grid;
+    align-content: center;
+    font-size: var(--text-sm);
+    min-block-size: 3em;
+}
 .prks-export-actions .prks-bibtex-export-reset { margin-inline-start: auto; }
 .prks-imported-styles__actions {
     display: flex;

@@ -57,6 +57,7 @@ async function reloadList(event: MouseEvent): Promise<void> {
   if (reloading.value) return
   const button = event.currentTarget
   reloading.value = true
+  listError.value = NO_TEXT
   try {
     await refresh()
     if (!listError.value() && document.activeElement === button) {
