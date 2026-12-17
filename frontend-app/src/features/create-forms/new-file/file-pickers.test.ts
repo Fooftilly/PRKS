@@ -276,6 +276,39 @@ describe('New File playlist choices', () => {
     wrapper.unmount()
   })
 
+  it('keeps a new playlist when a read from before the create lands last', async () => {
+    const reads: Array<(list: Array<{ id: string; title: string }>) => void> = []
+    let finishCreate!: (id: string) => void
+    vi.stubGlobal('fetchPlaylists', () => new Promise(resolve => { reads.push(resolve) }))
+    const createPlaylist = vi.fn(() => new Promise<string>(resolve => { finishCreate = resolve }))
+    vi.stubGlobal('createPlaylist', createPlaylist)
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await flushPromises()
+    while (reads.length) reads.shift()!([])
+    await flushPromises()
+    await input.setValue('Coast')
+    await wrapper.get('.result-item--create').trigger('mousedown')
+    await input.setValue('Bay')
+    await input.trigger('focus')
+    expect(reads).toHaveLength(1)
+    finishCreate('c')
+    await flushPromises()
+    reads.shift()!([])
+    await flushPromises()
+    await input.setValue('Coast')
+    expect(wrapper.find('.result-item--create').exists()).toBe(false)
+    await nextTick()
+    input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(createPlaylist).toHaveBeenCalledTimes(1)
+    expect(state.playlistId.value).toBe('c')
+    wrapper.unmount()
+  })
+
   it('does not create from incomplete results or reopen a closed picker', async () => {
     let finish!: () => void
     vi.stubGlobal('fetchPlaylists', () => new Promise(resolve => { finish = () => resolve([]) }))

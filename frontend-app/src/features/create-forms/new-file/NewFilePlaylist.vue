@@ -110,6 +110,9 @@ function create(): void {
         // A late create belongs in the catalogue, but must not overwrite a
         // more recent pick, query or clear. Focus will refresh the list.
         if (!playlists.some(row => row.id === id)) playlists = [{ id, title }, ...playlists]
+        // A read still in flight began before this create settled: it must not replace this catalogue.
+        loadSeq += 1
+        loading.value = false
         if (edit !== startedAt) {
           if (combobox.open.value && document.activeElement === document.getElementById('work-video-playlist-search')) render()
           return true
