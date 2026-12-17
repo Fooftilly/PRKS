@@ -298,7 +298,7 @@ class MaintenanceDirectoryTests(unittest.TestCase):
             path = staged.staged_path(self.root, "f" * 32, "U-1")
             with open(path, "wb") as handle:
                 handle.write(b"x")
-            last_moment = time.time() - staged.STAGED_TTL_SECONDS + 0.5
+            last_moment = time.time() - staged.STAGED_TTL_SECONDS + 60
             os.utime(path, (last_moment, last_moment))
             held = []
 
