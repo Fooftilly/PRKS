@@ -161,10 +161,11 @@ class CountingTests(IdentityTestCase):
         self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 10)), (1, 1))
         self.assertEqual(self.attempts(), {"acct:in_a_long_window": 1, "acct:new": 1})
 
-    def a_backend_waits_on_a_lock(self) -> bool:
+    def the_prune_waits_on_a_lock(self) -> bool:
         # A row lock wait is on a transaction id, which has no database: scope by the waiting backend.
         waiting = ("SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)"
-                   " WHERE NOT l.granted AND a.datname = current_database()")
+                   " WHERE NOT l.granted AND a.datname = current_database()"
+                   " AND a.query LIKE '%DELETE FROM prks.login_attempts%'")
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             if self.run_sql(waiting):
@@ -191,7 +192,7 @@ class CountingTests(IdentityTestCase):
             lambda tx: login_limiter.prune_windows(tx, 10))))
         try:
             pruner.start()
-            self.assertTrue(self.a_backend_waits_on_a_lock(), "the prune never waited on the counted row")
+            self.assertTrue(self.the_prune_waits_on_a_lock(), "the prune never waited on the counted row")
         finally:
             release.set()
             counter.join(30)
@@ -236,7 +237,7 @@ class CountingTests(IdentityTestCase):
                 run_job(db, job, registry=registry, lease=timedelta(minutes=1)).value))
             try:
                 pruner.start()
-                self.assertTrue(self.a_backend_waits_on_a_lock(), "the prune never waited on the counted row")
+                self.assertTrue(self.the_prune_waits_on_a_lock(), "the prune never waited on the counted row")
             finally:
                 release.set()
                 counter.join(30)
