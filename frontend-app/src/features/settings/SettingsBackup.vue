@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import {
@@ -199,6 +200,16 @@ function cancelBackup(): void {
   backupAbort.abort()
 }
 
+function clearSelection(): void {
+  if (restoreBusy.value) return
+  const input = document.getElementById('prks-backup-file-input')
+  if (input instanceof HTMLInputElement) input.value = ''
+  hideVerified()
+  fileLabel.value = null
+  restoreStatus.value = NO_TEXT
+  document.getElementById('prks-backup-choose-btn')?.focus()
+}
+
 function onFileChange(event: Event): void {
   hideVerified()
   const input = event.target
@@ -214,6 +225,7 @@ function chooseFile(): void {
 }
 
 async function verifyBackup(): Promise<void> {
+  if (restoreBusy.value) return
   const input = document.getElementById('prks-backup-file-input')
   const file = input instanceof HTMLInputElement ? input.files?.[0] : undefined
   if (!file) {
@@ -229,7 +241,11 @@ async function verifyBackup(): Promise<void> {
   restoreStatus.value = () => t('settings.backup.verifying')
   try {
     const out = await window.prksStageBackup(file)
-    setStagedToken(String(out.token || ''))
+    if (!out.token) {
+      restoreStatus.value = () => t('settings.backup.notVerified')
+      return
+    }
+    setStagedToken(out.token)
     const summary = out.summary && typeof out.summary === 'object' ? out.summary : {}
     verifiedSummary.value = summary
     verified.value = true
@@ -299,11 +315,11 @@ onBeforeUnmount(() => {
     <PrksSectionHeader id="prks-settings-backup-create-heading">{{ t('settings.backup.createHeading') }}</PrksSectionHeader>
     <p class="prks-settings-hint">{{ t('settings.backup.createHint') }}</p>
     <div class="prks-backup-restore-row">
-      <PrksButton id="prks-backup-download-btn" :disabled="downloadBusy" @click="downloadBackup">{{ t('settings.backup.download') }}</PrksButton>
-      <PrksButton id="prks-backup-cancel-btn" :class="{ hidden: !downloadBusy }" :disabled="!downloadBusy" @click="cancelBackup">{{ t('settings.backup.stop') }}</PrksButton>
+      <PrksButton id="prks-backup-download-btn" icon="download" :busy="downloadBusy" @click="downloadBackup">{{ t('settings.backup.download') }}</PrksButton>
+      <PrksButton id="prks-backup-cancel-btn" icon="square" :class="{ hidden: !downloadBusy }" :disabled="!downloadBusy" @click="cancelBackup">{{ t('settings.backup.stop') }}</PrksButton>
     </div>
     <div id="prks-backup-progress" class="prks-backup-progress" :class="{ hidden: !progressVisible }" :aria-busy="progressBusy ? 'true' : 'false'">
-      <progress id="prks-backup-progress-bar" max="100" :value="progressPercent"></progress>
+      <progress id="prks-backup-progress-bar" aria-labelledby="prks-backup-progress-label" max="100" :value="progressPercent"></progress>
       <p id="prks-backup-progress-label" class="prks-settings-hint">{{ progressLabel() }}</p>
     </div>
     <p id="prks-backup-download-status" class="prks-settings-hint" aria-live="polite">{{ downloadStatus() }}</p>
@@ -316,22 +332,30 @@ onBeforeUnmount(() => {
         id="prks-backup-file-input"
         class="prks-backup-file-input"
         type="file"
+        tabindex="-1"
         accept=".prks-backup,application/octet-stream,application/zip"
         :aria-label="t('settings.backup.fileLabel')"
         :disabled="restoreBusy"
         @change="onFileChange"
       >
-      <PrksButton id="prks-backup-choose-btn" :disabled="restoreBusy" @click="chooseFile">{{ t('settings.backup.choose') }}</PrksButton>
-      <span id="prks-backup-file-label" class="prks-settings-hint">{{ fileLabel ?? t('settings.backup.noFile') }}</span>
+      <PrksButton id="prks-backup-choose-btn" icon="folder-open" :disabled="restoreBusy"
+        aria-describedby="prks-backup-file-label" @click="chooseFile">{{ t('settings.backup.choose') }}</PrksButton>
+      <PrksButton id="prks-backup-verify-btn" icon="shield-check" :disabled="!fileLabel || restoreBusy"
+        :aria-busy="restoreBusy && !verified ? 'true' : undefined"
+        aria-describedby="prks-backup-file-label" @click="verifyBackup">{{ t('settings.backup.verify') }}</PrksButton>
     </div>
-    <PrksButton id="prks-backup-verify-btn" :disabled="restoreBusy" @click="verifyBackup">{{ t('settings.backup.verify') }}</PrksButton>
+    <div class="prks-backup-selection" :class="{ 'has-file': fileLabel }">
+      <PrksIcon v-if="fileLabel" name="file" size="nav" />
+      <span id="prks-backup-file-label" aria-live="polite">{{ fileLabel ?? t('settings.backup.noFile') }}</span>
+      <PrksButton v-if="fileLabel" id="prks-backup-clear-btn" icon="x" variant="ghost" :disabled="restoreBusy"
+        :compact-label="t('settings.backup.clearFile')" @click="clearSelection" />
+    </div>
     <p id="prks-backup-restore-status" class="prks-settings-hint" aria-live="polite">{{ restoreStatus() }}</p>
     <div id="prks-backup-verified-panel" class="prks-backup-verified-panel" :class="{ hidden: !verified }">
-      <p class="prks-backup-verified-title">{{ t('settings.backup.verified') }}</p>
       <ul id="prks-backup-summary" class="prks-backup-summary">
         <li v-for="row in summaryRows" :key="row.label">{{ t('settings.backup.summaryRow', { label: row.label, value: row.value }) }}</li>
       </ul>
-      <PrksButton id="prks-backup-restore-btn" :disabled="restoreBusy" @click="openRestoreConfirm">{{ t('settings.restore.submit') }}</PrksButton>
+      <PrksButton id="prks-backup-restore-btn" icon="history" :disabled="restoreBusy" @click="openRestoreConfirm">{{ t('settings.restore.submit') }}</PrksButton>
     </div>
   </section>
 </template>

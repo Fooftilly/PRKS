@@ -2134,6 +2134,7 @@ export interface MessageParams {
   'settings.account.tooMany': never
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never
+  'settings.backup.clearFile': never
   'settings.backup.createHeading': never
   'settings.backup.createHint': never
   'settings.backup.download': never
