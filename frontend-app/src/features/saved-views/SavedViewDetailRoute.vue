@@ -21,6 +21,10 @@ const modeHost = ref<HTMLElement | null>(null)
 const deleteError = shallowRef<LiveText>(NO_TEXT)
 const view = computed(() => props.projection.view)
 
+function retry(): void {
+  void withBusy('retry', () => props.intents.retryDetail(props.projection.viewId))
+}
+
 function edit(): void {
   if (view.value) props.intents.edit(view.value)
 }
@@ -87,14 +91,23 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   </div>
   <div v-else-if="projection.availability === 'error'" data-prks-saved-view-load-error>
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">{{ t('savedViews.loadFailed') }}</h2>
+      <h2 class="prks-page-title" aria-live="polite">{{ t('savedViews.loadFailed') }}</h2>
     </div>
-    <p class="meta-row"><PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton></p>
+    <div class="saved-view-recovery">
+      <PrksButton
+        variant="primary"
+        icon="rotate-ccw"
+        :busy="actionBusy('retry')"
+        :busy-label="t('common.status.loading')"
+        @click="retry"
+      >{{ t('savedViews.tryAgain') }}</PrksButton>
+      <PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton>
+    </div>
   </div>
   <div v-else data-prks-saved-view-not-found>
     <div class="prks-page-header page-header">
       <h2 class="prks-page-title">{{ t('savedViews.notFound') }}</h2>
     </div>
-    <p class="meta-row"><PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton></p>
+    <div class="saved-view-recovery"><PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton></div>
   </div>
 </template>

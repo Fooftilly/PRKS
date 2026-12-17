@@ -3307,6 +3307,7 @@ export interface MessageParams {
   'workMerge.label.reminders': never
   'workMerge.label.researchNotes': never
   'workMerge.label.status': never
+  'workMerge.listFailed': never
   'workMerge.merge': never
   'workMerge.merging': never
   'workMerge.noResults': never
