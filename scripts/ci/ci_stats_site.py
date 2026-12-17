@@ -107,8 +107,9 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
     A push counts only when every gate run of its execution finished on its
     first attempt with a known class, and none was cancelled, superseded or
     deferred. ``recent`` is over the pushes of the days from ``recent_from`` on.
-    With ``listed``, a push counts only when the days of its start and of
-    :data:`PUSH_SPREAD` later are in it: on another day a gate run can be missing.
+    With ``listed``, a push counts only when the days from :data:`PUSH_SPREAD`
+    before its start to :data:`PUSH_SPREAD` after it are in it: on another day a
+    gate run can be missing, and a missing run can change how runs group.
     """
     by_sha: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for run in runs:
@@ -127,8 +128,9 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
         if any(moment is None for moment in starts) or any(moment is None for moment, _ in ends):
             continue
         start = min(moment for moment in starts if moment is not None)
-        # Every gate run of the push started by start + PUSH_SPREAD, so these days hold them all.
-        if trusted is not None and not {start.date().isoformat(), (start + PUSH_SPREAD).date().isoformat()} <= trusted:
+        # Runs that group with this push start within PUSH_SPREAD of it, so these days hold them all.
+        near = {(start + offset).date().isoformat() for offset in (-PUSH_SPREAD, timedelta(0), PUSH_SPREAD)}
+        if trusted is not None and not near <= trusted:
             continue
         end, workflow = max((moment, name) for moment, name in ends if moment is not None)
         waits[start.date().isoformat()].append((end - start).total_seconds() / 60)

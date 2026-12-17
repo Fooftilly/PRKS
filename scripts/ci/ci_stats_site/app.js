@@ -91,7 +91,7 @@ function table(parent, header, rows) {
   rows.forEach(row => { const tr = el("tr", {}, body); row.forEach(c => el("td", { text: c }, tr)); });
 }
 
-function lineChart(parent, days, series, unit, changes) {
+function lineChart(parent, days, series, unit, changes, first = "Day") {
   legend(parent, series);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
   const max = niceMax(Math.max(0, ...series.flatMap(s => s.values.filter(v => v !== null))));
@@ -118,7 +118,7 @@ function lineChart(parent, days, series, unit, changes) {
     showTip(event, days[i], series.map(s => [s.label, fmt(s.values[i])]));
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
-  table(parent, ["Day", ...series.map(s => s.label)], days.map((d, i) => [d, ...series.map(s => fmt(s.values[i]))]));
+  table(parent, [first, ...series.map(s => s.label)], days.map((d, i) => [d, ...series.map(s => fmt(s.values[i]))]));
 }
 
 function stackedBars(parent, days, series, unit, changes, labels) {
@@ -136,7 +136,8 @@ function stackedBars(parent, days, series, unit, changes, labels) {
       const v = s.values[i] || 0;
       if (!v) return;
       const y0 = yAt(base, max), y1 = yAt(base + v, max);
-      const height = Math.max(0, y0 - y1 - 2);
+      // The surface gap must not hide a small value.
+      const height = Math.max(2, y0 - y1 - 2);
       const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, rx: 2, fill: COLORS[k] }, svg);
       rect.addEventListener("pointermove", event => showTip(event, (labels || days)[i], [
         [s.label, fmt(v, 0)], ["total", fmt(totals[i], 0)]]));
@@ -170,7 +171,7 @@ function dayRange(first, last) {
 }
 
 function render(data) {
-  const days = dayRange(data.first, data.last).filter(d => d in data.triggers || d in data.waits.days);
+  const days = dayRange(data.first, data.last);
   document.getElementById("range").textContent =
     `${data.first} to ${data.last}, ${data.stored_days} stored days` +
     (data.incomplete_days.length ? `, ${data.incomplete_days.length} with unread jobs or capped listings` : "");
@@ -207,7 +208,7 @@ function render(data) {
   lineChart(box, hours.map(h => String(h.hour).padStart(2, "0") + ":00"), [
     { label: "median", values: hours.map(h => h.p50) },
     { label: "p90", values: hours.map(h => h.p90) },
-  ], "seconds", []);
+  ], "seconds", [], "Hour (UTC)");
 
   box = section("E2E plan mix", "Passed pull request runs of the Full E2E Gate by what they ran.");
   stackedBars(box, days, ["full", "affected", "docs-only", "other"].map(key => ({
