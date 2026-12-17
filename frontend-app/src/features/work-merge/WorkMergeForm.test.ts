@@ -296,6 +296,7 @@ describe('Merge dialog', () => {
     confirm().click()
     await flush()
     expect(document.getElementById('work-merge-error')?.textContent).toContain('Research Project link')
+    expect(document.activeElement).toBe(document.getElementById('work-merge-error'))
     ;(document.querySelector('[data-prks-role="work-merge-open-project"]') as HTMLButtonElement).click()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith('#/projects/RP-1', { tabId: 'tab-1' })

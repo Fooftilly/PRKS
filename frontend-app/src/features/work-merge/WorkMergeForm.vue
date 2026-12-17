@@ -16,6 +16,7 @@ import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
 import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
+import { useMergeError } from '../merge-review/useMergeError'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -77,7 +78,7 @@ const works = ref<WorkRow[]>([])
 const preview = ref<WorkMergePreview | null>(null)
 const decisions = reactive<Record<string, MergeAnswer | undefined>>({})
 const inherit = reactive<Record<string, boolean | undefined>>({})
-const error = ref('')
+const error = useMergeError('errorMessage')
 const notice = ref('')
 /** The Research Project whose link notes refused the merge, while its error shows. */
 const blockingProject = ref<{ id: string, owner: MergeOpener | null } | null>(null)
@@ -490,6 +491,8 @@ defineExpose({ openFor, prepare, loadPreview })
 
     <p
       id="work-merge-error"
+      ref="errorMessage"
+      tabindex="-1"
       class="folder-field-error"
       :class="{ hidden: !error }"
       role="alert"
