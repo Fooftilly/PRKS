@@ -106,6 +106,10 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
             results.appendChild(row);
         }
         if (options.create && key && !matches.some(item => item.name === key)) options.create(raw);
+        if (!results.childElementCount && options.unavailable?.()) {
+            close();
+            return;
+        }
         if (!results.childElementCount) {
             const empty = document.createElement('div');
             empty.className = 'result-item no-results';
@@ -1124,11 +1128,14 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
     let creating = false;
     let choices = prksFolderChoices(folderRows, new Set());
+    const loadFailed = prksI18n.t('folders.detail.loadFailed');
     const render = prksBindFolderDestination(input, hidden, results, (...args) => choices(...args), {
         limit: 40,
+        // Without a catalogue an empty list is no miss: the load error stays instead of "No matching folders".
+        unavailable: () => !catalogued,
         changed() {
             prksApplyWorkFolderOfflineState(ctx);
-            if (status) status.textContent = '';
+            if (status) status.textContent = catalogued ? '' : loadFailed;
         },
         create(rawQ) {
             if (!catalogued) return;
@@ -1144,7 +1151,18 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                 prksHideInlineComboboxResults(results);
                 try {
                     const newId = await createFolder(rawQ, '');
-                    await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));
+                    // The folder exists now: a failed filing retries against it with Set folder.
+                    folderRows = [...folderRows, { id: newId, title: rawQ, parent_id: null }];
+                    choices = prksFolderChoices(folderRows, new Set());
+                    if (input.value.trim() === rawQ && !hidden.value) {
+                        hidden.value = newId;
+                        prksApplyWorkFolderOfflineState(ctx);
+                    }
+                    try {
+                        await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));
+                    } catch {
+                        if (status) status.textContent = prksI18n.t('folders.attach.createdNotSet');
+                    }
                 } catch (e) {
                     if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
                 } finally {
@@ -1155,26 +1173,28 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         },
     });
     if (!catalogued && status) {
-        status.textContent = prksI18n.t('folders.detail.loadFailed');
+        status.textContent = loadFailed;
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'prks-btn prks-btn--secondary prks-btn--sm';
         retry.textContent = prksI18n.t('common.action.retry');
         retry.onclick = async () => {
+            // A disabled button drops focus to the page, so the search keeps a keyboard user's place.
+            if (document.activeElement === retry) input.focus();
             retry.disabled = true;
+            status.textContent = prksI18n.t('folders.detail.loading');
             await readCatalogue();
             if (!folderStill() || document.getElementById('prks-work-folder-search') !== input) return;
             if (!catalogued) {
                 retry.disabled = false;
+                status.textContent = loadFailed;
                 return;
             }
-            const focused = document.activeElement === retry;
             retry.remove();
             status.textContent = '';
             choices = prksFolderChoices(folderRows, new Set());
             prksShowWorkFolderPath(currentPath, work, folderRows);
-            if (focused) input.focus();
-            else if (document.activeElement === input) render();
+            if (document.activeElement === input) render();
         };
         status.after(retry);
     }
