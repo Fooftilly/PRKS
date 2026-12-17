@@ -33,7 +33,9 @@ tracks `canonical_annotation_set_revision` vs
 
 PRKS keeps a separate derived PDF text-search index (`prks_text_index.db`). It is automatically reconciled with managed PDFs at startup. Unchanged PDFs are compared by stored source fingerprint and filesystem metadata; they are not re-extracted and do not trigger a full FTS integrity scan. Image-only or scanned PDFs may contain no searchable text; PRKS does not perform OCR.
 
-The index is disposable and is rebuilt after backup restore. **Settings → Rebuild PDF text index** forces a complete re-extraction and FTS integrity verification if search results seem incomplete or stale.
+The index is disposable and is rebuilt after backup restore. If results seem incomplete, use **Settings → Maintenance → Rebuild index**. PRKS tells you whether it queued a rebuild or one was already pending. The background worker extracts missing text for the current files and extractor version. You can keep working while it runs.
+
+PDF linearization is unavailable for existing files. PRKS keeps stored PDFs unchanged.
 
 ## Viewer lifecycle
 
