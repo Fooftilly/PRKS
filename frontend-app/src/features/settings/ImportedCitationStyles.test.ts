@@ -95,11 +95,33 @@ describe('ImportedCitationStyles', () => {
   })
 
   it('lists the imported styles and links to where styles come from', async () => {
-    const wrapper = mount(ImportedCitationStyles)
+    const wrapper = mount(ImportedCitationStyles, { attachTo: document.body })
     await flushPromises()
     expect(names(wrapper)).toEqual(['House Style'])
+    const help = wrapper.get('[aria-controls="prks-csl-help"]')
+    expect(help.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('#prks-csl-help').isVisible()).toBe(false)
+    await help.trigger('click')
+    expect(help.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('#prks-csl-help').isVisible()).toBe(true)
     const links = wrapper.findAll('a').map((link) => link.attributes('href'))
     expect(links).toEqual(['https://www.zotero.org/styles', 'https://editor.citationstyles.org/visualEditor/'])
+    wrapper.unmount()
+  })
+
+  it('reloads a failed style list once without uploading or changing a selection', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not be listed')
+    const reload = wrapper.get('#prks-csl-reload')
+    await Promise.all([reload.trigger('click'), reload.trigger('click')])
+    await flushPromises()
+    expect(names(wrapper)).toEqual(['House Style'])
+    expect(wrapper.find('#prks-csl-reload').exists()).toBe(false)
+    expect(wrapper.emitted('changed')).toBeUndefined()
+    expect(calls.map((call) => call.method)).toEqual(['GET'])
+    wrapper.unmount()
   })
 
   it('imports a picked file and lists it', async () => {

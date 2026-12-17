@@ -9210,6 +9210,19 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     margin-top: var(--space-md);
 }
 .prks-export-actions .prks-settings-hint { margin: 0; }
+.prks-export-actions .prks-export-progress:empty { display: none; }
+.prks-export-actions .prks-bibtex-export-reset { margin-inline-start: auto; }
+.prks-imported-styles__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-sm);
+}
+.prks-imported-styles__actions .prks-btn {
+    white-space: normal;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
 .prks-bibtex-export-reset {
     max-width: 100%;
     white-space: normal;
