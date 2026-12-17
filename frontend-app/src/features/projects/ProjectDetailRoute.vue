@@ -202,10 +202,9 @@ watch(project, refreshIcons, { flush: 'post' })
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"
-            v-if="!editingOverview"
             heading-id="prks-project-overview-h"
-            action-id="prks-project-overview-edit"
-            :action-label="t('common.action.edit')"
+            :action-id="editingOverview ? undefined : 'prks-project-overview-edit'"
+            :action-label="editingOverview ? undefined : t('common.action.edit')"
             @action="editingOverview = true"
           />
           <ProjectOverviewEditor v-if="editingOverview" :project="project" @done="finishOverview" />

@@ -3,7 +3,6 @@ import { inject, nextTick, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
-import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
@@ -142,36 +141,11 @@ async function save(): Promise<void> {
     busy.value = false
   }
   if (!status.value) done()
-  else {
-    // A pinned Save can be used from below the status line.
-    await nextTick()
-    titleInput.value?.form?.querySelector('.overview-status')?.scrollIntoView?.({ block: 'nearest' })
-  }
 }
 </script>
 
 <template>
   <form class="prks-project-form" data-project-editor="overview" @submit.prevent="save">
-    <div class="overview-toolbar">
-      <PrksResearchSectionHead :title="t('projects.detail.overview')" heading-id="prks-project-overview-h" />
-      <div class="prks-project-form__actions">
-        <PrksButton
-          id="prks-project-overview-save"
-          icon="check"
-          type="submit"
-          variant="primary"
-          size="sm"
-          :busy="busy"
-          :busy-label="t('common.status.saving')"
-        >
-          {{ t('common.action.save') }}
-        </PrksButton>
-        <PrksButton icon="x" variant="ghost" size="sm" :disabled="busy" @click="done">
-          {{ t('common.action.cancel') }}
-        </PrksButton>
-      </div>
-    </div>
-    <PrksEditStatus class="overview-status" :status="status" />
     <PrksField
       v-slot="{ labelledBy, describedBy }"
       :also-described-by="elsewhereNoteId(`${uid}-title`, elsewhere.title)"
@@ -266,30 +240,38 @@ async function save(): Promise<void> {
       ></textarea>
     </PrksField>
     <ProjectSavedElsewhere :for-id="`${uid}-description`" field="description" :value="elsewhere.description" />
+    <div class="overview-actions">
+      <div class="prks-project-form__actions">
+        <PrksButton
+          id="prks-project-overview-save"
+          icon="check"
+          type="submit"
+          variant="primary"
+          size="sm"
+          :busy="busy"
+          :busy-label="t('common.status.saving')"
+        >
+          {{ t('common.action.save') }}
+        </PrksButton>
+        <PrksButton icon="x" variant="ghost" size="sm" :disabled="busy" @click="done">
+          {{ t('common.action.cancel') }}
+        </PrksButton>
+      </div>
+      <PrksEditStatus class="overview-status" :status="status" />
+    </div>
   </form>
 </template>
 
 <style scoped>
-/* In a single pane the ribbon and tabs stick to the top of the mobile page.
-   A split pane scrolls below both bars. */
-@media (max-width: 900px) {
-  :global(.prks-workspace-canvas--stacked [data-project-editor="overview"]) {
-    --overview-inset: calc(49px + var(--control-height-lg));
-    --overview-top-padding: var(--space-md);
-  }
-}
-.overview-toolbar {
+/* Same pinned action bar as the Work metadata editor: it sticks to the
+   bottom of whatever scrolls, so no shell height is assumed. */
+.overview-actions {
   position: sticky;
-  top: var(--overview-inset, 0px);
+  bottom: 0;
   z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-xs);
-  padding-block: var(--overview-top-padding, var(--space-xs)) var(--space-xs);
+  padding-block: var(--space-sm);
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
 }
 .prks-project-form__actions { flex-wrap: wrap; }
 .overview-context {
@@ -297,9 +279,8 @@ async function save(): Promise<void> {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: var(--space-md);
 }
-.overview-status,
 .prks-project-form :is(input, textarea) {
-  scroll-margin-top: calc(var(--overview-inset, 0px) + 6rem);
+  scroll-margin-bottom: 6rem;
   outline-offset: -2px;
 }
 [data-field="description"] { min-height: 7rem; }
