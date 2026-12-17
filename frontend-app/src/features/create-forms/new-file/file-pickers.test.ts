@@ -107,6 +107,21 @@ describe('New File playlist choices', () => {
     wrapper.unmount()
   })
 
+  it('folds case like other name filters and offers no create for the same title', async () => {
+    vi.stubGlobal('fetchPlaylists', async () => [{ id: 'g', title: 'Große Straße' }])
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await input.trigger('focus')
+    await flushPromises()
+    await input.setValue('GROSSE STRASSE')
+    expect(wrapper.find('.result-item--create').exists()).toBe(false)
+    expect(wrapper.get('.result-item').text()).toContain('Große Straße')
+    wrapper.unmount()
+  })
+
   it('keeps a newer playlist choice when inline creation finishes', async () => {
     let finish!: (id: string) => void
     vi.stubGlobal('fetchPlaylists', async () => [{ id: 's', title: 'Survey' }])
