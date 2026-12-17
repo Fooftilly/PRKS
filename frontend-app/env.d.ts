@@ -140,6 +140,12 @@ interface PrksClassicGlobals {
     warnings?: string[]
   }>
   prksRestoreBackup?: (token: string) => Promise<{ warnings?: string[] }>
+  /** `navigator.credentials.get` for server request options, answered as JSON (`frontend/js/sign-in.js`). */
+  prksGetPasskey?: (options: Record<string, unknown>, signal?: AbortSignal) => Promise<Record<string, unknown>>
+  /** `navigator.credentials.create` for server creation options, answered as JSON (`frontend/js/sign-in.js`). */
+  prksCreatePasskey?: (options: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
+  prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   prksReindexPdfText?: () => Promise<Record<string, unknown>>
   prksLinearizeExistingPdfs?: (unlinearizedOnly?: boolean) => Promise<Record<string, unknown>>
   prksRequestCoordinatorSnapshot?: () => {
@@ -393,6 +399,8 @@ interface PrksClassicGlobals {
   prksEffectiveProjectionRows?: (rows: unknown[], domain: string) => unknown[]
   prksOfflineDomainGeneration?: (domain: string) => unknown
   prksRefreshPendingWorkMetadata?: () => Promise<void>
+  prksHydratePendingWorkMetadata?: () => Promise<void>
+  prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksPendingWorkMetadataGeneration?: () => unknown
   prksReleaseWorkThumbPreview?: (root: ParentNode | null) => void
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
@@ -703,7 +711,7 @@ interface PrksClassicGlobals {
   prksFolderPrivateNotesRecoveryReplace?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['replace']
   prksFolderPrivateNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
   prksFolderPrivateNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
-  prksFolderRowLabel?: (folder: import('./src/features/create-forms/folder-rules').FolderTitleRow, all: import('./src/features/create-forms/folder-rules').FolderTitleRow[]) => string
+  prksFolderRowLabeler?: (all: import('./src/features/create-forms/folder-rules').FolderTitleRow[]) => (folder: import('./src/features/create-forms/folder-rules').FolderTitleRow) => string
   prksGetFocusedTabContext?: () => unknown
   prksGetMainTabContext?: unknown
   prksGetTabContext?: unknown
