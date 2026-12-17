@@ -414,6 +414,31 @@ describe('Settings surface', () => {
     vi.useRealTimers()
   })
 
+  it('does not let a late initial read replace a successful save while a second edit is pending', async () => {
+    vi.useFakeTimers()
+    installMatchMedia(false)
+    let finishRead!: (settings: unknown) => void
+    const initial = new Promise((resolve) => { finishRead = resolve })
+    window.prksLoadAppSettings = () => initial
+    const cache = vi.fn()
+    window.prksSetAnnotationAuthorCache = cache
+    window.prksPatchAppSettings = vi.fn().mockResolvedValueOnce({ annotation_author: 'Saved' })
+      .mockRejectedValueOnce(new Error('unavailable'))
+    mountSurface()
+    await nextTick()
+    const input = document.getElementById('annotation-author-input') as HTMLInputElement
+    input.value = 'Saved'
+    input.dispatchEvent(new Event('input'))
+    await vi.advanceTimersByTimeAsync(450)
+    input.value = 'Draft'
+    input.dispatchEvent(new Event('input'))
+    finishRead({ annotation_author: 'Old' })
+    await vi.advanceTimersByTimeAsync(450)
+    expect(cache).toHaveBeenLastCalledWith('Saved')
+    expect(input.value).toBe('Draft')
+    vi.useRealTimers()
+  })
+
   it('sends only the latest waiting name after an earlier save settles', async () => {
     vi.useFakeTimers()
     installMatchMedia(false)
