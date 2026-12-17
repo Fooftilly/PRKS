@@ -52,7 +52,11 @@
     };
 
     function folderStructureOpsFingerprint(ops) {
-        return (Array.isArray(ops) ? ops : [])
+        // A pending filing can keep an empty Uncategorized listed, so its destination is structure too.
+        const destinations = typeof root.prksPendingWorkFolders === 'function'
+            ? Array.from(new Set(root.prksPendingWorkFolders(ops).values())).filter(Boolean).sort()
+            : [];
+        const structure = (Array.isArray(ops) ? ops : [])
             .filter(function (op) {
                 return (
                     op &&
@@ -66,6 +70,7 @@
             })
             .sort()
             .join('|');
+        return destinations.length ? structure + '#' + destinations.join(',') : structure;
     }
 
     function invalidateHierarchyBase() {
@@ -176,8 +181,8 @@
         return byId;
     }
 
-    function hiddenInLibrary(row) {
-        return typeof root.prksFolderHiddenInLibrary === 'function' && root.prksFolderHiddenInLibrary(row);
+    function hiddenInLibrary(row, rows) {
+        return typeof root.prksFolderHiddenInLibrary === 'function' && root.prksFolderHiddenInLibrary(row, rows);
     }
 
     /** Pure: ancestors (root→parent), parent, siblings, children, path parts. */
@@ -203,7 +208,7 @@
         const siblings = list
             .filter(function (row) {
                 if (!row || row.id == null) return false;
-                if (String(row.id) !== id && hiddenInLibrary(row)) return false;
+                if (String(row.id) !== id && hiddenInLibrary(row, list)) return false;
                 const pid = row.parent_id == null || row.parent_id === '' ? null : String(row.parent_id);
                 return pid === parentKey;
             })
@@ -289,7 +294,7 @@
         const scored = [];
         for (let i = 0; i < list.length; i++) {
             const row = list[i];
-            if (!row || row.id == null || hiddenInLibrary(row)) continue;
+            if (!row || row.id == null || hiddenInLibrary(row, list)) continue;
             const title = String(row.title || T('folders.nav.untitled'));
             const titleLower = title.toLowerCase();
             const path = pathLabelFor(String(row.id), byId, pathCache);

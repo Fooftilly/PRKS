@@ -3226,7 +3226,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     ? await prksEffectiveFolderRows([], folderOps)
                     : await prksEffectiveFolderRows(cachedFolders, folderOps);
                 if (stale()) return;
-                const folders = effective && effective.filter(row => !prksFolderHiddenInLibrary(row));
+                const folders = prksLibraryFolders(effective, null);
                 if (!folders) {
                     // A cached [] is a real empty library; only a MISSING
                     // snapshot is an unavailable state.

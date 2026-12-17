@@ -671,9 +671,12 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
         });
         return;
     }
+    // The tree lists what the Library lists, and the open Folder.
+    const shown = typeof prksLibraryFolders === 'function' ? prksLibraryFolders(rows, commitFolder.id) : rows;
     // Same-workspace Folder→Folder: keep the published rows; only move selection.
     const previous = prksReadFolderDetailTreeSnapshot(liveHost);
-    if (selectionOnly && prksSnapshotHasFolder(previous, commitFolder.id)) {
+    if (selectionOnly && prksSnapshotHasFolder(previous, commitFolder.id) &&
+        prksSameFolderIds(previous.rows, shown)) {
         prksPublishFolderDetailTree(liveHost, {
             status: 'ready',
             rows: previous.rows,
@@ -694,7 +697,7 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     }
     prksPublishFolderDetailTree(liveHost, {
         status: 'ready',
-        rows: rows,
+        rows: shown,
         selectedId: String(commitFolder.id),
         selectionOnly: false,
     });
@@ -702,6 +705,11 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     if (opts.force && typeof prksPaintFolderHierarchyNav === 'function') {
         prksPaintFolderHierarchyNav(container, commitFolder, rows);
     }
+}
+
+function prksSameFolderIds(a, b) {
+    const ids = new Set(a.map(row => String(row && row.id)));
+    return a.length === b.length && b.every(row => ids.has(String(row && row.id)));
 }
 
 /**
