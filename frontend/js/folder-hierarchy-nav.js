@@ -44,6 +44,13 @@
     let boundGlobal = false;
     let boundViewport = false;
     let filterQuery = '';
+    // Only the newest hierarchy load for the open panel paints: an older one holds older rows.
+    let panelLoads = 0;
+    async function loadForPanel(force, owner) {
+        const load = ++panelLoads;
+        const rows = await loadHierarchy(force, signalForOwner(owner));
+        return { rows, newest: load === panelLoads };
+    }
 
     const FOLDER_STRUCTURE_OPS = {
         CREATE_FOLDER: true,
@@ -130,9 +137,22 @@
                 // Open panel: reload so crumbs/list match the new structure.
                 if (panelEl && !panelEl.hidden && restoreTarget) {
                     const trigger = restoreTarget;
-                    const rows = await loadHierarchy(true, signalForOwner(trigger));
-                    if (!panelEl || panelEl.hidden || restoreTarget !== trigger) return;
+                    const { rows, newest } = await loadForPanel(true, trigger);
+                    if (!newest || !panelEl || panelEl.hidden || restoreTarget !== trigger) return;
+                    // A background refresh keeps the user typing in the filter.
+                    const d = doc();
+                    const typing = d && d.activeElement && d.activeElement.id === FILTER_ID ? d.activeElement : null;
+                    const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
                     renderPanelBody(rows);
+                    const again = typing && d.getElementById(FILTER_ID);
+                    if (again) {
+                        again.focus();
+                        try {
+                            again.setSelectionRange(caret[0], caret[1]);
+                        } catch (_e) {
+                            /* ignore */
+                        }
+                    }
                     if (Array.isArray(rows)) {
                         updateTriggerPath(trigger, { id: openFolderId }, rows);
                         positionPanel(trigger);
@@ -879,8 +899,8 @@
         filterInput.addEventListener('input', function () {
             filterQuery = String(filterInput.value || '');
             void (async function () {
-                const rows = await loadHierarchy(false, signalForOwner(restoreTarget));
-                if (!panelEl || panelEl.hidden) return;
+                const { rows, newest } = await loadForPanel(false, restoreTarget);
+                if (!newest || !panelEl || panelEl.hidden) return;
                 renderPanelBody(rows);
                 const again = d.getElementById(FILTER_ID);
                 if (again) {
@@ -944,8 +964,8 @@
                 hierarchyLoadError = false;
                 clearHierarchyPathCache();
                 void (async function () {
-                    const rows = await loadHierarchy(true, signalForOwner(restoreTarget));
-                    if (!panelEl || panelEl.hidden) return;
+                    const { rows, newest } = await loadForPanel(true, restoreTarget);
+                    if (!newest || !panelEl || panelEl.hidden) return;
                     renderPanelBody(rows);
                     if (restoreTarget) {
                         positionPanel(restoreTarget);
@@ -1163,8 +1183,8 @@
         panel.appendChild(loading);
         positionPanel(trigger);
 
-        const rows = await loadHierarchy(false, signalForOwner(trigger));
-        if (!panelEl || panelEl.hidden) return;
+        const { rows, newest } = await loadForPanel(false, trigger);
+        if (!newest || !panelEl || panelEl.hidden) return;
         // Trigger may have unmounted during the await (tab switch / remount).
         if (!triggerStillLive(trigger) || restoreTarget !== trigger) {
             closePanel({ skipFocus: true });

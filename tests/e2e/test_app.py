@@ -1850,6 +1850,41 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
+    def test_work_folder_create_keeps_its_late_work_read_from_a_reopened_editor(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        edit = page.locator("#prks-work-folder-edit-btn")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        # The Work read after the filing waits, then answers with data the reopened editor must not take.
+        page.evaluate(
+            """() => {
+                const read = window.fetchWorkDetails;
+                window.fetchWorkDetails = (...args) => {
+                    window.fetchWorkDetails = read;
+                    return new Promise(resolve => {
+                        window.__releaseWork = () => read(...args).then(work => {
+                            resolve({ ...work, title: 'Late read' });
+                        });
+                    });
+                };
+            }"""
+        )
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.wait_for_function("() => typeof window.__releaseWork === 'function'")
+        edit.click()
+        search.wait_for(state="detached")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        reopened = page.locator("#prks-work-folder-search").element_handle()
+        page.evaluate("() => window.__releaseWork()")
+        wait_for_async(page, "() => true")
+        self.assertNotEqual(page.evaluate("() => prksGetFocusedTabContext().getEntity('work')?.title"), "Late read")
+        self.assertTrue(reopened.evaluate("el => el.isConnected"))
+
     def test_work_folder_editor_reopened_keeps_one_tab_cleanup(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])

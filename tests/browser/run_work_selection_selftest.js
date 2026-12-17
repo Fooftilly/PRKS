@@ -778,8 +778,14 @@ root.prksWorkSelectionSubmitPayload({
         return [{op_id:'C1', operation:'CREATE_FOLDER', entity_type:'folder', entity_id:'F-NEW',
             payload:{title:'New'}, status: queueReads === 1 ? 'pending' : 'conflict'}];
     } } };
+    const rereadFolder = {id:'F-REREAD',title:'Reread',parent_id:null,work_count:0,child_count:0};
+    catalog.prksOfflineReadList = async () => {
+        listReads += 1;
+        return {value:[listReads === 1 ? validFolder : rereadFolder],source:'network'};
+    };
     received = await catalog.prksEffectiveFolderCatalogue(undefined, strict);
     assertEq('a Folder create refused during the list read repeats it', listReads, 2);
+    assertEq('the repeated read is the one returned', received.rows.map(row => row.id).join(','), 'F-REREAD');
     catalog.prksSync = { store: { listOperations: async () => [] } };
     catalog.prksOfflineReadList = async () => ({value:[validFolder],source:'cache'});
 

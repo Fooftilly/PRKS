@@ -142,7 +142,7 @@
      * the Library hides it until it holds something. A pending filing or child counts. */
     function hiddenInLibrary(row, rows) {
         if (!row || row.parent_id || Number(row.work_count) || Number(row.pending_filings) ||
-            String(row.title || '').trim().toLowerCase() !== 'uncategorized') return false;
+            String(row.title || '').replace(/^ +| +$/g, '') !== 'Uncategorized') return false;
         return !(rows || []).some(other => other && other.parent_id === row.id);
     }
 

@@ -185,6 +185,11 @@ const api = loadApi();
     assert('its own context keeps it', api.prksFolderHierarchyContext('uncat', rows).siblings.some(row => row.id === 'uncat'));
     rows[0].work_count = 1;
     assertEq('a filled Uncategorized is a match', api.prksFolderHierarchyFilter(rows, 'unc', 10).length, 1);
+    const hidden = title => globalThis.prksFolderHiddenInLibrary(
+        { id: 'u', title, parent_id: null, work_count: 0 }, []);
+    assert('ASCII spaces around the title still hide it', hidden('  Uncategorized '));
+    assert('another case stays listed', !hidden('uncategorized'));
+    assert('a tab around the title stays listed', !hidden('\tUncategorized'));
 })();
 
 (function testAPendingFilingKeepsANewUncategorizedListed() {
