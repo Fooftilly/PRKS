@@ -145,7 +145,7 @@ class FakeGitHubAlwaysCapped:
 
 
 class CollectTests(unittest.TestCase):
-    def _day(self, reads: int = 100) -> tuple[list[dict[str, Any]], bool, FakeGitHub]:
+    def _day(self, reads: int = 100) -> tuple[list[dict[str, Any]], dict[str, Any], FakeGitHub]:
         runs = [
             _run(1, "e2e-gate.yml", "2026-12-16T10:00:00Z", conclusion="cancelled"),
             _run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z"),
