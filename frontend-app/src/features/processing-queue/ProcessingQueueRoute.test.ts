@@ -183,6 +183,36 @@ describe('Processing queue page', () => {
     view.unmount()
   })
 
+  it('moves step focus to the heading when an import empties the queue during an upload', async () => {
+    const { api, finish } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b'].map(id => processingItemRow({ id, original_filename: id + '.pdf' })),
+      nextCursor: null,
+    })
+    let uploaded!: (value: Awaited<ReturnType<ProcessingQueueApi['upload']>>) => void
+    vi.mocked(api.upload).mockImplementation(() => new Promise((resolve) => { uploaded = resolve }))
+    const queue = new ProcessingQueue(api)
+    const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] }, attachTo: document.body })
+    await flushPromises()
+    queue.toggle('a', true)
+    queue.toggle('b', true)
+    await flushPromises()
+    await view.get('[data-processing-import-selected]').trigger('click')
+    const upload = queue.upload([new File(['%PDF'], 'c.pdf', { type: 'application/pdf' })])
+    await flushPromises()
+    view.get<HTMLButtonElement>('[data-processing-next]').element.focus()
+    finish()
+    await flushPromises()
+    const heading = view.get('[data-processing-heading]').element
+    expect(document.activeElement).toBe(heading)
+    uploaded({ item: processingItemRow({ id: 'c', original_filename: 'c.pdf' }), created: true, duplicates: { items: [], more_items: false, more_works: false, works: [] } })
+    await upload
+    await flushPromises()
+    expect(view.text()).toContain('c.pdf')
+    expect(document.activeElement).toBe(heading)
+    view.unmount()
+  })
+
   for (const outcome of ['saved', 'failed', 'edited'] as const) {
     it('imports only a successfully saved, unchanged draft (' + outcome + ')', async () => {
       const { api } = deferredImports()

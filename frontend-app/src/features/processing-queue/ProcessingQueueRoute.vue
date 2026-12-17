@@ -35,6 +35,7 @@ const nextButton = ref<InstanceType<typeof PrksButton> | null>(null)
 
 const batchBar = ref<HTMLElement | null>(null)
 const uploadButton = ref<InstanceType<typeof PrksButton> | null>(null)
+const heading = ref<HTMLElement | null>(null)
 const canStep = computed(() => ({ previous: activeIndex.value > 0, next: activeIndex.value < state.items.length - 1 }))
 
 function step(direction: -1 | 1): void {
@@ -57,7 +58,9 @@ watch(canStep, (now) => {
     if (final[held] && own.value) own.value.focus()
     else if (final[held === 'previous' ? 'next' : 'previous'] && partner.value) partner.value.focus()
     else if (batchBar.value) batchBar.value.focus()
-    else uploadButton.value?.focus()
+    // A pending upload disables Upload, and a disabled button drops focus.
+    else if (!state.uploading && uploadButton.value) uploadButton.value.focus()
+    else heading.value?.focus()
   })
 }, { flush: 'pre' })
 
@@ -164,7 +167,7 @@ onMounted(() => {
       @drop="dropped"
     >
       <div class="prks-page-header page-header prks-processing-head">
-        <h2 class="prks-page-title">{{ t('processing.queue.title') }}</h2>
+        <h2 ref="heading" class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h2>
         <div class="page-header__actions">
           <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
           <PrksButton ref="uploadButton" icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
