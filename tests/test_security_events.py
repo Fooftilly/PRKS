@@ -996,8 +996,8 @@ class RepeatTests(_Isolated):
         self.flood(1)
         self.assertEqual(self.lines()[-1].get("repeated"), None)
 
-    def test_refusals_before_admission_collapse_per_hour_and_a_day_of_them_fits_half_the_smallest_share(self) -> None:
-        burst = security_events.REPEAT_BURST
+    def test_a_refusal_with_no_actor_collapses_per_hour(self) -> None:
+        burst = security_events.ANONYMOUS_REPEAT_BURST
         self.flood(burst + 5, actor=None)
         self.now += security_events.REPEAT_WINDOW_SECONDS
         self.flood(3, actor=None)
@@ -1007,10 +1007,26 @@ class RepeatTests(_Isolated):
         *_, repeat, after = self.lines()
         self.assertEqual((repeat["reason"], repeat["repeated"], "actor" in repeat), ("untrusted_host", 8, False))
         self.assertNotIn("repeated", after)
-        reasons = ("url_nul", "invalid_host", "untrusted_host", "origin_not_allowed", "https_required")
-        longest = max(len(json.dumps(line)) + 1 for line in self.lines()) + len(max(reasons, key=len))
-        per_day = len(reasons) * (burst + 1) * 24 * 3600 / security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
-        self.assertLessEqual(per_day * longest, security_events.MIN_DAILY_BYTES / 2)
+
+    def test_a_day_of_refusals_with_no_actor_fits_a_quarter_of_the_smallest_share(self) -> None:
+        # Every request.refused reason a request without a session can cause (docs/security-events.md).
+        reasons = ("url_nul", "invalid_host", "untrusted_host", "origin_not_allowed", "https_required",
+                   "unsupported_media_type", "length_required", "invalid_content_length", "request_too_large",
+                   "invalid_json")
+        moment = datetime(2026, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
+        security_events.begin_request("f" * 12)
+        try:
+            per_window = sum(
+                security_events.ANONYMOUS_REPEAT_BURST * (len(security_events.line(
+                    Event.REQUEST_REFUSED, Outcome.REFUSED, reason=reason, now=moment)) + 1)
+                + len(security_events._render(security_events._key(Event.REQUEST_REFUSED, Outcome.REFUSED, reason,
+                                                                   None, None, None),
+                                              moment, repeated=(10**9, moment))) + 1
+                for reason in reasons)
+        finally:
+            security_events.end_request()
+        windows = 24 * 3600 / security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
+        self.assertLessEqual(per_window * windows, security_events.MIN_DAILY_BYTES / 4)
 
     def test_events_that_differ_in_any_field_are_counted_apart(self) -> None:
         burst = security_events.REPEAT_BURST
@@ -1235,7 +1251,7 @@ class RepeatTests(_Isolated):
         self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
 
     def test_out_of_order_writers_keep_since_before_time(self) -> None:
-        key = security_events._key(Event.REQUEST_REFUSED, Outcome.REFUSED, "untrusted_host", None, None, None)
+        key = security_events._key(Event.REQUEST_REFUSED, Outcome.REFUSED, "untrusted_host", "U-1", None, None)
         early = datetime(2026, 12, 16, 16, 29, 24, 76000, tzinfo=timezone.utc)
         for _ in range(security_events.REPEAT_BURST):
             security_events._REPEATS.admit(key, early)
