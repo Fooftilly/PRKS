@@ -68,7 +68,15 @@ const { result: copiedRefused, copyText: copyQuote, clear: clearQuote } = useCop
 const queueUnread = ref(false)
 const editing = ref<string | null>(null)
 const draft = ref('')
-const busy = ref<string | null>(null)
+// A Passage can have several actions. A row id alone cannot identify the one in flight.
+type PassageAction = 'save' | 'discard' | 'read' | 'move' | 'check' | 'delete'
+const pending = ref<{ id: string; action: PassageAction } | null>(null)
+const busy = computed(() => pending.value?.id ?? null)
+
+function running(id: string, action: PassageAction): boolean {
+  return pending.value?.id === id && pending.value.action === action
+}
+
 const failure = ref<{ id: string; message: string } | null>(null)
 const titleField = ref<HTMLInputElement[]>([])
 /** The links of a corrected Passage that the researcher chooses to move to a correction. */
@@ -284,8 +292,8 @@ async function discard(capture: RefusedCapture): Promise<void> {
     message: t('passages.refused.discardDialog.message', { quote: excerpt(capture.quote, 120) }),
     confirmLabel: t('passages.refused.discardDialog.confirm'),
   })
-  if (!confirmed || !owned(workId)) return
-  busy.value = capture.opId
+  if (!confirmed || busy.value || !owned(workId)) return
+  pending.value = { id: capture.opId, action: 'discard' }
   failure.value = null
   try {
     await discardRefused(capture)
@@ -295,7 +303,7 @@ async function discard(capture: RefusedCapture): Promise<void> {
       failure.value = { id: capture.opId, message: t('passages.refused.notDiscarded') }
     }
   } finally {
-    busy.value = null
+    pending.value = null
   }
   if (owned(workId)) await refresh(false)
 }
@@ -306,6 +314,7 @@ function goTo(row: PassageRow): void {
 }
 
 function correct(row: PassageRow | null, target: PassageRow): void {
+  if (busy.value) return
   const held = setCorrection(props.ownerTabId, props.ownerGeneration, props.workId, target.asset_id, row)
   correcting.value = correctionOf(props.ownerTabId, props.ownerGeneration, props.workId)
   failure.value = held ? null : { id: target.id, message: t('passages.notShown') }
@@ -322,7 +331,9 @@ async function discardOpenTitle(): Promise<boolean> {
 }
 
 async function startEdit(row: PassageRow): Promise<void> {
+  const workId = props.workId
   if (busy.value || !(await discardOpenTitle())) return
+  if (!owned(workId) || busy.value) return
   editing.value = row.id
   draft.value = row.title
   base = { title: row.title, revision: row.revision }
@@ -348,7 +359,7 @@ async function save(row: PassageRow): Promise<void> {
 
 /** Ends a Save of this pane, also one that a panel unmounted since then started. */
 async function settleSave(submitted: TitleDraft, done: Promise<void>): Promise<void> {
-  busy.value = submitted.passageId
+  pending.value = { id: submitted.passageId, action: 'save' }
   failure.value = null
   try {
     await done
@@ -358,7 +369,7 @@ async function settleSave(submitted: TitleDraft, done: Promise<void>): Promise<v
   } catch (error) {
     if (mounted) failure.value = { id: submitted.passageId, message: refusalMessage(error, 'passages.notSaved') }
   } finally {
-    if (busy.value === submitted.passageId) busy.value = null
+    if (running(submitted.passageId, 'save')) pending.value = null
   }
 }
 
@@ -372,10 +383,31 @@ const corrections = computed(() => {
 
 const moveTargets = computed(() => moving.value ? corrections.value.get(moving.value.id) ?? [] : [])
 
-async function chooseLinks(row: PassageRow): Promise<void> {
+function followLinkFocus(event: Event) {
+  const row = event.currentTarget instanceof HTMLElement
+    ? event.currentTarget.closest('[data-prks-role="work-passage"]')
+    : null
+  const held = row?.contains(document.activeElement)
+  return async () => {
+    if (!held) return
+    await nextTick()
+    if (row?.isConnected && document.activeElement === document.body) {
+      row.querySelector<HTMLElement>('[data-prks-role="work-passage-move-links"], [data-prks-role="work-passage-move"] :is(button, input, select):enabled')?.focus()
+    }
+  }
+}
+
+function cancelMove(event: MouseEvent): void {
+  const restore = followLinkFocus(event)
+  moving.value = null
+  void restore()
+}
+
+async function chooseLinks(row: PassageRow, event: MouseEvent): Promise<void> {
   const workId = props.workId
   if (busy.value) return
-  busy.value = row.id
+  const restore = followLinkFocus(event)
+  pending.value = { id: row.id, action: 'read' }
   failure.value = null
   moved.value = null
   moving.value = null
@@ -385,21 +417,23 @@ async function chooseLinks(row: PassageRow): Promise<void> {
   } catch {
     links = null
   } finally {
-    busy.value = null
+    pending.value = null
   }
   if (!owned(workId)) return
   const to = corrections.value.get(row.id)?.[0]
   if (links === null) moved.value = { id: row.id, message: t('passages.moveLinks.unread') }
   else if (!links.length || !to) moved.value = { id: row.id, message: t('passages.moveLinks.none') }
   else moving.value = { id: row.id, links, chosen: [], to: to.id }
+  await restore()
 }
 
-async function moveLinks(row: PassageRow): Promise<void> {
+async function moveLinks(row: PassageRow, event: SubmitEvent): Promise<void> {
   const workId = props.workId
   const choice = moving.value
   const to = rows.value.find((other) => other.id === choice?.to)
   if (busy.value || !choice || !to || !choice.chosen.length || !owned(workId)) return
-  busy.value = row.id
+  const restore = followLinkFocus(event)
+  pending.value = { id: row.id, action: 'move' }
   try {
     const links = choice.links.filter((link) => choice.chosen.includes(link.link_id))
     await moveLinksToCorrection(links, to.id, {
@@ -414,7 +448,8 @@ async function moveLinks(row: PassageRow): Promise<void> {
       message: reason ? t('passages.moveLinks.refused', { reason }) : t('passages.moveLinks.failed'),
     }
   } finally {
-    busy.value = null
+    pending.value = null
+    await restore()
   }
 }
 
@@ -457,25 +492,33 @@ async function discardStranded(held: TitleDraft): Promise<void> {
   if (confirmed && mounted) stranded.value = stranded.value.filter((item) => item !== held)
 }
 
-async function remove(row: PassageRow): Promise<void> {
+async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
   if (busy.value || !window.prksConfirmDestructive) return
   const workId = props.workId
-  const message = await deleteMessage(row)
-  if (!owned(workId)) return
-  const confirmed = await window.prksConfirmDestructive({
-    title: t('passages.deleteDialog.title'),
-    message,
-    confirmLabel: t('passages.deleteDialog.confirm'),
-  })
-  if (!confirmed || !owned(workId)) return
-  busy.value = row.id
+  const opener = event.currentTarget
+  const hadFocus = opener === document.activeElement
+  const stillShown = () => owned(workId) && rows.value.some((item) => item.id === row.id)
+  pending.value = { id: row.id, action: 'check' }
   failure.value = null
   try {
+    const message = await deleteMessage(row)
+    if (!stillShown()) return
+    const confirmed = await window.prksConfirmDestructive({
+      title: t('passages.deleteDialog.title'),
+      message,
+      confirmLabel: t('passages.deleteDialog.confirm'),
+    })
+    if (!confirmed || !stillShown()) return
+    pending.value = { id: row.id, action: 'delete' }
     await deletePassage(row, workId)
   } catch (error) {
-    failure.value = { id: row.id, message: refusalMessage(error, 'passages.notDeleted') }
+    if (stillShown()) failure.value = { id: row.id, message: refusalMessage(error, 'passages.notDeleted') }
   } finally {
-    busy.value = null
+    pending.value = null
+    await nextTick()
+    if (hadFocus && document.activeElement === document.body && opener instanceof HTMLButtonElement && stillShown()) {
+      opener.focus()
+    }
   }
 }
 </script>
@@ -521,7 +564,9 @@ async function remove(row: PassageRow): Promise<void> {
             variant="quiet-danger"
             size="sm"
             data-prks-role="work-passage-refused-discard"
-            :disabled="busy === capture.opId"
+            :disabled="busy !== null"
+            :busy="running(capture.opId, 'discard')"
+            :busy-label="t('passages.discarding')"
             @click="discard(capture)"
           >
             {{ t('passages.refused.discard') }}
@@ -592,26 +637,27 @@ async function remove(row: PassageRow): Promise<void> {
             class="prks-input"
             type="text"
             :aria-invalid="tooLong ? 'true' : undefined"
-            :readonly="busy === row.id"
+            :readonly="running(row.id, 'save')"
             autocomplete="off"
             @keydown.esc.stop.prevent="cancelEdit"
           />
           <PrksInlineMessage v-if="tooLong" tone="warning" data-prks-role="title-too-long">{{ t('passages.titleTooLong') }}</PrksInlineMessage>
           <div class="prks-work-passages__actions">
-            <PrksButton variant="primary" size="sm" type="submit" :disabled="tooLong" :busy="busy === row.id" :busy-label="t('passages.saving')">
+            <PrksButton variant="primary" size="sm" type="submit" :disabled="tooLong || busy !== null" :busy="running(row.id, 'save')" :busy-label="t('passages.saving')">
               {{ t('passages.save') }}
             </PrksButton>
-            <PrksButton variant="ghost" size="sm" :disabled="busy === row.id" @click="cancelEdit">
+            <PrksButton variant="ghost" size="sm" :disabled="busy !== null" @click="cancelEdit">
               {{ t('passages.cancel') }}
             </PrksButton>
           </div>
         </form>
-        <div v-else class="prks-work-passages__actions">
+        <div v-else-if="moving?.id !== row.id" class="prks-work-passages__actions prks-work-passages__tools">
           <PrksButton
             v-if="row.asset_id === pdfAssetId && correcting !== row.id"
             variant="ghost"
             size="sm"
             :aria-label="t('passages.correctNamed', { name: passageName(row) })"
+            :disabled="busy !== null"
             icon="scan-text"
             @click="correct(row, row)"
           >
@@ -621,15 +667,14 @@ async function remove(row: PassageRow): Promise<void> {
             v-if="corrections.get(row.id)?.length"
             variant="ghost"
             size="sm"
-            icon="link"
+            :icon="running(row.id, 'read') ? 'clock' : 'link'"
             data-prks-role="work-passage-move-links"
-            :busy="busy === row.id && !moving"
-            :busy-label="t('passages.moveLinks.reading')"
+            :disabled="busy !== null"
+            :busy="running(row.id, 'read')"
+            :compact-label="t('passages.moveLinks.action')"
             :aria-label="t('passages.moveLinks.actionNamed', { name: passageName(row) })"
-            @click="chooseLinks(row)"
-          >
-            {{ t('passages.moveLinks.action') }}
-          </PrksButton>
+            @click="chooseLinks(row, $event)"
+          />
           <PrksButton
             variant="ghost"
             size="sm"
@@ -642,18 +687,25 @@ async function remove(row: PassageRow): Promise<void> {
           <PrksButton
             variant="quiet-danger"
             size="sm"
-            :disabled="busy === row.id"
+            :disabled="busy !== null"
             :aria-label="t('passages.deleteNamed', { name: passageName(row) })"
-            icon="trash"
+            :busy="running(row.id, 'check') || running(row.id, 'delete')"
+            :icon="running(row.id, 'check') || running(row.id, 'delete') ? 'clock' : 'trash'"
             :compact-label="t('passages.delete')"
-            @click="remove(row)"
+            @click="remove(row, $event)"
           />
         </div>
+        <p v-if="running(row.id, 'read')" class="meta-row prks-work-passages__progress" role="status">
+          {{ t('passages.moveLinks.reading') }}
+        </p>
+        <p v-if="running(row.id, 'check') || running(row.id, 'delete')" class="meta-row prks-work-passages__progress" role="status">
+          {{ running(row.id, 'check') ? t('passages.checking') : t('passages.deleting') }}
+        </p>
         <form
           v-if="moving && moving.id === row.id"
           class="prks-work-passages__edit"
           data-prks-role="work-passage-move"
-          @submit.prevent="moveLinks(row)"
+          @submit.prevent="moveLinks(row, $event)"
         >
           <p class="meta-row">
             {{ t('passages.moveLinks.intro', { name: passageLabel(moveTargets.find((to) => to.id === moving?.to) ?? row) }) }}
@@ -665,12 +717,12 @@ async function remove(row: PassageRow): Promise<void> {
             :label="t('passages.moveLinks.to')"
             :choices="moveTargets.map((to) => to.id)"
             :label-for="(id) => passageLabel(moveTargets.find((to) => to.id === id) ?? row)"
-            :disabled="busy === row.id"
+            :disabled="busy !== null"
             data-prks-role="work-passage-move-to"
           />
           <template v-else-if="moveTargets.length > 4">
             <label class="meta-row" :for="`${headingId}-move-to-${row.id}`">{{ t('passages.moveLinks.to') }}</label>
-            <select :id="`${headingId}-move-to-${row.id}`" :disabled="busy === row.id" v-model="moving.to" class="prks-input" data-prks-role="work-passage-move-to">
+            <select :id="`${headingId}-move-to-${row.id}`" :disabled="busy !== null" v-model="moving.to" class="prks-input" data-prks-role="work-passage-move-to">
               <option v-for="to in moveTargets" :key="to.id" :value="to.id">{{ passageLabel(to) }}</option>
             </select>
           </template>
@@ -696,8 +748,8 @@ async function remove(row: PassageRow): Promise<void> {
               size="sm"
               type="submit"
               data-prks-role="work-passage-move-confirm"
-              :disabled="!moving.chosen.length"
-              :busy="busy === row.id"
+              :disabled="!moving.chosen.length || busy !== null"
+              :busy="running(row.id, 'move')"
               :busy-label="t('passages.moveLinks.moving')"
             >
               {{ t('passages.moveLinks.confirm') }}
@@ -706,8 +758,8 @@ async function remove(row: PassageRow): Promise<void> {
               variant="ghost"
               size="sm"
               data-prks-role="work-passage-move-cancel"
-              :disabled="busy === row.id"
-              @click="moving = null"
+              :disabled="busy !== null"
+              @click="cancelMove"
             >
               {{ t('passages.cancel') }}
             </PrksButton>
@@ -716,7 +768,7 @@ async function remove(row: PassageRow): Promise<void> {
         <PrksInlineMessage v-if="moved && moved.id === row.id" status>{{ moved.message }}</PrksInlineMessage>
         <div v-if="correcting === row.id" class="prks-work-passages__correction">
           <PrksInlineMessage status>{{ t('passages.correcting') }}</PrksInlineMessage>
-          <PrksButton variant="ghost" size="sm" data-prks-role="work-passage-correction-cancel" @click="correct(null, row)">
+          <PrksButton variant="ghost" size="sm" data-prks-role="work-passage-correction-cancel" :disabled="busy !== null" @click="correct(null, row)">
             {{ t('passages.cancel') }}
           </PrksButton>
         </div>
@@ -810,6 +862,20 @@ async function remove(row: PassageRow): Promise<void> {
   .prks-work-passages__selection .prks-btn,
   .prks-work-passages__choice,
   [data-prks-role="work-passage-region"] { min-height: 44px; }
+}
+
+.prks-work-passages__tools > :first-child:not(.prks-btn--compact) {
+  padding-inline: var(--space-xs);
+  gap: var(--space-xs);
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-start;
+}
+
+.prks-work-passages__progress {
+  margin: var(--space-xs) 0 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .prks-work-passages__edit {
