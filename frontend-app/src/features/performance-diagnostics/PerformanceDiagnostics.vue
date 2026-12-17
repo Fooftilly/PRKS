@@ -93,12 +93,12 @@ async function onCopy(): Promise<void> {
   <div class="prks-backup-restore-row">
     <PrksButton
       id="prks-perf-refresh-btn"
+      icon="refresh-cw"
+      :compact-label="t('common.action.refresh')"
       :busy="refreshBusy"
       :busy-label="refreshBusy && !resetBusy ? t('performance.refreshing') : undefined"
       @click="onRefresh"
-    >
-      {{ t('common.action.refresh') }}
-    </PrksButton>
+    />
     <PrksButton id="prks-perf-reset-btn" :busy="resetBusy" :busy-label="t('performance.resetting')" @click="onReset">
       {{ t('performance.reset') }}
     </PrksButton>
