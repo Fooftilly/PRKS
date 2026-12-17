@@ -141,11 +141,16 @@ class Policy(NamedTuple):
     budget: int
 
 
+def _whole_in(raw: str, low: int, high: int) -> bool:
+    # The length check keeps int() off digit strings past its conversion limit.
+    return raw.isascii() and raw.isdigit() and len(raw) <= len(str(high)) and low <= int(raw) <= high
+
+
 def _explicit_days(environ: Mapping[str, str]) -> Optional[int]:
     raw = (environ.get(ENV_RETENTION_DAYS) or "").strip()
     if not raw:
         return None
-    if not (raw.isascii() and raw.isdigit()) or not 1 <= int(raw) <= MAX_RETENTION_DAYS:
+    if not _whole_in(raw, 1, MAX_RETENTION_DAYS):
         raise ValueError(f"{ENV_RETENTION_DAYS} must be a whole number of days from 1 to {MAX_RETENTION_DAYS}.")
     return int(raw)
 
@@ -154,7 +159,7 @@ def _explicit_bytes(environ: Mapping[str, str]) -> Optional[int]:
     raw = (environ.get(ENV_MAX_BYTES) or "").strip()
     if not raw:
         return None
-    if not (raw.isascii() and raw.isdigit()) or not 2 * MIN_DAILY_BYTES <= int(raw) <= MAX_MAX_BYTES:
+    if not _whole_in(raw, 2 * MIN_DAILY_BYTES, MAX_MAX_BYTES):
         raise ValueError(f"{ENV_MAX_BYTES} must be a whole number of bytes from {2 * MIN_DAILY_BYTES} to {MAX_MAX_BYTES}.")
     return int(raw)
 
