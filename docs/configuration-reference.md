@@ -62,6 +62,7 @@ Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a pass
 | `PRKS_DB_ADMIN_PASSWORD_FILE` | ./secrets/db_admin_password | Owner-only file with the PostgreSQL superuser's password (db only; never PRKS's). |
 | `PRKS_DB_OWNER_PASSWORD_FILE` | ./secrets/db_owner_password | Owner-only file with the password of prks_owner, the schema owner migrate connects as (db only). |
 | `PRKS_DB_PASSWORD_FILE` | ./secrets/db_password | Owner-only file with the password of prks, the runtime role web and worker connect as (db only). |
+| `PRKS_DB_ROLE_VALID_DAYS` | 365 | Days until the passwords of prks and prks_owner expire, 1 to 3650: set when the db volume is created and at each scripts/rotate-db-password run. Each start warns 30 days ahead. |
 | `PRKS_DB_OWNER_URL_FILE` | ./secrets/owner_database_url | Owner-only file with the schema owner's database URL (the prks_owner_database_url secret, migrate only). |
 | `PRKS_DB_URL_FILE` | ./secrets/database_url | Owner-only file with the runtime role's database URL (the prks_database_url secret, web and worker). |
 | `PRKS_PUBLISH_HOST` | 127.0.0.1 | Host address the web port is published on. |

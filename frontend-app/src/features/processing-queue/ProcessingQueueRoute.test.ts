@@ -64,6 +64,30 @@ describe('Processing queue page', () => {
     })
   }
 
+  it('offers the folder picked for one PDF on the next PDF', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: [processingItemRow({ id: 'a', original_filename: 'a.pdf' }), processingItemRow({ id: 'b', original_filename: 'b.pdf' })],
+      nextCursor: null,
+    })
+    const folders = Array.from({ length: 8 }, (_, n) => ({ value: String(n), label: 'Folder ' + n }))
+    const wrapper = mount(ProcessingQueueRoute, {
+      props: { queue: new ProcessingQueue(api), folders, docTypes: [] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const card = (id: string) => wrapper.get(`[data-processing-item-id="${id}"]`)
+    expect(card('a').find('.processing-recent-folder').exists()).toBe(false)
+    await card('a').get('[data-field="target_folder_id"]').setValue('5')
+    await wrapper.findAll('.processing-review__queue button').find((b) => b.text().includes('b.pdf'))!.trigger('click')
+    const reuse = card('b').get('.processing-recent-folder')
+    expect(reuse.text()).toBe('Use Folder 5 again')
+    await reuse.trigger('click')
+    expect((card('b').get('[data-field="target_folder_id"]').element as HTMLSelectElement).value).toBe('5')
+    expect(card('b').find('.processing-recent-folder').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps a newer draft for review when another tab saves before Save and import completes', async () => {
     const { api } = deferredImports()
     const mine = processingItemRow({ id: 'a', revision: 2, draft: { ...processingItemRow().draft!, title: 'Mine' } })

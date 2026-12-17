@@ -325,14 +325,14 @@ defineExpose({ reset, close })
         <div
           v-if="createLabel"
           class="result-item result-item--create"
-          @mousedown.prevent="quickCreate"
+          @mousedown.left.prevent="quickCreate"
         >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
         <div v-if="rows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
         <div
           v-for="row in rows"
           :key="row.key"
           class="result-item result-item--person-pick"
-          @mousedown.prevent="pick(row)"
+          @mousedown.left.prevent="pick(row)"
         >
           <div class="result-item__primary">{{ row.label || t('common.unnamed') }}</div>
           <div v-if="row.subtitle" class="result-item__secondary">{{ row.subtitle }}</div>

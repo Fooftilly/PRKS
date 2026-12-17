@@ -153,6 +153,84 @@ describe('SettingsMembers', () => {
     expect(shown.text()).toContain(formatters().dateTime(created.setup_code_expires_at))
   })
 
+  it('proves a passkey when the server asks and sends the same request again', async () => {
+    const created = { ...EDITOR, user_id: 'U-NEW', login: 'bob', display_name: 'bob', setup_pending: true,
+      setup_code_expires_at: '2026-12-17T10:00:00+00:00' }
+    const listed: unknown[] = [OWNER, EDITOR]
+    let steppedUp = false
+    const getPasskey = vi.fn(async (options: Record<string, unknown>) => ({ id: 'cred', answered: options.challenge }))
+    vi.stubGlobal('prksGetPasskey', getPasskey)
+    const handler = serve((method, url, body) => {
+      if (method === 'POST' && url.endsWith('/api/account/step-up/options')) {
+        return { status: 200, body: { passkey: { challenge: 'abc' } } }
+      }
+      if (method === 'POST' && url.endsWith('/api/account/step-up')) {
+        expect(body).toEqual({ credential: { id: 'cred', answered: 'abc' } })
+        steppedUp = true
+        return { status: 200, body: { step_up_seconds_left: 300 } }
+      }
+      if (method !== 'POST' || !url.endsWith('/api/members')) return undefined
+      if (!steppedUp) return { status: 403, body: { error: 'step_up_required' } }
+      listed.push(created)
+      return { status: 201, body: { member: created, setup_code: CODE } }
+    }, listed)
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-member-login').setValue('bob')
+    await wrapper.get('#prks-members-add').trigger('submit')
+    await flushPromises()
+    const posts = calls(handler, 'POST')
+    expect(posts.map((call) => call.url)).toEqual([
+      '/api/members', '/api/account/step-up/options', '/api/account/step-up', '/api/members',
+    ])
+    expect(getPasskey).toHaveBeenCalledTimes(1)
+    const keys = [posts[0], posts[3]].map((call) => (call.headers as Record<string, string>)['PRKS-Request-Key'])
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(keys[1]).toBe(keys[0])
+    expect(row(wrapper, 'bob').get('#prks-member-code').text()).toBe(CODE)
+  })
+
+  it('sends a new setup code again with the same request key after the step-up', async () => {
+    let steppedUp = false
+    vi.stubGlobal('prksGetPasskey', vi.fn(async () => ({ id: 'cred' })))
+    const handler = serve((method, url) => {
+      if (method === 'POST' && url.endsWith('/api/account/step-up/options')) {
+        return { status: 200, body: { passkey: { challenge: 'abc' } } }
+      }
+      if (method === 'POST' && url.endsWith('/api/account/step-up')) {
+        steppedUp = true
+        return { status: 200, body: { step_up_seconds_left: 300 } }
+      }
+      if (method !== 'POST' || !url.endsWith('/setup-code')) return undefined
+      if (!steppedUp) return { status: 403, body: { error: 'step_up_required' } }
+      return { status: 200, body: { setup_code: CODE, expires_at: '2026-12-17T10:00:00+00:00' } }
+    }, [OWNER, EDITOR])
+    const wrapper = await mountPanel()
+    await row(wrapper, EDITOR.login).get('[data-prks-member-action="code"]').trigger('click')
+    await flushPromises()
+    const posts = calls(handler, 'POST').filter((call) => call.url.endsWith('/setup-code'))
+    expect(posts).toHaveLength(2)
+    const keys = posts.map((call) => (call.headers as Record<string, string>)['PRKS-Request-Key'])
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  it('changes nothing and says so when the passkey is not used', async () => {
+    vi.stubGlobal('prksGetPasskey', vi.fn(async () => { throw new DOMException('stopped', 'NotAllowedError') }))
+    vi.stubGlobal('prksPasskeyFailure', () => 'passkey_cancelled')
+    const handler = serve((method, url) => {
+      if (method === 'POST' && url.endsWith('/api/account/step-up/options')) {
+        return { status: 200, body: { passkey: { challenge: 'abc' } } }
+      }
+      return method === 'PATCH' ? { status: 403, body: { error: 'step_up_required' } } : undefined
+    })
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('select').setValue('reader')
+    await flushPromises()
+    expect(calls(handler, 'PATCH')).toHaveLength(1)
+    expect(calls(handler, 'POST').map((call) => call.url)).toEqual(['/api/account/step-up/options'])
+    expect(wrapper.text()).toContain('No passkey was used, so nothing changed.')
+  })
+
   it('refuses an empty login before sending', async () => {
     const handler = serve(() => undefined)
     const wrapper = await mountPanel()
