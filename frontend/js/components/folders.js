@@ -519,7 +519,7 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     let rows = null;
     if (load) {
         try {
-            rows = await load(false, signal);
+            rows = await load(!!opts.force, signal);
         } catch (_e) {
             rows = null;
         }

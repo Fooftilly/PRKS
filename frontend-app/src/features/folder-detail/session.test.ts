@@ -413,7 +413,7 @@ describe('Folder detail route bridge', () => {
     const tree = el.querySelector('[data-prks-folder-detail-tree-host]') as HTMLElement & {
       __prksApplyFolderDetailTree?: (value: unknown) => void
     }
-    const load = vi.fn(async () => {})
+    const load = vi.fn(async (..._args: unknown[]) => {})
     window.prksFillFolderDetailTree = load
     try {
       tree.__prksApplyFolderDetailTree?.({ status: 'error' })
@@ -424,6 +424,7 @@ describe('Folder detail route bridge', () => {
       retry.click()
       await nextTick()
       expect(load).toHaveBeenCalledTimes(1)
+      expect(load.mock.calls[0]?.[3]).toEqual({ force: true })
       expect(tree.querySelector('button')).toBeNull()
       expect(document.activeElement).toBe(tree)
       tree.__prksApplyFolderDetailTree?.({ status: 'error' })
