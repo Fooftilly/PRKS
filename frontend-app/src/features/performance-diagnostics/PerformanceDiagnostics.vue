@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useCopyFeedback } from '../copy-feedback'
 import { t } from '../../i18n'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import PrksStatusText from '../../components/PrksStatusText.vue'
@@ -22,6 +22,25 @@ const summaryText = computed(() => {
 })
 
 const routes = computed(() => diagnostics.data.value?.routes ?? [])
+const previewCount = 5
+const expanded = ref(false)
+const visibleRoutes = computed(() => expanded.value ? routes.value : routes.value.slice(0, previewCount))
+watch(routes, (rows) => {
+  if (rows.length <= previewCount) expanded.value = false
+})
+// The narrow layout repeats the same translated column labels under each route.
+const columns = computed(() => [
+  t('performance.col.calls'), t('performance.col.avg'), t('performance.col.p95'),
+  t('performance.col.max'), t('performance.col.db'), t('performance.col.dbPerCall'),
+])
+
+function measurements(row: (typeof routes.value)[number]): string[] {
+  return [
+    String(row.count || 0), formatPerfMs(row.avg_ms), formatPerfMs(row.p95_ms), formatPerfMs(row.max_ms),
+    row.measured_db_share_percent == null ? '—' : String(row.measured_db_share_percent) + '%',
+    formatPerfMs(dbCallsPerRequest(row)),
+  ]
+}
 
 const spansText = computed(() => (diagnostics.data.value ? formatSpans(diagnostics.data.value.spans) : ''))
 
@@ -51,37 +70,54 @@ async function onCopy(): Promise<void> {
 </script>
 
 <template>
+  <div class="prks-perf-actions">
+    <PrksButton
+      id="prks-perf-refresh-btn"
+      icon="refresh-cw"
+      :compact-label="loadFailed ? t('common.action.retry') : t('common.action.refresh')"
+      :disabled="diagnostics.isFetching.value"
+      :busy="refreshBusy"
+      :busy-label="refreshBusy && !resetBusy ? t('performance.refreshing') : undefined"
+      @click="onRefresh"
+    />
+    <PrksButton id="prks-perf-copy-btn" icon="copy" :disabled="!diagnostics.data.value || refreshBusy" @click="onCopy">{{ t('performance.copy') }}</PrksButton>
+    <PrksButton id="prks-perf-reset-btn" :disabled="diagnostics.isFetching.value || loadFailed" :busy="resetBusy" :busy-label="t('performance.resetting')" @click="onReset">
+      {{ t('performance.reset') }}
+    </PrksButton>
+  </div>
+  <PrksStatusText id="prks-perf-status">
+    <template v-if="copied">{{ copied.ok ? t('performance.copied') : t('performance.copyFailed') }}</template>
+    <template v-else>{{ statusText() }}</template>
+  </PrksStatusText>
   <template v-if="!loadFailed">
     <p id="prks-perf-summary" class="prks-settings-hint" aria-live="polite">{{ summaryText }}</p>
     <div class="prks-perf-table-wrap">
-      <table id="prks-perf-routes" class="prks-perf-table">
+      <table id="prks-perf-routes" class="prks-perf-table" role="table">
         <caption class="prks-sr-only">{{ t('performance.routes') }}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{{ t('performance.col.route') }}</th>
-            <th scope="col">{{ t('performance.col.calls') }}</th>
-            <th scope="col">{{ t('performance.col.avg') }}</th>
-            <th scope="col">{{ t('performance.col.p95') }}</th>
-            <th scope="col">{{ t('performance.col.max') }}</th>
-            <th scope="col">{{ t('performance.col.db') }}</th>
-            <th scope="col">{{ t('performance.col.dbPerCall') }}</th>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">{{ t('performance.col.route') }}</th>
+            <th v-for="(label, index) in columns" :key="index" scope="col" role="columnheader">{{ label }}</th>
           </tr>
         </thead>
-        <tbody id="prks-perf-routes-body">
-          <tr v-if="!routes.length">
-            <td colspan="7">{{ t('performance.noRequests') }}</td>
+        <tbody id="prks-perf-routes-body" role="rowgroup">
+          <tr v-if="!routes.length && diagnostics.data.value" role="row">
+            <td colspan="7" role="cell">{{ t('performance.noRequests') }}</td>
           </tr>
-          <tr v-for="row in routes" :key="routeLabel(row)">
-            <td>{{ routeLabel(row) }}</td>
-            <td>{{ row.count || 0 }}</td>
-            <td>{{ formatPerfMs(row.avg_ms) }}</td>
-            <td>{{ formatPerfMs(row.p95_ms) }}</td>
-            <td>{{ formatPerfMs(row.max_ms) }}</td>
-            <td>{{ row.measured_db_share_percent == null ? '—' : String(row.measured_db_share_percent) + '%' }}</td>
-            <td>{{ formatPerfMs(dbCallsPerRequest(row)) }}</td>
+          <tr v-for="row in visibleRoutes" :key="routeLabel(row)" role="row">
+            <th scope="row" role="rowheader">{{ routeLabel(row) }}</th>
+            <td v-for="(value, index) in measurements(row)" :key="index" role="cell">
+              <span class="prks-perf-label" aria-hidden="true">{{ columns[index] }}</span>
+              {{ value }}
+            </td>
           </tr>
         </tbody>
       </table>
+      <PrksButton v-if="routes.length > previewCount" id="prks-perf-more" variant="ghost"
+        :icon="expanded ? 'chevron-up' : 'chevron-down'" :aria-expanded="expanded"
+        aria-controls="prks-perf-routes-body" @click="expanded = !expanded">
+        {{ expanded ? t('performance.fewer') : t('performance.showAll', { total: routes.length }) }}
+      </PrksButton>
     </div>
     <p id="prks-perf-spans" class="prks-settings-hint">{{ spansText }}</p>
     <p id="prks-perf-thumbs" class="prks-settings-hint">{{ thumbsText }}</p>
@@ -90,22 +126,4 @@ async function onCopy(): Promise<void> {
       <p id="prks-perf-client-body" class="prks-settings-hint">{{ clientText }}</p>
     </div>
   </template>
-  <div class="prks-backup-restore-row">
-    <PrksButton
-      id="prks-perf-refresh-btn"
-      icon="refresh-cw"
-      :compact-label="t('common.action.refresh')"
-      :busy="refreshBusy"
-      :busy-label="refreshBusy && !resetBusy ? t('performance.refreshing') : undefined"
-      @click="onRefresh"
-    />
-    <PrksButton id="prks-perf-reset-btn" :busy="resetBusy" :busy-label="t('performance.resetting')" @click="onReset">
-      {{ t('performance.reset') }}
-    </PrksButton>
-    <PrksButton id="prks-perf-copy-btn" icon="copy" :disabled="!diagnostics.data.value || refreshBusy" @click="onCopy">{{ t('performance.copy') }}</PrksButton>
-  </div>
-  <PrksStatusText id="prks-perf-status">
-    <template v-if="copied">{{ copied.ok ? t('performance.copied') : t('performance.copyFailed') }}</template>
-    <template v-else>{{ statusText() }}</template>
-  </PrksStatusText>
 </template>
