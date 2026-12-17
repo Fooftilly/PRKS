@@ -356,6 +356,19 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.reconnect(page, context)
         self.settled_conflicts(page, 1)
 
+        # From the top of the long form, the shortcut must be on screen before
+        # Playwright can auto-scroll it into view. Jumping must not pick a side.
+        jump = page.get_by_role('button', name='Go to next conflict')
+        jump.wait_for()
+        page.locator('#panel-content').evaluate('panel => panel.scrollTop = 0')
+        self.assertTrue(jump.evaluate('''button => {
+            const bounds = button.getBoundingClientRect();
+            return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+        }'''))
+        jump.click()
+        self.assertTrue(page.locator('[data-prks-work-field-conflict="doi"]').evaluate(
+            'item => item === document.activeElement'))
+
         page.get_by_role('button', name='Apply my value', exact=True).click()
         self.pending(page, 0)
         self.assertEqual(self.server_fields(server, work)['doi'],

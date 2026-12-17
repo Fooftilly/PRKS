@@ -12111,10 +12111,22 @@ textarea[data-prks-autosize="1"] {
 }
 .work-tag-chip__link { color: inherit; text-decoration: none; }
 .work-tag-chip__link:hover { text-decoration: underline; }
+/* Details owns scrolling. An unbounded .form-pane otherwise traps the sticky
+   actions at the very end of the editor, outside the visible panel. */
+.work-meta-editor.form-pane { overflow: visible; max-height: none; }
 .work-meta-editor__section { display: flex; flex-direction: column; gap: var(--space-xs); padding-top: var(--space-sm); }
 .work-meta-editor__section + .work-meta-editor__section { border-top: 1px solid var(--border); margin-top: var(--space-sm); }
 .work-meta-editor__section h4 { margin: 0; font-size: var(--text-sm); }
-.work-meta-editor__sticky-actions { position: sticky; bottom: 0; margin-bottom: 0; padding-top: var(--space-sm); background: var(--surface); border-top: 1px solid var(--border); }
+.work-meta-editor__sticky-actions {
+    position: sticky;
+    /* Cover the Details scroller's bottom padding as well as the form. */
+    bottom: calc(0px - var(--space-lg));
+    z-index: 1;
+    margin-bottom: 0;
+    padding-block: var(--space-sm);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+}
 .field-error { min-height: 1.2em; margin: var(--space-xs) 0 0; color: var(--text-danger); font-size: var(--text-sm); }
 
 .panel-empty-message {
