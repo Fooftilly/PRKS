@@ -1707,7 +1707,6 @@ export interface MessageParams {
   'processing.citation.failureEntryKey': { key: string | number; line: string | number; message: string | number; number: string | number }
   'processing.citation.failureLine': { line: string | number; message: string | number }
   'processing.citation.find': never
-  'processing.citation.found': { shown: string | number; total: string | number }
   'processing.citation.help': never
   'processing.citation.hidden': { count: number }
   'processing.citation.import': { count: number }

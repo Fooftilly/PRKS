@@ -5,6 +5,7 @@ import { bundledCatalogs } from '../../i18n/catalog'
 import { createI18nRuntime } from '../../i18n/runtime'
 import { installLocaleReactivity } from '../../i18n/vue'
 import CitationImport from './CitationImport.vue'
+import '../../../../frontend/js/research-links.js'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -92,6 +93,36 @@ describe('CitationImport', () => {
     }
     await view.get('[data-citation-only]').trigger('click')
     expect(view.get('[data-citation-import-run]').text()).toBe('Import 1 entry')
+  })
+
+  it('folds case like other name filters and keeps focus after selecting only the matches', async () => {
+    const entries = [...PREVIEW.entries, entry(5, 'Große Straße')]
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
+    const view = mount(CitationImport, { attachTo: document.body })
+    await choose(view)
+    const filter = view.get('input[type="search"]')
+    await filter.setValue('GROSSE STRASSE')
+    expect(view.findAll('[data-citation-import-entry]').map(row => row.attributes('data-citation-import-entry'))).toEqual(['5'])
+    expect(view.get('.prks-scope-line').text()).toMatch(/1\D+4/)
+    const only = view.get<HTMLButtonElement>('[data-citation-only]')
+    only.element.focus()
+    await only.trigger('click')
+    expect(view.find('[data-citation-only]').exists()).toBe(false)
+    expect(document.activeElement).toBe(filter.element)
+    expect(view.get('[data-citation-import-run]').text()).toBe('Import 1 entry')
+    const hidden = view.get('.prks-citation-import__actions [role="status"]')
+    expect(hidden.text()).toBe('')
+    await view.get('[data-citation-import-entry="5"] input').setValue(false)
+    await filter.setValue('one')
+    await view.get('[data-citation-import-entry="1"] input').setValue(false)
+    await filter.setValue('three')
+    expect(view.get('.prks-citation-import__actions [role="status"]').element).toBe(hidden.element)
+    expect(hidden.text()).toBe('')
+    await view.get('[data-citation-import-entry="3"] input').setValue(true)
+    await filter.setValue('one')
+    expect(view.get('.prks-citation-import__actions [role="status"]').element).toBe(hidden.element)
+    expect(hidden.text()).toBe('1 selected outside this search')
+    view.unmount()
   })
 
   it('filters the preview without changing hidden choices or including duplicates', async () => {

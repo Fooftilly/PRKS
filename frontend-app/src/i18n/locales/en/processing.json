@@ -14,7 +14,6 @@
     "failureEntryKey": "Entry {{number}} ({{key}}), line {{line}}: {{message}}",
     "failureLine": "Line {{line}}: {{message}}",
     "find": "Find citations",
-    "found": "{{shown}} of {{total}} entries",
     "only": "Select only matches",
     "shown": "Select all shown",
     "hidden_one": "{{count}} selected outside this search",

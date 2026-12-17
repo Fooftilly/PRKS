@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { nameFilterKey } from '../name-filter'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError, serverExplanation } from '../../api/http'
@@ -53,22 +55,38 @@ const summary = computed(() => {
 
 const searchId = useId()
 const search = ref('')
-const query = computed(() => search.value.trim().replace(/\s+/g, ' ').toLowerCase())
+const query = computed(() => {
+  const text = search.value.trim()
+  return text ? nameFilterKey(text) : ''
+})
+const entryKeys = computed(() => new Map((loaded.value?.preview.entries ?? []).map(entry => [entry.number, [
+  entry.fields.title, entry.key, entry.entry_type, entry.fields.author_text,
+  entry.fields.year, entry.fields.published_date, entry.fields.journal, entry.fields.publisher,
+  entry.fields.doi, entry.fields.isbn,
+].filter((value): value is string => !!value).map(nameFilterKey)])))
 const results = computed(() => {
   const entries = loaded.value?.preview.entries ?? []
   if (!query.value) return entries
-  return entries.filter(entry => [
-    entry.fields.title, entry.key, entry.entry_type, entry.fields.author_text,
-    entry.fields.year, entry.fields.published_date, entry.fields.journal, entry.fields.publisher,
-    entry.fields.doi, entry.fields.isbn,
-  ].some(value => value?.replace(/\s+/g, ' ').toLowerCase().includes(query.value)))
+  return entries.filter(entry => entryKeys.value.get(entry.number)?.some(key => key.includes(query.value)))
 })
 const importable = computed(() => results.value.filter(entry => !blocked(entry)))
 const selectedHere = computed(() => importable.value.filter(entry => chosen.value.has(entry.number)).length)
 const hiddenCount = computed(() => chosen.value.size - selectedHere.value)
+const hiddenText = computed(() => query.value && hiddenCount.value ? t('processing.citation.hidden', { count: hiddenCount.value }) : '')
+
+const entriesList = ref<HTMLElement | null>(null)
+watch(query, () => {
+  if (entriesList.value) entriesList.value.scrollTop = 0
+})
 
 function dismissKeyboard(): void {
   document.getElementById(searchId)?.blur()
+}
+
+// The button goes away once nothing is chosen outside the matches.
+function chooseOnlyMatches(): void {
+  chosen.value = new Set(importable.value.map(entry => entry.number))
+  document.getElementById(searchId)?.focus()
 }
 
 function blocked(entry: ImportEntry): boolean {
@@ -139,8 +157,7 @@ function toggle(number: number, on: boolean): void {
 }
 
 function chooseAll(on: boolean): void {
-  // The checkbox affects visible entries only. Replacing the entire selection
-  // is a separate, explicit action, since a file starts with all eligible rows chosen.
+  // Entries hidden by the search keep their choice.
   const next = new Set(chosen.value)
   for (const entry of importable.value) {
     if (on) next.add(entry.number)
@@ -257,15 +274,14 @@ function byline(entry: ImportEntry): string {
           @submit="dismissKeyboard"
         />
         <div v-if="query" class="citation-find__scope">
-          <span class="meta-row" role="status">
-            {{ results.length ? t('processing.citation.found', { shown: results.length, total: loaded.preview.entries.length }) : t('common.noResults') }}
-          </span>
+          <PrksScopeLine :shown="results.length" :total="loaded.preview.entries.length" :filter="true" />
+          <p v-if="!results.length" class="meta-row">{{ t('common.noResults') }}</p>
           <PrksButton
             v-if="hiddenCount && importable.length"
             size="sm" variant="secondary"
             data-citation-only
             :disabled="busy !== '' || unconfirmed !== null"
-            @click="chosen = new Set(importable.map(entry => entry.number))"
+            @click="chooseOnlyMatches"
           >{{ t('processing.citation.only') }}</PrksButton>
         </div>
       </div>
@@ -280,7 +296,7 @@ function byline(entry: ImportEntry): string {
         >
         {{ query ? t('processing.citation.shown') : t('processing.citation.chooseAll') }}
       </label>
-      <ul :key="query" class="prks-citation-import__entries">
+      <ul ref="entriesList" class="prks-citation-import__entries">
         <li
           v-for="entry in results"
           :key="entry.number"
@@ -318,9 +334,7 @@ function byline(entry: ImportEntry): string {
         </li>
       </ul>
       <div class="prks-form-actions form-actions prks-citation-import__actions">
-        <span v-if="query && hiddenCount" class="citation-find__hidden meta-row" role="status">
-          {{ t('processing.citation.hidden', { count: hiddenCount }) }}
-        </span>
+        <span class="meta-row" :class="{ 'citation-find__hidden': hiddenText }" role="status">{{ hiddenText }}</span>
         <PrksButton
           variant="primary"
           icon="check"
