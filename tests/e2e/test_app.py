@@ -2374,10 +2374,8 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-folder-library-search")
         results = page.locator("#prks-folder-library-results")
         outcome = page.locator("#prks-folder-library-outcome")
-        detail = re.compile(r".*/api/folders/%s$" % re.escape(source))
         held = []
         refused = []
-        captured = []
 
         def hold_sync(route):
             held.append(route)
@@ -2385,9 +2383,6 @@ class FolderPanelFilingTests(_BrowserE2E):
         def refuse_browse(route):
             refused.append(route.request.url)
             route.fulfill(status=503, content_type="application/json", body='{"detail":"busy"}')
-
-        def read_old_detail(route):
-            captured.append((route, route.fetch()))
 
         page.route("**/api/sync/operations", hold_sync)
         page.route("**/api/works?projection=browse*", refuse_browse)
@@ -2414,10 +2409,18 @@ class FolderPanelFilingTests(_BrowserE2E):
             self.assertEqual(outcome.text_content(), "Added. Could not refresh the folder.")
             page.evaluate("() => { window.__failOperations = false; }")
             # The server answers with the old contents; sync commits and retires the filing before that answer lands.
-            page.route(detail, read_old_detail)
+            page.evaluate(
+                """() => {
+                    const read = window.fetchFolderDetails;
+                    window.fetchFolderDetails = (...args) => {
+                        window.fetchFolderDetails = read;
+                        const answer = read(...args).then(folder => { window.__oldDetail = folder; return folder; });
+                        return new Promise(resolve => { window.__deliverDetail = () => answer.then(resolve); });
+                    };
+                }"""
+            )
             refresh.click()
-            while not captured:
-                page.wait_for_timeout(50)
+            page.wait_for_function("() => window.__oldDetail !== undefined")
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
@@ -2427,16 +2430,16 @@ class FolderPanelFilingTests(_BrowserE2E):
                 "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
                 message="sync never retired the filing",
             )
-            old_detail, response = captured[0]
-            self.assertNotIn(server.ids["work_b"], [work["id"] for work in response.json().get("works", [])])
-            old_detail.fulfill(response=response)
+            self.assertNotIn(
+                server.ids["work_b"], page.evaluate("() => (window.__oldDetail?.works || []).map(work => work.id)")
+            )
+            page.evaluate("() => window.__deliverDetail()")
             page.wait_for_function(
                 "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
                 arg=server.ids["work_b"],
             )
             self.assertEqual(results.get_by_role("button", name="Refresh folder").count(), 0)
         finally:
-            page.unroute(detail, read_old_detail)
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
                 route.continue_()
