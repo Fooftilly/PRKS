@@ -10,6 +10,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { useFocusHold } from '../../components/focusHold'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -160,6 +161,7 @@ watch(memberSearch, (input, _, onCleanup) => {
 
 // Filter the projected list only. The add picker must still exclude every member.
 const memberQuery = ref('')
+const memberFilterFocus = useFocusHold()
 const memberKey = computed(() => memberQuery.value.trim().toLowerCase())
 const filteredMembers = computed(() => {
   const members = group.value?.members ?? []
@@ -391,8 +393,9 @@ onUpdated(stampEditor)
               </PrksButton>
             </div>
             <PrksNameFilter
-              v-if="!membersEditing && (group.members.length > 5 || memberQuery)"
+              v-if="!membersEditing && (group.members.length > 5 || memberQuery || memberFilterFocus.held.value)"
               v-model="memberQuery"
+              v-on="memberFilterFocus.listeners"
               class="group-members-filter"
               :input-id="`${memberPickerId}-filter`"
               :label="t('personGroups.detail.filterMembers')"
