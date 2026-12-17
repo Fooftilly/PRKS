@@ -250,18 +250,19 @@ A new scheduled test workflow must be added to the `workflow_run` list, or named
 
 ## CI statistics
 
-[`ci-stats.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/ci-stats.yml) runs every night on master. `scripts/ci/ci_stats.py collect` lists every Actions run created on the previous UTC day and appends two files to the public `ci-stats` branch:
+[`ci-stats.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/ci-stats.yml) runs every night on master. `scripts/ci/ci_stats.py collect` lists every Actions run created on each of the last 7 UTC days that the branch does not hold yet and adds two files per day to the public `ci-stats` branch:
 
-- `runs/YYYY/MM/YYYY-MM-DD.jsonl.gz`: one JSON object per run (`schema` `prks-ci-stats/v1` in the rollup). A run has its workflow file, event, branch, SHA, pull request numbers, attempt, actor, triggering actor, times and conclusion. A run that did work also has the jobs that ran: runner labels, start, queue seconds, duration, the `[setup, install, work, teardown]` seconds of `ci_timing.job_phases`, the failed steps and the slowest step. A gate run (`scheduled_report.CI_WORKFLOWS`) has its `class` from `classify_run` and its `kind` from `ci_timing.execution_kind`.
+- `runs/YYYY/MM/YYYY-MM-DD.jsonl.gz`: one JSON object per run, except runs of the bookkeeping workflows, which only the rollup counts (`schema` `prks-ci-stats/v1` in the rollup). A run has its workflow file, event, branch, SHA, pull request numbers, attempt, actor, triggering actor, times and conclusion. A run that did work also has the jobs that ran: runner labels, start, queue seconds, duration, the `[setup, install, work, teardown]` seconds of `ci_timing.job_phases`, the failed steps and the slowest step. A re-run lists the jobs it kept again; each job is stored once, with the attempt that ran it. A gate run (`scheduled_report.CI_WORKFLOWS`) has its `class` from `classify_run` and, when its jobs were read, its `kind` from `ci_timing.execution_kind`.
 - `rollups/YYYY/MM/YYYY-MM-DD.json`: per workflow, run counts by event, conclusion and class, runner-minutes in total and by class, and job queue percentiles.
 
 Rules:
 
 - A stored day is never written again. The collect job lists the files of the data branch and skips those days. The store job copies new files with `cp --no-clobber`. It is the only job with `contents: write`, and it runs no repository code.
-- The branch keeps the last 90 days (`RETAIN_DAYS`). Each night the store job deletes the files of older days and replaces the branch with one commit that has no parent. It pushes with `--force-with-lease`, so a concurrent change stops the push. Old days leave git history too, so the branch stays near 35 MB.
+- The branch keeps the last 90 days (`RETAIN_DAYS`). Each night the store job deletes the files of older days and replaces the branch with one commit that has no parent. It pushes with `--force-with-lease`, so a concurrent change stops the push. The old commits are dropped with them. At about 380 KB a day (estimated from December 15 and 16), the branch holds about 35 MB.
 - The bookkeeping workflows (`ci_stats.BOOKKEEPING`) start thousands of mostly skipped runs a day. Only the rollup counts them, and their jobs are not read. The jobs of skipped runs are not read either.
-- Reads use the PRKS CI GitHub App token when it is configured (3,000 job lists a day), else the job token (300). Gate runs are read first. A day is `complete` in its rollup only when every listing stayed under GitHub's 1,000-result cap and every run that did work had its jobs read.
+- Reads use the PRKS CI GitHub App token when it is configured (3,000 job lists a day), else the job token (300). Gate runs are read first. A day is `complete` in its rollup only when every listing stayed under GitHub's 1,000-result cap, every run that did work had its jobs and class read, and every run had finished.
 - To classify superseded and flaky runs, the collector reads each gate's runs from the day up to the collection time.
+- A night that fails is collected on a later night: each run looks at the last 7 days. When the API quota runs out, the days already collected are stored and the rest wait for the next run.
 - To backfill, run the workflow by hand on master with `days` (at most 90). GitHub keeps run history for a limited time.
 
 Never merge the `ci-stats` branch into master.

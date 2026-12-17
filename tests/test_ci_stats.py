@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import gzip
+import io
 import json
+import os
 import re
 import tempfile
 import unittest
 from datetime import UTC, date, datetime, timedelta
+from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
+from unittest import mock
 from urllib.parse import unquote
 
 import yaml
@@ -59,10 +63,12 @@ def _job(name: str, conclusion: str = "success", failed_step: str | None = None)
 
 class FakeGitHub:
     def __init__(self, runs: list[dict[str, Any]], jobs: dict[int, list[dict[str, Any]]] | None = None,
-                 cap_wide: bool = False) -> None:
+                 cap_wide: bool = False, attempts_fail: bool = False, context_fails: bool = False) -> None:
         self.runs = runs
         self.jobs = jobs or {}
         self.cap_wide = cap_wide
+        self.attempts_fail = attempts_fail
+        self.context_fails = context_fails
         self.calls: list[str] = []
 
     def _window(self, path: str) -> tuple[str, str]:
@@ -77,6 +83,8 @@ class FakeGitHub:
         if path.startswith("actions/runs?") or "/runs?created" in path:
             start, end = self._window(path)
             workflow = re.search(r"actions/workflows/([^/]+)/runs", path)
+            if workflow is not None and self.context_fails:
+                raise ApiError(502, "GET", path, "bad gateway")
             found = [run for run in self.runs if start <= run["created_at"] <= end
                      and (workflow is None or run["path"].endswith(workflow.group(1)))]
             if self.cap_wide and datetime.fromisoformat(end.replace("Z", "+00:00")) - \
@@ -91,6 +99,8 @@ class FakeGitHub:
             return {"jobs": self.jobs[run_id][(page - 1) * 100:page * 100]}
         match = re.match(r"actions/runs/(\d+)/attempts/(\d+)", path)
         if match:
+            if self.attempts_fail:
+                raise ApiError(502, "GET", path, "bad gateway")
             return {"conclusion": "success"}
         raise AssertionError(path)
 
@@ -174,6 +184,53 @@ class CollectTests(unittest.TestCase):
         read = {record["id"] for record in records if record["jobs"] is not None}
         self.assertEqual(read, {1, 2})
 
+    def test_a_run_without_its_jobs_leaves_the_day_incomplete(self):
+        runs = [_run(1, "codeql.yml", "2026-12-16T10:00:00Z")]
+        records, complete = collect_day(FakeGitHub(runs, {}), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertFalse(complete)
+        self.assertIsNone(records[0]["jobs"])
+
+    def test_a_capped_hour_leaves_the_day_incomplete(self):
+        _, complete = collect_day(FakeGitHubAlwaysCapped(), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 0)
+        self.assertFalse(complete)
+
+    def test_an_unfinished_run_leaves_the_day_incomplete(self):
+        runs = [_run(1, "codeql.yml", "2026-12-16T23:59:00Z", status="in_progress", conclusion=None),
+                _run(2, "suppress-noisy-bot-comments.yml", "2026-12-16T23:59:00Z", status="queued")]
+        records, complete = collect_day(FakeGitHub(runs), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertFalse(complete)
+        self.assertEqual(len(records), 2)
+        # A queued bookkeeping run alone never holds a day back.
+        _, complete = collect_day(FakeGitHub(runs[1:]), REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertTrue(complete)
+
+    def test_a_failed_classification_read_leaves_the_day_incomplete_and_keeps_the_kind(self):
+        runs = [_run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z", run_attempt=2)]
+        client = FakeGitHub(runs, {2: [_job("E2E (1/8)")]}, attempts_fail=True)
+        records, complete = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertFalse(complete)
+        self.assertIsNone(records[0]["class"])
+        self.assertIsNotNone(records[0]["kind"])
+
+    def test_a_failed_context_listing_leaves_the_day_incomplete(self):
+        runs = [_run(2, "e2e-gate.yml", "2026-12-16T10:10:00Z")]
+        client = FakeGitHub(runs, {2: [_job("E2E (1/8)")]}, context_fails=True)
+        records, complete = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertFalse(complete)
+        self.assertIsNotNone(records[0]["jobs"])
+
+    def test_a_rerun_counts_each_kept_job_once(self):
+        first = _job("Build")
+        kept = dict(first, run_attempt=2)
+        rerun = dict(_job("E2E (1/8)"), run_attempt=2, started_at="2026-12-16T11:00:10Z",
+                     completed_at="2026-12-16T11:02:20Z", created_at="2026-12-16T11:00:00Z")
+        failed = dict(_job("E2E (1/8)", "failure"))
+        runs = [_run(2, "codeql.yml", "2026-12-16T10:00:00Z", run_attempt=2)]
+        client = FakeGitHub(runs, {2: [first, failed, kept, rerun]})
+        records, _ = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), 100)
+        self.assertEqual(sorted((job["name"], job["attempt"]) for job in records[0]["jobs"]),
+                         [("Build", 1), ("E2E (1/8)", 1), ("E2E (1/8)", 2)])
+
     def test_rollup_counts_runs_classes_minutes_and_queue(self):
         records, complete, _ = self._day()
         summary = rollup(DAY, records, complete)
@@ -206,6 +263,26 @@ class StorageTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_day(Path(one), DAY, records, True)
 
+    def test_a_spent_quota_keeps_the_days_already_collected(self):
+        calls = []
+
+        def collect(client, repo, day, now, reads):
+            calls.append(day)
+            if len(calls) == 2:
+                raise ApiError(403, "GET", "actions/runs", "rate limit", kind="primary-rate-limit")
+            return [], True
+
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(ci_stats, "collect_day", collect), \
+                mock.patch.object(ci_stats.GitHubClient, "from_env", return_value=mock.Mock(usage={})), \
+                mock.patch.object(ci_stats.github_api, "emit_usage"), \
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "x"}), \
+                redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(ci_stats.main(["collect", "--out", out, "--day", "2026-12-10", "--days", "3"]), 0)
+            self.assertEqual(sorted(path.name for path in Path(out).rglob("*.json")), ["2026-12-08.json"])
+        self.assertEqual(calls, [date(2026, 12, 8), date(2026, 12, 9)])
+        self.assertIn("API quota spent at 2026-12-09", printed.getvalue())
+
     def test_stored_days_are_skipped(self):
         stored = {day_paths(date(2026, 12, 15))[0]}
         self.assertEqual(days_to_collect(DAY, 3, stored), [date(2026, 12, 14), DAY])
@@ -221,17 +298,20 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.flow["permissions"], {})
         self.assertEqual(collect["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(store["permissions"], {"contents": "write"})
-        self.assertFalse(any(str(step.get("uses", "")).startswith("actions/checkout@") for step in store["steps"]))
-        self.assertNotIn("python", json.dumps(store["steps"]))
-        script = " ".join(str(step.get("run", "")) for step in store["steps"])
-        self.assertIn("cp -R --no-clobber", script)
+        uses = [str(step["uses"]) for step in store["steps"] if "uses" in step]
+        self.assertEqual([ref.split("@")[0] for ref in uses], ["actions/download-artifact"])
+        script = "\n".join(str(step.get("run", "")) for step in store["steps"])
+        for repository_code in ("python", "scripts/", ".github/", "./"):
+            self.assertNotIn(repository_code, script)
+        self.assertEqual([line.strip() for line in script.splitlines() if line.strip().startswith("cp ")],
+                         ['cp -R --no-clobber "$RUNNER_TEMP/ci-stats/." .'])
         self.assertIn("git checkout --quiet --orphan next", script)
         self.assertIn('--force-with-lease="refs/heads/${DATA_BRANCH}:${lease}"', script)
 
     def test_the_branch_keeps_the_collector_retention(self):
         self.assertEqual(self.flow["env"]["RETAIN_DAYS"], str(ci_stats.RETAIN_DAYS))
         with self.assertRaises(SystemExit):
-            ci_stats.main(["collect", "--out", "/nonexistent", "--day", "2026-12-01",
+            ci_stats.main(["collect", "--out", "/nonexistent", "--day", "2000-01-01",
                            "--days", str(ci_stats.RETAIN_DAYS + 1)])
 
     def test_it_runs_nightly_and_by_hand_on_master_only(self):
