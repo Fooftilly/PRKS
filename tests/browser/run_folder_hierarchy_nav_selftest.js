@@ -173,6 +173,20 @@ const api = loadApi();
     assertEq('empty filter', matches.length, 0);
 })();
 
+(function testEmptyUncategorizedStaysOutOfTheLibrary() {
+    require('../../frontend/js/folder-state.js');
+    const rows = [
+        { id: 'uncat', title: 'Uncategorized', parent_id: null, work_count: 0, child_count: 0 },
+        { id: 'notes', title: 'Notes', parent_id: null, work_count: 1, child_count: 0 },
+    ];
+    const siblings = api.prksFolderHierarchyContext('notes', rows).siblings.map(row => row.id);
+    assertEq('empty Uncategorized is no sibling', siblings.join(','), 'notes');
+    assertEq('empty Uncategorized is no filter match', api.prksFolderHierarchyFilter(rows, 'unc', 10).length, 0);
+    assert('its own context keeps it', api.prksFolderHierarchyContext('uncat', rows).siblings.some(row => row.id === 'uncat'));
+    rows[0].work_count = 1;
+    assertEq('a filled Uncategorized is a match', api.prksFolderHierarchyFilter(rows, 'unc', 10).length, 1);
+})();
+
 (function testFolderStructureOpsFingerprint() {
     const fp = api.prksFolderHierarchyOpsFingerprintForTests;
     assertEq('empty ops fingerprint', fp([]), '');
