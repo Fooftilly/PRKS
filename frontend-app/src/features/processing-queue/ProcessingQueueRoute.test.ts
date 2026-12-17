@@ -109,6 +109,35 @@ describe('Processing queue page', () => {
     view.unmount()
   })
 
+  it('keeps step focus when an import moves the queue end', async () => {
+    for (const focusNext of [true, false]) {
+      const { api, finish } = deferredImports()
+      vi.mocked(api.list).mockResolvedValue({
+        items: ['a', 'b', 'c', 'd', 'e', 'f'].map(id => processingItemRow({ id, original_filename: id + '.pdf' })),
+        nextCursor: null,
+      })
+      const queue = new ProcessingQueue(api)
+      const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] }, attachTo: document.body })
+      await flushPromises()
+      for (const id of ['c', 'd', 'e', 'f']) queue.toggle(id, true)
+      await flushPromises()
+      await view.get('[data-processing-import-selected]').trigger('click')
+      const back = view.get<HTMLButtonElement>('[data-processing-previous]').element
+      const next = view.get<HTMLButtonElement>('[data-processing-next]').element
+      const selectAll = view.get<HTMLInputElement>('[data-processing-select-all]').element
+      next.focus()
+      next.click()
+      await flushPromises()
+      expect(view.get('[aria-current="true"]').text()).toContain('b.pdf')
+      if (!focusNext) selectAll.focus()
+      finish()
+      await flushPromises()
+      expect(next.disabled).toBe(true)
+      expect(document.activeElement).toBe(focusNext ? back : selectAll)
+      view.unmount()
+    }
+  })
+
   for (const outcome of ['saved', 'failed', 'edited'] as const) {
     it('imports only a successfully saved, unchanged draft (' + outcome + ')', async () => {
       const { api } = deferredImports()
