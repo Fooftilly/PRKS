@@ -62,6 +62,7 @@ from typing import Any, LiteralString, Optional
 import psycopg
 from psycopg import errors, sql
 
+from backend.db import tls_check
 from backend.db.database import Isolation, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.authorization import AccessRefused, Refusal, record_privilege_refusal
@@ -631,7 +632,7 @@ def _close_archive(archive: Archive) -> None:
 
 @contextmanager
 def _side_connection(conninfo: str) -> Iterator[psycopg.Connection[Any]]:
-    with psycopg.connect(conninfo, autocommit=True, application_name="prks-maintenance-lease") as conn:
+    with tls_check.connect(conninfo, autocommit=True, application_name="prks-maintenance-lease") as conn:
         yield conn
 
 

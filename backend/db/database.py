@@ -39,6 +39,7 @@ from psycopg.abc import Params, QueryNoTemplate
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from backend.db import tls_check
 from backend.db.config import DatabaseConfig
 from backend.db.errors import (
     ConstraintRegistry,
@@ -168,6 +169,7 @@ class Database:
         self._sleep = sleep
         self._pool = ConnectionPool(
             conninfo=config.conninfo,
+            connection_class=tls_check.PooledConnection,
             kwargs={"autocommit": True, "application_name": config.application_name},
             min_size=config.pool_min,
             max_size=config.pool_max,
@@ -280,7 +282,7 @@ class Database:
         them. Closing the connection releases the lock on every path.
         """
         try:
-            conn = psycopg.connect(self._config.conninfo, autocommit=True,
+            conn = tls_check.connect(self._config.conninfo, autocommit=True,
                                    application_name=self._config.application_name,
                                    connect_timeout=max(1, int(self._config.pool_timeout_seconds)))
         except psycopg.Error as exc:

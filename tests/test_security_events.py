@@ -233,6 +233,45 @@ class FailureTests(_Isolated):
             self.assertTrue(os.path.isfile(blocker))
 
 
+
+class InputRefusalTests(_Isolated):
+    def setUp(self) -> None:
+        super().setUp()
+        self.collected = _Collect()
+        logger = logging.getLogger(security_events.LOGGER_NAME)
+        logger.addHandler(self.collected)
+        previous = logger.level
+        logger.setLevel(logging.INFO)
+        self.addCleanup(logger.setLevel, previous)
+        self.addCleanup(logger.removeHandler, self.collected)
+
+    def refusals(self) -> list[dict[str, object]]:
+        found = [json.loads(text) for text in self.collected.messages]
+        self.collected.messages.clear()
+        return [line for line in found if line["event"] == "request.refused"]
+
+    def test_an_input_refusal_names_the_actor_of_its_request_only(self) -> None:
+        security_events.begin_request("a" * 12)
+        security_events.note_request_actor("U-1", "L-1")
+        security_events.record_input_refusal()
+        [line] = self.refusals()
+        self.assertEqual((line["reason"], line["actor"], line["library"]), ("invalid_input", "U-1", "L-1"))
+        security_events.end_request()
+        # The pool thread runs the next request in the same context.
+        security_events.begin_request("b" * 12)
+        security_events.record_input_refusal()
+        [line] = self.refusals()
+        self.assertNotIn("actor", line)
+
+    def test_a_request_with_a_refusal_event_records_no_second_one(self) -> None:
+        security_events.begin_request("c" * 12)
+        security_events.record(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="url_nul")
+        security_events.record_input_refusal()
+        self.assertEqual([line["reason"] for line in self.refusals()], ["url_nul"])
+        security_events.begin_request("d" * 12)
+        security_events.record_input_refusal()
+        self.assertEqual([line["reason"] for line in self.refusals()], ["invalid_input"])
+
 class InventoryTests(unittest.TestCase):
     def test_every_event_is_documented(self) -> None:
         doc = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "security-events.md")
@@ -1092,7 +1131,7 @@ class RepeatTests(_Isolated):
         # Every request.refused reason a request without a session can cause (docs/security-events.md).
         refusals = ("url_nul", "invalid_host", "untrusted_host", "origin_not_allowed", "https_required",
                     "unsupported_media_type", "length_required", "invalid_content_length", "request_too_large",
-                    "invalid_json")
+                    "invalid_json", "invalid_input")
         failures = [outcome.value for outcome in LoginOutcome
                     if outcome not in (LoginOutcome.SUCCEEDED, LoginOutcome.PASSKEY_REQUIRED, LoginOutcome.THROTTLED)]
         groups: "list[tuple[Event, Outcome, str, str | None]]" = [

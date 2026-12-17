@@ -289,6 +289,27 @@ class SecurityEventWiringTests(HttpAuthTestCase):
         self.assertEqual(res.status, 415, res.raw)
         self.assert_only("request.refused", reason="unsupported_media_type", actor=None, library=None)
 
+    def test_a_field_a_route_refuses_is_an_input_refusal_of_its_actor(self) -> None:
+        cookies = self.session_cookie()
+        self.events.lines.clear()
+        res = self.call("POST", "/api/tags", body={"name": ""}, cookies=cookies, epoch=self.library_epoch())
+        self.assertEqual(res.status, 400, res.raw)
+        self.assert_one("request.refused", outcome="refused", reason="invalid_input", actor=self.owner,
+                        library=self.lib)
+        res = self.call("POST", "/api/account/notices/dismiss", body={"versions": [0]}, cookies=cookies)
+        self.assertEqual(res.status, 400, res.raw)
+        self.assert_after_grant("request.refused", outcome="refused", reason="invalid_input", actor=self.owner,
+                                library=self.lib)
+        self.assertIn(self.add_tag(cookies).status, (200, 201))
+        self.assertEqual(self.taken("request.refused"), [])
+
+    def test_an_input_refusal_without_a_session_has_no_actor(self) -> None:
+        self.session_cookie()
+        self.events.lines.clear()
+        res = self.call("POST", "/api/login", body=[1])
+        self.assertEqual(res.status, 400, res.raw)
+        self.assert_only("request.refused", outcome="refused", reason="invalid_input", actor=None, library=None)
+
     def test_a_statement_postgresql_refuses_for_privilege_is_a_control_refusal(self) -> None:
         import psycopg
 

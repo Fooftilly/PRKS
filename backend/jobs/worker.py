@@ -63,6 +63,7 @@ from typing import Any, Optional, TextIO
 import psycopg
 from psycopg import sql
 
+from backend.db import tls_check
 from backend.db.config import load_database_config
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
@@ -180,7 +181,7 @@ class _Listener:
         self._thread.join(_LISTEN_CLOSE_WAIT)
 
     def _connect(self) -> psycopg.Connection[Any]:
-        return psycopg.connect(
+        return tls_check.connect(
             self._conninfo,
             autocommit=True,
             application_name=LISTEN_APPLICATION_NAME,
