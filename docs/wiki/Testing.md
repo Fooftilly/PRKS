@@ -121,7 +121,7 @@ When the nightly run fails, it prints the shrunk input and a `@reproduce_failure
 
 [StrykerJS](https://stryker-mutator.io/) does the same for TypeScript in `frontend-app`, through the Vitest runner. Its targets start with `ts-`: `ts-sync-reconcile` (`src/sync/reconcile.ts`, the ACK and edit-base rules), `ts-note-save` (`src/lifecycle/note-save.ts`, the note editor save state), `ts-search-codec` (the Search / Saved View query codec) and `ts-workspace` (the workspace tree and transitions). Stryker mutates the workspace copy in place, because the tests read `frontend/` files its own sandbox would not copy. Run `npm ci --prefix frontend-app` first: the workspace links the checkout's `node_modules`. Survivors are named by `file:line`, and each mutant's diff is in `frontend-app/reports/mutation/mutation.json` of a `--keep` workspace. `PRKS_STRYKER=1` skips the two `reconcile.property.test.ts` checks that read `reconcile.ts` as text, because Stryker's instrumented copy is not production source.
 
-The [advisory workflow](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/mutation-testing.yml) runs every target weekly, on manual dispatch, and on pull requests that change the mutation setup. The job summary gives counts and the functions with survivors. Survivors never fail the job; only an incomplete run does. The run copies the tracked files into a temporary workspace and writes mutmut's `[mutmut]` section there, so the checkout is never changed.
+The [advisory workflow](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/mutation-testing.yml) runs every target weekly, on manual dispatch, and on pull requests that change the mutation setup. A pull request that changes only the dependency manifests (`requirements.txt`, `requirements-dev.txt`, `frontend-app/package.json`, `frontend-app/package-lock.json`) runs the targets only when Dependabot opens it: other pull requests change them for their own dependencies, and the weekly run covers them. The job summary gives counts and the functions with survivors. Survivors never fail the job; only an incomplete run does. The run copies the tracked files into a temporary workspace and writes mutmut's `[mutmut]` section there, so the checkout is never changed.
 
 ```bash
 python scripts/ci/install_pinned_python.py mutation
@@ -380,6 +380,8 @@ Repository workflows include CodeQL and static-analysis checks. Local tooling al
 
 The dependency gate verifies dependency declarations/vendor state as part of repository hygiene.
 
+CI jobs start PostgreSQL with the `.github/actions/postgres` step (or, in the runtime smoke, the upgrade check and `scripts/test-postgres`, `scripts/ci/pull_postgres.sh` directly), not with service containers: a service container cannot fall back when its pull fails. The script pulls the digest of `docker-compose.yml` from Docker Hub first. When Docker Hub refuses (its anonymous rate limit answers 429), it pulls the same digest from `mirror.gcr.io` and then from Amazon ECR Public, and it prints a warning that names the registry. An image already on the runner at that digest is used without a pull. Each Docker call has a deadline, so a stalled registry cannot use the time of the next one: in CI 60 seconds per call and 180 seconds for all calls together, which leaves the tests their time; in local runs 300 and 900 seconds, for slow connections. `PRKS_PULL_ATTEMPT_SECONDS` and `PRKS_PULL_BUDGET_SECONDS` change them. In the `.github/actions/postgres` step, the server must accept connections within 90 seconds after the pull (`PRKS_POSTGRES_START_SECONDS`), and no readiness check may take longer than 10 seconds. One push starts about 14 PostgreSQL servers. `tests/test_workflow_supply_chain.py` keeps the digest in one place.
+
 [Import Linter](https://import-linter.readthedocs.io/) checks the backend import layers in [`.importlinter`](https://github.com/Fooftilly/PRKS/blob/master/.importlinter). Domain, database, storage, PDF, media, job and sync code never import the HTTP layer (`backend.api`, `backend.api_contract`, `backend.web`, `backend.server`). Domain, database, storage, PDF, media and job code never import `backend.sync`. `backend.db` imports no domain code. Controllers in `backend.api` and `backend.web` call domain commands. They never import `backend.db.database` or the `backend.db` package re-exports; `backend.db.errors` is allowed. Imports under `TYPE_CHECKING` do not count. The Fast Static Analysis job "Import Linter layer contracts (advisory)" runs it on every pull request. Locally:
 
 ```bash
@@ -414,7 +416,7 @@ scripts/test-postgres --profile
 scripts/test-postgres --profile --sizes 12,48,128 --repetitions 8
 ```
 
-The wrapper starts a disposable Docker PostgreSQL 18.6 server (digest-pinned in `scripts/test-postgres`) or a temporary local PostgreSQL 18+ cluster
+The wrapper starts a disposable Docker PostgreSQL 18.6 server (the image of `scripts/ci/pull_postgres.sh`, pinned to the `docker-compose.yml` digest) or a temporary local PostgreSQL 18+ cluster
 with `shared_preload_libraries=pg_stat_statements` and `compute_query_id=on`,
 creates a harness-owned migrated database and extension, seeds synthetic Works,
 then deletes the database and server. The profiler **refuses**

@@ -2864,9 +2864,12 @@ The job counters and queue depth are served to the Library owner at
 - **E2E**: seeded templates become seeded template databases plus a copied
   data root; each `AppServer` gets its own database cloned from the seed
   template.
-- **CI**: `test-gate.yml` and `e2e-gate.yml` add a `services: postgres:18`
-  container with the builtin locale; a nightly or label-triggered matrix adds
-  PostgreSQL 19 once it is released.
+- **CI**: `test-gate.yml` and `e2e-gate.yml` start a disposable PostgreSQL 18
+  server with the builtin locale through the `.github/actions/postgres` step.
+  It pulls the `docker-compose.yml` digest with `scripts/ci/pull_postgres.sh`,
+  which falls back to mirrors when Docker Hub refuses. Jobs MUST NOT use a
+  `services:` container: it cannot fall back. A nightly or label-triggered
+  matrix adds PostgreSQL 19 once it is released.
 - **Answers**: the recorded SQLite answers are retired (#1426). Each
   family's PostgreSQL tests spell out the fields they check
   (`tests/pg/answers.py`): a dict in the expected value names only the keys
