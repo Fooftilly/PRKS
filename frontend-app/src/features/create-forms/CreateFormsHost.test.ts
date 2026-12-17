@@ -17,7 +17,7 @@ import {
 interface StubWindow {
   prksConfirmCreateAnotherPerson?: (name: string) => Promise<boolean>
   fetchFolders?: () => Promise<Array<{ id?: string; title?: string; parent_id?: string | null }>>
-  prksFolderRowLabel?: (folder: { title?: string }, all: unknown[]) => string
+  prksFolderRowLabeler?: (all: unknown[]) => (folder: { title?: string }) => string
   createFolder?: (title: string, description: string, options: { parent_id: string | null }) => Promise<string>
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
@@ -70,7 +70,7 @@ describe('create form host', () => {
     delete window.prksRefreshFolderModalValidation
     const w = stubs()
     delete w.fetchFolders
-    delete w.prksFolderRowLabel
+    delete w.prksFolderRowLabeler
     delete w.createFolder
     delete w.prksAlertMessage
     delete w.prksGetFocusedTabContext
@@ -143,7 +143,7 @@ describe('create form host', () => {
     install()
     const w = stubs()
     w.fetchFolders = async () => [{ id: 'f1', title: 'Notes', parent_id: '' }]
-    w.prksFolderRowLabel = (folder) => String(folder.title || '')
+    w.prksFolderRowLabeler = () => (folder) => String(folder.title || '')
     const modal = document.getElementById('folder-modal')
     // The opening loads the folders and takes the baseline.
     open(modal)
