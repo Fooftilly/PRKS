@@ -571,8 +571,8 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
         bootstrap_tokens.sweep_temporary_token_files(
             os.path.dirname(default_file), lambda held: bootstrap_tokens.issued_here(db, held)
         )
-    except RootPairingRefused:
-        pass  # best effort; a later ready refusal sweeps again
+    except RootPairingRefused as exc:
+        record_privilege_refusal(exc, None, None)  # best effort; a later ready refusal sweeps again
     if result.created:
         io.say(f"Setup complete: owner {args.login!r}, Library {args.library_name!r}.")
         if not args.testing:
@@ -625,9 +625,9 @@ def _remove_dead_token_file(environ: Mapping[str, str], db: Database, io: _Io) -
         # Whoever owns the canonical file, this database's own temporary
         # leftovers are dead secrets too.
         bootstrap_tokens.sweep_temporary_token_files(os.path.dirname(path), ours)
-    except RootPairingRefused:
+    except RootPairingRefused as exc:
         # Cleanup is best effort; the caller still refuses with already_ready.
-        return
+        record_privilege_refusal(exc, None, None)
 
 
 def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int], *, bump: bool = True,
