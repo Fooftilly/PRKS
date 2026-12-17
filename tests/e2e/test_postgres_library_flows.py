@@ -340,6 +340,7 @@ class ProcessingQueueTests(unittest.TestCase):
         page.unroute("**/api/processing-items")
         self.review(page, "queue-progress.pdf")
         self.card(page, "queue-progress.pdf").locator("[data-processing-remove]").click()
+        page.get_by_role("button", name="Remove from queue", exact=True).click()
         self.card(page, "queue-progress.pdf").wait_for(state="detached")
 
         # Preview: read-only, in the PRKS PDF viewer, from the uploaded bytes.
@@ -391,6 +392,7 @@ class ProcessingQueueTests(unittest.TestCase):
 
         # Remove the duplicate: it is gone from the queue, also after a reload.
         self.card(page, "queue-one-again.pdf").locator("[data-processing-remove]").click()
+        page.get_by_role("button", name="Remove from queue", exact=True).click()
         self.card(page, "queue-one-again.pdf").wait_for(state="detached")
         page.reload()
         self.open_queue(page)

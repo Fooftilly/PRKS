@@ -9,7 +9,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { LookupField } from '../../api/metadata-lookup'
 import { processingItemPdfUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
 import MetadataLookup from '../work/MetadataLookup.vue'
-import { repaintDraft, type ProcessingQueueOption } from './queue'
+import { repaintDraft, type ProcessingQueueOption, type QueueAction } from './queue'
 
 const props = defineProps<{
   item: ProcessingItem
@@ -17,11 +17,15 @@ const props = defineProps<{
   recentFolder?: string
   docTypes: ProcessingQueueOption[]
   selected: boolean
-  busy: boolean
-  /** An import of this item was sent: the server imports the saved draft, so edits are locked. */
-  importing: boolean
+  active?: boolean
+  action?: QueueAction
+  batchPending?: boolean
   error: string
 }>()
+
+// A save can accept further typing. Imports and removal may drop the card.
+const locked = computed(() => props.action === 'import' || props.action === 'batch' || props.action === 'remove')
+const busy = computed(() => !!props.action)
 
 const emit = defineEmits<{
   save: [edit: ProcessingItemEdit, thenImport: boolean]
@@ -55,6 +59,14 @@ function closePreview(): void {
   preview = null
 }
 
+watch(() => props.active, (active) => {
+  if (!active && previewing.value) {
+    closePreview()
+    previewing.value = false
+    previewError.value = NO_TEXT
+  }
+})
+
 async function togglePreview(): Promise<void> {
   if (previewing.value) {
     closePreview()
@@ -65,6 +77,7 @@ async function togglePreview(): Promise<void> {
   previewError.value = NO_TEXT
   const run = ++previewRun
   await nextTick()
+  if (run !== previewRun) return
   const mount = (globalThis as { prksMountPdfPreview?: MountPreview }).prksMountPdfPreview
   const host = previewHost.value
   if (typeof mount !== 'function' || !host) {
@@ -87,7 +100,7 @@ onBeforeUnmount(closePreview)
 
 /** The last save's outcome, shown beside the draft. */
 const saveStatus = ref<'' | 'saving' | 'saved'>('')
-watch(() => props.busy, (busy, was) => {
+watch(busy, (busy, was) => {
   if (saveStatus.value === 'saving' && was && !busy) saveStatus.value = props.error ? '' : 'saved'
 })
 const domId = computed(() => `prks-pq-${props.item.id}`)
@@ -198,6 +211,7 @@ function applyLookup(values: Partial<Record<LookupField, string>>): void {
 }
 
 function save(thenImport = false): void {
+  if (busy.value) return
   saveStatus.value = 'saving'
   submitted = { ...draft }
   emit('save', { ...draft }, thenImport)
@@ -215,7 +229,7 @@ watch(draft, () => {
         <input
           type="checkbox"
           :checked="selected"
-          :disabled="busy"
+          :disabled="busy || batchPending"
           data-processing-select
           :aria-label="t('processing.card.select', { file: item.original_filename })"
           @change="emit('select', ($event.target as HTMLInputElement).checked)"
@@ -226,13 +240,13 @@ watch(draft, () => {
     </header>
     <form class="form-pane form-pane--tight prks-processing-card__core" @submit.prevent="save()">
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" :for-id="`${domId}-title`">
-        <input :id="`${domId}-title`" v-model="draft.title" type="text" :disabled="importing" data-field="title" :placeholder="t('processing.card.titlePlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+        <input :id="`${domId}-title`" v-model="draft.title" type="text" :disabled="locked" data-field="title" :placeholder="t('processing.card.titlePlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.author')" :for-id="`${domId}-author`">
-        <input :id="`${domId}-author`" v-model="draft.author_text" type="text" :disabled="importing" data-field="author_text" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+        <input :id="`${domId}-author`" v-model="draft.author_text" type="text" :disabled="locked" data-field="author_text" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.year')" :for-id="`${domId}-year`">
-        <input :id="`${domId}-year`" v-model="draft.year" type="text" inputmode="numeric" :disabled="importing" data-field="year" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+        <input :id="`${domId}-year`" v-model="draft.year" type="text" inputmode="numeric" :disabled="locked" data-field="year" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.type')" :for-id="`${domId}-type`">
         <div class="processing-types" role="group" :aria-labelledby="labelledBy">
@@ -240,7 +254,7 @@ watch(draft, () => {
             v-for="choice in quickTypes" :key="choice.value"
             :data-quick-type="choice.value"
             :aria-pressed="choice.value === draft.doc_type"
-            :disabled="importing"
+            :disabled="locked"
             :variant="choice.value === draft.doc_type ? 'primary' : 'secondary'"
             size="sm"
             @click="draft.doc_type = choice.value"
@@ -248,7 +262,7 @@ watch(draft, () => {
           <select
             :id="`${domId}-type`" data-field="doc_type"
             :value="isQuickType ? '__more' : draft.doc_type"
-            :disabled="importing" :aria-labelledby="labelledBy" :aria-describedby="describedBy"
+            :disabled="locked" :aria-labelledby="labelledBy" :aria-describedby="describedBy"
             @change="draft.doc_type = ($event.target as HTMLSelectElement).value"
           >
             <option v-if="isQuickType" value="__more" disabled>{{ t('processing.card.moreTypes') }}</option>
@@ -258,7 +272,7 @@ watch(draft, () => {
         </div>
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.folder')" :for-id="`${domId}-folder`">
-        <select :id="`${domId}-folder`" :value="draft.target_folder_id" @change="chooseFolder(($event.target as HTMLSelectElement).value)" :disabled="importing" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+        <select :id="`${domId}-folder`" :value="draft.target_folder_id" @change="chooseFolder(($event.target as HTMLSelectElement).value)" :disabled="locked" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
           <option value="">{{ t('processing.card.noFolder') }}</option>
           <option v-for="option in folderChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
@@ -266,7 +280,7 @@ watch(draft, () => {
           v-if="folders.length > 6"
           ref="folderInput" v-model="folderQuery" type="search" autocomplete="off" data-processing-folder-query
           :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
-          :disabled="importing" @input="showFolders" @focus="showFolders" @blur="folderOpen = false"
+          :disabled="locked" @input="showFolders" @focus="showFolders" @blur="folderOpen = false"
           @keydown.enter.prevent
         >
         <div
@@ -276,28 +290,32 @@ watch(draft, () => {
         >
           <div
             v-for="choice in matches" :key="choice.value" class="result-item"
-            @mousedown.prevent="!importing && chooseFolder(choice.value)"
+            @mousedown.prevent="!locked && chooseFolder(choice.value)"
           >{{ choice.label }}</div>
           <span v-if="!matches.length" role="status" class="meta-row">{{ t('common.noResults') }}</span>
         </div>
         <PrksButton
           v-if="!folderOpen && lastFolder && lastFolder.value !== draft.target_folder_id"
-          size="sm" variant="ghost" icon="folder" :disabled="importing" class="processing-recent-folder"
+          size="sm" variant="ghost" icon="folder" :disabled="locked" class="processing-recent-folder"
           @click="chooseFolder(lastFolder.value)"
         >{{ t('processing.card.reuseFolder', { name: lastFolder.label }) }}</PrksButton>
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.doi')" :for-id="`${domId}-doi`">
-        <input :id="`${domId}-doi`" v-model="draft.doi" type="text" autocomplete="off" :disabled="importing" data-field="doi" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+        <input :id="`${domId}-doi`" v-model="draft.doi" type="text" autocomplete="off" :disabled="locked" data-field="doi" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
-      <MetadataLookup kind="doi" :value="draft.doi" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="importing" :id-prefix="domId" @apply="applyLookup" />
+      <MetadataLookup kind="doi" :value="draft.doi" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="locked" :id-prefix="domId" @apply="applyLookup" />
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.isbn')" :for-id="`${domId}-isbn`">
-        <input :id="`${domId}-isbn`" v-model="draft.isbn" type="text" autocomplete="off" :disabled="importing" data-field="isbn" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+        <input :id="`${domId}-isbn`" v-model="draft.isbn" type="text" autocomplete="off" :disabled="locked" data-field="isbn" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
-      <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="importing" :id-prefix="domId" @apply="applyLookup" />
+      <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="locked" :id-prefix="domId" @apply="applyLookup" />
       <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
       <div class="prks-processing-card__actions">
-        <PrksButton type="submit" icon="save" :compact-label="t('processing.card.saveDraft')" :disabled="!dirty" :busy="busy" :busy-label="t('common.status.working')" data-processing-save />
-        <PrksButton variant="primary" :busy="busy" :busy-label="t('common.status.working')" data-processing-import @click="dirty ? save(true) : emit('import')">
+        <PrksButton type="submit" icon="save" :compact-label="t('processing.card.saveDraft')" :disabled="!dirty || busy"
+          :busy="action === 'save'" :busy-label="t('processing.card.saving')" data-processing-save />
+        <PrksButton variant="primary" :disabled="busy"
+          :busy="action === 'save-import' || action === 'import' || action === 'batch'"
+          :busy-label="action === 'save-import' ? t('processing.card.saving') : t('processing.queue.importing')"
+          data-processing-import @click="dirty ? save(true) : emit('import')">
           {{ dirty ? t('processing.saveAndImport') : t('common.action.import') }}
         </PrksButton>
         <PrksButton
@@ -307,7 +325,8 @@ watch(draft, () => {
           data-processing-preview
           @click="togglePreview"
         />
-        <PrksButton variant="quiet-danger" icon="trash" :compact-label="t('common.action.remove')" :busy="busy" :busy-label="t('common.status.working')" data-processing-remove @click="emit('remove')" />
+        <PrksButton variant="quiet-danger" icon="trash" :compact-label="t('common.action.remove')" :disabled="busy"
+          :busy="action === 'remove'" :busy-label="t('common.status.removing')" data-processing-remove @click="emit('remove')" />
       </div>
       <p class="meta-row" role="status" data-processing-save-status>
         <template v-if="saveStatus === 'saving'">{{ t('processing.card.saving') }}</template>
