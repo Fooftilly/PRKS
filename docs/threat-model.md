@@ -118,7 +118,7 @@ Trust boundaries:
 | --- | --- | --- | --- |
 | S1 Secrets | Session and login-device tokens, setup and bootstrap tokens, password hashes, database credentials, TLS private key | Cookies, `prks.sessions` (SHA-256 only), `prks.users`, secrets files, environment | Never logged, never in URLs, never in responses except `Set-Cookie`. Tokens stored as digests. Owner-only files. |
 | S2 Private research content | Works, notes, annotations, PDFs, search terms, Person data, Library names | PostgreSQL, data root, backups, browser stores | Library member access only. No shared cache. Not in logs, issues or metrics. |
-| S3 Account data | Login names, display names, roles, sessions, login devices | PostgreSQL, backups (display names and device labels) | Instance scope only. Refusals do not reveal existence. |
+| S3 Account data | Login names, display names, roles, sessions, login devices | PostgreSQL, backups (display names and device labels; request outcomes can hold login names and roles) | Instance scope only. Refusals do not reveal existence. |
 | S4 Operational metadata | Request ids, route templates, timings, error types, job states | Logs, `/api/diagnostics/*`, `Server-Timing` | Metadata only (`log_safety.py`). Retention 7 days for the log file by default. |
 | S5 Public | Application code, static assets, OpenAPI schema, citation style catalog | Frontend directory, repository | Integrity only. |
 
@@ -148,7 +148,7 @@ the row stays until the event in the last column (cleanup job: #1787).
 | Finished jobs | S4 | `succeeded` and `cancelled`: 7 days. `failed`: until dismissed | `jobs.prune` job |
 | Staged restore uploads | S2, S3, S4 | 1 hour | Worker maintenance pass, and the next upload |
 | Private restore copies | S2, S3, S4 | Until the restoring process ends | Worker maintenance pass |
-| Backup archives made in Settings | S2, S3, S4 | An archive holds the Library's content, its request outcomes, and the display names and device labels that its revisions and sync ledger name. Published: downloads are refused 24 hours after creation. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
+| Backup archives made in Settings | S2, S3, S4 | An archive holds the Library's content, the display names and device labels that its revisions and sync ledger name, and its request outcomes. A stored answer can hold account data, such as a new member's login name and role. Published: downloads are refused 24 hours after creation. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
 | Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
 | Error log | S4 | The current file plus `PRKS_LOG_RETENTION_DAYS` (default 7) rotated copies. This is a count of files, not an age: a copy can hold older lines when errors are rare | The rollover at the first write after midnight UTC deletes copies past the count |
 | Process log (stderr) | S4 | The operator's policy | The operator's supervisor |
