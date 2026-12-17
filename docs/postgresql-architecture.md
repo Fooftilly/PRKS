@@ -319,6 +319,9 @@ A PRKS-owned PostgreSQL job table (§12.1). Alternatives:
   five packages (`pyOpenSSL`, `cbor2`, `pyasn1`, `pyasn1-modules`,
   `cryptography`) for the same checks. PRKS checks the signature counter
   itself, because `fido2` does not.
+- **`cryptography`** is also pinned directly in `requirements.txt`. The
+  certificate expiry warnings (#1789) read `not_valid_after_utc`, which needs
+  version 42 or later. The `fido2` range alone allows version 40.
 - **No new search engine**: PostgreSQL FTS and `pg_trgm` are enough at
   personal-library scale. A dedicated engine may be evaluated later behind the
   search service boundary (#310).

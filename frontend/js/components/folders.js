@@ -10,12 +10,19 @@ function prksFolderPathLabel(folderId, byId) {
     return parts.join(' → ');
 }
 
-function prksFolderRowLabel(folder, allList) {
+/** Labels rows of one catalogue; build it once per list, not once per row. */
+function prksFolderRowLabeler(allList) {
     const list = Array.isArray(allList) ? allList : [];
     const byId = new Map(list.map((x) => [x.id, x]));
-    const path = prksFolderPathLabel(folder.id, byId);
-    const title = String(folder && folder.title ? folder.title : 'Folder');
-    return path === title ? title : `${title} (${path})`;
+    return (folder) => {
+        const path = prksFolderPathLabel(folder.id, byId);
+        const title = String(folder && folder.title ? folder.title : 'Folder');
+        return path === title ? title : `${title} (${path})`;
+    };
+}
+
+function prksFolderRowLabel(folder, allList) {
+    return prksFolderRowLabeler(allList)(folder);
 }
 
 /** Resolve parent paths once per catalogue, then rank before the display cap.
@@ -87,6 +94,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
             row.innerHTML = prksIcon(item.id === hidden.value ? 'check' : 'folder');
             row.appendChild(prksFolderChoiceLabel(item.title, item.path));
             row.onmousedown = event => {
+                if (event.button !== 0) return;
                 event.preventDefault();
                 if (!input.isConnected || input.disabled) return;
                 hidden.value = item.id;
@@ -629,7 +637,7 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     let rows = null;
     if (load) {
         try {
-            rows = await load(false, signal);
+            rows = await load(!!opts.force, signal);
         } catch (_e) {
             rows = null;
         }
@@ -681,6 +689,10 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
         selectedId: String(commitFolder.id),
         selectionOnly: false,
     });
+    // A Retry recovers the catalogue for the compact band too, which keeps its failure until repainted.
+    if (opts.force && typeof prksPaintFolderHierarchyNav === 'function') {
+        prksPaintFolderHierarchyNav(container, commitFolder, rows);
+    }
 }
 
 /**
@@ -909,6 +921,13 @@ function prksWorkFolderEsc(s) {
         .replace(/"/g, '&quot;');
 }
 
+/** Names a Work's folder by its full path, so folders with one title stay apart. */
+function prksShowWorkFolderPath(el, work, rows) {
+    if (!el || !work || !work.folder_id || !Array.isArray(rows)) return;
+    const path = prksFolderPathLabel(work.folder_id, new Map(rows.map((folder) => [folder.id, folder])));
+    if (path) el.textContent = path;
+}
+
 function renderFolderAttachControlsHtml(work, ownerCtx) {
     const wid = work && work.id ? String(work.id) : '';
     if (!wid) return '';
@@ -917,25 +936,23 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const editing = !!(ctx && ctx.ui && ctx.ui.workFolderEditing);
     const currentSummary = current
-        ? `<span class="meta-row">${prksWorkFolderEsc(prksI18n.t('folders.attach.folderLabel'))}</span> <a href="#/folders/${encodeURIComponent(
+        ? `<span class="meta-row">${prksWorkFolderEsc(prksI18n.t('folders.attach.folderLabel'))}</span> <a id="prks-work-folder-current" href="#/folders/${encodeURIComponent(
               current
           )}" class="route-sidebar__link">${prksWorkFolderEsc(currentTitle || current)}</a>`
         : '<span class="meta-row">' + prksWorkFolderEsc(prksI18n.t('folders.attach.none')) + '</span>';
     const currentLineExpanded = current
         ? prksTHtml('folders.attach.nowIn', {
-              link: `<a href="#/folders/${encodeURIComponent(current)}" class="route-sidebar__link">${prksWorkFolderEsc(
+              link: `<a id="prks-work-folder-path" href="#/folders/${encodeURIComponent(current)}" class="route-sidebar__link">${prksWorkFolderEsc(
                   currentTitle || current
               )}</a>`,
           })
         : prksWorkFolderEsc(prksI18n.t('folders.attach.searchHint'));
 
-    const summaryTitleAttr = current ? ` title="${prksWorkFolderEsc(currentTitle || current)}"` : '';
-
     if (!editing) {
         return `
         <div class="doc-meta-card prks-work-folder-card prks-work-folder-card--compact">
             <div class="card-heading-row">
-                <span class="prks-work-folder-summary" data-prks-role="work-folder-read"${summaryTitleAttr}>
+                <span class="prks-work-folder-summary" data-prks-role="work-folder-read">
                     ${currentSummary}
                 </span>
                 <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-folder-edit-btn" aria-expanded="false">${prksWorkFolderEsc(prksI18n.t('common.action.edit'))}</button>
@@ -1019,11 +1036,15 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     // Settle the closed card too: Edit must already be inert when a cached Work
     // page mounts offline, not only after the next connectivity event.
     prksApplyWorkFolderOfflineState(ctx);
-    if (!editing) return;
-    // An editor left open across a disconnect keeps its draft on screen, but it
-    // must not go to the network for the folder catalog.
-    if (!prksFolderRuntimeOnline()) {
-        prksApplyWorkFolderOfflineState(ctx);
+    // Offline, the card keeps the folder title and an open editor keeps its
+    // draft: neither goes to the network for the folder catalog.
+    if (!prksFolderRuntimeOnline()) return;
+    if (!editing) {
+        const summary = document.getElementById('prks-work-folder-current');
+        if (summary) {
+            const rows = await fetchFolders();
+            if (folderStill()) prksShowWorkFolderPath(summary, work, rows);
+        }
         return;
     }
 
@@ -1058,9 +1079,11 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         }
     };
 
+    const currentPath = document.getElementById('prks-work-folder-path');
     let folderRows = await fetchFolders();
     if (typeof prksApplyOwnedWorkEntity === 'function' && !prksApplyOwnedWorkEntity(ctx, wid)) return;
     if (!Array.isArray(folderRows)) folderRows = [];
+    if (folderStill()) prksShowWorkFolderPath(currentPath, work, folderRows);
     // The catalog read can straddle a disconnect; settle again on the result.
     prksApplyWorkFolderOfflineState(ctx);
 
@@ -1098,6 +1121,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             row.innerHTML = prksIcon('plus');
             row.appendChild(prksFolderChoiceLabel(prksI18n.t('folders.attach.createNamed', { name: rawQ })));
             row.onmousedown = async event => {
+                if (event.button !== 0) return;
                 event.preventDefault();
                 if (creating || !folderStill() || !input.isConnected || input.disabled) return;
                 creating = true;
@@ -1166,6 +1190,7 @@ window.renderFolderAttachControlsHtml = renderFolderAttachControlsHtml;
 window.mountFolderAttachControlsForWork = mountFolderAttachControlsForWork;
 window.prksRefreshOwnedWorkFolder = prksRefreshOwnedWorkFolder;
 window.prksFolderRowLabel = prksFolderRowLabel;
+window.prksFolderRowLabeler = prksFolderRowLabeler;
 window.prksCollectFolderDescendantIds = prksCollectFolderDescendantIds;
 window.prksRefreshLiveFolderDetailTrees = prksRefreshLiveFolderDetailTrees;
 window.prksFillFolderDetailTree = prksFillFolderDetailTree;
