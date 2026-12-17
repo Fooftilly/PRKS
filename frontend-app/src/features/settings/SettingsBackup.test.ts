@@ -426,6 +426,7 @@ it('reports queue admission instead of displaying placeholder counters as finish
     .mockResolvedValueOnce({ queued: true, processed: 0 })
     .mockResolvedValueOnce({ queued: false, processed: 0 })
     .mockResolvedValueOnce({ processed: 0 })
+    .mockResolvedValueOnce(null)
     .mockRejectedValueOnce(new Error('Try later'))
   window.prksReindexPdfText = enqueue
   await index.trigger('click')
@@ -435,6 +436,9 @@ it('reports queue admission instead of displaying placeholder counters as finish
   await index.trigger('click')
   await flushPromises()
   expect(status.text()).toContain('already queued')
+  await index.trigger('click')
+  await flushPromises()
+  expect(status.get('.prks-inline-message--error').text()).toContain('could not confirm')
   await index.trigger('click')
   await flushPromises()
   expect(status.get('.prks-inline-message--error').text()).toContain('could not confirm')
