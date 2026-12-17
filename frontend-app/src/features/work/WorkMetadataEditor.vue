@@ -271,7 +271,7 @@ watch(() => props.draft.doc_type, () => {
           <span id="meta-doc-type-value" class="prks-doc-type-menu__label">{{ t('work.meta.docTypeDefault') }}</span>
           <span class="prks-doc-type-menu__caret"></span>
         </button>
-        <div id="meta-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox" aria-labelledby="meta-doc-type-label"></div>
+        <div id="meta-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox" :aria-label="t('work.meta.docTypeMenu')"></div>
       </div>
       <div class="meta-row" data-prks-role="work-identity-sync" aria-live="polite">
         <span>{{ statusLine('identity') }}</span>
