@@ -327,26 +327,28 @@
         const result = op.server_result || {};
         const field = op.payload.field;
         const label = root.PRKS_SYNCED_WORK_FIELD_LABELS[field] || field;
-        let text;
+        let text, comparison;
         if (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION') {
             /* Never dump a megabyte of Abstract into a one-line conflict
              * sentence. A byte-limited field reports bounded previews and
              * sizes, which is what the user needs to tell the two apart. */
             if (typeof result.current_preview === 'string') {
                 const mine = op.payload.value;
-                text = root.prksI18n.t('sync.metadataEditor.differsSized', {
+                comparison = {
                     field: label,
                     localSize: sizeLabel(root.prksWorkFieldUtf8Bytes(mine)),
                     local: preview(mine),
                     serverSize: sizeLabel(result.current_bytes),
                     server: preview(result.current_preview),
-                }) + ' ';
+                };
+                text = root.prksI18n.t('sync.metadataEditor.differsSized', comparison) + ' ';
             } else {
-                text = root.prksI18n.t('sync.metadataEditor.differs', {
+                comparison = {
                     field: label,
-                    local: op.payload.value,
-                    server: result.current_value || '',
-                }) + ' ';
+                    local: String(op.payload.value ?? ''),
+                    server: String(result.current_value ?? ''),
+                };
+                text = root.prksI18n.t('sync.metadataEditor.differs', comparison) + ' ';
             }
         } else if (result.code === 'ENTITY_NOT_FOUND') {
             text = root.prksI18n.t('sync.metadataEditor.notFound') + ' ';
@@ -364,7 +366,8 @@
             apply: false,
         }];
         if (reappliable) actions.push({ label: root.prksI18n.t('sync.metadataEditor.applyMine'), apply: true });
-        return { opId: op.op_id, field: field, group: groupName, text: text, actions: actions };
+        return { opId: op.op_id, field: field, group: groupName, text: text, actions: actions,
+            comparison: reappliable ? comparison : undefined };
     }
 
     function conflictRow(ctx, state, op, group) {

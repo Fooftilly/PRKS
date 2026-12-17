@@ -2755,15 +2755,21 @@ export interface MessageParams {
   'sync.metadataEditor.badValue': never
   'sync.metadataEditor.busy': never
   'sync.metadataEditor.bytes': { count: number }
+  'sync.metadataEditor.comparison': { field: string | number }
   'sync.metadataEditor.conflict': never
+  'sync.metadataEditor.deviceLabel': never
   'sync.metadataEditor.differs': { field: string | number; local: string | number; server: string | number }
   'sync.metadataEditor.differsSized': { field: string | number; local: string | number; localSize: string | number; server: string | number; serverSize: string | number }
   'sync.metadataEditor.discardMine': never
+  'sync.metadataEditor.emptyValue': never
   'sync.metadataEditor.failedBib': never
   'sync.metadataEditor.failedIdentity': never
   'sync.metadataEditor.failedStatus': never
+  'sync.metadataEditor.nextConflict': { count: string | number }
   'sync.metadataEditor.notFound': never
+  'sync.metadataEditor.previewLabel': never
   'sync.metadataEditor.protocol': { code: string | number; field: string | number }
+  'sync.metadataEditor.serverLabel': never
   'sync.metadataEditor.stillSyncing': never
   'sync.metadataEditor.tooLong': { field: string | number; limit: string | number; size: string | number }
   'sync.metadataEditor.tooLongAbstract': never
