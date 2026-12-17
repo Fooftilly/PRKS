@@ -463,7 +463,7 @@ class BrowserScopeTests(unittest.TestCase):
         page.locator('[data-prks-member="reader"]').wait_for(state="visible")
 
         page.fill("#prks-member-login", "newcomer")
-        page.select_option("#prks-member-new-role", "editor")
+        page.locator('#prks-member-new-role input[value="editor"]').check()
         page.locator("#prks-members-create").click()
         first = self._member_code(page, "newcomer")
         self.assertIn("No password yet", page.locator('[data-prks-member="newcomer"]').inner_text())
@@ -552,8 +552,10 @@ class BrowserScopeTests(unittest.TestCase):
         page.locator("#prks-settings-tab-members").click()
         member = page.locator('[data-prks-member="reader"]')
         member.wait_for(state="visible")
+        member.locator('[data-prks-member-action="role"]').click()
+        member.locator('input[value="reader"]').check()
         with page.expect_response(lambda r: r.request.method == "PATCH" and r.status == 200):
-            member.locator("select").select_option("reader")
+            member.locator('[data-prks-member-action="apply-role"]').click()
         self.assertEqual(step_ups, [200, 200])
         page.get_by_text("is now Reader").wait_for(state="visible")
 
@@ -579,7 +581,7 @@ class BrowserScopeTests(unittest.TestCase):
         for login, lose in (("cutoff", cut_off), ("reset", connection_lost)):
             with self.subTest(login=login):
                 page.fill("#prks-member-login", login)
-                page.select_option("#prks-member-new-role", "editor")
+                page.locator('#prks-member-new-role input[value="editor"]').check()
                 page.locator("#prks-members-create").click()
                 page.locator(f'[data-prks-member="{login}"]').wait_for(state="visible")
                 code = self._member_code(page, login)

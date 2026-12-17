@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
 import {
@@ -23,6 +23,7 @@ import { getAuthMode } from '../../api/account'
 import { stepUpFailure, withStepUp } from '../../api/passkeys'
 import { newRequestId } from '../../api/request-id'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
@@ -59,6 +60,7 @@ watch(settingsActiveCategory, (now, before) => {
 let opening = 0
 watch(settingsOpenCount, () => {
   opening += 1
+  confirming.value = null
   forgetCode()
   if (settingsActiveCategory.value === 'members' && readBefore()) void list.refetch()
 })
@@ -71,7 +73,30 @@ const refused = computed(() => memberListRefused(list.error.value))
 const busy = ref<string | null>(null)
 const formError = ref('')
 const status = ref('')
-const confirming = ref<{ userId: string; action: 'remove' | 'disable' } | null>(null)
+type PanelAction = 'remove' | 'disable' | 'role'
+const confirming = ref<{ userId: string; action: PanelAction } | null>(null)
+const draftRole = ref<MemberRole>('reader')
+
+function named(action: string, member: Member): string {
+  return t('settings.members.namedAction', { action, name: nameOf(member) })
+}
+
+function openPanel(member: Member, action: PanelAction): void {
+  if (busy.value) return
+  draftRole.value = member.role
+  confirming.value = { userId: member.userId, action }
+  void nextTick(() => {
+    const panel = document.getElementById(`prks-member-panel-${member.userId}`)
+    panel?.querySelector<HTMLElement>('input:checked, [data-prks-member-action="cancel"]')?.focus()
+  })
+}
+
+function cancelPanel(): void {
+  const panel = confirming.value
+  if (busy.value || !panel) return
+  confirming.value = null
+  void nextTick(() => document.getElementById(`prks-member-${panel.action}-${panel.userId}`)?.focus())
+}
 const shownCode = ref<{ userId: string; name: string; issued: IssuedCode } | null>(null)
 
 function forgetCode(): void {
@@ -100,6 +125,10 @@ function roleLabel(role: MemberRole): string {
 
 async function act(key: string, run: () => Promise<string | void>): Promise<void> {
   if (busy.value) return
+  const panel = confirming.value
+  const panelId = panel && `prks-member-panel-${panel.userId}`
+  const restore = panelId && document.getElementById(panelId)?.contains(document.activeElement)
+  const at = opening
   busy.value = key
   formError.value = ''
   status.value = ''
@@ -109,9 +138,17 @@ async function act(key: string, run: () => Promise<string | void>): Promise<void
   } catch (error) {
     formError.value = stepUpFailure(error) ?? memberErrorMessage(error)
   } finally {
-    busy.value = null
     confirming.value = null
+    busy.value = null
     await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.all() })
+    await nextTick()
+    if (panel && restore && at === opening && document.activeElement === document.body) {
+      const previous = document.getElementById(`prks-member-${panel.action}-${panel.userId}`)
+      const role = document.getElementById(`prks-member-role-${panel.userId}`)
+      const fallback = document.querySelector<HTMLElement>('#prks-members .prks-members__role, [data-prks-members-retry]')
+      const target = previous ?? role ?? fallback
+      target?.focus()
+    }
   }
 }
 
@@ -146,9 +183,9 @@ async function create(): Promise<void> {
 watch([newLogin, newName, newRole], () => { createKey = null })
 
 // --- one member ---
-function changeRole(member: Member, event: Event): void {
-  const role = (event.target as HTMLSelectElement).value as MemberRole
-  if (role === member.role) return
+function changeRole(member: Member): void {
+  const role = draftRole.value
+  if (role === member.role || confirming.value?.action !== 'role' || confirming.value.userId !== member.userId) return
   void act(`role:${member.userId}`, async () => {
     await setMemberRole(member.userId, role)
     return t('settings.members.roleChanged', { name: nameOf(member), role: roleLabel(role) })
@@ -169,7 +206,7 @@ function issueCode(member: Member): void {
 
 function confirmed(member: Member): void {
   const pending = confirming.value
-  if (!pending || pending.userId !== member.userId) return
+  if (!pending || pending.action === 'role' || pending.userId !== member.userId) return
   if (pending.action === 'remove') {
     void act(`remove:${member.userId}`, async () => {
       await removeMember(member.userId)
@@ -226,6 +263,7 @@ const sessionsStatus = ref('')
 const ending = ref<string | null>(null)
 
 function toggleSessions(member: Member): void {
+  confirming.value = null
   sessionsOf.value = sessionsOf.value?.userId === member.userId ? null : member
   ownerPassword.value = ''
   passwordError.value = ''
@@ -305,78 +343,103 @@ async function end(target: string | 'all'): Promise<void> {
           </span>
         </div>
         <div class="prks-members__actions">
-          <label class="sr-only" :for="`prks-member-role-${member.userId}`">
-            {{ t('settings.members.roleFor', { name: nameOf(member) }) }}
-          </label>
-          <select
+          <PrksButton
             :id="`prks-member-role-${member.userId}`"
-            class="prks-input prks-members__role"
-            :value="member.role"
+            class="prks-members__role"
+            icon="pencil"
+            data-prks-member-action="role"
+            :aria-label="named(roleLabel(member.role), member)"
+            :aria-expanded="confirming?.userId === member.userId && confirming.action === 'role'"
             :disabled="busy !== null"
-            @change="changeRole(member, $event)"
+            @click="openPanel(member, 'role')"
           >
-            <option v-for="role in MEMBER_ROLES" :key="role" :value="role">{{ roleLabel(role) }}</option>
-          </select>
+            {{ roleLabel(member.role) }}
+          </PrksButton>
           <PrksButton
             v-if="!member.you && !member.disabled"
             variant="secondary"
+            icon="key-round"
+            :compact-label="member.setupPending ? t('settings.members.newSetupCode') : t('settings.members.resetPassword')"
+            :aria-label="named(member.setupPending ? t('settings.members.newSetupCode') : t('settings.members.resetPassword'), member)"
             data-prks-member-action="code"
             :busy="busy === `code:${member.userId}`"
-            :busy-label="t('settings.members.working')"
             :disabled="busy !== null"
             @click="issueCode(member)"
-          >
-            {{ member.setupPending ? t('settings.members.newSetupCode') : t('settings.members.resetPassword') }}
-          </PrksButton>
+          />
           <PrksButton
             v-if="!member.you && mode.data.value === 'session'"
             variant="secondary"
+            icon="monitor"
+            :compact-label="t('settings.members.sessions')"
+            :aria-label="named(t('settings.members.sessions'), member)"
             data-prks-member-action="sessions"
             :aria-expanded="sessionsOf?.userId === member.userId ? 'true' : 'false'"
-            :disabled="ending !== null"
+            :disabled="ending !== null || busy !== null"
             @click="toggleSessions(member)"
-          >
-            {{ t('settings.members.sessions') }}
-          </PrksButton>
+          />
           <PrksButton
             v-if="member.disabled"
             variant="secondary"
+            icon="user-check"
+            :compact-label="t('settings.members.enable')"
+            :aria-label="named(t('settings.members.enable'), member)"
             data-prks-member-action="enable"
             :busy="busy === `enable:${member.userId}`"
-            :busy-label="t('settings.members.working')"
             :disabled="busy !== null"
             @click="enable(member)"
-          >
-            {{ t('settings.members.enable') }}
-          </PrksButton>
+          />
           <PrksButton
             v-else-if="!member.you"
             variant="quiet-danger"
+            :id="`prks-member-disable-${member.userId}`"
+            icon="ban"
+            :compact-label="t('settings.members.disable')"
+            :aria-label="named(t('settings.members.disable'), member)"
             data-prks-member-action="disable"
             :disabled="busy !== null"
-            @click="confirming = { userId: member.userId, action: 'disable' }"
-          >
-            {{ t('settings.members.disable') }}
-          </PrksButton>
+            @click="openPanel(member, 'disable')"
+          />
           <PrksButton
             v-if="!member.you"
             variant="quiet-danger"
+            :id="`prks-member-remove-${member.userId}`"
+            icon="trash"
+            :compact-label="t('settings.members.remove')"
+            :aria-label="named(t('settings.members.remove'), member)"
             data-prks-member-action="remove"
             :disabled="busy !== null"
-            @click="confirming = { userId: member.userId, action: 'remove' }"
-          >
-            {{ t('settings.members.remove') }}
-          </PrksButton>
+            @click="openPanel(member, 'remove')"
+          />
         </div>
-        <div v-if="confirming?.userId === member.userId" class="prks-members__confirm" role="group"
-          :aria-label="t('settings.members.confirmLabel')">
-          <p>
+        <div v-if="confirming?.userId === member.userId" :id="`prks-member-panel-${member.userId}`"
+          class="prks-members__confirm" role="group" :aria-label="named(t('settings.members.confirmLabel'), member)"
+          @keydown.esc.stop.prevent="cancelPanel">
+          <PrksChoiceGroup
+            v-if="confirming.action === 'role'"
+            :id="`prks-role-choices-${member.userId}`"
+            v-model="draftRole"
+            :label="t('settings.members.roleFor', { name: nameOf(member) })"
+            :choices="MEMBER_ROLES"
+            :label-for="roleLabel"
+            :disabled="busy !== null"
+          />
+          <p v-else>
             {{ confirming.action === 'remove'
               ? t('settings.members.confirmRemove', { name: nameOf(member) })
               : t('settings.members.confirmDisable', { name: nameOf(member) }) }}
           </p>
           <div class="prks-form-actions">
             <PrksButton
+              v-if="confirming.action === 'role'"
+              variant="primary"
+              data-prks-member-action="apply-role"
+              :disabled="draftRole === member.role || busy !== null"
+              :busy="busy === `role:${member.userId}`"
+              :busy-label="t('common.status.saving')"
+              @click="changeRole(member)"
+            >{{ t('settings.members.applyRole') }}</PrksButton>
+            <PrksButton
+              v-else
               variant="danger"
               data-prks-member-action="confirm"
               :busy="busy === `${confirming.action}:${member.userId}`"
@@ -385,7 +448,7 @@ async function end(target: string | 'all'): Promise<void> {
             >
               {{ confirming.action === 'remove' ? t('settings.members.remove') : t('settings.members.disable') }}
             </PrksButton>
-            <PrksButton variant="secondary" :disabled="busy !== null" @click="confirming = null">
+            <PrksButton variant="secondary" data-prks-member-action="cancel" :disabled="busy !== null" @click="cancelPanel">
               {{ t('settings.members.cancel') }}
             </PrksButton>
           </div>
@@ -397,9 +460,12 @@ async function end(target: string | 'all'): Promise<void> {
           <PrksButton variant="ghost" @click="forgetCode">{{ t('settings.members.hideCode') }}</PrksButton>
         </div>
         <div v-if="sessionsOf?.userId === member.userId" class="prks-members__sessions">
-          <PrksInlineMessage v-if="sessions.isError.value" tone="error" status>
-            {{ t('settings.members.sessionsFailed') }}
-          </PrksInlineMessage>
+          <template v-if="sessions.isError.value">
+            <PrksInlineMessage tone="error" status>{{ t('settings.members.sessionsFailed') }}</PrksInlineMessage>
+            <PrksButton icon="rotate-ccw" data-prks-member-action="retry" @click="sessions.refetch()">
+              {{ t('settings.account.retry') }}
+            </PrksButton>
+          </template>
           <p v-else-if="sessions.isPending.value" class="prks-settings-hint" aria-live="polite">
             {{ t('settings.account.sessionsLoading') }}
           </p>
@@ -479,14 +545,14 @@ async function end(target: string | 'all'): Promise<void> {
             :aria-labelledby="labelledBy" :aria-describedby="describedBy" :disabled="busy === 'create'" />
         </template>
       </PrksField>
-      <PrksField :label="t('settings.members.roleLabel')" for-id="prks-member-new-role">
-        <template #default="{ labelledBy, describedBy }">
-          <select id="prks-member-new-role" v-model="newRole" class="prks-input"
-            :aria-labelledby="labelledBy" :aria-describedby="describedBy" :disabled="busy === 'create'">
-            <option v-for="role in MEMBER_ROLES" :key="role" :value="role">{{ roleLabel(role) }}</option>
-          </select>
-        </template>
-      </PrksField>
+      <PrksChoiceGroup
+        id="prks-member-new-role"
+        v-model="newRole"
+        :label="t('settings.members.roleLabel')"
+        :choices="MEMBER_ROLES"
+        :label-for="roleLabel"
+        :disabled="busy === 'create'"
+      />
       <div class="prks-form-actions">
         <PrksButton id="prks-members-create" type="submit" variant="primary" :busy="busy === 'create'"
           :busy-label="t('settings.members.working')" :disabled="busy !== null">
