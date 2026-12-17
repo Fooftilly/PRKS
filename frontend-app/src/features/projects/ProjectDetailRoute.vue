@@ -79,14 +79,19 @@ const linkGroups = computed(() => (project.value ? projectLinkGroups(project.val
 const projectLinkCount = computed(() => linkGroups.value.reduce((sum, group) => sum + group.links.length, 0))
 const linkFilterId = projectEditorDomId('linked-search')
 const linkQuery = ref('')
-const visibleLinks = computed(() => {
-  const ids = new Set<string>()
+const matchingLinks = computed(() => {
   const query = linkQuery.value.trim()
+  const ids = new Set<string>()
   for (const group of linkGroups.value) {
-    for (const link of group.links) {
-      // Keep an inline editor reachable, including a recovered draft.
-      if (!query || editing.isOpen({ kind: 'link', id: link.id }) || matchesProjectLink(link, query)) ids.add(link.id)
-    }
+    for (const link of group.links) if (!query || matchesProjectLink(link, query)) ids.add(link.id)
+  }
+  return ids
+})
+const visibleLinks = computed(() => {
+  const ids = new Set(matchingLinks.value)
+  // Keep an inline editor reachable, including a recovered draft.
+  for (const group of linkGroups.value) {
+    for (const link of group.links) if (editing.isOpen({ kind: 'link', id: link.id })) ids.add(link.id)
   }
   return ids
 })
@@ -302,9 +307,9 @@ watch(project, refreshIcons, { flush: 'post' })
             :label="t('projects.detail.searchLinks')"
             :placeholder="t('projects.detail.searchLinks')"
           />
-          <PrksScopeLine v-if="linkQuery" :shown="visibleLinks.size" :total="projectLinkCount" :filter="linkQuery" />
+          <PrksScopeLine v-if="linkQuery" :shown="matchingLinks.size" :total="projectLinkCount" :filter="linkQuery" />
           <template v-if="linkGroups.length">
-            <p v-if="!visibleLinks.size" class="meta-row">{{ t('common.noResults') }}</p>
+            <p v-if="!matchingLinks.size" class="meta-row">{{ t('common.noResults') }}</p>
             <div
               v-for="group in linkGroups"
               v-show="group.links.some(link => visibleLinks.has(link.id))"
