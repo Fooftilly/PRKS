@@ -2700,7 +2700,8 @@ class FolderPanelFilingTests(_BrowserE2E):
             )
             conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
             collector.console_errors.remove(conflict)
-            page.evaluate("async () => { window.__deliverDetail(); await Promise.all(window.__reloads); }")
+            reloads = page.evaluate("async () => { window.__deliverDetail(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
             self.assertFalse(
                 page.evaluate(
                     "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)", work_b
@@ -2780,8 +2781,42 @@ class FolderPanelFilingTests(_BrowserE2E):
             " && prksGetFocusedTabContext().generation !== old",
             arg=[source, generation],
         )
-        page.evaluate("async () => { window.__deliverDetail(); await Promise.all(window.__reloads); }")
+        reloads = page.evaluate("async () => { window.__deliverDetail(); return await Promise.all(window.__reloads); }")
+        self.assertEqual(set(reloads), {"ok"})
         self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder').title"), "Estuary")
+
+    def test_folder_projection_drops_a_filing_refused_during_the_late_browse_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.wait_for_function(
+            "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=server.ids["source"]
+        )
+        works = page.evaluate(
+            """async ([folderId, workId]) => {
+                const filing = status => ({
+                    op_id: 'late-filing', operation: 'SET_WORK_FOLDER', entity_type: 'work', entity_id: workId,
+                    status, sequence: 1, payload: { folder_id: folderId },
+                });
+                // The filing appears after the detail read, then sync refuses it during the browse read.
+                let refused = false;
+                const read = window.prksDurableOperationsOrNone;
+                const browse = window.prksOfflineWorksBrowseFetch;
+                window.prksDurableOperationsOrNone = async () => [filing(refused ? 'conflict' : 'pending')];
+                window.prksOfflineWorksBrowseFetch = (...args) => browse(...args).finally(() => { refused = true; });
+                try {
+                    const detail = await fetchFolderDetails(folderId);
+                    const folder = await prksProjectFolderDetail(detail, [], {});
+                    return { works: (folder.works || []).map(work => work.id), browsed: refused };
+                } finally {
+                    window.prksDurableOperationsOrNone = read;
+                    window.prksOfflineWorksBrowseFetch = browse;
+                }
+            }""",
+            [server.ids["source"], server.ids["work_b"]],
+        )
+        self.assertTrue(works["browsed"])
+        self.assertNotIn(server.ids["work_b"], works["works"])
+        self.assertIn(server.ids["work_a"], works["works"])
 
     def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
         server, page, collector = self._start_app(seed_fn=self._seed_filing)

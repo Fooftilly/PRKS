@@ -1392,14 +1392,18 @@ async function prksProjectFolderDetail(serverFolder, before, options) {
     if (prksPendingWorkFolders(before).size) await readFiledWorks();
     if (stale()) return null;
     // `before` predates the server reads. A filing refused during them must not project; one acknowledged still does.
-    const ops = await prksOperationsAcrossRead(before, opts.requireIncoming === true);
+    let ops = await prksOperationsAcrossRead(before, opts.requireIncoming === true);
     if (stale()) return null;
     if (!ops) throw new Error('Pending changes are unavailable.');
-    const filings = prksPendingWorkFolders(ops);
-    if (filings.size && !filedWorks) {
+    if (prksPendingWorkFolders(ops).size && !filedWorks) {
+        // A filing that arrived during the reads needs the browse rows, and may be refused during that read too.
         await readFiledWorks();
         if (stale()) return null;
+        ops = await prksOperationsAcrossRead(ops, opts.requireIncoming === true);
+        if (stale()) return null;
+        if (!ops) throw new Error('Pending changes are unavailable.');
     }
+    const filings = prksPendingWorkFolders(ops);
     filedWorks = filedWorks || [];
     if (opts.requireIncoming) {
         const shown = new Set([...(serverFolder.works || []), ...filedWorks].map(work => String(work && work.id)));
