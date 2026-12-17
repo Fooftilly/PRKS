@@ -419,11 +419,13 @@ describe('Folder detail route bridge', () => {
       tree.__prksApplyFolderDetailTree?.({ status: 'error' })
       await nextTick()
       const retry = tree.querySelector<HTMLButtonElement>('button')!
+      retry.focus()
       retry.click()
       retry.click()
       await nextTick()
       expect(load).toHaveBeenCalledTimes(1)
       expect(tree.querySelector('button')).toBeNull()
+      expect(document.activeElement).toBe(tree)
       tree.__prksApplyFolderDetailTree?.({ status: 'error' })
       await nextTick()
       expect(tree.querySelector('button')).toBeTruthy()

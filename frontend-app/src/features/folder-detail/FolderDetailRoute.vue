@@ -198,6 +198,8 @@ function commitSurface(): void {
 function retryTree(): void {
   const load = window.prksFillFolderDetailTree
   if (!rootEl.value || !folder.value || !load || hierarchyStatus.value !== 'error') return
+  // The Retry button unmounts while loading; keep keyboard focus in the tree pane.
+  if (treeHost.value?.contains(document.activeElement)) treeHost.value.focus()
   hierarchyStatus.value = 'loading'
   void load(intents?.owner() ?? null, folder.value.source, rootEl.value)
 }
@@ -271,6 +273,7 @@ watch(
       </div>
       <div
         ref="treeHost"
+        tabindex="-1"
         class="prks-folder-detail__tree-scroll"
         data-prks-folder-tree-host
         data-prks-folder-detail-tree-host
