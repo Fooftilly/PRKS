@@ -1846,6 +1846,14 @@ export interface MessageParams {
   'projects.error.refresh': never
   'projects.error.save': never
   'projects.error.unavailable': never
+  'projects.find.back': never
+  'projects.find.count': { count: number }
+  'projects.find.more': never
+  'projects.find.next': never
+  'projects.find.open': never
+  'projects.find.placeholder': never
+  'projects.find.position': { count: string | number; index: string | number }
+  'projects.find.previous': never
   'projects.index.create': never
   'projects.index.empty': never
   'projects.index.emptyHint': never
