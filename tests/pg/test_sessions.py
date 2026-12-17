@@ -309,6 +309,11 @@ class SessionTests(IdentityTestCase):
         for key, age in (("ip:192.0.2.1", "25 hours"), ("acct:owner", "2 days"), ("dev:ab", "1 minute")):
             self.run_sql("INSERT INTO prks.login_attempts (key, attempts, window_start)"
                          " VALUES (%s, 3, now() - %s::interval)", (key, age))
+        for n, (kind, age) in enumerate((("passkey_added", "91 days"), ("new_device", "100 days"),
+                                         ("password_changed", "89 days"))):
+            self.run_sql("INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
+                         " VALUES (%s, %s, 1, now() - %s::interval, now() - %s::interval, %s)",
+                         (self.user_id, kind, age, age, n + 1))
         job_id = self.db.command(lambda tx: queue.enqueue(tx, cleanup.KIND, dedupe_key=cleanup.KIND,
                                                           singleton_key=cleanup.KIND))
         job = queue.claim(self.db, "test-worker")
@@ -328,7 +333,8 @@ class SessionTests(IdentityTestCase):
             self.assertEqual(run_job(self.db, job, registry=registry, lease=timedelta(minutes=1)).value, "succeeded")
         self.assertEqual({limit for _name, limit in limits}, {2})
         self.assertEqual({name for name, _limit in limits},
-                         {"prune_sessions", "prune_pending_sign_ins", "prune_device_tokens", "prune_windows"})
+                         {"prune_sessions", "prune_pending_sign_ins", "prune_device_tokens", "prune_windows",
+                          "prune_notices"})
         self.assertEqual([r["id"] for r in self.run_sql("SELECT id FROM prks.sessions")], [live.session_id])
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.session_ceremonies")[0]["n"], 0)
         self.assertEqual([bytes(r["token_sha256"]) for r in self.run_sql(
@@ -336,8 +342,11 @@ class SessionTests(IdentityTestCase):
         self.assertEqual([bytes(r["token_sha256"]) for r in self.run_sql(
             "SELECT token_sha256 FROM prks.login_device_tokens")], [bytes([12]) * 32])
         self.assertEqual([r["key"] for r in self.run_sql("SELECT key FROM prks.login_attempts")], ["dev:ab"])
+        # The waiting sign-in that timed out is a notice to its account.
+        self.assertEqual(self.run_sql("SELECT kind, count FROM prks.account_notices ORDER BY kind"),
+                         [{"kind": "password_changed", "count": 1}, {"kind": "second_step_missed", "count": 1}])
         self.assertEqual(self.run_sql("SELECT progress FROM prks.jobs WHERE id = %s", (job_id,))[0]["progress"],
-                         {"deleted": 3 + 1 + 2 + 2})
+                         {"deleted": 3 + 1 + 2 + 2 + 2})
 
     def test_prune_deletes_expired_and_revoked_sessions_only(self) -> None:
         live, expired, revoked = self.new(), self.new(), self.new()

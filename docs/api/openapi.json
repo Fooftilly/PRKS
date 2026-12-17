@@ -89,6 +89,172 @@
     }
   ],
   "paths": {
+    "/api/account/notices": {
+      "get": {
+        "operationId": "listAccountNotices",
+        "summary": "List the signed-in user's security notices",
+        "tags": [
+          "identity"
+        ],
+        "responses": {
+          "200": {
+            "description": "Failed and partial sign-ins, sign-ins from a new browser, and changes to the password, passkeys and recovery codes; not cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountNotices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session's user is not a member of the Library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/account/notices/dismiss": {
+      "post": {
+        "operationId": "dismissAccountNotices",
+        "summary": "Dismiss the security notices the user read",
+        "tags": [
+          "identity"
+        ],
+        "description": "A notice repeated after the read has a new version and stays.",
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissNoticesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted the notices still at one of the versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesDismissed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object, or versions is not a list of at most 9 integers from 1 to 2^53 - 1 (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/account/passkeys": {
       "get": {
         "operationId": "listAccountPasskeys",
@@ -17794,6 +17960,71 @@
         ],
         "type": "object"
       },
+      "AccountNotice": {
+        "additionalProperties": false,
+        "description": "What happened to the account, counted per kind since the holder last dismissed it.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "sign_in_failed",
+              "second_step_missed",
+              "new_device",
+              "password_changed",
+              "password_reset",
+              "passkey_added",
+              "passkey_removed",
+              "passkeys_reset",
+              "recovery_codes_replaced"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "first_at": {
+            "description": "ISO 8601, UTC.",
+            "title": "First At",
+            "type": "string"
+          },
+          "last_at": {
+            "description": "ISO 8601, UTC.",
+            "title": "Last At",
+            "type": "string"
+          },
+          "version": {
+            "description": "Changes on every repeat. POST /api/account/notices/dismiss names it.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "first_at",
+          "last_at",
+          "version"
+        ],
+        "type": "object"
+      },
+      "AccountNotices": {
+        "additionalProperties": false,
+        "description": "The account's security notices, newest first.",
+        "properties": {
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/AccountNotice"
+            },
+            "title": "Notices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "notices"
+        ],
+        "type": "object"
+      },
       "AccountPasskey": {
         "additionalProperties": false,
         "description": "One passkey of the signed-in user.",
@@ -20274,6 +20505,23 @@
         "required": [
           "settings",
           "editable_in_browser"
+        ],
+        "type": "object"
+      },
+      "DismissNoticesRequest": {
+        "properties": {
+          "versions": {
+            "description": "The versions of the notices shown. A notice repeated since has a new version.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 9,
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions"
         ],
         "type": "object"
       },
@@ -23298,6 +23546,19 @@
           "error",
           "code",
           "request_id"
+        ],
+        "type": "object"
+      },
+      "NoticesDismissed": {
+        "additionalProperties": false,
+        "properties": {
+          "dismissed": {
+            "title": "Dismissed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dismissed"
         ],
         "type": "object"
       },
@@ -31047,6 +31308,10 @@
           "session": {
             "$ref": "#/components/schemas/SessionState"
           },
+          "notices": {
+            "$ref": "#/components/schemas/AccountNotices",
+            "description": "The account's notices before this sign-in."
+          },
           "recovery_codes_left": {
             "description": "After a recovery code: how many unused codes the account has left.",
             "title": "Recovery Codes Left",
@@ -31055,7 +31320,8 @@
         },
         "required": [
           "signed_in",
-          "session"
+          "session",
+          "notices"
         ],
         "type": "object"
       },
