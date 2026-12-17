@@ -151,7 +151,7 @@ the row stays until the event in the last column (cleanup job: #1787).
 | Backup archives made in Settings | S2, S3, S4 | An archive holds the Library's content, the display names and device labels that its revisions and sync ledger name, and its request outcomes. A stored answer can hold account data, such as a new member's login name and role. Published: downloads are refused 24 hours after creation. Failed or unknown: removed | The worker's next maintenance pass after that time (at most once a minute, after the job it runs ends) |
 | Security event log | S3, S4 | `PRKS_SECURITY_LOG_RETENTION_DAYS` (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` | The writer at each write (`docs/security-events.md`) |
 | Error log | S4 | The current file plus `PRKS_LOG_RETENTION_DAYS` (default 7) rotated copies. This is a count of files, not an age: a copy can hold older lines when errors are rare | The rollover at the first write after midnight UTC deletes copies past the count |
-| Process log (stderr) | S4 | The operator's policy | The operator's supervisor |
+| Process log (stderr) | S3, S4 (every security event, with its actor and target ids) | The supervisor's own policy (journal, container log driver), separate from the log server's minimum for forwarded events | The operator's supervisor |
 | Forwarded security events | S3, S4 (actor and target ids) | At least `PRKS_SECURITY_LOG_RETENTION_DAYS`, by the operator's log server | The operator's log server (`docs/security-events.md` "Forwarding") |
 | Browser stores | S1 to S3 | #1784 | #1784 |
 
