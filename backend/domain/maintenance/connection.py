@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, Optional
 
 import psycopg
 
@@ -44,13 +44,14 @@ INTERCHANGE_SETTINGS: dict[str, str] = {
 
 
 @contextmanager
-def maintenance_connection(conninfo: str) -> Iterator[psycopg.Connection[Any]]:
+def maintenance_connection(conninfo: str, *, actor: Optional[str] = None,
+                           library_id: Optional[str] = None) -> Iterator[psycopg.Connection[Any]]:
     """One autocommit connection for a backup or restore run, closed afterwards.
 
     The connection is never returned to a pool. On exit it releases every
-    advisory lock it still holds before closing, so even an abort that skipped
-    its own release leaves nothing behind (and a dead connection releases its
-    locks on the server anyway).
+    advisory lock it still holds before closing (a dead connection releases
+    its locks on the server anyway). ``actor`` and ``library_id`` name the
+    request the run serves; a refused release is recorded in their name.
     """
     conn = psycopg.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
     try:
@@ -62,7 +63,7 @@ def maintenance_connection(conninfo: str) -> Iterator[psycopg.Connection[Any]]:
             if not conn.closed and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
                 conn.execute("SELECT pg_advisory_unlock_all()")
         except psycopg.Error as exc:
-            record_privilege_refusal(exc, None, None)
+            record_privilege_refusal(exc, actor, library_id)
         conn.close()
 
 

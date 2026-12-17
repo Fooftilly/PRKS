@@ -154,7 +154,7 @@ def stage_upload(library: Any, ctx: Any, root: str, receive: Callable[[str], Non
 
     backup_jobs.authorize_admin(library.database, ctx)
     try:
-        result = staged.stage_archive(library.database.config.conninfo, root, ctx.user_id,
+        result = staged.stage_archive(library.database.config.conninfo, root, ctx.user_id, ctx.library_id,
                                       backup_jobs.restore_dir(root), receive)
     except ArchiveRefused as exc:
         _record(Event.BACKUP_UPLOAD, EventOutcome.REFUSED, ctx, exc.reason)
