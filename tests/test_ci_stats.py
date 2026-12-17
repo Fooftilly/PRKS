@@ -103,12 +103,13 @@ class RecordTests(unittest.TestCase):
 
     def test_job_record_keeps_queue_phases_and_failed_steps(self):
         record = job_record(_job("E2E (1/8)", "failure", failed_step="Run tests"))
-        self.assertEqual(record["queue_s"], 10.0)
-        self.assertEqual(record["seconds"], 130.0)
-        self.assertEqual(record["phases"]["setup"], 10.0)
-        self.assertEqual(record["phases"]["work"], 120.0)
+        self.assertEqual(record["queue_s"], 10)
+        self.assertEqual(record["seconds"], 130)
+        self.assertEqual(record["phases"], [10, 0, 120, 0])
         self.assertEqual(record["failed_steps"], ["Run tests"])
-        self.assertEqual(record["slow_steps"][0], ["Run tests", 120.0])
+        self.assertEqual(record["slowest_step"], ["Run tests", 120])
+        self.assertEqual(record["runner"], "ubuntu-24.04")
+        self.assertNotIn("failed_steps", job_record(_job("E2E (1/8)")))
 
 
 class ListingTests(unittest.TestCase):
@@ -143,7 +144,8 @@ class CollectTests(unittest.TestCase):
             # The next day: context for the classification only.
             _run(6, "e2e-gate.yml", "2026-12-17T01:00:00Z"),
         ]
-        jobs = {1: [_job("E2E (1/8)", "cancelled")], 2: [_job("E2E (1/8)")], 5: [_job("Analyze")]}
+        skipped = {"name": "Packaged E2E plan", "conclusion": "skipped", "run_attempt": 1, "steps": []}
+        jobs = {1: [_job("E2E (1/8)", "cancelled")], 2: [_job("E2E (1/8)"), skipped], 5: [_job("Analyze")]}
         client = FakeGitHub(runs, jobs)
         records, complete = collect_day(client, REPO, DAY, datetime(2026, 12, 17, 6, tzinfo=UTC), reads)
         return sorted(records, key=lambda record: record["id"]), complete, client
@@ -163,6 +165,8 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(by_id[2]["class"], "passed")
         self.assertIsNone(by_id[5]["class"])
         self.assertEqual(by_id[2]["prs"], [7])
+        # A skipped job did not run: it is not stored.
+        self.assertEqual([job["name"] for job in by_id[2]["jobs"]], ["E2E (1/8)"])
 
     def test_a_spent_budget_reads_gates_first_and_leaves_the_day_incomplete(self):
         records, complete, _ = self._day(reads=2)
@@ -177,7 +181,7 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(gate["runs"], 2)
         self.assertEqual(gate["classes"], {"passed": 1, "superseded": 1})
         self.assertEqual(gate["runner_minutes"], round(2 * 130 / 60, 1))
-        self.assertEqual(gate["queue_s"]["p90"], 10.0)
+        self.assertEqual(gate["queue_s"]["p90"], 10)
         self.assertEqual(summary["workflows"]["suppress-noisy-bot-comments.yml"]["jobs_read"], 0)
         self.assertTrue(summary["complete"])
 
@@ -185,7 +189,8 @@ class CollectTests(unittest.TestCase):
 class StorageTests(unittest.TestCase):
     def test_a_day_is_written_once_and_deterministically(self):
         records = [ci_stats.run_record(_run(2, "e2e-gate.yml", "2026-12-16T10:00:00Z")),
-                   ci_stats.run_record(_run(1, "e2e-gate.yml", "2026-12-16T09:00:00Z"))]
+                   ci_stats.run_record(_run(1, "e2e-gate.yml", "2026-12-16T09:00:00Z")),
+                   ci_stats.run_record(_run(3, "suppress-noisy-bot-comments.yml", "2026-12-16T09:00:00Z"))]
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
             write_day(Path(one), DAY, records, True)
             write_day(Path(two), DAY, list(reversed(records)), True)
@@ -194,7 +199,10 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(summary, "rollups/2026/12/2026-12-16.json")
             self.assertEqual((Path(one) / runs).read_bytes(), (Path(two) / runs).read_bytes())
             lines = gzip.decompress((Path(one) / runs).read_bytes()).decode().splitlines()
+            # A bookkeeping run is counted in the rollup only.
             self.assertEqual([json.loads(line)["id"] for line in lines], [1, 2])
+            rolled = json.loads((Path(one) / summary).read_text(encoding="utf-8"))
+            self.assertEqual(rolled["workflows"]["suppress-noisy-bot-comments.yml"]["runs"], 1)
             with self.assertRaises(FileExistsError):
                 write_day(Path(one), DAY, records, True)
 

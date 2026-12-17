@@ -252,13 +252,13 @@ A new scheduled test workflow must be added to the `workflow_run` list, or named
 
 [`ci-stats.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/ci-stats.yml) runs every night on master. `scripts/ci/ci_stats.py collect` lists every Actions run created on the previous UTC day and appends two files to the public `ci-stats` branch:
 
-- `runs/YYYY/MM/YYYY-MM-DD.jsonl.gz`: one JSON object per run (`schema` `prks-ci-stats/v1` in the rollup). A run has its workflow file, event, branch, SHA, pull request numbers, attempt, actor, triggering actor, times and conclusion. A run that did work also has its jobs: runner labels, queue seconds, duration, the setup, install, work and teardown split of `ci_timing.job_phases`, the failed steps and the three slowest steps. A gate run (`scheduled_report.CI_WORKFLOWS`) has its `class` from `classify_run` and its `kind` from `ci_timing.execution_kind`.
+- `runs/YYYY/MM/YYYY-MM-DD.jsonl.gz`: one JSON object per run (`schema` `prks-ci-stats/v1` in the rollup). A run has its workflow file, event, branch, SHA, pull request numbers, attempt, actor, triggering actor, times and conclusion. A run that did work also has the jobs that ran: runner labels, start, queue seconds, duration, the `[setup, install, work, teardown]` seconds of `ci_timing.job_phases`, the failed steps and the slowest step. A gate run (`scheduled_report.CI_WORKFLOWS`) has its `class` from `classify_run` and its `kind` from `ci_timing.execution_kind`.
 - `rollups/YYYY/MM/YYYY-MM-DD.json`: per workflow, run counts by event, conclusion and class, runner-minutes in total and by class, and job queue percentiles.
 
 Rules:
 
 - A stored day is never written again. The collect job lists the files of the data branch and skips those days. The store job copies new files with `cp --no-clobber`. It is the only job with `contents: write`, and it runs no repository code.
-- The jobs of the bookkeeping workflows (`ci_stats.BOOKKEEPING`) and of skipped runs are not read. Their runs are still stored.
+- The bookkeeping workflows (`ci_stats.BOOKKEEPING`) start thousands of mostly skipped runs a day. Only the rollup counts them, and their jobs are not read. The jobs of skipped runs are not read either.
 - Reads use the PRKS CI GitHub App token when it is configured (3,000 job lists a day), else the job token (300). Gate runs are read first. A day is `complete` in its rollup only when every listing stayed under GitHub's 1,000-result cap and every run that did work had its jobs read.
 - To classify superseded and flaky runs, the collector reads each gate's runs from the day up to the collection time.
 - To backfill, run the workflow by hand on master with `days`. GitHub keeps run history for a limited time.

@@ -4,8 +4,9 @@
 ``collect`` lists every run created on a day, reads the jobs of each run
 that did work, and writes two files under ``--out``:
 
-- ``runs/YYYY/MM/YYYY-MM-DD.jsonl.gz``: one JSON object per run, with its
-  jobs (queue time, phases, failed steps, slowest steps). Gate runs also get
+- ``runs/YYYY/MM/YYYY-MM-DD.jsonl.gz``: one JSON object per run of a
+  workflow outside :data:`BOOKKEEPING`, with its
+  jobs that ran (queue time, phases, failed steps, slowest step). Gate runs also get
   their class from ``scheduled_report.classify_run`` and their execution kind
   from ``ci_timing.execution_kind``.
 - ``rollups/YYYY/MM/YYYY-MM-DD.json``: per workflow, run counts by event,
@@ -57,8 +58,8 @@ from scripts.ci.scheduled_report import (  # noqa: E402
 )
 
 SCHEMA = "prks-ci-stats/v1"
-# Event-driven bookkeeping: thousands of runs a day, nearly all skipped. Their
-# runs are stored; their jobs are not read.
+# Event-driven bookkeeping: thousands of runs a day, nearly all skipped. The
+# rollup counts their runs; their jobs are not read.
 BOOKKEEPING = frozenset({
     "integration-freshness.yml",
     "issue-dependency-writer.yml",
@@ -71,8 +72,7 @@ BOOKKEEPING = frozenset({
 # Job lists read per collected day. The App token has 5,000 requests an hour,
 # the job token 1,000 shared with every other job of the repository.
 JOB_READS = {"app": 3000, "job": 300}
-SLOW_STEPS = 3
-_SECONDS = 1
+PHASES = ("setup", "install", "work", "teardown")
 
 
 def _iso(moment: datetime) -> str:
@@ -86,9 +86,9 @@ def _time(value: Any) -> datetime | None:
         return None
 
 
-def _seconds(start: Any, end: Any) -> float | None:
+def _seconds(start: Any, end: Any) -> int:
     a, b = _time(start), _time(end)
-    return round(max(0.0, (b - a).total_seconds()), _SECONDS) if a and b else None
+    return round(max(0.0, (b - a).total_seconds())) if a and b else 0
 
 
 def workflow_file(run: Mapping[str, Any]) -> str:
@@ -134,25 +134,27 @@ def context_runs(client: Client, workflow: str, day: date, until: datetime) -> l
 
 
 def job_record(job: Mapping[str, Any]) -> dict[str, Any]:
+    """A job that ran. Whole seconds; ``phases`` is [setup, install, work, teardown]."""
     phases = ci_timing.job_phases(job)
     steps = [step for step in job.get("steps") or [] if step.get("started_at")]
-    timed = sorted(((str(step.get("name", "")), _seconds(step.get("started_at"), step.get("completed_at")) or 0.0)
+    timed = sorted(((str(step.get("name", "")), _seconds(step.get("started_at"), step.get("completed_at")))
                     for step in steps), key=lambda item: -item[1])
-    return {
+    record: dict[str, Any] = {
         "name": str(job.get("name", "")),
         "attempt": int(job.get("run_attempt") or 1),
         "conclusion": job.get("conclusion"),
-        "labels": sorted(str(label) for label in job.get("labels") or []),
-        "created": job.get("created_at"),
+        "runner": ",".join(sorted(str(label) for label in job.get("labels") or [])),
         "started": job.get("started_at"),
-        "completed": job.get("completed_at"),
         "queue_s": _seconds(job.get("created_at"), job.get("started_at")),
         "seconds": _seconds(job.get("started_at"), job.get("completed_at")),
-        "phases": {name: round(value, _SECONDS) for name, value in phases.items() if name != "queue"},
-        "failed_steps": [str(step.get("name", "")) for step in steps
-                         if step.get("conclusion") in ("failure", "timed_out")],
-        "slow_steps": [[name, value] for name, value in timed[:SLOW_STEPS] if value > 0],
+        "phases": [round(phases[name]) for name in PHASES],
     }
+    failed = [str(step.get("name", "")) for step in steps if step.get("conclusion") in ("failure", "timed_out")]
+    if failed:
+        record["failed_steps"] = failed
+    if timed and timed[0][1] > 0:
+        record["slowest_step"] = [timed[0][0], timed[0][1]]
+    return record
 
 
 def run_record(run: Mapping[str, Any]) -> dict[str, Any]:
@@ -169,7 +171,6 @@ def run_record(run: Mapping[str, Any]) -> dict[str, Any]:
         "triggered_by": (run.get("triggering_actor") or {}).get("login"),
         "created": run.get("created_at"),
         "started": run.get("run_started_at"),
-        "updated": run.get("updated_at"),
         "status": run.get("status"),
         "conclusion": run.get("conclusion"),
         "class": None,
@@ -205,7 +206,7 @@ def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int)
     records = {int(run["id"]): run_record(run) for run in runs}
     for run in order:
         if jobs.read(run):
-            records[int(run["id"])]["jobs"] = [job_record(job) for job in jobs(run)]
+            records[int(run["id"])]["jobs"] = [job_record(job) for job in jobs(run) if ci_timing.ran(job)]
 
     def deferral(run: dict[str, Any], attempt: int) -> bool | None:
         return deferred_attempt(jobs(run), attempt) if jobs.read(run) else None
@@ -231,7 +232,7 @@ def _percentile(values: Sequence[float], share: float) -> float | None:
     if not values:
         return None
     ordered = sorted(values)
-    return round(ordered[min(len(ordered) - 1, math.ceil(share * len(ordered)) - 1)], _SECONDS)
+    return ordered[min(len(ordered) - 1, math.ceil(share * len(ordered)) - 1)]
 
 
 def rollup(day: date, records: Iterable[Mapping[str, Any]], complete: bool) -> dict[str, Any]:
@@ -250,12 +251,12 @@ def rollup(day: date, records: Iterable[Mapping[str, Any]], complete: bool) -> d
         if record.get("jobs") is None:
             continue
         entry["jobs_read"] += 1
-        minutes = sum(job.get("seconds") or 0.0 for job in record["jobs"]) / 60
+        minutes = sum(job["seconds"] for job in record["jobs"]) / 60
         entry["runner_minutes"] += minutes
         if record.get("class"):
             entry["minutes_by_class"][str(record["class"])] += minutes
         queues.setdefault(str(record["workflow"]), []).extend(
-            job["queue_s"] for job in record["jobs"] if job.get("queue_s") is not None)
+            job["queue_s"] for job in record["jobs"])
     for name, entry in workflows.items():
         waits = queues.get(name, [])
         entry["runner_minutes"] = round(entry["runner_minutes"], 1)
@@ -263,7 +264,7 @@ def rollup(day: date, records: Iterable[Mapping[str, Any]], complete: bool) -> d
         for key in ("events", "conclusions", "classes"):
             entry[key] = dict(sorted(entry[key].items()))
         entry["queue_s"] = {"jobs": len(waits), "p50": _percentile(waits, 0.5), "p90": _percentile(waits, 0.9),
-                            "mean": round(statistics.fmean(waits), _SECONDS) if waits else None}
+                            "mean": round(statistics.fmean(waits), 1) if waits else None}
     return {"schema": SCHEMA, "day": day.isoformat(), "complete": complete,
             "workflows": dict(sorted(workflows.items()))}
 
@@ -279,8 +280,10 @@ def write_day(out: Path, day: date, records: list[dict[str, Any]], complete: boo
         if path.exists():
             raise FileExistsError(f"{path} exists: a stored day is never written again")
         path.parent.mkdir(parents=True, exist_ok=True)
+    # Bookkeeping runs are thousands a day: only the rollup counts them.
     lines = "".join(json.dumps(record, separators=(",", ":"), sort_keys=True) + "\n"
-                    for record in sorted(records, key=lambda record: int(record["id"])))
+                    for record in sorted(records, key=lambda record: int(record["id"]))
+                    if record["workflow"] not in BOOKKEEPING)
     buffer = io.BytesIO()
     # mtime 0: the same records give the same bytes.
     with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as handle:
