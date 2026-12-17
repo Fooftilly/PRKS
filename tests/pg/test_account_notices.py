@@ -102,6 +102,17 @@ class SignInNoticeTests(NoticeTestCase):
         missed = result.notices[0]
         self.assertEqual((missed.kind, missed.first_at, missed.last_at), (Notice.SECOND_STEP_MISSED, expired, expired))
 
+    def test_a_late_answer_counts_at_the_expiry_time(self) -> None:
+        owner = self.user("Owner")
+        late = self.login_password()
+        self.run_sql("UPDATE prks.pending_sign_ins SET created_at = now() - interval '47 minutes',"
+                     " expires_at = now() - interval '42 minutes'")
+        expired = self.run_sql("SELECT expires_at FROM prks.pending_sign_ins")[0]["expires_at"]
+        self.assertIs(self.finish_with_passkey(late).outcome, LoginOutcome.SIGN_IN_EXPIRED)
+        rows: Any = self.run_sql("SELECT kind, first_at, last_at FROM prks.account_notices WHERE user_id = %s",
+                                 (owner,))
+        self.assertEqual(rows, [{"kind": "second_step_missed", "first_at": expired, "last_at": expired}])
+
     def test_a_refused_second_step_is_a_notice(self) -> None:
         owner = self.user("Owner")
         first = self.login_password()

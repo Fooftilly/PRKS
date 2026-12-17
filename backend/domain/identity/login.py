@@ -654,7 +654,8 @@ class _Pending:
 _TAKE_PENDING_SQL = """
 DELETE FROM prks.pending_sign_ins
  WHERE token_sha256 = %s
-RETURNING user_id, challenge, password_hash, gating_key, device_sha256, expires_at > clock_timestamp() AS live
+RETURNING user_id, challenge, password_hash, gating_key, device_sha256, expires_at,
+          expires_at > clock_timestamp() AS live
 """
 
 
@@ -678,7 +679,7 @@ def _take_pending(db: Database, token: SignInToken) -> Optional[_Pending]:
             tx.execute("UPDATE prks.login_device_tokens SET last_used_at = clock_timestamp() WHERE token_sha256 = %s",
                        (row["device_sha256"],))
         if row is not None and not row["live"]:
-            account_notices.add(tx, row["user_id"], Notice.SECOND_STEP_MISSED)
+            account_notices.add(tx, row["user_id"], Notice.SECOND_STEP_MISSED, row["expires_at"])
         return row
 
     row = db.command(take)

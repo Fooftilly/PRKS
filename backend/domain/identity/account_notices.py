@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Sequence
+from typing import Optional, Sequence
 
 from backend.db.database import Transaction
 from backend.domain.identity import login_limiter
@@ -71,12 +71,13 @@ MISSED_SECOND_STEPS_SQL = (
 )
 
 
-def add(tx: Transaction, user_id: str, kind: Notice) -> None:
+def add(tx: Transaction, user_id: str, kind: Notice, at: Optional[datetime] = None) -> None:
+    """Count one event of ``kind``, at ``at`` or now."""
     tx.execute(
         "INSERT INTO prks.account_notices (user_id, kind, count, first_at, last_at, seq)"
-        " VALUES (%s, %s, 1, statement_timestamp(), statement_timestamp(), nextval('prks.account_notice_seq'))"
-        + UPSERT_SQL,
-        (user_id, kind.value),
+        " SELECT %s, %s, 1, t.at, t.at, nextval('prks.account_notice_seq')"
+        " FROM (SELECT coalesce(%s::timestamptz, statement_timestamp()) AS at) t" + UPSERT_SQL,
+        (user_id, kind.value, at),
     )
 
 
