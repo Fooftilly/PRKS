@@ -145,6 +145,31 @@ describe('Person Groups session', () => {
     expect(el.querySelector('.group-members-filter')).toBeNull()
   })
 
+  it('keeps the member search and its focus when a refresh leaves too few members to show it', async () => {
+    const members = ['Ada', 'Jules', 'Sam', 'Sarah', 'Luis', 'Kim'].map((first_name, index) => ({
+      id: 'P' + index, first_name, last_name: 'Bell',
+    }))
+    const pane = owner('members-refresh')
+    const el = host()
+    const group = { id: 'G4', name: 'Branch', parent: null, description: '', children: [], members }
+    presentPersonGroupDetail({ owner: pane, host: el, group, generation: 1 })
+    await flushView()
+    const input = el.querySelector<HTMLInputElement>('.group-members-filter input')!
+    input.focus()
+    input.value = 'kim'
+    input.dispatchEvent(new Event('input'))
+    await flushView()
+    presentPersonGroupDetail({ owner: pane, host: el, group: { ...group, members: members.slice(0, 5) }, generation: 2 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('.group-members-filter button')!.click()
+    await flushView()
+    expect(el.querySelector('.group-members-filter input')).toBe(input)
+    expect(document.activeElement).toBe(input)
+    input.blur()
+    await flushView()
+    expect(el.querySelector('.group-members-filter')).toBeNull()
+  })
+
   it('keeps hierarchy links and the member shortcut in the owning pane', async () => {
     const main = host()
     const side = host()
