@@ -1135,7 +1135,8 @@ _REPEATS = _Repeats()
 
 
 # Events anyone can cause without signing in, also when they name the account a typed login matched.
-_UNSIGNED_EVENTS = frozenset({Event.SIGN_IN.value, Event.SETUP_COMPLETE.value, Event.SETUP_CHOOSE_FOLDER.value})
+_UNSIGNED_EVENTS = frozenset({Event.SIGN_IN.value, Event.SETUP_COMPLETE.value, Event.SETUP_CHOOSE_FOLDER.value,
+                              Event.CSP_VIOLATION.value})
 
 
 def _unsigned(key: _Key) -> bool:

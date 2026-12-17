@@ -89,7 +89,8 @@ class RouteTableTests(unittest.TestCase):
         # Building it refuses a duplicate; every route lives under /api/, is a probe or receives CSP reports.
         table = served_routes()
         for one in table.routes:
-            self.assertTrue(one.pattern.startswith(("/api/", "/healthz", "/readyz", "/csp-report")), one.pattern)
+            self.assertTrue(one.pattern.startswith("/api/") or one.pattern in ("/healthz", "/readyz", "/csp-report"),
+                            one.pattern)
 
 
 # Mutations without a recovery contract yet (#822). A route leaves this list

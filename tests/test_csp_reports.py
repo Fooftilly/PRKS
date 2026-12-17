@@ -177,6 +177,44 @@ class CspReportTests(unittest.TestCase):
         self.assertEqual(self.record.call_count, 0)
         self.assertEqual(csp_reports._BUDGET._used, 0)
 
+    def test_a_missing_length_is_411_and_an_invalid_or_repeated_length_is_400(self) -> None:
+        data = json.dumps(LEGACY).encode()
+        for lengths, expected in (([], 411), (["abc"], 400), (["-1"], 400), (["\u0661"], 400), (["1" * 20], 400),
+                                  ([str(len(data)), str(len(data))], 400), ([str(len(data))], 204)):
+            with self.subTest(lengths=lengths):
+                headers = Message()
+                headers["Content-Type"] = "application/csp-report"
+                for value in lengths:
+                    headers["Content-Length"] = value
+                body = SimpleNamespace(settimeout=lambda _seconds: None, read1=io.BytesIO(data).read1)
+                response = csp_reports.csp_report(SimpleNamespace(headers=headers, body=body))  # type: ignore[arg-type]
+                self.assertEqual(response.status, expected)
+
+    def test_a_flush_timer_that_cannot_start_keeps_the_count_and_the_next_drop_retries(self) -> None:
+        now, timers, failures = [0.0], _Timers(), [RuntimeError("can't start new thread")]
+
+        def timer(delay: float, fn: Any) -> Any:
+            started = timers(delay, fn)
+            if failures:
+                failure = failures.pop()
+
+                def refuse() -> None:
+                    raise failure
+
+                started.start = refuse
+            return started
+
+        budget = csp_reports._Budget(clock=lambda: now[0], timer=timer)
+        with patch.object(csp_reports, "_BUDGET", budget):
+            for _ in range(csp_reports.REPORTS_PER_WINDOW + 2):
+                self.assertEqual(self.post(LEGACY)[0], 204)
+        self.assertEqual(len(timers.started), 1)
+        now[0] = 3600.0
+        with self.assertLogs("prks.server", "ERROR") as logs:
+            timers.started[0][1]()
+            budget.close()
+        self.assertEqual(logs.output, ["ERROR:prks.server:csp_reports_dropped count=2"])
+
     def test_reports_past_the_hour_budget_are_answered_and_not_recorded(self) -> None:
         now = [0.0]
         with patch.object(csp_reports, "_BUDGET", csp_reports._Budget(clock=lambda: now[0], timer=_Timers())):

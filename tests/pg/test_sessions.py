@@ -315,8 +315,20 @@ class SessionTests(IdentityTestCase):
         assert job is not None and job.id == job_id
         registry = HandlerRegistry()
         registry.register(cleanup.KIND, cleanup.prune_identity)
-        with mock.patch.object(cleanup, "BATCH", 2):
+        limits: list[tuple[str, int]] = []
+
+        def spy(step: Any) -> Any:
+            def counted(tx: Any, limit: int) -> Any:
+                limits.append((step.__name__, limit))
+                return step(tx, limit)
+            return counted
+
+        with mock.patch.object(cleanup, "BATCH", 2), \
+                mock.patch.object(cleanup, "_STEPS", tuple(spy(step) for step in cleanup._STEPS)):
             self.assertEqual(run_job(self.db, job, registry=registry, lease=timedelta(minutes=1)).value, "succeeded")
+        self.assertEqual({limit for _name, limit in limits}, {2})
+        self.assertEqual({name for name, _limit in limits},
+                         {"prune_sessions", "prune_pending_sign_ins", "prune_device_tokens", "prune_windows"})
         self.assertEqual([r["id"] for r in self.run_sql("SELECT id FROM prks.sessions")], [live.session_id])
         self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.session_ceremonies")[0]["n"], 0)
         self.assertEqual([bytes(r["token_sha256"]) for r in self.run_sql(

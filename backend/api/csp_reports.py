@@ -56,6 +56,7 @@ class _Budget:
         self._start = clock()
         self._used = 0
         self._dropped = 0
+        self._flush_pending = False
 
     def take(self) -> bool:
         with self._lock:
@@ -63,26 +64,34 @@ class _Budget:
             ended = 0
             if now - self._start >= WINDOW_SECONDS:
                 ended, self._dropped = self._dropped, 0
-                self._start, self._used = now, 0
+                self._start, self._used, self._flush_pending = now, 0, False
             if self._used < REPORTS_PER_WINDOW:
                 self._used += 1
                 taken = True
             else:
                 self._dropped += 1
                 taken = False
-                if self._dropped == 1:
-                    # The count is logged when the window ends, also when no report follows.
-                    flush = self._timer(self._start + WINDOW_SECONDS - now, self.window_ended)
-                    flush.daemon = True
-                    flush.start()
+                if not self._flush_pending:
+                    self._schedule_flush(now)
         _report(ended)
         return taken
+
+    def _schedule_flush(self, now: float) -> None:
+        """Log the count when the window ends, also when no report follows. The caller holds ``_lock``."""
+        flush = self._timer(self._start + WINDOW_SECONDS - now, self.window_ended)
+        flush.daemon = True
+        try:
+            flush.start()
+        except RuntimeError:
+            # No thread can start now: the next drop tries again, and the exit flush logs what is left.
+            return
+        self._flush_pending = True
 
     def window_ended(self) -> None:
         with self._lock:
             if self._clock() - self._start < WINDOW_SECONDS:
                 return
-            ended, self._dropped = self._dropped, 0
+            ended, self._dropped, self._flush_pending = self._dropped, 0, False
         _report(ended)
 
     def close(self) -> None:
@@ -146,12 +155,13 @@ def csp_report(req: Request) -> Response:
     media_type = _media_type(req)
     if media_type is None:
         return error_response(415, "Unsupported Media Type")
-    try:
-        length = int(single_header(req, "Content-Length") or "")
-    except ValueError:
+    lengths = req.headers.get_all("Content-Length")
+    if not lengths:
         return error_response(411, "Length Required")
-    if length < 0:
+    raw = single_header(req, "Content-Length")
+    if raw is None or not raw.isascii() or not raw.isdigit() or len(raw) > 19:
         return error_response(400, "Bad Request")
+    length = int(raw)
     if length > MAX_REPORT_BYTES:
         return error_response(413, "Payload Too Large")
     timed, data = TimedBody(req.body, length), bytearray()
@@ -191,7 +201,7 @@ _CONTRACT = Operation(
     "cspReport", "Receive a Content Security Policy violation report", "probes",
     {204: Reply("Received. Each report is one csp.violation event naming the directive, within the "
                 "per-process limit.", headers={"Cache-Control": Header("Always no-store.")}),
-     400: plain("Not a report, or the body ended before Content-Length."),
+     400: plain("Not a report, an invalid or repeated Content-Length, or the body ended before Content-Length."),
      408: plain("The body stalled."),
      411: plain("No Content-Length."),
      413: plain(f"Larger than {MAX_REPORT_BYTES} bytes."),

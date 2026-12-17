@@ -301,9 +301,11 @@ class FencingTests(RunnerTestCase):
 class GrantEventTests(RunnerTestCase):
     def grants(self, record: Any) -> list[tuple[Any, ...]]:
         from backend.runtime.security_events import Event
+        from backend.runtime.security_events import Outcome as SecurityOutcome
 
-        return [(call.kwargs["reason"], call.kwargs["actor"], call.kwargs["library"])
-                for call in record.call_args_list if call.args[0] is Event.ACCESS_GRANTED]
+        grants = [call for call in record.call_args_list if call.args[0] is Event.ACCESS_GRANTED]
+        self.assertEqual([call.args[1] for call in grants], [SecurityOutcome.SUCCESS] * len(grants))
+        return [(call.kwargs["reason"], call.kwargs["actor"], call.kwargs["library"]) for call in grants]
 
     def test_a_library_job_records_its_grant_once_per_attempt(self) -> None:
         from unittest import mock
@@ -324,6 +326,32 @@ class GrantEventTests(RunnerTestCase):
         owner = self.owner_of(self.lib_a)
         self.assertEqual(job.created_by, owner)
         self.assertEqual(self.grants(record), [("edit_library", owner, self.lib_a)])
+
+    def test_a_retried_job_records_a_grant_for_each_attempt(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        attempts: list[int] = []
+
+        def handler(run: JobRun) -> None:
+            set_revision(run)
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise RuntimeError("first attempt fails after its check")
+
+        self.registry.register("test.lib", handler)
+        self.enqueue_library(kind="test.lib", payload={"scope_id": "a1", "value": 5})
+        owner = self.owner_of(self.lib_a)
+        with mock.patch.object(security_events, "record") as record:
+            first = self.claim()
+            assert first is not None
+            self.assertEqual(self.run_one(first, backoff=NO_BACKOFF), Outcome.RETRYING)
+            again = self.claim()
+            assert again is not None and again.id == first.id
+            self.assertEqual(self.run_one(again, backoff=NO_BACKOFF), Outcome.SUCCEEDED,
+                             self.row(again.id)["last_error"])
+        self.assertEqual(self.grants(record), [("edit_library", owner, self.lib_a)] * 2)
 
     def test_a_job_queued_by_a_job_names_the_same_account(self) -> None:
         from unittest import mock

@@ -1059,6 +1059,14 @@ class RepeatTests(_Isolated):
         self.assertEqual(sum(1 for line in self.lines() if line["outcome"] == "success"
                              and line["event"] == "auth.sign_in"), burst + 5)
 
+    def test_csp_reports_collapse_per_hour(self) -> None:
+        burst = security_events.ANONYMOUS_REPEAT_BURST
+        for _ in range(burst + 5):
+            security_events.record(Event.CSP_VIOLATION, Outcome.REFUSED, reason="script-src-elem")
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        self.assertEqual([line["event"] for line in self.lines()].count("csp.violation"), burst)
+
     def day_of(self, groups: "list[tuple[Event, Outcome, str, str | None]]") -> float:
         """The bytes a day of ``groups`` writes at the hourly limit, with request ids and ``repeated`` lines."""
         moment = datetime(2026, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
