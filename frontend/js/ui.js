@@ -5558,7 +5558,7 @@ function renderFolderDetailsPanel(folder) {
             <div class="tag-add-shell combobox-container folder-picker">
                 <div class="tag-add-shell__field">
                     ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="prks-folder-library-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchFiles'))}" maxlength="300" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchFilesLabel'))}">
+                    <input type="text" id="prks-folder-library-add-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchFiles'))}" maxlength="300" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchFilesLabel'))}">
                     <button type="button" class="tag-add-shell__clear folder-picker__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                 </div>
                 <div id="prks-folder-library-results" class="combobox-results combobox-results--tag-panel hidden"></div>
@@ -6142,7 +6142,7 @@ async function mountFolderLibraryAttachControls(folder) {
         window.__prksFolderDetailEditing[fid] === true;
     if (!editing) return;
 
-    const input = document.getElementById('prks-folder-library-search');
+    const input = document.getElementById('prks-folder-library-add-search');
     const results = document.getElementById('prks-folder-library-results');
     const status = document.getElementById('prks-folder-library-status');
     const outcome = document.getElementById('prks-folder-library-outcome');
@@ -6234,7 +6234,7 @@ async function mountFolderLibraryAttachControls(folder) {
     }
     // The refresh rebuilt the panel: its new picker carries the outcome and a focus that the rebuild dropped.
     function handOver(filingId, moving, held) {
-        const next = document.getElementById('prks-folder-library-search');
+        const next = document.getElementById('prks-folder-library-add-search');
         if (!next || next === input || !prksRightPanelOwnedBy(ownerCtx, next)) return;
         const line = document.getElementById('prks-folder-library-outcome');
         if (line && filingId === latestFiling) line.textContent = prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
