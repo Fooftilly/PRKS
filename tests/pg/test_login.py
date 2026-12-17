@@ -491,7 +491,7 @@ class LoginDeviceTests(IdentityTestCase):
             self.run_sql(
                 "UPDATE prks.login_device_tokens SET created_at = "
                 "clock_timestamp() - make_interval(secs => %s) + "
-                "make_interval(mins => %s) WHERE token_sha256 = %s",
+                "make_interval(mins => %s), last_used_at = clock_timestamp() - interval '1 day' WHERE token_sha256 = %s",
                 (lifetime.total_seconds(), minutes, device.digest),
             )
         with mock.patch.object(login_module, "DEVICE_TOKEN_LIFETIME", lifetime):
@@ -509,13 +509,83 @@ class LoginDeviceTests(IdentityTestCase):
         old = self.first_device()
         fresh = self.first_device()
         self.run_sql(
-            "UPDATE prks.login_device_tokens SET created_at = now() - interval '366 days' "
+            "UPDATE prks.login_device_tokens SET created_at = now() - interval '366 days', last_used_at = now() - interval '1 day' "
             "WHERE token_sha256 = %s",
             (old.digest,),
         )
         self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 1))
         left = self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")
         self.assertEqual([bytes(row["token_sha256"]) for row in left], [fresh.digest])
+
+    def expire(self, device: LoginDeviceToken) -> None:
+        """Move ``device`` past its lifetime and past the last-use recheck, as if time passed."""
+        self.run_sql(
+            "UPDATE prks.login_device_tokens SET created_at = now() - interval '366 days',"
+            " last_used_at = now() - interval '6 minutes' WHERE token_sha256 = %s",
+            (device.digest,),
+        )
+
+    def prune_devices(self) -> tuple[int, int]:
+        return self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10))
+
+    def test_a_device_that_expires_between_the_steps_still_signs_in_after_a_prune(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        first = self.login_password(device_cookie=device.reveal())
+        self.assertIs(first.outcome, LoginOutcome.PASSKEY_REQUIRED)
+        self.expire(device)
+        self.assertEqual(self.prune_devices(), (0, 0))
+        result = self.finish_with_passkey(first)
+        self.assertIs(result.outcome, LoginOutcome.SUCCEEDED)
+        assert result.device_token is not None
+        stored = self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")
+        self.assertEqual([bytes(row["token_sha256"]) for row in stored], [result.device_token.digest])
+
+    def test_a_prune_while_the_answer_is_checked_keeps_the_device(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        first = self.login_password(device_cookie=device.reveal())
+        self.expire(device)
+        pruned: list[tuple[int, int]] = []
+        check = login_module._second_factor
+
+        def prune_then_check(*args: Any, **kwargs: Any) -> Any:
+            # The waiting sign-in is deleted in this transaction, not yet committed.
+            pruned.append(self.prune_devices())
+            return check(*args, **kwargs)
+
+        with mock.patch.object(login_module, "_second_factor", prune_then_check):
+            result = self.finish_with_passkey(first)
+        self.assertEqual(pruned, [(0, 0)])
+        self.assertIs(result.outcome, LoginOutcome.SUCCEEDED)
+
+    def test_a_refused_answer_leaves_the_expired_device_to_the_prune(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        first = self.login_password(device_cookie=device.reveal())
+        self.expire(device)
+        self.assertIs(self.finish_with_passkey(first, counter_step=0).outcome, LoginOutcome.PASSKEY_REFUSED)
+        self.assertEqual(self.prune_devices(), (1, 1))
+
+    def test_a_device_replaced_between_the_steps_is_still_refused(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        first = self.login_password(device_cookie=device.reveal())
+        self.assertIs(self.login(device_cookie=device.reveal()).outcome, LoginOutcome.SUCCEEDED)
+        self.assert_refused_with_nothing_committed(self.finish_with_passkey(first))
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.pending_sign_ins"), [{"n": 0}])
+
+    def test_prune_keeps_an_expired_device_token_used_within_a_ceremony(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        self.run_sql(
+            "UPDATE prks.login_device_tokens SET created_at = now() - interval '366 days',"
+            " last_used_at = now() - interval '4 minutes' WHERE token_sha256 = %s",
+            (device.digest,),
+        )
+        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 0))
+        self.run_sql("UPDATE prks.login_device_tokens SET last_used_at = now() - interval '6 minutes'")
+        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 1))
 
 
 class LoginFailureTests(IdentityTestCase):

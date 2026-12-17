@@ -31,10 +31,12 @@
    changed (a concurrent login rehashed it, or the password was changed) the
    password is checked again against the new hash, outside the lock, before
    retrying.
-6. :func:`finish` takes the waiting sign-in (deleted first, in its own
-   transaction, so a refused answer cannot be replayed) and checks a passkey
-   assertion or spends a recovery code. Under the account's row lock the
-   stored hash must still be the one the password matched. A success raises
+6. :func:`finish` takes the waiting sign-in under the account's row lock
+   (deleted in the answer's transaction; a refused answer commits that
+   deletion, so it cannot be replayed) and checks a passkey assertion or
+   spends a recovery code. The stored hash must still be the one the password
+   matched. Until the deletion commits, the waiting sign-in keeps its login
+   device from the ``sessions.prune`` job. A success raises
    the passkey's signature counter, resets the key that gated the attempt,
    replaces the presented device token, creates the session, revokes the
    browser's earlier session and reads what the answer shows, all in one
@@ -63,7 +65,7 @@ from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity import login_limiter, login_names, passkeys, passwords, recovery_codes
-from backend.domain.identity.authorization import record_privilege_refusal
+from backend.domain.identity.authorization import privilege_refusals_once, record_privilege_refusal
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits
 from backend.domain.identity.passkeys import PasskeyRefused, RelyingParty, StoredPasskey
 from backend.domain.identity.secret_tokens import LoginDeviceToken, SignInToken
@@ -293,16 +295,23 @@ def revoke_device_tokens(tx: Transaction, user_id: str) -> int:
 def prune_device_tokens(tx: Transaction, batch: int) -> tuple[int, int]:
     """Delete up to ``batch`` device tokens past their lifetime (the ``sessions.prune`` job).
 
+    A token that a waiting sign-in names stays: its answer still consumes it. The
+    last-use recheck covers a waiting sign-in this statement cannot see yet, since
+    storing one touches the token's row first.
     Returns the candidates read and the rows deleted; a sign-in may spend a candidate first.
     """
     return login_limiter.prune_counts(
         tx,
-        "WITH candidates AS (SELECT token_sha256 FROM prks.login_device_tokens"
-        " WHERE created_at <= now() - make_interval(secs => %s) ORDER BY created_at LIMIT %s),"
+        "WITH candidates AS (SELECT d.token_sha256 FROM prks.login_device_tokens d"
+        " WHERE d.created_at <= now() - make_interval(secs => %(lifetime)s)"
+        " AND NOT EXISTS (SELECT 1 FROM prks.pending_sign_ins p WHERE p.device_sha256 = d.token_sha256)"
+        " ORDER BY d.created_at LIMIT %(batch)s),"
         " gone AS (DELETE FROM prks.login_device_tokens"
-        " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates) RETURNING 1)"
+        " WHERE token_sha256 IN (SELECT token_sha256 FROM candidates)"
+        " AND last_used_at <= now() - make_interval(secs => %(ceremony)s) RETURNING 1)"
         " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
-        (DEVICE_TOKEN_LIFETIME.total_seconds(), batch),
+        {"lifetime": DEVICE_TOKEN_LIFETIME.total_seconds(), "batch": batch,
+         "ceremony": passkeys.CEREMONY_TIMEOUT.total_seconds()},
     )
 
 
@@ -441,6 +450,10 @@ def _succeed(
         "DELETE FROM prks.pending_sign_ins WHERE user_id = %s AND expires_at <= clock_timestamp()",
         (account.user_id,),
     )
+    if device is not None:
+        # A concurrent prune that has not seen the waiting sign-in rechecks this row and keeps it.
+        tx.execute("UPDATE prks.login_device_tokens SET last_used_at = now() WHERE token_sha256 = %s",
+                   (device.digest,))
     tx.execute(
         "INSERT INTO prks.pending_sign_ins"
         " (token_sha256, user_id, challenge, password_hash, gating_key, device_sha256, expires_at)"
@@ -618,17 +631,30 @@ RETURNING user_id, challenge, password_hash, gating_key, device_sha256, expires_
 """
 
 
-def _take_pending(db: Database, token: SignInToken) -> Optional[_Pending]:
-    """Delete the waiting sign-in ``token`` names, in its own transaction; it when it was still live.
+_PENDING_USER_SQL = "SELECT user_id FROM prks.pending_sign_ins WHERE token_sha256 = %s"
 
-    The deletion commits whatever the answer proves, so one challenge gets one answer.
+
+def _take_pending(tx: Transaction, token: SignInToken) -> Optional[_Pending]:
+    """Delete the waiting sign-in ``token`` names; it when it was still live.
+
+    The caller holds the account's row lock, so of two answers to one challenge only the first finds it.
     """
-    row = db.command(lambda tx: tx.execute(_TAKE_PENDING_SQL, (token.digest,)).fetchone())
+    row = tx.execute(_TAKE_PENDING_SQL, (token.digest,)).fetchone()
     if row is None or not row["live"]:
         return None
     device = row["device_sha256"]
     return _Pending(row["user_id"], bytes(row["challenge"]), row["password_hash"], row["gating_key"],
                     None if device is None else bytes(device))
+
+
+def _drop_pending(db: Database, token: SignInToken, user_id: str, library_id: Optional[str]) -> None:
+    """End the waiting sign-in after its answer's transaction rolled back; best effort."""
+    try:
+        db.command(lambda tx: tx.execute("DELETE FROM prks.pending_sign_ins WHERE token_sha256 = %s",
+                                         (token.digest,)))
+    except DatabaseError as exc:
+        # It ends at its expiry.
+        record_privilege_refusal(exc, user_id, library_id)
 
 
 _PASSKEYS_SQL = (
@@ -673,27 +699,30 @@ _VIEW_SQL = (
 
 
 def _finish(
-    tx: Transaction, *, pending: _Pending, rp: Optional[RelyingParty], answer: object,
+    tx: Transaction, *, token: SignInToken, user_id: str, rp: Optional[RelyingParty], answer: object,
     recovery_code: Optional[str], library_id: Optional[str], lifetime: SessionLifetime,
     earlier_session: object,
 ) -> LoginResult:
     # Sessions lock before the user row, as in a password change. The browser's earlier session ends only on success.
     earlier = lock_presented_session(tx, earlier_session)
-    library = _library_of(tx, pending.user_id, library_id)
+    library = _library_of(tx, user_id, library_id)
     current = tx.execute(
-        "SELECT password_hash FROM prks.users WHERE id = %s AND disabled_at IS NULL FOR UPDATE",
-        (pending.user_id,),
+        "SELECT password_hash, disabled_at IS NOT NULL AS disabled FROM prks.users WHERE id = %s FOR UPDATE",
+        (user_id,),
     ).fetchone()
-    if current is None or current["password_hash"] != pending.password_hash:
+    pending = _take_pending(tx, token)
+    if pending is None:
+        return LoginResult(LoginOutcome.SIGN_IN_EXPIRED)
+    if current is None or current["disabled"] or current["password_hash"] != pending.password_hash:
         # Disabled, or the password changed since the first step.
         return LoginResult(LoginOutcome.INVALID_CREDENTIALS)
     if library is None:
         return LoginResult(LoginOutcome.NO_LIBRARY)
     checked = _second_factor(tx, pending, rp=rp, answer=answer, recovery_code=recovery_code)
     if isinstance(checked, LoginResult):
-        return checked  # refused before any write
-    token = issue_device_token(tx, pending.user_id, replacing=pending.device_digest)
-    if token is None:
+        return checked  # commits only the waiting sign-in's deletion
+    device_token = issue_device_token(tx, pending.user_id, replacing=pending.device_digest)
+    if device_token is None:
         # The device that gated the attempt is gone: undo the counter update or the spent code too.
         raise _DeviceGone()
     login_limiter.reset(tx, pending.gating_key)
@@ -706,7 +735,7 @@ def _finish(
     if row is None:  # pragma: no cover - the membership and user rows are locked above
         raise RuntimeError("signed-in view lost its rows")
     view = SignedInView(row["display_name"], row["library_name"], row["role"], row["epoch"])
-    return LoginResult(LoginOutcome.SUCCEEDED, session=session, device_token=token, recovery_codes_left=checked,
+    return LoginResult(LoginOutcome.SUCCEEDED, session=session, device_token=device_token, recovery_codes_left=checked,
                        view=view)
 
 
@@ -756,22 +785,27 @@ def _finish_attempt(
     if recovery_code is not None and not isinstance(recovery_code, str):
         recovery_code = ""
     try:
-        pending = _take_pending(db, token)
+        row = db.query(lambda tx: tx.execute(_PENDING_USER_SQL, (token.digest,)).fetchone())
     except DatabaseError as exc:
         record_privilege_refusal(exc, None, library_id)
         return LoginResult(LoginOutcome.UNAVAILABLE), None
-    if pending is None:
+    if row is None:
         return LoginResult(LoginOutcome.SIGN_IN_EXPIRED), None
+    user_id: str = row["user_id"]
     try:
-        return db.command(functools.partial(
-            _finish, pending=pending, rp=rp, answer=passkey_answer, recovery_code=recovery_code,
+        result = db.command(functools.partial(
+            _finish, token=token, user_id=user_id, rp=rp, answer=passkey_answer, recovery_code=recovery_code,
             library_id=library_id, lifetime=lifetime, earlier_session=earlier_session,
-        )), pending.user_id
+        ))
     except _DeviceGone:
-        return LoginResult(LoginOutcome.DEVICE_REPLACED), pending.user_id
+        _drop_pending(db, token, user_id, library_id)
+        return LoginResult(LoginOutcome.DEVICE_REPLACED), user_id
     except DatabaseError as exc:
-        record_privilege_refusal(exc, pending.user_id, library_id)
+        with privilege_refusals_once(set()):
+            record_privilege_refusal(exc, user_id, library_id)
+            _drop_pending(db, token, user_id, library_id)
         return LoginResult(LoginOutcome.UNAVAILABLE), None
+    return result, None if result.outcome is LoginOutcome.SIGN_IN_EXPIRED else user_id
 
 
 def prune_pending_sign_ins(tx: Transaction, batch: int) -> tuple[int, int]:

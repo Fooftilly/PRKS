@@ -74,12 +74,13 @@ challenge, the password hash that matched, the limiter key, five minutes,
 one use) and answers `{"signed_in": false, "passkey": <options>}` with the
 token in the `prks_sign_in` cookie (`HttpOnly`, `SameSite=Strict`,
 `Path=/`, five minutes). The browser asks the person for a passkey of the
-account and sends the answer to `POST /api/login/passkey`. PRKS deletes the
-waiting sign-in first, in its own transaction, so no answer is checked
-twice. Then, in one transaction, it:
+account and sends the answer to `POST /api/login/passkey`. In one
+transaction, PRKS:
 
-1. locks the account and refuses the step when the account was disabled or
-   its password changed since the password step;
+1. locks the account, deletes the waiting sign-in (a second answer to the
+   same challenge finds none), and refuses the step when the account was
+   disabled or its password changed since the password step. A refused
+   answer still commits the deletion, so no answer is checked twice;
 2. verifies the assertion: the challenge, the origin, the relying party ID,
    user presence and user verification, the signature, the user handle and
    the signature counter;
@@ -545,7 +546,9 @@ root. Add `--testing` for a disposable testing instance.
 
 The worker runs the `sessions.prune` job once an hour. It deletes expired
 and revoked sessions, expired waiting sign-ins, attempt windows that started
-more than 1 day ago and login-device tokens older than a year.
+more than 1 day ago and login-device tokens older than a year. A
+login-device token that a waiting sign-in names, or that a sign-in used in
+the last five minutes, stays while that sign-in waits for its answer.
 
 ## Accounts and members
 
