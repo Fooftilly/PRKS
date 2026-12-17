@@ -1126,6 +1126,36 @@ class RepeatTests(_Isolated):
         self.assertEqual(sum(1 for line in self.lines() if "repeated" in line), 1)
         self.assertEqual(self.lines()[-1]["event"], "auth.sign_out")
 
+    def test_the_exit_flush_waits_for_an_event_writer_that_is_writing_a_batch(self) -> None:
+        appending, release = threading.Event(), threading.Event()
+        handler = security_events._STATE.file
+        assert isinstance(handler, security_events._FileHandler)
+        append = handler._append
+
+        def failing(data: bytes) -> bool:
+            if threading.current_thread().name == "writer":
+                appending.set()
+                release.wait(10)
+                raise OSError("disk gone")
+            return append(data)
+
+        with mock.patch.object(handler, "_append", failing), \
+                mock.patch.object(security_events._REPEATS, "_wake_flusher"):
+            self.flood(security_events.REPEAT_BURST + 3)
+            self.now += security_events.REPEAT_WINDOW_SECONDS
+            writer = threading.Thread(target=security_events.record, args=(Event.SIGN_OUT, Outcome.SUCCESS),
+                                      kwargs={"actor": "U-1"}, name="writer", daemon=True)
+            writer.start()
+            self.assertTrue(appending.wait(10))
+            exiting = threading.Thread(target=security_events.flush_repeats)
+            exiting.start()
+            exiting.join(0.2)
+            self.assertTrue(exiting.is_alive())
+            release.set()
+            writer.join(10)
+            exiting.join(10)
+        self.assertEqual([line.get("repeated") for line in self.lines()][-1:], [3])
+
     def hold_the_handler(self) -> "tuple[threading.Event, threading.Thread]":
         """Hold the file handler's lock from another thread until the returned event is set."""
         handler = security_events._STATE.file
