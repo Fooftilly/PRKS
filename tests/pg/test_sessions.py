@@ -303,8 +303,9 @@ class SessionTests(IdentityTestCase):
                          " now() - %s::interval, now() - %s::interval)",
                          (bytes([n]) * 32, self.user_id, b"c" * 32, created, expires))
         for n, age in enumerate(("366 days", "367 days", "1 day")):
-            self.run_sql("INSERT INTO prks.login_device_tokens (token_sha256, user_id, created_at)"
-                         " VALUES (%s, %s, now() - %s::interval)", (bytes([n + 10]) * 32, self.user_id, age))
+            self.run_sql("INSERT INTO prks.login_device_tokens (token_sha256, user_id, created_at, last_used_at)"
+                         " VALUES (%s, %s, now() - %s::interval, now() - %s::interval)",
+                         (bytes([n + 10]) * 32, self.user_id, age, age))
         for key, age in (("ip:192.0.2.1", "25 hours"), ("acct:owner", "2 days"), ("dev:ab", "1 minute")):
             self.run_sql("INSERT INTO prks.login_attempts (key, attempts, window_start)"
                          " VALUES (%s, 3, now() - %s::interval)", (key, age))

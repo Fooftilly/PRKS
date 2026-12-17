@@ -583,7 +583,7 @@ class LoginDeviceTests(IdentityTestCase):
             " last_used_at = now() - interval '4 minutes' WHERE token_sha256 = %s",
             (device.digest,),
         )
-        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 0))
+        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (0, 0))
         self.run_sql("UPDATE prks.login_device_tokens SET last_used_at = now() - interval '6 minutes'")
         self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 1))
 

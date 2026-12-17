@@ -295,15 +295,17 @@ def revoke_device_tokens(tx: Transaction, user_id: str) -> int:
 def prune_device_tokens(tx: Transaction, batch: int) -> tuple[int, int]:
     """Delete up to ``batch`` device tokens past their lifetime (the ``sessions.prune`` job).
 
-    A token that a waiting sign-in names stays: its answer still consumes it. The
-    last-use recheck covers a waiting sign-in this statement cannot see yet, since
-    storing one touches the token's row first.
+    A token that a waiting sign-in names, or that a sign-in used within one
+    ceremony, stays: its answer still consumes it. The DELETE checks the last
+    use again, which covers a waiting sign-in this statement cannot see yet,
+    since storing one touches the token's row first.
     Returns the candidates read and the rows deleted; a sign-in may spend a candidate first.
     """
     return login_limiter.prune_counts(
         tx,
         "WITH candidates AS (SELECT d.token_sha256 FROM prks.login_device_tokens d"
         " WHERE d.created_at <= now() - make_interval(secs => %(lifetime)s)"
+        " AND d.last_used_at <= now() - make_interval(secs => %(ceremony)s)"
         " AND NOT EXISTS (SELECT 1 FROM prks.pending_sign_ins p WHERE p.device_sha256 = d.token_sha256)"
         " ORDER BY d.created_at LIMIT %(batch)s),"
         " gone AS (DELETE FROM prks.login_device_tokens"
