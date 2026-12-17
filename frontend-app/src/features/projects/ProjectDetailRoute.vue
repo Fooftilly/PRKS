@@ -6,6 +6,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import PrksState from '../../components/PrksState.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -286,7 +287,7 @@ watch(project, refreshIcons, { flush: 'post' })
           <PrksResearchSectionHead
             :title="t('projects.detail.links')"
             heading-id="prks-project-links-h"
-            :count="visibleLinks.size"
+            :count="projectLinkCount"
             action-icon="link"
             action-id="prks-project-link-record"
             :action-busy="adding"
@@ -301,8 +302,9 @@ watch(project, refreshIcons, { flush: 'post' })
             :label="t('projects.detail.searchLinks')"
             :placeholder="t('projects.detail.searchLinks')"
           />
+          <PrksScopeLine v-if="linkQuery" :shown="visibleLinks.size" :total="projectLinkCount" :filter="linkQuery" />
           <template v-if="linkGroups.length">
-            <p v-if="!visibleLinks.size" role="status" class="meta-row">{{ t('common.noResults') }}</p>
+            <p v-if="!visibleLinks.size" class="meta-row">{{ t('common.noResults') }}</p>
             <div
               v-for="group in linkGroups"
               v-show="group.links.some(link => visibleLinks.has(link.id))"
@@ -382,21 +384,25 @@ watch(project, refreshIcons, { flush: 'post' })
     min-width: 44px;
   }
 }
-/* This is the last section. Keep the input from dropping behind the keyboard
-   when the list shrinks to a single match or an empty state. */
-.project-links-filtered {
-  min-block-size: calc(100svh - 9rem);
-}
 .project-link-filter {
   margin: var(--space-sm) var(--space-xs);
 }
 .project-link-filter :deep(input) {
   width: 100%;
-  min-height: 44px;
-  font-size: max(1rem, 16px);
 }
-.project-link-filter :deep(button) {
-  width: 44px;
-  height: 44px;
+@media (max-width: 900px), (pointer: coarse) {
+  /* This is the last section. While the on-screen keyboard is up, keep the
+     input from dropping behind it when the list shrinks to a few matches. */
+  .project-links-filtered:focus-within {
+    min-block-size: calc(100svh - 9rem);
+  }
+  .project-link-filter :deep(input) {
+    min-height: 44px;
+    font-size: max(1rem, 16px);
+  }
+  .project-link-filter :deep(button) {
+    width: 44px;
+    height: 44px;
+  }
 }
 </style>
