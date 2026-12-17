@@ -504,7 +504,8 @@ def _connect_for_start(conninfo: str, lock_timeout_ms: int) -> psycopg.Connectio
         conn.execute("SELECT set_config('lock_timeout', %s, false)", (str(int(lock_timeout_ms)),))
         conn.execute("SELECT set_config('statement_timeout', '0', false)")
         conn.execute("SELECT set_config('transaction_timeout', '0', false)")
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)
         conn.close()
         raise RootPairingRefused(
             "database_unavailable", "Cannot configure the database session.", retryable=True
@@ -530,12 +531,12 @@ def _take_start_key(conn: psycopg.Connection[Any]) -> None:
         ) from None
 
 
-def _release(conn: psycopg.Connection[Any]) -> None:
+def _release(conn: psycopg.Connection[Any], locked: bool) -> None:
     try:
-        if not conn.closed:
+        if locked and not conn.closed:
             conn.execute("SELECT pg_advisory_unlock(%s)", (START_LOCK_KEY,))
-    except psycopg.Error:
-        pass  # closing the session below releases it anyway
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)  # closing the session below releases it anyway
     finally:
         conn.close()
 
@@ -561,12 +562,14 @@ def start_process(
     """
     _lease(root, lease)
     conn = _connect_for_start(db.config.conninfo, lock_timeout_ms)
+    locked = False
     try:
         _take_start_key(conn)
+        locked = True
         return _check_and_bump(conn, root=root, lease=lease, testing=testing, bump=bump,
                                reconcile=reconcile, faults=faults)
     finally:
-        _release(conn)
+        _release(conn, locked)
 
 
 def _read_instance(conn: psycopg.Connection[Any]) -> Optional[dict[str, Any]]:

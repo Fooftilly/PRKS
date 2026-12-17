@@ -104,6 +104,23 @@ class RestoreTestCase(BackupTestCase):
 
 
 class CommitTests(RestoreTestCase):
+    def test_a_refused_staging_drop_after_commit_is_a_control_refusal_and_the_restore_stands(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        archive = self.backup().path
+        epoch = self.library_row()["epoch"]
+        grant = self.revoke_from_runtime("EXECUTE ON FUNCTION prks.drop_restore_staging(uuid)")
+        with mock.patch.object(security_events, "record") as record:
+            result = self.restore(archive, actor=self.actor.user_id)
+        self.assertEqual((result.epoch, self.library_row()["epoch"]), (epoch + 1, epoch + 1))
+        self.assertEqual([run["state"] for run in self.restore_runs()], ["committed"])
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                       actor=self.actor.user_id, library=self.actor.library_id)
+        self.assertEqual(len(self.staging_schemas()), 1)
+        grant()
+        self.assertEqual(self.recover().schemas_dropped, 1)
+
     def test_a_restore_replaces_the_library_and_queues_its_follow_up_work(self) -> None:
         kept = self.put(b"%PDF kept")
         kept_work = self.create(kept)
