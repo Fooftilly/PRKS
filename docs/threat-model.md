@@ -129,8 +129,9 @@ and the backup files.
 
 ### 4.1 Retention
 
-PRKS never deletes S2 on its own: research content stays until a member
-deletes it. Object bytes that a restore replaced stay longer than that (see
+PRKS never deletes research content on its own: it stays until a member
+deletes it. Saved copies of remote images are the exception (row
+"Saved remote images" below). Object bytes that a restore replaced stay longer than that (see
 "Objects a restore replaced" below). The other data has a fixed end of use. For the identity rows,
 PRKS refuses a row past its end at each read, but no job deletes it yet:
 the row stays until the event in the last column (cleanup job: #1787).
@@ -146,6 +147,7 @@ the row stays until the event in the last column (cleanup job: #1787).
 | Instance setup (bootstrap) tokens | S1 (digest) | Valid 24 h by default (`admin bootstrap issue-token --ttl-hours`). A new token marks the earlier one revoked; setup marks it consumed. Every row stays, with its digest, while the instance exists: setup checks earlier digests so a used token never works again and a finished setup is recognized | Not deleted |
 | Recovery codes, passkeys | S1, S3 | Until used, replaced or removed | The account owner (a used recovery code is deleted; a new set replaces the old one), an operator passkey reset (`admin reset-passkeys`), or account deletion |
 | Request outcomes (replay ledger) | S2, S3, S4 | While the Library exists. A replayed answer can hold research text (a new Passage's quote, prefix and suffix), and that copy outlives the deleted source. A restore replaces the ledger with the one in the backup | Library deletion (#66 decides a shorter end) |
+| Saved remote images (Work thumbnails, note figures) | S2 | While the Library's content names the URL. A copy that no content names stays until the next weekly `remote_images.prune` run that finds it, and is never dropped within 1 day of its save. Until then, a new backup still holds its URL and bytes | The `remote_images.prune` job (every 7 days while the Library holds copies) drops the row and claims the file; object cleanup then deletes the bytes. Deleted with the Library |
 | Finished jobs | S3 (`created_by`, the account that asked for the job, such as a Settings backup), S4 | `succeeded` and `cancelled`: 7 days. `failed`: no end. No job deletes a failed row and no command dismisses it | `succeeded` and `cancelled`: the `jobs.prune` job. A job of a Library: deleted with that Library |
 | Staged restore uploads | S2, S3, S4 | 1 hour | Worker maintenance pass, and the next upload |
 | Private restore copies | S2, S3, S4 | Until the restoring process ends | Worker maintenance pass |
