@@ -6236,36 +6236,47 @@ async function mountFolderLibraryAttachControls(folder) {
         } catch {
             if (!owns()) return;
             report(filingId, prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed'));
-            if (superseded()) {
-                reread();
-                return;
-            }
-            if (filingId !== latestFiling) return;
-            const retry = document.createElement('button');
-            retry.type = 'button';
-            retry.className = 'prks-btn prks-btn--secondary';
-            retry.textContent = prksI18n.t('folders.panel.refreshFolder');
-            retry.onclick = () => {
-                const again = holdFocus();
-                retry.disabled = true;
-                void refreshAfterFiling(filingId, moving, again, generation);
-            };
-            // The recovery action replaces the search: no rows or pending query stay to be re-read over it.
-            window.clearTimeout(timer);
-            request?.abort();
-            request = null;
-            listed = false;
-            if (status) status.textContent = '';
-            results.replaceChildren(retry);
-            prksShowInlineComboboxResults(input, results);
-            if (keyboard && document.activeElement === input) retry.focus();
+            offerRefresh(filingId, moving, keyboard);
+            reread();
             return;
         }
         if (replaced) {
             handOver(filingId, moving, held);
             return;
         }
+        // A retry that kept this picker clears its failure.
+        if (owns() && filingId === latestFiling) {
+            report(filingId, prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added'));
+            withdrawRefresh();
+        }
         reread();
+    }
+    // The recovery action sits beside the outcome, so a newer search keeps it.
+    let refreshAction = null;
+    function withdrawRefresh() {
+        refreshAction?.remove();
+        refreshAction = null;
+    }
+    function offerRefresh(filingId, moving, keyboard) {
+        if (!outcome || filingId !== latestFiling) return;
+        withdrawRefresh();
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.id = 'prks-folder-library-refresh';
+        retry.className = 'prks-btn prks-btn--secondary';
+        retry.textContent = prksI18n.t('folders.panel.refreshFolder');
+        // A press keeps focus where it is: moving it out of the search closes the list and shifts this button before the click lands.
+        retry.onmousedown = event => { if (event.button === 0) event.preventDefault(); };
+        retry.onclick = () => {
+            // A disabled button drops focus to the page, so a keyboard user's place moves to the search first.
+            const again = document.activeElement === retry;
+            if (again) input.focus();
+            retry.disabled = true;
+            void refreshAfterFiling(filingId, moving, again, generation);
+        };
+        outcome.after(retry);
+        refreshAction = retry;
+        if (keyboard && document.activeElement === input) retry.focus();
     }
     // The refresh rebuilt the panel: its new picker carries the outcome and a focus that the rebuild dropped.
     function handOver(filingId, moving, held) {
@@ -6282,6 +6293,7 @@ async function mountFolderLibraryAttachControls(folder) {
         const keyboard = holdFocus();
         const current = generation;
         report(filingId, '');
+        withdrawRefresh();
         for (const button of results.querySelectorAll('button')) button.disabled = true;
         try {
             try {

@@ -1348,9 +1348,24 @@ class FolderPanelFilingTests(_BrowserE2E):
         results.first.locator("strong", has_text=re.compile("^Marsh$")).wait_for()
         self.assertEqual(results.first.locator(".meta-row").inner_text(), "Field studies")
         self.assertEqual(results.filter(has_text="Marsh plots").count(), 0)
+        page.evaluate(
+            """() => {
+                // Save reloads the page, so the record outlives this window.
+                const patch = window.patchFolder;
+                sessionStorage.setItem('__moves', '[]');
+                window.patchFolder = (id, fields, ...rest) => {
+                    if (fields && 'parent_id' in fields) {
+                        const moves = JSON.parse(sessionStorage.getItem('__moves'));
+                        sessionStorage.setItem('__moves', JSON.stringify([...moves, fields.parent_id]));
+                    }
+                    return patch(id, fields, ...rest);
+                };
+            }"""
+        )
         search.press("Enter")
         self.assertEqual(page.locator("#prks-folder-parent-id").input_value(), server.ids["destination"])
         self.assertTrue(page.locator("#prks-folder-parent-save-btn").is_enabled())
+        self.assertEqual(page.evaluate("() => JSON.parse(sessionStorage.getItem('__moves'))"), [])
         page.locator("#prks-folder-parent-edit-wrap .folder-picker__clear").click()
         self.assertEqual(page.locator("#prks-folder-parent-id").input_value(), "")
         self.assertTrue(page.locator("#prks-folder-parent-save-btn").is_disabled())
@@ -1361,6 +1376,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         parent = page.locator("#panel-content").get_by_role("link", name="Marsh", exact=True)
         parent.wait_for()
         self.assertEqual(parent.get_attribute("href"), "#/folders/" + server.ids["destination"])
+        self.assertEqual(page.evaluate("() => JSON.parse(sessionStorage.getItem('__moves'))"), [server.ids["destination"]])
 
     def test_folder_library_shows_current_file_matches_only(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
@@ -1837,7 +1853,9 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.route(catalogue, hold_catalogue)
         try:
             page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
-            page.locator("#prks-folder-parent-edit-btn").click()
+            # The editor's own catalogue read is intercepted before the route goes.
+            with page.expect_request(catalogue):
+                page.locator("#prks-folder-parent-edit-btn").click()
             search = page.locator("#prks-folder-parent-search")
             search.fill("marsh")
             search.evaluate("el => el.blur()")
@@ -2007,9 +2025,9 @@ class FolderPanelFilingTests(_BrowserE2E):
 
         page.route(detail, refuse_detail)
         try:
-            refresh = results.get_by_role("button", name="Refresh folder")
+            refresh = page.locator("#prks-folder-library-refresh")
             refresh.click()
-            page.wait_for_function("() => document.querySelector('#prks-folder-library-results button:enabled')")
+            page.wait_for_function("() => document.querySelector('#prks-folder-library-refresh:enabled')")
             self.assertGreater(len(refused), 0)
         finally:
             page.unroute(detail, refuse_detail)
@@ -2017,7 +2035,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         self._drop_injected_503s(collector, detail_path, detail_path, len(refused))
         self.assertTrue(old_search.evaluate("el => el.isConnected"))
         self.assertEqual(outcome.text_content(), "Added. Could not refresh the folder.")
-        results.get_by_role("button", name="Refresh folder").click()
+        page.locator("#prks-folder-library-refresh").click()
         page.wait_for_function("el => !el.isConnected", arg=old_search)
         search.fill("E2E")
         row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
@@ -2037,7 +2055,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         self.assertTrue(add.evaluate("el => el === document.activeElement"))
         page.keyboard.press("Enter")
         self._fail_held_refresh(page)
-        refresh = results.get_by_role("button", name="Refresh folder")
+        refresh = page.locator("#prks-folder-library-refresh")
         refresh.wait_for()
         self.assertTrue(refresh.evaluate("el => el === document.activeElement"))
         page.keyboard.press("Enter")
@@ -2051,7 +2069,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate("() => window.__holdNextRefresh()")
         results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
         self._fail_held_refresh(page)
-        refresh = results.get_by_role("button", name="Refresh folder")
+        refresh = page.locator("#prks-folder-library-refresh")
         page.evaluate("() => window.__holdNextRefresh()")
         refresh.click()
         page.wait_for_function("() => typeof window.__failRefresh === 'function'")
@@ -2070,7 +2088,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             page.locator("#prks-folder-library-outcome").text_content(), "Added. Could not refresh the folder."
         )
 
-    def test_folder_library_drops_a_late_refresh_failure_after_a_new_search(self):
+    def test_folder_library_keeps_the_refresh_beside_a_newer_search(self):
         _server, page, _collector = self._open_library_picker()
         search, results = self._hold_a_refresh_retry(page)
         search.fill("Research")
@@ -2079,7 +2097,17 @@ class FolderPanelFilingTests(_BrowserE2E):
         self._fail_held_refresh(page)
         page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
         current.wait_for()
-        self.assertEqual(results.get_by_role("button", name="Refresh folder").count(), 0)
+        page.locator("#prks-folder-library-refresh:enabled").wait_for()
+        self.assertEqual(search.input_value(), "Research")
+
+    def test_folder_library_clears_the_refresh_failure_when_a_retry_succeeds_beside_a_newer_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search, results = self._hold_a_refresh_retry(page)
+        search.fill("Research")
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).wait_for()
+        page.evaluate("() => window.__passRefresh()")
+        page.locator("#prks-folder-library-outcome", has_text=re.compile("^Added\\.$")).wait_for()
+        self.assertEqual(page.locator("#prks-folder-library-refresh").count(), 0)
         self.assertEqual(search.input_value(), "Research")
 
     def test_folder_library_keeps_a_newer_refusal_when_an_older_retry_fails(self):
@@ -2115,7 +2143,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate("() => window.__holdNextRefresh()")
         results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
         self._fail_held_refresh(page)
-        refresh = results.get_by_role("button", name="Refresh folder")
+        refresh = page.locator("#prks-folder-library-refresh")
         refresh.wait_for()
         page.evaluate("async () => { window.__failOlderRetry(); await new Promise(resolve => setTimeout(resolve)); }")
         self.assertEqual(outcome.text_content(), "Moved. Could not refresh the folder.")
@@ -2125,10 +2153,10 @@ class FolderPanelFilingTests(_BrowserE2E):
         refresh.click()
         page.wait_for_function("el => !el.isConnected", arg=old_search)
         outcome.filter(has_text="Moved.").wait_for()
-        self.assertEqual(page.evaluate("() => window.__moves"), 1)
+        self.assertEqual(page.evaluate("() => JSON.parse(sessionStorage.getItem('__moves'))"), 1)
 
     def test_folder_library_reissues_a_search_that_was_pending_when_the_filing_landed(self):
-        _server, page, _collector = self._open_library_picker()
+        server, page, _collector = self._open_library_picker()
         search = page.locator("#prks-folder-library-search")
         results = page.locator("#prks-folder-library-results")
         page.evaluate(
@@ -2151,17 +2179,22 @@ class FolderPanelFilingTests(_BrowserE2E):
                 const read = window.fetchSearch;
                 window.fetchSearch = (...args) => new Promise(resolve => {
                     window.fetchSearch = read;
-                    const answer = read(...args);
+                    const answer = read(...args).then(rows => { window.__staleRows = rows; return rows; });
                     window.__releaseSearch = () => answer.then(resolve);
                 });
             }"""
         )
         search.fill("Related")
-        page.wait_for_function("() => typeof window.__releaseSearch === 'function'")
+        page.wait_for_function("() => Array.isArray(window.__staleRows)")
+        # The held answer still shows the Work outside this Folder.
+        self.assertEqual(
+            page.evaluate("id => window.__staleRows.find(row => row.id === id)?.folder_id || null", server.ids["work_b"]),
+            None,
+        )
         page.evaluate("() => window.__releaseAdd()")
         wait_for_async(
             page,
-            "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
+            "async () => (await prksReadDurableOperations())?.length === 0",
             message="sync never retired the filing",
         )
         page.wait_for_function("() => window.__refreshed === 1")
@@ -2423,7 +2456,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             held_sync.clear()
             wait_for_async(
                 page,
-                "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
+                "async () => (await prksReadDurableOperations())?.length === 0",
                 message="sync never retired the filing",
             )
             page.unroute("**/api/works?projection=browse*", hold_browse)
@@ -2487,7 +2520,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             held.clear()
             wait_for_async(
                 page,
-                "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
+                "async () => (await prksReadDurableOperations())?.length === 0",
                 message="sync never retired the filings",
             )
             page.evaluate(
@@ -2520,7 +2553,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             search.fill("E2E")
             results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
             page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
-            results.get_by_role("button", name="Refresh folder").wait_for()
+            page.locator("#prks-folder-library-refresh").wait_for()
         finally:
             page.unroute("**/api/works?projection=browse*", browse_without_work_b)
             page.unroute("**/api/sync/operations", hold_sync)
@@ -2564,9 +2597,9 @@ class FolderPanelFilingTests(_BrowserE2E):
                         : list();
                 }"""
             )
-            refresh = results.get_by_role("button", name="Refresh folder")
+            refresh = page.locator("#prks-folder-library-refresh")
             refresh.click()
-            page.wait_for_function("() => !!document.querySelector('#prks-folder-library-results button:enabled')")
+            page.wait_for_function("() => !!document.querySelector('#prks-folder-library-refresh:enabled')")
             self.assertEqual(outcome.text_content(), "Added. Could not refresh the folder.")
             page.evaluate("() => { window.__failOperations = false; }")
             # The server answers with the old contents; sync commits and retires the filing before that answer lands.
@@ -2588,7 +2621,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             held.clear()
             wait_for_async(
                 page,
-                "async () => ((await prksDurableOperationsOrNone()) || []).length === 0",
+                "async () => (await prksReadDurableOperations())?.length === 0",
                 message="sync never retired the filing",
             )
             self.assertNotIn(
@@ -2599,7 +2632,7 @@ class FolderPanelFilingTests(_BrowserE2E):
                 "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
                 arg=server.ids["work_b"],
             )
-            self.assertEqual(results.get_by_role("button", name="Refresh folder").count(), 0)
+            self.assertEqual(page.locator("#prks-folder-library-refresh").count(), 0)
         finally:
             page.unroute("**/api/sync/operations", hold_sync)
             for route in held:
@@ -2784,9 +2817,9 @@ class FolderPanelFilingTests(_BrowserE2E):
             self._drop_injected_503s(collector, "/api/works", "/api/works?projection=browse", len(refused))
             # A lost connection with no cached catalogue cannot show the incoming Work either.
             page.route("**/api/works?projection=browse*", drop_browse)
-            refresh = results.get_by_role("button", name="Refresh folder")
+            refresh = page.locator("#prks-folder-library-refresh")
             refresh.click()
-            page.wait_for_function("() => !!document.querySelector('#prks-folder-library-results button:enabled')")
+            page.wait_for_function("() => !!document.querySelector('#prks-folder-library-refresh:enabled')")
             self.assertTrue(dropped)
             self.assertEqual(
                 page.locator("#prks-folder-library-outcome").text_content(), "Added. Could not refresh the folder."
