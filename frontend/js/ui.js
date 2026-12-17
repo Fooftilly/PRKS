@@ -6189,8 +6189,14 @@ async function mountFolderLibraryAttachControls(folder) {
             holdFocus();
             schedule();
         }
+        const held = picker.contains(document.activeElement);
+        let replaced = false;
+        const keepPanel = () => {
+            replaced = !superseded();
+            return !replaced;
+        };
         try {
-            await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel: superseded });
+            await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel });
         } catch {
             if (!owns()) return;
             report(filingId, prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed'));
@@ -6213,8 +6219,20 @@ async function mountFolderLibraryAttachControls(folder) {
             if (keyboard && document.activeElement === input) retry.focus();
             return;
         }
+        if (replaced) {
+            handOver(filingId, moving, held);
+            return;
+        }
         // Rows a newer search showed predate the filing: read them again.
         if (superseded()) reread();
+    }
+    // The refresh rebuilt the panel: its new picker carries the outcome and a focus that the rebuild dropped.
+    function handOver(filingId, moving, held) {
+        const next = document.getElementById('prks-folder-library-search');
+        if (!next || next === input || !prksRightPanelOwnedBy(ownerCtx, next)) return;
+        const line = document.getElementById('prks-folder-library-outcome');
+        if (line && filingId === latestFiling) line.textContent = prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
+        if (held && (!document.activeElement || document.activeElement === document.body)) next.focus();
     }
     async function file(workId, moving, title) {
         if (filing || !owns()) return;

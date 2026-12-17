@@ -1571,6 +1571,19 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.evaluate(self._COUNT_FILINGS_AND_HOLD_REFRESH_JS)
         return server, page, collector
 
+    def test_folder_library_rebuilt_picker_keeps_the_outcome_and_keyboard_focus(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        old_search = search.element_handle()
+        add.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        page.locator("#prks-folder-library-outcome", has_text="Added.").wait_for()
+        page.wait_for_function("() => document.activeElement?.id === 'prks-folder-library-search'")
+
     def _fail_held_refresh(self, page):
         page.wait_for_function("() => typeof window.__failRefresh === 'function'")
         page.evaluate("() => { const fail = window.__failRefresh; window.__failRefresh = null; fail(); }")
