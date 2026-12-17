@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import os
 import sys
 import threading
 import unittest
+from email.message import Message
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -162,6 +165,17 @@ class CspReportTests(unittest.TestCase):
             with self.subTest(content_type=content_type, expected=expected):
                 self.assertEqual(self.post(body, content_type)[0], expected)
         self.assertEqual(self.record.call_count, 0)
+
+    def test_a_body_that_ends_before_its_length_is_400_and_takes_no_budget(self) -> None:
+        data = json.dumps(LEGACY).encode()
+        headers = Message()
+        headers["Content-Type"] = "application/csp-report"
+        headers["Content-Length"] = str(len(data) + 10)
+        body = SimpleNamespace(settimeout=lambda _seconds: None, read1=io.BytesIO(data).read1)
+        response = csp_reports.csp_report(SimpleNamespace(headers=headers, body=body))  # type: ignore[arg-type]
+        self.assertEqual(response.status, 400)
+        self.assertEqual(self.record.call_count, 0)
+        self.assertEqual(csp_reports._BUDGET._used, 0)
 
     def test_reports_past_the_minute_budget_are_answered_and_not_recorded(self) -> None:
         now = [0.0]

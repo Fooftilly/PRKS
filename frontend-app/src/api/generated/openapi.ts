@@ -19554,7 +19554,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not a report. */
+            /** @description Not a report, or the body ended before Content-Length. */
             400: {
                 headers: {
                     [name: string]: unknown;

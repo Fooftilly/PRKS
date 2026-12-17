@@ -17558,7 +17558,7 @@
             }
           },
           "400": {
-            "description": "Not a report.",
+            "description": "Not a report, or the body ended before Content-Length.",
             "content": {
               "text/plain": {
                 "schema": {

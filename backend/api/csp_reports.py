@@ -158,7 +158,7 @@ def csp_report(req: Request) -> Response:
         while len(data) < length:
             chunk = timed.read(length - len(data))
             if not chunk:
-                break
+                return error_response(400, "Bad Request")
             data.extend(chunk)
         found = directives(decode_json(bytes(data)), media_type)
     except UploadTimedOut:
@@ -190,7 +190,7 @@ _CONTRACT = Operation(
     "cspReport", "Receive a Content Security Policy violation report", "probes",
     {204: Reply("Received. Each report is one csp.violation event naming the directive, within the "
                 "per-process limit.", headers={"Cache-Control": Header("Always no-store.")}),
-     400: plain("Not a report."),
+     400: plain("Not a report, or the body ended before Content-Length."),
      408: plain("The body stalled."),
      411: plain("No Content-Length."),
      413: plain(f"Larger than {MAX_REPORT_BYTES} bytes."),
