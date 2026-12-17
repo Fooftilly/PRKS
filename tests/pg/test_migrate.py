@@ -481,6 +481,29 @@ class MigrateTests(EmptyDatabaseTestCase):
             finally:
                 self.admin_query(f"GRANT {privilege} TO {grantee}")
 
+    def test_a_refused_ledger_read_of_a_testing_start_migration_is_one_control_refusal(self) -> None:
+        from unittest import mock
+
+        import prks_app
+        from backend.db.config import DatabaseConfig
+        from backend.db.database import Database
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        migrate(self.conninfo)
+        web_db = Database(DatabaseConfig(conninfo=self.runtime_conninfo, role="web", pool_min=0))
+        self.addCleanup(web_db.close)
+        (owner,) = self.query("SELECT current_user")[0]
+        self.admin_query(f'REVOKE SELECT ON prks.schema_migrations FROM "{owner}"')
+        self.addCleanup(self.admin_query, f'GRANT SELECT ON prks.schema_migrations TO "{owner}"')
+        with mock.patch.object(security_events, "record") as record, \
+                self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()) as err:
+            prks_app.schema_on_start(web_db, self.conninfo, testing=True)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("Creating prks.schema_migrations failed.", err.getvalue())
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                       reason="database_privilege", actor=None, library=None)
+
     def test_migrate_refuses_until_the_runtime_group_exists(self) -> None:
         from unittest import mock
 
