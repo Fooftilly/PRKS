@@ -548,7 +548,11 @@ describe('People route surface', () => {
     await flushView()
     expect(el.querySelector('.person-files-filter input')).toBe(input)
     expect(document.activeElement).toBe(input)
-    input.blur()
+    const result = el.querySelector<HTMLElement>('[data-work-id] a, [data-work-id] button')!
+    result.focus()
+    await flushView()
+    expect(el.querySelector('.person-files-filter input')).toBe(input)
+    result.blur()
     await flushView()
     expect(el.querySelector('.person-files-filter')).toBeNull()
   })

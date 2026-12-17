@@ -486,6 +486,7 @@ useWorkCardCollection(worksHost, {
             class="person-profile__works"
             :class="{ 'person-profile__works--editing': projection.worksEditing }"
             aria-labelledby="person-profile-works-heading"
+            v-on="fileFilterFocus.section"
           >
             <div class="person-profile__works-head">
               <h2 ref="filesHeading" tabindex="-1" id="person-profile-works-heading" class="person-profile__works-title">{{ t('people.detail.linkedFiles') }}</h2>
@@ -516,7 +517,7 @@ useWorkCardCollection(worksHost, {
             <PrksNameFilter
               v-if="person.works.length > 2 || fileQuery || fileFilterFocus.held.value"
               v-model="fileQuery"
-              v-on="fileFilterFocus.listeners"
+              v-on="fileFilterFocus.filter"
               :input-id="fileFilterId"
               class="person-files-filter"
               :label="t('folders.library.searchFiles')"
