@@ -8,7 +8,7 @@ logs and the contract for security events (ASVS 16.1.1).
 
 | Store | Written by | Content | Where | Access | Retention |
 | --- | --- | --- | --- | --- | --- |
-| Security events | `serve`, `worker`, `admin` | One JSON line per event (below) | stderr, and `<data root>/prks-security.log` once the process has proven the root belongs to its database | File mode 0600, owned by the PRKS user; a regular file with one name | One file per UTC day; `PRKS_SECURITY_LOG_RETENTION_DAYS` copies (default 90, 1 to 3650), all within `PRKS_SECURITY_LOG_MAX_BYTES` (below) |
+| Security events | `serve`, `worker`, `admin`, `migrate` | One JSON line per event (below) | stderr, and `<data root>/prks-security.log` once the process has proven the root belongs to its database (`migrate`: stderr only) | File mode 0600, owned by the PRKS user; a regular file with one name | One file per UTC day; `PRKS_SECURITY_LOG_RETENTION_DAYS` copies (default 90, 1 to 3650), all within `PRKS_SECURITY_LOG_MAX_BYTES` (below) |
 | Error log | `serve` | Metadata-only `key=value` lines from `ERROR` up (`PRKS_LOG_FILE_LEVEL`) | `PRKS_LOG_FILE`, default `<data root>/prks-errors.log` | File mode 0600 | One file per day; `PRKS_LOG_RETENTION_DAYS` copies (default 7) |
 | Process log | every role | Metadata-only lines from `PRKS_LOG_LEVEL` up | stderr | The operator's process supervisor | The supervisor's |
 | Diagnostics | `serve` | Aggregate request timings (Settings, Diagnostics) | Memory only | Library owner | Until restart or reset |
@@ -32,7 +32,7 @@ client addresses, passwords, tokens or exception text
 | `time` | yes | UTC, milliseconds |
 | `event` | yes | One name from the table below |
 | `outcome` | yes | `success`; `failure` (attempted, did not succeed); `refused` (a control refused it before it ran) |
-| `process` | yes | `web`, `worker` or `admin` |
+| `process` | yes | `web`, `worker`, `admin` or `migrate` |
 | `reason` | no | A fixed code, such as `invalid_credentials` or `forbidden` |
 | `actor` | no | The account id that acted, or that a sign-in named (also when it was throttled). Absent for an unknown login name; for a sign-in with a login name or password that is not well formed, which PRKS refuses before any account lookup or attempt limit; for a database failure before the account was known; and for operator commands |
 | `target` | no | The account id an operator or owner command acted on, or the passkey id of a passkey change. Absent for `end-sessions --all` |
