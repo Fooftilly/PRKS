@@ -35,6 +35,57 @@ function fields(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('Processing queue page', () => {
+  it('steps through drafts independently of selection and keeps the next file after removal', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b', 'c'].map(id => processingItemRow({ id, original_filename: id + '.pdf' })),
+      nextCursor: null,
+    })
+    const queue = new ProcessingQueue(api)
+    const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    const back = view.get('[data-processing-previous]')
+    const next = view.get('[data-processing-next]')
+    expect(back.attributes('disabled')).toBeDefined()
+    const title = view.get('[data-processing-item-id="a"] [data-field="title"]')
+    await title.setValue('My edited title')
+    await view.get('.processing-review__row input').setValue(true)
+    expect((view.get('[data-processing-select-all]').element as HTMLInputElement).indeterminate).toBe(true)
+    await next.trigger('click')
+    expect(view.get('[data-processing-position]').text()).toBe('2 / 3')
+    expect(view.get('[aria-current="true"]').text()).toContain('b.pdf')
+    queue.state.items.splice(1, 1)
+    await flushPromises()
+    expect(view.get('[aria-current="true"]').text()).toContain('c.pdf')
+    expect(next.attributes('disabled')).toBeDefined()
+    await back.trigger('click')
+    expect((title.element as HTMLInputElement).value).toBe('My edited title')
+    expect([...queue.state.selected]).toEqual(['a'])
+    view.unmount()
+  })
+
+  it('hands focus to the other step button when one end is reached', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b'].map(id => processingItemRow({ id, original_filename: id + '.pdf' })),
+      nextCursor: null,
+    })
+    const queue = new ProcessingQueue(api)
+    const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] }, attachTo: document.body })
+    await flushPromises()
+    const back = view.get<HTMLButtonElement>('[data-processing-previous]').element
+    const next = view.get<HTMLButtonElement>('[data-processing-next]').element
+    next.focus()
+    next.click()
+    await flushPromises()
+    expect(next.disabled).toBe(true)
+    expect(document.activeElement).toBe(back)
+    back.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(next)
+    view.unmount()
+  })
+
   for (const outcome of ['saved', 'failed', 'edited'] as const) {
     it('imports only a successfully saved, unchanged draft (' + outcome + ')', async () => {
       const { api } = deferredImports()

@@ -1739,8 +1739,11 @@ export interface MessageParams {
   'processing.queue.loadFailed': never
   'processing.queue.mergeInto': { work: string | number }
   'processing.queue.mergeIntoButton': never
+  'processing.queue.next': never
   'processing.queue.onlyPdf': never
   'processing.queue.pickerLabel': never
+  'processing.queue.position': { current: string | number; total: string | number }
+  'processing.queue.previous': never
   'processing.queue.removeFailed': never
   'processing.queue.sameFileAs': never
   'processing.queue.saveFailed': never
