@@ -1068,7 +1068,7 @@ Above the sessions, in session mode only, **Passkeys** lists the account's passk
 
 **Export** is the BibTeX/BibLaTeX field toggles plus Restore export defaults, with two fields per row on phones and three from 800 px. Below 300 px the fields stack. Labels wrap inside their own buttons. A compact "N of M fields included" summary sits above the toggle grid and is derived from the existing toggle `aria-checked` state — it is not a second source of truth. A **Metadata lookup** section below it names the service each Look up button asks (Crossref for a DOI, Open Library for an ISBN) and says the request goes from the server, once per click.
 
-**Backup** keeps the full existing verified backup/restore workflow (progress, cancel, verify, the separate RESTORE confirmation modal) unchanged, but visually separates "Create backup" from "Restore backup" with headings and a rule instead of one undifferentiated block.
+**Backup** keeps the full existing verified backup/restore workflow (progress, cancel, verify, the separate RESTORE confirmation modal) unchanged, but visually separates "Create backup" from "Restore backup" with headings and a rule. Choose file and Verify share a row. Verification requires a selection. The full filename wraps below the actions, and clearing the selection also clears the verified summary and returns focus to Choose file.
 
 **Maintenance** groups PDF text index rebuild and PDF linearization behind a short "these tools are normally unnecessary" intro and ordinary secondary-button styling — no danger treatment, no additional maintenance tools beyond what already existed.
 
