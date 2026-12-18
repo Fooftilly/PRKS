@@ -976,6 +976,13 @@ const handlers = sw.createHandlers({
         self.assertEqual(json.loads(body), {"error": "internal_error"})
         assert_own_answer_headers(self, headers)
 
+    def test_a_request_whose_thread_cannot_start_gets_a_500_with_the_security_headers(self):
+        with mock.patch.object(asgi._Workers, "submit", side_effect=RuntimeError("can't start new thread")):
+            status, body, headers = self.request("GET", "/healthz")
+        self.assertEqual(status, 500)
+        self.assertEqual(json.loads(body), {"error": "internal_error"})
+        assert_own_answer_headers(self, headers)
+
     def test_a_long_request_target_is_414_not_431(self):
         # The request line counts toward the head as well; it is checked first.
         path = "/healthz?" + "a" * 66000
@@ -1250,7 +1257,7 @@ class ShutdownTests(unittest.TestCase):
             try:
                 conn.request("GET", "/slow")
                 response = conn.getresponse()
-                result.append((response.status, response.read()))
+                result.append((response.status, response.read(), {k.lower(): v for k, v in response.getheaders()}))
                 return
             except ConnectionRefusedError:
                 time.sleep(0.05)
@@ -1272,7 +1279,7 @@ class ShutdownTests(unittest.TestCase):
             httpd.shutdown()  # waits for serving to end
             took = time.monotonic() - began
             client.join(10)
-        self.assertEqual(result, [(200, b"slow")])
+        self.assertEqual([answer[:2] for answer in result], [(200, b"slow")])
         self.assertGreater(took, 0.5, "the stop did not wait for the request in flight")
         self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
 
@@ -1289,7 +1296,13 @@ class ShutdownTests(unittest.TestCase):
             took = time.monotonic() - began
             client.join(10)
         self.assertLess(took, 4, "the stop waited past its grace for a request")
-        self.assertNotEqual(result, [(200, b"slow")])
+        self.assertEqual(len(result), 1)
+        if isinstance(result[0], tuple):  # the stop answered before it closed the connection
+            status, body, headers = result[0]
+            self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
+            assert_own_answer_headers(self, headers)
+        else:
+            self.assertIsInstance(result[0], OSError)
         self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
 
     def test_repeated_servers_leave_no_request_threads_behind(self):

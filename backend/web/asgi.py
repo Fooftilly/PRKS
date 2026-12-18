@@ -465,18 +465,30 @@ class PrksAsgiApp:
                 return
             receiver.start_serving()
             started = False
+            failed = False
 
             async def tracked(message: Message) -> None:
                 nonlocal started
+                if failed:  # a request thread that outlived its task must not start a second answer
+                    raise BrokenPipeError("the request already failed")
                 started = True
                 await send(message)
 
+            async def answer_failure() -> None:
+                # Uvicorn's own 500 for a request that ends before its answer is bare.
+                nonlocal failed
+                if not started:
+                    failed = True
+                    await _send_own_answer(send, 500, _FAILED_BODY, https=scope.get("scheme") == "https")
+
             try:
                 await self._serve(scope, receiver, tracked)
+            except BaseException:  # a thread that cannot start, or a stop past its grace
+                await answer_failure()
+                raise
             finally:
                 self._slots.release()
-            if not started:  # the request failed before its answer; Uvicorn's own 500 is bare
-                await _send_own_answer(send, 500, _FAILED_BODY, https=scope.get("scheme") == "https")
+            await answer_failure()
         finally:
             self._admitted -= 1
             watch.cancel()

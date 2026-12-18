@@ -99,26 +99,23 @@ def profile_image(req: Request) -> Response:
 
     person_id = unquote(req.params["person_id"])
     database, ctx = req.actor
-    row = person_commands.detail(database, ctx, person_id)
-    if not row:
-        return error_response(404, "Person not found")
-    url = (row.get("image_url") or "").strip()
-    if not url:
-        return error_response(404, "Profile image not available")
     store = objects(req)
     # Only the PRKS page or the user may make PRKS fetch, even uncached.
     may_fetch = req.page_or_user_fetch()
+    # Fetch only the URL read with the miss: one cleared since an earlier read has no portrait to stand for.
+    url = ""
     try:
-        cached = person_commands.portrait(database, ctx, store, person_id)
+        source, cached = person_commands.portrait(database, ctx, store, person_id)
         if cached is not None:
             return image_response(cached["body"], cached["subtype"])
-        if not may_fetch:
+        url = source.strip()
+        if not may_fetch or not url:
             return error_response(404, "Profile image not available")
         if req.same_origin_fetch():
             # ``fetch_and_prepare`` is looked up when called, so the module's
             # binding is the one used.
             fresh = person_commands.cache_portrait(database, ctx, store, person_id,
-                                                   lambda source: fetch_and_prepare(source))
+                                                   lambda address: fetch_and_prepare(address))
         else:
             fresh = _uncached(url)
     except LookupError:
@@ -129,7 +126,7 @@ def profile_image(req: Request) -> Response:
         if exc.refusal not in (Refusal.FORBIDDEN, Refusal.LIBRARY_EPOCH_CHANGED):
             raise
         record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
-        if not may_fetch:
+        if not url:  # no source was read with a miss
             return error_response(404, "Profile image not available")
         fresh = _uncached(url)
     if fresh is None:

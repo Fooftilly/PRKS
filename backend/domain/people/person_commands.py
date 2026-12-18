@@ -22,7 +22,7 @@ reference and records a cleanup claim in the same transaction.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Callable, Optional, TypeVar
+from typing import Any, Callable, NamedTuple, Optional, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.db.errors import ConstraintViolationError
@@ -153,33 +153,43 @@ def merge_persons(db: Database, ctx: RequestContext, source_id: str, target_id: 
 
 
 # -- Portraits -----------------------------------------------------------------
-def portrait(db: Database, ctx: RequestContext, objects: StorageBackend,
-             person_id: str) -> Optional[dict[str, Any]]:
-    """The cached portrait: its bytes, subtype, hash and size; ``None`` when none is cached.
+class PortraitRead(NamedTuple):
+    """The Person's ``image_url`` ("" for none) and its cached portrait, from one snapshot."""
 
-    Raises ``LookupError`` when there is no such Person. A reference whose
-    bytes are gone, or not the recorded size and hash, reads as ``None`` (the
-    caller fetches again); the bytes are read with a bound, never whole.
+    source: str
+    cached: Optional[dict[str, Any]]
+
+
+def portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_id: str) -> PortraitRead:
+    """The Person's ``image_url`` and cached portrait: bytes, subtype, hash and size.
+
+    ``cached`` is ``None`` when none is cached. Raises ``LookupError`` when
+    there is no such Person. A reference whose bytes are gone, or not the
+    recorded size and hash, reads as ``None`` (the caller fetches again); the
+    bytes are read with a bound, never whole.
     """
     def read(scope: LibraryScope) -> Any:
-        if portraits.source(scope, person_id) is None:
+        url = portraits.source(scope, person_id)
+        if url is None:
             return portraits.NOT_FOUND
-        return portraits.current(scope, person_id)
+        return url, portraits.current(scope, person_id)
 
     found = library_query(db, ctx, read)
     if found == portraits.NOT_FOUND:
         raise LookupError(found)
-    if not isinstance(found, portraits.Portrait):
-        return None
+    url, current = found
+    if not isinstance(current, portraits.Portrait):
+        return PortraitRead(url, None)
     try:
-        with objects.open_read(found.key) as handle:
-            body = handle.read(found.size + 1)
+        with objects.open_read(current.key) as handle:
+            body = handle.read(current.size + 1)
     except (OSError, StorageObjectError):
-        return None
+        return PortraitRead(url, None)
     subtype = identify_cached_portrait_subtype(body)
-    if len(body) != found.size or subtype is None or hashlib.sha256(body).hexdigest() != found.sha256:
-        return None
-    return {"body": body, "subtype": subtype, "content_sha256": found.sha256, "byte_size": found.size}
+    if len(body) != current.size or subtype is None or hashlib.sha256(body).hexdigest() != current.sha256:
+        return PortraitRead(url, None)
+    return PortraitRead(url, {"body": body, "subtype": subtype, "content_sha256": current.sha256,
+                              "byte_size": current.size})
 
 
 def cache_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_id: str,
