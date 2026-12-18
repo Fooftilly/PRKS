@@ -381,23 +381,45 @@ class StorageTests(unittest.TestCase):
                 return fake.request(method, path, body)
 
         reserved = ci_stats._Reserved(SharedQuota(), reserve)  # type: ignore[arg-type]
-        with self.assertRaises(ci_stats.QuotaReserve):
-            collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC), ci_stats.JOB_READS["app"],
-                        ci_stats.CLASS_READS["app"])
+        records, gaps = collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC),
+                                    ci_stats.JOB_READS["app"], ci_stats.CLASS_READS["app"])
+        self.assertTrue(reserved.reached)
         # Another workflow reading with the same quota still has the reserve, less the last request.
         self.assertEqual(shared["remaining"], reserve - 1)
+        # The day keeps the runs read before the reserve; the rest are gaps.
+        self.assertEqual(len(records), len(runs))
+        self.assertTrue(any(record["jobs"] for record in records))
+        self.assertGreater(gaps["unread"], 0)
+        self.assertFalse(ci_stats.is_complete(gaps))
+
+    def test_a_run_listing_cut_short_by_the_reserve_stores_no_day(self):
+        class Low:
+            usage = types.SimpleNamespace(total=0)
+            reader = types.SimpleNamespace(low=lambda floor: True)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                raise AssertionError(path)
+
+        with self.assertRaises(ci_stats.QuotaReserve):
+            collect_day(ci_stats._Reserved(Low(), 100), REPO, DAY,  # type: ignore[arg-type]
+                        datetime(2026, 12, 18, 6, tzinfo=UTC), 10, 10)
 
     def test_a_quota_reserve_keeps_the_days_already_collected(self):
-        for stop_at, kept in ((2, ["2026-12-08.json"]), (1, [])):
+        # (call that meets the reserve, whether it was still listing runs, days stored)
+        for stop_at, listing, kept in ((2, True, ["2026-12-08.json"]), (1, True, []),
+                                       (2, False, ["2026-12-08.json", "2026-12-09.json"])):
             calls: list[date] = []
 
-            def collect(client, repo, day, now, reads, class_reads, calls=calls, stop_at=stop_at):
+            def collect(client, repo, day, now, reads, class_reads, calls=calls, stop_at=stop_at,
+                        listing=listing):
                 calls.append(day)
                 if len(calls) == stop_at:
-                    raise ci_stats.QuotaReserve("reserve")
+                    if listing:
+                        raise ci_stats.QuotaReserve("GET", "actions/runs", 100)
+                    client.reached = True
                 return [], NO_GAPS
 
-            with self.subTest(stop_at=stop_at), tempfile.TemporaryDirectory() as out, \
+            with self.subTest(stop_at=stop_at, listing=listing), tempfile.TemporaryDirectory() as out, \
                     mock.patch.object(ci_stats, "collect_day", collect), \
                     mock.patch.object(ci_stats.GitHubClient, "from_env", return_value=mock.Mock(usage={})), \
                     mock.patch.object(ci_stats.github_api, "emit_usage"), \
@@ -482,7 +504,7 @@ def _step_script(job: str, name: str) -> str:
 
 
 def _gnu_store_tools() -> bool:
-    """The store step runs on Ubuntu: it needs GNU ``date -d`` and ``cp --no-clobber``."""
+    """The workflow steps run on Ubuntu: they need GNU ``date -d`` and ``cp --no-clobber``."""
     with tempfile.TemporaryDirectory() as folder:
         source, target = Path(folder, "source"), Path(folder, "target")
         source.mkdir()
@@ -545,7 +567,7 @@ class DataBranchScriptTests(unittest.TestCase):
             **self.git_env,
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(self.temp),
             "DATA_BRANCH": "ci-stats", "RETAIN_DAYS": str(ci_stats.RETAIN_DAYS), "GITHUB_RUN_ID": "1",
-            "GITHUB_REPOSITORY": REPO,
+            "GITHUB_REPOSITORY": REPO, "GITHUB_OUTPUT": str(self.temp / "output.txt"),
             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.remote.as_uri()}.insteadOf",
             "GIT_CONFIG_VALUE_0": f"https://github.com/{REPO}.git",
         }
@@ -575,6 +597,7 @@ class DataBranchScriptTests(unittest.TestCase):
     def _paths(days: list[date]) -> list[str]:
         return sorted(path for day in days for path in day_paths(day))
 
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_the_listing_reads_the_branch_not_a_tag_of_the_same_name(self):
         work = self.root / "checkout"
         self._git(self.root, "init", "--quiet", str(work))
@@ -582,8 +605,26 @@ class DataBranchScriptTests(unittest.TestCase):
         self._run(_step_script("collect", "List the days the data branch holds"), work)
         stored = (self.temp / "stored.txt").read_text(encoding="utf-8").split()
         self.assertEqual(sorted(stored), sorted(path for day in self.kept for path in day_paths(day)))
+        self.assertEqual((self.temp / "output.txt").read_text(encoding="utf-8"), "expired=false\n")
 
-    @unittest.skipUnless(_STORE_TOOLS, "the store step needs GNU date and cp, as on Ubuntu runners")
+    def _add_to_branch(self, day: date) -> None:
+        clone = self.root / f"add-{day}"
+        self._git(self.root, "clone", "--quiet", "--branch", "ci-stats", self.remote.as_uri(), str(clone))
+        self._write(clone, day)
+        self._git(clone, "add", "--all")
+        self._git(clone, "commit", "--quiet", "-m", "old")
+        self._git(clone, "push", "--quiet", "origin", "HEAD:refs/heads/ci-stats")
+
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
+    def test_the_listing_reports_expired_days(self):
+        self._add_to_branch(self.kept[0] - timedelta(days=ci_stats.RETAIN_DAYS))
+        work = self.root / "checkout"
+        self._git(self.root, "init", "--quiet", str(work))
+        self._git(work, "remote", "add", "origin", self.remote.as_uri())
+        self._run(_step_script("collect", "List the days the data branch holds"), work)
+        self.assertEqual((self.temp / "output.txt").read_text(encoding="utf-8"), "expired=true\n")
+
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_the_store_keeps_the_branch_days_beside_a_tag_and_a_branch_of_similar_name(self):
         self._write(self.temp / "ci-stats", self.new)
         self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
@@ -591,14 +632,28 @@ class DataBranchScriptTests(unittest.TestCase):
         self.assertEqual(self._git(self.root, "--git-dir", str(self.remote), "rev-list", "--count",
                                    "refs/heads/ci-stats").strip(), "1")
 
-    @unittest.skipUnless(_STORE_TOOLS, "the store step needs GNU date and cp, as on Ubuntu runners")
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
+    def test_a_night_without_new_days_still_drops_expired_days(self):
+        self._add_to_branch(self.kept[0] - timedelta(days=ci_stats.RETAIN_DAYS))
+        self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
+        self.assertEqual(self._branch_files(), self._paths(self.kept))
+
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
+    def test_an_unchanged_branch_is_not_pushed_again(self):
+        head = self._git(self.root, "--git-dir", str(self.remote), "rev-parse", "refs/heads/ci-stats")
+        output = self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
+        self.assertIn("already holds exactly the kept days", output)
+        self.assertEqual(self._git(self.root, "--git-dir", str(self.remote), "rev-parse", "refs/heads/ci-stats"),
+                         head)
+
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_the_first_store_creates_the_branch(self):
         self._git(self.root, "--git-dir", str(self.remote), "update-ref", "-d", "refs/heads/ci-stats")
         self._write(self.temp / "ci-stats", self.new)
         self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
         self.assertEqual(self._branch_files(), self._paths([self.new]))
 
-    @unittest.skipUnless(_STORE_TOOLS, "the store step needs GNU date and cp, as on Ubuntu runners")
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_a_branch_that_moves_before_the_push_is_read_again(self):
         moved = self.root / "moved"
         self._git(self.root, "clone", "--quiet", "--branch", "ci-stats", self.remote.as_uri(), str(moved))
@@ -624,6 +679,7 @@ class DataBranchScriptTests(unittest.TestCase):
         self.assertEqual(self._branch_files(), self._paths([late, *self.kept, self.new]))
 
 
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_the_fixture_leaves_the_callers_index_alone(self):
         caller = self.root / "caller"
         subprocess.run(["git", "init", "--quiet", str(caller)], env=self.git_env, check=True, capture_output=True)

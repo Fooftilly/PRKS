@@ -174,21 +174,30 @@ class _Metered:
             self.left -= max(1, after - before) if before is not None and after is not None else 1
 
 
-class QuotaReserve(Exception):
+class QuotaReserve(ApiError):
     """The shared quota is down to the reserve that other workflows need."""
+
+    def __init__(self, method: str, path: str, reserve: int) -> None:
+        super().__init__(0, method, path, f"fewer than {reserve} requests left", kind="budget")
 
 
 class _Reserved:
-    """A client that stops before a request once the read token's last answer left fewer than ``reserve``."""
+    """A client that sends nothing more once the read token's last answer left fewer than ``reserve``.
+
+    The day being read keeps what it has: its other runs stay unread. A day
+    whose run listing is cut short is not stored.
+    """
 
     def __init__(self, client: GitHubClient, reserve: int) -> None:
         self._client = client
         self._reserve = reserve
         self.usage = client.usage
+        self.reached = False
 
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        if self._client.reader.low(self._reserve):
-            raise QuotaReserve(f"fewer than {self._reserve} requests left before {method} {path}")
+        if self.reached or self._client.reader.low(self._reserve):
+            self.reached = True
+            raise QuotaReserve(method, path, self._reserve)
         return self._client.request(method, path, body)
 
 
@@ -452,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
                 records, gaps = collect_day(reserved, repo, day, now, JOB_READS[credential],
                                             CLASS_READS[credential])
             except QuotaReserve:
-                print(f"::warning title=CI statistics::API quota at its reserve at {day}; "
+                print(f"::warning title=CI statistics::API quota at its reserve while listing {day}; "
                       f"{written} days collected, later days wait for the next run")
                 break
             except ApiError as error:
@@ -465,6 +474,10 @@ def main(argv: list[str] | None = None) -> int:
             write_day(args.out, day, records, gaps)
             written += 1
             print(f"{day}: {len(records)} runs, {'complete' if is_complete(gaps) else f'incomplete {gaps}'}")
+            if reserved.reached:
+                print(f"::warning title=CI statistics::API quota at its reserve at {day}; its unread runs "
+                      f"are counted as gaps, later days wait for the next run")
+                break
     finally:
         github_api.emit_usage(client.usage, "ci_stats collect")
     return 0
