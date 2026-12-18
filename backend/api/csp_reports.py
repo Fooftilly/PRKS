@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from typing import Any, Optional
 
-from backend.api_contract.operation import Header, Operation, Param, Reply, body, plain
+from backend.api_contract.operation import Operation, Param, Reply, body, plain
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.web.dispatch import decode_json
@@ -182,7 +182,7 @@ def csp_report(req: Request) -> Response:
     for name in found:
         if _BUDGET.take():
             security_events.record(Event.CSP_VIOLATION, Outcome.REFUSED, reason=name)
-    return Response(204, [("Cache-Control", "no-store")], b"")
+    return Response(204)
 
 
 _DIRECTIVE_TEXT = {"type": "string"}
@@ -201,7 +201,7 @@ REPORT_LIST = {
 _CONTRACT = Operation(
     "cspReport", "Receive a Content Security Policy violation report", "probes",
     {204: Reply("Received. Each report is one csp.violation event naming the directive, within the "
-                "per-process limit.", headers={"Cache-Control": Header("Always no-store.")}),
+                "per-process limit."),
      400: plain("Not a report, an invalid or conflicting Content-Length, or the body ended before Content-Length."),
      408: plain("The body stalled."),
      411: plain("No Content-Length."),

@@ -61,7 +61,8 @@ class RemoteImageRouteTests(ServerApiTestCase):
             first = self.image(THUMB)
         self.assertEqual((first.status, first.raw), (200, self.picture.body))
         self.assertIn("image/webp", first.header("Content-Type")[0])
-        self.assertEqual(first.header("Cache-Control"), ["private, no-cache"])
+        self.assertEqual(first.header("Cache-Control"), ["no-store"])
+        self.assertEqual(first.header("Content-Disposition"), ['attachment; filename="image.webp"'])
         etag = first.header("ETag")[0]
         self.assertEqual(fetch.call_args.args[0], THUMB)
         self.assertEqual(self.saved(), {THUMB})
