@@ -6,6 +6,7 @@
   "theTarget": "the target",
   "keep": "File to keep",
   "search": "Search file…",
+  "listFailed": "Could not load files.",
   "noResults": "No results found",
   "reading": "Reading what the merge would change…",
   "goesAway": "Goes away",

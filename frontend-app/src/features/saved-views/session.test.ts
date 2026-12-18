@@ -578,15 +578,27 @@ describe('Saved View detail route', () => {
     const mainHost = host()
     const otherHost = host()
     const failedHost = host()
+    const failed = owner('third')
+    failed.state.generation = 1
+    window.prksNavigate = vi.fn()
     presentSavedViewDetail({ owner: main, host: mainHost, availability: 'not-found', viewId: 'gone', generation: 3 })
     presentSavedViewDetail({ owner: other, host: otherHost, availability: 'ready', view: VIEW, rows: [{ id: 'w2' }], generation: 1 })
-    presentSavedViewDetail({ owner: owner('third'), host: failedHost, availability: 'error', viewId: 'SV 1', generation: 1 })
+    presentSavedViewDetail({ owner: failed, host: failedHost, availability: 'error', viewId: 'SV 1', generation: 1 })
     expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('Saved View not found.')
     expect(mainHost.querySelector('a[href="#/views"]')).not.toBeNull()
     expect(failedHost.querySelector('[data-prks-saved-view-load-error] .prks-page-title')?.textContent).toBe(
       'Could not load Saved View.',
     )
     expect(failedHost.querySelector('[data-prks-saved-view-not-found]')).toBeNull()
+    const retry = failedHost.querySelector<HTMLButtonElement>('[data-prks-saved-view-load-error] button')!
+    expect(mainHost.querySelector('[data-prks-saved-view-not-found] button')).toBeNull()
+    retry.click()
+    expect(window.prksNavigate).toHaveBeenCalledWith('#/views/SV%201', { tabId: 'third', replace: true })
+    await Promise.resolve()
+    await nextTick()
+    failed.state.generation++
+    retry.click()
+    expect(window.prksNavigate).toHaveBeenCalledTimes(1)
     expect(mainHost.querySelector('[data-work-id="w2"]')).toBeNull()
     presentSavedViewDetail({ owner: main, host: mainHost, availability: 'ready', view: VIEW, rows: [{ id: 'late' }], generation: 2 })
     await nextTick()

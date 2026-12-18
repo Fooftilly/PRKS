@@ -117,6 +117,36 @@ afterEach(() => {
 })
 
 describe('Merge dialog', () => {
+  it('keeps a failed file list distinct from no matches and retries the current query', async () => {
+    stubs().prksOfflineWorksBrowseFetch = vi.fn().mockRejectedValue(new Error('unavailable'))
+    const fallback = vi.fn().mockResolvedValue([])
+    const consume = vi.fn().mockReturnValue({ message: 'Unavailable' })
+    vi.stubGlobal('fetchWorks', fallback)
+    vi.stubGlobal('prksConsumeApiError', consume)
+    try {
+      await open()
+      const input = document.querySelector<HTMLInputElement>('#work-merge-target-search')!
+      input.value = TARGET.title
+      input.dispatchEvent(new Event('input'))
+      await flush()
+      expect(consume).toHaveBeenCalledWith(fallback.mock.calls[0]![0].errorOwner)
+      expect(document.body.textContent).toContain('Could not load files')
+      expect(document.body.textContent).not.toContain('No results found')
+      consume.mockReturnValue(null)
+      fallback.mockResolvedValue([SOURCE, TARGET])
+      const retry = document.querySelector<HTMLButtonElement>('[data-prks-role="merge-retry"]')!
+      retry.focus()
+      retry.click()
+      await flush()
+      expect(input.value).toBe(TARGET.title)
+      expect(document.activeElement).toBe(input)
+      expect(document.querySelector('[data-work-id]')?.getAttribute('data-work-id')).toBe(TARGET.id)
+      expect(document.querySelector('#work-merge-read-error')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('opens for a file and lists every other file as the one to keep', async () => {
     await open()
     expect(stubs().openModal).toHaveBeenCalledWith('work-merge-modal', undefined)
