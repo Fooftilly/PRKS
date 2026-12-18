@@ -1293,26 +1293,39 @@ body {
     background: var(--border-strong);
 }
 
-/* Widen only the centre grip so controls along the rest of each edge stay reachable. */
 .prks-splitter { touch-action: none; }
 .prks-splitter::before {
     --grip-color: var(--text-tertiary);
-    width: 44px;
-    height: 64px;
-    pointer-events: auto;
-    background: linear-gradient(var(--grip-color) 0 0) center / 4px 36px no-repeat;
+    width: 4px;
+    height: 36px;
+    background: var(--grip-color);
 }
 .prks-splitter--horizontal::before {
-    width: 64px;
-    height: 44px;
-    background-size: 36px 4px;
+    width: 36px;
+    height: 4px;
 }
 
-/* A pane header may start directly below a horizontal divider where a
-   nested split meets it. Keep the 44px hit area above those drag handles. */
-.prks-splitter--horizontal:has(+ .prks-workspace-split)::before {
-    transform: translate(-50%, calc(-100% + 6px));
-    background-position: center bottom 4px;
+/* Widen only the centre grip so controls along the rest of each edge stay reachable. */
+@media (any-pointer: coarse) {
+    .prks-splitter::before {
+        width: 44px;
+        height: 64px;
+        border-radius: 0;
+        pointer-events: auto;
+        background: linear-gradient(var(--grip-color) 0 0) center / 4px 36px no-repeat;
+    }
+    .prks-splitter--horizontal::before {
+        width: 64px;
+        height: 44px;
+        background-size: 36px 4px;
+    }
+
+    /* A pane header may start directly below a horizontal divider where a
+       nested split meets it. Keep the 44px hit area above those drag handles. */
+    .prks-splitter--horizontal:has(+ .prks-workspace-split)::before {
+        transform: translate(-50%, calc(-100% + 6px));
+        background-position: center bottom 4px;
+    }
 }
 
 .prks-splitter:hover::before,
@@ -11740,6 +11753,27 @@ textarea[data-prks-autosize="1"] {
     background: var(--surface-muted);
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
+}
+
+/* Match the workspace splitter: a 44px touch grip around the centre only. */
+@media (any-pointer: coarse) {
+    .document-view--work .work-split-handle {
+        position: relative;
+        z-index: 4;
+    }
+    .document-view--work .work-split-handle::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 64px;
+        height: 44px;
+        transform: translate(-50%, -50%);
+    }
+    .document-view--work:has(.work-workspace--side) .work-split-handle::before {
+        width: 44px;
+        height: 64px;
+    }
 }
 
 .document-view--work .work-split-handle-grip {
