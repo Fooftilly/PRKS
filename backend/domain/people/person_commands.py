@@ -165,8 +165,11 @@ def portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_
 
     ``cached`` is ``None`` when none is cached. Raises ``LookupError`` when
     there is no such Person. A reference whose bytes are gone, or not the
-    recorded size and hash, reads as ``None`` (the caller fetches again); the
-    bytes are read with a bound, never whole.
+    recorded size and hash, reads as ``None`` (the caller fetches again) only
+    while a fresh read still names that reference and URL: an edit that
+    clears or replaces them can release the object before it is read. If the
+    reference changes twice, ``source`` is "" so nothing is fetched. The bytes
+    are read with a bound, never whole.
     """
     def read(scope: LibraryScope) -> Any:
         url = portraits.source(scope, person_id)
@@ -174,22 +177,37 @@ def portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_
             return portraits.NOT_FOUND
         return url, portraits.current(scope, person_id)
 
-    found = library_query(db, ctx, read)
-    if found == portraits.NOT_FOUND:
-        raise LookupError(found)
-    url, current = found
-    if not isinstance(current, portraits.Portrait):
-        return PortraitRead(url, None)
+    def lookup() -> tuple[str, Optional[portraits.Portrait]]:
+        found = library_query(db, ctx, read)
+        if found == portraits.NOT_FOUND:
+            raise LookupError(found)
+        return found
+
+    found = lookup()
+    for _ in range(2):
+        url, current = found
+        if current is None:
+            return PortraitRead(url, None)
+        cached = _read_portrait(objects, current)
+        if cached is not None:
+            return PortraitRead(url, cached)
+        again = lookup()
+        if again == found:  # the bytes are gone under an unchanged reference
+            return PortraitRead(url, None)
+        found = again
+    return PortraitRead("", None)
+
+
+def _read_portrait(objects: StorageBackend, current: portraits.Portrait) -> Optional[dict[str, Any]]:
     try:
         with objects.open_read(current.key) as handle:
             body = handle.read(current.size + 1)
     except (OSError, StorageObjectError):
-        return PortraitRead(url, None)
+        return None
     subtype = identify_cached_portrait_subtype(body)
     if len(body) != current.size or subtype is None or hashlib.sha256(body).hexdigest() != current.sha256:
-        return PortraitRead(url, None)
-    return PortraitRead(url, {"body": body, "subtype": subtype, "content_sha256": current.sha256,
-                              "byte_size": current.size})
+        return None
+    return {"body": body, "subtype": subtype, "content_sha256": current.sha256, "byte_size": current.size}
 
 
 def cache_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_id: str,
