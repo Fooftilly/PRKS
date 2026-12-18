@@ -49,8 +49,6 @@ STATIC_CONTENT_TYPES = {
     ".csl": "application/vnd.citationstyles.style+xml; charset=utf-8",
     ".xml": "application/xml; charset=utf-8",
 }
-# Non-fingerprinted JS/CSS must revalidate so users don't get stale app versions.
-_REVALIDATE_EXTS = frozenset({".css", ".js", ".map"})
 _LONG_CACHE_EXTS = frozenset({".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2"})
 
 
@@ -80,12 +78,10 @@ def cache_headers(path: str, *, setup: bool) -> list[tuple[str, str]]:
         # Browsers re-check the manifest often; no-cache caused a 304 storm in logs.
         return [("Cache-Control", "public, max-age=3600")]
     ext = os.path.splitext(path)[1].lower()
-    if ext in _REVALIDATE_EXTS:
-        # App bundles are stable paths (no content hash), so force revalidation.
-        return [("Cache-Control", "public, max-age=0, must-revalidate")]
     if ext in _LONG_CACHE_EXTS:
         return [("Cache-Control", "public, max-age=604800, immutable")]
-    return []
+    # Stable paths without a content hash: revalidate, so no stale app version runs.
+    return [("Cache-Control", "public, max-age=0, must-revalidate")]
 
 
 def serve_frontend(request: Request) -> Response:

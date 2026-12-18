@@ -308,6 +308,7 @@ class UvicornTransportTests(unittest.TestCase):
                         self.assertEqual(headers.get("cache-control"), "no-store")
                 status, body, headers = self.request("GET", "/engine.wasm")
                 self.assertEqual((status, body, headers.get("content-type")), (200, b"wasm", "application/wasm"))
+                self.assertEqual(headers.get("cache-control"), "public, max-age=0, must-revalidate")
 
     def test_static_files_carry_type_length_cache_and_last_modified(self):
         for path, content_type, cache in (
