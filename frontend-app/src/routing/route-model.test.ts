@@ -37,6 +37,20 @@ describe('route model', () => {
     expect(route.parentSection).toBe(ROUTE_META.work.sectionHash)
   })
 
+  it('keeps one project destination and drops ambiguous or invalid targets', () => {
+    for (const kind of ['link', 'question']) {
+      const hash = '#/projects/RP%201?' + kind + '=item-1'
+      const route = parseRoute(hash)
+      expect(route.params).toEqual({ projectId: 'RP 1', destination: { kind, id: 'item-1' } })
+      expect(route.canonicalHash).toBe(hash)
+    }
+    for (const query of ['link=', 'question=%23x', 'link=one&link=two', 'question=a&link=b']) {
+      const route = parseRoute('#/projects/RP-1?' + query)
+      expect(route.params).toEqual({ projectId: 'RP-1' })
+      expect(route.canonicalHash).toBe('#/projects/RP-1')
+    }
+  })
+
   it('parses a Research Project detail', () => {
     const route = parseRoute('#/projects/RP%201')
     expect(route.name).toBe('project-detail')
