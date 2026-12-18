@@ -155,25 +155,34 @@ class ContractCheckTests(unittest.TestCase):
         no_store = ("Cache-Control", "no-store")
         sandboxed = ("Content-Security-Policy", SANDBOXED_POLICY)
         page = ("Content-Security-Policy", CONTENT_SECURITY_POLICY)
-        self.check.check_sent("GET", "/api/folders", 200, [json_type, no_store, sandboxed])
-        self.check.check_sent("GET", "/api/docs", 200, [page_type, no_store, page])
+        self.check.check_private_sent("GET", "/api/folders", 200, [json_type, no_store, sandboxed])
+        self.check.check_private_sent("GET", "/api/docs", 200, [page_type, no_store, page])
         self.assertEqual(self.check.violations, [])
-        self.check.check_sent("GET", "/api/folders", 200, [json_type, sandboxed])
+        self.check.check_private_sent("GET", "/api/folders", 200, [json_type, sandboxed])
         private = ("Cache-Control", "private, no-cache")
-        self.check.check_sent("GET", "/api/folders", 200, [json_type, private, sandboxed])
-        self.check.check_sent("GET", "/api/folders", 200, [json_type, no_store, page])
-        self.check.check_sent("GET", "/api/docs", 200, [page_type, no_store, sandboxed])
+        self.check.check_private_sent("GET", "/api/folders", 200, [json_type, private, sandboxed])
+        self.check.check_private_sent("GET", "/api/folders", 200, [json_type, no_store, page])
+        self.check.check_private_sent("GET", "/api/docs", 200, [page_type, no_store, sandboxed])
         self.assertEqual(len(self.check.violations), 4, self.check.violations)
 
-    def test_an_admission_answer_must_be_no_store_and_sandboxed(self) -> None:
-        json_type = ("Content-Type", "application/json; charset=utf-8")
-        sandboxed = ("Content-Security-Policy", SANDBOXED_POLICY)
-        self.check.check_admission("GET", "/api/session", 401, [json_type, ("Cache-Control", "no-store"), sandboxed],
-                                   b'{"error": "not_authenticated"}')
-        self.assertEqual([v for v in self.check.violations if "Cache-Control" in v or "Security-Policy" in v], [])
-        self.check.check_admission("GET", "/api/session", 401, [json_type], b'{"error": "not_authenticated"}')
-        found = [v for v in self.check.violations if "Cache-Control" in v or "Security-Policy" in v]
-        self.assertEqual(len(found), 2, self.check.violations)
+    def test_refusals_and_unmatched_api_paths_must_be_no_store_and_sandboxed(self) -> None:
+        self.check.wrap(RouteTable(ROUTES))
+        for method, path, status in (("GET", "/api/no-such-family", 404), ("PUT", "/api/tags", 405),
+                                     ("GET", "/api/setup", 421), ("GET", "/api/session", 401)):
+            with self.subTest(path=path, status=status):
+                self.check.violations.clear()
+                sent = [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store"),
+                        ("Content-Security-Policy", SANDBOXED_POLICY)]
+                self.check.check_private_sent(method, path, status, sent)
+                self.assertEqual(self.check.violations, [])
+                self.check.check_private_sent(method, path, status, [])
+                self.assertEqual(len(self.check.violations), 2, self.check.violations)
+
+    def test_a_frontend_file_is_not_held_to_the_private_rule(self) -> None:
+        self.check.wrap(RouteTable(ROUTES))
+        self.check.check_private_sent("GET", "/", 200, [("Cache-Control", "no-store, max-age=0")])
+        self.check.check_private_sent("GET", "/js/app.js", 200, [])
+        self.assertEqual(self.check.violations, [])
 
     def test_the_restored_epoch_is_checked_on_the_answer_sent(self) -> None:
         self.check.wrap(RouteTable(ROUTES))

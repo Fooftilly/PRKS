@@ -155,7 +155,6 @@ class ContractCheck:
         def header(name: str) -> Optional[str]:
             return next((v for k, v in headers if k.lower() == name.lower()), None)
 
-        self._check_private(where, header)
         try:
             if not self._check_answer(where, operation, status, header, payload):
                 return
@@ -196,6 +195,18 @@ class ContractCheck:
             kind = "page" if page else "sandboxed"
             self.violations.append(f"{where}: Content-Security-Policy is not the {kind} policy")
 
+    def check_private_sent(self, method: str, path: str, status: int, headers: list[tuple[str, str]]) -> None:
+        """Any answer to an ``/api/`` path or a routed path, refusals and unmatched paths included."""
+        bare = path.split("?", 1)[0]
+        routed = self._table is not None and isinstance(self._table.resolve(method, bare), Match)
+        if not (routed or bare == "/api" or bare.startswith("/api/")):
+            return
+
+        def header(name: str) -> Optional[str]:
+            return next((v for k, v in headers if k.lower() == name.lower()), None)
+
+        self._check_private(f"{method} {bare} -> {status}", header)
+
     def check_sent(self, method: str, path: str, status: int, headers: list[tuple[str, str]]) -> None:
         """The headers the dispatcher adds, on the answer a client got from a routed path."""
         if self._table is None:
@@ -208,7 +219,6 @@ class ContractCheck:
         def header(name: str) -> Optional[str]:
             return next((v for k, v in headers if k.lower() == name.lower()), None)
 
-        self._check_private(where, header)
         reply = self._operation(match.route)["responses"].get(str(status))
         if reply is None:
             return  # reported by the route's own check
