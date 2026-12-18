@@ -496,7 +496,7 @@ describe('work research notes session', () => {
     const focus = ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-focus"]')!
     const refresh = vi.fn()
     const scrollTo = vi.fn()
-    const lines = { getScrollInfo: () => ({ top: 25 }), lineAtHeight: () => 1, heightAtLine: (line: number) => line * 20, scrollTo }
+    const lines = { getScrollInfo: () => ({ top: 25 }), lineAtHeight: () => 1, heightAtLine: (line: number) => line * 20, scrollTo, changeGeneration: () => 1 }
     const cm = Object.assign(document.createElement('div'), { className: 'CodeMirror', CodeMirror: { refresh, ...lines } })
     editor.after(cm)
     editor.value = 'Updated draft'
