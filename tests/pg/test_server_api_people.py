@@ -121,21 +121,50 @@ class PortraitTests(ServerApiTestCase):
             self.assertEqual(self.image(person_id).status, 200)
         self.assertIsNotNone(self.catalogued(person_id)["portrait_locator"])
 
-    def test_a_refused_cache_read_still_needs_a_request_from_the_page_or_the_user(self) -> None:
+    def test_a_refused_cache_read_fetches_nothing(self) -> None:
         from backend.domain.identity.authorization import AccessRefused, Refusal
 
         person_id = self.person("Raced", "Portrait", "https://example.invalid/r.jpg")
         path = f"/api/persons/{quote(person_id)}/profile-image"
-        # The grant ends between the Person read and the cache read.
-        refused = AccessRefused(Refusal.FORBIDDEN)
+        # No source was read with a miss, so there is no URL to fetch for any sender.
+        refused = AccessRefused(Refusal.LIBRARY_EPOCH_CHANGED)
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait) as fetch, \
                 mock.patch("backend.domain.people.person_commands.portrait", side_effect=refused):
-            for headers in NOT_PAGE_OR_USER_FETCHES:
+            for headers in (*NOT_PAGE_OR_USER_FETCHES, [("Sec-Fetch-Site", "none")],
+                            [("Sec-Fetch-Site", "same-origin")]):
                 with self.subTest(headers=headers):
                     self.assertEqual(self.call("GET", path, cookies=self.cookies, headers=headers).status, 404)
-            fetch.assert_not_called()
-            served = self.call("GET", path, cookies=self.cookies, headers=[("Sec-Fetch-Site", "none")])
-            self.assertEqual((served.status, served.raw), (200, self.portrait.body))
+        fetch.assert_not_called()
+
+    def test_a_refused_cache_fill_serves_the_url_read_with_the_miss_uncached(self) -> None:
+        from backend.domain.identity.authorization import AccessRefused, Refusal
+
+        person_id = self.person("Fenced", "Portrait", "https://example.invalid/f.jpg")
+        refused = AccessRefused(Refusal.FORBIDDEN)
+        with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait) as fetch, \
+                mock.patch("backend.domain.people.person_commands.cache_portrait", side_effect=refused):
+            served = self.image(person_id)
+        self.assertEqual((served.status, served.raw), (200, self.portrait.body))
+        fetch.assert_called_once_with("https://example.invalid/f.jpg")
+        self.assertIsNone(self.catalogued(person_id)["portrait_locator"])
+
+    def test_a_url_cleared_before_the_cache_read_is_not_fetched(self) -> None:
+        from backend.domain.people import person_commands
+
+        person_id = self.person("Cleared", "Portrait", "https://example.invalid/c.jpg")
+        path = f"/api/persons/{quote(person_id)}/profile-image"
+        read = person_commands.portrait
+
+        def cleared_first(database, ctx, store, pid):
+            person_commands.update_profile(database, ctx, pid, {"image_url": ""})
+            return read(database, ctx, store, pid)
+
+        with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait) as fetch, \
+                mock.patch("backend.domain.people.person_commands.portrait", side_effect=cleared_first):
+            for headers in ([("Sec-Fetch-Site", "none")], [("Sec-Fetch-Site", "same-origin")]):
+                with self.subTest(headers=headers):
+                    self.assertEqual(self.call("GET", path, cookies=self.cookies, headers=headers).status, 404)
+        fetch.assert_not_called()
 
     def test_the_backed_up_portrait_is_served_after_a_restore(self) -> None:
         encoded = decode_and_transcode(portrait_png((10, 200, 40)))
