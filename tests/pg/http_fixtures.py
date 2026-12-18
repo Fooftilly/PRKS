@@ -16,6 +16,7 @@ import tempfile
 import threading
 import uuid
 from dataclasses import dataclass, field
+from collections.abc import Sequence
 from typing import Any, Optional
 from urllib.parse import quote
 
@@ -186,7 +187,7 @@ class HttpAuthTestCase(IdentityTestCase):
         *,
         body: Any = None,
         cookies: Optional[dict[str, str]] = None,
-        headers: Optional[list[tuple[str, str]]] = None,
+        headers: Optional[Sequence[tuple[str, Optional[str]]]] = None,
         origin: Optional[str] = _SENTINEL,
         epoch: Any = None,
         host: Optional[str] = None,
@@ -233,7 +234,7 @@ class HttpAuthTestCase(IdentityTestCase):
         self,
         method: str,
         cookies: Optional[dict[str, str]],
-        headers: Optional[list[tuple[str, str]]],
+        headers: Optional[Sequence[tuple[str, Optional[str]]]],
         origin: Optional[str],
         epoch: Any,
     ) -> list[tuple[str, str]]:
@@ -249,11 +250,11 @@ class HttpAuthTestCase(IdentityTestCase):
             # A read from the PRKS page, as a browser marks it; a test that names its own value keeps it.
             out.append(("Sec-Fetch-Site", "same-origin"))
         # A header named with the value None is not sent: it only suppresses the default above.
-        extra = [(name, value) for name, value in extra if value is not None]
-        if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in extra):
+        sent = [(name, value) for name, value in extra if value is not None]
+        if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in sent):
             # A fresh key per request, as a client sends; a test that names its own key keeps it.
             out.append(("PRKS-Request-Key", str(uuid.uuid4())))
-        return out + extra
+        return out + sent
 
     def sign_in_password(self, login: str = "Owner", password: str = PASSWORD, **kwargs: Any) -> Response:
         """The password step alone."""
