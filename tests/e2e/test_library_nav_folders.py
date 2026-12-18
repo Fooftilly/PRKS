@@ -304,28 +304,49 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
 
     def test_switcher_keeps_the_keyboard_selected_folder_when_a_structure_change_refreshes_it(self):
         _server, page, ids = self.start()
-        # The create stays pending, so only it changes the structure.
+        page.set_viewport_size({"width": 820, "height": 760})
+        # The creates stay pending, so only they change the structure.
         page.route("**/api/sync/operations", lambda route: None)
         self.open_folder(page, ids["research"])
+        page.evaluate(
+            """async () => {
+                for (let n = 1; n <= 20; n += 1) await createFolder('Entry ' + String(n).padStart(2, '0'), '');
+            }"""
+        )
         self.open_switcher(page)
         page.fill("#prks-folder-nav-filter", "e")
+        # Ethics and the Entry folders appear only in the filtered list.
         page.wait_for_function(
-            "() => document.querySelectorAll('#prks-folder-nav-listbox [role=\"option\"]').length >= 3"
+            """id => !!document.querySelector('#prks-folder-nav-listbox [data-folder-id="' + id + '"]')
+                && document.querySelectorAll('#prks-folder-nav-listbox [role="option"]').length > 20
+                && document.activeElement?.id === 'prks-folder-nav-filter'""",
+            arg=ids["ethics"],
         )
-        page.keyboard.press("ArrowDown")
-        page.keyboard.press("ArrowDown")
-        first, picked = page.evaluate(
+        page.evaluate("() => { const list = document.getElementById('prks-folder-nav-listbox'); list.scrollTop = list.scrollHeight; }")
+        page.keyboard.press("ArrowUp")
+        first, picked, scrolled = page.evaluate(
             """() => [
                 document.querySelector('#prks-folder-nav-listbox [role="option"]').dataset.folderId,
                 document.activeElement.dataset.folderId,
+                document.getElementById('prks-folder-nav-listbox').scrollTop,
             ]"""
         )
-        # The refresh would otherwise focus the open Folder or the first match.
+        # The refresh would otherwise focus the open Folder or the first match, at the top of the list.
         self.assertNotIn(picked, (first, ids["research"]))
+        self.assertGreater(scrolled, 0)
         old_list = page.locator("#prks-folder-nav-listbox").element_handle()
         page.evaluate("() => createFolder('Qq', '')")
         page.wait_for_function("el => !el.isConnected", arg=old_list)
         self.assertEqual(page.evaluate("() => document.activeElement?.dataset.folderId"), picked)
+        self.assertTrue(
+            page.evaluate(
+                """() => {
+                    const row = document.activeElement.getBoundingClientRect();
+                    const list = document.getElementById('prks-folder-nav-listbox').getBoundingClientRect();
+                    return row.top >= list.top && row.bottom <= list.bottom;
+                }"""
+            )
+        )
         page.keyboard.press("Enter")
         page.wait_for_function(
             "id => location.hash === '#/folders/' + encodeURIComponent(id)", arg=picked
