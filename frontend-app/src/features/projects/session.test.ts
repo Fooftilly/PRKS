@@ -1454,13 +1454,19 @@ describe('Research Projects session', () => {
     expect(el.querySelector('[aria-label="Move up"]')).toBeNull()
     order.click()
     await flush()
-    expect(order.getAttribute('aria-pressed')).toBe('true')
-    ;(el.querySelector('[data-prks-project-question="RQ-3"] [aria-label="Move up"]') as HTMLButtonElement).click()
+    expect(order.title).toBe('Finish reordering')
+    const up = el.querySelector('[data-prks-project-question="RQ-3"] [aria-label="Move up"]') as HTMLButtonElement
+    up.focus()
+    up.click()
+    // A busy button is disabled, and a browser then moves focus to the page.
+    up.blur()
     await flush()
     expect(queue.last('MOVE_PROJECT_QUESTION')).toMatchObject({
       entity_id: 'RQ-3', payload: { project_id: 'RP-1', after_question_id: null, kind: 'question' },
     })
     expect(statements()).toEqual(['What is a fragment?', 'What is late style?', 'Who decides?', 'No study of the sketches'])
+    // The first question cannot move up, so focus takes its other arrow.
+    expect(document.activeElement).toBe(el.querySelector('[data-prks-project-question="RQ-3"] [aria-label="Move down"]'))
 
     order.click()
     await flush()

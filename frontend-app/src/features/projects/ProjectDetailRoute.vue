@@ -86,6 +86,10 @@ function canOrder(nodes: readonly QuestionNode[]): boolean {
   return nodes.length > 1 || nodes.some((node) => canOrder(node.children))
 }
 watch(() => props.projectId, () => { ordering.value = null })
+watch(
+  () => ordering.value && canOrder(ordering.value === 'question' ? forest.value.questions : forest.value.openProblems),
+  (orderable) => { if (orderable === false) ordering.value = null },
+)
 const linkGroups = computed(() => (project.value ? projectLinkGroups(project.value.links) : []))
 const projectLinkCount = computed(() => linkGroups.value.reduce((sum, group) => sum + group.links.length, 0))
 const linkFilterId = projectEditorDomId('linked-search')
@@ -267,7 +271,6 @@ watch(project, refreshIcons, { flush: 'post' })
                 size="sm"
                 :icon="ordering === 'question' ? 'check' : 'list-ordered'"
                 :compact-label="ordering === 'question' ? t('projects.question.finishOrdering') : t('projects.question.reorder')"
-                :aria-pressed="ordering === 'question'"
                 data-order-questions="question"
                 @click="ordering = ordering === 'question' ? null : 'question'"
               />
@@ -302,8 +305,7 @@ watch(project, refreshIcons, { flush: 'post' })
                 v-if="canOrder(forest.openProblems)"
                 size="sm"
                 :icon="ordering === 'open_problem' ? 'check' : 'list-ordered'"
-                :compact-label="ordering === 'open_problem' ? t('projects.question.finishOrdering') : t('projects.question.reorder')"
-                :aria-pressed="ordering === 'open_problem'"
+                :compact-label="ordering === 'open_problem' ? t('projects.question.finishOrdering') : t('projects.question.reorderProblems')"
                 data-order-questions="open_problem"
                 @click="ordering = ordering === 'open_problem' ? null : 'open_problem'"
               />

@@ -1883,6 +1883,7 @@ export interface MessageParams {
   'projects.question.openProblemPrompt': never
   'projects.question.related': never
   'projects.question.reorder': never
+  'projects.question.reorderProblems': never
   'projects.question.resolution': never
   'projects.question.resolutionHelp': never
   'projects.question.state': never
