@@ -11,6 +11,7 @@ import { conceptIntentsKey } from './intents'
 import { researchMarkdownHtml } from './markdown'
 import type { ConceptMentionOccurrence } from './types'
 import type { ConceptDetailProjection } from './projection'
+import { jumpToSection } from '../../components/sectionJump'
 
 const MUTATION_ROLE = 'concept-mutation-control'
 
@@ -28,11 +29,7 @@ const ready = computed(() => availability.value === 'ready' && !!concept.value)
 const mentionCount = computed(() => Number(concept.value?.mention_count) || 0)
 const definitionHtml = computed(() => researchMarkdownHtml(concept.value?.description))
 function jumpTo(section: 'parents' | 'mentions'): void {
-  const heading = rootEl.value?.querySelector<HTMLElement>('#prks-concept-' + section + '-h')
-  if (!heading) return
-  heading.tabIndex = -1
-  heading.focus({ preventScroll: true })
-  heading.scrollIntoView?.({ block: 'start' })
+  jumpToSection(rootEl.value?.querySelector<HTMLElement>('#prks-concept-' + section + '-h'))
 }
 
 // Only the indexed span is known to be markup. The surrounding excerpt can

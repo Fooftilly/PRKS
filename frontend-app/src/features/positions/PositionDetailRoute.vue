@@ -11,6 +11,7 @@ import { positionIntentsKey } from './intents'
 import { researchMarkdownHtml } from './markdown'
 import { emptyParagraphHtml } from '../../research-index/markdown'
 import type { PositionDetailProjection } from './projection'
+import { focusSection, jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
   projection: PositionDetailProjection
@@ -60,20 +61,16 @@ watch([() => position.value?.id, verdicts], ([id, options], [oldId]) => {
   void nextTick(() => {
     const all = verdictGroup.value?.querySelector<HTMLElement>('[data-verdict=""]')
     if (all) all.focus()
-    else focusArgumentsHeading()
+    else focusSection(argumentsHeading())
   })
 })
 
-function focusArgumentsHeading(): HTMLElement | null {
-  const heading = rootEl.value?.querySelector<HTMLElement>('#prks-position-args-h') ?? null
-  if (!heading) return null
-  heading.tabIndex = -1
-  heading.focus({ preventScroll: true })
-  return heading
+function argumentsHeading(): HTMLElement | null | undefined {
+  return rootEl.value?.querySelector<HTMLElement>('#prks-position-args-h')
 }
 
 function jumpToArguments(): void {
-  focusArgumentsHeading()?.scrollIntoView?.({ block: 'start' })
+  jumpToSection(argumentsHeading())
 }
 
 function refreshIcons(): void {

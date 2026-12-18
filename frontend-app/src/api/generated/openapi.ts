@@ -4176,7 +4176,7 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
-        /** @description ``GET /api/folders``: a Folder with its counts (an empty root Uncategorized is left out). */
+        /** @description ``GET /api/folders``: a Folder with its counts. */
         FolderCard: {
             /** Child Count */
             child_count: number;
@@ -12422,7 +12422,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every Folder by title; an empty root Uncategorized is left out. */
+            /** @description Every Folder by title, an empty root Uncategorized included. */
             200: {
                 headers: {
                     /** @description Opaque representation token for conditional GETs. */
