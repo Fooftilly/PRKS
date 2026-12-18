@@ -436,6 +436,18 @@ def _step_script(job: str, name: str) -> str:
     return next(str(step["run"]) for step in flow["jobs"][job]["steps"] if step.get("name") == name)
 
 
+def _gnu_store_tools() -> bool:
+    """The store step runs on Ubuntu: it needs GNU ``date -d`` and ``cp --no-clobber``."""
+    with tempfile.TemporaryDirectory() as folder:
+        source, target = Path(folder, "source"), Path(folder, "target")
+        source.mkdir()
+        checks = (["date", "-u", "-d", "-90 days", "+%F"], ["cp", "-R", "--no-clobber", f"{source}/.", str(target)])
+        return all(subprocess.run(argv, capture_output=True, check=False).returncode == 0 for argv in checks)
+
+
+_STORE_TOOLS = bool(shutil.which("git") and shutil.which("bash")) and _gnu_store_tools()
+
+
 @unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
 class DataBranchScriptTests(unittest.TestCase):
     """The workflow's own shell steps against a local bare repository that stands in for GitHub."""
@@ -443,6 +455,11 @@ class DataBranchScriptTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
+        # No inherited GIT_* (GIT_INDEX_FILE, GIT_DIR) or user/system config may reach the fixture.
+        self.git_env = {
+            **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            "HOME": str(self.root), "XDG_CONFIG_HOME": str(self.root / "xdg"), "GIT_CONFIG_NOSYSTEM": "1",
+        }
         self.remote = self.root / "remote.git"
         self._git(self.root, "init", "--quiet", "--bare", str(self.remote))
         today = datetime.now(UTC).date()
@@ -469,18 +486,17 @@ class DataBranchScriptTests(unittest.TestCase):
         self.temp = self.root / "runner"
         self.temp.mkdir()
         self.env = {
-            **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            **self.git_env,
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(self.temp),
             "DATA_BRANCH": "ci-stats", "RETAIN_DAYS": str(ci_stats.RETAIN_DAYS), "GITHUB_RUN_ID": "1",
-            "GITHUB_REPOSITORY": REPO, "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.root),
+            "GITHUB_REPOSITORY": REPO,
             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.remote.as_uri()}.insteadOf",
             "GIT_CONFIG_VALUE_0": f"https://github.com/{REPO}.git",
         }
 
-    @staticmethod
-    def _git(cwd: Path, *args: str) -> str:
+    def _git(self, cwd: Path, *args: str) -> str:
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
-                              cwd=cwd, check=True, capture_output=True, text=True).stdout
+                              cwd=cwd, env=self.git_env, check=True, capture_output=True, text=True).stdout
 
     @staticmethod
     def _write(root: Path, day: date) -> None:
@@ -511,6 +527,7 @@ class DataBranchScriptTests(unittest.TestCase):
         stored = (self.temp / "stored.txt").read_text(encoding="utf-8").split()
         self.assertEqual(sorted(stored), sorted(path for day in self.kept for path in day_paths(day)))
 
+    @unittest.skipUnless(_STORE_TOOLS, "the store step needs GNU date and cp, as on Ubuntu runners")
     def test_the_store_keeps_the_branch_days_beside_a_tag_and_a_branch_of_similar_name(self):
         self._write(self.temp / "ci-stats", self.new)
         self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
@@ -518,13 +535,14 @@ class DataBranchScriptTests(unittest.TestCase):
         self.assertEqual(self._git(self.root, "--git-dir", str(self.remote), "rev-list", "--count",
                                    "refs/heads/ci-stats").strip(), "1")
 
-
+    @unittest.skipUnless(_STORE_TOOLS, "the store step needs GNU date and cp, as on Ubuntu runners")
     def test_the_first_store_creates_the_branch(self):
         self._git(self.root, "--git-dir", str(self.remote), "update-ref", "-d", "refs/heads/ci-stats")
         self._write(self.temp / "ci-stats", self.new)
         self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
         self.assertEqual(self._branch_files(), self._paths([self.new]))
 
+    @unittest.skipUnless(_STORE_TOOLS, "the store step needs GNU date and cp, as on Ubuntu runners")
     def test_a_branch_that_moves_before_the_push_is_read_again(self):
         moved = self.root / "moved"
         self._git(self.root, "clone", "--quiet", "--branch", "ci-stats", self.remote.as_uri(), str(moved))
@@ -548,6 +566,25 @@ class DataBranchScriptTests(unittest.TestCase):
         output = self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
         self.assertIn("Push refused (attempt 1)", output)
         self.assertEqual(self._branch_files(), self._paths([late, *self.kept, self.new]))
+
+
+    def test_the_fixture_leaves_the_callers_index_alone(self):
+        caller = self.root / "caller"
+        subprocess.run(["git", "init", "--quiet", str(caller)], env=self.git_env, check=True, capture_output=True)
+        (caller / "staged").write_text("staged\n", encoding="utf-8")
+        subprocess.run(["git", "add", "staged"], cwd=caller, env=self.git_env, check=True, capture_output=True)
+        index = caller / ".git" / "index"
+        before = index.read_bytes()
+        inherited = {"GIT_INDEX_FILE": str(index), "GIT_DIR": str(caller / ".git"),
+                     "GIT_CONFIG_PARAMETERS": "'commit.gpgsign=true'"}
+        with mock.patch.dict(os.environ, inherited):
+            fixture = DataBranchScriptTests("test_the_listing_reads_the_branch_not_a_tag_of_the_same_name")
+            fixture.setUp()
+            try:
+                fixture.test_the_listing_reads_the_branch_not_a_tag_of_the_same_name()
+            finally:
+                fixture.doCleanups()
+        self.assertEqual(index.read_bytes(), before)
 
 
 if __name__ == "__main__":
