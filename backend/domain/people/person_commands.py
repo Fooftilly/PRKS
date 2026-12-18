@@ -26,7 +26,7 @@ from typing import Any, Callable, Optional, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.db.errors import ConstraintViolationError
-from backend.domain.identity.authorization import Capability
+from backend.domain.identity.authorization import Capability, record_grant
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
@@ -198,6 +198,8 @@ def cache_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, p
     """
     url = library_query(db, ctx, lambda scope: portraits.source(scope, person_id),
                         capability=Capability.EDIT_LIBRARY)
+    # Admission granted a read; filling the cache is a separate decision.
+    record_grant(Capability.EDIT_LIBRARY, ctx.user_id, ctx.library_id)
     if url is None:
         raise LookupError(portraits.NOT_FOUND)
     if not url:

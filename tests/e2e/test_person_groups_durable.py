@@ -195,6 +195,21 @@ class DurablePersonGroupTests(unittest.TestCase):
 
     # ---- creation -----------------------------------------------------------
 
+    def test_controls_after_the_pinned_editor_bar_take_the_first_click(self):
+        server, page, _context = self.start()
+        page.set_viewport_size({'width': 390, 'height': 690})
+        self.detail(page, server.ids['person_group'])
+        self.open_editor(page)
+        summary = page.locator('.group-sidebar__advanced summary')
+        summary.scroll_into_view_if_needed()
+        before = summary.bounding_box()
+        summary.click()
+        self.assertTrue(page.locator('.group-sidebar__advanced').evaluate('el => el.open'))
+        self.assertEqual(summary.bounding_box()['y'], before['y'])
+        page.locator('#gd-delete-btn').click()
+        page.locator('#prks-modal-confirm').wait_for(state='visible', timeout=5000)
+
+
     def test_a_group_created_offline_is_real_immediately_and_survives_reload(self):
         server, page, context = self.start()
         self.offline(page, context)

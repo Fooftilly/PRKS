@@ -15,7 +15,7 @@ and it claims no "Level 2+" and no Level 3. §2.4 gives the counts.
 | Item | Value |
 | --- | --- |
 | Standard | OWASP ASVS 5.0.0 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`, release `v5.0.0_release`). Cite a row as `v5.0.0-<id>`, for example `v5.0.0-6.2.1`. |
-| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. The exceptions E1 to E15 in §4 are proposals until the maintainer accepts each one. |
+| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. The exceptions E1 to E19 in §4 are proposals until the maintainer accepts each one. |
 | Supporting guidance | OWASP Cheat Sheet Series; NIST SP 800-218 (SSDF 1.1); NIST SP 800-63B-4 (identity and sessions); IBM Security and Privacy by Design (lifecycle). Cross-references to OpenCRE, CWE, WSTG and NIST: §8 and `asvs-crosswalk.json` |
 | Assessed commit | Levels 1 and 2: `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master, 2026-12-10, after #1790). Level 3 and the L3 conditions: `1c92d56911cf6abc0c79f0015fbcb3d365df2b9e` (#1825 head, 2026-12-14) |
 | Deployments | D1 to D5 in `threat-model.md` §2. The rows below assume D4 (behind an HTTPS reverse proxy) unless a row says otherwise. |
@@ -123,18 +123,18 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 71 | 23 | 135 |
-| Partial | 13 | 40 | 31 | 84 |
-| Missing | 1 | 3 | 14 | 18 |
-| N/A | 13 | 63 | 18 | 94 |
+| Verified | 41 | 83 | 31 | 155 |
+| Partial | 13 | 35 | 29 | 77 |
+| Missing | 1 | 1 | 11 | 13 |
+| N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
-| Planned | 0 | 5 | 3 | 8 |
+| Planned | 0 | 1 | 0 | 1 |
 | **Total** | **70** | **183** | **92** | **345** |
 
 Verified includes 28 rows verified by review only, with no test (5 at
-L1, 13 at L2, 10 at L3; §1.2). Of the 177 applicable Level 1 and 2 rows,
-112 are verified (63%). Of the 74
-applicable Level 3 rows, 23 are verified. N/A means only that the
+L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
+124 are verified (70%). Of the 74
+applicable Level 3 rows, 31 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,10 +143,10 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 38 | 2 |
+| Adopt | 30 | 1 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
-| holds | | 1 |
+| holds | | 2 |
 | N/A | | 1 |
 
 `tests/test_asvs_matrix.py` checks both tables against the rows. The
@@ -234,7 +234,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.4.4 | 2 | Partial | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | The row covers every response. Uvicorn's own 400 for an unparsable head (before dispatch, `docs/https.md`) and responses the D4 proxy writes are not covered. Check them on a disposable D4 deployment, or propose an exception for non-renderable error responses | #1786 |
 | 3.4.5 | 2 | Verified | `Referrer-Policy: no-referrer`. `tests/pg/test_server_api_freshness.py` | | |
 | 3.4.6 | 2 | Partial | `frame-ancestors 'none'` on every response `finalize` writes and on the 503 busy answer | Same scope gap as 3.4.4: the pre-dispatch Uvicorn 400 and D4 proxy responses | #1786 |
-| 3.4.7 | 3 | Missing | No `report-to` or `report-uri` directive (`dispatch.CONTENT_SECURITY_POLICY`) | **Adopt:** a bounded, rate-limited report endpoint that logs metadata only, as a security event | #1787 |
+| 3.4.7 | 3 | Verified | Every response names a report location: CSP `report-uri /csp-report` and `report-to csp` with `Reporting-Endpoints` (`dispatch.CONTENT_SECURITY_POLICY`). `POST /csp-report` is public, reads at most 16 KiB, records one `csp.violation` event with the directive name only, and records at most 60 per hour per process (`tests/test_csp_reports.py`) | | #1787 |
 | 3.4.8 | 3 | Missing | No `Cross-Origin-Opener-Policy` header | **Adopt:** `Cross-Origin-Opener-Policy: same-origin` on every HTML response; check the YouTube player and the PDF viewer | #1786 |
 | 3.5.1 | 1 | Verified | Origin and `Sec-Fetch-Site` check on every `/api/` mutation, sign-in included (`session.origin_allowed`). `tests/pg/test_http_admission.py`, `test_http_trust.py` | | |
 | 3.5.2 | 1 | N/A | PRKS does not rely on CORS preflight; 3.5.1 applies | | |
@@ -311,32 +311,32 @@ conditions start Remaining with their disposition (§1.3).
 | 6.2.12 | 2 | Verified | Same bundled breached list (xato.net 10 million, SecLists, pinned commit and SHA-256); no outside service. `tests/test_password_policy.py` | List is a snapshot; refresh by updating the pin in `scripts/build_common_passwords.py` | |
 | 6.3.1 | 1 | Verified | `login_limiter.py`. `tests/pg/test_login_limiter.py` | | |
 | 6.3.2 | 1 | Verified | No default account: the owner is created with a one-time setup token; `loopback-owner` is testing only with a random unused password (`web_start.py`). `tests/pg/test_web_setup.py`, `test_web_start.py` | | |
-| 6.3.3 | 2 | Missing | Password only | MFA, or a documented exception for D1 to D3. L3 condition (hardware-backed, phishing-resistant factor): **Optional:** a policy that requires WebAuthn security keys | #1782 |
+| 6.3.3 | 2 | Verified | Every account of every instance with accounts signs in with its password and then a passkey with user verification, or a one-time recovery code in place of the passkey (`login.py` two-step sign-in, `passkeys.py`). An account without a passkey cannot sign in; only a one-time code adds the first one (maintainer, 2026-12-15: "every account, everywhere"; E10 withdrawn). `loopback-owner` has no sign-in (E1). `tests/pg/test_passkeys.py`, `tests/e2e/test_browser_scope.py` (`test_the_owner_adds_a_member_and_resets_a_forgotten_password_with_one_time_codes`, Chromium virtual authenticator), `tests/e2e/test_first_run.py` | L3 condition (hardware-backed, phishing-resistant factor): **Optional:** a policy that requires WebAuthn security keys | #1782 |
 | 6.3.4 | 2 | Verified | Every `/api/` request through `session.handle`; route families registered in the authorization matrix. `tests/pg/test_http_authorization_matrix.py` | | |
-| 6.3.5 | 3 | Missing | No notice to the user | **Adopt:** show failed attempts and new sign-ins at the next sign-in, from the security events | #1787 |
+| 6.3.5 | 3 | Verified | In-app security notices (`account_notices.py`; PRKS sends no mail): failed sign-ins at the password step, the right password with a refused, late or missing second step (partial authentication), and a finished sign-in from a browser without a known login device. The second step answers the notices from before the sign-in and the sign-in dialog shows them; Settings > Account lists them until dismissed, or for 90 days after their last event (`docs/login-security.md` "Security notices"). `tests/pg/test_account_notices.py`, `tests/pg/test_http_account_factors.py`, `tests/e2e/test_browser_scope.py` (`test_a_browser_without_a_session_signs_in_on_the_page`), `frontend-app/src/features/settings/SettingsAccountNotices.test.ts` | An attacker who signs in first can dismiss the notices (T-AUTH-10) | #1787 |
 | 6.3.6 | 3 | Verified (review) | PRKS sends no mail (1.3.11); no factor uses email |  |  |
-| 6.3.7 | 3 | Missing | A change or reset ends every other session (7.4.3); nothing tells the user | **Adopt:** an in-app notice after a password reset or change, and later after a factor change (#1782) | #1787 |
+| 6.3.7 | 3 | Verified | A notice in the transaction of each change: password change, password set with a one-time code, passkey added after the first or removed, new recovery codes, operator passkey reset (`admin reset-passkeys`). A login name never changes. Shown at the next sign-in and in Settings > Account, as 6.3.5. `tests/pg/test_account_notices.py` (`AccountChangeNoticeTests`) | | #1787 |
 | 6.3.8 | 3 | Verified | Unknown, wrong, disabled and passwordless accounts answer alike and cost the same (dummy Argon2id hash, `login.py`); unknown accounts are rate limited like real ones. No registration or self-service reset. `tests/pg/test_login.py` |  |  |
 | 6.4.1 | 1 | Verified | Setup and bootstrap tokens: 256-bit, expiring, single use, never a password. An account a Library owner creates has no password: the owner gets a 256-bit setup code (72 h, single use, replaced by a new one, only its SHA-256 stored) and only the holder chooses the password (`setup_codes.py`). `tests/pg/test_web_setup.py`, `tests/pg/test_members.py` (`SetupCodeTests`), `tests/pg/test_http_members.py` | | |
 | 6.4.2 | 1 | Verified | No hints or secret questions | | |
-| 6.4.3 | 2 | Verified | A forgotten password is reset with a one-time code from the Library owner or the host operator (`admin reset-password`); its holder chooses the new password, the policy applies, and every session and login device ends and the account limit clears (`setup_codes.set_password`). No MFA exists to bypass. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_members.py`, `tests/pg/test_http_members.py` | #1782 MUST keep reset from removing an enrolled factor | |
-| 6.4.4 | 2 | Planned | No MFA | | #1782 |
-| 6.4.5 | 3 | N/A | No authenticator expires: passwords do not (6.2.10); setup tokens are single-use and operator-issued | Reassess with #1782 if a factor expires | #1782 |
+| 6.4.3 | 2 | Verified | A forgotten password is reset with a one-time code from the Library owner or the host operator (`admin reset-password`); its holder chooses the new password, the policy applies, and every session and login device ends and the account limit clears (`setup_codes.set_password`). A reset keeps every passkey, so it never bypasses the second factor. `tests/pg/test_admin_reset_password.py`, `tests/pg/test_members.py`, `tests/pg/test_http_members.py`, `tests/pg/test_passkeys.py` (`test_a_reset_code_keeps_the_passkeys`) | | |
+| 6.4.4 | 2 | Verified | A first passkey is enrolled only with a one-time code from the Library owner or the host operator. Whoever lost every passkey and recovery code gets a new one only from the host operator (`admin reset-passkeys`): the same or a stronger proof than at enrolment. The reset deletes the passkeys and recovery codes, ends every session and login device and issues a code; a Library owner cannot remove a factor. `tests/pg/test_admin_reset_password.py` (`test_reset_passkeys_forgets_them_signs_out_and_prints_a_code`), `tests/pg/test_passkeys.py` (`test_the_operator_resets_passkeys_and_the_holder_registers_a_new_one`) | | |
+| 6.4.5 | 3 | N/A | No authenticator expires: passwords do not (6.2.10), passkeys and recovery codes do not; setup tokens and codes are single-use and issued by an owner or the operator | | |
 | 6.4.6 | 3 | Partial | An administrator starts a reset and never chooses the password: the Library owner (Settings > Members, `members.new_setup_code`) or the host operator (`admin reset-password`, `members.operator_issue_code`) gets a one-time code (256 bits, 72 h, single use), and only the code holder chooses the password at `POST /api/account/setup`; issuing changes nothing until the code is spent. `tests/pg/test_http_members.py` (`test_the_owner_resets_a_forgotten_password_and_only_the_member_chooses_the_new_one`), `tests/pg/test_admin_reset_password.py` | **Adopt:** the code reaches the account holder only. The issuer can read the code and could spend it until SMTP delivery sends it to the account holder: an accepted residual risk (T-AUTHZ-7; maintainer 2026-12-14 for setup, 2026-12-15 for resets). An owner issues codes only for accounts of their Library alone | #1791 |
-| 6.5.1 | 2 | Planned | No MFA | | #1782 |
-| 6.5.2 | 2 | Planned | No MFA | | #1782 |
-| 6.5.3 | 2 | Planned | No MFA | | #1782 |
-| 6.5.4 | 2 | N/A | No lookup secrets or out-of-band codes today; becomes applicable if #1782 adds recovery codes | | #1782 |
+| 6.5.1 | 2 | Verified | A recovery code is deleted in the transaction that spends it, under the account row lock; a second use is refused (`recovery_codes.spend`). `tests/pg/test_passkeys.py` (`test_a_recovery_code_signs_in_once`, `test_a_consumed_device_undoes_the_counter_and_the_recovery_code`) | | |
+| 6.5.2 | 2 | Verified | Recovery codes have 120 bits of entropy and are stored as SHA-256 of the normalized code only (`prks.recovery_codes`); no other lookup secret exists | | |
+| 6.5.3 | 2 | Verified | Recovery codes come from `secrets.choice` (CSPRNG); WebAuthn challenges from `secrets.token_bytes` (`recovery_codes.py`, `passkeys.new_challenge`). No TOTP or out-of-band code | | |
+| 6.5.4 | 2 | Verified | Recovery codes: 24 Crockford base32 characters, 120 bits (`recovery_codes.py`). No out-of-band code | | |
 | 6.5.5 | 2 | N/A | No out-of-band or TOTP today; applicable if #1782 adds TOTP | | #1782 |
-| 6.5.6 | 3 | Planned | Password: change and reset; sessions and login devices: revocable (7.4.3, 7.5.2) | **Adopt:** Factor revocation with MFA | #1782 |
+| 6.5.6 | 3 | Verified | Password: change and reset; sessions and login devices: revocable (7.4.3, 7.5.2). The holder removes a lost passkey and replaces every recovery code in Settings > Account after a step-up with another passkey (`account_factors.remove_passkey`, `new_recovery_codes`); the last passkey stays until another is added, and whoever lost every passkey signs in with a recovery code and adds one. The host operator revokes every passkey and recovery code of an account (`admin reset-passkeys`). `tests/pg/test_account_factors.py`, `tests/pg/test_http_account_factors.py`, `tests/pg/test_admin_reset_password.py`, `tests/e2e/test_browser_scope.py` (`test_the_owner_manages_passkeys_and_proves_one_before_a_member_change`) | | |
 | 6.5.7 | 3 | N/A | No biometric factor |  |  |
 | 6.5.8 | 3 | N/A | No TOTP today | If #1782 adds TOTP: server clock only | #1782 |
 | 6.6.1 | 2 | N/A | No phone or SMS factor (#1782 excludes SMS) | L3 condition (no phone or SMS): holds | |
 | 6.6.2 | 2 | N/A | No out-of-band mechanism | | |
 | 6.6.3 | 2 | N/A | No out-of-band mechanism | | |
 | 6.6.4 | 3 | N/A | No push factor |  |  |
-| 6.7.1 | 3 | Planned | No cryptographic authenticator today | **Adopt:** WebAuthn: store credential public keys and attestation roots as server-owned rows | #1782 |
-| 6.7.2 | 3 | Planned | Same | **Adopt:** WebAuthn challenges: at least 64 bits, single use, from the library | #1782 |
+| 6.7.1 | 3 | Verified | Attestation is `none`, so PRKS keeps no attestation certificates. Each passkey's COSE public key is a server-owned row of `prks.passkeys`, written once at registration; the runtime role can update only `sign_count` and `last_used_at` (`850_runtime_privileges.sql`). `tests/pg/test_runtime_privileges.py` (`test_a_passkey_keeps_its_key_and_owner`) | | |
+| 6.7.2 | 3 | Verified | 256-bit challenges from `secrets.token_bytes`. A sign-in challenge lives in one waiting sign-in that the answer deletes before it is checked; a registration challenge lives on the code row and is cleared by the answer. `tests/pg/test_passkeys.py` (`test_a_waiting_sign_in_takes_one_answer`, `test_a_refused_registration_clears_the_challenge_and_keeps_the_code`) | | |
 | 6.8.1 | 2 | N/A | No identity provider | | |
 | 6.8.2 | 2 | N/A | No identity provider | | |
 | 6.8.3 | 2 | N/A | No SAML | | |
@@ -346,23 +346,23 @@ conditions start Remaining with their disposition (§1.3).
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 7.1.1 | 2 | Verified | Idle (7 days) and maximum (30 days) lifetimes and their NIST SP 800-63B-4 AAL1 justification documented (`docs/login-security.md` "Session lifetime"); settings capped at 30 days. `tests/pg/test_sessions.py` | AAL2 limits MUST be reviewed with MFA (#1782) | |
+| 7.1.1 | 2 | Verified | Idle (1 hour) and maximum (24 hours) lifetimes and their NIST SP 800-63B-4 AAL2 justification documented (`docs/login-security.md` "Session lifetime"); settings capped at these values. `tests/pg/test_sessions.py` | | |
 | 7.1.2 | 2 | Verified | Concurrency policy documented: any number of sessions, one for each browser (`docs/login-security.md` "Concurrent sessions"). Listing and ending one session is 7.5.2 (#1798) | | |
 | 7.1.3 | 2 | N/A | No federation | | |
 | 7.2.1 | 1 | Verified | `sessions.resolve_session` in PostgreSQL. `tests/pg/test_sessions.py` | | |
 | 7.2.2 | 1 | Verified | Dynamic reference tokens | | |
 | 7.2.3 | 1 | Verified | 256-bit `secrets` tokens (`secret_tokens.py`) | | |
 | 7.2.4 | 1 | Verified | New token at login; earlier browser session revoked (`session._signed_in`). `tests/pg/test_http_session.py` | | |
-| 7.3.1 | 2 | Verified | Sliding idle timeout, default 7 days, 1 to 30 (`PRKS_SESSION_IDLE_DAYS`); every lookup applies the process's idle limit to the stored last use, so a session made under a longer limit ends and is not revived. `tests/pg/test_sessions.py` | | |
-| 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 30 days (`PRKS_SESSION_MAX_DAYS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
+| 7.3.1 | 2 | Verified | Sliding idle timeout, default 60 minutes, 1 to 60 (`PRKS_SESSION_IDLE_MINUTES`); every lookup applies the process's idle limit to the stored last use, so a session made under a longer limit ends and is not revived. `tests/pg/test_sessions.py` | | |
+| 7.3.2 | 2 | Verified | Maximum lifetime from sign-in, default 24 hours, 1 to 24 (`PRKS_SESSION_MAX_HOURS`); renewal never passes it; a web start stores both limits in every live session, so a lower value ends older sessions and a later higher value does not revive them. `tests/pg/test_sessions.py`, `tests/pg/test_web_start.py` | | |
 | 7.4.1 | 1 | Verified | `revoked_at` and expiry checked on every request; renewal locks and re-checks. `tests/pg/test_sessions.py` | | |
 | 7.4.2 | 1 | Verified | `members.py`: a disable revokes every session of the account and deletes its login devices and setup code; a removal deletes the membership and its sessions (and the devices when no Library is left); a demotion revokes the member's sessions in that Library; all in the transaction that shrinks access. Re-enabling revives no session. `tests/pg/test_members.py` (`RemoveAndDisableTests`, `test_a_change_waits_for_the_members_command_in_flight_and_refuses_the_next`), `tests/pg/test_http_members.py` (`assert_signed_out`: session read, write and queued sync operation answer 401 with nothing written) | | |
-| 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. Password is the only factor today. `tests/pg/test_password_change.py` | #1782 MUST do the same on an MFA change | |
+| 7.4.3 | 2 | Verified | A password change or reset ends every session and login device of the user in the same transaction; the changing browser gets a new session. The first passkey is added by spending a code, which does the same; `admin reset-passkeys` ends every session and login device. Adding or removing a passkey and new recovery codes in Settings > Account keep the sessions and give the option on the same page: **Sign out other sessions**, and the notice after a removal points to it. `tests/pg/test_password_change.py`, `tests/pg/test_admin_reset_password.py`, `tests/pg/test_account_sessions.py`, `frontend-app/src/features/settings/SettingsAccountPasskeys.test.ts` | | |
 | 7.4.4 | 2 | Verified | Sign out icon button in the sidebar header on every page of a password sign-in (in the drawer on narrow screens), and Sign out of this browser in Settings > Account; both call `prksBrowserScope.signOut()`, which ends the server session and retires every page of the scope. `frontend-app/src/app-shell/chrome.test.ts`, `SettingsAccountSessions.test.ts`, `tests/browser/run_browser_scope_selftest.js` | | |
 | 7.4.5 | 2 | Verified | The Library owner lists a member's live sessions in this Library and signs out one or all of them after the owner's current password (`credentials.list_member_sessions`, `end_member_sessions`; `GET /api/members/{id}/sessions`, `POST …/sessions/end`; Settings > Members). Editors and readers are refused before the password check; a wrong password ends nothing and counts against the owner's reauthentication limit; the owner's asking session and the member's sessions in other Libraries stay. The host operator: `prks admin end-sessions LOGIN` or `--all`. `tests/pg/test_http_members.py` (`MemberSessionsTests`), `tests/pg/test_admin_end_sessions.py`, `frontend-app/src/features/settings/SettingsMembers.test.ts` | | |
-| 7.5.1 | 2 | Partial | A password change requires the current password (`credentials.change_password`). `tests/pg/test_password_change.py` | MFA and recovery changes | #1782 |
+| 7.5.1 | 2 | Verified | A password change requires the current password (`credentials.change_password`). Adding or removing a passkey and new recovery codes require a step-up in the last five minutes, checked again under the session lock (`account_factors.py`): in a running session a passkey with user verification (a multi-factor cryptographic authenticator); or a fresh sign-in, which is the password and then a passkey or a recovery code (the documented route for a holder who lost every passkey). A recovery code never steps up a running session. `tests/pg/test_password_change.py`, `tests/pg/test_account_factors.py`, `tests/pg/test_http_account_factors.py`, `tests/e2e/test_browser_scope.py` | | |
 | 7.5.2 | 2 | Verified | Settings > Account lists the user's live sessions (`GET /api/account/sessions`) and signs out one or every other one after the current password (`POST /api/account/sessions/end`, `reauth:` limiter key, session rechecked in the write). `tests/pg/test_account_sessions.py`, `SettingsAccountSessions.test.ts` | | |
-| 7.5.3 | 3 | Partial | Password change and ending sessions need the current password (`credentials._reauthenticate`). `tests/pg/test_password_change.py`, `tests/pg/test_account_sessions.py` | **Adopt:** step-up for backup download, restore and membership changes | #1782 |
+| 7.5.3 | 3 | Verified | Password change and ending sessions need the current password (`credentials._reauthenticate`). Backup download and restore, every membership change and every factor change need a step-up in the last five minutes: a passkey proved again in the running session, or a fresh sign-in (password, then a passkey or a recovery code) (`route(..., step_up=True)`; `authorize` refuses with 403 `step_up_required` after the capability check, in the transaction that does the work; a restore checks it again when its run starts). `tests/test_web_routing.py` (step-up route pin), `tests/pg/test_http_account_factors.py`, `tests/pg/test_account_factors.py` (`test_the_transaction_that_does_the_work_checks_the_step_up_again`), `tests/pg/test_restore_commit.py` (`test_a_step_up_that_ran_out_before_the_run_starts_refuses_it`, `test_a_step_up_that_runs_out_while_the_run_waits_for_the_session_lock_refuses_it`), `tests/pg/test_password_change.py`, `tests/pg/test_account_sessions.py`, `tests/e2e/test_browser_scope.py` | | |
 | 7.6.1 | 2 | N/A | No federation | | |
 | 7.6.2 | 2 | N/A | No federation | | |
 
@@ -494,16 +494,16 @@ added; reassess them then.
 | 13.1.2 | 3 | Partial | PostgreSQL pool limits, wait and 503 (`docs/postgresql-architecture.md` §4.3); HTTP threads and wait queue (`docs/http-server.md`); restricted-child slots and memory budget (TM TB10) | **Adopt:** outbound services (lookups, oEmbed, images, clamd) in the same table: concurrency, timeouts, behavior at the limit | #1788 |
 | 13.1.3 | 3 | Partial | Same documents: release, timeouts, bounded retries for SERIALIZABLE and jobs (exponential backoff), no retry on lookups | **Adopt:** same table, with retry limits and back-off per outbound service | #1788 |
 | 13.1.4 | 3 | Verified | Schedule and procedure per secret (database passwords, TLS key, clamd CA, tokens, sessions) in `docs/wiki/Configuration-and-Operations.md` "Rotating secrets". Database passwords rotate with `scripts/rotate-db-password` (staged files, the effective Compose secret paths, the password only on standard input and as a SCRAM verifier, URL parameters kept, the Compose `db` service only, each URL checked in the service that uses it, `--valid-until` renewed in the password's transaction, or by `--finish --valid-until` when the date passed after the change). `scripts/ci/test_postgres_compose.sh` rotates the runtime role over a `verify-full` URL, an expired runtime role, and the schema owner over a URL whose CA only `migrate` mounts: web, worker and migrate start with the new passwords, the URLs keep their TLS settings, and the old password is refused with "password authentication failed" | | |
-| 13.2.1 | 2 | Partial | Database password role (SCRAM) from a secrets file; rotation procedure in `docs/wiki/Configuration-and-Operations.md` ("Rotating secrets"), checked by `scripts/ci/test_postgres_compose.sh` | The password is long-lived. E6 (accepted 2026-12-14) covers the transport only, not this row: certificate or short-lived credentials, or an exception for a long-lived password | #1789 |
+| 13.2.1 | 2 | Partial (accepted exception) | Database password roles (SCRAM-SHA-256 verifiers, network logins asked for SCRAM) from secrets files; separate owner and runtime roles; the Compose role passwords expire after 365 days by default (13.3.4); rotation procedure in `docs/wiki/Configuration-and-Operations.md` ("Rotating secrets"). `scripts/ci/test_postgres_compose.sh` | E16 (accepted 2026-12-16) covers the long-lived password in its scope (§4.1). Client certificate authentication stays a future option, never mandatory for self-hosting | #1789 |
 | 13.2.2 | 2 | Verified | Database: `migrate` connects as the schema owner; `serve`, `worker` and the admin commands as a `prks_runtime` member with DML only, no DDL, no RLS change, read-only migration ledger; restore staging through two owner `SECURITY DEFINER` functions; each start check refuses the wrong role, including effective grants beyond DML from any source (§2.3). `tests/pg/test_runtime_privileges.py`, `tests/pg/test_migrate.py`, `scripts/ci/test_postgres_compose.sh`. Parser children run with no credential (`tests/test_restricted_process.py`) | | |
 | 13.2.3 | 2 | Verified (review) | Compose needs operator-made secrets; no default password | | |
 | 13.2.4 | 2 | Partial | Fixed provider hosts; user URLs restricted to public unicast | Exception E8 for user-named public image URLs; optional egress allowlist | #1788 |
 | 13.2.5 | 2 | Partial | Same | Same | #1788 |
 | 13.2.6 | 3 | Partial | PostgreSQL and HTTP follow the documented configuration (tests pin pool exhaustion as 503) | **Adopt:** Outbound services once 13.1.2 documents them | #1788 |
-| 13.3.1 | 2 | Partial | Secrets by `*_FILE` and Compose secrets; secret scanning on the repository. Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs and the read-only Python code directories (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: rotation and destruction of the database passwords are manual steps (11.1.1). L3 condition (HSM-backed secrets; owner none): **Deferred:** reassess with 13.3.3 | #1789 |
+| 13.3.1 | 2 | Partial (accepted exception) | Secrets by `*_FILE` and Compose secrets; secret scanning and push protection on the repository. Each Compose secret only in the services that use it (13.3.2). systemd credentials, plain and encrypted, through `PRKS_DATABASE_URL_FILE` (`tests/pg/test_systemd_credentials.py`, required in CI). No secret in start errors, the Settings deployment view, Git or the build context (`tests/test_secret_exposure.py`). Creation, storage, distribution, rotation, revocation and destruction per secret in `docs/wiki/Configuration-and-Operations.md` "Secrets". Parser children get a minimal environment with no PRKS setting and cannot read `/proc` or files outside their inputs and the read-only Python code directories (`restricted_process.child_environment`, `tests/test_restricted_process.py`) | Secret files, not a secrets manager: E17 (§4.1). An external manager is optional and works through the same files. L3 condition (HSM-backed secrets; owner none): **Deferred:** reassess with 13.3.3 | #1789 |
 | 13.3.2 | 2 | Verified | Compose gives the superuser and role passwords only to `db`, the schema owner's URL only to `migrate`, the runtime URL only to `web` and `worker` (`tests/test_postgres_compose_file.py`, `scripts/ci/test_postgres_compose.sh`); parser children hold no credential (`tests/test_restricted_process.py`) | | |
 | 13.3.3 | 3 | Missing | No security module. PRKS's own TLS (D5) loads the key into the process; password and token hashing run in the process | **Optional:** a D4 proxy MAY keep its TLS key in an HSM or KMS. Reassess if PRKS signs or encrypts with long-term keys |  |
-| 13.3.4 | 3 | Partial | Database passwords do not expire by default. `docs/wiki/Configuration-and-Operations.md` documents `VALID UNTIL` with the rotation schedule (13.1.4), but no deployment configures an expiry | **Adopt:** Compose roles expire and the start reports the deadline; the scope, cost and tests are in #1789 | #1789 |
+| 13.3.4 | 3 | Verified | The schedule per secret is in `docs/wiki/Configuration-and-Operations.md` "Rotating secrets" (13.1.4). Compose gives `prks` and `prks_owner` a `VALID UNTIL` time `PRKS_DB_ROLE_VALID_DAYS` days ahead (default 365, checked before `initdb` by `docker/postgres/entrypoint.sh`, set by `docker/postgres/initdb/10-prks-role.sh`); the role split of a pre-split volume (README) sets both, rehearsed by `scripts/release/upgrade_check.sh`; each rotation sets a new one in the password's transaction (`scripts/rotate-db-password`). `postgres` is the recovery role: it never expires and rotates on the documented schedule. `serve`, `worker` and `migrate` report the expiry of their role at start, warn within 30 days and check once a day while they run; `serve` and `worker` also report the login role that owns the database (the migration role between deployments); a role without expiry on an operator-managed database is reported, never changed; the TLS certificate and every certificate the TLS loader takes from the clamd CA file warn within 30 days of `notAfter` (`backend/runtime/credential_expiry.py`). A login that PostgreSQL ends after the password, or a failure on every address of a multi-address connection string, names expiry as one possible cause. `scripts/rotate-db-password` accepts the same lifetime format as the entrypoint. Setup, bootstrap and reset codes and sessions expire by themselves. `scripts/ci/test_postgres_compose.sh` (expiry on a new volume, start report, refused expired role, renewal by rotation, 10-day warning), `tests/test_credential_expiry.py`, `tests/pg/test_role_expiry.py`, `tests/test_rotate_db_password.py` | | |
 | 13.4.1 | 1 | Verified | Image: `.dockerignore` excludes `.git`. Release archive: built by `git archive` (`.github/workflows/release.yml`), so no `.git`. HTTP: static root is `frontend/`. `serve`, `worker` and `migrate` refuse to start without `--testing` when `.git` sits beside `prks_app.py` (`refuse_source_checkout`, maintainer decision 2026-12-14). `prks_app.py` is their only start: `backend.jobs.worker` and `backend.db.migrate` have no module entry point. `admin` is an operator command outside that decision. `tests/test_prks_app_roles.py` (`SourceCheckoutTests`, including the entry-point allowlist) | | |
 | 13.4.2 | 2 | Verified | No debug mode; testing paths need `--testing` and a testing database (`web_start.py`, `testing_guard.py`) | | |
 | 13.4.3 | 2 | Verified (review) | `static.serve_frontend` serves a file or the shell, never a listing | | |
@@ -517,14 +517,14 @@ added; reassess them then.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 14.1.1 | 2 | Verified | Classification in TM §4 | | |
-| 14.1.2 | 2 | Partial | Requirements per class in TM §4 | Browser retention (#1784) and log retention policy (#1787) | #1784, #1787 |
+| 14.1.2 | 2 | Partial | Requirements per class in TM §4; server retention per data class in TM §4.1 (security log, error log, sessions, codes, jobs, staged uploads, backup archives 24 h: `tests/pg/test_backup_entry_points.py`) | Browser retention (#1784) | #1784 |
 | 14.2.1 | 1 | Partial | Tokens never in URLs. Search terms and remote image URLs travel in query strings; `no-referrer` and `safe_route` logging contain them | Exception E9 or move search terms to the body | #1786 |
 | 14.2.2 | 2 | Partial | Most private responses `no-store` or `private` | Thumbnails `public, max-age=86400`; JSON without ETag has no `Cache-Control` (T-WEB-3) | #1786 |
 | 14.2.3 | 2 | Verified | No trackers; CSP `connect-src 'self'` and YouTube only | | |
 | 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784, #1787 |
 | 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
-| 14.2.7 | 3 | Partial | Expired sessions and login devices pruned; log file kept 7 days; staging and scratch removed | **Adopt:** one retention table per data class (TM §4), with browser stores (#1784) and the sync ledger (#66); never prune research or pending intents | #1787 |
+| 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 daily copies by default; staged uploads 1 hour after verification and Settings archives 24 hours after the backup finished, removed by the worker; ended sessions, waiting sign-ins, login devices and limiter windows deleted by the hourly `sessions.prune` job (`tests/pg/test_sessions.py`, `tests/pg/test_jobs_worker.py`); research never pruned; a saved remote image that no content names is dropped by the weekly `remote_images.prune` (not within 1 day of its save) and its bytes by object cleanup, so a backup taken before that still holds it | **Adopt:** browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1784 |
 | 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by namespace, name, size and SHA-256, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
 | 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies, member setup-code answers | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
@@ -561,18 +561,18 @@ added; reassess them then.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 16.1.1 | 2 | Verified | `docs/security-events.md`: every log store (security events, error log, process log, diagnostics), its content, place, access and retention, and the event inventory. `tests/test_security_events.py` checks that every event and outcome is documented | | |
-| 16.2.1 | 2 | Partial | Security events: UTC time, event, outcome, process, actor, target, Library, request id (`backend/runtime/security_events.py`). `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`. Operational lines: request id, route, method, status, error type | Operational lines carry the request id, not the actor | #1787 |
+| 16.2.1 | 2 | Verified | Security events: UTC time, event, outcome, process, actor, target, Library, request id (`backend/runtime/security_events.py`). `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`. Operational lines (`log_config.OperationalFormatter`): UTC time, level, logger, process, request id, and the account and Library of the request (once authorized) or of the running job, then a fixed message name with the metadata its call supplies (route, method, status and error type for a request failure). `tests/test_log_config.py`, `tests/pg/test_http_route_failures.py` (`test_a_logged_500_names_the_request_account_and_library`), `tests/pg/test_jobs_worker.py` (`test_a_job_run_names_its_account_and_library_on_every_operational_line`, `test_a_worker_names_the_job_account_and_library_when_it_cannot_record_or_releases_it`), `tests/test_web_asgi.py` (`test_a_failed_stream_is_logged_with_its_request_account_and_the_next_request_starts_clean`) | | |
 | 16.2.2 | 2 | Verified | Error, process and security logs write UTC with `Z` (`log_config.py`, `security_events.py`). `tests/test_log_config.py` (`test_times_are_utc_with_a_zone`), `tests/test_security_events.py` | | |
 | 16.2.3 | 2 | Verified | The stores are listed in `docs/security-events.md`; PRKS writes nowhere else (stderr, `PRKS_LOG_FILE`, `<data root>/prks-security.log`, memory-only diagnostics) | | |
-| 16.2.4 | 2 | Partial | Security events: one JSON object per line with fixed fields (`docs/security-events.md`). A write or rollover first cuts a line left incomplete, only after a complete read; a rollover is one rename, so a retry never repeats a line. `tests/test_security_events.py` (`TornWriteTests`, rollover tests) | Operational lines stay `key=value` | #1787 |
+| 16.2.4 | 2 | Verified | Every PRKS log line is one JSON object, also the stderr notice of a failed error log write (`docs/security-events.md`, "Event format" and "Operational line format"): security events and operational lines share `time`, `process`, `request_id`, `actor` and `library`, so one processor joins them; a line break in a message or traceback stays escaped inside the line. A security event write or rollover first cuts a line left incomplete, only after a complete read; a rollover is one rename, so a retry never repeats a line. `tests/test_security_events.py` (`TornWriteTests`, rollover tests), `tests/test_log_config.py` | | |
 | 16.2.5 | 2 | Verified | Tokens, passwords and content never logged (`log_safety.py`). `tests/test_logging_privacy.py` | | |
 | 16.3.1 | 2 | Verified | `auth.sign_in` for every sign-in outcome (success, failure, throttled), `auth.password_change`, `account.setup_code` (the host operator's code has reason `operator`; an owner's code has reason `reset` for an account with a password and no reason for a first password; `auth.password_setup` records the spend), `auth.sessions_end`, `auth.login_unlock`, `auth.sign_out`, `auth.password_setup`, the account and membership changes (`account.*`, `member.*`: success, refusal including invalid input, and `failure`/`unavailable`, with only the ids the command found; `tests/pg/test_members.py` `AuditTests`), setup token refusals (malformed ones too, in the browser and in `admin bootstrap`, a malformed or foreign default token file in headless `issue-token`, and `already_ready`), and operator commands and setup steps whose database call failed (`failure`/`unavailable`). `tests/pg/test_security_event_wiring.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_bootstrap_tokens.py` (`SetupOutcomeTests`), `tests/pg/test_admin_*.py` (`test_cli_credential_refusals_are_recorded_once`, `test_headless_token_file_refusals_are_recorded_once`), `tests/pg/test_admin_members.py` | | |
-| 16.3.2 | 2 | Partial | `access.refused` with actor and Library for every `forbidden` or `not_authenticated` admission refusal of a signed-in request (`backend/api/session.py`). `tests/pg/test_security_event_wiring.py` | A refusal inside a route after admission (a concurrent membership change). L3 condition (log every authorization decision and sensitive access): **Adopt** in #1787 | #1787 |
-| 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. Body and Host refusals logged as process lines | Origin and Host refusals as security events | #1787 |
-| 16.3.4 | 2 | Partial | Unhandled errors logged by type and route | Security control failures (TLS to providers, RLS refusal) as events | #1787 |
+| 16.3.2 | 2 | Verified | `access.refused` with actor and Library for every `forbidden` or `not_authenticated` admission refusal of a signed-in request (`backend/api/session.py`), for a refusal inside a route after admission (`session.route_failure`, a concurrent membership change) and for a refused item of a batch import (`processing/commands.py`) and for a reader's image cache fill, served uncached (`api/remote_images.py`, `api/persons.py`); `step_up_required` too. `access.granted` for every admitted request, every identity route that authorizes a session, every image cache fill (`edit_library`) and every Library job attempt (`backend/jobs/runner.py`, once per attempt), every backup job before it reads the Library (`admin_library`, `backend/domain/maintenance/backup.py`), with its capability, actor and Library: about 15 to 80 µs per request, and the file collapses repeats (`tests/pg/test_security_event_wiring.py` `test_every_admitted_request_is_one_grant_with_its_capability`, `test_an_image_cache_fill_records_its_own_edit_decision_once`, `tests/pg/test_http_account_factors.py`, `tests/pg/test_jobs_runner.py` `GrantEventTests`, `tests/pg/test_http_search.py` `test_a_rebuild_queued_by_a_signed_in_request_runs_for_that_account`, `tests/pg/test_restore_jobs.py` `RestoreActorTests`, `tests/pg/test_backup_entry_points.py` originator tests) | L3 condition (log every authorization decision and sensitive access): holds | |
+| 16.3.3 | 2 | Verified | Throttled sign-ins and re-authentications are `refused` events. `request.refused` for a request target with NUL, a bad or foreign `Host`, a refused `Origin` or `Sec-Fetch-Site`, plain HTTP where HTTPS is required, and a body no PRKS client sends (media type, length, size, JSON) (`dispatch.py`, `upload_body.body_refused`, `session.refused_request`). Every other `400` answer is `request.refused` with `invalid_input`, unless the request already recorded a refusal or failure other than `control.refused` (a refused CSP report body records nothing: the public endpoint only feeds `csp.violation`), with the actor an authorization of the request named (`dispatch.finalize`, `security_events.record_input_refusal`). Repeats collapse to one `repeated` line in the file (`docs/security-events.md`). `tests/pg/test_security_event_wiring.py`, `tests/test_security_events.py` (`RepeatTests`, `InputRefusalTests`) | | |
+| 16.3.4 | 2 | Verified | Unhandled errors logged by type and route. `control.refused` for a provider certificate that fails verification (`lookup_tls`, `oembed_tls`, `image_tls`), a clamd address or TLS refusal (`clamd_address`, `clamd_tls`), a statement PostgreSQL refuses for privilege (`database_privilege`, SQLSTATE 42501) and a PostgreSQL connection that libpq refuses for TLS: the server refuses TLS, its certificate fails verification, revocation or the host name, or the TLS protocol negotiation fails, not a peer that hangs up (`database_tls`, once per start wait reason, listener outage or backup run). The pool, the session lock, the worker listener, migrate, root pairing, maintenance, backup, restore and the testing tools connect through `backend/db/tls_check.py`, which matches libpq's untranslated refusal reason for each address it tries (a refused address counts when a later one connects or when libpq retries it without TLS under `sslmode=prefer`; `sslcertmode=require` and ALPN refusals included; a server message, database name or file path never matches); only the login probe after a pool that did not open connects directly, after the pool's checked connections. Backup and restore events name the account and Library, once per backup run; a request-key lock connection names the request's account and Library; from web routes, the worker (every job handler and its heartbeat, in the job runner, and every worker step), the start check and `admin` commands. `tests/test_control_refusals.py`, `tests/test_database_tls_check.py` (refusals of the bundled libpq against fake servers), `tests/pg/test_security_event_wiring.py`, `tests/pg/test_admin_unlock_login.py`, `tests/pg/test_jobs_worker.py`, `tests/pg/test_jobs_runner.py` | | |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
-| 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | Integrity and access policy | #1787 |
-| 16.4.3 | 2 | Missing | No forwarding | Operator-configured forwarding | #1787 |
+| 16.4.2 | 2 | Partial (accepted exception) | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | E18 (accepted 2026-12-16) covers the file in the data root, which the PRKS user can change (§4.1). A copy the PRKS user cannot change exists only when the operator forwards the events (16.4.3) | #1787 |
+| 16.4.3 | 2 | Partial (accepted exception) | Security events go to stderr; the Compose block in `docs/security-events.md` ("Forwarding") sends `migrate`, `web` and `worker` output through Docker's syslog driver as RFC 5424 over TLS with a verified server certificate. `admin` commands run with `docker compose exec`, so their stderr goes to the operator's terminal: the `admin-events` service of the same block follows `prks-security.log` and forwards only its `"process":"admin"` lines and the `log.capacity` line of every process, never command results. It passes on a line only when the line is complete, reads under a shared lock on the writer's lock file, and follows a rotation (`tests/test_security_log_follow.py`). `scripts/ci/test_postgres_compose.sh` checks delivery of a `request.refused` event and of the `account.setup_code` event of an `admin reset-password` run with `docker compose exec` to a disposable TLS syslog server, that the command's one-time code does not reach it, and that an untrusted server, or a trusted one whose certificate names another host, gets no lines and fails the TLS handshake. The systemd path (journald plus the operator's collector) has no PRKS test | E19 (accepted 2026-12-17) covers a deployment without forwarding: it keeps events on the host only, and no separate system receives them (§4.1) | #1787 |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |
 | 16.5.3 | 2 | Partial | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success | One config parse falls back instead of refusing (T-BAK-3) | #1780 |
@@ -614,12 +614,16 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E7 | Restore authenticity | A backup is trusted as the owner's choice; no signature | Owner-only restore; identity tables excluded; manifest hashes |
 | E8 | 13.2.4, 13.2.5 | User-named public image URLs are a feature, so no host allowlist | Public unicast only, pinned address, no redirects, size, type and time limits |
 | E9 | 14.2.1 | Search terms and remote image URLs may stay in query strings | `no-referrer`; routes logged as templates; no shared cache for those responses (after #1786) |
-| E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Decided in #1782; D4 should not rely on it |
+| E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Withdrawn: the maintainer requires a passkey for every account on every instance with accounts (2026-12-15, #1782) |
 | E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
 | E13 | 5.4.3 | Deployment-specific: a deployment that runs without `PRKS_MALWARE_SCAN=required` and a current clamd (D1 to D3 by default), including `on`, where a failed or skipped scan does not refuse the file. Never covers a deployment that sets `required`. **Accepted 2026-12-11 by the maintainer** (§4.1) | Every parse in a restricted child (TB10); images re-encoded; PDFs served as data with `nosniff`; members are invited, not anonymous; `required` available to any operator |
 | E14 | 1.2.10 | The backup's `db/*.csv` members keep a leading `=`, `+`, `-`, `@`, tab or NUL: restore needs the exact value, and the archive is a restore format, not a spreadsheet export. **Accepted 2026-12-14 by the maintainer** (§4.1) | RFC 4180 quoting by PostgreSQL `COPY`; the archive is an owner download; the backup guide says not to open its CSV files in a spreadsheet; any future CSV or spreadsheet export MUST escape |
 | E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Only Library members read the file; fetched images are re-encoded without metadata (restored image objects are not, row 14.2.8). Retention consent and removal for derived and export copies stay #1801 work (row 14.2.8) |
+| E16 | 13.2.1 | The PRKS database roles sign in with long-lived SCRAM passwords, not certificates or short-lived credentials. **Accepted 2026-12-16 by the maintainer** (§4.1) | SCRAM-SHA-256; separate owner and runtime roles; `verify-full` beyond `db`, loopback and sockets (E6); Compose passwords expire after 365 days with a 30-day warning; rotation with recovery after a failed or expired rotation |
+| E17 | 13.3.1 | Backend secrets are files (`*_FILE`, Compose secrets), not a secrets manager. External managers stay optional and write the same files. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only files per service; secrets out of logs, Settings, Git and build artifacts (tested); systemd credentials integration tested in CI; documented lifecycle per secret; rotation tooling for database passwords |
+| E18 | 16.4.2 | The security event file in the data root stays changeable by the PRKS user; a copy it cannot change exists only when the operator forwards the events. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only regular file, opened without links; one retention and budget policy per root; tested TLS forwarding reference for Compose (16.4.3); operator duties for the log server in `docs/security-events.md` "Forwarding" |
+| E19 | 16.4.3 | Forwarding to a separate log server is optional: a deployment without it keeps security events on the host only. **Accepted 2026-12-17 by the maintainer** (§4.1) | Tested TLS forwarding reference for Compose (`migrate`, `web`, `worker`, `admin` lines); events on stderr for Docker or journald; owner-only local file (E18); operator duties in `docs/security-events.md` "Forwarding" |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -722,6 +726,146 @@ PDF originals keep their metadata.
   reach the other members. Until #1801 adds the consent step, an uploader
   is not told this at upload time.
 
+**E16, row 13.2.1** (accepted by the maintainer, 2026-12-16, #1789): the
+PRKS database roles authenticate with long-lived passwords.
+
+- Scope: the login roles that PRKS processes use, `prks_owner` (`migrate`)
+  and `prks` (`serve`, `worker`, `admin`). On a PRKS-managed Compose
+  database they are SCRAM-SHA-256 verifiers that expire. On an
+  operator-managed database PRKS reports a missing or near expiry and never
+  changes the role or the server configuration. E16 does not cover user
+  passwords: they never expire periodically, and sign-in needs a passkey
+  too (#1782).
+- Justification: client certificates or short-lived tokens need a CA or an
+  identity service that an ordinary self-hosted instance does not have.
+  Client certificate authentication stays a future supported option; it
+  MUST NOT become mandatory for self-hosting.
+- Compensating controls: SCRAM-SHA-256, so the server holds no reusable
+  password and the password never crosses the network; network logins on
+  the Compose `db` must use SCRAM; separate owner and runtime roles with
+  least privilege (13.2.2); `verify-full` for every host beyond `db`,
+  loopback and sockets (E6); each password only in the services that use
+  it (13.3.2); Compose role passwords expire after `PRKS_DB_ROLE_VALID_DAYS`
+  (default 365) days; a warning at start and once a day from 30 days before
+  the time; `scripts/rotate-db-password` with staged files, a durable
+  change, `--finish` after a failed rotation and `--finish --valid-until`
+  after an expiry during one; an expired role is renewed by the next
+  rotation; `postgres` never expires and stays the recovery role.
+- Residual risk: a leaked password works until it is rotated or expires,
+  up to 365 days by default, from any host that reaches the server. The
+  `postgres` recovery password has no expiry. A missed rotation stops PRKS
+  at the expiry time. On an operator-managed database without `VALID
+  UNTIL`, only the operator's own rotation limits a password's life.
+- Review conditions: review E16 when PRKS supports client certificate
+  authentication, when a deployment connects to a database another party
+  hosts, when a hosted PRKS offering is planned, or when ASVS raises 13.2.1
+  for Level 2 deployments like these.
+
+**E17, row 13.3.1** (accepted by the maintainer, 2026-12-16, #1789): PRKS
+reads its backend secrets from files and uses no secrets manager.
+
+- Scope: the database URLs (`PRKS_DATABASE_URL_FILE`), the Compose role
+  passwords (`PRKS_DB_*_PASSWORD_FILE`), the TLS private key
+  (`PRKS_TLS_KEY_FILE`) and the bootstrap token file, on every deployment.
+  File and Compose secrets stay the default. An external secrets manager
+  (systemd credentials, Vault Agent, OpenBao Agent) stays optional and
+  writes the same files. PRKS has no code for a manager and depends on none.
+  E17 does not cover the L3 condition of 13.3.1 (hardware-backed secrets):
+  that stays deferred with 13.3.3.
+- Justification: a self-hosted instance has no secrets manager, and the
+  file interface lets any manager supply the files. A mandatory vault would
+  add infrastructure that an ordinary self-hosted deployment does not have.
+- Compensating controls: one owner-only file per secret, given only to the
+  services that use it (13.3.2); a bootstrap token file that others can read
+  is refused; systemd credentials, plain and encrypted, work through
+  `PRKS_DATABASE_URL_FILE` (`tests/pg/test_systemd_credentials.py`, required
+  in CI); no secret in start errors, the Settings deployment view, Git or
+  the Docker build context (`tests/test_secret_exposure.py`); database
+  passwords rotate with `scripts/rotate-db-password` and expire (E16,
+  13.3.4); secret scanning and push protection on the repository; parser
+  children get no PRKS setting (T-DOC-2); creation, storage, distribution,
+  rotation, revocation and destruction are documented per secret
+  (`docs/wiki/Configuration-and-Operations.md`, "Secrets").
+- Residual risk: root on the host, or the service user, can read a secret
+  file. Without a manager, there is no central access audit and no
+  automatic revocation: a leaked secret works until it is rotated or, for
+  the Compose database roles, expires. A deleted file can remain readable
+  on an unencrypted SSD or a copy-on-write file system. A secret file
+  changes nothing until the service restarts.
+- Review conditions: review E17 when a hosted PRKS offering is planned,
+  when PRKS gets a secret that it must renew while it runs (an API key of an
+  outside service), when an operator asks for central secret audit, or when
+  ASVS raises 13.3.1 for Level 2 deployments like these.
+
+**E18, row 16.4.2** (accepted by the maintainer, 2026-12-16, #1787): the
+security event file in the data root can be changed by the PRKS user.
+
+- Scope: `prks-security.log`, its daily copies and its policy file in the
+  data root, on every deployment. E18 does not cover the copy on a log
+  server: when the operator forwards the events, that copy is outside the
+  PRKS user's control.
+- Justification: PRKS writes the file as the PRKS user. A process with that
+  user's rights can change or delete what that user wrote. A hash chain or
+  a signature with a key on the same host does not stop this: the attacker
+  can compute it again. A copy that PRKS cannot change needs a second
+  system, which an ordinary self-hosted instance does not always have.
+  Forwarding stays optional, with a tested reference and no sender in PRKS.
+- Compensating controls: the file opens only as a regular file that the
+  PRKS user owns, owner-only before any write, with no symlink, hard link
+  or FIFO; it joins a root only after the start check; `PRKS_LOG_FILE`
+  cannot name it; one retention and budget policy per root, with
+  `config.change` when it changes; every event of `migrate`, `web` and
+  `worker` also goes to stderr, where Docker or journald keeps its own copy
+  (an `admin` command writes its stderr to the operator's terminal); the
+  Compose block in `docs/security-events.md` ("Forwarding") sends the
+  output of `migrate`, `web` and `worker`, and the `admin` lines of the file,
+  over verified TLS to a separate server, tested in the Compose acceptance
+  run (16.4.3); the same section lists the operator duties for that server.
+- Residual risk: without forwarding, an attacker who runs code as the PRKS
+  user, or a host administrator, can change or delete local events, and
+  nothing shows the change. Events written before the change are lost
+  unless the container runtime or journald kept them. With forwarding, the
+  events the syslog driver had not sent yet can be lost: its buffer holds
+  4 MiB, and while the server stays slow or unreachable, every later line
+  is dropped, so a long outage loses more. An
+  `admin` event reaches the server only through the file: an event that
+  the file did not keep (budget full), or that the command recorded before
+  it proved the data root, stays on the operator's terminal. An attacker
+  with the PRKS user's rights can change an `admin` line in the short time
+  before `admin-events` reads it.
+- Review conditions: review E18 when a hosted PRKS offering is planned,
+  when PRKS gains a component that runs under other credentials than the
+  PRKS user, when a deployment class must prove log integrity to a third
+  party, or when ASVS changes 16.4.2.
+
+**E19, row 16.4.3** (accepted by the maintainer, 2026-12-17, #1787): a
+deployment that does not forward its security events keeps them on the
+host only.
+
+- Scope: every deployment that does not apply the forwarding block of
+  `docs/security-events.md` ("Forwarding") or an equal collector. A
+  deployment that forwards is outside E19: its events reach a separate
+  system over verified TLS.
+- Justification: a separate log server is a second system with its own
+  operation. Most self-hosted instances run on one host for one person or
+  a small group. A mandatory log server would block those installs.
+  PRKS ships a tested reference instead and keeps it optional.
+- Compensating controls: the Compose forwarding block sends the output of
+  `migrate`, `web` and `worker`, and the `admin` lines of the file, as RFC
+  5424 over TLS with a verified server certificate; the Compose acceptance
+  run checks delivery, that a one-time code does not reach the server, and
+  that an untrusted server or a wrong host name gets no lines; every event
+  of `migrate`, `web` and `worker` also goes to stderr, where Docker or
+  journald keeps its own copy; the local file is owner-only with one
+  retention and budget policy per root (E18).
+- Residual risk: without forwarding, an attacker who controls the host, or
+  runs code as the PRKS user, can change or delete events, and a lost host
+  loses its events. The systemd path (journald plus the operator's
+  collector) has no PRKS test.
+- Review conditions: review E19 when a hosted PRKS offering is planned,
+  when a deployment class must keep events off the host, or when ASVS
+  changes 16.4.3.
+
 ## 5. Remaining work, ranked
 
 Priority: P1 blocks the Level 2 target for an Internet-facing (D4) 1.0;
@@ -736,11 +880,11 @@ implementation work.
 | 1 | Done: password policy (15 characters, bundled breached list, context words), change with the current password, operator reset, sessions ended on change | 6.1.2, 6.2.1 to 6.2.4, 6.2.11, 6.2.12, 6.4.3, 7.4.3 | T-AUTH-3, T-AUTH-7 | #1781 | P1 |
 | 2 | Done: absolute lifetime, visible sign-out, session list and revocation, `__Host-` prefix, concurrency policy. 7.4.2 and 7.4.5 transferred to #1791 on 2026-12-11, not implemented | 3.3.1, 3.3.3, 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.4, 7.5.2 | T-SES-2 to T-SES-4 | #1783 | P1 |
 | 3 | Done: restricted child for MuPDF, qpdf and Pillow (thumbnails out of the web process, minimal environment, Landlock, seccomp, limits, fail closed). Optional clamd scan with an `off`, `on` or `required` policy; E13 accepted 2026-12-11 for deployments without it. OCR and LaTeX MUST use the restricted child | 1.4.1, 5.2.1, 13.3.1, 15.2.2, 5.4.3 (E13) | T-DOC-1, T-DOC-2, T-DOC-7, T-OCR-1, T-TEX-* | #1785 | P1 |
-| 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1). Open: long-lived database password (13.2.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.2, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-SUP-3 | #1789 | P1 |
+| 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1), database password expiry with start reports and warnings (13.3.4), long-lived database passwords (E16 accepted 2026-12-16, 13.2.1), secret files with optional external managers (E17 accepted 2026-12-16, 13.3.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.1, 13.3.2, 13.3.4, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-DB-5, T-SEC-1, T-SUP-3 | #1789 | P1 |
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
-| 6 | MFA (WebAuthn first) | 6.3.3, 6.4.4, 6.5.1 to 6.5.3, 7.5.1 | T-AUTH-4 | #1782 | P1 |
+| 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
 | 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, refusal, operator and setup events. Open: backup, restore, configuration and membership events, Origin and Host refusals, control failures, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
+| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7), in-app security notices to the account holder (6.3.5, 6.3.7). field validation refusals (`invalid_input`, 16.3.3), PostgreSQL TLS failures (`database_tls`, 16.3.4), a deployment without forwarding (E19 accepted 2026-12-17, 16.4.3), operational lines as JSON with the request or job account and Library (16.2.1, 16.2.4) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
@@ -774,13 +918,16 @@ parallel; none of them waits for this whole list.
    MUST NOT be able to change it before many users share one instance.
    Done: the runtime role owns nothing (§2.3); TLS pins, certificate key
    strength, Compose capabilities, secret rotation, `verify-full` beyond
-   `db`, loopback and sockets (E6), and checkout runs refused (13.4.1).
-   Open in #1789: the long-lived database password (13.2.1).
+   `db`, loopback and sockets (E6), checkout runs refused (13.4.1),
+   password expiry (13.3.4), the long-lived password (E16, 13.2.1) and
+   secret files with optional external managers (E17, 13.3.1).
 5. **#1791 account administration**, after #1781 (password rules) and
    #1789. It records its events through `security_events.record`
    (#1787).
 6. **#1782 MFA**, after #1781 and #1783 (it needs re-authentication and
-   session revocation).
+   session revocation). Done: a passkey after the password for every
+   account, recovery codes, the operator passkey reset, Settings passkey
+   management and step-up.
 7. **#1787 security events**: the interface and the sign-in, account,
    refusal, operator and setup events are done. Backup, restore,
    configuration and membership events follow.
@@ -802,12 +949,9 @@ criteria with negative tests. Where an owner is already in the order of
 | Owner | Rows |
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
-| #1782 | 6.5.6, 6.7.1, 6.7.2, 7.5.3 |
-| #1784 | 8.3.2 |
+| #1784 | 8.3.2, 14.2.7 |
 | #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
-| #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
-| #1789 | 13.3.4 |
 | #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |
 
