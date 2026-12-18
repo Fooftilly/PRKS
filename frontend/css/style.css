@@ -12398,11 +12398,13 @@ textarea[data-prks-autosize="1"] {
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 6;
+    /* Above the PDF toolbar, below the PDF overlays. */
+    z-index: calc(var(--z-toolbar) + 1);
     flex: none;
     width: auto;
     height: min(58%, 360px);
-    min-height: 160px;
+    /* A short landscape workspace has less than 160px: fill it, never clip the header. */
+    min-height: min(160px, 100%);
     max-height: min(70%, 420px);
     border-top: 1px solid var(--border-strong);
     background: var(--surface);

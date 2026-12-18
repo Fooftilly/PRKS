@@ -27,6 +27,7 @@ from tests.e2e.fixtures import (
 from tests.e2e.harness import (
     AppServer,
     FixtureServer,
+    PageCollector,
     open_app_page,
     profile_e2e_phase,
     require_chromium,
@@ -4303,6 +4304,38 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         )
         self.assertLessEqual(overflow["width"], 240, overflow)
         self.assertEqual(overflow["outside"], [], overflow)
+
+    def test_a_short_landscape_drawer_keeps_notes_only_tappable(self):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = _BROWSER.new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        page.set_viewport_size({"width": 320, "height": 568})
+        page.wait_for_selector(".work-workspace--notes-drawer")
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.wait_for_selector(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) [data-prks-role='work-notes-focus']")
+        page.set_viewport_size({"width": 568, "height": 320})
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        centre_hits = """el => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return !!hit && el.contains(hit);
+        }"""
+        page.wait_for_function(f"() => ({centre_hits})(document.querySelector(\"[data-prks-role='work-notes-focus']\"))")
+        toggle.tap()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertTrue(toggle.evaluate(centre_hits))
+        toggle.tap()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertTrue(toggle.evaluate(centre_hits))
 
 
 class PeopleSearchEmptyRoleTests(_BrowserE2E):
