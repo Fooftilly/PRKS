@@ -95,7 +95,6 @@ afterEach(() => {
   delete window.prksOfflineRuntimeSubscribe
   delete window.prksGetTabContext
   delete window.prksConfirmUnsavedRouteLeave
-  Reflect.deleteProperty(navigator, 'clipboard')
   resetPageLeaveGuardForTests()
 })
 
@@ -226,7 +225,7 @@ describe('Passages in the Work panel', () => {
     const pane = { generation: 3, ui: {} as Record<string, unknown> }
     window.prksGetTabContext = () => pane
     const writeText = vi.fn(async () => undefined)
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    window.prksCopyTextToClipboard = writeText
     const first = open()
     await flushPromises()
     await first.get('button[aria-label="Edit the title of Old"]').trigger('click')

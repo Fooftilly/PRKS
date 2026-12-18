@@ -13203,6 +13203,32 @@ a.prks-project-link__title:focus-visible {
     gap: var(--space-sm);
 }
 
+.prks-project-draft {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-sm);
+    overflow-wrap: anywhere;
+}
+
+.prks-project-draft .prks-project-form__actions {
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+@media (max-width: 600px) {
+    .prks-project-draft .prks-project-overview {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .prks-project-draft .prks-project-form__actions .prks-btn {
+        flex: 1 1 auto;
+        min-width: 0;
+        white-space: normal;
+    }
+    .prks-project-draft .prks-project-form__actions [role="status"] {
+        flex-basis: 100%;
+    }
+}
+
 .prks-research-directory .prks-research-row {
     align-items: center;
     min-height: 48px;
