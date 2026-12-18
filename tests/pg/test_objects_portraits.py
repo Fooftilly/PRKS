@@ -490,7 +490,36 @@ class FailureTests(PortraitTestCase):
         self.objects.replace(key, lambda stream: stream.write(b"RIFF"))
         self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached)
         self.objects.delete(key)
-        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached)
+        # The reference is unchanged, so its URL may be fetched again.
+        self.assertEqual(person_commands.portrait(self.db, self.ctx, self.objects, person_id),
+                         person_commands.PortraitRead(URL, None))
+
+    def edited_before_the_read(self, person_id: str, image_url: str) -> person_commands.PortraitRead:
+        """``portrait`` with an edit, and the cleanup of the key it releases, between its query and its read."""
+        key = StorageKey(NAMESPACE_PORTRAITS, self.locator(person_id) or "")
+        read = self.objects.open_read
+        edited: list[bool] = []
+
+        def edit_then_read(target: StorageKey) -> Any:
+            if not edited:
+                edited.append(True)
+                person_commands.update_profile(self.db, self.ctx, person_id, {"image_url": image_url})
+                self.assertIs(lifecycle.settle(self.db, self.objects, key), Settled.REMOVED)
+            return read(target)
+
+        with mock.patch.object(self.objects, "open_read", side_effect=edit_then_read):
+            return person_commands.portrait(self.db, self.ctx, self.objects, person_id)
+
+    def test_a_url_cleared_while_the_portrait_is_read_is_not_offered_for_a_fetch(self) -> None:
+        person_id = self.person()
+        self.cache(person_id)
+        self.assertEqual(self.edited_before_the_read(person_id, ""), person_commands.PortraitRead("", None))
+
+    def test_a_url_replaced_while_the_portrait_is_read_offers_only_the_new_url(self) -> None:
+        person_id = self.person()
+        self.cache(person_id)
+        other = "https://example.invalid/other.jpg"
+        self.assertEqual(self.edited_before_the_read(person_id, other), person_commands.PortraitRead(other, None))
 
 
 class ReferenceTests(PortraitTestCase):
