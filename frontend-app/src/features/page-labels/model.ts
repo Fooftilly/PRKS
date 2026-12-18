@@ -114,24 +114,31 @@ function whole(text: string): number | null {
   return /^\d+$/.test(text.trim()) ? parseInt(text.trim(), 10) : null
 }
 
+export type RangeField = 'page' | 'prefix' | 'first'
+type RangeErrors = Partial<Record<RangeField, string>>
+
 /** Why a row cannot be saved, by row key. Empty when every row is valid. */
-export function rowErrors(rows: readonly RangeRow[], pageCount: number): Map<number, string> {
-  const errors = new Map<number, string>()
+export function rowErrors(rows: readonly RangeRow[], pageCount: number): Map<number, RangeErrors> {
+  const errors = new Map<number, RangeErrors>()
   const starts = new Map<number, number>()
   for (const row of rows) {
     const page = whole(row.page)
     const first = whole(row.first)
+    const issues: RangeErrors = {}
     if (page == null || page < 1 || page > pageCount) {
-      errors.set(row.key, t('pageLabels.error.page', { max: String(pageCount) }))
+      issues.page = t('pageLabels.error.page', { max: String(pageCount) })
     } else if (starts.has(page)) {
-      errors.set(row.key, t('pageLabels.error.taken', { page: String(page) }))
-    } else if (row.style !== 'none' && (first == null || first < 1 || first > MAX_FIRST_NUMBER)) {
-      errors.set(row.key, t('pageLabels.error.first', { max: String(MAX_FIRST_NUMBER) }))
-    } else if ([...row.prefix].length > MAX_PREFIX_CHARS) {
-      errors.set(row.key, t('pageLabels.error.prefixLong', { max: MAX_PREFIX_CHARS }))
-    } else if (UNSTORABLE.test(row.prefix)) {
-      errors.set(row.key, t('pageLabels.error.prefixChars'))
+      issues.page = t('pageLabels.error.taken', { page: String(page) })
     }
+    if ([...row.prefix].length > MAX_PREFIX_CHARS) {
+      issues.prefix = t('pageLabels.error.prefixLong', { max: MAX_PREFIX_CHARS })
+    } else if (UNSTORABLE.test(row.prefix)) {
+      issues.prefix = t('pageLabels.error.prefixChars')
+    }
+    if (row.style !== 'none' && (first == null || first < 1 || first > MAX_FIRST_NUMBER)) {
+      issues.first = t('pageLabels.error.first', { max: String(MAX_FIRST_NUMBER) })
+    }
+    if (issues.page || issues.prefix || issues.first) errors.set(row.key, issues)
     if (page != null && !starts.has(page)) starts.set(page, row.key)
   }
   return errors

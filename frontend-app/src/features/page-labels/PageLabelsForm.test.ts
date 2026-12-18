@@ -187,6 +187,34 @@ describe('PageLabelsForm', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('links each error to its own field and takes the reader back to the first remaining error', async () => {
+    await open(state({ source: 'custom', ranges: [ROMAN, BODY] }), 5)
+    const row = document.querySelectorAll('.prks-page-labels__range')[1]
+    const [page, prefix, first] = row.querySelectorAll<HTMLInputElement>('input[type="text"]')
+    const description = (input: HTMLInputElement) => byId(input.getAttribute('aria-describedby')!).textContent
+    expect(description(first)).toContain('100000')
+    type(first, '0')
+    type(prefix, 'A\u007f')
+    type(page, '1')
+    await flush()
+    expect(description(page)).toContain('Another range')
+    expect(description(prefix)).toContain('prefix')
+    expect(description(first)).toContain('start number')
+    expect(row.querySelectorAll('[aria-invalid="true"]')).toHaveLength(3)
+    const jump = document.querySelector<HTMLButtonElement>('.prks-page-labels__preview button')!
+    for (const [input, value] of [[page, '5'], [prefix, 'A'], [first, '2']] as const) {
+      jump.click()
+      await flush()
+      expect(document.activeElement).toBe(input)
+      type(input, value)
+      await flush()
+      expect(input.hasAttribute('aria-invalid')).toBe(false)
+    }
+    expect(jump.isConnected).toBe(false)
+    expect(description(first)).toContain('100000')
+    expect(byId<HTMLButtonElement>('page-labels-save-btn').disabled).toBe(false)
+  })
+
   it('keeps the remove glyph and the starting page in its accessible name without icons', async () => {
     vi.stubGlobal('prksIcon', undefined)
     await open(state({ source: 'custom', ranges: [BODY] }), 5)

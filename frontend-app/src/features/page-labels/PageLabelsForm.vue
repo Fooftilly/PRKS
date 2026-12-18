@@ -38,6 +38,7 @@ import {
   sameRanges,
   type PageLabelRange,
   type PageLabelStyle,
+  type RangeField,
   type RangeRow,
 } from './model'
 import { beginPageLabelsRead, publishPageLabels, setPageLabelsOpener, type PageLabelsOpening } from './session'
@@ -137,12 +138,31 @@ function duplicateText(entry: { label: string, pages: number[] }): string {
     : t('pageLabels.duplicate', { label: entry.label, pages: shown })
 }
 
-async function focusRow(key: number, field: 'page' | 'prefix'): Promise<void> {
+function fieldFeedback(row: RangeRow, field: RangeField) {
+  if (errors.value.get(row.key)?.[field]) {
+    return { 'aria-invalid': true, 'aria-describedby': `page-labels-error-${row.key}-${field}` }
+  }
+  if (field === 'first' && row.style !== 'none') {
+    return { 'aria-describedby': `page-labels-hint-${row.key}` }
+  }
+  return {}
+}
+
+function focusFirstError(): void {
+  const first = errors.value.entries().next().value
+  if (!first) return
+  const [key, issues] = first
+  const field = (['page', 'prefix', 'first'] as const).find((name) => issues[name])
+  if (field) void focusRow(key, field)
+}
+
+async function focusRow(key: number, field: RangeField): Promise<void> {
   await nextTick()
   const el = document.getElementById(`page-labels-${field}-${key}`)
   if (el instanceof HTMLInputElement) {
     el.focus({ preventScroll: true })
     el.select()
+    el.scrollIntoView?.({ block: 'center', behavior: 'instant' })
   }
 }
 
@@ -379,8 +399,7 @@ defineExpose({ openFor, prepare })
               inputmode="numeric"
               autocomplete="off"
               :readonly="busy"
-              :aria-invalid="errors.has(row.key) ? 'true' : undefined"
-              :aria-describedby="errors.has(row.key) ? `page-labels-error-${row.key}` : undefined"
+              v-bind="fieldFeedback(row, 'page')"
             >
           </div>
           <div class="prks-page-labels__field">
@@ -391,6 +410,7 @@ defineExpose({ openFor, prepare })
               type="text"
               autocomplete="off"
               spellcheck="false"
+              v-bind="fieldFeedback(row, 'prefix')"
               :maxlength="MAX_PREFIX_CHARS"
               :readonly="busy"
             >
@@ -405,7 +425,8 @@ defineExpose({ openFor, prepare })
               autocomplete="off"
               :disabled="row.style === 'none'"
               :readonly="busy"
-              :title="t('pageLabels.startHint', { max: String(MAX_FIRST_NUMBER) })"
+              v-bind="fieldFeedback(row, 'first')"
+              class="prks-page-labels__first"
             >
           </div>
           <PrksChoiceGroup
@@ -427,17 +448,26 @@ defineExpose({ openFor, prepare })
             @click="removeRow(row.key)"
           >&times;</PrksIconButton>
           <p
-            v-if="errors.has(row.key)"
-            :id="`page-labels-error-${row.key}`"
+            v-if="row.style !== 'none' && !errors.get(row.key)?.first"
+            :id="`page-labels-hint-${row.key}`"
+            class="prks-page-labels__start-hint meta-row"
+          >{{ t('pageLabels.startHint', { max: String(MAX_FIRST_NUMBER) }) }}</p>
+          <p
+            v-for="(message, field) in errors.get(row.key)"
+            :id="`page-labels-error-${row.key}-${field}`"
+            :key="field"
             class="folder-field-error prks-page-labels__row-error"
             role="alert"
-          >{{ errors.get(row.key) }}</p>
+          >{{ message }}</p>
         </li>
       </ol>
 
       <section class="prks-page-labels__preview" aria-labelledby="page-labels-preview-title">
         <h4 id="page-labels-preview-title">{{ t('pageLabels.preview') }}</h4>
-        <p v-if="!ranges" class="prks-page-labels__empty">{{ t('pageLabels.fixRanges') }}</p>
+        <PrksButton v-if="errors.size" variant="secondary" icon="arrowUp" :disabled="busy" @click="focusFirstError">
+          {{ t('pageLabels.firstError') }}
+        </PrksButton>
+        <p v-else-if="!ranges" class="prks-page-labels__empty">{{ t('pageLabels.fixRanges') }}</p>
         <ul v-else data-prks-role="page-labels-preview">
           <li v-for="summary in summaries" :key="summary.from">{{ summaryText(summary) }}</li>
         </ul>

@@ -1122,6 +1122,7 @@ export interface MessageParams {
   'pageLabels.error.prefixChars': never
   'pageLabels.error.prefixLong': { max: string | number }
   'pageLabels.error.taken': { page: string | number }
+  'pageLabels.firstError': never
   'pageLabels.fixRanges': never
   'pageLabels.fromPage': never
   'pageLabels.here': { count: string | number; page: string | number }
