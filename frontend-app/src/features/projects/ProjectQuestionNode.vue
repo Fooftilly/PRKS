@@ -144,10 +144,13 @@ watch(index, (now) => {
 
 async function move(step: -1 | 1): Promise<void> {
   refocus = { step, index: index.value + step }
-  await act((ops) => ops.moveQuestion(props.siblings, question.value.id, step))
+  const moved = await act((ops) => ops.moveQuestion(props.siblings, question.value.id, step))
   await nextTick()
   focusMoved()
+  if (!moved) refocus = null
 }
+
+watch(() => props.ordering, (ordering) => { if (!ordering) refocus = null })
 
 async function act(run: (ops: NonNullable<typeof editing>) => Promise<EditOutcome>): Promise<boolean> {
   if (!editing || busy.value) return false

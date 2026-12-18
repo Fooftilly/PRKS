@@ -24,7 +24,7 @@ const emit = defineEmits<{
   <div>
     <div class="research-entity__section-head">
       <h3 :id="headingId">{{ title }}</h3>
-      <div v-if="count != null || actionId" class="research-entity__section-head-actions">
+      <div v-if="count != null || actionId || $slots.actions" class="research-entity__section-head-actions">
         <span v-if="count != null" class="research-entity__section-count">{{ count }}</span>
         <slot name="actions" />
         <PrksButton
