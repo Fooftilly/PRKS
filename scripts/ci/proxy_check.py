@@ -64,8 +64,11 @@ class Checks:
             ctx.set_alpn_protocols(alpn)
         return ctx
 
-    def raw(self, data: bytes, *, tls: bool = True) -> bytes:
-        """Send DATA on one connection and read until the server closes it."""
+    def raw(self, data: bytes, *, tls: bool = True) -> tuple[bytes, bool]:
+        """Send DATA on one connection; the bytes read, and whether the server closed it.
+
+        A read timeout ends the read but is not a close.
+        """
         sock: socket.socket = socket.create_connection(
             (self.address, self.https_port if tls else self.http_port), timeout=TIMEOUT
         )
@@ -77,9 +80,11 @@ class Checks:
             try:
                 while chunk := sock.recv(65536):
                     received += chunk
-            except (TimeoutError, ConnectionResetError):
+            except TimeoutError:
+                return received, False
+            except ConnectionResetError:
                 pass
-        return received
+        return received, True
 
     def request(self, method: str, path: str, *, tls: bool = True, fields: tuple[tuple[str, str], ...] = (),
                 body: bytes = b"") -> Answer:
@@ -87,7 +92,8 @@ class Checks:
         head += "".join(f"{key}: {value}\r\n" for key, value in fields)
         if body or method == "POST":
             head += f"Content-Length: {len(body)}\r\n"
-        answers = parse(self.raw(head.encode("latin-1") + b"\r\n" + body, tls=tls), head_only=method == "HEAD")
+        received, _ = self.raw(head.encode("latin-1") + b"\r\n" + body, tls=tls)
+        answers = parse(received, head_only=method == "HEAD")
         if len(answers) != 1:
             raise AssertionError(f"{method} {path}: {len(answers)} answers")
         return answers[0]
@@ -201,15 +207,17 @@ class Checks:
                                           + b"X-Check: a\rb\r\n\r\n", bad_request),
         }
         for what, (data, expected) in cases.items():
-            answers = parse(self.raw(data))
+            received, closed = self.raw(data)
+            answers = parse(received)
             statuses = [answer.status for answer in answers]
+            self.check(closed, f"framing, {what}: the proxy closes the connection")
             if expected is None:
                 # The empty report, then PRKS's 404 for the missing file.
                 self.check(len(statuses) == 2 and statuses[1] == 404,
                            f"framing, {what}: framed by Transfer-Encoding (got {statuses})")
             else:
                 self.check(len(answers) == 1 and proxy_refusal(answers[0], *expected),
-                           f"framing, {what}: the proxy's fixed {expected[0]} refusal, which closes (got {statuses})")
+                           f"framing, {what}: the proxy's fixed {expected[0]} refusal (got {statuses})")
             followers = [self.request("GET", "/healthz").status for _ in range(3)]
             self.check(followers == [200, 200, 200], f"framing, {what}: the next requests get their own answer")
 
@@ -251,8 +259,7 @@ def client_offers(ciphers: str) -> bool:
 def proxy_refusal(answer: Answer, status: int, body: bytes) -> bool:
     """Go's HTTP server inside Caddy refuses a request it cannot parse before Caddy runs.
 
-    That answer is fixed: plain text naming the error, no other header, and
-    the connection closes.
+    That answer is fixed: plain text naming the error and no other header.
     """
     return (answer.status == status and answer.body == body
             and sorted(answer.fields) == [("connection", "close"), ("content-type", "text/plain; charset=utf-8")])

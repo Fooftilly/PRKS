@@ -6,8 +6,11 @@ import argparse
 import contextlib
 import io
 import re
+import socket
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts.ci import proxy_check
 from scripts.ci.proxy_check import HSTS, PROXY_POLICY, Answer, Checks, client_offers, parse, proxy_refusal
@@ -34,6 +37,39 @@ PRKS_FIELDS = (
     ("content-security-policy", "default-src 'self'; frame-ancestors 'none'"),
     ("strict-transport-security", HSTS),
 )
+
+
+REFUSAL = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n400 Bad Request"
+
+
+class RawReadTests(unittest.TestCase):
+    def read_from(self, *, close: bool) -> tuple[bytes, bool]:
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        release = threading.Event()
+
+        def answer_once() -> None:
+            conn, _ = server.accept()
+            with conn:
+                conn.recv(65536)
+                conn.sendall(REFUSAL)
+                if not close:
+                    release.wait(5)
+
+        thread = threading.Thread(target=answer_once)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(release.set)
+        probe = checks()
+        probe.http_port = server.getsockname()[1]
+        with mock.patch.object(proxy_check, "TIMEOUT", 0.5):
+            return probe.raw(b"GET / HTTP/1.1\r\n\r\n", tls=False)
+
+    def test_a_closed_connection_is_reported_as_closed(self):
+        self.assertEqual(self.read_from(close=True), (REFUSAL, True))
+
+    def test_a_read_timeout_is_not_a_close(self):
+        self.assertEqual(self.read_from(close=False), (REFUSAL, False))
 
 
 class ParseTests(unittest.TestCase):
