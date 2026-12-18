@@ -419,13 +419,13 @@ body {
 .prks-btn--danger {
     background: transparent;
     border-color: var(--danger);
-    color: var(--danger);
+    color: var(--text-danger);
 }
 
 .prks-btn--danger:hover {
     background: var(--danger-soft);
     border-color: var(--danger);
-    color: var(--danger);
+    color: var(--text-danger);
 }
 
 .prks-btn--sm,
@@ -516,7 +516,7 @@ body {
 
 .prks-icon-btn--danger:hover {
     background: var(--danger-soft);
-    color: var(--danger);
+    color: var(--text-danger);
 }
 
 .prks-icon-btn--sm {
@@ -922,8 +922,8 @@ body {
 
 .prks-workspace-tab__status--error {
     border-radius: 1px;
-    border-color: var(--danger, #b42318);
-    background: var(--danger, #b42318);
+    border-color: var(--danger);
+    background: var(--danger);
 }
 
 .prks-workspace-tab__close,
@@ -2836,7 +2836,7 @@ body.prks-workspace-dragging * {
     }
 
     .prks-quick-nav > a[aria-current] {
-        color: var(--accent-strong-hover);
+        color: var(--accent-text);
         background: var(--surface-selected);
     }
 
@@ -3347,8 +3347,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 
 .work-linked-persons__unlink:hover {
-    color: var(--danger, #dc2626);
-    background: color-mix(in srgb, var(--danger, #dc2626) 12%, transparent);
+    color: var(--text-danger);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 .work-linked-persons__edit-credit {
@@ -3580,8 +3580,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 
 .person-profile__card-unlink {
     position: absolute;
-    top: 6px;
-    right: 6px;
+    top: var(--space-xs);
+    right: var(--space-xs);
     z-index: 3;
     display: none;
     align-items: center;
@@ -3592,7 +3592,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     padding: 0;
     border: none;
     border-radius: 0;
-    background: color-mix(in srgb, var(--surface-base, #1a1a1f) 88%, transparent);
+    background: var(--surface);
     color: var(--text-secondary);
     font-size: 1.1rem;
     line-height: 1;
@@ -3605,9 +3605,17 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     display: flex;
 }
 
-.person-profile__card-unlink:hover {
-    color: var(--danger, #dc2626);
-    background: color-mix(in srgb, var(--danger, #dc2626) 18%, var(--surface-base, #1a1a1f));
+.person-profile__card-unlink:hover,
+.person-profile__card-unlink:focus-visible {
+    color: var(--text-danger);
+    background: var(--danger-soft);
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+    .person-profile__card-unlink {
+        width: 44px;
+        height: 44px;
+    }
 }
 
 .tags-page__empty {
@@ -4097,20 +4105,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     cursor: pointer;
 }
 
-.tags-page-merge-confirm-btn {
-    padding: 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--accent, #6d6cf7);
-    color: var(--on-accent, #fff);
-    font-size: var(--text-sm);
-    cursor: pointer;
-}
-
-.tags-page-merge-confirm-btn:hover {
-    filter: brightness(1.05);
-}
-
 .modal .form-pane.prks-work-merge {
     overflow: visible;
     max-height: none;
@@ -4216,7 +4210,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 
 .tags-page-alias-remove:hover {
-    color: var(--danger, #c44);
+    color: var(--text-danger);
 }
 
 .prks-icon-btn.tags-page-alias-remove--busy {
@@ -5277,7 +5271,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .person-profile__work-card-wrap { position: relative; min-width: 0; }
 .person-profile__work-card-wrap .project-card { height: 100%; }
-.person-profile__card-unlink { position: absolute; top: var(--space-xs); right: var(--space-xs); background: var(--surface); }
 
 .work-browse-mode {
     flex-shrink: 0;
@@ -6586,9 +6579,9 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 .prks-people-list__remove:hover {
-    color: var(--danger, #dc2626);
-    border-color: color-mix(in srgb, var(--danger, #dc2626) 40%, var(--border));
-    background: color-mix(in srgb, var(--danger, #dc2626) 12%, var(--surface-muted));
+    color: var(--text-danger);
+    border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+    background: color-mix(in srgb, var(--danger) 12%, var(--surface-muted));
 }
 
 .prks-people-list__remove:focus-visible {
@@ -6717,7 +6710,7 @@ i.prks-icon[data-lucide="x"]::before {
     min-height: 54px;
 }
 .prks-folder-library .prks-folder-tree__icon {
-    color: var(--accent-strong);
+    color: var(--accent-text);
 }
 .prks-folder-library .prks-folder-tree__meta {
     font-size: var(--text-sm);
@@ -7823,7 +7816,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     z-index: 1250;
     max-width: min(22rem, calc(100vw - 24px));
     padding: 12px 14px;
-    background: var(--surface, #fff);
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
@@ -9914,14 +9907,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     --prks-icon-size: 16px;
 }
 
-.inline-action-btn--copied {
-    color: var(--status-completed-border);
-}
-
-.inline-action-btn--error {
-    color: var(--danger);
-}
-
 .prks-doc-type-menu__caret {
     display: inline-flex;
     align-items: center;
@@ -10560,12 +10545,14 @@ textarea[data-prks-autosize="1"] {
     color: var(--text-primary);
 }
 
-.inline-action-btn--copied {
-    color: var(--status-completed-border);
+.inline-action-btn--copied,
+.inline-action-btn--copied:hover {
+    color: var(--text-success);
 }
 
-.inline-action-btn--error {
-    color: var(--danger);
+.inline-action-btn--error,
+.inline-action-btn--error:hover {
+    color: var(--text-danger);
 }
 
 .card-heading-row {
@@ -10777,7 +10764,7 @@ textarea[data-prks-autosize="1"] {
 .work-meta-editor__section + .work-meta-editor__section { border-top: 1px solid var(--border); margin-top: var(--space-sm); }
 .work-meta-editor__section h4 { margin: 0; font-size: var(--text-sm); }
 .work-meta-editor__sticky-actions { position: sticky; bottom: 0; margin-bottom: 0; padding-top: var(--space-sm); background: var(--surface); border-top: 1px solid var(--border); }
-.field-error { min-height: 1.2em; margin: var(--space-xs) 0 0; color: var(--danger); font-size: var(--text-sm); }
+.field-error { min-height: 1.2em; margin: var(--space-xs) 0 0; color: var(--text-danger); font-size: var(--text-sm); }
 
 .panel-empty-message {
     padding: var(--space-xl);
@@ -10875,8 +10862,8 @@ textarea[data-prks-autosize="1"] {
 }
 
 .status-chip-remove:hover {
-    color: var(--danger, #dc2626);
-    background: color-mix(in srgb, var(--danger, #dc2626) 12%, transparent);
+    color: var(--text-danger);
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 .work-tag-chip--colored {
@@ -11969,7 +11956,7 @@ textarea[data-prks-autosize="1"] {
 
 .document-view--work .work-annotation-sync-status--warning .work-annotation-sync-status__label::before,
 .document-view--work .work-annotation-sync-status--conflict .work-annotation-sync-status__label::before {
-    background: var(--warning, #c47b1a);
+    background: var(--warning);
 }
 
 .document-view--work .work-annotation-sync-status--local .work-annotation-sync-status__label::before,
@@ -13269,7 +13256,7 @@ a.prks-project-link__title:focus-visible {
 .prks-btn--quiet-danger:focus-visible {
     background: var(--danger-soft);
     border-color: var(--danger);
-    color: var(--danger);
+    color: var(--text-danger);
 }
 
 .prks-page-action--destructive {
@@ -14188,7 +14175,7 @@ a.prks-project-link__title:focus-visible {
 
 .editor-preview-side .wiki-link-unresolved,
 .editor-preview .wiki-link-unresolved {
-    color: #ef4444;
+    color: var(--text-danger);
     font-size: 0.95em;
 }
 
@@ -15070,8 +15057,8 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     min-width: 112px;
 }
 .group-sidebar__delete {
-    border-color: var(--danger, #c44) !important;
-    color: var(--danger, #c44) !important;
+    border-color: var(--danger) !important;
+    color: var(--text-danger) !important;
 }
 
 /* Add-person block: same visual language as work/folder “Add a tag” (tag-add-shell + tag-panel results) */
