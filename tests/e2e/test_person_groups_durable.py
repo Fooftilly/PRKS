@@ -240,6 +240,40 @@ class DurablePersonGroupTests(unittest.TestCase):
         self.assertGreaterEqual(len(sampled), 5, sampled)
         self.assertEqual(overlaps, [])
 
+    def test_a_group_remove_button_just_above_the_save_bar_takes_one_click(self):
+        server, page, _context = self.start()
+        o._open_person(page, server.ids['person'])
+        o._wait_content_contains(page, PERSON_DISPLAY)
+        page.locator('#panel-content button', has_text='Edit profile').click()
+        remove = page.locator('.person-panel-edit .pd-group-chip-remove')
+        remove.wait_for(state='visible')
+        page.set_viewport_size({'width': 390, 'height': 535})
+        # Chips render again after the resize, so place the live button until it stays put:
+        # its centre a few pixels above the bar, at the first offset where a press reaches it.
+        centre = page.wait_for_function(
+            """() => {
+              const button = document.querySelector('.person-panel-edit .pd-group-chip-remove');
+              const bar = document.querySelector('.person-panel-edit [data-prks-sticky-actions]');
+              if (!button || !bar || !button.getBoundingClientRect().width) return false;
+              let scroller = bar.parentElement;
+              while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
+              scroller = scroller || document.scrollingElement;
+              window.__above = window.__above || 2;
+              const r = button.getBoundingClientRect();
+              const barTop = bar.getBoundingClientRect().top;
+              const off = (r.top + r.height / 2) - (barTop - window.__above);
+              if (Math.abs(off) >= 1) { scroller.scrollTop += off; return false; }
+              const x = r.left + r.width / 2, y = r.top + r.height / 2;
+              if (!button.contains(document.elementFromPoint(x, y))) { window.__above += 1; return window.__above > r.height / 2 ? { x, y, barTop, missed: true } : false; }
+              return { x, y, barTop, bottom: r.bottom };
+            }"""
+        ).json_value()
+        self.assertNotIn('missed', centre)
+        self.assertLess(centre['y'], centre['barTop'])
+        self.assertGreater(centre['bottom'], centre['barTop'])
+        page.mouse.click(centre['x'], centre['y'])
+        remove.wait_for(state='detached')
+
     def test_a_group_created_offline_is_real_immediately_and_survives_reload(self):
         server, page, context = self.start()
         self.offline(page, context)
