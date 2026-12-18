@@ -352,8 +352,8 @@ class ShellTests(FreshnessTestCase):
                     self.assertEqual(res.header(name), [value], f"{label}: {name}")
                 if sandbox:
                     self.assertEqual(res.header("Cache-Control"), ["no-store"], label)
-        pdf = self.get(file_path)
-        self.assertEqual(pdf.header("Content-Disposition"), ['attachment; filename="document.pdf"'])
+                if label in ("file", "range"):
+                    self.assertEqual(res.header("Content-Disposition"), ['attachment; filename="document.pdf"'])
         policy = dispatch.CONTENT_SECURITY_POLICY
         script_src = next(part for part in policy.split("; ") if part.startswith("script-src "))
         self.assertNotIn("'unsafe-inline'", script_src)
