@@ -309,7 +309,7 @@ impact**.
 | Dangerous function | Outbound fetch, open: oEmbed (`backend/api/works.py` `fetch_youtube_oembed`) | Server-side request through its own client | Fixed host only. Follows redirects, no body bound, no total deadline (T-OUT-3). One shared outbound policy is #1788 work | #1788 |
 | Dangerous function | Child processes (`restricted_process.py`) | Native code and a program run | Fixed argv, no shell, Landlock, seccomp, limits | #1785 |
 | Dangerous function | Admin CLI (`backend/domain/identity/admin.py`) | Host operator powers | Host account, root pairing check | #1791 |
-| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`. Planned: extension allowlist (#1786) | #1786 |
+| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`. Only the file types in `static.STATIC_CONTENT_TYPES` are served, each with its own type; an unknown path with an extension is 404. API file answers are `no-store`, `attachment` with a file name, and CSP `sandbox` | #1786 |
 | Dangerous function | Testing reset (`--testing --reset-db`) | Empties a database and a data root | Testing mark, pair proof, typed confirmation | #1789 |
 
 ## 6. Threats by area
