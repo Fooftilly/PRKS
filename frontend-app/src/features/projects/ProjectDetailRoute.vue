@@ -13,8 +13,11 @@ import PrksState from '../../components/PrksState.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
+import ProjectMatchBar from './ProjectMatchBar.vue'
 import { projectEditing, projectEditingKey } from './editing'
 import type { ProjectIntents } from './intents'
+import { findInProject, projectFindKey } from './find'
+import ProjectFinder from './ProjectFinder.vue'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import { useConnected } from './connected'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
@@ -46,6 +49,7 @@ const sections = [
 function jumpTo(section: typeof sections[number][0]): void {
   const target = rootEl.value?.querySelector<HTMLElement>('[aria-labelledby="prks-project-' + section + '-h"]')
   if (!target) return
+  resetFind()
   target.tabIndex = -1
   target.focus({ preventScroll: true })
   target.scrollIntoView?.({ block: 'start' })
@@ -103,6 +107,73 @@ const visibleLinks = computed(() => {
     for (const link of group.links) if (editing.isOpen({ kind: 'link', id: link.id })) ids.add(link.id)
   }
   return ids
+})
+
+const finding = ref(false)
+const returnIndex = ref(-1)
+const findQuery = ref('')
+const selected = ref<string | null>(null)
+const results = computed(() => project.value && (finding.value || selected.value)
+  ? findInProject(project.value, findQuery.value) : [])
+const matchIndex = computed(() => results.value.findIndex(result => result.key === selected.value))
+const current = computed(() => results.value[matchIndex.value])
+
+function resetFind() {
+  finding.value = false
+  selected.value = null
+  findQuery.value = ''
+}
+
+watch(() => props.projectId, resetFind)
+watch(linkQuery, () => {
+  if (selected.value?.startsWith('link:') && linkQuery.value) resetFind()
+})
+watch(current, match => {
+  if (!match && selected.value) resetFind()
+})
+
+function showFinder() {
+  returnIndex.value = matchIndex.value
+  finding.value = true
+  selected.value = null
+}
+
+function closeFinder() {
+  resetFind()
+  void nextTick(() => rootEl.value?.querySelector<HTMLButtonElement>('[data-project-find-open]')?.focus())
+}
+
+async function chooseMatch(key: string) {
+  // Clear a narrower filter only when it would hide this destination.
+  if (linkQuery.value && linkGroups.value.some(group =>
+    group.links.some(link => key === 'link:' + link.id && !matchingLinks.value.has(link.id)))) {
+    linkQuery.value = ''
+  }
+  selected.value = key
+  finding.value = false
+  await nextTick()
+  const bar = rootEl.value?.querySelector<HTMLElement>('[data-project-match]')
+  bar?.focus({ preventScroll: true })
+  bar?.scrollIntoView?.({ block: 'start' })
+}
+
+provide(projectFindKey, {
+  current,
+  position: computed(() => t('projects.find.position', { index: matchIndex.value + 1, count: results.value.length })),
+  multiple: computed(() => results.value.length > 1),
+  step(direction) {
+    const count = results.value.length
+    if (count) void chooseMatch(results.value[(matchIndex.value + direction + count) % count].key)
+  },
+  back: showFinder,
+  close() {
+    const row = rootEl.value?.querySelector('[data-project-match]')?.parentElement
+    resetFind()
+    if (row) {
+      row.tabIndex = -1
+      row.focus({ preventScroll: true })
+    }
+  },
 })
 
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
@@ -193,6 +264,13 @@ watch(project, refreshIcons, { flush: 'post' })
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
+            <PrksButton
+              icon="search"
+              data-project-find-open
+              :compact-label="t('projects.find.open')"
+              :aria-expanded="finding"
+              @click="finding ? closeFinder() : showFinder()"
+            />
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-project-view-graph" @click="onViewGraph" />
             <PrksButton
               icon="trash"
@@ -213,7 +291,15 @@ watch(project, refreshIcons, { flush: 'post' })
         </PrksButton>
       </PrksInlineMessage>
 
-      <nav class="prks-toolbar project-sections" :aria-label="project.title">
+      <ProjectFinder
+        v-if="finding"
+        v-model="findQuery"
+        :results="results"
+        :return-index="returnIndex"
+        @choose="chooseMatch"
+        @close="closeFinder"
+      />
+      <nav v-else class="prks-toolbar project-sections" :aria-label="project.title">
         <PrksButton v-for="[section, label, icon] in sections" :icon="icon" :key="section" @click="jumpTo(section)">
           {{ t(label) }}
         </PrksButton>
@@ -223,6 +309,7 @@ watch(project, refreshIcons, { flush: 'post' })
         <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
       <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
+          <ProjectMatchBar kind="overview" :id="project.id" />
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"
             heading-id="prks-project-overview-h"
@@ -375,6 +462,14 @@ watch(project, refreshIcons, { flush: 'post' })
   margin-top: var(--space-sm);
 }
 @container project (max-width: 36rem) {
+  .page-header__title-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-xs);
+  }
+  .page-header__title-row > :first-child { display: contents; }
+  .page-header__actions { grid-area: 1 / 2; gap: var(--space-xs); }
+  .page-header__title-row > :first-child > :not(.saved-view-detail__kicker) { grid-column: 1 / -1; }
   .project-sections { align-items: stretch; }
   .project-sections .prks-btn {
     flex-direction: column;

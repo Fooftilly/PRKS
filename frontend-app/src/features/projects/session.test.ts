@@ -1117,6 +1117,105 @@ describe('Research Projects session', () => {
     await flush()
   }
 
+  it('finds nested questions, open problems and their evidence without losing an open draft', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.trim().toLowerCase())
+    vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
+    const base = detail(4)
+    const child = { ...base.questions[0], id: 'RQ-3', parent_question_id: 'RQ-1', statement: 'Which manuscript?',
+      resolution: 'Unrelated details. '.repeat(30) + 'The sketches are dated.' }
+    const { el, reads } = await openDetail(() => ({ ...base, questions: [...base.questions, child] }))
+    const before = reads()
+    const button = (selector: string) => el.querySelector<HTMLButtonElement>(selector)!
+    const input = () => el.querySelector<HTMLInputElement>('[data-project-find] input')!
+    const key = (key: string) => input().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    button('#prks-project-overview-edit').click()
+    await flush()
+    const draft = el.querySelector<HTMLInputElement>('[data-project-editor=overview] [data-field=title]')!
+    type(draft, 'New project title')
+    button('[data-project-find-open]').click()
+    await flush()
+    expect(document.activeElement).toBe(input())
+    type(input(), 'SKETCHES')
+    await flush()
+    const rows = el.querySelectorAll('[data-project-find-result]')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].textContent).toContain('The sketches are dated.')
+    expect(rows[0].textContent).toContain('What is late style?')
+    expect(rows[2].textContent).toContain('Reads the sketches.')
+    key('Enter')
+    await flush()
+    expect(document.activeElement).toBe(el.querySelector('[data-prks-project-question="RQ-3"] > [data-project-match]'))
+    button('[aria-label="Previous result"]').click()
+    await flush()
+    expect(document.activeElement).toBe(el.querySelector('[data-prks-project-link="RL-1"] > [data-project-match]'))
+    button('[aria-label="Back to results"]').click()
+    await flush()
+    expect(input().value).toBe('SKETCHES')
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-project-find-result]')[2])
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flush()
+    expect(document.activeElement).toBe(input())
+    expect(input().value).toBe('')
+    type(input(), 'SKETCHES')
+    await flush()
+    key('Escape')
+    await flush()
+    expect(input().value).toBe('')
+    key('Escape')
+    await flush()
+    expect(document.activeElement).toBe(button('[data-project-find-open]'))
+    expect(draft.isConnected).toBe(true)
+    expect(draft.value).toBe('New project title')
+    expect(reads()).toBe(before)
+  })
+
+  it('highlights the original spelling when folded search offsets expand', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase().replaceAll('ß', 'ss'))
+    vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
+    const { el } = await openDetail(() => detail(4, 'Fuß der Straße im Plan'))
+    el.querySelector<HTMLButtonElement>('[data-project-find-open]')!.click()
+    await flush()
+    type(el.querySelector('[data-project-find] input'), 'strasse')
+    await flush()
+    expect(el.querySelector('[data-project-find-result] mark')?.textContent).toBe('Straße')
+    expect(el.querySelector('[data-project-find-result]')?.textContent).toContain('Fuß der Straße im Plan')
+  })
+
+  it('reveals a project record hidden by the section filter and retires a removed match', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase())
+    vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
+    const base = detail(4)
+    const links = Array.from({ length: 6 }, (_, i) => ({
+      ...base.links[0], id: 'RL-' + i, question_id: null, role: 'related', locator: 'folio ' + i,
+    }))
+    const { el } = await openDetail(() => ({ ...base, links }))
+    const filter = el.querySelector<HTMLInputElement>('.project-link-filter input')!
+    type(filter, 'folio 2')
+    el.querySelector<HTMLButtonElement>('[data-project-find-open]')!.click()
+    await flush()
+    type(el.querySelector('[data-project-find] input'), 'folio 2')
+    await flush()
+    el.querySelector<HTMLButtonElement>('[data-project-find-result]')!.click()
+    await flush()
+    expect(filter.value).toBe('folio 2')
+    expect(el.querySelector('[data-prks-project-link="RL-2"] [data-project-match]')).toBe(document.activeElement)
+    el.querySelector<HTMLButtonElement>('[aria-label="Back to results"]')!.click()
+    await flush()
+    type(el.querySelector('[data-project-find] input'), 'folio 4')
+    await flush()
+    const result = el.querySelector<HTMLButtonElement>('[data-project-find-result]')!
+    result.click()
+    await flush()
+    expect(filter.value).toBe('')
+    const row = el.querySelector<HTMLElement>('[data-prks-project-link="RL-4"]')!
+    expect(row.style.display).not.toBe('none')
+    expect(row.querySelector('[data-project-match]')).toBe(document.activeElement)
+    links.splice(4, 1)
+    await refreshProjects()
+    await flush()
+    expect(el.querySelector('[data-project-match]')).toBeNull()
+  })
+
   it('keeps one overview heading and returns focus to Edit on cancel', async () => {
     const { el } = await openDetail(() => detail(4))
     const edit = () => el.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!

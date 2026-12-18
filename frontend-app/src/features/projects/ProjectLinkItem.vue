@@ -7,6 +7,7 @@ import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
+import ProjectMatchBar from './ProjectMatchBar.vue'
 import { projectEditingKey } from './editing'
 import { excerpt, pageReference } from '../passages/model'
 import { canOpenPassagePage, openPassagePage } from '../passages/records'
@@ -177,6 +178,7 @@ async function remove(): Promise<void> {
 
 <template>
   <li class="prks-project-link" :data-prks-project-link="link.id">
+    <ProjectMatchBar kind="link" :id="link.id" />
     <div class="prks-project-link__head">
       <a v-if="href" class="prks-project-link__title" :href="href">{{ label }}</a>
       <span v-else class="prks-project-link__title">{{ label }}</span>
