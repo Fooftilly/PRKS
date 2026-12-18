@@ -11,7 +11,7 @@ from backend.api import ROUTES
 from backend.domain.works import metadata_rules as rules
 from backend.web.dispatch import CONTENT_SECURITY_POLICY, SANDBOXED_POLICY
 from backend.web.http import Request, Response
-from backend.web.routing import RouteTable
+from backend.web.routing import Route, RouteTable
 from tests.contract_check import ContractCheck
 
 _JOBS = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/diagnostics/jobs")
@@ -25,6 +25,8 @@ _METADATA_STATE = next(r for r in ROUTES if r.method == "GET"
                        and r.pattern == "/api/works/{work_id}/metadata-state")
 _PORTRAIT = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/persons/{person_id}/profile-image")
 _FOLDERS = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/folders")
+_THUMBNAIL = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/works/{work_id}/thumbnail")
+_BACKUP = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/backups/download")
 _PDF_HEADERS = [("Accept-Ranges", "bytes"), ("Content-Disposition", 'attachment; filename="document.pdf"'),
                 ("Content-Length", "10")]
 
@@ -206,6 +208,24 @@ class ContractCheckTests(unittest.TestCase):
         self.assertEqual(len(self.check.violations), 2, self.check.violations)
         for violation in self.check.violations:
             self.assertIn("required header Content-Disposition missing", violation)
+
+    def test_a_file_answer_names_a_file_to_save(self) -> None:
+        def answer(route: Route, disposition: str) -> list[str]:
+            content_type = "image/webp" if route is _THUMBNAIL else "application/octet-stream"
+            sent = Response(200, [("Content-Type", content_type), ("Content-Disposition", disposition)], b"")
+            sent.stream = cast(Any, object())
+            check = ContractCheck()
+            check.check(route, _request(), sent)
+            return check.violations
+
+        for route, name in ((_THUMBNAIL, "thumbnail.webp"), (_BACKUP, "prks-library.prks-backup")):
+            with self.subTest(route=route.pattern):
+                self.assertEqual(answer(route, f'attachment; filename="{name}"'), [])
+                for disposition in ("inline", "attachment", 'attachment; filename=""',
+                                    'inline; filename="thumbnail.webp"', 'attachment; filename="../x"'):
+                    violations = answer(route, disposition)
+                    self.assertEqual(len(violations), 1, (disposition, violations))
+                    self.assertIn("header Content-Disposition", violations[0])
 
     def test_a_revalidated_read_must_send_its_etag(self) -> None:
         self.check.check(_METADATA_STATE, _request(), Response(304, [], b""))

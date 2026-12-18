@@ -2308,7 +2308,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2346,7 +2347,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2459,7 +2461,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2489,7 +2492,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2638,7 +2642,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               }
@@ -8226,7 +8231,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               }
@@ -10220,7 +10226,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10258,7 +10265,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10362,7 +10370,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10392,7 +10401,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -12207,7 +12217,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -17536,7 +17547,8 @@
               "Content-Disposition": {
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               }
