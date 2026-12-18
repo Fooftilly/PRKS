@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import shutil
@@ -358,6 +359,49 @@ class PruneTests(WorkerTestCase):
         for message in ("probe_in_handler", "job_heartbeat_failed", "job_succeeded"):
             with self.subTest(message=message):
                 self.assertEqual((messages[message]["actor"], messages[message]["library"]), ("U-OWNER", "LIB-ONE"))
+        self.assertNotIn("actor", security_events.log_context())
+
+    def test_a_worker_names_the_job_account_and_library_when_it_cannot_record_or_releases_it(self) -> None:
+        import dataclasses
+        import json
+        import logging
+
+        from backend.runtime import log_config, security_events
+
+        lines: list[str] = []
+
+        class Lines(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                lines.append(self.format(record))
+
+        handler = Lines()
+        handler.setFormatter(log_config.OperationalFormatter())
+        logger = logging.getLogger("prks.jobs")
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+
+        def unavailable(*args: Any, **kwargs: Any) -> Any:
+            raise DatabaseUnavailableError()
+
+        self.enqueue_instance(kind="test.instance")
+        claimed = self.claim()
+        assert claimed is not None
+        job = dataclasses.replace(claimed, created_by="U-OWNER", library_id="LIB-ONE")
+        worker = Worker(self.db, name="worker", registry=self.registry, settings=WorkerSettings(lease=LEASE))
+        cases = (("record", "worker_error step=record", lambda: worker._run(job),
+                  patch.multiple(queue, complete=unavailable, fail=unavailable)),
+                 ("release", "worker_error step=release", lambda: worker._release(job),
+                  patch.object(queue, "release", unavailable)),
+                 ("released", "job_released", lambda: worker._release(job), contextlib.nullcontext()))
+        for name, message, act, patched in cases:
+            with self.subTest(case=name):
+                lines.clear()
+                with patched:
+                    act()
+                logged = [json.loads(line) for line in lines if json.loads(line)["message"].startswith(message)]
+                self.assertEqual(len(logged), 1, lines)
+                self.assertEqual((logged[0]["actor"], logged[0]["library"]), ("U-OWNER", "LIB-ONE"))
+                self.assertIn(f"job_id={job.id}", logged[0]["message"])
         self.assertNotIn("actor", security_events.log_context())
 
     def test_a_start_wait_records_a_privilege_refusal_once_per_wait_not_per_poll(self) -> None:

@@ -61,7 +61,7 @@ them on `request_id`, `actor` and `library`:
 | `logger` | yes | The module logger, such as `prks.jobs` |
 | `process` | yes | As in an event; `unknown` before the process names itself |
 | `request_id` | no | The HTTP request the line belongs to |
-| `actor` | no | The account id of the request, once an authorization named it, or of the job that runs (the account whose request queued it) |
+| `actor` | no | The account id of the request, once an authorization named it, or of the job that runs or that the worker records or gives back (the account whose request queued it) |
 | `library` | no | The Library id of that request or job |
 | `message` | yes | A fixed event name, then metadata-only `key=value` pairs |
 | `exception` | no | Exception class and code locations, never the exception text |
