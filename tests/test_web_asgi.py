@@ -56,6 +56,22 @@ def _app(**fields):
     return App(bind_host="127.0.0.1", trusted_hosts=frozenset(), **fields)
 
 
+def parse_raw_head(received):
+    head, _, body = received.partition(b"\r\n\r\n")
+    fields = {}
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        fields[name.strip().lower().decode("latin-1")] = value.strip().decode("latin-1")
+    return fields, body
+
+
+def assert_own_answer_headers(case, headers):
+    case.assertEqual(headers.get("cache-control"), "no-store")
+    case.assertEqual(headers.get("connection"), "close")
+    for name, value in dispatch_module.security_headers(sandbox=True):
+        case.assertEqual(headers.get(name.lower()), value)
+
+
 class _Collect(logging.Handler):
     def __init__(self) -> None:
         super().__init__(logging.NOTSET)
@@ -939,6 +955,26 @@ const handlers = sw.createHandlers({
                 _, _, headers = self.request("GET", path)
                 self.assertNotIn("strict-transport-security", headers)
 
+    def test_a_request_the_parser_refuses_gets_the_security_headers(self):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
+            sock.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\n\r\n")
+            received = b""
+            with contextlib.suppress(OSError):
+                while chunk := sock.recv(4096):
+                    received += chunk
+        head, body = parse_raw_head(received)
+        self.assertTrue(received.startswith(b"HTTP/1.1 400"), received[:40])
+        self.assertEqual(body, b"Invalid HTTP request received.")
+        self.assertNotIn("strict-transport-security", head)
+        assert_own_answer_headers(self, head)
+
+    def test_a_request_that_fails_before_its_answer_gets_a_500_with_the_security_headers(self):
+        with mock.patch.object(asgi, "finalize", side_effect=RuntimeError("synthetic")):
+            status, body, headers = self.request("GET", "/healthz")
+        self.assertEqual(status, 500)
+        self.assertEqual(json.loads(body), {"error": "internal_error"})
+        assert_own_answer_headers(self, headers)
+
     def test_a_long_request_target_is_414_not_431(self):
         # The request line counts toward the head as well; it is checked first.
         path = "/healthz?" + "a" * 66000
@@ -1059,9 +1095,7 @@ class TlsTransportTests(unittest.TestCase):
                 self.assertEqual(got, status)
                 self.assertEqual(headers.get("strict-transport-security"), dispatch_module.HSTS_VALUE)
 
-    def test_uvicorns_own_parser_400_carries_no_hsts(self):
-        # The documented boundary (docs/https.md): Uvicorn answers a request it
-        # cannot parse before PRKS runs, so that 400 has no HSTS header.
+    def test_a_request_the_parser_refuses_gets_the_security_headers_and_hsts(self):
         raw = socket.create_connection(("127.0.0.1", self.port), timeout=10)
         with client_context(self.cert).wrap_socket(raw, server_hostname="127.0.0.1") as sock:
             sock.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\n\r\n")
@@ -1069,9 +1103,10 @@ class TlsTransportTests(unittest.TestCase):
             with contextlib.suppress(OSError):
                 while chunk := sock.recv(4096):
                     received += chunk
-        head = received.split(b"\r\n\r\n", 1)[0].lower()
-        self.assertTrue(head.startswith(b"http/1.1 400"), received[:40])
-        self.assertNotIn(b"strict-transport-security", head)
+        head, _ = parse_raw_head(received)
+        self.assertTrue(received.startswith(b"HTTP/1.1 400"), received[:40])
+        self.assertEqual(head.get("strict-transport-security"), dispatch_module.HSTS_VALUE)
+        assert_own_answer_headers(self, head)
 
     def test_the_busy_answer_carries_the_security_headers_and_hsts_over_tls(self):
         for https, expected in ((True, dispatch_module.HSTS_VALUE.encode("ascii")), (False, None)):

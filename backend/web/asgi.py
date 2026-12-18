@@ -41,8 +41,9 @@ import uuid
 from types import TracebackType
 from typing import Any, Awaitable, Callable, Iterator, Optional
 
+import h11
 import uvicorn
-from uvicorn.protocols.http.h11_impl import H11Protocol
+from uvicorn.protocols.http.h11_impl import STATUS_PHRASES, H11Protocol
 
 from backend.web.app import App
 from backend.web.dispatch import HSTS_VALUE, begin, dispatch, finalize, finish, security_headers
@@ -93,6 +94,8 @@ QUEUE_PER_THREAD = 8
 #: receiver keeps watching for a disconnect (see :class:`_Receiver`).
 QUEUED_BODY_BYTES = 65536
 _BUSY_BODY = b'{"error":"server_busy"}'
+_FAILED_BODY = b'{"error":"internal_error"}'
+_JSON = b"application/json; charset=utf-8"
 
 _DROPPED_RESPONSE_HEADERS = frozenset({b"server", b"date"})
 #: Uvicorn loggers that log request data at TRACE (below DEBUG).
@@ -461,10 +464,19 @@ class PrksAsgiApp:
             if not acquired:
                 return
             receiver.start_serving()
+            started = False
+
+            async def tracked(message: Message) -> None:
+                nonlocal started
+                started = True
+                await send(message)
+
             try:
-                await self._serve(scope, receiver, send)
+                await self._serve(scope, receiver, tracked)
             finally:
                 self._slots.release()
+            if not started:  # the request failed before its answer; Uvicorn's own 500 is bare
+                await _send_own_answer(send, 500, _FAILED_BODY, https=scope.get("scheme") == "https")
         finally:
             self._admitted -= 1
             watch.cancel()
@@ -539,18 +551,16 @@ class PrksAsgiApp:
                 loop.call_soon_threadsafe(_resolve, done)
 
 
-async def _send_busy(send: Send, *, https: bool) -> None:
-    """503 for a request over the wait-list bound, without starting a thread.
+def _own_answer_headers(content_type: bytes, body: bytes, *, https: bool) -> list[tuple[bytes, bytes]]:
+    """Headers of an answer the server writes without ``finalize``.
 
     It carries the security headers, and HSTS over PRKS's own TLS, like every
-    other answer.
+    other answer, and closes the connection.
     """
-    LOGGER.info("request_rejected reason=server_busy")
     headers = [
-        (b"content-type", b"application/json; charset=utf-8"),
-        (b"content-length", str(len(_BUSY_BODY)).encode("ascii")),
+        (b"content-type", content_type),
+        (b"content-length", str(len(body)).encode("ascii")),
         (b"cache-control", b"no-store"),
-        (b"retry-after", b"1"),
         *(
             (name.lower().encode("ascii"), value.encode("ascii"))
             for name, value in security_headers(sandbox=True)
@@ -559,8 +569,21 @@ async def _send_busy(send: Send, *, https: bool) -> None:
     ]
     if https:
         headers.append((b"strict-transport-security", HSTS_VALUE.encode("ascii")))
-    await send({"type": "http.response.start", "status": 503, "headers": headers})
-    await send({"type": "http.response.body", "body": _BUSY_BODY, "more_body": False})
+    return headers
+
+
+async def _send_own_answer(send: Send, status: int, body: bytes, *, https: bool, retry: bool = False) -> None:
+    headers = _own_answer_headers(_JSON, body, https=https)
+    if retry:
+        headers.append((b"retry-after", b"1"))
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
+async def _send_busy(send: Send, *, https: bool) -> None:
+    """503 for a request over the wait-list bound, without starting a thread."""
+    LOGGER.info("request_rejected reason=server_busy")
+    await _send_own_answer(send, 503, _BUSY_BODY, https=https, retry=True)
 
 
 def _resolve(done: "asyncio.Future[None]") -> None:
@@ -609,6 +632,18 @@ class _HeadTimeoutH11(H11Protocol):
         if not self.transport.is_closing():
             self._arm_head_deadline()
         super().on_response_complete()
+
+    def send_400_response(self, msg: str) -> None:
+        """Uvicorn's answer to a request h11 cannot parse, with PRKS's headers."""
+        body = msg.encode("ascii")
+        headers = _own_answer_headers(b"text/plain; charset=utf-8", body, https=self.scheme == "https")
+        for event in (
+            h11.Response(status_code=400, headers=headers, reason=STATUS_PHRASES[400]),
+            h11.Data(data=body),
+            h11.EndOfMessage(),
+        ):
+            self.transport.write(self.conn.send(event))
+        self.transport.close()
 
     def _arm_head_deadline(self) -> None:
         self._cancel_head_deadline()
