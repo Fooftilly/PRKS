@@ -26,11 +26,19 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
 
 interface NotesCodeMirror {
   refresh(): void
-  getScrollInfo(): { top: number }
+  getScrollInfo(): { top: number; clientHeight: number }
+  cursorCoords(where: null, mode: 'local'): { top: number; bottom: number }
+  scrollIntoView(what: null): void
   lineAtHeight(height: number, mode: 'local'): number
   heightAtLine(line: number, mode: 'local'): number
   scrollTo(x: number | null, y: number): void
   changeGeneration(): number
+}
+
+function caretInView(cm: NotesCodeMirror): boolean {
+  const { top, clientHeight } = cm.getScrollInfo()
+  const caret = cm.cursorCoords(null, 'local')
+  return caret.bottom > top && caret.top < top + clientHeight
 }
 
 function notesCodeMirror(): NotesCodeMirror | null {
@@ -43,12 +51,14 @@ function notesCodeMirror(): NotesCodeMirror | null {
 // the PDF, so its resize observer cannot refresh CodeMirror's line widths.
 interface NotesAnchor { line: number; fraction: number }
 let anchor: NotesAnchor | null = null
+let caretShown = false
 // The browser clamps a scroll the other layout cannot reach, such as the end of a note
 // that fits. Until the reader scrolls or edits, the anchor they left stays the one to keep.
 let placed: { anchor: NotesAnchor; top: number; generation: number } | null = null
 watch(writing, () => {
   const cm = notesCodeMirror()
   if (!cm) return
+  caretShown = caretInView(cm)
   const top = cm.getScrollInfo().top
   if (placed && placed.top === top && placed.generation === cm.changeGeneration()) {
     anchor = placed.anchor
@@ -76,6 +86,8 @@ watch(writing, () => {
     if (pass > 0 && cm.getScrollInfo().top === target) break
     cm.scrollTo(null, target)
   }
+  // The anchor is the top line; the reader editing lower down must keep the caret in view.
+  if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, top: cm.getScrollInfo().top, generation: cm.changeGeneration() }
 }, { flush: 'post' })
 
