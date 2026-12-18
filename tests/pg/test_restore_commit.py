@@ -104,6 +104,72 @@ class RestoreTestCase(BackupTestCase):
 
 
 class CommitTests(RestoreTestCase):
+    def test_a_refused_staging_drop_after_commit_is_a_control_refusal_and_the_restore_stands(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        archive = self.backup().path
+        epoch = self.library_row()["epoch"]
+        grant = self.revoke_from_runtime("EXECUTE ON FUNCTION prks.drop_restore_staging(uuid)")
+        with mock.patch.object(security_events, "record") as record:
+            result = self.restore(archive, actor=self.actor.user_id)
+        self.assertEqual((result.epoch, self.library_row()["epoch"]), (epoch + 1, epoch + 1))
+        self.assertEqual([run["state"] for run in self.restore_runs()], ["committed"])
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                       actor=self.actor.user_id, library=self.actor.library_id)
+        self.assertEqual(len(self.staging_schemas()), 1)
+        grant()
+        self.assertEqual(self.recover().schemas_dropped, 1)
+
+    def test_a_refused_lock_release_is_one_control_refusal_for_the_actor_and_the_restore_stands(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        archive = self.backup().path
+        epoch = self.library_row()["epoch"]
+        self.refuse_unlock_all()
+        with mock.patch.object(security_events, "record") as record:
+            result = self.restore(archive, actor=self.actor.user_id)
+        self.assertEqual((result.epoch, self.library_row()["epoch"]), (epoch + 1, epoch + 1))
+        self.assertEqual([run["state"] for run in self.restore_runs()], ["committed"])
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                       actor=self.actor.user_id, library=self.actor.library_id)
+
+    def test_a_refused_lock_release_after_a_malformed_library_names_no_library(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        archive = self.backup().path
+        self.refuse_unlock_all()
+        for library_id, expected in (("TestLibraryName", None), ("LIB-" + "0" * 32, "LIB-" + "0" * 32)):
+            with self.subTest(library_id=library_id), mock.patch.object(security_events, "record") as record:
+                self.assertEqual(self.refused(archive, "library_missing", library_id=library_id,
+                                              actor=self.actor.user_id).reason, "library_missing")
+                record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                               reason="database_privilege", actor=self.actor.user_id,
+                                               library=expected)
+
+    def test_a_refused_lock_release_while_staging_an_upload_is_a_control_refusal_for_the_uploader(self) -> None:
+        from backend.domain.maintenance import staged
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        archive = self.backup().path
+        root = tempfile.mkdtemp(prefix="prks-pg-stage-")
+        self.addCleanup(shutil.rmtree, root, True)
+        assert self.actor.user_id is not None
+
+        def receive(path: str) -> None:
+            shutil.copyfile(archive, path)
+
+        self.refuse_unlock_all()
+        with mock.patch.object(security_events, "record") as record:
+            result = staged.stage_archive(self.conninfo, root, self.actor.user_id, self.actor.library_id,
+                                          self.staging_dir, receive)
+        self.assertIsNotNone(staged.find_staged(root, result.token, self.actor.user_id))
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                       actor=self.actor.user_id, library=self.actor.library_id)
+
     def test_a_restore_replaces_the_library_and_queues_its_follow_up_work(self) -> None:
         kept = self.put(b"%PDF kept")
         kept_work = self.create(kept)
@@ -309,6 +375,80 @@ class RefusalTests(RestoreTestCase):
         reader = self.other_actor()
         self.refused(self.archive, "forbidden", owner=reader.user_id)
         self.assertEqual(self.restore_runs(), [])
+
+    def test_a_step_up_that_ran_out_before_the_run_starts_refuses_it(self) -> None:
+        def session(proved: str) -> uuid.UUID:
+            return self.sql(
+                "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+                "VALUES (%s, %s, %s, now() + interval '1 hour', " + proved + ") RETURNING id",
+                (uuid.uuid4().bytes * 2, self.actor.user_id, self.actor.library_id))[0]["id"]
+
+        for proved in ("NULL", "now() - interval '5 minutes 1 second'"):
+            with self.subTest(proved=proved), self.assertRaises(AccessRefused) as caught:
+                self.restore(self.archive, step_up_session=session(proved))
+            self.assertEqual(caught.exception.refusal.code, "step_up_required")
+        ended = session("now()")
+        self.sql("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s", (ended,))
+        with self.assertRaises(AccessRefused):
+            self.restore(self.archive, step_up_session=ended)
+        self.assertEqual(self.restore_runs(), [])
+        self.assertEqual(self.library_row()["epoch"], 1)
+        self.assertEqual(self.restore(self.archive, step_up_session=session("now()")).epoch, 2)
+
+    def test_a_fresh_step_up_in_another_library_does_not_admit_the_restore(self) -> None:
+        elsewhere = "LIB-" + "E" * 32
+        self.sql("INSERT INTO prks.libraries (id, name) VALUES (%s, 'Elsewhere')", (elsewhere,))
+        self.sql("INSERT INTO prks.library_memberships (library_id, user_id, role) VALUES (%s, %s, 'owner')",
+                 (elsewhere, self.actor.user_id))
+        other = self.sql(
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+            "VALUES (%s, %s, %s, now() + interval '1 hour', now()) RETURNING id",
+            (uuid.uuid4().bytes * 2, self.actor.user_id, elsewhere))[0]["id"]
+        with self.assertRaises(AccessRefused) as caught:
+            self.restore(self.archive, step_up_session=other)
+        self.assertEqual(caught.exception.refusal.code, "step_up_required")
+        self.assertEqual(self.restore_runs(), [])
+        self.assertEqual(self.library_row()["epoch"], 1)
+        self.assertEqual(self.work_ids(), [self.work])
+
+    def test_a_step_up_that_runs_out_while_the_run_waits_for_the_session_lock_refuses_it(self) -> None:
+        import threading
+
+        proved = self.sql(
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+            "VALUES (%s, %s, %s, now() + interval '1 hour', now() - interval '4 minutes 59 seconds') "
+            "RETURNING id, stepped_up_at + interval '5 minutes' AS deadline",
+            (uuid.uuid4().bytes * 2, self.actor.user_id, self.actor.library_id))[0]
+        holder = psycopg.connect(self.conninfo)
+        self.addCleanup(holder.close)
+        instance_scope(holder)
+        holder.execute("SELECT 1 FROM prks.sessions WHERE id = %s FOR NO KEY UPDATE", (proved["id"],))
+        waited: list[bool] = []
+
+        def release_after_the_proof_runs_out() -> None:
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and not waited:
+                if self.sql("SELECT count(*) AS n FROM pg_locks WHERE NOT granted "
+                            "AND locktype IN ('transactionid', 'tuple')"
+                            " AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())")[0]["n"]:
+                    waited.append(True)
+                time.sleep(0.01)
+            while time.monotonic() < deadline and not self.sql(
+                    "SELECT %s < clock_timestamp() AS past", (proved["deadline"],))[0]["past"]:
+                time.sleep(0.05)
+            holder.rollback()
+
+        releaser = threading.Thread(target=release_after_the_proof_runs_out)
+        releaser.start()
+        try:
+            with self.assertRaises(AccessRefused) as caught:
+                self.restore(self.archive, step_up_session=proved["id"])
+        finally:
+            releaser.join()
+        self.assertEqual(waited, [True])
+        self.assertEqual(caught.exception.refusal.code, "step_up_required")
+        self.assertEqual(self.restore_runs(), [])
+        self.assertEqual(self.library_row()["epoch"], 1)
 
     def test_a_restore_is_refused_while_the_library_is_in_maintenance(self) -> None:
         self.sql("UPDATE prks.libraries SET maintenance = 'rebuild', maintenance_run = %s WHERE id = %s",

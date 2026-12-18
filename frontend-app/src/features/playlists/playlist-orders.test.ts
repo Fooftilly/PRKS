@@ -12,6 +12,7 @@
  * exit rule when they happen. The form saves only by Save: there is no
  * autosave, so "dirty" means the form differs from what Edit opened on.
  */
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'

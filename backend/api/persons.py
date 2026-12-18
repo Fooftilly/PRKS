@@ -91,7 +91,7 @@ def profile_image(req: Request) -> Response:
     writes (§9.4): its miss serves the fetched bytes uncached, as does a fill
     a restore fenced. Nothing is read from or written to ``people_dir``.
     """
-    from backend.domain.identity.authorization import AccessRefused, Refusal
+    from backend.domain.identity.authorization import AccessRefused, Refusal, record_refusal
     from backend.domain.people import person_commands
 
     person_id = unquote(req.params["person_id"])
@@ -118,6 +118,7 @@ def profile_image(req: Request) -> Response:
         # fences the fill: either way the image is served uncached.
         if exc.refusal not in (Refusal.FORBIDDEN, Refusal.LIBRARY_EPOCH_CHANGED):
             raise
+        record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
         prepared = fetch_and_prepare(url)
         fresh = None if prepared is None else {"body": prepared.body, "subtype": prepared.subtype}
     if fresh is None:

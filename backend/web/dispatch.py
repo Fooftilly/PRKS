@@ -46,11 +46,12 @@ from backend.runtime.performance import (
 )
 from backend.web.hosts import is_trusted_request_host, json_content_type_allowed, parse_request_host, parse_request_origin
 from backend.web.http import Request, Response, error_response, json_response, reply_response
-from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome
+from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome, Route
 from backend.web.static import serve_frontend
-from backend.web.upload_body import TimedBody
+from backend.web.upload_body import TimedBody, body_refused
 
 if TYPE_CHECKING:
+    from backend.domain.identity.sessions import ValidSession
     from backend.domain.request_outcomes import RequestKey
 
 LOGGER = logging.getLogger("prks.server")
@@ -81,11 +82,15 @@ CONTENT_SECURITY_POLICY = "; ".join((
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    # Browsers that know report-to ignore report-uri; report-to needs HTTPS.
+    "report-uri /csp-report",
+    "report-to csp",
 ))
 SECURITY_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
     ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
+    ("Reporting-Endpoints", 'csp="/csp-report"'),
     ("Referrer-Policy", "no-referrer"),
 )
 
@@ -171,7 +176,7 @@ def decode_json(payload: bytes | bytearray) -> Any:
     return data
 
 
-def read_json_body(request: Request) -> tuple[Any, bool]:
+def read_json_body(request: Request, session: Optional[ValidSession] = None) -> tuple[Any, bool]:
     """``(document, absent)``: the request's JSON body, read once.
 
     ``absent`` when no ``Content-Length`` or an empty body was sent. Raises
@@ -184,6 +189,7 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     if len(types) != 1 or not json_content_type_allowed(types[0]):
         LOGGER.info("request_rejected reason=unsupported_media_type request_id=%s",
                     safe_log_id(request.request_id))
+        body_refused(request, session=session, reason="unsupported_media_type")
         raise BodyRefused(_bare_json(415, {"error": "unsupported_media_type"}))
     raw_length = request.headers.get("Content-Length")
     if raw_length is None:
@@ -191,10 +197,12 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     try:
         content_length = int(raw_length)
     except (TypeError, ValueError):
-        _invalid_request("invalid Content-Length")
+        content_length = -1
     if content_length < 0:
+        body_refused(request, session=session, reason="invalid_content_length")
         _invalid_request("invalid Content-Length")
     if content_length > MAX_JSON_BODY_BYTES:
+        body_refused(request, session=session, reason="request_too_large")
         raise BodyRefused(_bare_json(413, {"error": "request_too_large"}))
     try:
         timed = TimedBody(request.body, content_length)
@@ -211,6 +219,7 @@ def read_json_body(request: Request) -> tuple[Any, bool]:
     try:
         return decode_json(payload), False
     except ValueError:
+        body_refused(request, session=session, reason="invalid_json")
         _invalid_request("invalid_json")
 
 
@@ -257,6 +266,12 @@ def _rejected(request: Request, status: int, error: str, reason: str) -> Respons
     return json_response(request, status, {"error": error})
 
 
+def _refused(request: Request, status: int, error: str, reason: str) -> Response:
+    """A request a control refused before any route: also a security event."""
+    security_events.record(security_events.Event.REQUEST_REFUSED, security_events.Outcome.REFUSED, reason=reason)
+    return _rejected(request, status, error, reason)
+
+
 def _url_holds_nul(target: str) -> bool:
     """NUL in the request target, raw or after the one percent-decode routes apply.
 
@@ -269,14 +284,14 @@ def _url_holds_nul(target: str) -> bool:
 def _check_host(request: Request) -> Optional[Response]:
     hosts = request.headers.get_all("Host")
     if len(hosts) != 1:
-        return _rejected(request, 400, "invalid_host", "invalid_host")
+        return _refused(request, 400, "invalid_host", "invalid_host")
     parsed = parse_request_host(hosts[0])
     if parsed is None:
-        return _rejected(request, 400, "invalid_host", "invalid_host")
+        return _refused(request, 400, "invalid_host", "invalid_host")
     hostname, _port = parsed
     app = request.app
     if not is_trusted_request_host(hostname, bind_host=app.bind_host, extra_hosts=app.trusted_hosts):
-        return _rejected(request, 421, "untrusted_host", "untrusted_host")
+        return _refused(request, 421, "untrusted_host", "untrusted_host")
     request.host = parsed
     return None
 
@@ -289,7 +304,7 @@ def dispatch(request: Request) -> Response:
         # Before any route or static file: no identifier or query PRKS
         # stores can hold NUL, psycopg refuses to bind one and os.path
         # refuses it for a static file.
-        answer = _rejected(request, 400, "invalid_request", "url_nul")
+        answer = _refused(request, 400, "invalid_request", "url_nul")
         answer.close = True
         return answer
     refused = _check_host(request)
@@ -298,7 +313,8 @@ def dispatch(request: Request) -> Response:
     if not request.path.startswith("/api/"):
         return _public(request)
     found = request.app.routes.resolve(request.method, request.path)
-    admitted = _admit(request, isinstance(found, Match) and found.route.recalls_outcome)
+    matched = found.route if isinstance(found, Match) else None
+    admitted = _admit(request, matched)
     if admitted is not None:
         return admitted
     if not isinstance(found, Match):
@@ -321,6 +337,10 @@ def _public(request: Request) -> Response:
     found = request.app.routes.resolve(request.method, normalized)
     if isinstance(found, Match) and not _is_api_pattern(found.route.pattern):
         return found.route.handler(request)
+    if not isinstance(found, Match) and found.allowed and not _is_api_pattern(normalized):
+        answer = error_response(405, "Method Not Allowed")
+        answer.headers.append(("Allow", ", ".join(found.allowed)))
+        return answer
     if request.method in ("GET", "HEAD"):
         return serve_frontend(request)
     return error_response(405, "Method Not Allowed")
@@ -330,7 +350,7 @@ def _is_api_pattern(pattern: str) -> bool:
     return pattern == "/api" or pattern.startswith("/api/")
 
 
-def _admit(request: Request, recalls_outcome: bool = False) -> Optional[Response]:
+def _admit(request: Request, route: Optional[Route]) -> Optional[Response]:
     """Authentication admission for an ``/api/`` request (L-ID-1 #626).
 
     ``None`` to run the route, with ``request.context`` and the epoch set;
@@ -345,9 +365,9 @@ def _admit(request: Request, recalls_outcome: bool = False) -> Optional[Response
 
     refusal: list[Response] = []
 
-    def read_json() -> object:
+    def read_json(session: Optional[ValidSession]) -> object:
         try:
-            data, _absent = read_json_body(request)
+            data, _absent = read_json_body(request, session)
         except BodyRefused as exc:
             refusal.append(exc.response)
             return session_api.ANSWERED
@@ -371,7 +391,9 @@ def _admit(request: Request, recalls_outcome: bool = False) -> Optional[Response
         parse_origin=parse_request_origin,
         read_json=read_json,
         route_fences_epoch=True,
-        recalls_outcome=recalls_outcome,
+        recalls_outcome=route is not None and route.recalls_outcome,
+        needs_step_up=route is not None and route.step_up,
+        routed=route is not None,
     )
     app = request.app
     if app.setup is not None:
@@ -486,13 +508,18 @@ def internal_error(request: Request, exc: Optional[BaseException] = None) -> Res
         if isinstance(exc, ProcessingUnavailable):
             return json_response(request, 503, {"error": "This server cannot read documents.",
                                                 "code": DOCUMENT_PROCESSING_UNAVAILABLE})
-        reply = session_api.route_failure(exc)
+        reply = session_api.route_failure(exc, request.context)
         if reply is not None:
             if isinstance(exc, AccessRefused):
                 # Admission's epoch may be stale by now (a restore since);
                 # the client re-reads it from /api/session.
                 request.library_epoch = None
             return _session_reply(request, reply)
+    if exc is not None:
+        from backend.domain.identity.authorization import record_privilege_refusal
+
+        ctx = request.context
+        record_privilege_refusal(exc, None if ctx is None else ctx.user_id, None if ctx is None else ctx.library_id)
     fields = request.log_fields()
     if exc is not None:
         LOGGER.error(
@@ -523,6 +550,8 @@ def _declares_body(request: Request) -> bool:
 
 def finalize(request: Request, response: Response) -> Response:
     """Add the headers every answer carries, and log it (metadata only)."""
+    if response.status == 400:
+        security_events.record_input_refusal()
     try:
         set_status(int(response.status))
         length = response.header("Content-Length")

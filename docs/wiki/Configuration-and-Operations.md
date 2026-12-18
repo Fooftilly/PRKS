@@ -32,7 +32,7 @@ On/off settings take `1`, `true`, `yes` or `on` for true and `0`, `false`, `no` 
 | `PRKS_THUMB_LOSSLESS` | When true, PDF card thumbnails use lossless WebP/PNG cache encoding (debugging). Default is card-optimized lossy WebP; cache filenames use rev `_v2`. |
 | `PRKS_HTTP_THREADS` | Requests that run PRKS work at the same time under Uvicorn, from 1 to 256. Default `16`. Up to 8 more requests per thread wait for a free one; past that the server answers 503 with `Retry-After`. Idle keep-alive connections and clients still sending their headers hold no thread; a request whose body is being read (an upload) holds its thread until the body has arrived or the route's idle timeout ends it. The request head (request line and headers) may be up to 64 KiB, however it arrives. A larger one is refused: with 431 from PRKS, or with 400 when a head well past the limit (over 128 KiB) is still arriving and the HTTP parser stops it first. |
 | `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | PEM certificate chain and unencrypted private key; set both to serve HTTPS directly. A missing, unreadable or mismatched pair, or only one of the two, refuses to start. With TLS on, cookies are `Secure`, responses PRKS writes send HSTS (not the `400` Uvicorn sends itself for a request it cannot parse) and the cross-site check expects `https`. The certificate is read at start only: restart after renewing it. For internet exposure prefer a reverse proxy such as Caddy ([HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md)). |
-| `PRKS_LOG_LEVEL` | Stderr log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` or `NOTSET` (`WARN` and `FATAL` are accepted aliases). Default `INFO`; a worker reads it too. Changes volume, not what kinds of data may be logged. |
+| `PRKS_LOG_LEVEL` | Process log (stderr) level of every command: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` or `NOTSET` (`WARN` and `FATAL` are accepted aliases). Default `INFO`. Changes volume, not what kinds of data may be logged. |
 | `PRKS_LOG_FILE_LEVEL` | Persistent file log level, same values. Default `ERROR`. |
 | `PRKS_LOG_RETENTION_DAYS` | Rotated persistent log copies to keep, 1 to 3650. Default `7`. |
 | `PRKS_LOG_FILE` | Override path for the rotating error log. Default `$PRKS_STORAGE/prks-errors.log`. |
@@ -77,8 +77,8 @@ Every `serve`, `migrate` and `worker` start checks that the database and the dat
 | `PRKS_LIBRARY_BACKEND` | every role | Retired (PG-C2 #641): PostgreSQL is the only Library backend. A process that finds it set, to any value, refuses to start with exit status 2; remove it. `PRKS_FOR_PROCESSING_DIR` is retired the same way. |
 | `PRKS_PUBLIC_ORIGIN` | `serve` | The origin browsers use behind an HTTPS reverse proxy, such as `https://prks.example.org`: scheme, host and optional port only. Sign-in checks `Origin` against it, and its host is accepted as a `Host`. Unset, the expected origin is the request's own (`https` with PRKS's own TLS, `http` otherwise). |
 | `PRKS_TRUSTED_PROXIES` | `serve` | Comma-separated proxy addresses or networks whose `X-Forwarded-For` is believed for sign-in rate limiting. Name only your proxy, by the address PRKS sees its connections come from (in Compose, its address on a Compose network; a proxy on the host appears as the Docker bridge gateway, not `127.0.0.1`), and make the web port reachable only by it. Anyone who reaches the port from a trusted address can spread sign-in attempts over invented addresses. |
-| `PRKS_SESSION_IDLE_DAYS` | `serve` | Days a session stays valid without use, 1 to 30. It must not be more than `PRKS_SESSION_MAX_DAYS`. Default `7`. |
-| `PRKS_SESSION_MAX_DAYS` | `serve` | Days a session stays valid after sign-in, however often it is used, 1 to 30. Then the user signs in again. Default `30`. |
+| `PRKS_SESSION_IDLE_MINUTES` | `serve` | Minutes a session stays valid without use, 1 to 60. Default `60`. |
+| `PRKS_SESSION_MAX_HOURS` | `serve` | Hours a session stays valid after sign-in, however often it is used, 1 to 24. Then the user signs in again. Default `24`. |
 | `PRKS_LOGIN_WINDOW_SECONDS` | `serve` | Length of the sign-in rate-limit window, 1 second to 1 day. Default `900` (15 minutes). |
 | `PRKS_LOGIN_ACCOUNT_LIMIT` | `serve` | Sign-in attempts allowed per account per window from a browser that is not a known sign-in device for it, 1 to 10000. Default `5`. |
 | `PRKS_LOGIN_ADDRESS_LIMIT` | `serve` | Sign-in attempts allowed per client address per window, 1 to 10000. Default `20`. It counts the same attempts as the account limit; attempts from a known sign-in device count only against the device limit. |
@@ -114,14 +114,104 @@ Set the same parameters in both URLs, the owner's for `migrate` and the runtime 
 | `PRKS_PUBLIC_ORIGIN`, `PRKS_TRUSTED_PROXIES`, `PRKS_TRUSTED_HOSTS`, `PRKS_HTTP_THREADS` | empty | Passed to `web` (above). |
 | `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | empty | Passed to `web` (above): paths inside the container. Mount the files with an override file ([HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md)); the `web` health check then probes over `https`. |
 
+### Secrets
+
+PRKS reads every backend secret from a file whose path a setting names. It never reads a secret from the network, and it needs no secrets manager. A file can come from Compose secrets, from systemd credentials, or from an external secrets manager that writes the file. This is exception E17 (ASVS 13.3.1, `docs/asvs-verification.md` §4.1).
+
+| Secret | Setting | Read by | Made by |
+| ------ | ------- | ------- | ------- |
+| Runtime database URL (password of `prks`) | `PRKS_DATABASE_URL_FILE` | `serve`, `worker`, `admin` | `scripts/rotate-db-password prks`, or you |
+| Schema owner database URL (password of `prks_owner`) | `PRKS_DATABASE_URL_FILE` of `migrate` | `migrate` | `scripts/rotate-db-password prks_owner`, or you |
+| Role passwords and the `postgres` password (Compose) | `PRKS_DB_*_PASSWORD_FILE` | `db` only | `scripts/rotate-db-password`, or you |
+| TLS private key | `PRKS_TLS_KEY_FILE` | `serve` | You, with each certificate |
+| Bootstrap token you choose | `PRKS_BOOTSTRAP_TOKEN_FILE` | `admin bootstrap` | You, once |
+
+`PRKS_DATABASE_URL` also accepts the URL as a value. Use the file: a value in the environment shows in `docker inspect`, in `/proc/<pid>/environ` to the same user, and in every child of a shell that exports it.
+
+How to handle each secret:
+
+- **Create.** Use a random generator, never a chosen word: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. `scripts/rotate-db-password` makes its own passwords. Never reuse a secret for two roles or two instances.
+- **Store.** One regular file per secret, mode `0600`, owned by the user that reads it. Use `0400` only for a file that nothing rewrites in place: `scripts/rotate-db-password` opens the password and URL files for writing and refuses a file it cannot write. Keep it outside the data root and outside the PRKS checkout. The `secrets/` directory and `.env` are in `.gitignore` and `.dockerignore`, so Git and a Docker build context leave them out. Never put a password or a URL in `.env`, a command argument, a shell profile or a backup of the data root. PRKS refuses a bootstrap token file that a group or other users can read.
+- **Distribute.** Give each secret only to the service that uses it. Compose does this with `secrets:` (row 13.3.2). On a host with systemd, use credentials (below): each service gets its own copy that no other user can read.
+- **Rotate.** On the schedule in [Rotating secrets](#rotating-secrets).
+- **Revoke.** A database password stops working when the rotation commits: rotate at once after a leak. For a leaked TLS key, ask your CA to revoke the certificate, then replace the key and the certificate. A bootstrap token works once. To end sessions, run `admin end-sessions --all --root <data root>` (Compose: [Rotating secrets](#rotating-secrets), row Sessions).
+- **Destroy.** `scripts/rotate-db-password` writes the new file over the old one and deletes its staged files. Delete any other copy yourself: an old file, a copy in a backup, a line in shell history. Overwriting a file does not erase it from an SSD or a copy-on-write file system, so keep secrets on an encrypted disk.
+
+PRKS never writes a secret to a log, to an error message, to Settings or to a backup. `tests/test_secret_exposure.py` checks the start errors, the Settings deployment view, Git and the image build. `tests/pg/test_systemd_credentials.py` checks the credential files.
+
+#### Secrets managers
+
+PRKS reads a secret file once, at start. After the file changes, restart the service. A manager that writes the file works without a PRKS change. PRKS has no code for any manager and depends on none.
+
+**systemd credentials** (tested in CI): systemd gives the service a private copy of the file in `$CREDENTIALS_DIRECTORY`, readable only by the service user. `LoadCredentialEncrypted=` keeps the file encrypted on disk with the host key or a TPM:
+
+```bash
+sudo systemd-creds encrypt --name=prks-database-url /root/prks-database-url /etc/prks/database-url.cred \
+  && sudo shred -u /root/prks-database-url
+```
+
+```ini
+[Service]
+User=prks
+LoadCredentialEncrypted=prks-database-url:/etc/prks/database-url.cred
+LoadCredential=prks-tls-key:/etc/prks/tls/key.pem
+Environment=PRKS_DATABASE_URL_FILE=%d/prks-database-url
+Environment=PRKS_TLS_CERT_FILE=/etc/prks/tls/cert.pem
+Environment=PRKS_TLS_KEY_FILE=%d/prks-tls-key
+ExecStart=/opt/prks/venv/bin/python /opt/prks/prks_app.py serve
+```
+
+`%d` is the credentials directory. The certificate is not secret, so it stays a plain file; PRKS needs both TLS settings or neither. Give `migrate` its own unit with the schema owner's URL, so `serve` never holds it. The test runs `migrate` with a plain and an encrypted credential, and checks that the service user can read the file, that no other user or group can (from the mode bits and the access ACL; systemd grants the service user access through an ACL where the file system supports one), and that no one has write permission, that neither the password nor the URL is in the process environment, and that a missing credential stops the start.
+
+**Vault Agent or OpenBao Agent**: let the agent write the file. On a direct installation it also restarts PRKS when the file changes:
+
+```hcl
+template {
+  contents    = "{{ with secret \"kv/data/prks\" }}{{ .Data.data.database_url }}{{ end }}"
+  destination = "/run/prks/database-url"
+  perms       = "0600"
+  backup      = false
+  # Direct installation only: Compose has no prks unit, and a failed command fails the render.
+  command     = "systemctl restart prks"
+}
+```
+
+Choose the destination by deployment:
+
+- Direct installation: `/run/prks/database-url` on a memory file system, owned by the PRKS user, with `PRKS_DATABASE_URL_FILE=/run/prks/database-url`.
+- Compose: the URL file that `PRKS_DB_URL_FILE` names, on persistent, encrypted, owner-only storage, for example `/var/lib/prks/secrets/database-url`. `scripts/rotate-db-password` stages `<file>.new` beside it, and `--finish` needs that stage after a reboot. A memory file system loses it. Leave out `command`. `web` and `worker` read the URL; a container keeps the file it mounted, so after the agent renders a change outside the rotation below, recreate both: `docker compose up -d --force-recreate --no-deps web worker`.
+
+`backup = false` stops the agent from keeping the old file beside the new one. Revoke a secret in the manager and rotate it in PostgreSQL: the manager alone does not change the role password.
+
+When a manager writes the URL file, keep one writer at a time. To rotate a database password:
+
+1. Stop the agent, so it does not render the old URL during the rotation.
+2. Change the password and the URL file:
+   - Compose with the `db` service: run `scripts/rotate-db-password prks`. It changes the password in PostgreSQL, writes the URL file and recreates `web` and `worker`.
+   - A server you manage yourself (a direct installation, or Compose with an outside database): the script does not apply. Make a new password (see Create above). Connect to the server as an administrator with `psql`. Run `SET password_encryption = 'scram-sha-256';` first: `\password` makes its verifier with the session's setting, and an MD5 verifier fails a SCRAM-only rule. Then run `\password prks`: `psql` sends only the verifier, so the password reaches no server log. Check the result with `SELECT left(rolpassword, 14) FROM pg_authid WHERE rolname = 'prks';`, which MUST show `SCRAM-SHA-256$`. Then set a new expiry, for example `ALTER ROLE prks VALID UNTIL '2027-12-31'` (see [Password expiry](#password-expiry)). Write the new URL into the URL file (mode `0600`), then restart `serve` and `worker`.
+3. Write the new URL from that file into the manager, for example `vault kv patch kv/prks database_url=@/run/prks/database-url` (Compose: the persistent file).
+4. Start the agent again. It renders the same URL, so nothing restarts.
+
+If the agent renders before step 3, for example after a reboot, it writes the old URL over the new one. Then:
+
+- PostgreSQL holds the verifier of the new password.
+- The URL file holds the old password, so PRKS cannot open new database connections. Do not copy the file into the manager.
+- With Compose, the password file that `PRKS_DB_PASSWORD_FILE` names still holds the new password: the script writes it, and the agent does not. It is a live copy of the current password. Keep it under the same protection as the URL file.
+
+Recover:
+
+1. Stop the agent.
+2. Do step 2 again. The script accepts a URL whose password PostgreSQL shows to be out of date, so it sets another new password. On a server you manage yourself, change the password again by hand.
+3. Do steps 3 and 4.
+
 ### Rotating secrets
 
 Rotate each secret on this schedule, and at once when it may have leaked or when someone who knew it no longer needs it. Shorten the intervals if your own threat model asks for it.
 
 | Secret | Rotate | How |
 | ------ | ------ | --- |
-| Runtime role password (`prks`) | At least once a year | `scripts/rotate-db-password prks` (below). It recreates `web` and `worker`. |
-| Schema owner password (`prks_owner`) | At least once a year | `scripts/rotate-db-password prks_owner`. Only `migrate` uses it: the next `docker compose up -d` starts it with the new URL. |
+| Runtime role password (`prks`) | Before it expires: `PRKS_DB_ROLE_VALID_DAYS` days, 365 by default | `scripts/rotate-db-password prks` (below). It recreates `web` and `worker`. |
+| Schema owner password (`prks_owner`) | Before it expires: `PRKS_DB_ROLE_VALID_DAYS` days, 365 by default | `scripts/rotate-db-password prks_owner`. Only `migrate` uses it: the next `docker compose up -d` starts it with the new URL. |
 | Superuser password (`postgres`) | At least once a year | `scripts/rotate-db-password postgres`. PRKS never connects with it. |
 | TLS key (`PRKS_TLS_KEY_FILE`) | With every certificate renewal | Make a new key with each new certificate, replace both files, then `docker compose restart web` ([HTTPS](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md)). |
 | clamd CA file (`PRKS_CLAMD_CA_FILE`) | When the clamd server's CA changes | Replace the file, then restart `web` and `worker`. |
@@ -154,9 +244,28 @@ If it stops before it sends the password change, nothing changed. From the chang
 
 When the current password has characters outside printable ASCII, the script cannot compare it with the stored one (PostgreSQL prepares it with SASLprep first) and refuses. If the refusal is the password, run the rotation again with `--current-password-unknown`: it then goes on as if PostgreSQL had shown that the password is out of date, with every other step unchanged (lock, flushed staged files, durable transaction, `--finish`). The new password is always printable ASCII. There is no manual procedure: a password set outside the script skips these steps.
 
-Each secret reaches only the services that use it (`docker-compose.yml` secrets). Connections already open keep working, but new ones need the new password, so the script recreates `web` and `worker` at once. The password files matter again only if the database volume is created anew. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) rotates the runtime role over a `verify-full` URL with a non-default `scram_iterations` and `synchronous_commit = off`, refuses a URL that fails after a right password, renews an expired runtime role, and rotates the schema owner over a URL whose CA only `migrate` mounts. It checks that the URLs keep their TLS settings and that the old password is refused.
+Each secret reaches only the services that use it (`docker-compose.yml` secrets). Connections already open keep working, but new ones need the new password, so the script recreates `web` and `worker` at once. The password files matter again only if the database volume is created anew. The Compose acceptance test (`scripts/ci/test_postgres_compose.sh`) rotates the runtime role over a `verify-full` URL with a non-default `scram_iterations` and `synchronous_commit = off`, refuses a URL that fails after a right password, checks that a new volume gives `prks` and `prks_owner` 365 days and `postgres` none, refuses to start `web` with an expired runtime role and renews it, warns 10 days before the owner password expires, and rotates the schema owner over a URL whose CA only `migrate` mounts. It checks that the URLs keep their TLS settings and that the old password is refused.
 
-A password can also expire on its own: `ALTER ROLE prks VALID UNTIL '2027-12-31'` makes PostgreSQL refuse it after that date, so a missed rotation stops PRKS instead of keeping an old password in use. Set the date again at each rotation with `--valid-until`, which the script sets in the same transaction as the password: `scripts/rotate-db-password prks --valid-until 2028-12-31`. A new password alone keeps the old date, so the script refuses to rotate a role whose date has passed unless `--valid-until` gives a new one. An expired role refuses every password, so the script does not compare the current password of an expired role. If the date passes after the password changed and before `--finish` ends, no service can sign in with the new password. `--finish` then refuses and keeps the staged files. Run `scripts/rotate-db-password <role> --finish --valid-until <time>` with your `docker compose` options: once PostgreSQL is shown to hold the staged password, it sets the new date in its own durable transaction and finishes the rotation. `postgres` is the recovery role: it never gets a date, and the script refuses `--valid-until` for it.
+#### Password expiry
+
+In Docker Compose, the passwords of `prks` and `prks_owner` expire. The `db` service gives each role a `VALID UNTIL` time `PRKS_DB_ROLE_VALID_DAYS` days (1 to 3650, default 365) after it creates the database volume. After that time, PostgreSQL refuses the password, so a missed rotation stops PRKS instead of keeping an old password in use. `postgres` is the recovery role: it never expires, and the script refuses `--valid-until` for it. Rotate it on the schedule above.
+
+Each rotation sets a new time in the same transaction as the new password: `PRKS_DB_ROLE_VALID_DAYS` days from the rotation, as the `db` service reads it. `--valid-until` names another time: `scripts/rotate-db-password prks --valid-until 2028-12-31`. The script prints the new time.
+
+PRKS reports the expiry of its own role:
+
+- `serve` and `worker` print it at start, `worker` also while it waits for the schema or the data root, and `migrate` prints the expiry of `prks_owner` after it applies the schema. More than 30 days before the time, the line is information: `The password of database role prks expires on 2027-12-16 09:30 UTC, in 365 days.` Within 30 days, it is a warning that names this procedure. After the time, the warning says that the password expired and must be renewed now.
+- `serve` and `worker` also report the login role that owns the database (`prks_owner` under Compose), because `migrate` signs in only at a deployment. They read it from `pg_roles` and never need its password.
+- A role name other than `prks` or `prks_owner` is not printed: the line says "the database role PRKS signs in as" or "the login role that owns the PRKS database".
+- While they run, `serve` and `worker` check once a day and log `credential_expiry` as a warning within 30 days. A `worker` that waits to start logs the possible causes of a refused login once, when its wait changes to that state.
+- A role without `VALID UNTIL`, for example on a database you manage yourself, gets the information line `The password of database role prks has no expiry (VALID UNTIL).` PRKS never changes the role or the server configuration.
+- `PRKS_TLS_CERT_FILE` and `PRKS_CLAMD_CA_FILE` get the same warnings 30 days before the earliest certificate expires, and after it expired. For `PRKS_TLS_CERT_FILE`, that is the chain the HTTPS listener of `web` loaded (after first-run setup, the listener that serves the Library), because a new file takes effect only after a restart. The clamd CA file is read again at each check, as each scan reads it, and every certificate the TLS loader takes from it counts, `TRUSTED CERTIFICATE` blocks included. Commented lines (`# -----BEGIN ...`) are not certificates. When PRKS cannot match the blocks it reads with the certificates the TLS loader holds, or finds no certificate in the chain the listener loaded, it warns that it cannot tell the expiry. The line names the setting, not the path.
+
+When the time passed, PostgreSQL answers as for a wrong password, and gives no other reason. `serve`, `worker` and `migrate` then cannot sign in. They print `PostgreSQL closed the connection after it got the password.` with the possible causes: a wrong password, an expired role, a role that may not use the database, or no free connection. When the connection string names more than one address, PostgreSQL's client keeps the answer of the last address only, so they print `No database address in the connection string accepted the connection.` with the same causes and an unreachable server. They stop, and Compose starts `web` and `worker` again, so a cause that clears by itself, such as a full connection limit, needs no action. If the role expired, run `scripts/rotate-db-password <role>`: an expired role refuses every password, so the script does not compare the current password, and sets the new password and a new time together.
+
+If the time passes after the password changed and before `--finish` ends, no service can sign in with the new password. `--finish` then refuses and keeps the staged files. Run `scripts/rotate-db-password <role> --finish --valid-until <time>` with your `docker compose` options: once PostgreSQL is shown to hold the staged password, it sets the new time in its own durable transaction and finishes the rotation.
+
+For a database you manage yourself, set `VALID UNTIL` on the PRKS roles with your own rotation, for example `ALTER ROLE prks VALID UNTIL '2027-12-31'`. PRKS reports the time, or that it is missing, but does not enforce one.
 
 ### Health endpoints
 
@@ -174,7 +283,7 @@ Persistent log: `<storage>/prks-errors.log`. Default persistent threshold is **E
 
 Times are UTC (`2026-12-14T08:30:01Z`).
 
-Security events (sign-in, sign-out, password and session changes, refused access, operator commands, setup) are JSON lines in `<storage>/prks-security.log` and on stderr. The file is owner-only, rotates at midnight UTC and keeps `PRKS_SECURITY_LOG_RETENTION_DAYS` days (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` (default 1 GiB, an equal share per day; a full day continues on stderr only). Log levels do not filter them. Fields, events and collection: [security events](https://github.com/Fooftilly/PRKS/blob/master/docs/security-events.md).
+Security events (sign-in, sign-out, password and session changes, account and membership changes, refused access and requests, backups and restores, control failures, operator commands, setup) from the server, the worker and admin commands are JSON lines in `<storage>/prks-security.log` and on stderr. The file is owner-only, rotates at midnight UTC and keeps `PRKS_SECURITY_LOG_RETENTION_DAYS` days (default 90) within `PRKS_SECURITY_LOG_MAX_BYTES` (default 1 GiB, an equal share per day; a full day continues on stderr only). Identical events beyond 20 a minute become one line with a count in the file. Log levels do not filter them. To keep a copy on a separate log server, add the Compose block in the "Forwarding" section of the security events document (syslog over TLS; set `PRKS_LOG_FORWARD_ADDRESS` and `PRKS_LOG_FORWARD_CA_FILE`). Fields, events, collection and forwarding: [security events](https://github.com/Fooftilly/PRKS/blob/master/docs/security-events.md).
 
 PRKS logs describe operations and failures, not the contents of the research library. Increasing `PRKS_LOG_LEVEL` or `PRKS_LOG_FILE_LEVEL` (including `DEBUG`) changes volume, not privacy policy.
 

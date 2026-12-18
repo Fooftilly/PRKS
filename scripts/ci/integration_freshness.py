@@ -63,8 +63,8 @@ GATE_WORKFLOWS = tuple(f".github/workflows/{name}" for name in (
     "actionlint.yml", "codeql.yml", "deployment-validation.yml", "e2e-gate.yml", "static-analysis.yml",
     "test-gate.yml")) + (".github/actions/",)
 # The runners, selectors and fixtures that the required gates execute.
-TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "scripts/ci/docs_only.py",
-                "scripts/ci/install_pinned_python.py") + tuple(f"tests/e2e/{name}.py" for name in (
+TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "scripts/ci/pull_postgres.sh",
+                "scripts/ci/docs_only.py", "scripts/ci/install_pinned_python.py") + tuple(f"tests/e2e/{name}.py" for name in (
                     "run", "policy", "harness", "sharding", "fixtures", "inventory", "postgres_identity",
                     "library_store", "pdf_readiness", "install_browser"))
 
@@ -81,6 +81,14 @@ def _policy_paths(name: str) -> tuple[str, ...]:
 # The script loaders and shell that every frontend page runs; the E2E gate
 # runs its full suite for them.
 FRONTEND_CORE = _policy_paths("shared-frontend-core")
+# The Compose acceptance runs this document's forwarding block in the PRKS image.
+FORWARDING_DOC = "docs/security-events.md"
+# Files that the Compose checks and the configuration reference test read together:
+# a change to one can change what another one's check means.
+COMPOSE_CHECKED_TOGETHER = (FORWARDING_DOC, "docker-compose.yml", "Dockerfile", "docs/releases.md",
+                            "scripts/ci/test_postgres_compose.sh", "tests/test_postgres_compose_file.py",
+                            ".env.example", "backend/runtime/config_reference.py", "tests/test_config_reference.py",
+                            "backend/runtime/security_log_follow.py")
 # Shared paths, each with the files on the other side that it can affect.
 SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("requirements.txt", "requirements-lock.txt"),
@@ -92,8 +100,10 @@ SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
      lambda path: path.startswith(_FRONTEND)),
     (("backend/db/schema/", "backend/api_contract/"),
      lambda path: path.startswith(("backend/", "tests/", "frontend-app/src/", "frontend/js/", "prks_app.py"))),
-    (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh", "docker/", "prks_app.py"),
+    (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh",
+      "docker/", "prks_app.py", FORWARDING_DOC),
      lambda path: is_code(path)),
+    (COMPOSE_CHECKED_TOGETHER, lambda path: path in COMPOSE_CHECKED_TOGETHER),
     (TEST_HARNESS, lambda path: is_code(path)),
     (FRONTEND_CORE, lambda path: path.startswith(_FRONTEND)),
     (GATE_WORKFLOWS, lambda path: True),
