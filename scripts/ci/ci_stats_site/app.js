@@ -64,7 +64,12 @@ function markChanges(svg, days, changes) {
     if (i < 0) continue;
     const x = xAt(i, days.length);
     svgEl("line", { x1: x, x2: x, y1: M.top, y2: H - M.bottom, class: "change" }, svg);
-    svgEl("text", { x: x + 4, y: M.top + 10, text: change.label }, svg);
+    const label = svgEl("text", { x: x + 4, y: M.top + 10, text: change.label }, svg);
+    const width = label.getBBox().width;
+    if (x + 4 + width > W - M.right && x - 4 - width >= 0) {
+      label.setAttribute("x", x - 4);
+      label.setAttribute("text-anchor", "end");
+    }
   }
 }
 
@@ -125,11 +130,13 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
 }
 
 // extra: { label, values } shown in the tooltip and the table, outside the stack.
-function stackedBars(parent, days, series, unit, changes, labels, extra, digits = 0) {
+// sums: totals per day when the series values are rounded, so their sum is not the total.
+function stackedBars(parent, days, series, unit, changes, { labels, extra, digits = 0, sums } = {}) {
   legend(parent, series);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
-  const totals = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
-  const max = niceMax(Math.max(0, ...totals));
+  const stacked = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
+  const totals = sums || stacked;
+  const max = niceMax(Math.max(0, ...stacked, ...totals));
   frame(svg, max, labels || days, unit);
   markChanges(svg, days, changes);
   const slot = (W - M.left - M.right) / days.length;
@@ -205,8 +212,10 @@ function render(data) {
     stackedBars(holder, days, ["useful", "waste", "failures", "unclassified"].map((key, k) => ({
       label: ["passed", "waste", "failures", "unclassified"][k], values: days.map(d => rows[d] ? rows[d][key] : null),
       color: key === "unclassified" ? "var(--unknown)" : undefined,
-    })), "runner-minutes", data.changes, undefined,
-    { label: "runs not measured", values: days.map(d => rows[d] ? rows[d].unmeasured : null) }, 1);
+    })), "runner-minutes", data.changes, {
+      extra: { label: "runs not measured", values: days.map(d => rows[d] ? rows[d].unmeasured : null) },
+      digits: 1, sums: days.map(d => rows[d] ? rows[d].total : null),
+    });
   };
   select.addEventListener("change", draw);
   draw();

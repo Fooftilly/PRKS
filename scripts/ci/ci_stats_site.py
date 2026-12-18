@@ -81,36 +81,41 @@ def read_days(data: Path, days: Sequence[date]) -> tuple[dict[date, dict[str, An
 
 
 def executions(gates: Iterable[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
-    """One SHA's gate runs grouped by trigger: a run created within
-    :data:`PUSH_SPREAD` of a group's first run belongs to it. A reopened pull
-    request runs every gate again on the same SHA, later. A group in which a
-    gate ran twice had two triggers close together; it is left out, because
-    its runs cannot be told apart."""
+    """One SHA's gate runs grouped by trigger. A reopened pull request runs
+    every gate again on the same SHA, later.
+
+    A run created within :data:`PUSH_SPREAD` of the previous run joins its
+    group, so a group ends only at a gap that separates it from the next
+    trigger. A group in which a gate ran twice, or that spans more than
+    :data:`PUSH_SPREAD`, had triggers close together; it is left out whole,
+    because its runs cannot be told apart.
+    """
     moments = [(_time(run.get("created")), run) for run in gates]
     # A run without a time could belong to any group, so no group can be trusted.
     if any(moment is None for moment, _ in moments):
         return []
     timed = sorted(((moment, run) for moment, run in moments if moment is not None), key=lambda pair: pair[0])
-    groups: list[list[Mapping[str, Any]]] = []
-    first: datetime | None = None
+    groups: list[list[tuple[datetime, Mapping[str, Any]]]] = []
     for moment, run in timed:
-        if first is None or moment - first > PUSH_SPREAD:
+        if not groups or moment - groups[-1][-1][0] > PUSH_SPREAD:
             groups.append([])
-            first = moment
-        groups[-1].append(run)
-    return [group for group in groups if len({run.get("workflow") for run in group}) == len(group)]
+        groups[-1].append((moment, run))
+    return [[run for _, run in group] for group in groups
+            if len({run.get("workflow") for _, run in group}) == len(group)
+            and group[-1][0] - group[0][0] <= PUSH_SPREAD]
 
 
 def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
-               listed: Collection[str] | None = None) -> dict[str, Any]:
+               listed: Collection[str] | None = None, first: str = "") -> dict[str, Any]:
     """Pull request push to its last gate's end, first attempts only, by the push's day.
 
     A push counts only when every gate run of its execution finished on its
     first attempt with a known class, and none was cancelled, superseded or
-    deferred. ``recent`` is over the pushes of the days from ``recent_from`` on.
-    With ``listed``, a push counts only when the days from :data:`PUSH_SPREAD`
-    before its start to :data:`PUSH_SPREAD` after it are in it: on another day a
-    gate run can be missing, and a missing run can change how runs group.
+    deferred. ``days`` and ``last_gate`` hold the pushes from day ``first`` on;
+    ``recent`` holds those from ``recent_from`` on. With ``listed``, a push
+    counts only when the days from :data:`PUSH_SPREAD` before its first run to
+    :data:`PUSH_SPREAD` after its last run are in it: on another day a gate run
+    can be missing, and a missing run can change how runs group.
     """
     by_sha: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for run in runs:
@@ -129,17 +134,21 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
         if any(moment is None for moment in starts) or any(moment is None for moment, _ in ends):
             continue
         start = min(moment for moment in starts if moment is not None)
-        # Runs that group with this push start within PUSH_SPREAD of it, so these days hold them all.
-        near = {(start + offset).date().isoformat() for offset in (-PUSH_SPREAD, timedelta(0), PUSH_SPREAD)}
+        newest = max(moment for moment in starts if moment is not None)
+        # A run that would join this group was created within PUSH_SPREAD of it, so these days hold it.
+        near = {moment.date().isoformat() for moment in (start - PUSH_SPREAD, start, newest, newest + PUSH_SPREAD)}
         if trusted is not None and not near <= trusted:
             continue
         end, workflow = max((moment, name) for moment, name in ends if moment is not None)
-        waits[start.date().isoformat()].append((end - start).total_seconds() / 60)
-        last[workflow] += 1
+        day = start.date().isoformat()
+        waits[day].append((end - start).total_seconds() / 60)
+        if day >= first:
+            last[workflow] += 1
     recent = [wait for day, values in waits.items() if day >= recent_from for wait in values]
     return {
         "days": {day: {"pushes": len(values), "p50": round(statistics.median(values), 1),
-                       "p90": round(_percentile(values, 0.9) or 0.0, 1)} for day, values in sorted(waits.items())},
+                       "p90": round(_percentile(values, 0.9) or 0.0, 1)}
+                 for day, values in sorted(waits.items()) if day >= first},
         "recent": {"pushes": len(recent), "p50": round(statistics.median(recent), 1) if recent else None},
         "last_gate": [[name, count] for name, count in last.most_common()],
     }
@@ -159,7 +168,7 @@ def _group(cls: Any) -> str:
 
 
 def minutes_by_group(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[str, dict[str, dict[str, Any]]]:
-    """Per gate (and ``all``): measured runner-minutes per day by class group, to 0.1 minute.
+    """Per gate (and ``all``): measured runner-minutes per day by class group and in total, to 0.1 minute.
 
     The job seconds are summed before the conversion, so short jobs keep their
     time. ``unclassified`` is measured time of runs whose class is unknown;
@@ -187,6 +196,8 @@ def minutes_by_group(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) ->
             # Runs that did work but whose jobs were not read have an unknown cost: not zero.
             unknown = ran[name] > 0 and measured[name] == 0
             values: dict[str, Any] = {key: None if unknown else round(value / 60, 1) for key, value in groups.items()}
+            # Rounded once from the seconds: a sum of rounded groups drifts.
+            values["total"] = None if unknown else round(sum(groups.values()) / 60, 1)
             values["unmeasured"] = ran[name] - measured[name]
             found[name][day.isoformat()] = values
     return dict(found)
@@ -282,9 +293,10 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
         return {day.isoformat() for day, rollup in found.items() if not rollup.get("gaps", {}).get("capped", True)}
 
     recent_from = (last - timedelta(days=RECENT_DAYS - 1)).isoformat()
-    waits = push_waits(window_runs, recent_from, listed(rollups))
-    waits["recent"] = {**push_waits(history_runs, recent_from, listed(all_rollups))["recent"], "days": RECENT_DAYS}
     first = window[0].isoformat()
+    # Retained days before the window hold runs that group with a push on its first day.
+    waits = push_waits(history_runs, recent_from, listed(all_rollups), first)
+    waits["recent"] = {**waits["recent"], "days": RECENT_DAYS}
     return {
         "schema": SCHEMA,
         "first": first,

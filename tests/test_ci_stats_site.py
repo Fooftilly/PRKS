@@ -82,6 +82,32 @@ class PushWaitTests(unittest.TestCase):
         ])
         self.assertEqual(found["days"], {})
 
+    def test_triggers_that_straddle_the_spread_are_left_out_whole(self):
+        found = site.push_waits([
+            _run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:30:00Z"),
+            _run("e2e-gate.yml", "a", "2026-12-16T10:00:02Z", "2026-12-16T10:20:00Z"),
+            _run("test-gate.yml", "a", "2026-12-16T10:10:00Z", "2026-12-16T10:40:00Z"),
+            _run("e2e-gate.yml", "a", "2026-12-16T10:10:02Z", "2026-12-16T10:11:00Z"),
+        ])
+        self.assertEqual((found["days"], found["last_gate"]), ({}, []))
+
+    def test_a_group_resumes_after_a_gap_that_separates_it(self):
+        found = site.push_waits([
+            _run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z"),
+            _run("test-gate.yml", "a", "2026-12-16T10:09:00Z", "2026-12-16T10:15:00Z"),
+            _run("test-gate.yml", "a", "2026-12-16T10:30:00Z", "2026-12-16T10:37:00Z"),
+            _run("e2e-gate.yml", "a", "2026-12-16T10:30:05Z", "2026-12-16T10:36:00Z"),
+        ])
+        self.assertEqual(found["days"], {"2026-12-16": {"pushes": 1, "p50": 7.0, "p90": 7.0}})
+
+    def test_a_group_that_spans_more_than_the_spread_is_left_out(self):
+        found = site.push_waits([
+            _run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z"),
+            _run("e2e-gate.yml", "a", "2026-12-16T10:09:00Z", "2026-12-16T10:15:00Z"),
+            _run("static-analysis.yml", "a", "2026-12-16T10:18:00Z", "2026-12-16T10:20:00Z"),
+        ])
+        self.assertEqual(found["days"], {})
+
     def test_a_gate_run_without_a_start_leaves_its_sha_out(self):
         found = site.push_waits([
             _run("test-gate.yml", "a", None, "2026-12-16T10:05:00Z"),
@@ -144,7 +170,8 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(sorted(payload["waits"]["days"]), ["2026-12-16"])
         self.assertEqual(payload["triggers"]["2026-12-16"], {"pull_request": 3, "workflow_dispatch": 2, "other": 0})
         self.assertEqual(payload["minutes"]["all"]["2026-12-16"],
-                         {"useful": 1.5, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "unmeasured": 0})
+                         {"useful": 1.5, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "total": 1.5,
+                          "unmeasured": 0})
         self.assertEqual(payload["reliability"]["2026-12-16"], {"flaky": 1, "infrastructure": 0})
         self.assertEqual(payload["queue"]["hours"][10], {"hour": 10, "jobs": 1, "p50": 60.0, "p90": 60.0})
         self.assertEqual(payload["pushes_per_pr"], {"prs": 2, "p50": 1, "p90": 1})
@@ -194,28 +221,40 @@ class MeasureTests(unittest.TestCase):
         found = site.minutes_by_group({self.DAY: runs})
         for key in ("e2e-gate.yml", "all"):
             self.assertEqual(found[key]["2026-12-16"],
-                             {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 2.2, "unmeasured": 1})
+                             {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 2.2, "total": 2.2,
+                              "unmeasured": 1})
 
     def test_short_outcomes_keep_their_time(self):
         runs = [self._gate("static-analysis.yml", cls, conclusion, seconds=30)
                 for cls, conclusion in (("passed", "success"), ("failed", "failure"), ("cancelled", "cancelled"))]
         day = site.minutes_by_group({self.DAY: runs})["all"]["2026-12-16"]
-        self.assertEqual(day, {"useful": 0.5, "waste": 0.5, "failures": 0.5, "unclassified": 0.0, "unmeasured": 0})
+        self.assertEqual(day, {"useful": 0.5, "waste": 0.5, "failures": 0.5, "unclassified": 0.0, "total": 1.5,
+                               "unmeasured": 0})
         # Every run has a class: none of its time is unclassified, whatever the rounding.
         many = [self._gate(gate, "passed", "success", seconds=8) for gate in site.CI_WORKFLOWS for _ in range(3)]
         self.assertEqual(site.minutes_by_group({self.DAY: many})["all"]["2026-12-16"]["unclassified"], 0.0)
 
+    def test_the_total_is_rounded_once_from_the_seconds(self):
+        for seconds, total in ((15, 0.8), (8, 0.4)):
+            runs = [self._gate("static-analysis.yml", cls, conclusion, seconds=seconds)
+                    for cls, conclusion in (("passed", "success"), ("failed", "failure"), ("cancelled", "cancelled"))]
+            day = site.minutes_by_group({self.DAY: runs})["all"]["2026-12-16"]
+            self.assertEqual(day["total"], total, seconds)
+            self.assertNotEqual(round(day["useful"] + day["waste"] + day["failures"], 1), total, seconds)
+
     def test_a_day_with_no_measured_run_has_no_minutes_not_zero(self):
         day = site.minutes_by_group({self.DAY: [self._gate("e2e-gate.yml", None)]})["all"]["2026-12-16"]
         self.assertEqual(day, {"useful": None, "waste": None, "failures": None, "unclassified": None,
-                               "unmeasured": 1})
+                               "total": None, "unmeasured": 1})
         self.assertEqual(site.minutes_by_group({self.DAY: []})["all"]["2026-12-16"],
-                         {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "unmeasured": 0})
+                         {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "total": 0.0,
+                          "unmeasured": 0})
 
     def test_a_skipped_run_costs_zero_minutes(self):
         skipped = self._gate("e2e-gate.yml", None, conclusion="skipped")
         self.assertEqual(site.minutes_by_group({self.DAY: [skipped]})["all"]["2026-12-16"],
-                         {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "unmeasured": 0})
+                         {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "total": 0.0,
+                          "unmeasured": 0})
 
     def test_a_rerun_days_later_counts_in_the_queue_of_a_short_build(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -243,6 +282,36 @@ class MeasureTests(unittest.TestCase):
                 results.append(json.loads((out / "data.json").read_text(encoding="utf-8"))["waits"]["recent"])
         self.assertEqual(results[0], results[1])
         self.assertEqual(results[0], {"pushes": 7, "p50": 1.0, "days": 7})
+
+    def test_the_first_day_reads_its_retained_neighbour(self):
+        for previous in (True, False):
+            with tempfile.TemporaryDirectory() as tmp:
+                data, out = Path(tmp, "data"), Path(tmp, "site")
+                if previous:
+                    BuildTests._store(BuildTests(), data, "2026-12-15", [], {})
+                push = _run("test-gate.yml", "a", "2026-12-16T00:03:00Z", "2026-12-16T00:13:00Z")
+                BuildTests._store(BuildTests(), data, "2026-12-16", [push], {})
+                waits = []
+                for days in ("1", "2"):
+                    site.main(["build", "--data", str(data), "--out", str(out), "--days", days])
+                    found = json.loads((out / "data.json").read_text(encoding="utf-8"))["waits"]
+                    waits.append((found["days"], found["last_gate"], found["recent"]["pushes"]))
+            expected = ({"2026-12-16": {"pushes": 1, "p50": 10.0, "p90": 10.0}}, [["test-gate.yml", 1]], 1) \
+                if previous else ({}, [], 0)
+            self.assertEqual(waits, [expected, expected], previous)
+
+    def test_a_push_before_the_window_is_not_shown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, out = Path(tmp, "data"), Path(tmp, "site")
+            for day, minutes in ((14, 5), (15, 7), (16, 9)):
+                push = _run("e2e-gate.yml" if day == 14 else "test-gate.yml", f"s{day}",
+                            f"2026-12-{day}T10:00:00Z", f"2026-12-{day}T10:{minutes:02d}:00Z")
+                BuildTests._store(BuildTests(), data, f"2026-12-{day}", [push], {})
+            site.main(["build", "--data", str(data), "--out", str(out), "--days", "2"])
+            waits = json.loads((out / "data.json").read_text(encoding="utf-8"))["waits"]
+        self.assertEqual(sorted(waits["days"]), ["2026-12-15", "2026-12-16"])
+        self.assertEqual(waits["last_gate"], [["test-gate.yml", 2]])
+        self.assertEqual(waits["recent"]["pushes"], 3)
 
     def test_a_passed_e2e_run_of_unknown_plan_is_counted(self):
         runs = [_run("e2e-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:30:00Z", kind="full"),
