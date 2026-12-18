@@ -162,12 +162,12 @@ def minutes_by_group(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dic
     """
     found: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     for day, rollup in sorted(rollups.items()):
-        total = dict.fromkeys(GROUPS, 0.0)
+        total: dict[str, float] = dict.fromkeys(GROUPS, 0.0)
         total_runs = total_measured = 0
         for workflow in CI_WORKFLOWS:
             entry = rollup.get("workflows", {}).get(workflow) or {}
             minutes = entry.get("minutes_by_class") or {}
-            groups = {
+            groups: dict[str, float] = {
                 "useful": sum(minutes.get(name, 0.0) for name in USEFUL),
                 "waste": sum(minutes.get(name, 0.0) for name in WASTE),
                 "failures": sum(minutes.get(name, 0.0) for name in FAILURES),
