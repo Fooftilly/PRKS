@@ -4346,6 +4346,79 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
         self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
 
+    def test_a_round_trip_keeps_the_markdown_preview_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+            }"""
+        )
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        start = preview.evaluate("el => { el.scrollTop = el.scrollHeight; return el.scrollTop; }")
+        self.assertGreater(start, 0)
+        top_block = """el => {
+          const top = el.getBoundingClientRect().top;
+          return [...el.children].find(p => p.getBoundingClientRect().bottom > top + 1).textContent.split(' ').slice(0, 2).join(' ');
+        }"""
+        before = preview.evaluate(top_block)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the wide preview fits the note")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), start)
+        self.assertEqual(preview.evaluate(top_block), before)
+
+    def _notes_only(self, page):
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+
+    def _assert_pdf_shown(self, page):
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.locator(".work-pdf-pane").evaluate("el => getComputedStyle(el).visibility"), "visible")
+
+    def test_following_a_pdf_link_from_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('Draft [[pdf:ann-1]]')")
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        link = page.locator(".editor-preview-active a.wiki-link-pdf-ann")
+        link.wait_for()
+        page.evaluate(
+            """() => {
+              const runtime = window.prksGetFocusedTabContext().getResource('pdf');
+              runtime.annotationList = { allItems: [{ id: 'ann-1', pageIndex: 2 }], items: [] };
+              runtime.viewer.jumpToAnnotation = (id, page) => { window.__jumped = [id, page]; };
+            }"""
+        )
+        link.click()
+        self._assert_pdf_shown(page)
+        self.assertEqual(page.evaluate("() => window.__jumped"), ["ann-1", 2])
+        self.assertIn("[[pdf:ann-1]]", page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getValue()"))
+
+    def test_going_to_a_passage_page_from_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        self._notes_only(page)
+        shown = page.evaluate(
+            """() => {
+              const ctx = window.prksGetFocusedTabContext();
+              const runtime = ctx.getResource('pdf');
+              const assetId = /\\/api\\/assets\\/(AS-[0-9A-Za-z-]+)\\/content/.exec(runtime.viewerFilePath)[1];
+              runtime.passageSource = { asset_id: assetId, source_sha256: 'sha' };
+              runtime.viewer.goToPage = (n) => { window.__page = n; };
+              return window.prksShowWorkPdfPage(ctx.tabId, ctx.generation, runtime.workId, assetId, 1, { source_sha256: 'sha' });
+            }"""
+        )
+        self.assertTrue(shown)
+        self._assert_pdf_shown(page)
+        self.assertEqual(page.evaluate("() => window.__page"), 2)
+
     def test_a_narrow_notes_pane_keeps_its_controls_and_status_inside(self):
         page = self._open_notes()
         handle = page.locator(".work-split-handle")

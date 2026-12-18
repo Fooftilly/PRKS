@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onMounted, ref, watch, type ShallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type ShallowRef } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
@@ -99,10 +99,58 @@ watch(writing, () => {
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
 
+// Markdown Preview scrolls on its own, so it keeps its top visible block the same way.
+interface PreviewAnchor { block: number; fraction: number }
+let previewAnchor: PreviewAnchor | null = null
+let previewPlaced: { anchor: PreviewAnchor; top: number } | null = null
+function notesPreview(): HTMLElement | null {
+  const wrap = field.value?.closest('.work-notes-editor-wrap')
+  return wrap?.querySelector<HTMLElement>('.editor-preview-active, .editor-preview-active-side') ?? null
+}
+function blockTop(preview: HTMLElement, block: HTMLElement): number {
+  return block.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop
+}
+watch(writing, () => {
+  previewAnchor = null
+  const preview = notesPreview()
+  if (!preview) return
+  const top = preview.scrollTop
+  if (previewPlaced && previewPlaced.top === top) {
+    previewAnchor = previewPlaced.anchor
+    return
+  }
+  const blocks = Array.from(preview.children) as HTMLElement[]
+  const block = blocks.findIndex((el) => blockTop(preview, el) + el.offsetHeight > top)
+  if (block < 0) return
+  const height = blocks[block].offsetHeight
+  previewAnchor = { block, fraction: height > 0 ? (top - blockTop(preview, blocks[block])) / height : 0 }
+}, { flush: 'pre' })
+watch(writing, () => {
+  const kept = previewAnchor
+  previewAnchor = null
+  const preview = notesPreview()
+  const block = kept && preview ? (preview.children[kept.block] as HTMLElement | undefined) : undefined
+  if (!kept || !preview || !block) return
+  preview.scrollTop = Math.ceil(blockTop(preview, block) + kept.fraction * block.offsetHeight)
+  previewPlaced = { anchor: kept, top: preview.scrollTop }
+}, { flush: 'post' })
+
+// A jump into the PDF of this pane, such as a Passage or a [[pdf:…]] link, shows the PDF.
+function revealPdf(): void {
+  writing.value = false
+}
+let workspace: HTMLElement | null = null
+
 onMounted(() => {
-  hasPdf.value = !!field.value?.closest('.work-workspace')?.querySelector('[data-prks-role="pdf-viewer"]')
+  workspace = field.value?.closest<HTMLElement>('.work-workspace') ?? null
+  hasPdf.value = !!workspace?.querySelector('[data-prks-role="pdf-viewer"]')
+  workspace?.addEventListener('prks:work-pdf-reveal', revealPdf)
   // Seed once. A reactive value binding would overwrite edits on layout changes.
   if (field.value) field.value.value = props.initialText
+})
+
+onBeforeUnmount(() => {
+  workspace?.removeEventListener('prks:work-pdf-reveal', revealPdf)
 })
 </script>
 
