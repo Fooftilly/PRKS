@@ -4326,7 +4326,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertLessEqual(overflow["width"], 240, overflow)
         self.assertEqual(overflow["outside"], [], overflow)
 
-    def test_a_short_landscape_drawer_keeps_notes_only_tappable(self):
+    def _open_touch_drawer(self, viewport):
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
@@ -4338,11 +4338,31 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.goto(server.origin + "/", wait_until="domcontentloaded")
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
-        page.set_viewport_size({"width": 320, "height": 568})
+        page.set_viewport_size(viewport)
         page.wait_for_selector(".work-workspace--notes-drawer")
         if page.locator(".work-workspace--notes-collapsed").count():
             page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
         page.wait_for_selector(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) [data-prks-role='work-notes-focus']")
+        return page
+
+    def test_an_open_pdf_zoom_menu_reaches_over_the_notes_drawer(self):
+        page = self._open_touch_drawer({"width": 820, "height": 600})
+        zoom = page.locator(".prks-pdf-toolbar [aria-haspopup='menu'][aria-expanded]").filter(has=page.locator(".prks-pdf-toolbar__zoom-pct"))
+        zoom.tap()
+        preset = page.locator(".prks-pdf-toolbar__menu [role='menuitem']", has_text="200%")
+        self.assertTrue(preset.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            const notes = document.querySelector('.work-notes-pane').getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.bottom > notes.top && el.contains(hit);
+        }"""))
+        preset.tap()
+        page.wait_for_function("() => document.querySelector('.prks-pdf-toolbar__zoom-pct').textContent.trim() === '200%'")
+        self.assertEqual(page.locator("[data-prks-role='work-notes-focus']").get_attribute("data-writing"), "false")
+        self.assertEqual(page.locator(".work-pdf-pane").evaluate("el => getComputedStyle(el).visibility"), "visible")
+
+    def test_a_short_landscape_drawer_keeps_notes_only_tappable(self):
+        page = self._open_touch_drawer({"width": 320, "height": 568})
         page.set_viewport_size({"width": 568, "height": 320})
         toggle = page.locator("[data-prks-role='work-notes-focus']")
         centre_hits = """el => {

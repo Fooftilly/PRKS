@@ -12296,6 +12296,11 @@ textarea[data-prks-autosize="1"] {
     background: var(--surface);
 }
 
+/* An open PDF toolbar menu reaches over the drawer. */
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .prks-pdf-toolbar:has(.prks-pdf-toolbar__menu) {
+    z-index: calc(var(--z-toolbar) + 2);
+}
+
 /* Wide sidecar / narrow forced side: PDF left, research notes right. */
 .document-view--work:has(.work-workspace--side) .work-workspace {
     --work-notes-width: min(38%, 320px);
