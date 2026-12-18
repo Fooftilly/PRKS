@@ -150,7 +150,7 @@ function stackedBars(parent, days, series, unit, changes, { labels, extra, digit
       const y0 = yAt(base, max), y1 = yAt(base + v, max);
       // The surface gap must not hide a small value.
       const height = Math.max(2, y0 - y1 - 2);
-      const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, rx: 2, fill: s.color || COLORS[k] }, svg);
+      const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, fill: s.color || COLORS[k] }, svg);
       rect.addEventListener("pointermove", event => showTip(event, (labels || days)[i], [
         [s.label, fmt(v / scale, digits)], ["total", fmt(totals[i] / scale, digits)],
         ...(extra && extra.values[i] != null ? [[extra.label, fmt(extra.values[i], 0)]] : [])]));
