@@ -315,6 +315,49 @@ class PruneTests(WorkerTestCase):
                                  [(Event.CONTROL_REFUSED,
                                    {"reason": "database_privilege", "actor": "U-OWNER", "library": "LIB-ONE"})])
 
+    def test_a_job_run_names_its_account_and_library_on_every_operational_line(self) -> None:
+        import dataclasses
+        import json
+        import logging
+
+        from backend.runtime import log_config, security_events
+
+        lines: list[str] = []
+
+        class Lines(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                lines.append(self.format(record))
+
+        handler = Lines()
+        handler.setFormatter(log_config.OperationalFormatter())
+        logger = logging.getLogger("prks.jobs")
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+        beat = threading.Event()
+
+        def handler_fn(run: JobRun) -> None:
+            logging.getLogger("prks.jobs").warning("probe_in_handler")
+            self.assertTrue(beat.wait(WAIT))
+
+        def failed_beat(run: JobRun, progress: Any = None) -> None:
+            beat.set()
+            raise RuntimeError("beat")
+
+        registry = HandlerRegistry()
+        registry.register("test.instance", handler_fn)
+        self.enqueue_instance(kind="test.instance")
+        claimed = self.claim()
+        assert claimed is not None
+        job = dataclasses.replace(claimed, created_by="U-OWNER", library_id="LIB-ONE")
+        with patch.object(JobRun, "heartbeat", failed_beat):
+            outcome = run_job(self.db, job, registry=registry, lease=LEASE, heartbeat_every=timedelta(milliseconds=10))
+        self.assertIs(outcome.value, "succeeded")
+        messages = {json.loads(line)["message"].split(" ", 1)[0]: json.loads(line) for line in lines}
+        for message in ("probe_in_handler", "job_heartbeat_failed", "job_succeeded"):
+            with self.subTest(message=message):
+                self.assertEqual((messages[message]["actor"], messages[message]["library"]), ("U-OWNER", "LIB-ONE"))
+        self.assertNotIn("actor", security_events.log_context())
+
     def test_a_start_wait_records_a_privilege_refusal_once_per_wait_not_per_poll(self) -> None:
         from backend.domain.identity.authorization import record_privilege_refusal
         from backend.runtime import security_events

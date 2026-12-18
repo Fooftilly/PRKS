@@ -1,11 +1,14 @@
 import contextlib
+import json
 import logging
 import os
 import stat
 import sys
 import time
+from datetime import datetime, timezone
 from logging.handlers import TimedRotatingFileHandler
 
+from backend.runtime import security_events
 from backend.runtime.log_safety import PrivacySafeFormatter, safe_error_type
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.storage.config import StorageConfig
@@ -240,14 +243,29 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
         return super()._open()
 
 
-def _formatter() -> PrivacySafeFormatter:
-    formatter = PrivacySafeFormatter("%(asctime)s %(levelname)s %(name)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%SZ")
-    formatter.converter = time.gmtime
-    return formatter
+class OperationalFormatter(PrivacySafeFormatter):
+    """One JSON object per line: UTC time, level, logger, the security events' correlation fields, and the message."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        moment = datetime.fromtimestamp(record.created, timezone.utc)
+        fields: dict[str, str] = {
+            "time": moment.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "level": record.levelname,
+            "logger": record.name,
+            **security_events.log_context(),
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            fields["exception"] = self.formatException(record.exc_info).rstrip("\n")
+        return json.dumps(fields, ensure_ascii=True, separators=(",", ":"))
+
+
+def _formatter() -> OperationalFormatter:
+    return OperationalFormatter()
 
 
 def stderr_handler() -> logging.Handler:
-    """The stderr handler of a process without a log file (``worker``): UTC times, privacy-safe tracebacks."""
+    """The stderr handler of a process without a log file (``worker``): JSON lines, privacy-safe tracebacks."""
     handler = logging.StreamHandler()
     handler.setFormatter(_formatter())
     return handler

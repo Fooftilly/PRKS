@@ -9,12 +9,11 @@ logs and the contract for security events (ASVS 16.1.1).
 | Store | Written by | Content | Where | Access | Retention |
 | --- | --- | --- | --- | --- | --- |
 | Security events | `serve`, `worker`, `admin`, `migrate`, `storage` | One JSON line per event (below) | stderr, and `<data root>/prks-security.log` once the process has proven the root belongs to its database (`migrate` and `storage`: stderr only) | File mode 0600, owned by the PRKS user; a regular file with one name | One file per UTC day; `PRKS_SECURITY_LOG_RETENTION_DAYS` copies (default 90, 1 to 3650), all within `PRKS_SECURITY_LOG_MAX_BYTES` (below) |
-| Error log | `serve` | Metadata-only `key=value` lines from `ERROR` up (`PRKS_LOG_FILE_LEVEL`) | `PRKS_LOG_FILE`, default `<data root>/prks-errors.log` | File mode 0600 | One file per day; `PRKS_LOG_RETENTION_DAYS` copies (default 7) |
-| Process log | every role | Metadata-only lines from `PRKS_LOG_LEVEL` up | stderr | The operator's process supervisor | The supervisor's |
+| Error log | `serve` | Metadata-only operational lines (below) from `ERROR` up (`PRKS_LOG_FILE_LEVEL`) | `PRKS_LOG_FILE`, default `<data root>/prks-errors.log` | File mode 0600 | One file per day; `PRKS_LOG_RETENTION_DAYS` copies (default 7) |
+| Process log | every role | Metadata-only operational lines (below) from `PRKS_LOG_LEVEL` up, and every security event | stderr | The operator's process supervisor | The supervisor's |
 | Diagnostics | `serve` | Aggregate request timings (Settings, Diagnostics) | Memory only | Library owner | Until restart or reset |
 
-Times are UTC. Log lines carry `Z`; security events carry
-milliseconds and `Z`.
+Times are UTC, with milliseconds and `Z`.
 
 None of these stores holds research content, request bodies, query
 strings, titles, names, login names, file names, paths, URLs, headers,
@@ -44,6 +43,32 @@ client addresses, passwords, tokens or exception text
 Every free value passes the `[A-Za-z0-9_-]` filter of `log_safety.py`.
 A value that fails it is written as `invalid` (ids) or left out
 (`reason`), so a field cannot break the line or add a field.
+
+## Operational line format
+
+The error log and the process log write one JSON object per line, with
+the same field names as the security events, so a log processor can join
+them on `request_id`, `actor` and `library`:
+
+```json
+{"time":"2026-12-14T08:30:01.234Z","level":"ERROR","logger":"prks.server","process":"web","request_id":"5e6f7a8b9c0d","actor":"U-1A2B","library":"LIB-3C4D","message":"unhandled_api_error method=GET route=/api/positions request_id=5e6f7a8b9c0d error_type=UnmappedDatabaseError"}
+```
+
+| Field | Always | Meaning |
+| --- | --- | --- |
+| `time` | yes | UTC, milliseconds |
+| `level` | yes | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` |
+| `logger` | yes | The module logger, such as `prks.jobs` |
+| `process` | yes | As in an event; `unknown` before the process names itself |
+| `request_id` | no | The HTTP request the line belongs to |
+| `actor` | no | The account id of the request, once an authorization named it, or of the job that runs (the account whose request queued it) |
+| `library` | no | The Library id of that request or job |
+| `message` | yes | A fixed event name, then metadata-only `key=value` pairs |
+| `exception` | no | Exception class and code locations, never the exception text |
+
+A line written before authorization, or by a job no account queued, has no
+`actor`. A line ends only at its newline: a message or traceback with a
+line break is escaped inside the JSON string.
 
 ## Events
 
@@ -230,8 +255,9 @@ multiplied by `PRKS_SECURITY_LOG_RETENTION_DAYS` + 1. The default
 ## Collecting events
 
 The events go to stderr as well as to the file, so a log collector that
-reads the process output (Docker, systemd) receives them. Filter on the
-lines that start with `{"time":`. The `PRKS_LOG_LEVEL` and
+reads the process output (Docker, systemd) receives them. Operational
+lines share stderr: an event line has `"event"` as its second field, so
+filter on the lines that start with `{"time":"<time>","event":`. The `PRKS_LOG_LEVEL` and
 `PRKS_LOG_FILE_LEVEL` settings do not filter security events.
 
 ## Forwarding

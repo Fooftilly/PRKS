@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import sys
@@ -15,7 +16,8 @@ from run_tests import apply_isolated_test_env
 
 apply_isolated_test_env(_PROJECT_DIR)
 
-from backend.runtime.log_config import setup_logging
+from backend.runtime import security_events
+from backend.runtime.log_config import OperationalFormatter, setup_logging
 from backend.storage.config import StorageConfig
 
 
@@ -128,11 +130,52 @@ class TestSetupLogging(unittest.TestCase):
                     formatters = [h.formatter for h in added()]
             self.assertEqual(len(formatters), 2)
             record = logging.LogRecord("prks.test", logging.INFO, __file__, 1, "m", None, None)
-            record.created = 0.0
+            record.created = 0.25
             with _local_time_zone("Asia/Tokyo"):
                 for formatter in formatters:
                     assert formatter is not None
-                    self.assertTrue(formatter.format(record).startswith("1970-01-01T00:00:00Z INFO prks.test m"))
+                    self.assertEqual(json.loads(formatter.format(record)),
+                                     {"time": "1970-01-01T00:00:00.250Z", "level": "INFO", "logger": "prks.test",
+                                      "process": "unknown", "message": "m"})
+
+    def test_a_line_names_the_request_account_and_library_while_the_request_runs(self):
+        formatter = OperationalFormatter()
+        record = logging.LogRecord("prks.test", logging.ERROR, __file__, 1, "slow_request status=%s", (500,), None)
+        security_events.begin_request("5e6f7a8b9c0d")
+        try:
+            self.assertEqual(json.loads(formatter.format(record))["request_id"], "5e6f7a8b9c0d")
+            self.assertNotIn("actor", json.loads(formatter.format(record)))
+            security_events.note_request_actor("U-1A2B", "LIB 3C4D")
+            line = json.loads(formatter.format(record))
+        finally:
+            security_events.end_request()
+        self.assertEqual((line["actor"], line["library"], line["message"]),
+                         ("U-1A2B", "invalid", "slow_request status=500"))
+        self.assertEqual(set(json.loads(formatter.format(record))), {"time", "level", "logger", "process", "message"})
+
+    def test_a_job_names_its_account_and_library_only_inside_its_block(self):
+        formatter = OperationalFormatter()
+        record = logging.LogRecord("prks.jobs", logging.WARNING, __file__, 1, "job_failed", None, None)
+        with security_events.acting_for("U-1A2B", None):
+            line = json.loads(formatter.format(record))
+        self.assertEqual(line["actor"], "U-1A2B")
+        self.assertNotIn("library", line)
+        self.assertNotIn("actor", json.loads(formatter.format(record)))
+
+    def test_a_message_or_traceback_stays_on_one_line_without_exception_text(self):
+        formatter = OperationalFormatter()
+        try:
+            raise ValueError("PRIVATE_X9Q7")
+        except ValueError:
+            record = logging.LogRecord("prks.test", logging.ERROR, __file__, 1, "a\nfake_line level=INFO", None,
+                                       sys.exc_info())
+        text = formatter.format(record)
+        self.assertNotIn("\n", text)
+        self.assertNotIn("PRIVATE_X9Q7", text)
+        line = json.loads(text)
+        self.assertEqual(line["message"], "a\nfake_line level=INFO")
+        self.assertTrue(line["exception"].startswith("Traceback:\n"))
+        self.assertTrue(line["exception"].endswith("\nValueError"))
 
     def test_posix_log_file_is_owner_only(self):
         if os.name != "posix":
