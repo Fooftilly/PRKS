@@ -9145,6 +9145,42 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
         padding: 8px 6px;
     }
 }
+
+/* New File shares the status widget with narrower metadata editors. */
+#work-modal .prks-work-upload-status-field {
+    margin-top: var(--space-sm);
+}
+#work-modal .prks-segmented--status .prks-segmented__btn {
+    min-height: 44px;
+    padding: var(--space-xs);
+    gap: var(--space-xs);
+    font-size: var(--text-xs);
+    line-height: var(--line-compact);
+    hyphens: none;
+}
+#work-modal .prks-segmented--status .prks-segmented__btn-icon {
+    flex: none;
+}
+@container prks-status-seg (max-width: 34rem) {
+    #work-modal .prks-segmented--status .prks-segmented__btn {
+        flex-direction: column;
+        padding: var(--space-xs) 2px;
+    }
+}
+@container prks-status-seg (max-width: 28rem) {
+    #work-modal .prks-segmented--status {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: var(--space-xs);
+    }
+    #work-modal .prks-segmented--status .prks-segmented__btn {
+        grid-column: span 2;
+    }
+    #work-modal .prks-segmented--status .prks-segmented__btn:nth-child(n + 4) {
+        grid-column: span 3;
+        flex-direction: row;
+    }
+}
+
 .prks-segmented {
     display: flex;
     flex-wrap: wrap;
