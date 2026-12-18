@@ -30,6 +30,7 @@ interface NotesCodeMirror {
   lineAtHeight(height: number, mode: 'local'): number
   heightAtLine(line: number, mode: 'local'): number
   scrollTo(x: number | null, y: number): void
+  changeGeneration(): number
 }
 
 function notesCodeMirror(): NotesCodeMirror | null {
@@ -40,11 +41,19 @@ function notesCodeMirror(): NotesCodeMirror | null {
 // Rewrapping moves every line, so keep the top visible line where it was, at the same
 // fraction of its height. The workspace size does not change when the editor covers
 // the PDF, so its resize observer cannot refresh CodeMirror's line widths.
-let anchor: { line: number; fraction: number } | null = null
+interface NotesAnchor { line: number; fraction: number }
+let anchor: NotesAnchor | null = null
+// The browser clamps a scroll the other layout cannot reach, such as the end of a note
+// that fits. Until the reader scrolls or edits, the anchor they left stays the one to keep.
+let placed: { anchor: NotesAnchor; top: number; generation: number } | null = null
 watch(writing, () => {
   const cm = notesCodeMirror()
   if (!cm) return
   const top = cm.getScrollInfo().top
+  if (placed && placed.top === top && placed.generation === cm.changeGeneration()) {
+    anchor = placed.anchor
+    return
+  }
   const line = cm.lineAtHeight(top, 'local')
   const start = cm.heightAtLine(line, 'local')
   const height = cm.heightAtLine(line + 1, 'local') - start
@@ -67,6 +76,7 @@ watch(writing, () => {
     if (pass > 0 && cm.getScrollInfo().top === target) break
     cm.scrollTo(null, target)
   }
+  placed = { anchor: kept, top: cm.getScrollInfo().top, generation: cm.changeGeneration() }
 }, { flush: 'post' })
 
 onMounted(() => {

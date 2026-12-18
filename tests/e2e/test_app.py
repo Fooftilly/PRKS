@@ -4278,6 +4278,27 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
         self.assertEqual(page.evaluate(top), 77)
 
+    def test_notes_only_round_trip_keeps_the_end_of_a_note_that_fits(self):
+        page = self._open_notes()
+        start = page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.focus();
+              cm.execCommand('goDocEnd');
+              return cm.getScrollInfo().top;
+            }"""
+        )
+        self.assertGreater(start, 0)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), 0)
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
+
     def test_a_narrow_notes_pane_keeps_its_controls_and_status_inside(self):
         page = self._open_notes()
         handle = page.locator(".work-split-handle")
