@@ -41,12 +41,12 @@ function niceMax(value) {
   return 40 * power;
 }
 
-function frame(svg, max, labels, unit) {
+function frame(svg, max, labels, unit, scale = 1) {
   const plotH = H - M.top - M.bottom;
   for (let i = 0; i <= 4; i++) {
     const y = M.top + plotH - plotH * i / 4;
     svgEl("line", { x1: M.left, x2: W - M.right, y1: y, y2: y, class: i ? "gridline" : "baseline" }, svg);
-    svgEl("text", { x: M.left - 6, y: y + 4, "text-anchor": "end", text: fmt(max * i / 4, 0) }, svg);
+    svgEl("text", { x: M.left - 6, y: y + 4, "text-anchor": "end", text: fmt(max * i / 4 / scale, 0) }, svg);
   }
   svgEl("text", { x: 0, y: 10, text: unit }, svg);
   const every = Math.max(1, Math.ceil(labels.length / 10));
@@ -130,12 +130,13 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
 }
 
 // extra: { label, values } shown in the tooltip and the table, outside the stack.
-function stackedBars(parent, days, series, unit, changes, { labels, extra, digits = 0 } = {}) {
+// scale: units of the values per unit shown, so values stay exact until the text rounds them.
+function stackedBars(parent, days, series, unit, changes, { labels, extra, digits = 0, scale = 1 } = {}) {
   legend(parent, series);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
   const totals = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
-  const max = niceMax(Math.max(0, ...totals));
-  frame(svg, max, labels || days, unit);
+  const max = niceMax(Math.max(0, ...totals) / scale) * scale;
+  frame(svg, max, labels || days, unit, scale);
   markChanges(svg, days, changes);
   const slot = (W - M.left - M.right) / days.length;
   const width = Math.max(2, Math.min(28, slot * 0.7));
@@ -149,14 +150,15 @@ function stackedBars(parent, days, series, unit, changes, { labels, extra, digit
       const height = Math.max(2, y0 - y1 - 2);
       const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, rx: 2, fill: s.color || COLORS[k] }, svg);
       rect.addEventListener("pointermove", event => showTip(event, (labels || days)[i], [
-        [s.label, fmt(v, digits)], ["total", fmt(totals[i], digits)],
+        [s.label, fmt(v / scale, digits)], ["total", fmt(totals[i] / scale, digits)],
         ...(extra && extra.values[i] != null ? [[extra.label, fmt(extra.values[i], 0)]] : [])]));
       rect.addEventListener("pointerleave", hideTip);
       base += v;
     });
   });
   table(parent, [labels ? "Hour (UTC)" : "Day", ...series.map(s => s.label), "Total", ...(extra ? [extra.label] : [])],
-    days.map((d, i) => [(labels || days)[i], ...series.map(s => fmt(s.values[i], digits)), fmt(totals[i], digits),
+    days.map((d, i) => [(labels || days)[i], ...series.map(s => fmt(s.values[i] === null ? null : s.values[i] / scale, digits)),
+      fmt(totals[i] === null ? null : totals[i] / scale, digits),
       ...(extra ? [fmt(extra.values[i], 0)] : [])]));
 }
 
@@ -206,13 +208,13 @@ function render(data) {
   const holder = el("div", {}, box);
   const draw = () => {
     holder.replaceChildren();
-    const rows = data.minutes[select.value] || {};
+    const rows = data.runner_seconds[select.value] || {};
     stackedBars(holder, days, ["useful", "waste", "failures", "unclassified"].map((key, k) => ({
       label: ["passed", "waste", "failures", "unclassified"][k], values: days.map(d => rows[d] ? rows[d][key] : null),
       color: key === "unclassified" ? "var(--unknown)" : undefined,
     })), "runner-minutes", data.changes, {
       extra: { label: "runs not measured", values: days.map(d => rows[d] ? rows[d].unmeasured : null) },
-      digits: 1,
+      digits: 1, scale: 60,
     });
   };
   select.addEventListener("change", draw);
@@ -225,7 +227,7 @@ function render(data) {
     { label: "p90", values: hours.map(h => h.p90) },
   ], "seconds", [], "Hour (UTC)");
 
-  box = section("E2E plan mix", "Passed pull request runs of the Full E2E Gate by what they ran. Unknown runs had no job read, so their plan is not known.");
+  box = section("E2E plan mix", "Passed pull request runs of the Full E2E Gate by what they ran. Unknown runs had no job read, or were re-runs that kept an earlier attempt's plan, so their plan is not known.");
   stackedBars(box, days, ["full", "affected", "docs-only", "other", "unknown"].map(key => ({
     label: key, values: days.map(d => data.plans[d] ? data.plans[d][key] : null),
     color: key === "unknown" ? "var(--unknown)" : undefined,

@@ -41,6 +41,8 @@ USEFUL = ("passed",)
 WASTE = ("superseded", "cancelled", "deferred", "unread", "other")
 FAILURES = ("failed", "flaky", "infrastructure", "regression")
 PLAN_KINDS = ("full", "affected", "docs-only")
+# The E2E gate job whose steps mark the plan.
+PLAN_JOB = "E2E plan"
 # Conclusions of a gate run that ran to its end.
 ENDED = ("success", "failure", "timed_out", "startup_failure")
 RECENT_DAYS = 7
@@ -167,8 +169,10 @@ def _group(cls: Any) -> str:
     return "unclassified"
 
 
-def minutes_by_group(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[str, dict[str, dict[str, Any]]]:
-    """Per gate (and ``all``): measured runner-minutes per day by class group.
+def seconds_by_group(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[str, dict[str, dict[str, Any]]]:
+    """Per gate (and ``all``): measured job seconds per day by class group.
+
+    Whole seconds keep sums exact: the page converts a sum to minutes once.
 
     ``unclassified`` is measured time of runs whose class is unknown;
     ``unmeasured`` counts the runs that did work but whose jobs were not read.
@@ -194,8 +198,7 @@ def minutes_by_group(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) ->
         for name, groups in seconds.items():
             # Runs that did work but whose jobs were not read have an unknown cost: not zero.
             unknown = ran[name] > 0 and measured[name] == 0
-            # Unrounded: the page draws and sums these and rounds only the text.
-            values: dict[str, Any] = {key: None if unknown else round(value / 60, 4) for key, value in groups.items()}
+            values: dict[str, Any] = {key: None if unknown else round(value) for key, value in groups.items()}
             values["unmeasured"] = ran[name] - measured[name]
             found[name][day.isoformat()] = values
     return dict(found)
@@ -222,7 +225,9 @@ def queue_by_hour(runs: Iterable[Mapping[str, Any]], first: date, last: date) ->
 def e2e_plans(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[str, dict[str, int]]:
     """Passed pull request runs of the E2E gate by execution kind, per day.
 
-    ``unknown`` holds runs whose jobs were not read, so their kind is not known.
+    ``unknown`` holds runs whose plan is not known: their jobs were not read,
+    or a re-run kept the plan job of an earlier attempt, whose scope marks the
+    stored records do not hold.
     """
     found: dict[str, dict[str, int]] = {}
     for day, runs in sorted(runs_by_day.items()):
@@ -231,6 +236,10 @@ def e2e_plans(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[s
             if run.get("workflow") == "e2e-gate.yml" and run.get("event") == "pull_request" \
                     and run.get("conclusion") == "success":
                 kind = run.get("kind")
+                if int(run.get("attempt") or 1) > 1 and not any(
+                        job.get("name") == PLAN_JOB and job.get("attempt") == run.get("attempt")
+                        for job in run.get("jobs") or []):
+                    kind = None
                 counts["unknown" if not kind else kind if kind in PLAN_KINDS else "other"] += 1
         found[day.isoformat()] = counts
     return found
@@ -304,7 +313,7 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
         "changes": [change for change in changes if first <= change["date"] <= last.isoformat()],
         "gates": list(CI_WORKFLOWS),
         "waits": waits,
-        "minutes": minutes_by_group(runs_by_day),
+        "runner_seconds": seconds_by_group(runs_by_day),
         "queue": {"days": QUEUE_DAYS,
                   "hours": queue_by_hour(history_runs, last - timedelta(days=QUEUE_DAYS - 1), last)},
         "plans": e2e_plans(runs_by_day),
