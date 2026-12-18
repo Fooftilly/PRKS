@@ -19,24 +19,15 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/ci/disposable_tls.sh
 source "$root/scripts/ci/disposable_tls.sh"
+# shellcheck source=scripts/ci/compose_secrets.sh
+source "$root/scripts/ci/compose_secrets.sh"
 temp="$(mktemp -d)"
 umask 077
 project="prkspg${GITHUB_RUN_ID:-$$}${GITHUB_RUN_ATTEMPT:-1}"
 port="${PRKS_PUBLISH_PORT:-18080}"
 
-password="$(openssl rand -hex 32)"
-owner_password="$(openssl rand -hex 32)"
-openssl rand -hex 32 > "$temp/db_admin_password"
-printf '%s\n' "$owner_password" > "$temp/db_owner_password"
-printf '%s\n' "$password" > "$temp/db_password"
-printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"
-printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
+compose_secrets "$temp"
 mkdir -m 700 "$temp/data"
-export PRKS_DB_ADMIN_PASSWORD_FILE="$temp/db_admin_password"
-export PRKS_DB_OWNER_PASSWORD_FILE="$temp/db_owner_password"
-export PRKS_DB_PASSWORD_FILE="$temp/db_password"
-export PRKS_DB_OWNER_URL_FILE="$temp/owner_database_url"
-export PRKS_DB_URL_FILE="$temp/database_url"
 export PRKS_DATA_DIR="$temp/data"
 export PRKS_PUBLISH_PORT="$port"
 # web runs as UID:GID below, the owner of the owner-only key.

@@ -83,10 +83,14 @@ def _policy_paths(name: str) -> tuple[str, ...]:
 FRONTEND_CORE = _policy_paths("shared-frontend-core")
 # The Compose acceptance runs this document's forwarding block in the PRKS image.
 FORWARDING_DOC = "docs/security-events.md"
+# The proxy check runs this document's Compose override and Caddyfile in front of the PRKS image.
+PROXY_DOC = "docs/https.md"
 # Files that the Compose checks and the configuration reference test read together:
 # a change to one can change what another one's check means.
-COMPOSE_CHECKED_TOGETHER = (FORWARDING_DOC, "docker-compose.yml", "Dockerfile", "docs/releases.md",
+COMPOSE_CHECKED_TOGETHER = (FORWARDING_DOC, PROXY_DOC, "docker-compose.yml", "Dockerfile", "docs/releases.md",
                             "scripts/ci/test_postgres_compose.sh", "tests/test_postgres_compose_file.py",
+                            "scripts/ci/test_proxy_compose.sh", "scripts/ci/proxy_check.py",
+                            "tests/test_proxy_check.py", "scripts/ci/compose_secrets.sh",
                             ".env.example", "backend/runtime/config_reference.py", "tests/test_config_reference.py",
                             "backend/runtime/security_log_follow.py")
 # Shared paths, each with the files on the other side that it can affect.
@@ -101,7 +105,7 @@ SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (("backend/db/schema/", "backend/api_contract/"),
      lambda path: path.startswith(("backend/", "tests/", "frontend-app/src/", "frontend/js/", "prks_app.py"))),
     (("Dockerfile", ".dockerignore", "docker-compose.yml", "docker-entrypoint.sh",
-      "docker/", "prks_app.py", FORWARDING_DOC),
+      "docker/", "prks_app.py", FORWARDING_DOC, PROXY_DOC),
      lambda path: is_code(path)),
     (COMPOSE_CHECKED_TOGETHER, lambda path: path in COMPOSE_CHECKED_TOGETHER),
     (TEST_HARNESS, lambda path: is_code(path)),
