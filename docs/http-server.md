@@ -54,7 +54,7 @@ Uvicorn and with no framework. The `http.server`-shaped handler, its fake
   answer to an exception a route raised (refusals, `NotPortedError` as 501,
   otherwise a 500 logged by type and route only), and the headers every
   answer carries (security headers and CSP, HSTS over TLS, `X-Request-ID`,
-  `Server-Timing`, the Library epoch).
+  `Server-Timing`, the Library epoch, and the cache rule below).
 - `backend/web/asgi.py`: the Uvicorn adapter (bounded thread pool and wait
   list, head limits and deadline, disconnects, TLS) builds a `Request` and
   sends the `Response`.
@@ -66,6 +66,22 @@ Uvicorn and with no framework. The `http.server`-shaped handler, its fake
   and the YouTube oEmbed lookup moved here from `server.py`.
 - `backend/server.py` only binds the storage root and Library into an `App`
   and starts or stops the server (`run_server`, `start_setup_server`).
+
+**Cache rule.** `finalize` sends every answer `Cache-Control: no-store`,
+and replaces any value a handler set. Only a file of the frontend that
+`static.py` serves (`Response.public`) keeps its own `Cache-Control`. An
+answer that is not an HTML page also gets the CSP `sandbox` directive, so
+data, raw files and errors never run as a page of PRKS's origin when opened
+directly. File bytes (PDFs, thumbnails, portraits, saved remote images,
+backups) are sent `Content-Disposition: attachment` with a name the server
+makes (`http.attachment`). The service worker keeps its own account-scoped
+offline copies (`docs/local-first-sync.md`); the browser HTTP cache keeps
+nothing private.
+
+**Static files.** `static.py` serves only the file types in
+`STATIC_CONTENT_TYPES`, each text type with `charset=utf-8`. Any other file
+in the frontend directory is 404. An unknown path that ends in one of those
+extensions is 404, not the application shell.
 
 **JSON bodies.** The dispatcher reads a JSON route's body once, before the
 route runs. Each chunk has a 30 s idle timeout, and the whole body has an

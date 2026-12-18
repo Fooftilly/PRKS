@@ -123,8 +123,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 83 | 31 | 155 |
-| Partial | 13 | 35 | 29 | 77 |
+| Verified | 43 | 86 | 33 | 162 |
+| Partial | 11 | 32 | 27 | 70 |
 | Missing | 1 | 1 | 11 | 13 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
@@ -133,8 +133,8 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-124 are verified (70%). Of the 74
-applicable Level 3 rows, 31 are verified. N/A means only that the
+129 are verified (72%). Of the 74
+applicable Level 3 rows, 33 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,7 +143,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 30 | 1 |
+| Adopt | 28 | 1 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 2 |
@@ -220,7 +220,7 @@ conditions start Remaining with their disposition (§1.3).
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 3.1.1 | 3 | Missing | Features in use: HTTPS, HSTS, CSP, `SameSite`, `__Host-`, service worker, IndexedDB. No document lists them or says what happens without one | **Adopt:** list the required browser security features in `docs/https.md` and the behavior without each | #1786 |
-| 3.2.1 | 1 | Partial | `nosniff` and CSP on every response; JSON typed | Raw PDF responses have no `Content-Disposition`, CSP `sandbox` or `Sec-Fetch-Dest` check (TM T-WEB-4) | #1786 |
+| 3.2.1 | 1 | Verified | `nosniff` and a declared type on every response. Every answer that is not an HTML page (JSON, errors, PDFs, images, backups) carries the CSP `sandbox` directive, so opened directly it runs no script, form or plugin and has no same-origin access; file bytes are sent `Content-Disposition: attachment` (5.4.1). `dispatch.finalize`; `tests/test_web_routing.py` (`test_every_private_answer_is_sent_no_store_whatever_its_handler_set`), `tests/pg/test_server_api_freshness.py` (`ShellTests`), and the live contract check on every PostgreSQL HTTP test (`tests/contract_check.py` `check_sent`) | | #1786 |
 | 3.2.2 | 1 | Partial | Vue text interpolation; `sign-in.js` builds nodes with text | Legacy `innerHTML` writes not inventoried (see 1.1.2) | #1780 |
 | 3.2.3 | 3 | Partial | Vue components and ES modules; DOMPurify with `SANITIZE_DOM` for Markdown (`markdown-sanitize.js`); no global stored on `document` | **Adopt:** Legacy classic scripts share `window.prks*` globals and read DOM nodes by id; ESLint has no `no-implicit-globals` rule for them | #1780 |
 | 3.3.1 | 1 | Partial (accepted exception) | Under HTTPS (an `https` public origin or PRKS's own TLS) both cookies are `Secure` with the `__Host-` prefix, and only prefixed names are read (`backend/api/session.py`). `tests/pg/test_http_session.py`, `tests/pg/test_http_admission.py` | Plain HTTP on loopback keeps bare, non-`Secure` cookies: E1, accepted 2026-12-10 (§4.1) | |
@@ -255,7 +255,7 @@ conditions start Remaining with their disposition (§1.3).
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 4.1.1 | 1 | Partial | JSON `application/json; charset=utf-8`; errors `text/plain; charset=utf-8` | Static `text/*` and JavaScript responses take the type from `mimetypes` without `charset` (`backend/web/static.py`) | #1786 |
+| 4.1.1 | 1 | Verified | JSON `application/json; charset=utf-8`; errors, probes and BibTeX `text/plain; charset=utf-8`; backup progress `application/x-ndjson; charset=utf-8`. Static files take their type only from `static.STATIC_CONTENT_TYPES`, each text type with `charset=utf-8` (`tests/test_web_asgi.py` `test_static_files_carry_type_length_cache_and_last_modified`, `test_static_shell_and_spa_fallback`) | | #1786 |
 | 4.1.2 | 2 | Partial | PRKS sends no HTTP-to-HTTPS redirect | In D4 the proxy owns it. The `docs/https.md` Caddyfile uses Caddy's automatic HTTPS, which redirects every path, `/api/` included. Document a configuration that redirects only browser pages and refuses plain HTTP on `/api/`, then check it on a disposable D4 deployment | #1786 |
 | 4.1.3 | 2 | Verified | `proxy_headers=False`; `X-Forwarded-Host`/`Proto`/`Forwarded` never read; `X-Forwarded-For` only from `PRKS_TRUSTED_PROXIES`. `tests/pg/test_http_trust.py` | | |
 | 4.1.4 | 3 | Verified | `dispatch.METHODS` allows only GET, HEAD, POST, PUT, PATCH, DELETE; others answer 501; a known path with another method answers 405 with `Allow`; no OPTIONS preflight is served (3.5.2). `tests/test_web_routing.py` |  |  |
@@ -286,7 +286,7 @@ conditions start Remaining with their disposition (§1.3).
 | 5.3.1 | 1 | Verified | Managed files live in the data root, outside the static root; served only as data with `nosniff` | | |
 | 5.3.2 | 1 | Verified | `StorageKey` and `resolved_child_path`; user file names never build a path. `INV-STORAGE-*` | | |
 | 5.3.3 | 3 | Verified | Member names never build a path: R0 refuses unsafe names and staging streams members into `COPY` or the storage backend (`archive.py`). `tests/pg/test_restore_staging.py` `test_unsafe_member_names_are_refused` |  |  |
-| 5.4.1 | 2 | Partial | Backups: `attachment` with a server-made name. PDFs: no `Content-Disposition` | Add `Content-Disposition` with a server-made name to file responses | #1786 |
+| 5.4.1 | 2 | Verified | Every file answer is `Content-Disposition: attachment` with a name the server makes (`http.attachment`): backups by their archive name, PDFs `document.pdf`, thumbnails `thumbnail.<type>`, portraits and saved remote images `image.<type>`. No client file name reaches the header. The OpenAPI document requires the header on each (`contract.ATTACHMENT`); `tests/test_contract_check.py` (`test_a_file_answer_must_name_its_attachment`), `tests/pg/test_server_api_freshness.py`, `tests/pg/test_server_api_remote_images.py` | | #1786 |
 | 5.4.2 | 2 | Verified (review) | No user-supplied name reaches a header | | |
 | 5.4.3 | 2 | Partial (accepted exception) | Optional clamd scan of every stored PDF before adoption (`backend/domain/objects/malware_scan.py`); `PRKS_MALWARE_SCAN=required` refuses every result except clean. `tests/test_malware_scan.py`, disposable clamd in `tests/pg/test_clamd_scan.py`, HTTP refusals in `tests/pg/test_http_processing.py`, `tests/pg/test_server_api_routes.py`. Images are re-encoded, never stored as received | Off by default: a deployment without `required` and a current clamd relies on E13, accepted 2026-12-11 (§4.1) | #1785 |
 
@@ -510,7 +510,7 @@ added; reassess them then.
 | 13.4.4 | 2 | Verified | `TRACE` is not in `dispatch.METHODS`: 501 | | |
 | 13.4.5 | 2 | Partial | `/api/docs`, `/api/diagnostics/jobs` owner-only; probes answer a status only | `/api/diagnostics/performance` readable by any member (T-AUTHZ-6) | #1780 |
 | 13.4.6 | 3 | Verified | No `Server` header (`server_header=False`); probes answer a status only; error bodies are fixed text. `tests/test_web_asgi.py` |  |  |
-| 13.4.7 | 3 | Partial | Static root is the built `frontend/`; the image keeps only its build output (`.dockerignore`) | **Adopt:** serve only the extensions in `static.STATIC_CONTENT_TYPES`; today any regular file is served, such as `frontend/AGENTS.md` in a checkout run | #1786 |
+| 13.4.7 | 3 | Verified | Static root is the built `frontend/`; the image keeps only its build output (`.dockerignore`). Only the file types in `static.STATIC_CONTENT_TYPES` are served; any other file (`.md`, licence files, `.py`, archives) is 404 (`tests/test_web_asgi.py` `test_only_the_file_types_the_frontend_ships_are_served`) | | #1786 |
 
 ### V14 Data Protection
 
@@ -519,15 +519,15 @@ added; reassess them then.
 | 14.1.1 | 2 | Verified | Classification in TM §4 | | |
 | 14.1.2 | 2 | Partial | Requirements per class in TM §4; server retention per data class in TM §4.1 (security log, error log, sessions, codes, jobs, staged uploads, backup archives 24 h: `tests/pg/test_backup_entry_points.py`) | Browser retention (#1784) | #1784 |
 | 14.2.1 | 1 | Partial | Tokens never in URLs. Search terms and remote image URLs travel in query strings; `no-referrer` and `safe_route` logging contain them | Exception E9 or move search terms to the body | #1786 |
-| 14.2.2 | 2 | Partial | Most private responses `no-store` or `private` | Thumbnails `public, max-age=86400`; JSON without ETag has no `Cache-Control` (T-WEB-3) | #1786 |
+| 14.2.2 | 2 | Verified | Every answer except a frontend file is sent `Cache-Control: no-store`; `dispatch.finalize` replaces any value a handler set, so no shared cache stores private Library content. Frontend files hold no Library data (T-WEB-3). `tests/test_web_routing.py` (`test_every_private_answer_is_sent_no_store_whatever_its_handler_set`, `test_a_frontend_file_keeps_its_own_cache_policy_and_page_policy`), the live contract check on every PostgreSQL HTTP test | | #1786 |
 | 14.2.3 | 2 | Verified | No trackers; CSP `connect-src 'self'` and YouTube only | | |
-| 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784, #1787 |
-| 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
+| 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784 |
+| 14.2.5 | 3 | Verified | Private answers are `no-store` (14.2.2). A static file is served only with the type of its extension (13.4.7). An unknown path that ends in a served file extension (`/x.css`, `/account/settings.png`) is 404 `no-store`, never the application shell; an extensionless unknown path is an application route and answers the shell `no-store` (`tests/test_web_asgi.py` `test_an_unknown_path_named_like_a_served_file_is_404_not_the_shell`) | | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
 | 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 daily copies by default; staged uploads 1 hour after verification and Settings archives 24 hours after the backup finished, removed by the worker; ended sessions, waiting sign-ins, login devices and limiter windows deleted by the hourly `sessions.prune` job (`tests/pg/test_sessions.py`, `tests/pg/test_jobs_worker.py`); research never pruned; a saved remote image that no content names is dropped by the weekly `remote_images.prune` (not within 1 day of its save) and its bytes by object cleanup, so a backup taken before that still holds it | **Adopt:** browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1784 |
 | 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by namespace, name, size and SHA-256, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
-| 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies, member setup-code answers | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
+| 14.3.2 | 2 | Verified | `no-store` on every answer except a frontend file (14.2.2), so the browser HTTP cache keeps no JSON, PDF, thumbnail, portrait or saved image (maintainer decision 2026-12-18). The service worker's account-scoped offline copies are 14.3.1 and 14.3.3 (#1784) | | #1786 |
 | 14.3.3 | 2 | Missing | IndexedDB holds Library content by design (offline-first) | Exception E3 for trusted devices; restricted-device policy | #1784 |
 
 ### V15 Secure Coding and Architecture
@@ -883,7 +883,7 @@ implementation work.
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1), database password expiry with start reports and warnings (13.3.4), long-lived database passwords (E16 accepted 2026-12-16, 13.2.1), secret files with optional external managers (E17 accepted 2026-12-16, 13.3.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.1, 13.3.2, 13.3.4, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-DB-5, T-SEC-1, T-SUP-3 | #1789 | P1 |
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
-| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 7 | Response cache and file delivery policy. Done: `no-store` on every private answer (14.2.2, 14.3.2), `sandbox` and `attachment` for data and raw files (3.2.1, 5.4.1), `charset` (4.1.1), served file types and 404 for unknown file paths (13.4.7, 14.2.5). Open: HSTS and redirect proxy guidance with an end-to-end D4 check | 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.2, 4.2.1, 12.2.1 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7), in-app security notices to the account holder (6.3.5, 6.3.7). field validation refusals (`invalid_input`, 16.3.3), PostgreSQL TLS failures (`database_tls`, 16.3.4), a deployment without forwarding (E19 accepted 2026-12-17, 16.4.3), operational lines as JSON with the request or job account and Library (16.2.1, 16.2.4) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
@@ -928,13 +928,12 @@ parallel; none of them waits for this whole list.
    session revocation). Done: a passkey after the password for every
    account, recovery codes, the operator passkey reset, Settings passkey
    management and step-up.
-7. **#1787 security events**: the interface and the sign-in, account,
-   refusal, operator and setup events are done. Backup, restore,
-   configuration and membership events follow.
+7. **#1787 security events**: done (closed 2026-12-18).
 8. **#1786, #1784, #1788, #1780** in any order. #1788 goes before
    Web ingestion (#1705, #1706).
 
-**Next task:** #1791 (account administration). #1781 (password
+**Next task:** #1786 (response cache and file delivery), then #1784,
+#1788 and #1780. #1781 (password
 policy), #1783 (session lifecycle), #1785 (restricted document
 processing) and the role separation of #1789 are done; #1791 and #1782 reuse the policy and the
 re-authentication, and OCR (#1704) and LaTeX (#1707) MUST use the
@@ -950,7 +949,7 @@ criteria with negative tests. Where an owner is already in the order of
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1784 | 8.3.2, 14.2.7 |
-| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
+| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |

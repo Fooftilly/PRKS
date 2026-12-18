@@ -380,8 +380,8 @@ exception on a recorded date), **Planned** (feature not built).
 | T-API-5 | I | Stack traces, SQL or paths in errors | `internal_error` logs type and route, answers a fixed body | `tests/pg/test_http_route_failures.py` | Mitigated | |
 | T-WEB-1 | T, E | Stored XSS through notes or metadata | DOMPurify allowlist for Markdown; Vue text interpolation; CSP `script-src 'self'` without inline or eval | `tests/test_markdown_security.py`, `tests/test_frontend_csp.py` | Partial: 89 legacy `innerHTML` writes and 63 `v-html` slots have no mechanical guard | #1780 |
 | T-WEB-2 | T | Clickjacking | `frame-ancestors 'none'`, `X-Frame-Options: DENY` | `tests/pg/test_server_api_freshness.py` | Mitigated | |
-| T-WEB-3 | I | Private content kept by a shared cache | Shell, PDFs and admission replies `no-store`; ETag JSON `private, no-cache` | Code review | Partial: thumbnails are `public, max-age=86400`; JSON without ETag has no `Cache-Control` | #1786 |
-| T-WEB-4 | T | An uploaded PDF rendered as active content on the PRKS origin | `application/pdf`, `nosniff`, global CSP | Code review | Partial: no `Content-Disposition` or CSP `sandbox` on raw file responses | #1786 |
+| T-WEB-3 | I | Private content kept by a shared cache | `dispatch.finalize` sends every answer except a frontend file `Cache-Control: no-store`, whatever its handler set | `tests/test_web_routing.py`, `tests/contract_check.py` (`check_sent`, on every PostgreSQL HTTP test) | Mitigated | |
+| T-WEB-4 | T | An uploaded PDF rendered as active content on the PRKS origin | `application/pdf`, `nosniff`, global CSP; every answer that is not an HTML page carries CSP `sandbox`; file bytes are `Content-Disposition: attachment` with a server-made name | `tests/pg/test_server_api_freshness.py` (`ShellTests`), `tests/test_contract_check.py` | Mitigated. A same-site page can still embed an image or PDF (3.5.8) | #1786 (3.5.8) |
 | T-WEB-5 | I | Referer leaks of research URLs | `Referrer-Policy: no-referrer` | `tests/pg/test_server_api_freshness.py` | Mitigated | |
 
 ### 6.5 Offline storage, synchronization and recovery (TB6)
@@ -391,7 +391,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-OFF-1 | I | Next user of a shared device reads the offline Library copy | Stores scoped by instance, user and Library; nothing cleared at sign-out by design | Review | Proposed exception for trusted devices (E3); Open for shared devices | #1784 |
 | T-OFF-2 | E | Replay of a queued operation after the user lost access | Server authorizes each replay as a new request (`library_command`); ledger idempotency | `tests/pg/test_cross_library_sync.py`, `tests/pg/sync_ledger_cases.py` (#1464) | Mitigated | |
 | T-OFF-3 | T | Cross-account adoption of pending operations or drafts | Store scope key; no automatic adoption | `frontend/AGENTS.md` "Offline / PWA" tests | Mitigated | #1784 (review) |
-| T-OFF-4 | I | Browser HTTP cache keeps private responses after sign-out | `private, no-cache` responses stay in the browser cache | Review | Partial | #1786, #1784 |
+| T-OFF-4 | I | Browser HTTP cache keeps private responses after sign-out | Every private answer is `no-store`, so the browser HTTP cache keeps none. The service worker's account-scoped copies are T-OFF-1 | `tests/test_web_routing.py` | Mitigated | |
 
 ### 6.6 PDF, images, uploads and archives (TB3, TB4)
 
