@@ -141,7 +141,7 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
 function stackRows(series, i, total, extra, scale, digits) {
   return [
     ...series.filter(s => s.values[i]).map(s => [s.label, fmt(s.values[i] / scale, digits)]),
-    ["total", fmt(total / scale, digits)],
+    ["total", fmt(total === null ? null : total / scale, digits)],
     ...(extra && extra.values[i] != null ? [[extra.label, fmt(extra.values[i], 0)]] : []),
   ];
 }
@@ -170,7 +170,7 @@ function stackedBars(parent, days, series, unit, changes, { labels, extra, digit
   });
   // One target per day: small segments can share pixels, so no segment has its own tooltip.
   days.forEach((day, i) => {
-    if (totals[i] === null) return;
+    if (totals[i] === null && !(extra && extra.values[i])) return;
     const hit = svgEl("rect", { x: xAt(i, days.length) - slot / 2, y: M.top, width: slot, height: H - M.top - M.bottom, fill: "transparent" }, svg);
     hit.addEventListener("pointermove", event => showTip(event, (labels || days)[i], stackRows(series, i, totals[i], extra, scale, digits)));
     hit.addEventListener("pointerleave", hideTip);

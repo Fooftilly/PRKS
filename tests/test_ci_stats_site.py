@@ -285,6 +285,24 @@ console.log(JSON.stringify({ targets: targets.length, tip: ids.tooltip.text() })
             self.assertIn(row, result["tip"])
 
 
+    def test_a_day_with_only_unmeasured_runs_has_a_tooltip_without_a_total(self):
+        script = _FAKE_DOM + r"""
+const parent = new Node("section");
+parent.appendChild(Object.assign(new Node("h2"), { textContent: "Runner time" }));
+const series = [{ label: "useful", values: [null, null] }, { label: "waste", values: [null, null] }];
+const extra = { label: "runs not measured", values: [3, null] };
+context.stackedBars(parent, ["2026-12-01", "2026-12-02"], series, "minutes", [], { digits: 1, scale: 60, extra });
+const targets = parent.all().filter(node => node.listeners.pointermove);
+targets[0].listeners.pointermove({ clientX: 10, clientY: 10 });
+console.log(JSON.stringify({ targets: targets.length, tip: ids.tooltip.text() }));
+"""
+        out = subprocess.run(["node", "-e", script, str(site.SITE / "app.js")],
+                             check=True, capture_output=True, text=True).stdout
+        result = json.loads(out)
+        self.assertEqual(result["targets"], 1)
+        self.assertIn("– total", result["tip"])
+        self.assertIn("3 runs not measured", result["tip"])
+
 class MeasureTests(unittest.TestCase):
     DAY = date(2026, 12, 16)
 
