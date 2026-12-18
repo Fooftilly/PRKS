@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import types
 import unittest
 from datetime import UTC, date, datetime, timedelta
 from contextlib import redirect_stdout
@@ -363,6 +364,50 @@ class StorageTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_day(Path(one), DAY, records, NO_GAPS)
 
+    def test_collection_stops_at_the_quota_reserve_that_other_workflows_share(self):
+        runs = [_run(run_id, "e2e-gate.yml", f"2026-12-16T{run_id % 24:02d}:{run_id % 60:02d}:00Z",
+                     head_sha=f"{run_id:040d}", conclusion="failure")
+                for run_id in range(1, 400)]
+        fake = FakeGitHub(runs, {run["id"]: [_job("E2E (1/8)", "failure", "Run tests")] for run in runs})
+        reserve, shared = 100, {"remaining": 160}
+
+        class SharedQuota:
+            usage = types.SimpleNamespace(total=0)
+            reader = types.SimpleNamespace(low=lambda floor: shared["remaining"] < floor)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                shared["remaining"] -= 1
+                self.usage.total += 1
+                return fake.request(method, path, body)
+
+        reserved = ci_stats._Reserved(SharedQuota(), reserve)  # type: ignore[arg-type]
+        with self.assertRaises(ci_stats.QuotaReserve):
+            collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC), ci_stats.JOB_READS["app"],
+                        ci_stats.CLASS_READS["app"])
+        # Another workflow reading with the same quota still has the reserve, less the last request.
+        self.assertEqual(shared["remaining"], reserve - 1)
+
+    def test_a_quota_reserve_keeps_the_days_already_collected(self):
+        for stop_at, kept in ((2, ["2026-12-08.json"]), (1, [])):
+            calls: list[date] = []
+
+            def collect(client, repo, day, now, reads, class_reads, calls=calls, stop_at=stop_at):
+                calls.append(day)
+                if len(calls) == stop_at:
+                    raise ci_stats.QuotaReserve("reserve")
+                return [], NO_GAPS
+
+            with self.subTest(stop_at=stop_at), tempfile.TemporaryDirectory() as out, \
+                    mock.patch.object(ci_stats, "collect_day", collect), \
+                    mock.patch.object(ci_stats.GitHubClient, "from_env", return_value=mock.Mock(usage={})), \
+                    mock.patch.object(ci_stats.github_api, "emit_usage"), \
+                    mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "x"}), \
+                    redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(ci_stats.main(["collect", "--out", out, "--day", "2026-12-10", "--days", "3"]), 0)
+                self.assertEqual(sorted(path.name for path in Path(out).rglob("*.json")), kept)
+                self.assertEqual(len(calls), stop_at)
+                self.assertIn("API quota at its reserve", printed.getvalue())
+
     def test_a_spent_quota_keeps_the_days_already_collected(self):
         calls = []
 
@@ -442,10 +487,22 @@ def _gnu_store_tools() -> bool:
         source, target = Path(folder, "source"), Path(folder, "target")
         source.mkdir()
         checks = (["date", "-u", "-d", "-90 days", "+%F"], ["cp", "-R", "--no-clobber", f"{source}/.", str(target)])
-        return all(subprocess.run(argv, capture_output=True, check=False).returncode == 0 for argv in checks)
+        try:
+            return all(subprocess.run(argv, capture_output=True, check=False).returncode == 0 for argv in checks)
+        except OSError:
+            return False
 
 
 _STORE_TOOLS = bool(shutil.which("git") and shutil.which("bash")) and _gnu_store_tools()
+
+
+class StoreToolProbeTests(unittest.TestCase):
+    def test_a_missing_or_limited_tool_skips_the_store_tests(self):
+        missing = FileNotFoundError(2, "No such file or directory", "date")
+        limited = subprocess.CompletedProcess(["date"], 1)
+        for outcome in ({"side_effect": missing}, {"return_value": limited}):
+            with self.subTest(outcome=outcome), mock.patch.object(subprocess, "run", **outcome):
+                self.assertFalse(_gnu_store_tools())
 
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")

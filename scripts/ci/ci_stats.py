@@ -77,6 +77,9 @@ BOOKKEEPING = frozenset({
 JOB_READS = {"app": 3000, "job": 300}
 # Requests per collected day for gate classes: newer-run listings and attempt reads.
 CLASS_READS = {"app": 1000, "job": 150}
+# Requests left in the read token's hourly quota when collection stops: the
+# weekly report and the Review-aware CI resume read with the same quota.
+QUOTA_RESERVE = {"app": 1000, "job": 400}
 # A newer run that decides a class (the run that superseded a cancelled run, or
 # a later pass of a failed SHA) starts within this time.
 CONTEXT_SPAN = timedelta(days=3)
@@ -169,6 +172,24 @@ class _Metered:
         finally:
             after = _sent(self._client)
             self.left -= max(1, after - before) if before is not None and after is not None else 1
+
+
+class QuotaReserve(Exception):
+    """The shared quota is down to the reserve that other workflows need."""
+
+
+class _Reserved:
+    """A client that stops before a request once the read token's last answer left fewer than ``reserve``."""
+
+    def __init__(self, client: GitHubClient, reserve: int) -> None:
+        self._client = client
+        self._reserve = reserve
+        self.usage = client.usage
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if self._client.reader.low(self._reserve):
+            raise QuotaReserve(f"fewer than {self._reserve} requests left before {method} {path}")
+        return self._client.request(method, path, body)
 
 
 class _Reader:
@@ -423,11 +444,17 @@ def main(argv: list[str] | None = None) -> int:
     repo = os.environ["GITHUB_REPOSITORY"]
     client = GitHubClient.from_env(user_agent="prks-ci-stats")
     _, _, credential = github_api.tokens_from_env()
+    reserved = _Reserved(client, QUOTA_RESERVE[credential])
     written = 0
     try:
         for day in days_to_collect(last, args.days, stored):
             try:
-                records, gaps = collect_day(client, repo, day, now, JOB_READS[credential], CLASS_READS[credential])
+                records, gaps = collect_day(reserved, repo, day, now, JOB_READS[credential],
+                                            CLASS_READS[credential])
+            except QuotaReserve:
+                print(f"::warning title=CI statistics::API quota at its reserve at {day}; "
+                      f"{written} days collected, later days wait for the next run")
+                break
             except ApiError as error:
                 # The days already written are stored; the next run collects the rest.
                 if not error.rate_limited or not written:
