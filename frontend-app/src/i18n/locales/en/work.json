@@ -186,6 +186,13 @@
     "pdfScanIncomplete": "Saved · the PDF file was not updated: the malware scan did not finish"
   },
   "notes": {
+    "find": "Find in Research Notes",
+    "findPlaceholder": "Find…",
+    "closeFind": "Close note search",
+    "findPosition": "{{index}} / {{count}}",
+    "previousMatch": "Previous match",
+    "nextMatch": "Next match",
+    "goToMatch": "Move cursor after match",
     "drafting": "Drafting...",
     "saving": "Saving...",
     "saveError": "Error saving changes",

@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import PrksIconButton from '../../components/PrksIconButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
+import WorkNotesFind from './WorkNotesFind.vue'
+import type { NoteEditor } from './note-find'
 import { t } from '../../i18n'
-import { computed, onMounted, ref, type ShallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, type ShallowRef } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 
 const props = defineProps<{
+  currentEditor: () => NoteEditor | null
   initialText: string
   editorRegionId: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
@@ -16,6 +21,9 @@ const emit = defineEmits<{
 }>()
 
 const recoveryView = computed(() => (props.recovery ? props.recovery.value : null))
+
+const finding = shallowRef<NoteEditor | null>(null)
+const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
 
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
@@ -32,10 +40,21 @@ onMounted(() => {
         <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
       </h3>
       <div class="work-notes-pane-header-actions">
+        <PrksIconButton
+          variant="ghost"
+          data-notes-find-open
+          :label="findLabel"
+          :title="findLabel"
+          :aria-expanded="!!finding"
+          @click="finding = finding ? null : currentEditor()"
+        >
+          <PrksIcon :name="finding ? 'x' : 'search'" size="nav" />
+        </PrksIconButton>
         <button
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
+          @click="finding = null"
           aria-expanded="true"
           :aria-controls="editorRegionId"
           :aria-label="t('work.surface.collapse')"
@@ -57,13 +76,62 @@ onMounted(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
+    <WorkNotesFind v-if="finding" :editor="finding" @close="finding = null" />
     <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <textarea
         ref="field"
         :id="notesEditorId"
         data-prks-role="research-notes-editor"
-        :value="initialText"
       ></textarea>
     </div>
   </div>
 </template>
+
+<style scoped>
+.work-workspace--notes-collapsed [data-notes-find-open],
+.work-workspace--notes-collapsed [data-notes-find] { display: none; }
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  height: auto;
+  padding-inline-end: var(--space-xs);
+  gap: 0 var(--space-xs);
+  overflow-wrap: anywhere;
+}
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header-actions { display: contents; }
+[data-notes-find-open] { grid-area: 1 / 3; }
+.work-notes-toggle-btn { grid-area: 1 / 4; }
+.work-annotation-sync-status--saved { grid-area: 1 / 2; }
+.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:empty { display: none; }
+.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:not(:empty),
+.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status:not(.work-annotation-sync-status--saved) {
+  grid-column: 1 / -1;
+  max-width: 100%;
+  padding-bottom: var(--space-xs);
+}
+.work-notes-pane-header :deep(.work-annotation-sync-status__label) { white-space: normal; }
+.work-notes-pane-header button:focus-visible { outline-offset: -2px; }
+.document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
+:global(.prks-tile:has([data-find-keyboard])) { position: relative; z-index: var(--z-overlay); }
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane[data-find-keyboard] {
+  position: fixed;
+  inset: var(--find-top) 0 auto;
+  height: var(--find-height);
+  z-index: var(--z-overlay);
+  max-height: none;
+  min-height: 0;
+  width: auto;
+}
+.work-notes-pane[data-find-keyboard] :deep(.editor-statusbar) { display: none; }
+.document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
+  color: var(--surface);
+  background: var(--accent-text);
+  outline: 2px solid var(--accent-text);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {
+    width: 44px;
+    height: 44px;
+  }
+}
+</style>
