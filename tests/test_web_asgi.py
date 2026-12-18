@@ -297,7 +297,8 @@ class UvicornTransportTests(unittest.TestCase):
 
     def test_an_unknown_path_named_like_a_file_is_404_not_the_shell(self):
         for path in ("/no/such.css", "/api-like/x.js", "/account/settings.png", "/missing.html", "/x.JSON",
-                     "/vendor/missing.pdf", "/vendor/missing.txt", "/vendor/missing.gz", "/js/%6Dissing.md"):
+                     "/vendor/missing.pdf", "/vendor/missing.txt", "/vendor/missing.gz", "/js/%6Dissing.md",
+                     "/vendor/missing.js/"):
             with self.subTest(path=path):
                 status, body, headers = self.request("GET", path)
                 self.assertEqual(status, 404)

@@ -105,7 +105,7 @@ def serve_frontend(request: Request) -> Response:
         if candidate == os.path.join(frontend_root, SHELL_PAGE):
             candidate = frontend_root
     if candidate == frontend_root or not os.path.exists(candidate):
-        if posixpath.splitext(posixpath.basename(requested))[1] and candidate != frontend_root:
+        if posixpath.splitext(posixpath.basename(requested.rstrip("/")))[1] and candidate != frontend_root:
             return error_response(404, "Not Found")
         candidate = os.path.realpath(os.path.join(frontend_root, shell))
         served = "/" + shell
