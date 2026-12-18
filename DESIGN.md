@@ -589,7 +589,7 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 **Thumbnail lifecycle** on the shared thumb slot: `loading` (skeleton) → `ready` | `error` (Unavailable) | `empty` (no applicable preview / offline suppress). Do not treat a white PDF page as unavailable. PDF thumbs stay `object-fit: contain`; video stays `cover`.
 
-**Navigation:** card content is a real internal `<a class="work-card__link" href="#/works/:id">`. `.project-card--work-card` stays the bulk-selection container; the injected checkbox is a card child **outside** that anchor. While bulk selection is active, Enter/Space on the card or its Work link toggle selection instead of navigating.
+**Navigation:** card content is a real internal `<a class="work-card__link" href="#/works/:id">`. `.project-card--work-card` stays the bulk-selection container; the injected checkbox is a card child **outside** that anchor. While bulk selection is active, Enter/Space on the card or its Work link toggle selection instead of navigating. The checkbox target is 28 px on desktop and 44 px on narrow and touch screens. List rows reserve a gutter for it, and a selected card tints its cover.
 
 **Quick preview:** hover (fine pointer) or keyboard `P` on a focused Work card (or its Work link) shows a larger copy of the same thumb asset (viewport-safe, Escape dismisses). Preview never replaces open/navigation; click/Enter still opens the Work.
 

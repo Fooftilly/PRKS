@@ -15459,16 +15459,27 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     position: relative;
 }
 
+.project-card--work-card {
+    --work-select-size: 28px;
+    --work-select-inset: 8px;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .project-card--work-card {
+        --work-select-size: 44px;
+        --work-select-inset: 2px;
+    }
+}
+
 .project-card--work-card .work-card__select {
     position: absolute;
-    top: 2px;
-    inset-inline-start: 2px;
+    top: var(--work-select-inset);
+    inset-inline-start: var(--work-select-inset);
     z-index: 2;
     display: none;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
+    width: var(--work-select-size);
+    height: var(--work-select-size);
     margin: 0;
     cursor: pointer;
 }
@@ -15492,12 +15503,9 @@ body.prks-bulk-selection-active .project-card--work-card .work-card__select {
 .project-card--work-card.is-selected .work-card__thumb {
     background: var(--surface-selected);
 }
-.project-card--work-card.is-selected .card-title {
-    font-weight: var(--weight-bold);
-}
 
 body.prks-bulk-selection-active .work-browse-collection--list .project-card--work-card {
-    padding-inline-start: calc(44px + var(--space-sm));
+    padding-inline-start: calc(var(--work-select-size) + var(--space-sm));
 }
 .work-browse-collection--list .project-card--work-card .work-card__select {
     top: 50%;
@@ -15846,7 +15854,6 @@ body.prks-bulk-selection-active #main-content {
         width: 24px;
         height: 24px;
     }
-
 }
 
 @media (max-width: 860px) {
