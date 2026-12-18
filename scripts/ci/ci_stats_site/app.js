@@ -63,7 +63,7 @@ function yAt(value, max) { const plotH = H - M.top - M.bottom; return M.top + pl
 function markChanges(parent, svg, days, changes) {
   const layer = svgEl("g", { "pointer-events": "none" }, svg);
   // One numbered key per date, in two rows of the top margin: keys of consecutive dates alternate rows.
-  const dates = [...new Set(changes.map(change => change.date))].filter(date => days.includes(date)).sort();
+  const dates = [...new Set(changes.map(change => change.date))].filter(date => days.includes(date)).sort((a, b) => days.indexOf(a) - days.indexOf(b));
   const rows = [[], []];
   dates.forEach((date, k) => {
     const x = xAt(days.indexOf(date), days.length);
