@@ -65,12 +65,10 @@ def _parse_set_cookie(value: str) -> tuple[str, dict[str, str]]:
 
 _SENTINEL: Any = object()
 # Sec-Fetch-Site header lists for a GET. A value of None sends no header line.
-OTHER_SITE_FETCHES: tuple[list[tuple[str, Optional[str]]], ...] = (
-    *([("Sec-Fetch-Site", value)] for value in ("cross-site", "same-site", "")),
+NOT_PAGE_OR_USER_FETCHES: tuple[list[tuple[str, Optional[str]]], ...] = (
+    *([("Sec-Fetch-Site", value)] for value in ("cross-site", "same-site", "", None)),
     [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Site", "same-origin")],
 )
-NOT_PAGE_FETCHES: tuple[list[tuple[str, Optional[str]]], ...] = (
-    [("Sec-Fetch-Site", "none")], [("Sec-Fetch-Site", None)])
 
 
 class HttpAuthTestCase(IdentityTestCase):

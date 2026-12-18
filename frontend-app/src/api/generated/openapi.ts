@@ -1391,7 +1391,7 @@ export interface paths {
         };
         /**
          * A Person's cached portrait, fetched on a miss
-         * @description On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache. A miss the browser marks as sent by another site (`Sec-Fetch-Site` other than `same-origin` or `none`) is a 404 and fetches nothing. Any other request is served the image uncached.
+         * @description On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache. A reader's miss, and the user's own navigation (`none`), are served the image uncached. Any other miss is a 404 and fetches nothing.
          */
         get: operations["getPersonProfileImage"];
         put?: never;
@@ -1964,7 +1964,7 @@ export interface paths {
         };
         /**
          * The Library's saved copy of a remote image it names
-         * @description On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fetches and saves the copy. A miss the browser marks as sent by another site (`Sec-Fetch-Site` other than `same-origin` or `none`) is a 404 and fetches nothing. Any other request is served it uncached.
+         * @description On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fetches and saves the copy. A reader's miss, and the user's own navigation (`none`), are served it uncached. Any other miss is a 404 and fetches nothing.
          */
         get: operations["getRemoteImage"];
         put?: never;
@@ -14595,7 +14595,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No such Person, no image_url, a miss sent by another site, or the image could not be fetched. */
+            /** @description No such Person, no image_url, a miss from another sender, or the image could not be fetched. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -16774,7 +16774,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description A URL the Library does not name, not public http(s), a miss sent by another site, or a failed fetch (IMAGE_NOT_AVAILABLE). */
+            /** @description A URL the Library does not name, not public http(s), a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE). */
             404: {
                 headers: {
                     [name: string]: unknown;

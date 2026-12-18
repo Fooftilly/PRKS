@@ -238,7 +238,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.4.8 | 3 | Verified | `Cross-Origin-Opener-Policy: same-origin` on every page and frontend file (`dispatch.security_headers`); sandboxed answers omit it, since browsers refuse a sandboxed document with COOP. The YouTube player is a frame, not a popup, and the PDF viewer is same-origin, so neither depends on an opener. `tests/pg/test_server_api_freshness.py` (`test_every_kind_of_response_carries_the_security_headers`) | | #1786 |
 | 3.5.1 | 1 | Verified | Origin and `Sec-Fetch-Site` check on every `/api/` mutation, sign-in included (`session.origin_allowed`). `tests/pg/test_http_admission.py`, `test_http_trust.py` | | |
 | 3.5.2 | 1 | N/A | PRKS does not rely on CORS preflight; 3.5.1 applies | | |
-| 3.5.3 | 1 | Verified | Mutations use POST, PUT, PATCH, DELETE. The two GET routes that may fill a derived image cache (`/api/remote-images`, Person `profile-image`) write only for a request the browser marks `Sec-Fetch-Site: same-origin` (`Request.same_origin_fetch`). A miss the browser marks as sent by another site (`cross-site`, `same-site`, or more than one value) is a `404` and fetches nothing (`Request.other_site_fetch`). A GET marked `none` (the user's own navigation) or without the header (a browser without Fetch Metadata) never fills the cache: a saved copy is still served, and a miss serves the fetched bytes without saving them. `SameSite=Strict` also keeps cross-site loads unauthenticated. `tests/pg/test_server_api_remote_images.py` (`test_only_a_request_from_the_prks_page_saves`), `tests/pg/test_server_api_people.py` (`test_only_a_request_from_the_prks_page_fills_the_cache`) | | #1786 |
+| 3.5.3 | 1 | Verified | Mutations use POST, PUT, PATCH, DELETE. The two GET routes that may fill a derived image cache (`/api/remote-images`, Person `profile-image`) write only for a request the browser marks `Sec-Fetch-Site: same-origin` (`Request.same_origin_fetch`). A miss fetches only for exactly one `Sec-Fetch-Site` of `same-origin` or `none` (the user's own navigation) (`Request.page_or_user_fetch`). Any other miss, a `cross-site` or `same-site` one, one with no header or more than one included, is a `404` and fetches nothing. A `none` GET never fills the cache: a saved copy is still served, and a miss serves the fetched bytes without saving them. `SameSite=Strict` also keeps cross-site loads unauthenticated. `tests/pg/test_server_api_remote_images.py` (`test_only_a_request_from_the_prks_page_saves`), `tests/pg/test_server_api_people.py` (`test_only_a_request_from_the_prks_page_fills_the_cache`) | | #1786 |
 | 3.5.4 | 2 | Partial | PRKS serves from the origin root and has no sub-path mode. `docs/https.md` ("Host name and HSTS") requires a host name of its own and forbids routing other paths of it to another application | Check the documented configuration on a disposable D4 deployment | #1786 |
 | 3.5.5 | 2 | Verified (review) | Only `BroadcastChannel`, `MessageChannel` and the service worker (same origin); handlers check message shape | | |
 | 3.5.6 | 3 | Verified (review) | No JSONP: JSON responses are `application/json` and no route reads a callback parameter (`backend/web/http.py`) |  |  |
@@ -518,7 +518,7 @@ added; reassess them then.
 | --- | --- | --- | --- | --- | --- |
 | 14.1.1 | 2 | Verified | Classification in TM §4 | | |
 | 14.1.2 | 2 | Partial | Requirements per class in TM §4; server retention per data class in TM §4.1 (security log, error log, sessions, codes, jobs, staged uploads, backup archives 24 h: `tests/pg/test_backup_entry_points.py`) | Browser retention (#1784) | #1784 |
-| 14.2.1 | 1 | Partial (accepted exception) | Tokens never in URLs. Search terms and remote image URLs travel in query strings; `no-referrer`, `safe_route` logging and `no-store` contain them, and `docs/https.md` ("Access logs") requires a proxy access log without the query string | Accepted exception E9 (§4.1) | #1786 |
+| 14.2.1 | 1 | Partial (accepted exception) | PRKS sessions, tokens and credentials never travel in URLs. Search terms and remote image URLs travel in query strings; `no-referrer`, `safe_route` logging and `no-store` contain them, and `docs/https.md` ("Access logs") requires a proxy access log without the query string or raw path | Accepted exception E9 (§4.1) | #1786 |
 | 14.2.2 | 2 | Verified | Every answer except a frontend file is sent `Cache-Control: no-store`; `dispatch.finalize` replaces any value a handler set, so no shared cache stores private Library content. Frontend files hold no Library data (T-WEB-3). `tests/test_web_routing.py` (`test_every_private_answer_is_sent_no_store_whatever_its_handler_set`, `test_a_frontend_file_keeps_its_own_cache_policy_and_page_policy`), the live contract check on every answer seen through the PostgreSQL HTTP test clients (`check_private_sent`) | | #1786 |
 | 14.2.3 | 2 | Verified | No trackers; CSP `connect-src 'self'` and YouTube only | | |
 | 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784 |
@@ -606,7 +606,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | Id | Requirement | Proposal | Compensating controls |
 | --- | --- | --- | --- |
 | E1 | 3.3.1, 3.3.3, 12.2.1 | Allow plain HTTP and non-`Secure`, unprefixed cookies on a verified loopback-only direct run (D1, D2). **Accepted 2026-12-10 by the maintainer** (§4.1). Docker Compose (D3) is not covered: it serves HTTPS | Enforced at start and per request (§4.1) |
-| E2 | 3.4.1 (`includeSubDomains`) | Withdrawn: the maintainer chose to send `includeSubDomains` (2026-12-18, #1786); 3.4.1 is Verified | |
+| E2 | 3.4.1 (`includeSubDomains`) | Withdrawn: the maintainer chose to send `includeSubDomains` (2026-12-18, #1786). 3.4.1 stays Partial for the D4 check and the Uvicorn `400` | |
 | E3 | 14.3.1, 14.3.3 | On a device the user marks as trusted, keep the offline Library copy, pending operations and drafts after sign-out | Store scoping by instance, user, Library; restricted-device mode (#1784) |
 | E4 | 3.5.3 | Withdrawn: the two GET routes fill the image cache only for a `Sec-Fetch-Site: same-origin` request (2026-12-18, #1786); 3.5.3 is Verified | |
 | E5 | 14.1.2 (encryption at rest) | No application-level encryption of the database, data root or backups | Operator disk and volume encryption; owner-only backups |
@@ -878,11 +878,14 @@ terms and the address of a remote image may travel in a query string
   reads. An image element cannot send a body.
 - Compensating controls: `Referrer-Policy: no-referrer`, so no URL leaves in
   `Referer`; PRKS logs routes as templates without the query string
-  (`safe_route`); every API answer is `no-store` (14.2.2), so no cache keeps
-  one; `docs/https.md` ("Access logs") requires a proxy access log without
-  the query string and gives the Caddy filter.
+  (`safe_route`); every API answer is `no-store` (14.2.2), so no HTTP cache
+  keeps one; `docs/https.md` ("Access logs") requires a proxy access log
+  without the query string or raw path and gives the Caddy filter.
 - Residual risk: the browser history and a proxy that logs full URLs
-  against that guidance keep the terms and addresses.
+  against that guidance keep the terms and addresses. The service worker
+  keeps a saved note figure for offline use in that account's own Cache
+  Storage, under its request URL, so the remote address stays in that
+  browser profile with the account's other offline copies.
 - Review conditions: review E9 when a search can hold data more sensitive
   than Library content, or when ASVS changes 14.2.1.
 

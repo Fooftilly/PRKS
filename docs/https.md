@@ -249,16 +249,18 @@ it redirects nothing.
 
 Search terms and the address of a remote image travel in the query string
 (`GET /api/search?q=`, `GET /api/remote-images?url=`). PRKS logs routes as
-templates without the query string. A proxy access log MUST do the same.
-The Caddy example writes no access log, because it has no `log` directive.
-To keep one, remove the query string from the logged URI and drop the logged
-headers: a `Referer` from another page can carry a query too.
+templates without the query string. A proxy access log MUST NOT keep the
+query string or a raw path: a path holds record ids, and an unknown path is
+whatever the client sent. The Caddy example writes no access log, because it
+has no `log` directive. Caddy cannot map a path to a PRKS route template, so
+to keep one, drop the logged URI and headers (a `Referer` from another page
+can carry a query too). PRKS's own log keeps the route template.
 
 ```caddyfile
 prks.example.org {
 	log {
 		format filter {
-			request>uri regexp \?.*$ ""
+			request>uri delete
 			request>headers delete
 			resp_headers delete
 		}

@@ -120,12 +120,9 @@ def same_origin_fetch(sites: list[str]) -> bool:
     return len(sites) == 1 and sites[0].strip().lower() == "same-origin"
 
 
-def other_site_fetch(sites: list[str]) -> bool:
-    """``Sec-Fetch-Site`` names a sender other than the PRKS page or the user, or names more than one.
-
-    A browser without Fetch Metadata sends no line: that is not another site.
-    """
-    return bool(sites) and (len(sites) > 1 or sites[0].strip().lower() not in ("same-origin", "none"))
+def page_or_user_fetch(sites: list[str]) -> bool:
+    """Exactly one ``Sec-Fetch-Site`` line, and it is ``same-origin`` or ``none`` (the user's own navigation)."""
+    return len(sites) == 1 and sites[0].strip().lower() in ("same-origin", "none")
 
 
 @dataclass
@@ -218,9 +215,9 @@ class Request:
         """The browser names the PRKS page itself as the sender."""
         return same_origin_fetch(self.headers.get_all("Sec-Fetch-Site") or [])
 
-    def other_site_fetch(self) -> bool:
-        """The browser marks another site as the sender."""
-        return other_site_fetch(self.headers.get_all("Sec-Fetch-Site") or [])
+    def page_or_user_fetch(self) -> bool:
+        """The browser names the PRKS page or the user as the sender."""
+        return page_or_user_fetch(self.headers.get_all("Sec-Fetch-Site") or [])
 
     def if_none_match(self, etag: str) -> bool:
         """Whether ``If-None-Match`` names ``etag`` (or ``*``)."""

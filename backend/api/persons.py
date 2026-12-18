@@ -109,8 +109,8 @@ def profile_image(req: Request) -> Response:
         cached = person_commands.portrait(database, ctx, store, person_id)
         if cached is not None:
             return image_response(cached["body"], cached["subtype"])
-        if req.other_site_fetch():
-            # Another site may not make PRKS fetch, even uncached.
+        if not req.page_or_user_fetch():
+            # Only the PRKS page or the user may make PRKS fetch, even uncached.
             return error_response(404, "Profile image not available")
         if req.same_origin_fetch():
             # ``fetch_and_prepare`` is looked up when called, so the module's
@@ -305,10 +305,9 @@ ROUTES = (
     route("GET", "/api/persons/{person_id}/profile-image", profile_image, contract=Operation(
         "getPersonProfileImage", "A Person's cached portrait, fetched on a miss", _TAG,
         {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"), headers=ATTACHMENT),
-         404: plain("No such Person, no image_url, a miss sent by another site, or the image could not "
+         404: plain("No such Person, no image_url, a miss from another sender, or the image could not "
                     "be fetched.")},
         description="On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache. "
-                    "A miss the browser marks as sent by another site (`Sec-Fetch-Site` other than "
-                    "`same-origin` or `none`) is a 404 and fetches nothing. Any other request is served the "
-                    "image uncached.")),
+                    "A reader's miss, and the user's own navigation (`none`), are served the image uncached. "
+                    "Any other miss is a 404 and fetches nothing.")),
 )

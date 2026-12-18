@@ -29,7 +29,7 @@ from urllib.parse import quote
 from backend.domain.maintenance import backup, restore
 from backend.media.person_image import PortraitImage, decode_and_transcode
 from backend.storage.objects import NAMESPACE_PORTRAITS, LocalFilesystemStorage, StorageKey
-from tests.pg.http_fixtures import NOT_PAGE_FETCHES, OTHER_SITE_FETCHES
+from tests.pg.http_fixtures import NOT_PAGE_OR_USER_FETCHES
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from backend.domain.people import person_commands
 from tests.acting_context import current_context
@@ -110,14 +110,12 @@ class PortraitTests(ServerApiTestCase):
         before = self.people_files()
         path = f"/api/persons/{quote(person_id)}/profile-image"
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait) as fetch:
-            for headers in OTHER_SITE_FETCHES:
+            for headers in NOT_PAGE_OR_USER_FETCHES:
                 with self.subTest(headers=headers):
                     self.assertEqual(self.call("GET", path, cookies=self.cookies, headers=headers).status, 404)
             fetch.assert_not_called()
-            for headers in NOT_PAGE_FETCHES:
-                with self.subTest(headers=headers):
-                    served = self.call("GET", path, cookies=self.cookies, headers=headers)
-                    self.assertEqual((served.status, served.raw), (200, self.portrait.body))
+            served = self.call("GET", path, cookies=self.cookies, headers=[("Sec-Fetch-Site", "none")])
+            self.assertEqual((served.status, served.raw), (200, self.portrait.body))
             self.assertIsNone(self.catalogued(person_id)["portrait_locator"])
             self.assertEqual(self.people_files(), before)
             self.assertEqual(self.image(person_id).status, 200)

@@ -9,10 +9,10 @@ On a miss an editor fetches the URL and saves the copy in one command, at
 the epoch admission read (``backend.api.session``: an ``<img>`` sends none),
 as the portrait route does. Only a request the PRKS page sent
 (``Sec-Fetch-Site: same-origin``) saves: a GET from anywhere else changes
-nothing. A miss the browser marks as sent by another site fetches nothing.
-A reader never writes (§9.4): its miss, any other request's miss,
-and a fill a restore fenced, serve the fetched bytes uncached. A URL the Library
-does not name, one PRKS never fetches (not public http(s)), another site's
+nothing. A miss fetches only for a request the browser marks as sent by the
+PRKS page or the user (``same-origin`` or ``none``). A reader never writes
+(§9.4): its miss, a ``none`` miss, and a fill a restore fenced, serve the
+fetched bytes uncached. A URL the Library does not name, one PRKS never fetches (not public http(s)), another sender's
 miss, and a fetch that fails are ``404``. The commands are
 ``backend.domain.objects.remote_images``.
 """
@@ -69,8 +69,8 @@ def remote_image(req: Request) -> Response:
     cached = remote_images.saved(database, ctx, store, url)
     if cached is not None:
         return _saved(req, cached)
-    if req.other_site_fetch():
-        # Another site may not make PRKS fetch, even uncached.
+    if not req.page_or_user_fetch():
+        # Only the PRKS page or the user may make PRKS fetch, even uncached.
         return _unavailable(req)
     if req.same_origin_fetch():
         try:
@@ -101,12 +101,11 @@ ROUTES = (
         {200: ok(BINARY, "The image.", media_type=("image/jpeg", "image/webp"),
                  headers={**ATTACHMENT, "ETag": Header("The saved copy's SHA-256, when saved.")}),
          304: Reply("The client holds the saved copy's bytes.", headers={"ETag": Header("Its SHA-256.")}),
-         404: error("A URL the Library does not name, not public http(s), a miss sent by another site, "
+         404: error("A URL the Library does not name, not public http(s), a miss from another sender, "
                     "or a failed fetch (IMAGE_NOT_AVAILABLE).")},
         params=(Param("url", required=True, description="The image's http(s) URL as the Library names it."),
                 IF_NONE_MATCH),
         description="On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fetches and saves "
-                    "the copy. A miss the browser marks as sent by another site (`Sec-Fetch-Site` other than "
-                    "`same-origin` or `none`) is a 404 and fetches nothing. Any other request is served it "
-                    "uncached.")),
+                    "the copy. A reader's miss, and the user's own navigation (`none`), are served it uncached. "
+                    "Any other miss is a 404 and fetches nothing.")),
 )
