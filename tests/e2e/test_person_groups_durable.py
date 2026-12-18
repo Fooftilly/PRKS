@@ -210,6 +210,32 @@ class DurablePersonGroupTests(unittest.TestCase):
         page.locator('#prks-modal-confirm').wait_for(state='visible', timeout=5000)
 
 
+    def test_person_editor_fields_stay_clear_of_its_pinned_save_bar(self):
+        server, page, _context = self.start()
+        o._open_person(page, server.ids['person'])
+        o._wait_content_contains(page, PERSON_DISPLAY)
+        page.locator('#panel-content button', has_text='Edit profile').click()
+        first = page.locator('#pd-first-name')
+        first.wait_for(state='visible')
+        page.set_viewport_size({'width': 390, 'height': 535})
+        first.focus()
+        overlaps = []
+        for _ in range(14):
+            page.keyboard.press('Tab')
+            overlap = page.evaluate(
+                """() => {
+                  const field = document.activeElement;
+                  const bar = document.querySelector('.person-panel-edit [data-prks-sticky-actions]');
+                  if (!field || !bar || bar.contains(field) || !field.matches('input, textarea')) return null;
+                  const f = field.getBoundingClientRect();
+                  const b = bar.getBoundingClientRect();
+                  return { field: field.id, bottom: f.bottom, barTop: b.top, barBottom: b.bottom, view: innerHeight };
+                }"""
+            )
+            if overlap and (overlap['bottom'] > overlap['barTop'] or overlap['barBottom'] > overlap['view']):
+                overlaps.append(overlap)
+        self.assertEqual(overlaps, [])
+
     def test_a_group_created_offline_is_real_immediately_and_survives_reload(self):
         server, page, context = self.start()
         self.offline(page, context)

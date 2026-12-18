@@ -7,8 +7,9 @@ let fileFilterSequence = 0
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import PrksIcon from '../../components/PrksIcon.vue'
+import { revealAboveStickyActions } from '../../components/stickyActions'
 import { roleLabel } from '../../domain/labels'
-import { computed, inject, onUpdated, ref, useId, watch } from 'vue'
+import { computed, inject, nextTick, onUpdated, ref, useId, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -78,6 +79,8 @@ const draft = ref<PersonFieldDraft>(emptyFields())
 const fieldBaseline = ref<PersonFieldDraft>(emptyFields())
 const groupBaseline = ref<string[]>([])
 const status = ref<string | LiveText>('')
+const lastNameRequired = () => t('people.detail.lastNameRequired')
+const missingName = computed(() => status.value === lastNameRequired)
 const statusText = computed(() => (typeof status.value === 'function' ? status.value() : status.value))
 
 const person = computed(() => props.projection.person)
@@ -147,6 +150,7 @@ watch(
   draft,
   (fields) => {
     if (!editing.value || !person.value) return
+    if (missingName.value && fields.last_name.trim()) status.value = ''
     syncShared(fields, person.value.groups, false)
   },
   { deep: true },
@@ -206,7 +210,12 @@ async function onSave(): Promise<void> {
   const identity = viewIdentity()
   if (!current || !identity || !intents) return
   if (!draft.value.last_name.trim()) {
-    status.value = () => t('people.detail.lastNameRequired')
+    status.value = lastNameRequired
+    await nextTick()
+    if (!viewStill(identity) || !missingName.value) return
+    const last = editorEl.value?.querySelector<HTMLInputElement>('#pd-last-name')
+    last?.focus({ preventScroll: true })
+    last?.scrollIntoView?.({ block: 'center' })
     return
   }
   const draftSnapshot = { ...draft.value }
@@ -333,19 +342,22 @@ useWorkCardCollection(worksHost, {
           @click="jumpToFiles"
         >{{ person.works.length }}</PrksButton>
       </div>
-      <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id">
+      <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id" @focusin="revealAboveStickyActions">
         <div class="card-heading-row card-heading-row--wrap">
           <h3>{{ t('people.detail.editProfile') }}</h3>
         </div>
         <div class="form-pane person-edit-form">
           <section class="person-edit-section" aria-labelledby="person-edit-identity-heading">
             <h4 id="person-edit-identity-heading">{{ t('people.detail.identity') }}</h4>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.firstName')" for-id="pd-first-name">
-              <input id="pd-first-name" v-model="draft.first_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
-            </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.lastName')" for-id="pd-last-name">
-              <input id="pd-last-name" v-model="draft.last_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
-            </PrksField>
+            <div class="form-grid-2 form-grid-2--compact">
+              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.firstName')" for-id="pd-first-name">
+                <input id="pd-first-name" v-model="draft.first_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+              </PrksField>
+              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.lastName')" for-id="pd-last-name" :also-described-by="missingName ? 'pd-name-error' : undefined">
+                <input id="pd-last-name" v-model="draft.last_name" type="text" aria-required="true" :aria-invalid="missingName || undefined" :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+              </PrksField>
+            </div>
+            <PrksInlineMessage v-if="missingName" id="pd-name-error" tone="error" data-prks-role="person-save-status">{{ statusText }}</PrksInlineMessage>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.aliases')" for-id="pd-aliases">
               <input id="pd-aliases" v-model="draft.aliases" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
@@ -366,27 +378,6 @@ useWorkCardCollection(worksHost, {
                 <input id="pd-death-date" v-model="draft.death_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
               </PrksField>
             </div>
-          </section>
-          <section class="person-edit-section" aria-labelledby="person-edit-portrait-heading">
-            <h4 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h4>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
-              <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
-            </PrksField>
-          </section>
-          <section class="person-edit-section" aria-labelledby="person-edit-references-heading">
-            <h4 id="person-edit-references-heading">{{ t('people.detail.references') }}</h4>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.wikipedia')" for-id="pd-link-wikipedia">
-              <input id="pd-link-wikipedia" v-model="draft.link_wikipedia" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
-            </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.sep')" for-id="pd-link-stanford">
-              <input id="pd-link-stanford" v-model="draft.link_stanford_encyclopedia" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
-            </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.iep')" for-id="pd-link-iep">
-              <input id="pd-link-iep" v-model="draft.link_iep" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
-            </PrksField>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.otherLinks')" for-id="pd-links-other">
-              <textarea id="pd-links-other" v-model="draft.links_other" class="textarea-sm" :placeholder="t('people.detail.otherLinksPlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
-            </PrksField>
           </section>
           <section class="person-edit-section person-edit-groups" aria-labelledby="person-edit-groups-heading">
             <div class="person-edit-groups__header">
@@ -418,9 +409,30 @@ useWorkCardCollection(worksHost, {
               <template #add><strong>{{ t('people.detail.groupsAdd') }}</strong></template>
             </I18nText>
           </section>
+          <section class="person-edit-section" aria-labelledby="person-edit-portrait-heading">
+            <h4 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h4>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
+              <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+            </PrksField>
+          </section>
+          <section class="person-edit-section" aria-labelledby="person-edit-references-heading">
+            <h4 id="person-edit-references-heading">{{ t('people.detail.references') }}</h4>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.wikipedia')" for-id="pd-link-wikipedia">
+              <input id="pd-link-wikipedia" v-model="draft.link_wikipedia" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+            </PrksField>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.sep')" for-id="pd-link-stanford">
+              <input id="pd-link-stanford" v-model="draft.link_stanford_encyclopedia" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+            </PrksField>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.iep')" for-id="pd-link-iep">
+              <input id="pd-link-iep" v-model="draft.link_iep" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+            </PrksField>
+            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.otherLinks')" for-id="pd-links-other">
+              <textarea id="pd-links-other" v-model="draft.links_other" class="textarea-sm" :placeholder="t('people.detail.otherLinksPlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
+            </PrksField>
+          </section>
         </div>
-        <PrksInlineMessage v-if="statusText" tone="error" data-prks-role="person-save-status">{{ statusText }}</PrksInlineMessage>
-        <div class="form-actions prks-form-actions--split person-edit-footer">
+        <PrksInlineMessage v-if="statusText && !missingName" tone="error" data-prks-role="person-save-status">{{ statusText }}</PrksInlineMessage>
+        <div class="form-actions prks-form-actions--split person-edit-footer" data-prks-sticky-actions>
           <PrksButton icon="x" data-prks-person-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
           <PrksButton
             icon="check"
