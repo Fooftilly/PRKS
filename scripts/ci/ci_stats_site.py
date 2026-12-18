@@ -86,7 +86,7 @@ def executions(gates: Iterable[Mapping[str, Any]]) -> list[list[Mapping[str, Any
     """One SHA's gate runs grouped by trigger. A reopened pull request runs
     every gate again on the same SHA, later.
 
-    A run created within :data:`PUSH_SPREAD` of the previous run joins its
+    A run created less than :data:`PUSH_SPREAD` after the previous run joins its
     group, so a group ends only at a gap that separates it from the next
     trigger. A group in which a gate ran twice, or that spans more than
     :data:`PUSH_SPREAD`, had triggers close together; it is left out whole,
@@ -99,7 +99,7 @@ def executions(gates: Iterable[Mapping[str, Any]]) -> list[list[Mapping[str, Any
     timed = sorted(((moment, run) for moment, run in moments if moment is not None), key=lambda pair: pair[0])
     groups: list[list[tuple[datetime, Mapping[str, Any]]]] = []
     for moment, run in timed:
-        if not groups or moment - groups[-1][-1][0] > PUSH_SPREAD:
+        if not groups or moment - groups[-1][-1][0] >= PUSH_SPREAD:
             groups.append([])
         groups[-1].append((moment, run))
     return [[run for _, run in group] for group in groups

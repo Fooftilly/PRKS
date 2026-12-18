@@ -60,20 +60,27 @@ function xAt(i, n) { return M.left + (W - M.left - M.right) * (n === 1 ? 0.5 : (
 function yAt(value, max) { const plotH = H - M.top - M.bottom; return M.top + plotH - plotH * value / max; }
 
 // Drawn last, above the marks; the hover targets below stay reachable.
-function markChanges(svg, days, changes) {
+function markChanges(parent, svg, days, changes) {
   const layer = svgEl("g", { "pointer-events": "none" }, svg);
+  // Two rows of numbers in the top margin: markers a day apart still get readable keys.
+  const rows = [[], []];
+  const listed = [];
   for (const change of changes) {
     const i = days.indexOf(change.date);
     if (i < 0) continue;
+    listed.push(change);
     const x = xAt(i, days.length);
-    svgEl("line", { x1: x, x2: x, y1: M.top - 10, y2: H - M.bottom, class: "change" }, layer);
-    const label = svgEl("text", { x: x + 4, y: M.top - 4, text: change.label }, layer);
-    const width = label.getBBox().width;
-    if (x + 4 + width > W - M.right && x - 4 - width >= 0) {
-      label.setAttribute("x", x - 4);
-      label.setAttribute("text-anchor", "end");
-    }
+    svgEl("line", { x1: x, x2: x, y1: M.top - 20, y2: H - M.bottom, class: "change" }, layer);
+    const key = svgEl("text", { x, y: M.top - 4, "text-anchor": "middle", class: "change-key", text: String(listed.length) }, layer);
+    const half = key.getBBox().width / 2 + 2;
+    const free = rows.findIndex(row => row.every(([a, b]) => x + half < a || x - half > b));
+    const row = free < 0 ? rows.length - 1 : free;
+    rows[row].push([x - half, x + half]);
+    key.setAttribute("y", M.top - 4 - row * 11);
   }
+  if (!listed.length) return;
+  const list = el("ol", { class: "change-list" }, parent);
+  listed.forEach(change => el("li", { text: `${change.date}: ${change.label}` }, list));
 }
 
 function chartName(parent, unit) {
@@ -128,7 +135,7 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
     showTip(event, days[i], series.map(s => [s.label, fmt(s.values[i])]));
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
-  markChanges(svg, days, changes);
+  markChanges(parent, svg, days, changes);
   table(parent, [first, ...series.map(s => s.label)], days.map((d, i) => [d, ...series.map(s => fmt(s.values[i]))]));
 }
 
@@ -158,7 +165,7 @@ function stackedBars(parent, days, series, unit, changes, { labels, extra, digit
       base += v;
     });
   });
-  markChanges(svg, days, changes);
+  markChanges(parent, svg, days, changes);
   table(parent, [labels ? "Hour (UTC)" : "Day", ...series.map(s => s.label), "Total", ...(extra ? [extra.label] : [])],
     days.map((d, i) => [(labels || days)[i], ...series.map(s => fmt(s.values[i] === null ? null : s.values[i] / scale, digits)),
       fmt(totals[i] === null ? null : totals[i] / scale, digits),

@@ -107,6 +107,15 @@ class PushWaitTests(unittest.TestCase):
         ])
         self.assertEqual((found["days"], found["last_gate"]), ({}, []))
 
+    def test_a_gap_of_the_spread_separates_two_triggers(self):
+        for gap, pushes in ((599, 0), (600, 2), (601, 2)):
+            second = f"2026-12-16T10:{(2 + gap) // 60:02d}:{(2 + gap) % 60:02d}Z"
+            runs = [_run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z"),
+                    _run("e2e-gate.yml", "a", "2026-12-16T10:00:02Z", "2026-12-16T10:05:00Z"),
+                    _run("test-gate.yml", "a", second, "2026-12-16T10:20:00Z")]
+            found = site.push_waits(runs)["days"]
+            self.assertEqual(found.get("2026-12-16", {}).get("pushes", 0), pushes, gap)
+
     def test_a_group_resumes_after_a_gap_that_separates_it(self):
         found = site.push_waits([
             _run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z"),
