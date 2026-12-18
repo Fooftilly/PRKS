@@ -18,7 +18,7 @@ from run_tests import apply_isolated_test_env
 
 apply_isolated_test_env(_PROJECT_DIR)
 
-from backend.runtime import security_events
+from backend.runtime import log_config, security_events
 from backend.runtime.log_config import OperationalFormatter, configure_stderr_logging, setup_logging
 from backend.storage.config import StorageConfig
 
@@ -181,6 +181,14 @@ class TestSetupLogging(unittest.TestCase):
         self.assertEqual(line["message"], "a\nfake_line level=INFO")
         self.assertTrue(line["exception"].startswith("Traceback:\n"))
         self.assertTrue(line["exception"].endswith("\nValueError"))
+
+    def test_a_level_setting_that_names_no_level_keeps_the_default(self):
+        for value, expected in (("BASIC_FORMAT", logging.INFO), ("warn", logging.WARNING), ("", logging.INFO)):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"PRKS_LOG_LEVEL": value}):
+                self.assertEqual(log_config.stderr_log_level(), expected)
+                with _isolated_logging():
+                    configure_stderr_logging()
+                    self.assertEqual(logging.getLogger().level, expected)
 
     def test_the_error_log_joins_the_stderr_handler_without_a_second_one(self):
         with tempfile.TemporaryDirectory(prefix="prks-log-") as tmp:

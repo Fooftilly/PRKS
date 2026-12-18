@@ -24,15 +24,18 @@ _ROTATE_LOCK_SUFFIX = ".rotate.lock"
 LOGGER = logging.getLogger("prks.log_config")
 
 
+def _level(name: str, default: int) -> int:
+    level = logging.getLevelNamesMapping().get((os.environ.get(name) or "").strip().upper())
+    return default if level is None else level
+
+
 def stderr_log_level() -> int:
-    """``PRKS_LOG_LEVEL``: the stderr level of the web process and of a worker."""
-    raw = (os.environ.get("PRKS_LOG_LEVEL") or "INFO").strip().upper()
-    return getattr(logging, raw, logging.INFO)
+    """``PRKS_LOG_LEVEL``: the level of the process log of every role."""
+    return _level("PRKS_LOG_LEVEL", logging.INFO)
 
 
 def _resolve_file_log_level() -> int:
-    raw = (os.environ.get("PRKS_LOG_FILE_LEVEL") or "ERROR").strip().upper()
-    return getattr(logging, raw, logging.ERROR)
+    return _level("PRKS_LOG_FILE_LEVEL", logging.ERROR)
 
 
 def _resolve_retention_days() -> int:
