@@ -180,13 +180,16 @@ prks.example.org {
 }
 
 http://prks.example.org {
-	@api path /api /api/*
+	@page {
+		not path /api /api/*
+		method GET HEAD
+	}
 	# handle blocks are exclusive; bare redir would run before respond.
-	handle @api {
-		respond 403
+	handle @page {
+		redir https://{host}{uri} 308
 	}
 	handle {
-		redir https://{host}{uri} 308
+		respond 403
 	}
 }
 ```
@@ -233,12 +236,13 @@ plain HTTP must not sit below the PRKS host name.
 
 ## Redirects
 
-Only browser pages are redirected from plain HTTP to HTTPS. An API request
-over plain HTTP is refused (`403`), not redirected: a redirect would hide a
-client that sends its session or its data in the clear. The Caddy example
-turns off Caddy's automatic redirect of every path
+Only a page load (`GET` or `HEAD` outside `/api/`) is redirected from plain
+HTTP to HTTPS. Every other request over plain HTTP, an API request or a
+`POST` such as a CSP report, is refused (`403`), not redirected: a redirect
+would hide a client that sends its session or its data in the clear. The
+Caddy example turns off Caddy's automatic redirect of every path
 (`auto_https disable_redirects`) and adds the `http://` site that redirects
-pages and refuses `/api/`. PRKS's own TLS does not listen on plain HTTP, so
+page loads and refuses the rest. PRKS's own TLS does not listen on plain HTTP, so
 it redirects nothing.
 
 ## Access logs

@@ -300,7 +300,7 @@ ROUTES = (
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
                     "that name this Person are refused PERSON_MERGED.")),
     route("GET", "/api/persons/{person_id}/profile-image", profile_image, contract=Operation(
-        "getPersonProfileImage", "A Person's cached portrait, fetched and cached on a miss", _TAG,
+        "getPersonProfileImage", "A Person's cached portrait, fetched on a miss", _TAG,
         {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"), headers=ATTACHMENT),
          404: plain("No such Person, no image_url, or the image could not be fetched.")},
         description="On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache; "

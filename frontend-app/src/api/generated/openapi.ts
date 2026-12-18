@@ -1390,7 +1390,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A Person's cached portrait, fetched and cached on a miss
+         * A Person's cached portrait, fetched on a miss
          * @description On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache; any other request is served the image uncached.
          */
         get: operations["getPersonProfileImage"];

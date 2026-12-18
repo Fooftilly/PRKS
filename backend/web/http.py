@@ -115,6 +115,11 @@ class EmptyBody:
         return True
 
 
+def same_origin_fetch(sites: list[str]) -> bool:
+    """Exactly one ``Sec-Fetch-Site`` line, and it is ``same-origin``."""
+    return len(sites) == 1 and sites[0].strip().lower() == "same-origin"
+
+
 @dataclass
 class Request:
     """One HTTP request, as the routes see it.
@@ -202,9 +207,8 @@ class Request:
         }
 
     def same_origin_fetch(self) -> bool:
-        """The browser names the PRKS page itself as the sender: exactly one ``Sec-Fetch-Site: same-origin``."""
-        sites = self.headers.get_all("Sec-Fetch-Site") or []
-        return len(sites) == 1 and sites[0].strip().lower() == "same-origin"
+        """The browser names the PRKS page itself as the sender."""
+        return same_origin_fetch(self.headers.get_all("Sec-Fetch-Site") or [])
 
     def if_none_match(self, etag: str) -> bool:
         """Whether ``If-None-Match`` names ``etag`` (or ``*``)."""

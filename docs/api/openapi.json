@@ -8220,7 +8220,7 @@
       ],
       "get": {
         "operationId": "getPersonProfileImage",
-        "summary": "A Person's cached portrait, fetched and cached on a miss",
+        "summary": "A Person's cached portrait, fetched on a miss",
         "tags": [
           "persons"
         ],
