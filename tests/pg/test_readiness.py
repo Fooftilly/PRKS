@@ -93,6 +93,26 @@ class ReadinessTests(RootPairingTestCase):
         self.execute("INSERT INTO prks.schema_migrations (version, name, sha256) VALUES (999, 'future', repeat('a', 64))")
         self.assertEqual(readiness.not_ready_reason(), "schema_mismatch")
 
+    def test_a_privilege_refusal_is_one_control_refusal_per_not_ready_spell(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        readiness = self.readiness()
+        self.addCleanup(self.execute, "GRANT SELECT ON prks.schema_migrations TO prks_runtime")
+        with mock.patch.object(security_events, "record") as record:
+            self.assertTrue(readiness.ready())
+            self.execute("REVOKE SELECT ON prks.schema_migrations FROM prks_runtime")
+            self.assertEqual([readiness.ready(), readiness.ready()], [False, False])
+            self.execute("GRANT SELECT ON prks.schema_migrations TO prks_runtime")
+            self.assertTrue(readiness.ready())
+            self.execute("REVOKE SELECT ON prks.schema_migrations FROM prks_runtime")
+            self.assertFalse(readiness.ready())
+        self.assertEqual(readiness.not_ready_reason(), "database_privilege")
+        self.assertEqual(record.call_args_list,
+                         [mock.call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege")] * 2)
+
     def test_setup_not_ready_is_not_ready(self) -> None:
         readiness = self.readiness()
         self.execute("ALTER TABLE prks.instance DISABLE TRIGGER ALL")
@@ -285,7 +305,10 @@ class WebProcessTests(RootPairingTestCase):
         root = self.new_root()
         proc = self.web(name, root, _free_port(), auth="session")
         assert proc.stderr is not None
+        # The start reports the roles' password expiries and its JSON process log lines first.
         line = proc.stderr.readline()
+        while line.startswith(("PRKS: The password of ", "{")):
+            line = proc.stderr.readline()
         self.assertIn("waiting for setup", line)
         err = self.stop(proc)
         self.assertIn("stopped while waiting for setup", err)
@@ -337,6 +360,26 @@ class WebProcessTests(RootPairingTestCase):
         finally:
             conn.close()
 
+    def sign_in_with_a_new_passkey(self, port: int, code: str, password: str) -> str:
+        """Spend the owner's one-time code on a software passkey, then sign in with both steps."""
+        import http.cookiejar
+
+        from scripts.ci import passkey_client
+
+        files = os.path.join(self.tmp, "client")
+        os.mkdir(files)
+        for name, text in (("code", code), ("password", password)):
+            with open(os.path.join(files, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        common = ["--origin", f"http://localhost:{port}", "--state", os.path.join(files, "passkey.json"),
+                  "--password-file", os.path.join(files, "password")]
+        jar = os.path.join(files, "jar")
+        self.assertEqual(passkey_client.main(["enroll", *common, "--code-file", os.path.join(files, "code")]), 0)
+        self.assertEqual(passkey_client.main(["sign-in", *common, "--login", "owner", "--jar", jar]), 0)
+        cookies = http.cookiejar.MozillaCookieJar(jar)
+        cookies.load(ignore_discard=True, ignore_expires=True)
+        return next(f"{c.name}={c.value}" for c in cookies if c.name == "prks_session")
+
     def test_production_start_sets_up_in_the_browser_and_restarts_ready(self) -> None:
         from backend.domain.identity import bootstrap_tokens
 
@@ -358,10 +401,10 @@ class WebProcessTests(RootPairingTestCase):
                 "library_name": "Home Library",
             })
             self.assertEqual(status, 200, body)
-            self.assertEqual((body["state"], body["created"], body["signed_in"]), ("ready", True, True))
-            cookie = set_cookie.split(";", 1)[0]
-            self.assertTrue(cookie.startswith("prks_session="), set_cookie)
+            self.assertEqual((body["state"], body["created"]), ("ready", True))
+            self.assertNotIn("prks_session=", set_cookie)  # setup signs nobody in
             self.assertEqual(_wait_for(port, "/readyz", proc), 200)
+            cookie = self.sign_in_with_a_new_passkey(port, body["setup_code"], "production first run passphrase")
             self.assertEqual(self.request(port, "GET", "/api/works", cookie=cookie)[0], 200)
         finally:
             self.stop(proc)

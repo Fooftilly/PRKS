@@ -50,6 +50,7 @@ case "${1:-start}" in
         -e POSTGRES_PASSWORD=postgres \
         -e PRKS_DB_PASSWORD=prks \
         -e PRKS_DB_OWNER_PASSWORD=prks_owner \
+        -e PRKS_DB_ROLE_VALID_DAYS=3650 \
         -e POSTGRES_DB=prks_testing \
         -v "${ROOT}/docker/postgres/initdb:/docker-entrypoint-initdb.d:ro" \
         -e POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST" \

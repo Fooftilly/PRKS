@@ -11,7 +11,7 @@ from backend.domain.identity.authorization import AccessRefused, Capability
 from backend.jobs import queue
 from backend.jobs.queue import LeaseLost
 from backend.jobs.runner import JobRun, Outcome, run_job
-from tests.pg.jobs_fixtures import LEASE, NO_BACKOFF, JobsTestCase, set_revision
+from tests.pg.jobs_fixtures import LEASE, NO_BACKOFF, SET_KIND, JobsTestCase, set_revision
 
 INSERT_EFFECT = "INSERT INTO prks.instance_effects (note) VALUES (%s)"
 
@@ -298,6 +298,129 @@ class FencingTests(RunnerTestCase):
         self.assertEqual(again.id, fresh)
 
 
+class GrantEventTests(RunnerTestCase):
+    def grants(self, record: Any) -> list[tuple[Any, ...]]:
+        from backend.runtime.security_events import Event
+        from backend.runtime.security_events import Outcome as SecurityOutcome
+
+        grants = [call for call in record.call_args_list if call.args[0] is Event.ACCESS_GRANTED]
+        self.assertEqual([call.args[1] for call in grants], [SecurityOutcome.SUCCESS] * len(grants))
+        return [(call.kwargs["reason"], call.kwargs["actor"], call.kwargs["library"]) for call in grants]
+
+    def test_a_library_job_records_its_grant_once_per_attempt(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        def handler(run: JobRun) -> None:
+            set_revision(run)
+            set_revision(run)
+
+        self.registry.register("test.lib", handler)
+        self.enqueue_library(kind="test.lib", payload={"scope_id": "a1", "value": 5})
+        job = self.claim()
+        assert job is not None
+        with mock.patch.object(security_events, "record") as record:
+            outcome = self.run_one(job)
+        self.assertEqual(outcome, Outcome.SUCCEEDED, self.row(job.id)["last_error"])
+        owner = self.owner_of(self.lib_a)
+        self.assertEqual(job.created_by, owner)
+        self.assertEqual(self.grants(record), [("edit_library", owner, self.lib_a)])
+
+    def test_a_retried_job_records_a_grant_for_each_attempt(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        attempts: list[int] = []
+
+        def handler(run: JobRun) -> None:
+            set_revision(run)
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise RuntimeError("first attempt fails after its check")
+
+        self.registry.register("test.lib", handler)
+        self.enqueue_library(kind="test.lib", payload={"scope_id": "a1", "value": 5})
+        owner = self.owner_of(self.lib_a)
+        with mock.patch.object(security_events, "record") as record:
+            first = self.claim()
+            assert first is not None
+            self.assertEqual(self.run_one(first, backoff=NO_BACKOFF), Outcome.RETRYING)
+            again = self.claim()
+            assert again is not None and again.id == first.id
+            self.assertEqual(self.run_one(again, backoff=NO_BACKOFF), Outcome.SUCCEEDED,
+                             self.row(again.id)["last_error"])
+        self.assertEqual(self.grants(record), [("edit_library", owner, self.lib_a)] * 2)
+
+    def test_a_job_queued_by_a_job_names_the_same_account(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        def chain(run: JobRun) -> None:
+            run.library_command(Capability.EDIT_LIBRARY, lambda scope: queue.enqueue_library_job(
+                scope, SET_KIND, {"scope_id": "a1", "value": 9}))
+
+        self.registry.register("test.chain", chain)
+        self.enqueue_library(kind="test.chain")
+        first = self.claim()
+        assert first is not None
+        self.assertEqual(self.run_one(first), Outcome.SUCCEEDED, self.row(first.id)["last_error"])
+        second = self.claim()
+        assert second is not None
+        owner = self.owner_of(self.lib_a)
+        self.assertEqual((second.kind, second.created_by), (SET_KIND, owner))
+        with mock.patch.object(security_events, "record") as record:
+            self.assertEqual(self.run_one(second), Outcome.SUCCEEDED, self.row(second.id)["last_error"])
+        self.assertEqual(self.grants(record), [("edit_library", owner, self.lib_a)])
+
+    def test_a_host_queued_job_names_no_account(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        def enqueue(tx: Any) -> Any:
+            row = tx.execute("SELECT epoch FROM prks.libraries WHERE id = %s FOR SHARE", (self.lib_a,)).fetchone()
+            return queue.enqueue_library_job_for_host(tx, self.lib_a, int(row["epoch"]), SET_KIND,
+                                                      {"scope_id": "a1", "value": 3})
+
+        self.db.command(enqueue)
+        job = self.claim()
+        assert job is not None
+        self.assertIsNone(job.created_by)
+        with mock.patch.object(security_events, "record") as record:
+            self.assertEqual(self.run_one(job), Outcome.SUCCEEDED, self.row(job.id)["last_error"])
+        self.assertEqual(self.grants(record), [("edit_library", None, self.lib_a)])
+
+    def test_a_fenced_attempt_records_no_grant(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+
+        inside, go = threading.Event(), threading.Event()
+
+        def handler(run: JobRun) -> None:
+            inside.set()
+            if not go.wait(30):
+                raise TimeoutError()
+            set_revision(run)
+
+        self.registry.register("test.lib", handler)
+        self.enqueue_library(kind="test.lib", payload={"scope_id": "a1", "value": 42})
+        job = self.claim()
+        assert job is not None
+        with mock.patch.object(security_events, "record") as record:
+            thread, result, _error = self.in_thread(
+                lambda: self.run_one(job, heartbeat_every=timedelta(hours=1), backoff=NO_BACKOFF))
+            self.assertTrue(inside.wait(30))
+            self.restore()
+            go.set()
+            thread.join(30)
+        self.assertEqual(result, [Outcome.CANCELLED])
+        self.assertEqual(self.grants(record), [])
+
+
 class HeartbeatTests(RunnerTestCase):
     def locked_until(self, job_id: Any) -> Any:
         return self.row(job_id)["locked_until"]
@@ -320,6 +443,32 @@ class HeartbeatTests(RunnerTestCase):
         assert job is not None
         self.assertIs(self.run_one(job, heartbeat_every=timedelta(milliseconds=20)), Outcome.SUCCEEDED)
         self.assertTrue(extended.is_set())
+
+    def test_a_heartbeat_postgresql_refuses_for_privilege_is_a_control_refusal(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        refused = threading.Event()
+
+        def record(event: Event, *_args: Any, **_kwargs: Any) -> None:
+            if event is Event.CONTROL_REFUSED:
+                refused.set()
+
+        def waits_for_a_beat(_run: JobRun) -> None:
+            self.assertTrue(refused.wait(30))
+            self.owner_sql("GRANT UPDATE ON prks.jobs TO prks_runtime")
+
+        self.registry.register("test.instance", waits_for_a_beat)
+        self.enqueue_library(kind="test.instance")
+        job = self.claim()
+        assert job is not None
+        self.owner_sql("REVOKE UPDATE ON prks.jobs FROM prks_runtime")
+        with mock.patch.object(security_events, "record", side_effect=record) as recorded:
+            self.assertIs(self.run_one(job, heartbeat_every=timedelta(milliseconds=20)), Outcome.SUCCEEDED)
+        recorded.assert_any_call(Event.CONTROL_REFUSED, security_events.Outcome.REFUSED, reason="database_privilege",
+                                 actor=job.created_by, library=self.lib_a)
 
     def test_progress_is_reported_between_transactions_and_refused_inside_one(self) -> None:
         refused: list[str] = []

@@ -47,6 +47,8 @@ REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
 ```
 
+PRKS reports the `VALID UNTIL` time of its role at each start and warns 30 days before it, but does not set one on a database you manage: add `VALID UNTIL '<time>'` to each `CREATE ROLE ... LOGIN` and renew it with each rotation ([Password expiry](docs/wiki/Configuration-and-Operations.md#password-expiry)).
+
 Then unpack the release archive `prks-<version>.tar.gz` ([`docs/releases.md`](docs/releases.md)), install PRKS, apply the schema as `prks_owner`, and start the server as `prks`:
 
 ```bash
@@ -79,7 +81,7 @@ The dependency gate checks which installer the interpreter has (pip, `uv` on `PA
 ./.venv/bin/python prks_app.py admin bootstrap issue-token --root data
 ```
 
-Open [http://127.0.0.1:8080](http://127.0.0.1:8080), enter the token, choose the owner's login and password and the Library's name, and finish. The server then starts serving the Library and you are signed in. Without a browser, `admin bootstrap complete --root data --login alice` does the same from the terminal ([admin bootstrap](docs/admin-bootstrap.md)).
+Open [http://localhost:8080](http://localhost:8080), enter the token, choose the owner's login and password and the Library's name, and finish. The sign-in page then opens with the owner's one-time code filled in: enter the password again, and the browser creates the owner's passkey. Save the ten recovery codes it shows, then sign in with the password and the passkey. Every account signs in with a passkey, and browsers refuse a passkey on an IP address such as `127.0.0.1`, so open PRKS by a host name ([login security](docs/login-security.md), "Passkeys"). Without a browser, `admin bootstrap complete --root data --login alice` does the setup from the terminal and prints the owner's code ([admin bootstrap](docs/admin-bootstrap.md)).
 
 The process listens on **127.0.0.1:8080** only. Optional port (still loopback):
 
@@ -156,7 +158,7 @@ For other machines on your network, issue the certificate for the name they use.
 
 **Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with `scripts/rotate-db-password` ([Configuration and Operations](docs/wiki/Configuration-and-Operations.md#rotating-secrets)): it changes the role and both files together.
 
-`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects outside the temporary schema of a restore run. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
+`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects outside the temporary schema of a restore run. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. The passwords of `prks` and `prks_owner` expire `PRKS_DB_ROLE_VALID_DAYS` days (default 365) after the volume is created, and each rotation renews them; `postgres` never expires. The services warn 30 days before ([Password expiry](docs/wiki/Configuration-and-Operations.md#password-expiry)). The role split below gives both passwords the same lifetime. A volume split before expiry existed has roles without one, and the services report it: the next rotation of each role sets one. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
 
 **Volumes created before the role split** have `prks` as the owner of the database and the schema. The new `migrate` refuses such a database, and the new `web` and `worker` refuse to connect as an owner. Split the roles once, as the superuser, before you start the new image. Create `secrets/db_owner_password` and `secrets/owner_database_url` as in step 1 first. The split runs in one transaction: if it stops, nothing changed, and you can run it again after you fix the cause.
 
@@ -164,10 +166,13 @@ For other machines on your network, issue the certificate for the name they use.
 docker compose stop web worker migrate
 docker compose up --detach --wait db
 docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -d prks \
-  --set=owner_password="$(cat secrets/db_owner_password)" <<'SQL'
+  --set=owner_password="$(cat secrets/db_owner_password)" \
+  --set=days="$(docker compose exec -T db printenv PRKS_DB_ROLE_VALID_DAYS)" <<'SQL'
 BEGIN;
-CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+SELECT (pg_catalog.now() + pg_catalog.make_interval(days => :days))::text AS valid_until \gset
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password' VALID UNTIL :'valid_until';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+ALTER ROLE prks VALID UNTIL :'valid_until';
 REASSIGN OWNED BY prks TO prks_owner;
 GRANT prks_runtime TO prks;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
@@ -185,13 +190,13 @@ Then start the new image as usual: step 2 below, or step 4 of a release upgrade 
 docker compose up -d
 ```
 
-On a new, empty data directory `web` binds it as a PRKS data root (`prks-root.json`) and then **waits for setup**: it serves only the setup page, and `/readyz` answers 503 (the container is unhealthy) until you create the owner and the Library. `worker` waits too. Get a setup token in the waiting `web` container, then open [https://127.0.0.1:8080](https://127.0.0.1:8080) and finish setup in the browser ([admin bootstrap](docs/admin-bootstrap.md) has the terminal-only and unattended ways):
+On a new, empty data directory `web` binds it as a PRKS data root (`prks-root.json`) and then **waits for setup**: it serves only the setup page, and `/readyz` answers 503 (the container is unhealthy) until you create the owner and the Library. `worker` waits too. Get a setup token in the waiting `web` container, then open [https://localhost:8080](https://localhost:8080) and finish setup in the browser ([admin bootstrap](docs/admin-bootstrap.md) has the terminal-only and unattended ways):
 
 ```bash
 docker compose exec web python /app/prks_app.py admin bootstrap issue-token --root /data
 ```
 
-`web` then starts serving at [https://127.0.0.1:8080](https://127.0.0.1:8080) and turns healthy. Loopback is the default publish address. To reach PRKS from other machines, either publish the port (`PRKS_PUBLISH_HOST`) with a certificate for the name they use, or put an HTTPS reverse proxy such as Caddy in front, with `PRKS_PUBLIC_ORIGIN` and `PRKS_TRUSTED_PROXIES` set and the two TLS variables set to empty in `.env` (recommended for the internet). Behind a proxy, `web` answers plain HTTP only from the trusted proxy address. [HTTPS](docs/https.md) has a Compose example of each. `PRKS_TRUSTED_PROXIES` must name only the proxy, as `web` sees it, and the web port must then be reachable only by that proxy: drop the published port and put the proxy on the Compose network with an address of its own. A proxy on the host reaches `web` through Docker's bridge gateway, not from `127.0.0.1`, so `PRKS_TRUSTED_PROXIES=127.0.0.1` does not match it ([HTTPS](docs/https.md) has the Compose example). Anyone who reaches the port from a trusted address can set `X-Forwarded-For` and spread their sign-in attempts over invented addresses.
+`web` then starts serving at [https://localhost:8080](https://localhost:8080) and turns healthy. Loopback is the default publish address. To reach PRKS from other machines, either publish the port (`PRKS_PUBLISH_HOST`) with a certificate for the name they use, or put an HTTPS reverse proxy such as Caddy in front, with `PRKS_PUBLIC_ORIGIN` and `PRKS_TRUSTED_PROXIES` set and the two TLS variables set to empty in `.env` (recommended for the internet). Behind a proxy, `web` answers plain HTTP only from the trusted proxy address. [HTTPS](docs/https.md) has a Compose example of each. `PRKS_TRUSTED_PROXIES` must name only the proxy, as `web` sees it, and the web port must then be reachable only by that proxy: drop the published port and put the proxy on the Compose network with an address of its own. A proxy on the host reaches `web` through Docker's bridge gateway, not from `127.0.0.1`, so `PRKS_TRUSTED_PROXIES=127.0.0.1` does not match it ([HTTPS](docs/https.md) has the Compose example). Anyone who reaches the port from a trusted address can set `X-Forwarded-For` and spread their sign-in attempts over invented addresses.
 
 **Health and stopping.** `GET /healthz` answers 200 while the process runs. `GET /readyz` answers 200 only when the database is reachable, its schema is exactly this image's, setup is complete and the data root is still paired with this database; otherwise 503. Neither shows any detail. On `docker compose stop` (SIGTERM) `web` stops accepting connections and exits, and `worker` claims nothing more and finishes its running job or hands it back, within `stop_grace_period` (30 s).
 
@@ -222,7 +227,7 @@ Every setting, its scope and default is in the [configuration reference](docs/co
 | `PRKS_THUMB_LOSSLESS` | When truthy, PDF card thumbnails use lossless WebP/PNG cache encoding (debugging). Default is card-optimized lossy WebP; cache filenames use rev `_v2`. |
 | `PRKS_HTTP_THREADS` | Requests that run PRKS work at the same time under Uvicorn, from 1 to 256. Default `16`. Each keyed write that runs also holds one PostgreSQL connection outside the pool, so PostgreSQL `max_connections` MUST cover `PRKS_DB_POOL_MAX` plus this value. Up to 8 more requests per thread wait for a free one; past that the server answers 503 with `Retry-After`. Idle keep-alive connections and clients still sending their headers hold no thread; a request whose body is being read (an upload) holds its thread until the body has arrived or the route's idle timeout ends it. The request head (request line and headers) may be up to 64 KiB, however it arrives. A larger one is refused: with 431 from PRKS, or with 400 when a head well past the limit (over 128 KiB) is still arriving and the HTTP parser stops it first. |
 | `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | PEM certificate chain and unencrypted private key; set both to serve HTTPS directly. A missing, unreadable or mismatched pair, or only one of the two, refuses to start. With TLS on, cookies are `Secure`, responses PRKS writes send HSTS (not the `400` Uvicorn sends itself for a request it cannot parse) and the cross-site check expects `https`. The certificate is read at start only: restart after renewing it. For internet exposure prefer a reverse proxy such as Caddy ([HTTPS](docs/https.md)). |
-| `PRKS_LOG_LEVEL` | Stderr log level. Default `INFO`. Changes volume, not what kinds of data may be logged. |
+| `PRKS_LOG_LEVEL` | Process log (stderr) level of every command. Default `INFO`. Changes volume, not what kinds of data may be logged. |
 | `PRKS_LOG_FILE_LEVEL` | Persistent file log level. Default `ERROR`. |
 | `PRKS_LOG_RETENTION_DAYS` | Rotated persistent log copies to keep. Default `7`. |
 | `PRKS_LOG_FILE` | Override path for the rotating error log. Default `$PRKS_STORAGE/prks-errors.log`. |

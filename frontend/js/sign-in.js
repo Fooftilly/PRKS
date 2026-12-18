@@ -19,10 +19,24 @@
  * handlers see no key (stopped at the window in the capture phase). Both are
  * a documented DESIGN.md exception ("Documented exceptions": sign-in dialog).
  *
- * A person whose Library owner gave them a one-time code (a new account, or
- * a forgotten password, #1791) switches the dialog to "Set a password with a
- * code": Code, New password, New password again. `POST /api/account/setup`
- * spends the code; the dialog then returns to sign-in. Only one form is in
+ * A right password leads to the passkey step (#1782): the dialog asks the
+ * browser for the account's passkey (`navigator.credentials.get`) and
+ * sends the answer to `POST /api/login/passkey`. "Use a recovery code"
+ * sends a recovery code to `POST /api/login/recovery` instead. A refused
+ * answer ends the waiting sign-in on the server, so the dialog returns to
+ * the password.
+ *
+ * A person who got a one-time code (a new account, a forgotten password or a
+ * lost passkey, #1791 #1782) switches the dialog to "Set up with a code":
+ * Code, New password, New password again. When the account has no passkey,
+ * `POST /api/account/setup/passkey` gives registration options and the
+ * browser creates one (`navigator.credentials.create`); `POST
+ * /api/account/setup` spends the code with it. The dialog then shows the
+ * recovery codes once, and returns to sign-in. First-run setup hands the
+ * owner's code over in `sessionStorage` (`prks-setup-code`), so the code
+ * form opens filled in. The tab keeps it until a spend ends it. From the
+ * moment its spend is sent until an answer settles it, `prks-setup-lost`
+ * keeps the passkey that spend made, so a reload returns to the sign-in form. Only one form is in
  * the dialog at a time.
  *
  * Messages are fixed text: the server's code chooses one; a password, a code
@@ -35,6 +49,24 @@
     const DIALOG_ID = 'prks-sign-in';
     const BACKDROP_ID = 'prks-sign-in-backdrop';
     const SETUP_PATH = '/api/account/setup';
+    const SETUP_PASSKEY_PATH = '/api/account/setup/passkey';
+    const PASSKEY_PATH = '/api/login/passkey';
+    const RECOVERY_PATH = '/api/login/recovery';
+    const DISMISS_NOTICES_PATH = '/api/account/notices/dismiss';
+    // Keep in step with Notice in backend/domain/identity/account_notices.py.
+    const NOTICE_KEYS = {
+        sign_in_failed: 'account.notices.signInFailed',
+        second_step_missed: 'account.notices.secondStepMissed',
+        new_device: 'account.notices.newDevice',
+        password_changed: 'account.notices.passwordChanged',
+        password_reset: 'account.notices.passwordReset',
+        passkey_added: 'account.notices.passkeyAdded',
+        passkey_removed: 'account.notices.passkeyRemoved',
+        passkeys_reset: 'account.notices.passkeysReset',
+        recovery_codes_replaced: 'account.notices.recoveryCodesReplaced',
+    };
+    const HANDOFF_KEY = 'prks-setup-code';
+    const HANDOFF_LOST_KEY = 'prks-setup-lost';
     // Keep in step with MIN_PASSWORD_CHARS on the server.
     const MIN_PASSWORD_CHARS = 15;
     const PASSWORD_REASONS = {
@@ -58,6 +90,11 @@
                 : T('signIn.throttled');
         }
         if (result.error === 'invalid_credentials') return T('signIn.invalidCredentials');
+        if (result.error === 'passkey_setup_required') return T('signIn.passkeySetupRequired');
+        if (result.error === 'passkey_refused') return T('signIn.passkeyRefused');
+        if (result.error === 'recovery_code_invalid') return T('signIn.recoveryInvalid');
+        if (result.error === 'sign_in_expired') return T('signIn.signInExpired');
+        if (result.error === 'passkey_unsupported') return T('signIn.passkeyUnsupported');
         if (result.error === 'unreachable' || result.error === 'unavailable') {
             return T('signIn.unreachable');
         }
@@ -69,6 +106,11 @@
     function setupMessageFor(result) {
         if (!result || result.ok) return '';
         if (result.error === 'setup_code_invalid') return T('signIn.codeInvalid');
+        if (result.error === 'passkey_unsupported') return T('signIn.passkeyUnsupported');
+        if (result.error === 'passkey_cancelled') return T('signIn.passkeyNotCreated');
+        if (result.error === 'passkey_refused' || result.error === 'passkey_required') {
+            return T('signIn.passkeyRegistrationRefused');
+        }
         if (result.error === 'password_refused') {
             const reason = String(result.reason || '').replace(/^password_/, '');
             return T('account.password.' + (PASSWORD_REASONS[reason] || 'invalid'));
@@ -77,29 +119,251 @@
         return T('signIn.codeFailed');
     }
 
-    /**
-     * Spends a one-time code on a new password (`POST /api/account/setup`).
-     * Resolves `{ ok: true }` or `{ ok: false, error, reason }`.
-     */
-    function setPasswordWithCode(fetchImpl, code, newPassword) {
+    function bytesFrom(text) {
+        const base64 = String(text).replace(/-/g, '+').replace(/_/g, '/');
+        const binary = atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        return bytes.buffer;
+    }
+
+    function textFrom(buffer) {
+        if (!buffer) return null;
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    }
+
+    /** The WebAuthn API of `win`, or null where passkeys cannot work (no API, or not a secure context). */
+    function webAuthn(win) {
+        const nav = win && win.navigator;
+        if (!win || !win.PublicKeyCredential || !nav || !nav.credentials || win.isSecureContext === false) return null;
+        return nav.credentials;
+    }
+
+    function descriptors(list) {
+        return (list || []).map(function (entry) {
+            return { type: entry.type, id: bytesFrom(entry.id), transports: entry.transports };
+        });
+    }
+
+    /** `navigator.credentials.get` for the server's request options; resolves the answer as JSON. An aborted `signal` closes the prompt. */
+    function getPasskey(win, options, signal) {
+        const credentials = webAuthn(win);
+        if (!credentials) return Promise.reject(Object.assign(new Error('unsupported'), { name: 'NotSupportedError' }));
+        const publicKey = Object.assign({}, options, {
+            challenge: bytesFrom(options.challenge),
+            allowCredentials: descriptors(options.allowCredentials),
+        });
+        const request = { publicKey: publicKey };
+        if (signal) request.signal = signal;
+        return credentials.get(request).then(function (credential) {
+            const response = credential.response;
+            return {
+                id: credential.id, rawId: textFrom(credential.rawId), type: credential.type,
+                response: {
+                    clientDataJSON: textFrom(response.clientDataJSON),
+                    authenticatorData: textFrom(response.authenticatorData),
+                    signature: textFrom(response.signature),
+                    userHandle: textFrom(response.userHandle),
+                },
+                clientExtensionResults: {},
+            };
+        });
+    }
+
+    /** `navigator.credentials.create` for the server's creation options; resolves the answer as JSON. */
+    function createPasskey(win, options) {
+        const credentials = webAuthn(win);
+        if (!credentials) return Promise.reject(Object.assign(new Error('unsupported'), { name: 'NotSupportedError' }));
+        const publicKey = Object.assign({}, options, {
+            challenge: bytesFrom(options.challenge),
+            user: Object.assign({}, options.user, { id: bytesFrom(options.user.id) }),
+            excludeCredentials: descriptors(options.excludeCredentials),
+        });
+        return credentials.create({ publicKey: publicKey }).then(function (credential) {
+            const response = credential.response;
+            return {
+                id: credential.id, rawId: textFrom(credential.rawId), type: credential.type,
+                response: {
+                    clientDataJSON: textFrom(response.clientDataJSON),
+                    attestationObject: textFrom(response.attestationObject),
+                    transports: typeof response.getTransports === 'function' ? response.getTransports() : [],
+                },
+                clientExtensionResults: {},
+            };
+        });
+    }
+
+    /** Why a WebAuthn call failed: the person stopped it, or passkeys cannot work in this browser here. */
+    function webAuthnFailure(err) {
+        const name = err && err.name;
+        if (name === 'NotSupportedError' || name === 'SecurityError') return 'passkey_unsupported';
+        return 'passkey_cancelled';
+    }
+
+    function postJson(fetchImpl, path, body) {
         return Promise.resolve().then(function () {
-            return fetchImpl(SETUP_PATH, {
+            return fetchImpl(path, {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ code: String(code || '').trim(), new_password: String(newPassword || '') }),
+                body: JSON.stringify(body),
             });
         }).then(function (response) {
-            if (response && response.ok) return { ok: true };
             if (!response || response.status >= 502) return { ok: false, error: 'unreachable' };
-            return Promise.resolve(response.json()).then(function (body) {
+            return Promise.resolve(response.json()).then(function (data) {
+                if (response.ok) return { ok: true, body: data || {} };
                 return {
                     ok: false,
-                    error: body && typeof body.error === 'string' ? body.error : 'refused',
-                    reason: body && typeof body.reason === 'string' ? body.reason : null,
+                    error: data && typeof data.error === 'string' ? data.error : 'refused',
+                    reason: data && typeof data.reason === 'string' ? data.reason : null,
+                    status: response.status,
                 };
-            }, function () { return { ok: false, error: 'refused' }; });
+            }, function () { return { ok: false, error: 'refused', status: response.status }; });
         }, function () { return { ok: false, error: 'unreachable' }; });
+    }
+
+    /**
+     * Spends a one-time code on a new password (`POST /api/account/setup`),
+     * creating the account's first passkey when the server asks for one.
+     * Resolves `{ ok: true, recoveryCodes }` or `{ ok: false, error, reason }`;
+     * `result_lost` when the spend may have happened but its answer did not arrive,
+     * with `passkeyId`, the passkey it sent (`null` for a password reset).
+     * `onSend(passkeyId)` runs just before the spend is sent.
+     */
+    function setPasswordWithCode(fetchImpl, code, newPassword, win, onSend) {
+        const trimmed = String(code || '').trim();
+        const password = String(newPassword || '');
+        return postJson(fetchImpl, SETUP_PASSKEY_PATH, { code: trimmed, new_password: password }).then(function (options) {
+            if (!options.ok) return options;
+            const creation = options.body.passkey;
+            const passkey = creation
+                ? createPasskey(win, creation).then(function (answer) { return { answer: answer }; },
+                    function (err) { return { error: webAuthnFailure(err) }; })
+                : Promise.resolve({ answer: null });
+            return passkey.then(function (made) {
+                if (made.error) return { ok: false, error: made.error };
+                const body = { code: trimmed, new_password: password };
+                if (made.answer) body.passkey = made.answer;
+                if (onSend) onSend(made.answer ? made.answer.rawId : null);
+                return postJson(fetchImpl, SETUP_PATH, body).then(function (result) {
+                    // A lost, unreadable or server-error answer may follow a committed spend,
+                    // whose recovery codes were only in that answer: it is no refusal.
+                    const lost = result.ok ? result.body.password_set !== true
+                        : result.error === 'unreachable' || result.status >= 500
+                            || (result.status >= 200 && result.status < 300);
+                    if (lost) return { ok: false, error: 'result_lost', passkeyId: made.answer ? made.answer.rawId : null };
+                    if (!result.ok) return result;
+                    const codes = Array.isArray(result.body.recovery_codes) ? result.body.recovery_codes : null;
+                    return { ok: true, recoveryCodes: codes };
+                });
+            });
+        });
+    }
+
+    /**
+     * The second step: the passkey answer, or a recovery code. Resolves like
+     * `postJson`, with `passkeyId` for a passkey answer.
+     */
+    function finishSignIn(fetchImpl, win, options, recoveryCode) {
+        if (recoveryCode !== undefined) {
+            return postJson(fetchImpl, RECOVERY_PATH, { code: String(recoveryCode) }).then(signedInIfSuccess);
+        }
+        return getPasskey(win, options).then(function (answer) {
+            return postJson(fetchImpl, PASSKEY_PATH, { credential: answer }).then(function (result) {
+                return Object.assign(signedInIfSuccess(result), { passkeyId: answer.rawId });
+            });
+        }, function (err) { return { ok: false, error: webAuthnFailure(err), local: true }; });
+    }
+
+    // A 2xx whose body did not arrive still signed in (a recovery code is then spent):
+    // the reload's session read shows the result, so it is no refusal.
+    function signedInIfSuccess(result) {
+        if (!result.ok && result.status >= 200 && result.status < 300) return { ok: true, body: {}, unread: true };
+        return result;
+    }
+
+    /**
+     * The code first-run setup handed over. It stays in this tab until a
+     * spend ends it, so a reload before then does not lose it.
+     */
+    function readHandoff(win) {
+        try {
+            const store = win && win.sessionStorage;
+            return (store && store.getItem(HANDOFF_KEY)) || '';
+        } catch (_e) {
+            return '';
+        }
+    }
+
+    /** Forgets the handed-over code once `spent` (the code a spend sent) has ended it; another code leaves it. */
+    function forgetHandoff(win, spent) {
+        try {
+            const store = win && win.sessionStorage;
+            if (store && (store.getItem(HANDOFF_KEY) || '').trim() === spent) {
+                store.removeItem(HANDOFF_KEY);
+                store.removeItem(HANDOFF_LOST_KEY);
+            }
+        } catch (_e) {
+            // Storage refused: nothing was kept.
+        }
+    }
+
+    /** Keeps a lost spend of the handed-over code with it; a spend of another code is not kept. */
+    function rememberLostSpend(win, spend) {
+        try {
+            const store = win && win.sessionStorage;
+            if (store && (store.getItem(HANDOFF_KEY) || '').trim() === spend.code) {
+                store.setItem(HANDOFF_LOST_KEY, JSON.stringify(spend));
+            }
+        } catch (_e) {
+            // Storage refused: the notice lasts until a reload.
+        }
+    }
+
+    /** Forgets the lost spend of `code` once a refusal proved that no spend of it happened. */
+    function forgetLostSpend(win, code) {
+        try {
+            const store = win && win.sessionStorage;
+            const spend = JSON.parse((store && store.getItem(HANDOFF_LOST_KEY)) || 'null');
+            if (spend && spend.code === code) store.removeItem(HANDOFF_LOST_KEY);
+        } catch (_e) {
+            // Storage refused or the value is not ours: nothing to forget.
+        }
+    }
+
+    /** The lost spend kept with the handed-over code `handedOver`, or null. */
+    function readLostSpend(win, handedOver) {
+        try {
+            const store = win && win.sessionStorage;
+            const spend = JSON.parse((store && store.getItem(HANDOFF_LOST_KEY)) || 'null');
+            if (spend && typeof spend === 'object' && spend.code === handedOver.trim()
+                && (spend.passkeyId === null || typeof spend.passkeyId === 'string')) {
+                return { code: spend.code, passkeyId: spend.passkeyId };
+            }
+        } catch (_e) {
+            // Storage refused or the value is not ours: no lost spend.
+        }
+        return null;
+    }
+
+
+    /** One line per security notice of a sign-in answer; a kind this page does not know is left out. */
+    // A kind added on the server before this page knows it is left out, and stays for Settings.
+    function knownNotices(notices) {
+        return ((notices && notices.notices) || []).filter(function (notice) {
+            return notice && Object.prototype.hasOwnProperty.call(NOTICE_KEYS, notice.kind);
+        });
+    }
+
+    function noticeLines(notices) {
+        const format = root.prksI18n && root.prksI18n.format;
+        return knownNotices(notices).map(function (notice) {
+            const time = (format && format.dateTime(notice.last_at)) || notice.last_at;
+            return T(NOTICE_KEYS[notice.kind], { count: notice.count, time: time });
+        });
     }
 
     function element(doc, tag, attrs, text) {
@@ -201,12 +465,60 @@
         codeError.hidden = true;
         codeForm.appendChild(codeError);
         const codeActions = element(doc, 'div', { class: 'prks-form-actions' });
-        const codeButton = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, T('signIn.setPassword'));
+        const codeButton = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, T('signIn.finishSetup'));
         const back = element(doc, 'button', { id: DIALOG_ID + '-back', type: 'button', class: 'prks-btn prks-btn--ghost' },
             T('signIn.back'));
         codeActions.appendChild(codeButton);
         codeActions.appendChild(back);
         codeForm.appendChild(codeActions);
+
+        const passkeyForm = element(doc, 'form', { id: DIALOG_ID + '-passkey-form', class: 'prks-stack', novalidate: '' });
+        passkeyForm.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('signIn.passkeyPrompt')));
+        const recoveryErrorId = DIALOG_ID + '-passkey-error';
+        const recoveryWrap = element(doc, 'div', { class: 'prks-stack' });
+        const recovery = field(DIALOG_ID + '-recovery-code', T('signIn.recoveryCode'), 'text', 'one-time-code',
+            recoveryWrap, recoveryErrorId);
+        recovery.setAttribute('autocapitalize', 'characters');
+        recoveryWrap.hidden = true;
+        passkeyForm.appendChild(recoveryWrap);
+        const passkeyError = element(doc, 'p', { id: recoveryErrorId, class: 'prks-field__error', role: 'alert', 'aria-live': 'polite' });
+        passkeyError.hidden = true;
+        passkeyForm.appendChild(passkeyError);
+        const passkeyActions = element(doc, 'div', { class: 'prks-form-actions' });
+        const passkeyButton = element(doc, 'button', { id: DIALOG_ID + '-use-passkey', type: 'submit', class: 'prks-btn prks-btn--primary' },
+            T('signIn.usePasskey'));
+        const toRecovery = element(doc, 'button', { id: DIALOG_ID + '-use-recovery', type: 'button', class: 'prks-btn prks-btn--ghost' },
+            T('signIn.useRecoveryCode'));
+        const passkeyBack = element(doc, 'button', { id: DIALOG_ID + '-passkey-back', type: 'button', class: 'prks-btn prks-btn--ghost' },
+            T('signIn.back'));
+        passkeyActions.appendChild(passkeyButton);
+        passkeyActions.appendChild(toRecovery);
+        passkeyActions.appendChild(passkeyBack);
+        passkeyForm.appendChild(passkeyActions);
+
+        const codesView = element(doc, 'div', { id: DIALOG_ID + '-recovery-codes', class: 'prks-stack' });
+        codesView.appendChild(element(doc, 'h4', {}, T('signIn.recoveryCodesTitle')));
+        codesView.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('signIn.recoveryCodesHint')));
+        const codesList = element(doc, 'ul', { id: DIALOG_ID + '-recovery-code-list', class: 'prks-recovery-codes', translate: 'no' });
+        codesView.appendChild(codesList);
+        const codesActions = element(doc, 'div', { class: 'prks-form-actions' });
+        const codesDone = element(doc, 'button', { id: DIALOG_ID + '-recovery-codes-done', type: 'button', class: 'prks-btn prks-btn--primary' },
+            T('signIn.recoveryCodesDone'));
+        codesActions.appendChild(codesDone);
+        codesView.appendChild(codesActions);
+
+        const noticesView = element(doc, 'div', { id: DIALOG_ID + '-notices', class: 'prks-stack' });
+        const noticesTitle = element(doc, 'h4', { id: DIALOG_ID + '-notices-title', tabindex: '-1' },
+            T('account.notices.signInTitle'));
+        noticesView.appendChild(noticesTitle);
+        const noticesList = element(doc, 'ul', { id: DIALOG_ID + '-notice-list' });
+        noticesView.appendChild(noticesList);
+        noticesView.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('account.notices.hint')));
+        const noticesActions = element(doc, 'div', { class: 'prks-form-actions' });
+        const noticesDone = element(doc, 'button', { id: DIALOG_ID + '-notices-done', type: 'button', class: 'prks-btn prks-btn--primary' },
+            T('account.notices.continue'));
+        noticesActions.appendChild(noticesDone);
+        noticesView.appendChild(noticesActions);
         dialog.appendChild(body);
 
         doc.body.appendChild(backdrop);
@@ -258,10 +570,15 @@
             if (focus) focus.focus();
         }
 
+        // The code survives Back: a first-run code handed over by the setup
+        // page exists nowhere else. A finished setup forgets it.
+        let heldCode = '';
+
         function showCodeForm() {
             showError('');
             showNotice('');
             password.value = '';
+            code.value = heldCode;
             form.replaceWith(codeForm);
             code.focus();
         }
@@ -281,7 +598,119 @@
             pending = value;
             toCode.disabled = value;
             back.disabled = value;
+            toRecovery.disabled = value;
+            passkeyBack.disabled = value;
         }
+
+        // The request options of the waiting sign-in; null once it ended.
+        let passkeyOptions = null;
+        // The code and new passkey of a spend whose answer was lost.
+        let lostSpend = null;
+
+        function showPasskeyError(text, focus) {
+            passkeyError.textContent = text;
+            passkeyError.hidden = !text;
+            recovery.setAttribute('aria-invalid', text && focus === recovery ? 'true' : 'false');
+            if (focus) focus.focus();
+        }
+
+        function showPasskeyForm(options) {
+            passkeyOptions = options;
+            recovery.value = '';
+            recoveryWrap.hidden = true;
+            passkeyButton.textContent = T('signIn.usePasskey');
+            showPasskeyError('');
+            form.replaceWith(passkeyForm);
+            passkeyButton.focus();
+        }
+
+        function leavePasskeyForm(message) {
+            passkeyOptions = null;
+            passkeyForm.replaceWith(form);
+            password.value = '';
+            showError(message || '');
+            (login.value ? password : login).focus();
+        }
+
+        function finishWith(recoveryCode) {
+            if (pending || !passkeyOptions) return Promise.resolve(null);
+            const usingCode = recoveryCode !== undefined;
+            if (usingCode && !String(recoveryCode).trim()) {
+                showPasskeyError(T('signIn.recoveryMissing'), recovery);
+                return Promise.resolve(null);
+            }
+            setPending(true);
+            setBusy(true, passkeyButton, usingCode ? T('signIn.busy') : T('signIn.passkeyBusy'));
+            showPasskeyError('');
+            return finishSignIn(coordinatedFetch, win, passkeyOptions, recoveryCode).then(function (result) {
+                if (result.ok) {
+                    // Signing in with the passkey of a spend whose answer was lost proves the spend.
+                    if (lostSpend && lostSpend.passkeyId && result.passkeyId === lostSpend.passkeyId) {
+                        forgetHandoff(win, lostSpend.code);
+                    }
+                    const notices = result.body && result.body.notices;
+                    if (knownNotices(notices).length) {
+                        showNotices(notices);
+                        return result;
+                    }
+                    // The button stays busy until the page reloads.
+                    reload();
+                    return result;
+                }
+                setPending(false);
+                setBusy(false, passkeyButton);
+                if (result.local) {
+                    // Nothing reached the server: the waiting sign-in still takes an answer.
+                    showPasskeyError(T(result.error === 'passkey_unsupported' ? 'signIn.passkeyUnsupported'
+                        : 'signIn.passkeyCancelled'));
+                    return result;
+                }
+                leavePasskeyForm(messageFor(result));
+                return result;
+            });
+        }
+        let shownVersions = [];
+        function showNotices(notices) {
+            shownVersions = knownNotices(notices).map(function (notice) { return notice.version; });
+            noticeLines(notices).forEach(function (text) { noticesList.appendChild(element(doc, 'li', {}, text)); });
+            passkeyForm.replaceWith(noticesView);
+            noticesTitle.focus();
+        }
+        // The notices stay in Settings when the dismissal fails: the sign-in goes on either way.
+        let dismissing = false;
+        noticesDone.addEventListener('click', function () {
+            if (dismissing) return;
+            dismissing = true;
+            setBusy(true, noticesDone, T('account.notices.dismissing'));
+            function done() { reload(); }
+            postJson(coordinatedFetch, DISMISS_NOTICES_PATH, { versions: shownVersions }).then(done, done);
+        });
+        passkeyForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            if (!recoveryWrap.hidden) finishWith(recovery.value);
+            else finishWith();
+        });
+        toRecovery.addEventListener('click', function () {
+            if (pending) return;
+            recoveryWrap.hidden = false;
+            passkeyButton.textContent = T('signIn.submit');
+            showPasskeyError('');
+            recovery.focus();
+        });
+        passkeyBack.addEventListener('click', function () { if (!pending) leavePasskeyForm(''); });
+
+        function showRecoveryCodes(codes) {
+            while (codesList.firstChild) codesList.removeChild(codesList.firstChild);
+            codes.forEach(function (text) { codesList.appendChild(element(doc, 'li', {}, text)); });
+            codeForm.replaceWith(codesView);
+            codesDone.focus();
+        }
+        codesDone.addEventListener('click', function () {
+            while (codesList.firstChild) codesList.removeChild(codesList.firstChild);
+            codesView.replaceWith(form);
+            showNotice(T('signIn.passwordSet'));
+            login.focus();
+        });
 
         function submitCode() {
             if (pending) return Promise.resolve(null);
@@ -302,27 +731,58 @@
                 return Promise.resolve(null);
             }
             setPending(true);
-            setBusy(true, codeButton, T('signIn.settingPassword'));
+            setBusy(true, codeButton, T('signIn.finishingSetup'));
             showCodeError('');
-            return setPasswordWithCode(coordinatedFetch, code.value, newPassword.value).then(function (result) {
+            const sent = code.value.trim();
+            let spendSent = false;
+            // Kept before the spend is sent: a reload while it commits must not offer the code as unused.
+            function recordSpend(passkeyId) {
+                spendSent = true;
+                rememberLostSpend(win, { code: sent, passkeyId: passkeyId });
+            }
+            return setPasswordWithCode(coordinatedFetch, sent, newPassword.value, win, recordSpend).then(function (result) {
                 setPending(false);
                 setBusy(false, codeButton);
+                if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win, sent);
+                else if (spendSent && result.error !== 'result_lost') forgetLostSpend(win, sent);
+                if (result.error === 'result_lost') {
+                    heldCode = sent;
+                    lostSpend = { code: sent, passkeyId: result.passkeyId };
+                    showSignInForm(T(result.passkeyId ? 'signIn.setupResultLost' : 'signIn.resetResultLost'));
+                    return result;
+                }
                 if (result.ok) {
+                    heldCode = '';
+                    if (result.recoveryCodes && result.recoveryCodes.length) {
+                        [code, newPassword, again].forEach(function (input) { input.value = ''; });
+                        showCodeError('');
+                        showRecoveryCodes(result.recoveryCodes);
+                        return result;
+                    }
                     showSignInForm(T('signIn.passwordSet'));
                     return result;
                 }
-                newPassword.value = '';
-                again.value = '';
-                showCodeError(setupMessageFor(result), result.error === 'password_refused' ? newPassword : code);
+                const keepPassword = result.error === 'passkey_cancelled' || result.error === 'passkey_unsupported'
+                    || result.error === 'passkey_refused';
+                if (!keepPassword) {
+                    newPassword.value = '';
+                    again.value = '';
+                }
+                showCodeError(setupMessageFor(result), result.error === 'password_refused' ? newPassword
+                    : keepPassword ? codeButton : code);
                 return result;
             });
         }
         codeForm.addEventListener('submit', function (event) {
             event.preventDefault();
-            submitCode();
+            void submitCode();
         });
         toCode.addEventListener('click', function () { if (!pending) showCodeForm(); });
-        back.addEventListener('click', function () { if (!pending) showSignInForm(''); });
+        back.addEventListener('click', function () {
+            if (pending) return;
+            heldCode = code.value;
+            showSignInForm('');
+        });
 
         function submit() {
             if (pending) return Promise.resolve(null);
@@ -347,6 +807,12 @@
                     setPending(false);
                     setBusy(false);
                     password.value = '';
+                    if (result && result.step === 'passkey') {
+                        showPasskeyForm(result.options);
+                        if (webAuthn(win)) return finishWith().then(function () { return result; });
+                        showPasskeyError(T('signIn.passkeyUnsupported'));
+                        return result;
+                    }
                     showError(messageFor(result));
                     password.focus();
                     return result;
@@ -354,11 +820,23 @@
         }
         form.addEventListener('submit', function (event) {
             event.preventDefault();
-            submit();
+            void submit();
         });
 
-        login.focus();
-        return { dialog: dialog, submit: submit, submitCode: submitCode };
+        const handedOver = readHandoff(win);
+        lostSpend = handedOver ? readLostSpend(win, handedOver) : null;
+        if (lostSpend) {
+            heldCode = lostSpend.code;
+            showSignInForm(T(lostSpend.passkeyId ? 'signIn.setupResultLost' : 'signIn.resetResultLost'));
+        } else if (handedOver) {
+            heldCode = handedOver;
+            code.value = handedOver;
+            form.replaceWith(codeForm);
+            newPassword.focus();
+        } else {
+            login.focus();
+        }
+        return { dialog: dialog, submit: submit, submitCode: submitCode, finish: finishWith };
     }
 
     /** Shows the dialog once `scope.resolve()` found nobody signed in. */
@@ -377,10 +855,16 @@
         prksSignInMessage: messageFor,
         prksSetupMessage: setupMessageFor,
         prksSetPasswordWithCode: setPasswordWithCode,
+        prksFinishSignIn: finishSignIn,
+        prksSignInNoticeLines: noticeLines,
         prksShowSignIn: showSignIn,
         prksStartSignIn: startSignIn,
     };
     Object.keys(api).forEach(function (k) { root[k] = api[k]; });
+    // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec.
+    root.prksGetPasskey = function (options, signal) { return getPasskey(root, options, signal); };
+    root.prksCreatePasskey = function (options) { return createPasskey(root, options); };
+    root.prksPasskeyFailure = webAuthnFailure;
 
     if (root.document && root.prksBrowserScope) {
         const doc = root.document;

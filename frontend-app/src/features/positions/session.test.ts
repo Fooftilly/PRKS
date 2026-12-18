@@ -206,6 +206,95 @@ describe('Positions route bridge', () => {
     expect(el.textContent).toContain('B')
   })
 
+  it('filters verdicts within one pane and clears a stale choice on refresh', async () => {
+    paintHelpers()
+    const pane = owner()
+    const el = host()
+    const other = host()
+    const rows = [
+      { id: 'A1', name: 'One', kind: 'argument', verdict_id: 'supports', verdict_label: 'Supports' },
+      { id: 'A2', name: 'Two', kind: 'stance', verdict_id: 'prior', verdict_label: 'Prior' },
+      { id: 'A3', name: 'Three', kind: 'argument', verdict_id: 'supports', verdict_label: 'Supports' },
+    ]
+    const position = { id: 'P1', name: 'Test', description: '', arguments: rows }
+    presentPositionDetail({ owner: owner('second'), host: other, position, generation: 1 })
+    const show = (id = 'P1', items = rows) => presentPositionDetail({
+      owner: pane, host: el, position: { ...position, id, arguments: items }, generation: 1,
+    })
+    show()
+    const filters = () => el.querySelectorAll<HTMLButtonElement>('.position-verdicts button')
+    const links = () => el.querySelectorAll('a.prks-research-row')
+    el.querySelector<HTMLButtonElement>('.position-jump')!.click()
+    expect(document.activeElement).toBe(el.querySelector('#prks-position-args-h'))
+    expect(filters()[1]?.textContent).toContain('Supports 2')
+    filters()[2]!.click()
+    await nextTick()
+    expect(links()).toHaveLength(1)
+    expect(links()[0]?.getAttribute('href')).toBe('#/arguments/A2')
+    expect(el.querySelector('#prks-position-args-h')?.parentElement?.querySelector('.research-entity__section-count')?.textContent).toBe('3')
+    expect(filters()[2]?.getAttribute('aria-pressed')).toBe('true')
+    expect(other.querySelectorAll('a.prks-research-row')).toHaveLength(3)
+    filters()[0]!.click()
+    await nextTick()
+    expect(links()).toHaveLength(3)
+    filters()[2]!.click()
+    await nextTick()
+    show('P1', [rows[0]!])
+    await nextTick()
+    expect(filters()).toHaveLength(0)
+    expect(links()).toHaveLength(1)
+    show()
+    expect(links()).toHaveLength(3)
+    filters()[2]!.click()
+    await nextTick()
+    show('P2')
+    await nextTick()
+    expect(links()).toHaveLength(3)
+  })
+
+  it('keeps keyboard focus in the verdicts when a refresh removes the focused one', async () => {
+    paintHelpers()
+    const pane = owner()
+    const el = host()
+    const rows = [
+      { id: 'A1', name: 'One', kind: 'argument', verdict_id: 'supports', verdict_label: 'Supports' },
+      { id: 'A2', name: 'Two', kind: 'argument', verdict_id: 'opposes', verdict_label: 'Opposes' },
+      { id: 'A3', name: 'Three', kind: 'stance', verdict_id: 'prior', verdict_label: 'Prior' },
+    ]
+    const show = (items = rows) => presentPositionDetail({
+      owner: pane, host: el, position: { id: 'P1', name: 'Test', description: '', arguments: items }, generation: 1,
+    })
+    const verdict = (id: string) => el.querySelector<HTMLButtonElement>(`.position-verdicts [data-verdict="${id}"]`)
+    show()
+    verdict('opposes')!.focus()
+    verdict('opposes')!.click()
+    await nextTick()
+    show([rows[0]!, rows[2]!])
+    await nextTick()
+    await nextTick()
+    expect(verdict('opposes')).toBeNull()
+    expect(document.activeElement).toBe(verdict(''))
+    expect(verdict('')!.getAttribute('aria-pressed')).toBe('true')
+
+    show()
+    await nextTick()
+    verdict('prior')!.focus()
+    show([rows[0]!])
+    await nextTick()
+    await nextTick()
+    expect(el.querySelector('.position-verdicts')).toBeNull()
+    expect(document.activeElement).toBe(el.querySelector('#prks-position-args-h'))
+
+    show()
+    await nextTick()
+    const link = el.querySelector<HTMLElement>('a.prks-research-row')!
+    link.focus()
+    show([rows[0]!, rows[2]!])
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(link)
+  })
+
   it('paints detail ready, not-found, and unavailable without fetch', () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

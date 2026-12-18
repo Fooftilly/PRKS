@@ -1,3 +1,8 @@
+<script lang="ts">
+// Each workspace pane can mount a separate Vue root.
+let fileFilterSequence = 0
+</script>
+
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
@@ -7,11 +12,17 @@ import { computed, inject, nextTick, onUpdated, ref, useId, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { useFocusHold } from '../../components/focusHold'
+import { nameFilterKey } from '../name-filter'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import {
   workCardCollectionFingerprint,
+  workCardSearchFields,
   workCardThumbOptions,
   workCardTitle,
   type PrksWorkCardWork,
@@ -58,6 +69,10 @@ watch(modeHost, (host) => {
   window.prksBindWorkBrowseMode?.(host)
 }, { flush: 'post' })
 
+const fileFilterId = `person-linked-files-${++fileFilterSequence}`
+const fileQuery = ref('')
+const fileFilterFocus = useFocusHold()
+const filesHeading = ref<HTMLElement | null>(null)
 const worksHost = ref<HTMLElement | null>(null)
 const draft = ref<PersonFieldDraft>(emptyFields())
 const fieldBaseline = ref<PersonFieldDraft>(emptyFields())
@@ -144,6 +159,7 @@ watch(
   () => person.value?.id || '',
   (id, previous) => {
     if (!previous || id === previous) return
+    fileQuery.value = ''
     resetPending()
   },
 )
@@ -223,6 +239,27 @@ async function onSave(): Promise<void> {
   })
 }
 
+const matchingFiles = computed(() => {
+  const needle = nameFilterKey(fileQuery.value)
+  if (!needle || !person.value) return null
+  // A single Work can appear under several roles. Keep each relationship distinct.
+  return new Set(person.value.works.filter(work => {
+    const fields = workCardSearchFields(personWorkAsCard(work))
+    fields.push(work.subtitle, work.roleType, roleLabel(work.roleType))
+    return fields.some(value => nameFilterKey(String(value ?? '')).includes(needle))
+  }))
+})
+
+function jumpToFiles(): void {
+  filesHeading.value?.focus({ preventScroll: true })
+  filesHeading.value?.scrollIntoView?.({ block: 'start' })
+}
+
+function openOnlyFile(): void {
+  if (matchingFiles.value?.size !== 1) return
+  worksHost.value?.querySelector<HTMLAnchorElement>('[data-file-match] .work-card__link')?.click()
+}
+
 function worksLayout(): string {
   return window.prksWorkBrowseCollectionClass?.() ?? 'card-grid'
 }
@@ -243,6 +280,10 @@ async function onUnlink(workId: string, roleType: string, orderIndex: string, ti
     await intents?.removeWorkRole(current.id, workId, roleType, orderIndex, title)
     if (!viewStill(identity)) return
   })
+}
+
+function unlinkLabel(work: PersonWorkItem): string {
+  return t('people.detail.unlink', { title: workCardTitle(work), role: roleLabel(work.roleType) })
 }
 
 function personWorkAsCard(work: PersonWorkItem): PrksWorkCardWork {
@@ -293,6 +334,14 @@ useWorkCardCollection(worksHost, {
     <template v-else-if="person">
       <div class="prks-page-header page-header page-header--split">
         <h2 class="prks-page-title">{{ displayName }}</h2>
+        <PrksButton
+          v-if="!showForm && person.works.length"
+          icon="files"
+          class="person-files-jump"
+          :title="t('people.detail.linkedFiles')"
+          :aria-label="t('progress.files', { count: person.works.length })"
+          @click="jumpToFiles"
+        >{{ person.works.length }}</PrksButton>
       </div>
       <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id">
         <div class="card-heading-row card-heading-row--wrap">
@@ -448,32 +497,50 @@ useWorkCardCollection(worksHost, {
             class="person-profile__works"
             :class="{ 'person-profile__works--editing': projection.worksEditing }"
             aria-labelledby="person-profile-works-heading"
+            v-on="fileFilterFocus.section"
           >
             <div class="person-profile__works-head">
-              <h2 id="person-profile-works-heading" class="person-profile__works-title">{{ t('people.detail.linkedFiles') }}</h2>
+              <h2 ref="filesHeading" tabindex="-1" id="person-profile-works-heading" class="person-profile__works-title">{{ t('people.detail.linkedFiles') }}</h2>
               <span class="person-profile__works-count">{{ person.works.length }}</span>
-              <PrksButton
-                icon="link"
-                :compact-label="t('people.linkFile')"
-                v-if="!projection.worksEditing"
-                size="sm"
-                data-prks-role="person-mutation-control"
-                @click="linkFile"
-              />
-              <PrksButton
-                v-if="person.works.length || projection.worksEditing"
-                size="sm"
-                class="person-profile__works-action"
-                :icon="projection.worksEditing ? 'check' : 'pencil'"
-                :compact-label="projection.worksEditing ? undefined : t('people.detail.editRelationships')"
-                :data-prks-role="projection.worksEditing ? undefined : 'person-mutation-control'"
-                @click="onToggleWorks"
-              >
-                {{ t('common.action.done') }}
-              </PrksButton>
-              <div v-if="person.works.length" ref="modeHost"></div>
+              <div class="person-files-controls">
+                <PrksButton
+                  icon="link"
+                  :compact-label="t('people.linkFile')"
+                  v-if="!projection.worksEditing"
+                  size="sm"
+                  data-prks-role="person-mutation-control"
+                  @click="linkFile"
+                />
+                <PrksButton
+                  v-if="person.works.length || projection.worksEditing"
+                  size="sm"
+                  class="person-profile__works-action"
+                  :icon="projection.worksEditing ? 'check' : 'pencil'"
+                  :compact-label="projection.worksEditing ? undefined : t('people.detail.editRelationships')"
+                  :data-prks-role="projection.worksEditing ? undefined : 'person-mutation-control'"
+                  @click="onToggleWorks"
+                >
+                  {{ t('common.action.done') }}
+                </PrksButton>
+                <div v-if="person.works.length" ref="modeHost"></div>
+              </div>
             </div>
+            <PrksNameFilter
+              v-if="person.works.length > 2 || fileQuery || fileFilterFocus.held.value"
+              v-model="fileQuery"
+              v-on="fileFilterFocus.filter"
+              :input-id="fileFilterId"
+              class="person-files-filter"
+              :label="t('folders.library.searchFiles')"
+              :placeholder="t('folders.library.searchFiles')"
+              :maxlength="300"
+              @submit="openOnlyFile"
+            />
+            <PrksScopeLine v-if="matchingFiles" :shown="matchingFiles.size" :total="person.works.length" :filter="true" />
             <PrksInlineMessage v-if="!person.works.length">{{ t('people.detail.noWorks') }}</PrksInlineMessage>
+            <PrksInlineMessage v-else-if="matchingFiles?.size === 0">
+              {{ t('folders.recent.noMatch') }}
+            </PrksInlineMessage>
             <div
               v-if="person.works.length"
               ref="worksHost"
@@ -483,26 +550,29 @@ useWorkCardCollection(worksHost, {
               <div
                 v-for="work in person.works"
                 :key="`${work.id}:${work.roleType}:${work.orderIndex}`"
+                v-show="!matchingFiles || matchingFiles.has(work)"
+                :data-file-match="matchingFiles?.has(work) ? '' : undefined"
                 class="person-profile__work-card-wrap"
               >
                 <PrksWorkCard
                   :work="personWorkAsCard(work)"
                   :options="workCardThumbOptions(projection.offlineCached, { subtitle: work.subtitle || undefined })"
                 />
-                <PrksButton
+                <PrksIconButton
                   v-if="projection.worksEditing"
                   variant="ghost"
                   size="sm"
                   class="person-profile__card-unlink"
                   data-prks-role="person-mutation-control"
-                  :aria-label="t('people.detail.unlink', { title: workCardTitle(work), role: roleLabel(work.roleType) })"
+                  :label="unlinkLabel(work)"
+                  :title="unlinkLabel(work)"
                   :busy="actionBusy(`unlink:${work.id}:${work.roleType}`)"
                   :disabled="actionBlocked(`unlink:${work.id}:${work.roleType}`)"
                   :busy-label="t('common.status.removing')"
                   @click="onUnlink(work.id, work.roleType, work.orderIndex, workCardTitle(work))"
                 >
-                  ×
-                </PrksButton>
+                  <PrksIcon name="x" size="nav" />
+                </PrksIconButton>
               </div>
             </div>
           </section>
@@ -511,3 +581,54 @@ useWorkCardCollection(worksHost, {
     </template>
   </div>
 </template>
+
+<style scoped>
+.person-files-jump { flex-shrink: 0; }
+.person-files-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-inline-start: auto;
+}
+.person-profile__works--editing .person-profile__work-card-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-xs);
+  align-items: start;
+}
+.person-profile__works--editing .person-profile__card-unlink {
+  position: static;
+  box-shadow: none;
+  height: auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@container collection (max-width: 30rem) {
+  /* Prioritize the title, year and role above the phone keyboard during lookup. */
+  .work-browse-collection--cards [data-file-match] :deep(.work-card__thumb) { display: none; }
+  .work-browse-collection--cards [data-file-match] :deep(.work-card__body) {
+    gap: var(--space-xs);
+    padding: var(--space-sm);
+  }
+}
+.person-profile__works-title { scroll-margin-top: 7rem; }
+.person-files-filter {
+  margin-bottom: var(--space-sm);
+  max-width: 36rem;
+}
+.person-files-filter :deep(input) {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 48rem), (any-pointer: coarse) {
+  .person-files-filter :deep(input), .person-files-filter :deep(button), .person-files-jump {
+    min-height: 44px;
+  }
+  .person-files-filter :deep(input) { font-size: max(1rem, 16px); }
+  .person-profile__works--editing .person-profile__card-unlink {
+    width: 44px;
+    min-height: 44px;
+  }
+}
+</style>
