@@ -25,7 +25,6 @@ interface StubWindow {
   prksNavigate?: (hash: string, options?: { replace?: boolean; tabId?: string }) => void
   closeModals?: () => void
   parsePersonBirthDeathField?: (text: string) => string | null
-  PERSON_DATE_HELP?: string
   prksCreatePersonDurably?: (payload: { last_name: string; first_name: string }) => Promise<{ entity_id?: string }>
   prksTakePersonIndexCreateTabId?: () => string
   syncPersonAliasesFromNames?: () => void
@@ -77,7 +76,6 @@ describe('create form host', () => {
     delete w.prksNavigate
     delete w.closeModals
     delete w.parsePersonBirthDeathField
-    delete w.PERSON_DATE_HELP
     delete w.prksCreatePersonDurably
     delete w.prksTakePersonIndexCreateTabId
     delete w.syncPersonAliasesFromNames
@@ -435,7 +433,6 @@ describe('create form host', () => {
       if (value === 'bad') return null
       return value
     }
-    w.PERSON_DATE_HELP = 'use a date'
     let created = 0
     w.prksCreatePersonDurably = async (payload) => {
       created += 1
@@ -460,15 +457,25 @@ describe('create form host', () => {
     open(personModal)
     document.getElementById('save-person-btn')?.click()
     await flush()
-    expect(alerts[0]).toContain('Last name is required.')
+    expect(alerts).toEqual([])
+    expect(document.getElementById('person-lname-error')?.textContent).toContain('Last name is required.')
+    expect(document.activeElement?.id).toBe('person-lname')
     expect(created).toBe(0)
 
     const birth = document.getElementById('person-birth-date') as HTMLInputElement
     birth.value = 'bad'
     document.getElementById('save-person-btn')?.click()
     await flush()
-    expect(alerts.at(-1)).toContain('Birth:')
+    expect(alerts).toEqual([])
+    expect(document.activeElement?.id).toBe('person-lname')
+    expect(birth.getAttribute('aria-describedby')).toBe('person-date-help person-birth-date-error')
+    expect(birth.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById('person-birth-date-error')?.textContent).toContain('valid birth date')
     birth.value = ''
+    birth.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(birth.hasAttribute('aria-invalid')).toBe(false)
+    expect(birth.getAttribute('aria-describedby')).toBe('person-date-help')
 
     const first = document.getElementById('person-fname') as HTMLInputElement
     const last = document.getElementById('person-lname') as HTMLInputElement
@@ -514,9 +521,14 @@ describe('create form host', () => {
     open(groupModal)
     document.getElementById('save-group-btn')?.click()
     await flush()
-    expect(alerts[0]).toContain('Group name is required.')
+    expect(alerts).toEqual([])
+    expect(document.getElementById('group-name-error')?.textContent).toContain('Group name is required.')
+    expect(document.activeElement?.id).toBe('group-name')
     const name = document.getElementById('group-name') as HTMLInputElement
     name.value = 'Frankfurt'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(name.hasAttribute('aria-invalid')).toBe(false)
     document.getElementById('save-group-btn')?.click()
     await flush()
     await flush()
@@ -574,7 +586,6 @@ describe('create form host', () => {
     install()
     const w = stubs()
     w.parsePersonBirthDeathField = (text) => text.trim()
-    w.PERSON_DATE_HELP = 'use a date'
     let resolveCreate: (value: { entity_id: string }) => void = () => {}
     let creates = 0
     w.prksCreatePersonDurably = () => {
