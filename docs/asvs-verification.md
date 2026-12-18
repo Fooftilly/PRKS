@@ -518,7 +518,7 @@ added; reassess them then.
 | --- | --- | --- | --- | --- | --- |
 | 14.1.1 | 2 | Verified | Classification in TM §4 | | |
 | 14.1.2 | 2 | Partial | Requirements per class in TM §4; server retention per data class in TM §4.1 (security log, error log, sessions, codes, jobs, staged uploads, backup archives 24 h: `tests/pg/test_backup_entry_points.py`) | Browser retention (#1784) | #1784 |
-| 14.2.1 | 1 | Partial (accepted exception) | PRKS sessions, tokens and credentials never travel in URLs. Search terms and remote image URLs travel in query strings; `no-referrer`, `safe_route` logging and `no-store` contain them, and `docs/https.md` ("Access logs") requires a proxy access log without the query string or raw path | Accepted exception E9 (§4.1) | #1786 |
+| 14.2.1 | 1 | Partial (accepted exception) | PRKS sessions, tokens and credentials never travel in URLs. The backup download names its run by id (`GET /api/backups/download?token=<run id>`): the id grants nothing without a signed-in administrator of that Library with a recent step-up (`archive_for_download`), so it is not a credential. Search terms and remote image URLs travel in query strings; `no-referrer`, `safe_route` logging and `no-store` contain them, and `docs/https.md` ("Access logs") requires a proxy access log without the query string or raw path | Accepted exception E9 (§4.1) | #1786 |
 | 14.2.2 | 2 | Verified | Every answer except a frontend file is sent `Cache-Control: no-store`; `dispatch.finalize` replaces any value a handler set, so no shared cache stores private Library content. Frontend files hold no Library data (T-WEB-3). `tests/test_web_routing.py` (`test_every_private_answer_is_sent_no_store_whatever_its_handler_set`, `test_a_frontend_file_keeps_its_own_cache_policy_and_page_policy`), the live contract check on every answer seen through the PostgreSQL HTTP test clients (`check_private_sent`) | | #1786 |
 | 14.2.3 | 2 | Verified | No trackers; CSP `connect-src 'self'` and YouTube only | | |
 | 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784 |
@@ -871,7 +871,9 @@ terms and the address of a remote image may travel in a query string
 (`GET /api/search?q=`, `GET /api/remote-images?url=`).
 
 - Scope: those query parameters only. No PRKS session, token or credential
-  travels in a URL. A remote image address is the Library's own content: any
+  travels in a URL. The backup run id in `GET /api/backups/download?token=`
+  is not a credential: it grants nothing without that Library's signed-in
+  administrator and a recent step-up. A remote image address is the Library's own content: any
   query it holds, a token of the remote site included, travels in `url=`.
 - Justification: a search and an `<img>` load are reads. A query string lets
   the browser, the service worker and the HTTP cache rules treat them as
