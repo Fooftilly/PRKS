@@ -1799,6 +1799,7 @@ export interface MessageParams {
   'processing.saveAndImport': never
   'progress.empty': never
   'progress.files': { count: number }
+  'progress.filter': never
   'progress.pageTitle': { status: string | number }
   'projects.addPassage.pick': never
   'projects.choosePassage': never

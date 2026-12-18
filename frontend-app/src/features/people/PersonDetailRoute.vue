@@ -22,7 +22,7 @@ import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import {
   workCardCollectionFingerprint,
-  workCardSearchFields,
+  workCardMatchesFilter,
   workCardThumbOptions,
   workCardTitle,
   type PrksWorkCardWork,
@@ -236,9 +236,7 @@ const matchingFiles = computed(() => {
   if (!needle || !person.value) return null
   // A single Work can appear under several roles. Keep each relationship distinct.
   return new Set(person.value.works.filter(work => {
-    const fields = workCardSearchFields(personWorkAsCard(work))
-    fields.push(work.subtitle, work.roleType, roleLabel(work.roleType))
-    return fields.some(value => nameFilterKey(String(value ?? '')).includes(needle))
+    return workCardMatchesFilter(personWorkAsCard(work), needle, [work.subtitle, work.roleType, roleLabel(work.roleType)])
   }))
 })
 
