@@ -112,6 +112,31 @@ describe('Folder Library route lifecycle hardening', () => {
     wrapper.unmount()
   })
 
+  it('keeps keyboard focus in Recently Added after Retry', async () => {
+    sessionStorage.setItem('prks-folder-library-tab', 'recently-added')
+    let fail = true
+    const load = vi.fn(async () => {
+      if (fail) throw new Error('offline boom')
+      return { works: [], offlineCached: false, unavailable: false, generation: 1, pendingGeneration: null }
+    })
+    const contentRoot = document.createElement('div')
+    document.body.appendChild(contentRoot)
+    const wrapper = mountRoute({ contentRoot, intents: { ...baseIntents, loadRecentlyAdded: load } })
+    await flushPromises()
+    const retry = () => wrapper.get<HTMLButtonElement>('[data-prks-role="added-retry"]').element
+    retry().focus()
+    retry().click()
+    await flushPromises()
+    expect(document.activeElement).toBe(retry())
+
+    fail = false
+    retry().click()
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="added-retry"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('#prks-folder-library-recently-added').element)
+    wrapper.unmount()
+  })
+
   it('invalidates pending debounced folder filter persist on clear', async () => {
     vi.useFakeTimers()
     const contentRoot = document.createElement('div')

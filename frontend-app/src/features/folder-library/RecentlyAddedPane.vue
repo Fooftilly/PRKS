@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { useEventListener } from '@vueuse/core'
-import { computed, inject, ref } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
@@ -53,6 +53,25 @@ const collectionClass = computed(() => {
 
 const waitingFirstFetch = computed(() => props.loading && !props.works)
 
+const retryButton = ref<InstanceType<typeof PrksButton> | null>(null)
+let retried = false
+function retry(): void {
+  retried = true
+  emit('retry')
+}
+// A successful Retry removes its button; keep keyboard users in the pane.
+watch(
+  () => props.loading,
+  (loading) => {
+    if (loading || !retried) return
+    retried = false
+    if (document.activeElement && document.activeElement !== document.body) return
+    if (retryButton.value) retryButton.value.focus()
+    else collectionEl.value?.focus()
+  },
+  { flush: 'post' },
+)
+
 function cardContext(work: RecentlyAddedWork): PrksWorkCardOptions {
   const date = recentlyAddedDateLabel(work.created_at)
   if (!date) return {}
@@ -85,15 +104,16 @@ defineExpose({ releaseThumbs: () => release() })
       id="prks-folder-library-recently-added"
       ref="collectionEl"
       :class="collectionClass"
+      tabindex="-1"
     >
       <div v-if="unavailable || waitingFirstFetch" class="added-feedback">
         <PrksInlineMessage status>{{ loading ? t('common.status.loading') : t('folders.recent.unavailable') }}</PrksInlineMessage>
         <PrksButton
           v-if="unavailable"
+          ref="retryButton"
           icon="rotate-ccw"
           data-prks-role="added-retry"
-          :disabled="loading"
-          @click="emit('retry')"
+          @click="retry"
         >{{ t('common.action.retry') }}</PrksButton>
       </div>
       <template v-else>
@@ -139,5 +159,7 @@ defineExpose({ releaseThumbs: () => release() })
   padding-block: var(--space-sm);
 }
 .added-feedback .prks-inline-message { margin: 0; }
-.added-feedback .prks-btn { min-height: 44px; }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .added-feedback .prks-btn { min-height: 44px; }
+}
 </style>
