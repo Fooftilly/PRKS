@@ -382,14 +382,14 @@ useDialogLifecycle({
 
       <div class="form-grid-2 prks-create-grid new-file-classification">
         <div class="prks-field">
-          <label for="work-doc-type-trigger">{{ t('createForms.newFile.docType') }}</label>
+          <label id="work-doc-type-label" for="work-doc-type-trigger">{{ t('createForms.newFile.docType') }}</label>
           <div class="prks-doc-type-menu combobox-container">
             <input id="work-doc-type" type="hidden" value="article">
-            <button id="work-doc-type-trigger" type="button" class="prks-doc-type-menu__trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="work-doc-type-listbox" :aria-label="t('createForms.newFile.docType')">
-              <span class="prks-doc-type-menu__label">{{ t('createForms.newFile.docTypeDefault') }}</span>
+            <button id="work-doc-type-trigger" type="button" class="prks-doc-type-menu__trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="work-doc-type-listbox" aria-labelledby="work-doc-type-label work-doc-type-value">
+              <span id="work-doc-type-value" class="prks-doc-type-menu__label">{{ t('createForms.newFile.docTypeDefault') }}</span>
               <span class="prks-doc-type-menu__caret"><i data-lucide="chevron-down" class="prks-icon" aria-hidden="true"></i></span>
             </button>
-            <div id="work-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox"></div>
+            <div id="work-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox" aria-labelledby="work-doc-type-label"></div>
           </div>
         </div>
         <div class="prks-field">

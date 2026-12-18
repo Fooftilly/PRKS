@@ -72,13 +72,13 @@
     "run": "Look up {{kind}}",
     "note": "Asks {{name}} ({{host}}) once, from PRKS.",
     "review": "{{service}} record for this {{kind}}",
-    "intro": "{{service}} has this record. Choose the fields to copy into the form; nothing is saved until you save the form.",
+    "intro": "Choose fields from {{service}}. Review your changes before saving.",
     "now": "Now: {{value}}",
     "nowEmpty": "Now empty",
     "conflict": "This choice leaves Year {{year}} and Published Date {{date}}, which disagree. Choose a matching pair to copy.",
     "empty": "empty",
-    "copy_one": "Copy {{count}} field",
-    "copy_other": "Copy {{count}} fields",
+    "copy_one": "Apply {{count}} field",
+    "copy_other": "Apply {{count}} fields",
     "discard": "Discard"
   },
   "panel": {
