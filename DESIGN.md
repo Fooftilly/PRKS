@@ -106,7 +106,7 @@ Desktop research applications benefit from discoverability. Keep primary and com
 
 ### Playlists
 
-Playlists use the same directory header as People. Keep item counts separate from titles and preserve the order of the videos. The header and Details share the guarded Edit and Done actions. Save applies to playlist fields. Membership, order and Work title changes have their own actions. In narrow panes, put those controls below the video title so an inline rename can use the same width as the title. Keep the remove action apart from the rename and cancel controls.
+Playlists use the same directory header as People. Keep item counts separate from titles and preserve the order of the videos. The header and Details share the guarded Edit and Done actions. Save applies to playlist fields. Membership, order and Work title changes have their own actions. In narrow panes, put those controls below the video title so an inline rename can use the same width as the title. Keep the remove action apart from the rename and cancel controls. With three or more videos, Move to position moves a video in one step. Up to ten videos show numbered destinations; longer lists use a number field with Earlier and Later steppers and a Move button. After any move, focus stays on the moved video's control.
 
 ### People and profiles
 
