@@ -707,7 +707,7 @@ Focus restoration after close / hide / split / Make main / narrow fallback prefe
 
 Split control: **Split** (no leaf), **Show split** (tree exists but is parked/hidden), **Hide split** (tree visually tiled). Narrow fallback must not show Hide split; it explains that split needs a wider window. The global Split button only ever controls whether the Secondary region as a whole exists/is visible — it never adds another pane; adding panes is always a local Split right/down action on a specific focused leaf.
 
-Tile chrome exists only in tiled mode. Headers keep a stable height. Loading and errors stay inside the route root; the tile shell/header is not torn down. The Work Notes divider (`.work-split-handle`) keeps its nested-content grip and sizing behavior; hover, drag, and keyboard-focus strength match the workspace splitter’s idle-thin / obvious-when-interacting language.
+Tile chrome exists only in tiled mode. Headers keep a stable height. Loading and errors stay inside the route root; the tile shell/header is not torn down. The Work Notes divider (`.work-split-handle`) keeps its nested-content grip and sizing behavior; hover, drag, and keyboard-focus strength match the workspace splitter’s thin-grip / obvious-when-interacting language.
 
 Work notes layout follows that Work’s tile/container width, not a global viewport class that would restyle the other tile.
 
@@ -789,7 +789,9 @@ The root split between Main and Secondary is workspace-owned canonical preferenc
 Divider contract:
 
 - 1px normal separator (`.prks-splitter.prks-splitter--vertical`); a substantially wider invisible pointer hit target via `::after`; `z-index: var(--z-panel)` so the separator stays above adjacent tiles (tiles use `isolation: isolate` so Notes drawer / PDF overlays cannot escape over sibling dividers)
-- idle: almost invisible 1px track; hover / active drag: a centered indicator (`::before`) without changing the grid track; keyboard focus: the same indicator plus a clear `:focus-visible` outline
+- idle: 1px track with a short neutral centre grip (`::before`); hover / active drag: the grip turns accent without changing the grid track; keyboard focus: the same grip plus a clear `:focus-visible` outline
+- on touch screens (`any-pointer: coarse`) the centre grip alone takes a 44 px cross-axis hit area; the rest of the edge stays narrow so controls near it stay reachable. The Work Notes divider gets the same centre hit area
+- a drag keeps the offset between the pointer and the track edge, so grabbing the grip off-centre does not jump the split
 - do not make the divider visually thick just to make it draggable; the visual indicator must not shift pane geometry
 - pointer drag uses `setPointerCapture()` so dragging stays stable while the pointer crosses tile content (PDF viewer, EasyMDE, buttons)
 - `role="separator"`, `tabindex="0"`, `aria-orientation="vertical"`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow`/`aria-valuetext` (whole percentages) kept current on every resize
