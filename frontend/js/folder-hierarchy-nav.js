@@ -139,16 +139,22 @@
                     const trigger = restoreTarget;
                     const { rows, newest } = await loadForPanel(true, trigger);
                     if (!newest || !panelEl || panelEl.hidden || restoreTarget !== trigger) return;
-                    // A background refresh keeps the user typing in the filter.
+                    // A background refresh keeps the user's place: the filter caret, or the focused option.
                     const d = doc();
-                    const typing = d && d.activeElement && d.activeElement.id === FILTER_ID ? d.activeElement : null;
+                    const focused = d ? d.activeElement : null;
+                    const typing = focused && focused.id === FILTER_ID ? focused : null;
                     const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
+                    const picked = focused && optionEls.indexOf(focused) >= 0 ? focused.dataset.folderId || '' : null;
                     renderPanelBody(rows);
-                    const again = typing && d.getElementById(FILTER_ID);
-                    if (again) {
+                    const again = (typing || picked !== null) && d.getElementById(FILTER_ID);
+                    const kept = picked ? optionEls.findIndex(el => el.dataset.folderId === picked) : -1;
+                    if (kept >= 0) {
+                        setActiveOption(kept);
+                    } else if (again) {
+                        // Enter must not open a folder the user never chose.
                         again.focus();
                         try {
-                            again.setSelectionRange(caret[0], caret[1]);
+                            if (caret) again.setSelectionRange(caret[0], caret[1]);
                         } catch (_e) {
                             /* ignore */
                         }

@@ -302,6 +302,35 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         page.keyboard.type("i")
         self.assertEqual(page.locator("#prks-folder-nav-filter").input_value(), "Ethi")
 
+    def test_switcher_keeps_the_keyboard_selected_folder_when_a_structure_change_refreshes_it(self):
+        _server, page, ids = self.start()
+        # The create stays pending, so only it changes the structure.
+        page.route("**/api/sync/operations", lambda route: None)
+        self.open_folder(page, ids["research"])
+        self.open_switcher(page)
+        page.fill("#prks-folder-nav-filter", "e")
+        page.wait_for_function(
+            "() => document.querySelectorAll('#prks-folder-nav-listbox [role=\"option\"]').length >= 3"
+        )
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        first, picked = page.evaluate(
+            """() => [
+                document.querySelector('#prks-folder-nav-listbox [role="option"]').dataset.folderId,
+                document.activeElement.dataset.folderId,
+            ]"""
+        )
+        # The refresh would otherwise focus the open Folder or the first match.
+        self.assertNotIn(picked, (first, ids["research"]))
+        old_list = page.locator("#prks-folder-nav-listbox").element_handle()
+        page.evaluate("() => createFolder('Qq', '')")
+        page.wait_for_function("el => !el.isConnected", arg=old_list)
+        self.assertEqual(page.evaluate("() => document.activeElement?.dataset.folderId"), picked)
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "id => location.hash === '#/folders/' + encodeURIComponent(id)", arg=picked
+        )
+
     def test_switcher_keeps_the_newest_rows_when_an_older_refresh_lands_last(self):
         _server, page, ids = self.start()
         # The creates stay pending, so only they change the structure.
