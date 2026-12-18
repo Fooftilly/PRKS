@@ -8224,7 +8224,7 @@
         "tags": [
           "persons"
         ],
-        "description": "On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache; any other request is served the image uncached.",
+        "description": "On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache. A miss the browser marks as sent by another site (`Sec-Fetch-Site` other than `same-origin` or `none`) is a 404 and fetches nothing. Any other request is served the image uncached.",
         "responses": {
           "200": {
             "description": "The portrait.",
@@ -8260,7 +8260,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No such Person, no image_url, or the image could not be fetched.",
+            "description": "No such Person, no image_url, a miss sent by another site, or the image could not be fetched.",
             "content": {
               "text/plain": {
                 "schema": {
@@ -12190,7 +12190,7 @@
         "tags": [
           "remote-images"
         ],
-        "description": "On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fetches and saves the copy; any other request is served it uncached.",
+        "description": "On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fetches and saves the copy. A miss the browser marks as sent by another site (`Sec-Fetch-Site` other than `same-origin` or `none`) is a 404 and fetches nothing. Any other request is served it uncached.",
         "parameters": [
           {
             "name": "url",
@@ -12263,7 +12263,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "A URL the Library does not name, not public http(s), or a failed fetch (IMAGE_NOT_AVAILABLE).",
+            "description": "A URL the Library does not name, not public http(s), a miss sent by another site, or a failed fetch (IMAGE_NOT_AVAILABLE).",
             "content": {
               "application/json": {
                 "schema": {

@@ -22,13 +22,14 @@ import os
 import shutil
 import tempfile
 from io import BytesIO
-from typing import Any, Optional
+from typing import Any
 from unittest import mock
 from urllib.parse import quote
 
 from backend.domain.maintenance import backup, restore
 from backend.media.person_image import PortraitImage, decode_and_transcode
 from backend.storage.objects import NAMESPACE_PORTRAITS, LocalFilesystemStorage, StorageKey
+from tests.pg.http_fixtures import NOT_PAGE_FETCHES, OTHER_SITE_FETCHES
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from backend.domain.people import person_commands
 from tests.acting_context import current_context
@@ -108,15 +109,17 @@ class PortraitTests(ServerApiTestCase):
         person_id = self.person("Cross", "Portrait", "https://example.invalid/c.jpg")
         before = self.people_files()
         path = f"/api/persons/{quote(person_id)}/profile-image"
-        with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
-            sites: tuple[list[tuple[str, Optional[str]]], ...] = tuple(
-                [("Sec-Fetch-Site", value)] for value in ("cross-site", "same-site", "none", "", None))
-            for headers in (*sites, [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Site", "same-origin")]):
+        with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait) as fetch:
+            for headers in OTHER_SITE_FETCHES:
+                with self.subTest(headers=headers):
+                    self.assertEqual(self.call("GET", path, cookies=self.cookies, headers=headers).status, 404)
+            fetch.assert_not_called()
+            for headers in NOT_PAGE_FETCHES:
                 with self.subTest(headers=headers):
                     served = self.call("GET", path, cookies=self.cookies, headers=headers)
                     self.assertEqual((served.status, served.raw), (200, self.portrait.body))
-                    self.assertIsNone(self.catalogued(person_id)["portrait_locator"])
-                    self.assertEqual(self.people_files(), before)
+            self.assertIsNone(self.catalogued(person_id)["portrait_locator"])
+            self.assertEqual(self.people_files(), before)
             self.assertEqual(self.image(person_id).status, 200)
         self.assertIsNotNone(self.catalogued(person_id)["portrait_locator"])
 

@@ -13,7 +13,6 @@ from __future__ import annotations
 import shutil
 import tempfile
 from io import BytesIO
-from typing import Optional
 from unittest import mock
 from urllib.parse import quote
 
@@ -21,6 +20,7 @@ from backend.domain.maintenance import backup, restore
 from backend.media.person_image import PortraitImage, decode_and_transcode
 from backend.storage.objects import NAMESPACE_REMOTE_IMAGES, LocalFilesystemStorage, StorageKey
 from tests.narrowing import require
+from tests.pg.http_fixtures import NOT_PAGE_FETCHES, OTHER_SITE_FETCHES
 from tests.pg.server_api_fixtures import ServerApiTestCase
 from tests import works_fixtures
 from tests.acting_context import current_context
@@ -120,16 +120,19 @@ class RemoteImageRouteTests(ServerApiTestCase):
         self.assertEqual(self.saved(), set(), "a reader never writes")
 
     def test_only_a_request_from_the_prks_page_saves(self) -> None:
-        with mock.patch(_FETCH, return_value=self.picture):
-            sites: tuple[list[tuple[str, Optional[str]]], ...] = tuple(
-                [("Sec-Fetch-Site", value)] for value in ("cross-site", "same-site", "none", "", None))
-            for headers in (*sites, [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Site", "same-origin")]):
+        path = "/api/remote-images?url=" + quote(THUMB, safe="")
+        with mock.patch(_FETCH, return_value=self.picture) as fetch:
+            for headers in OTHER_SITE_FETCHES:
                 with self.subTest(headers=headers):
-                    served = self.call("GET", "/api/remote-images?url=" + quote(THUMB, safe=""),
-                                       cookies=self.cookies, headers=headers)
+                    served = self.call("GET", path, cookies=self.cookies, headers=headers)
+                    self.assertEqual((served.status, served.body["code"]), (404, "IMAGE_NOT_AVAILABLE"))
+            fetch.assert_not_called()
+            for headers in NOT_PAGE_FETCHES:
+                with self.subTest(headers=headers):
+                    served = self.call("GET", path, cookies=self.cookies, headers=headers)
                     self.assertEqual((served.status, served.raw), (200, self.picture.body))
                     self.assertEqual(served.header("ETag"), [])
-                    self.assertEqual(self.saved(), set(), "only a same-origin request writes")
+            self.assertEqual(self.saved(), set(), "only a same-origin request writes")
             self.assertEqual(self.image(THUMB).status, 200)
         self.assertEqual(self.saved(), {THUMB})
 

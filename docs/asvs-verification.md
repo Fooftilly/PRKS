@@ -123,8 +123,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 45 | 86 | 35 | 166 |
-| Partial | 9 | 32 | 26 | 67 |
+| Verified | 44 | 86 | 35 | 165 |
+| Partial | 10 | 32 | 26 | 68 |
 | Missing | 1 | 1 | 10 | 12 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 2 | 1 | 3 | 6 |
@@ -133,7 +133,7 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 28 rows verified by review only, with no test (5 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-131 are verified (74%). Of the 74
+130 are verified (73%). Of the 74
 applicable Level 3 rows, 35 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -228,7 +228,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.3.3 | 2 | Partial (accepted exception) | Under HTTPS: `__Host-prks_session` and `__Host-prks_login_device`, both `Path=/`, no `Domain`, `Secure`; a bare name is ignored. Only the sign-in handler reads the device cookie. `tests/pg/test_http_session.py` | Plain HTTP on loopback: E1, accepted 2026-12-10 (§4.1) | |
 | 3.3.4 | 2 | Verified | `HttpOnly`; tokens only in `Set-Cookie`, never in a body. `tests/pg/test_http_session.py` | | |
 | 3.3.5 | 3 | Verified (review) | Two cookies, each a fixed name and a 43-character token with fixed attributes (`session.set_cookie`, `secret_tokens.py`), far below 4096 bytes |  |  |
-| 3.4.1 | 1 | Verified | `max-age=31536000; includeSubDomains` on every response PRKS writes over its own TLS; the `400` Uvicorn sends for a request it cannot parse, before PRKS sees it, has none (`docs/https.md`) (`dispatch.HSTS_VALUE`; `tests/pg/test_http_session.py`, `tests/test_web_asgi.py`). Behind a proxy (D4) the proxy sends it: the `docs/https.md` Caddyfile sets the same header, and "Host name and HSTS" states what `includeSubDomains` requires of the names below the PRKS host | | #1786 |
+| 3.4.1 | 1 | Partial | `max-age=31536000; includeSubDomains` on every response PRKS writes over its own TLS (`dispatch.HSTS_VALUE`; `tests/pg/test_http_session.py`, `tests/test_web_asgi.py`). Behind a proxy (D4) the proxy sends it: the `docs/https.md` Caddyfile sets the same header, and "Host name and HSTS" states what `includeSubDomains` requires of the names below the PRKS host | Check the D4 header on a disposable D4 deployment. The `400` Uvicorn sends for a request it cannot parse, before PRKS sees it, has no HSTS: fix it or put an exception to the maintainer | #1786 |
 | 3.4.2 | 1 | Verified (review) | No `Access-Control-Allow-*` header anywhere; cross-origin calls are refused by Origin checks | | |
 | 3.4.3 | 2 | Verified | Global CSP: `object-src 'none'`, `base-uri 'none'`, allowlist (`dispatch.CONTENT_SECURITY_POLICY`). `tests/test_frontend_csp.py` | L3 condition (per-response nonces or hashes; owner #340): **Deferred:** no inline script exists; hash every classic script once the legacy script distribution is retired (#340) | |
 | 3.4.4 | 2 | Partial | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | The row covers every response. Uvicorn's own 400 for an unparsable head (before dispatch, `docs/https.md`) and responses the D4 proxy writes are not covered. Check them on a disposable D4 deployment, or propose an exception for non-renderable error responses | #1786 |
@@ -238,7 +238,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.4.8 | 3 | Verified | `Cross-Origin-Opener-Policy: same-origin` on every page and frontend file (`dispatch.security_headers`); sandboxed answers omit it, since browsers refuse a sandboxed document with COOP. The YouTube player is a frame, not a popup, and the PDF viewer is same-origin, so neither depends on an opener. `tests/pg/test_server_api_freshness.py` (`test_every_kind_of_response_carries_the_security_headers`) | | #1786 |
 | 3.5.1 | 1 | Verified | Origin and `Sec-Fetch-Site` check on every `/api/` mutation, sign-in included (`session.origin_allowed`). `tests/pg/test_http_admission.py`, `test_http_trust.py` | | |
 | 3.5.2 | 1 | N/A | PRKS does not rely on CORS preflight; 3.5.1 applies | | |
-| 3.5.3 | 1 | Verified | Mutations use POST, PUT, PATCH, DELETE. The two GET routes that may fill a derived image cache (`/api/remote-images`, Person `profile-image`) write only for a request the browser marks `Sec-Fetch-Site: same-origin` (`Request.same_origin_fetch`); any other GET, including one without the header, never fills the cache: a saved copy is still served, and a miss serves the fetched bytes without saving them. `SameSite=Strict` also keeps cross-site loads unauthenticated. `tests/pg/test_server_api_remote_images.py` (`test_only_a_request_from_the_prks_page_saves`), `tests/pg/test_server_api_people.py` (`test_only_a_request_from_the_prks_page_fills_the_cache`) | | #1786 |
+| 3.5.3 | 1 | Verified | Mutations use POST, PUT, PATCH, DELETE. The two GET routes that may fill a derived image cache (`/api/remote-images`, Person `profile-image`) write only for a request the browser marks `Sec-Fetch-Site: same-origin` (`Request.same_origin_fetch`). A miss the browser marks as sent by another site (`cross-site`, `same-site`, or more than one value) is a `404` and fetches nothing (`Request.other_site_fetch`). A GET marked `none` (the user's own navigation) or without the header (a browser without Fetch Metadata) never fills the cache: a saved copy is still served, and a miss serves the fetched bytes without saving them. `SameSite=Strict` also keeps cross-site loads unauthenticated. `tests/pg/test_server_api_remote_images.py` (`test_only_a_request_from_the_prks_page_saves`), `tests/pg/test_server_api_people.py` (`test_only_a_request_from_the_prks_page_fills_the_cache`) | | #1786 |
 | 3.5.4 | 2 | Partial | PRKS serves from the origin root and has no sub-path mode. `docs/https.md` ("Host name and HSTS") requires a host name of its own and forbids routing other paths of it to another application | Check the documented configuration on a disposable D4 deployment | #1786 |
 | 3.5.5 | 2 | Verified (review) | Only `BroadcastChannel`, `MessageChannel` and the service worker (same origin); handlers check message shape | | |
 | 3.5.6 | 3 | Verified (review) | No JSONP: JSON responses are `application/json` and no route reads a callback parameter (`backend/web/http.py`) |  |  |
@@ -870,8 +870,9 @@ host only.
 terms and the address of a remote image may travel in a query string
 (`GET /api/search?q=`, `GET /api/remote-images?url=`).
 
-- Scope: those query parameters only. No session, token or credential ever
-  travels in a URL.
+- Scope: those query parameters only. No PRKS session, token or credential
+  travels in a URL. A remote image address is the Library's own content: any
+  query it holds, a token of the remote site included, travels in `url=`.
 - Justification: a search and an `<img>` load are reads. A query string lets
   the browser, the service worker and the HTTP cache rules treat them as
   reads. An image element cannot send a body.
@@ -902,7 +903,7 @@ implementation work.
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1), database password expiry with start reports and warnings (13.3.4), long-lived database passwords (E16 accepted 2026-12-16, 13.2.1), secret files with optional external managers (E17 accepted 2026-12-16, 13.3.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.1, 13.3.2, 13.3.4, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-DB-5, T-SEC-1, T-SUP-3 | #1789 | P1 |
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
-| 7 | Response cache and file delivery policy. Done: `no-store` on every private answer (14.2.2, 14.3.2), `sandbox` and `attachment` for data and raw files (3.2.1, 5.4.1), `charset` (4.1.1), served file types and 404 for unknown file paths (13.4.7, 14.2.5), HSTS `includeSubDomains` (3.4.1), COOP and CORP (3.4.8, 3.5.8), image cache filled only by same-origin requests (3.5.3), host name, redirect and access log guidance for the proxy. Open: an end-to-end D4 check, and the browser feature list with the behaviour without each (3.1.1, 3.7.5) | 3.1.1, 3.4.4, 3.4.6, 3.5.4, 3.7.5, 4.1.2, 4.2.1, 12.2.1 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 7 | Response cache and file delivery policy. Done: `no-store` on every private answer (14.2.2, 14.3.2), `sandbox` and `attachment` for data and raw files (3.2.1, 5.4.1), `charset` (4.1.1), served file types and 404 for unknown file paths (13.4.7, 14.2.5), HSTS `includeSubDomains` (3.4.1), COOP and CORP (3.4.8, 3.5.8), image cache filled only by same-origin requests (3.5.3), host name, redirect and access log guidance for the proxy. Open: an end-to-end D4 check, HSTS on the Uvicorn `400` (3.4.1), and the browser feature list with the behaviour without each (3.1.1, 3.7.5) | 3.1.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 3.7.5, 4.1.2, 4.2.1, 12.2.1 | T-WEB-3, T-WEB-4 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7), in-app security notices to the account holder (6.3.5, 6.3.7). field validation refusals (`invalid_input`, 16.3.3), PostgreSQL TLS failures (`database_tls`, 16.3.4), a deployment without forwarding (E19 accepted 2026-12-17, 16.4.3), operational lines as JSON with the request or job account and Library (16.2.1, 16.2.4) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
@@ -1007,7 +1008,7 @@ personal.
 - No browser was driven. Rows on the UI (6.2.6, 6.2.7, 3.2.2) come from
   code review; 7.4.4 has component tests, not a browser run.
 - The reverse proxy chain (D4) and the operator's certificate were not
-  tested (3.4.4, 3.4.6, 3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.2.2). 12.2.2 stays
+  tested (3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.2.2). 12.2.2 stays
   Not verified; the others stay Partial. These rows stay Partial until a disposable
   D4 deployment is checked end to end.
 - TLS results (§2.2) are from the build container's OpenSSL, not the

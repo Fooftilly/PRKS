@@ -251,13 +251,16 @@ Search terms and the address of a remote image travel in the query string
 (`GET /api/search?q=`, `GET /api/remote-images?url=`). PRKS logs routes as
 templates without the query string. A proxy access log MUST do the same.
 The Caddy example writes no access log, because it has no `log` directive.
-To keep one, remove the query string from the logged URI:
+To keep one, remove the query string from the logged URI and drop the logged
+headers: a `Referer` from another page can carry a query too.
 
 ```caddyfile
 prks.example.org {
 	log {
 		format filter {
 			request>uri regexp \?.*$ ""
+			request>headers delete
+			resp_headers delete
 		}
 	}
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
