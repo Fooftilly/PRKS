@@ -42,7 +42,12 @@ from tests.e2e.policy import (
 )
 from tests.e2e import coverage_map, server_zygote
 from tests.install_tree import install_tree
-from tests.e2e.postgres_identity import provision_library, provision_unconfigured, seed_postgres_library
+from tests.e2e.postgres_identity import (
+    SESSION_HOST,
+    provision_library,
+    provision_unconfigured,
+    seed_postgres_library,
+)
 from backend.runtime.startup_profile import PROFILE_ENV as CHILD_STARTUP_PROFILE_ENV, parse_records
 
 if TYPE_CHECKING:
@@ -1164,7 +1169,9 @@ class AppServer:
         self.storage_root = os.path.join(self._tmpdir.name, "storage")
         os.mkdir(self.storage_root)
         self.port = find_free_port()
-        self.origin = "http://%s:%s" % (HOST, self.port)
+        self._auth = auth
+        self._first_run = bool(first_run)
+        self.origin = self._origin()
         self.ids = {}
         self.proc = None
         self._stdout_path = os.path.join(self._tmpdir.name, "server.stdout")
@@ -1184,11 +1191,9 @@ class AppServer:
         # The test's own handle on this Library (tests/e2e/library_store.py),
         # closed before the database is dropped.
         self._library_store = None
-        self._auth = auth
         self._members = tuple(members)
         # `first_run=True`: a database with no instance, so the server starts
         # in browser setup (#612) and is ready once /api/setup answers.
-        self._first_run = bool(first_run)
         if self._first_run and (seed_fn is not None or auth is not None or members):
             raise ValueError("a first-run server has no seed, auth mode or members: setup creates the owner")
         # `choosable=True` (first run only): the server runs without
@@ -1200,6 +1205,11 @@ class AppServer:
         if self._choosable and not self._first_run:
             raise ValueError("only a first-run server can still choose its folder")
         self.config_file = os.path.join(self._tmpdir.name, "config", "config.json")
+
+    def _origin(self) -> str:
+        """Where the browser opens this server; accounts that sign in need a host name a passkey accepts."""
+        host = SESSION_HOST if self._auth == "session" or self._first_run else HOST
+        return "http://%s:%s" % (host, self.port)
 
     def start(self):
         # The test this server belongs to, for the coverage map: its
@@ -1280,7 +1290,7 @@ class AppServer:
                     # Only a genuine bind conflict earns another port. Any other
                     # startup failure is reported as itself.
                     self.port = find_free_port()
-                    self.origin = "http://%s:%s" % (HOST, self.port)
+                    self.origin = self._origin()
                     continue
                 self._drop_library()
                 self._tmpdir.cleanup()

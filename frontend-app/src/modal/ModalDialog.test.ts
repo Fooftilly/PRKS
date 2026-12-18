@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
-import { h } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h, nextTick, ref } from 'vue'
 import ModalDialog from './ModalDialog.vue'
 import {
   dialogState,
@@ -82,6 +82,65 @@ describe('ModalDialog', () => {
     restoreDialog('a-modal')
     expect(a.classList.contains('hidden')).toBe(false)
     expect(a.dataset.prksOpenGeneration).toBe('2')
+  })
+
+  it.each(['input', 'button'])('reveals an active %s on keyboard resize only while its dialog is open', (tag) => {
+    let resize = () => {}
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback }
+      observe() {}
+      disconnect = disconnect
+    })
+    try {
+      const wrapper = mount(ModalDialog, {
+        props: { id: 'fit-modal', title: 'Test', fitViewport: true },
+        slots: { default: () => h(tag, { class: 'fit-target' }) },
+        attachTo: document.body,
+      })
+      showDialog('fit-modal')
+      const field = wrapper.get('.fit-target').element as HTMLElement
+      const reveal = vi.fn()
+      field.scrollIntoView = reveal
+      field.focus()
+      expect(reveal).not.toHaveBeenCalled()
+      vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 200, 80, 44))
+      resize()
+      expect(reveal).toHaveBeenCalledTimes(1)
+      hideDialogs()
+      resize()
+      expect(reveal).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+      expect(disconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reveals the focused field when content above it grows in a body at its height limit', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0) as unknown as number)
+    try {
+      const prompt = ref('Pick a target.')
+      const wrapper = mount(ModalDialog, {
+        props: { id: 'fit-modal', title: 'Test', fitViewport: true },
+        slots: { default: () => [h('p', prompt.value), h('input', { class: 'fit-target' })] },
+        attachTo: document.body,
+      })
+      showDialog('fit-modal')
+      const field = wrapper.get('.fit-target').element as HTMLElement
+      const reveal = vi.fn()
+      field.scrollIntoView = reveal
+      field.focus()
+      vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 200, 80, 44))
+      prompt.value = 'Merging moves every link, file and note into the target. '.repeat(3)
+      await nextTick()
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      expect(reveal).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' })
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('asks the classic close path from its close button', () => {

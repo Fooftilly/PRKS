@@ -54,13 +54,18 @@ DEPLOYMENT_FILES = frozenset({
     "docker-build.sh",
     "docker-compose.yml",
     "docker-entrypoint.sh",
+    "docs/security-events.md",
     "scripts/ci/check_runtime_smoke.py",
     "scripts/ci/deploy_scope.py",
     "scripts/ci/disposable_tls.sh",
+    "scripts/ci/passkey_client.py",
+    "scripts/ci/passkey_client.sh",
+    "scripts/ci/pull_postgres.sh",
     "scripts/ci/runtime_smoke.sh",
     "scripts/ci/docs_only.py",
     "scripts/ci/test_postgres_compose.sh",
     "scripts/release/upgrade_check.sh",
+    "tests/software_authenticator.py",
 })
 DEPLOYMENT_DIRS = ("docker/",)
 _UNBOUNDED = frozenset("*?[$")
