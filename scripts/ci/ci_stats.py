@@ -27,6 +27,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import gzip
 import io
 import json
@@ -167,9 +168,19 @@ class _Metered:
         if self.left <= 0:
             raise ApiError(0, method, path, "the day's request budget is spent", kind="budget")
         before = _sent(self._client)
+        transport = getattr(self._client, "reader", None)
+        policy = getattr(transport, "policy", None)
+        if before is not None and isinstance(policy, github_api.Policy):
+            # The read transport retries inside one call: cap its attempts at what this budget has left.
+            cap = before + self.left
+            if policy.request_budget is not None:
+                cap = min(cap, policy.request_budget)
+            transport.policy = dataclasses.replace(policy, request_budget=cap)
         try:
             return self._client.request(method, path, body)
         finally:
+            if isinstance(policy, github_api.Policy):
+                transport.policy = policy
             after = _sent(self._client)
             self.left -= max(1, after - before) if before is not None and after is not None else 1
 
@@ -191,6 +202,7 @@ class _Reserved:
     def __init__(self, client: GitHubClient, reserve: int) -> None:
         self._client = client
         self._reserve = reserve
+        self.reader = client.reader
         self.usage = client.usage
         self.reached = False
 

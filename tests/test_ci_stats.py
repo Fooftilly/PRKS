@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import email.message
 import gzip
 import io
 import json
@@ -12,6 +13,7 @@ import subprocess
 import tempfile
 import types
 import unittest
+import urllib.error
 from datetime import UTC, date, datetime, timedelta
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -21,7 +23,7 @@ from urllib.parse import unquote
 
 import yaml
 
-from scripts.ci import ci_stats
+from scripts.ci import ci_stats, github_api
 from scripts.ci.ci_stats import (
     collect_day,
     day_paths,
@@ -289,6 +291,31 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(caught.exception.kind, "budget")
         with self.assertRaises(ApiError):
             reader({"id": 2})
+
+    def test_the_last_allowed_request_is_not_retried_past_the_budget(self):
+        sent: list[str] = []
+
+        def server(request: Any, timeout: float) -> Any:
+            sent.append(request.full_url)
+            if len(sent) < 3:
+                raise urllib.error.HTTPError(request.full_url, 502, "bad gateway", email.message.Message(),
+                                             io.BytesIO(b"{}"))
+            answer = io.BytesIO(json.dumps({"total_count": 1, "jobs": [{"id": 1}]}).encode())
+            answer.status, answer.headers = 200, email.message.Message()  # type: ignore[attr-defined]
+            return answer
+
+        client = ci_stats.GitHubClient("token", REPO, policy=github_api.Policy(base_delay=0))
+        client.reader._opener = server
+        client.reader._sleep = lambda seconds: None
+        reader = ci_stats._Reader(client, 1)
+        with self.assertRaises(ApiError) as caught:
+            reader({"id": 1})
+        self.assertEqual(caught.exception.kind, "budget")
+        self.assertEqual(len(sent), 1)
+        self.assertIsNone(client.reader.policy.request_budget)
+        with self.assertRaises(ApiError):
+            reader({"id": 1})
+        self.assertEqual(len(sent), 1)
 
     def _classic(self, second_created: str) -> tuple[dict[int, dict[str, Any]], dict[str, Any], FakeGitHub]:
         classic = "e2e-classic-distribution-gate.yml"
