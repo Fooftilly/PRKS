@@ -145,11 +145,15 @@
                     const typing = focused && focused.id === FILTER_ID ? focused : null;
                     const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
                     const picked = focused && optionEls.indexOf(focused) >= 0 ? focused.dataset.folderId || '' : null;
+                    const scrolled = listboxEl ? listboxEl.scrollTop : 0;
                     renderPanelBody(rows);
                     const again = (typing || picked !== null) && d.getElementById(FILTER_ID);
                     const kept = picked ? optionEls.findIndex(el => el.dataset.folderId === picked) : -1;
                     if (kept >= 0) {
                         setActiveOption(kept);
+                        // The new list starts at the top; keep the user's place and the focused row in view.
+                        if (listboxEl) listboxEl.scrollTop = scrolled;
+                        optionEls[kept].scrollIntoView({ block: 'nearest' });
                     } else if (again) {
                         // Enter must not open a folder the user never chose.
                         again.focus();
