@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -37,7 +37,17 @@ function stateLabel(state: StateChoice): string {
 const availableStates = computed(() => PROJECT_STATES.filter(state => projects.value.some(item => item.state === state)))
 const choices = computed<StateChoice[]>(() => ['all', ...availableStates.value])
 watch(availableStates, (states) => {
-  if (states.length < 2 || (selectedState.value !== 'all' && !states.includes(selectedState.value))) selectedState.value = 'all'
+  const stale = selectedState.value !== 'all' && !states.includes(selectedState.value)
+  if (states.length >= 2 && !stale) return
+  selectedState.value = 'all'
+  // The focused choice can leave with its state, or the whole group can.
+  const group = document.getElementById(stateGroupId)
+  if (!group?.contains(document.activeElement)) return
+  void nextTick(() => {
+    const target = document.getElementById(stateGroupId)?.querySelector<HTMLInputElement>('input[value="all"]')
+      ?? document.getElementById('prks-project-search')
+    target?.focus()
+  })
 })
 
 const rootEl = ref<HTMLElement | null>(null)
@@ -174,13 +184,11 @@ function onCreate(): void {
 }
 .project-states :deep(.prks-segmented__btn) {
   flex: 1 1 auto;
-  min-width: 44px;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .project-states :deep(.prks-segmented__btn) { min-width: 44px; }
 }
 @container prks-directory (max-width: 40rem) {
   .project-states :deep(.prks-choice-group) { width: 100%; }
-  .prks-directory-header__tools :deep(input) {
-    font-size: max(1rem, 16px);
-    outline-offset: -2px;
-  }
 }
 </style>

@@ -993,7 +993,7 @@ describe('Research Projects session', () => {
 
 
   it('combines project state with text search and clears stale filters when the list changes', async () => {
-    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase())
+    vi.stubGlobal('prksNameFilterKey', (value: string) => value.toLowerCase())
     vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
     const base = { ...detail(1), question_count: 0, open_question_count: 0, open_problem_count: 0, link_count: 0 }
     const projects = [
@@ -1025,10 +1025,12 @@ describe('Research Projects session', () => {
     await flush()
     expect(input.value).toBe('Atlas')
     expect(el.querySelector('[data-research-search-clear]')).not.toBeNull()
+    radios[2].focus()
     projects.shift()
     await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.list() })
     await flush()
     expect(el.querySelector('.project-states')).toBeNull()
+    expect(document.activeElement).toBe(input)
     expect(input.value).toBe('Atlas')
     expect(el.querySelector('[data-prks-role="project-row"]')?.textContent).toContain('Atlas')
   })
