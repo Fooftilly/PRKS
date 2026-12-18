@@ -145,7 +145,7 @@ function stackedBars(parent, days, series, unit, changes, labels, extra) {
       const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, rx: 2, fill: s.color || COLORS[k] }, svg);
       rect.addEventListener("pointermove", event => showTip(event, (labels || days)[i], [
         [s.label, fmt(v, 0)], ["total", fmt(totals[i], 0)],
-        ...(extra && extra.values[i] ? [[extra.label, fmt(extra.values[i], 0)]] : [])]));
+        ...(extra && extra.values[i] != null ? [[extra.label, fmt(extra.values[i], 0)]] : [])]));
       rect.addEventListener("pointerleave", hideTip);
       base += v;
     });

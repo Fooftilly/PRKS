@@ -203,6 +203,25 @@ class MeasureTests(unittest.TestCase):
         self.assertEqual(site.minutes_by_group({date(2026, 12, 16): {"workflows": {}}})["all"]["2026-12-16"],
                          {"useful": 0, "waste": 0, "failures": 0, "unclassified": 0, "unmeasured": 0})
 
+    def test_a_skipped_run_costs_zero_minutes(self):
+        rollups = {date(2026, 12, 16): {"workflows": {"e2e-gate.yml": {
+            "runs": 1, "jobs_read": 0, "runner_minutes": 0.0, "minutes_by_class": {},
+            "conclusions": {"skipped": 1}}}}}
+        self.assertEqual(site.minutes_by_group(rollups)["all"]["2026-12-16"],
+                         {"useful": 0, "waste": 0, "failures": 0, "unclassified": 0, "unmeasured": 0})
+
+    def test_a_short_window_still_reads_the_queue_from_the_day_before(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, out = Path(tmp, "data"), Path(tmp, "site")
+            late = _run("test-gate.yml", "a", "2026-12-15T23:50:00Z", "2026-12-16T00:10:00Z",
+                        jobs=[{"started": "2026-12-16T00:01:00Z", "queue_s": 600}])
+            BuildTests._store(BuildTests(), data, "2026-12-15", [late], {})
+            BuildTests._store(BuildTests(), data, "2026-12-16", [], {})
+            self.assertEqual(site.main(["build", "--data", str(data), "--out", str(out), "--days", "1"]), 0)
+            queue = json.loads((out / "data.json").read_text(encoding="utf-8"))["queue"]
+        self.assertEqual(queue["days"], 1)
+        self.assertEqual(queue["hours"][0]["jobs"], 1)
+
     def test_a_passed_e2e_run_of_unknown_plan_is_counted(self):
         runs = [_run("e2e-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:30:00Z", kind="full"),
                 _run("e2e-gate.yml", "b", "2026-12-16T11:00:00Z", "2026-12-16T11:30:00Z", kind=None)]

@@ -199,8 +199,18 @@ class WorkflowSupplyChainTests(unittest.TestCase):
         self.assertEqual(job["steps"][0]["with"], {"artifact_name": "github-pages"})
         upload = [step for step in self.workflows[name]["jobs"]["site"]["steps"]
                   if step.get("uses", "").startswith("actions/upload-pages-artifact@")]
-        self.assertEqual([step["with"]["name"] for step in upload], ["github-pages"])
+        self.assertEqual([(step["with"]["name"], step["with"]["path"]) for step in upload],
+                         [("github-pages", "${{ runner.temp }}/site/")])
         self.assertEqual(job["needs"], "site")
+
+    def test_only_the_pages_job_writes_to_pages(self):
+        writers = set()
+        for name, workflow in self.workflows.items():
+            for job_name, job in workflow["jobs"].items():
+                permissions = job.get("permissions", workflow.get("permissions"))
+                if permissions == "write-all" or (isinstance(permissions, dict) and permissions.get("pages") == "write"):
+                    writers.add((name, job_name))
+        self.assertEqual(writers, {PAGES_JOB})
 
     def test_release_files_are_attested_before_they_are_published(self):
         name, job_name = ATTESTING_JOB

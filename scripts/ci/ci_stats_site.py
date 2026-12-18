@@ -173,7 +173,9 @@ def minutes_by_group(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dic
                 "failures": sum(minutes.get(name, 0.0) for name in FAILURES),
             }
             groups["unclassified"] = max(0.0, float(entry.get("runner_minutes") or 0.0) - sum(minutes.values()))
-            runs, measured = int(entry.get("runs") or 0), int(entry.get("jobs_read") or 0)
+            # A skipped run started no job, so its cost is known: zero.
+            skipped = int((entry.get("conclusions") or {}).get("skipped") or 0)
+            runs, measured = int(entry.get("runs") or 0) - skipped, int(entry.get("jobs_read") or 0)
             found[workflow][day.isoformat()] = _day_minutes(groups, runs, measured)
             for key, value in groups.items():
                 total[key] += value
@@ -258,13 +260,16 @@ def reliability(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str
 
 def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]]) -> dict[str, Any]:
     window = [last - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
+    queue_days = min(QUEUE_DAYS, days)
+    queue_first = last - timedelta(days=queue_days - 1)
+    # Runs are stored by creation day: a job that starts in the queue window can belong to the day before.
+    _, before = read_days(data, [queue_first - timedelta(days=1)])
     rollups, runs_by_day = read_days(data, window)
     all_runs = [run for day in sorted(runs_by_day) for run in runs_by_day[day]]
     # A capped listing can miss a push's gate run, so its waits would be short.
     listed = {day.isoformat() for day, rollup in rollups.items() if not rollup.get("gaps", {}).get("capped", True)}
-    queue_first = last - timedelta(days=QUEUE_DAYS - 1)
-    near = [run for day in sorted(runs_by_day) if day >= queue_first - timedelta(days=1)
-            for run in runs_by_day[day]]
+    near = [run for day, runs in sorted({**before, **runs_by_day}.items()) if day >= queue_first - timedelta(days=1)
+            for run in runs]
     first = window[0].isoformat()
     return {
         "schema": SCHEMA,
@@ -276,7 +281,7 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
         "gates": list(CI_WORKFLOWS),
         "waits": push_waits(all_runs, (last - timedelta(days=RECENT_DAYS - 1)).isoformat(), listed),
         "minutes": minutes_by_group(rollups),
-        "queue": {"days": QUEUE_DAYS, "hours": queue_by_hour(near, queue_first, last)},
+        "queue": {"days": queue_days, "hours": queue_by_hour(near, queue_first, last)},
         "plans": e2e_plans(runs_by_day),
         "triggers": triggers(rollups),
         "pushes_per_pr": pushes_per_pr(all_runs),
