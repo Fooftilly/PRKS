@@ -23,19 +23,13 @@ from backend.api.common import objects
 from backend.api.persons import image_response
 from backend.runtime.log_safety import safe_log_id
 from backend.media.person_image import fetch_and_prepare
-from backend.api_contract.operation import BINARY, IF_NONE_MATCH, Header, Operation, Param, Reply, error, ok
+from backend.api_contract.operation import ATTACHMENT, BINARY, IF_NONE_MATCH, Header, Operation, Param, Reply, error, ok
 from backend.web.http import Request, Response, json_response, not_modified
 from backend.web.routing import route
 
 LOGGER = logging.getLogger("prks.server")
 
 PATH = "/api/remote-images"
-# A saved copy is revalidated on each use against its hash (``ETag``), so a
-# restore or a repaired copy that names other bytes for the URL is seen at
-# once; an unchanged copy costs a 304.
-SAVED_CACHE_CONTROL = "private, no-cache"
-# An uncached copy (a reader, a fenced fill) is fetched again after an hour.
-UNCACHED_MAX_AGE = 3600
 
 
 def _prepare(url: str) -> Any:
@@ -52,11 +46,11 @@ def _unavailable(req: Request) -> Response:
 
 
 def _saved(req: Request, copy: Mapping[str, Any]) -> Response:
-    """A saved copy, validated by its hash: a 304 when the browser holds those bytes."""
+    """A saved copy, validated by its hash: a 304 when the client holds those bytes."""
     etag = '"%s"' % copy["sha256"]
     if req.if_none_match(etag):
-        return not_modified(etag, SAVED_CACHE_CONTROL, vary=False)
-    return image_response(copy["body"], copy["subtype"], cache_control=SAVED_CACHE_CONTROL, etag=etag)
+        return not_modified(etag, vary=False)
+    return image_response(copy["body"], copy["subtype"], etag=etag)
 
 
 def remote_image(req: Request) -> Response:
@@ -84,23 +78,21 @@ def remote_image(req: Request) -> Response:
         if prepared is None:
             LOGGER.info("remote_image_unavailable request_id=%s", safe_log_id(req.request_id))
             return _unavailable(req)
-        return image_response(prepared.body, prepared.subtype, max_age=UNCACHED_MAX_AGE)
+        return image_response(prepared.body, prepared.subtype)
     if fresh is None:
         LOGGER.info("remote_image_unavailable request_id=%s", safe_log_id(req.request_id))
         return _unavailable(req)
     if "sha256" in fresh:
         return _saved(req, fresh)
-    return image_response(fresh["body"], fresh["subtype"], max_age=UNCACHED_MAX_AGE)
+    return image_response(fresh["body"], fresh["subtype"])
 
 
 ROUTES = (
     route("GET", PATH, remote_image, contract=Operation(
         "getRemoteImage", "The Library's saved copy of a remote image it names", "remote-images",
-        {200: ok(BINARY, "The image (saved copies revalidate by ETag; an uncached copy may be kept an hour).",
-                 media_type=("image/jpeg", "image/webp"),
-                 headers={"Cache-Control": Header("private, no-cache or private, max-age=3600."),
-                          "ETag": Header("The saved copy's SHA-256, when saved.")}),
-         304: Reply("The browser holds the saved copy's bytes.", headers={"ETag": Header("Its SHA-256.")}),
+        {200: ok(BINARY, "The image.", media_type=("image/jpeg", "image/webp"),
+                 headers={**ATTACHMENT, "ETag": Header("The saved copy's SHA-256, when saved.")}),
+         304: Reply("The client holds the saved copy's bytes.", headers={"ETag": Header("Its SHA-256.")}),
          404: error("A URL the Library does not name, not public http(s), or a failed fetch "
                     "(IMAGE_NOT_AVAILABLE).")},
         params=(Param("url", required=True, description="The image's http(s) URL as the Library names it."),

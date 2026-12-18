@@ -32,7 +32,7 @@ command ran; nothing was changed, and the same request can be sent again).
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import Any
 
 from backend.api_contract.members import (
     CreateMemberRequest,
@@ -60,19 +60,18 @@ def _refusal(req: Request, exc: Any) -> Response:
     return json_response(req, exc.status, answer)
 
 
-def _answer(req: Request, status: int, fn: Callable[[], dict[str, Any]], *,
-            cache_control: Optional[str] = None) -> Response:
+def _answer(req: Request, status: int, fn: Callable[[], dict[str, Any]]) -> Response:
     from backend.domain.identity.members import MemberRefused
 
     try:
-        return json_response(req, status, fn(), cache_control=cache_control)
+        return json_response(req, status, fn())
     except MemberRefused as exc:
         return _refusal(req, exc)
 
 
 def _fresh_or_replayed(req: Request, fn: Callable[[], dict[str, Any]]) -> Response:
-    """201 with the code; 200 with the recorded answer, without it, for a replay. Never stored by a cache."""
-    response = _answer(req, 201, fn, cache_control="no-store")
+    """201 with the code; 200 with the recorded answer, without it, for a replay."""
+    response = _answer(req, 201, fn)
     if response.status == 201 and req.keyed.replayed:
         response.status = 200
     return response
