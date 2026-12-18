@@ -181,8 +181,13 @@ prks.example.org {
 
 http://prks.example.org {
 	@api path /api /api/*
-	respond @api 403
-	redir https://{host}{uri} 308
+	# handle blocks are exclusive; bare redir would run before respond.
+	handle @api {
+		respond 403
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
 }
 ```
 
