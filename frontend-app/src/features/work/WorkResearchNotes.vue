@@ -24,12 +24,49 @@ const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf')
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
 
-// The workspace size stays the same when the editor covers the PDF, so
-// its resize observer cannot invalidate CodeMirror's cached line widths.
-watch(writing, () => {
+interface NotesCodeMirror {
+  refresh(): void
+  getScrollInfo(): { top: number }
+  lineAtHeight(height: number, mode: 'local'): number
+  heightAtLine(line: number, mode: 'local'): number
+  scrollTo(x: number | null, y: number): void
+}
+
+function notesCodeMirror(): NotesCodeMirror | null {
   const wrap = field.value?.closest('.work-notes-editor-wrap')
-  const editor = wrap?.querySelector<HTMLElement & { CodeMirror?: { refresh(): void } }>('.CodeMirror')
-  editor?.CodeMirror?.refresh()
+  return wrap?.querySelector<HTMLElement & { CodeMirror?: NotesCodeMirror }>('.CodeMirror')?.CodeMirror ?? null
+}
+
+// Rewrapping moves every line, so keep the top visible line where it was, at the same
+// fraction of its height. The workspace size does not change when the editor covers
+// the PDF, so its resize observer cannot refresh CodeMirror's line widths.
+let anchor: { line: number; fraction: number } | null = null
+watch(writing, () => {
+  const cm = notesCodeMirror()
+  if (!cm) return
+  const top = cm.getScrollInfo().top
+  const line = cm.lineAtHeight(top, 'local')
+  const start = cm.heightAtLine(line, 'local')
+  const height = cm.heightAtLine(line + 1, 'local') - start
+  anchor = { line, fraction: height > 0 ? (top - start) / height : 0 }
+}, { flush: 'pre' })
+watch(writing, () => {
+  const cm = notesCodeMirror()
+  const kept = anchor
+  anchor = null
+  if (!cm) return
+  cm.refresh()
+  if (!kept) return
+  // A refresh leaves estimated heights. Scrolling measures the lines it renders above
+  // the anchor and moves it, so scroll again until the anchor stays put.
+  for (let pass = 0; pass < 3; pass += 1) {
+    const start = cm.heightAtLine(kept.line, 'local')
+    const height = cm.heightAtLine(kept.line + 1, 'local') - start
+    // scrollTop is whole pixels: rounding down would land on the line above.
+    const target = Math.ceil(start + kept.fraction * height)
+    if (pass > 0 && cm.getScrollInfo().top === target) break
+    cm.scrollTo(null, target)
+  }
 }, { flush: 'post' })
 
 onMounted(() => {
