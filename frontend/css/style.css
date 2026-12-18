@@ -8361,6 +8361,10 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     position: relative;
     z-index: 1;
     width: 100%;
+    min-width: 0;
+    max-height: 100%;
+    overflow: auto;
+    overflow-wrap: anywhere;
     max-width: 420px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -8429,7 +8433,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-modal-unsaved-confirm__actions,
 .prks-modal-confirm__actions {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: var(--space-md);
     justify-content: center;
     align-items: center;
@@ -8437,6 +8441,32 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-modal-unsaved-confirm__actions .prks-btn,
 .prks-modal-confirm__actions .prks-btn {
     flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-modal-unsaved-confirm__actions .prks-btn,
+    .prks-modal-confirm__actions .prks-btn {
+        min-height: 44px;
+    }
+}
+
+@media (max-width: 480px), (max-height: 400px) {
+    .prks-modal-unsaved-confirm,
+    .prks-modal-confirm {
+        padding: var(--space-sm);
+    }
+    .prks-modal-unsaved-confirm__panel,
+    .prks-modal-confirm__panel {
+        padding: var(--space-lg);
+    }
+    .prks-modal-unsaved-confirm__actions,
+    .prks-modal-confirm__actions {
+        gap: var(--space-sm);
+    }
 }
 
 .prks-modal-confirm__actions--alertOnly {

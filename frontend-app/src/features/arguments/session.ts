@@ -69,6 +69,7 @@ export interface ArgumentDetailPresentInput {
   availability?: ArgumentDetailAvailability
   argument?: unknown
   argumentId?: string
+  internalRefresh?: boolean
   generation?: number
   shell?: boolean
 }
@@ -147,7 +148,7 @@ export function presentArgumentDetail(input: ArgumentDetailPresentInput): void {
       return createVNode(
         ArgumentIntentsProvider,
         { owner: input.owner, generation },
-        { default: () => createVNode(ArgumentDetailRoute, { projection }) },
+        { default: () => createVNode(ArgumentDetailRoute, { projection, internalRefresh: input.internalRefresh }) },
       )
     },
   })
@@ -197,6 +198,7 @@ export function registerArgumentsBridge(target: Window = window): void {
         availability,
         argument,
         argumentId,
+        internalRefresh: request.internalRefresh,
         generation,
         shell,
       })
