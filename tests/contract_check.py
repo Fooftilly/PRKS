@@ -46,7 +46,7 @@ from backend.api.identity import IDENTITY_ROUTES
 from backend.api_contract.openapi import openapi_document, openapi_path
 from backend.web.dispatch import CONTENT_SECURITY_POLICY, SANDBOXED_POLICY
 from backend.web.http import Request, Response
-from backend.web.routing import Match, Route, RouteTable
+from backend.web.routing import Match, NoRoute, Route, RouteTable
 
 _ROOT = "urn:prks:openapi"
 
@@ -196,10 +196,11 @@ class ContractCheck:
             self.violations.append(f"{where}: Content-Security-Policy is not the {kind} policy")
 
     def check_private_sent(self, method: str, path: str, status: int, headers: list[tuple[str, str]]) -> None:
-        """Any answer to an ``/api/`` path or a routed path, refusals and unmatched paths included."""
+        """Any answer to an ``/api/`` path or a path a route owns, refusals and unmatched paths included."""
         bare = path.split("?", 1)[0]
-        routed = self._table is not None and isinstance(self._table.resolve(method, bare), Match)
-        if not (routed or bare == "/api" or bare.startswith("/api/")):
+        found = self._table.resolve(method, bare) if self._table is not None else NoRoute()
+        owned = isinstance(found, Match) or bool(found.allowed)
+        if not (owned or bare.startswith("/api/")):
             return
 
         def header(name: str) -> Optional[str]:

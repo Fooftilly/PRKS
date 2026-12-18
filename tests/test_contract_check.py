@@ -168,7 +168,8 @@ class ContractCheckTests(unittest.TestCase):
     def test_refusals_and_unmatched_api_paths_must_be_no_store_and_sandboxed(self) -> None:
         self.check.wrap(RouteTable(ROUTES))
         for method, path, status in (("GET", "/api/no-such-family", 404), ("PUT", "/api/tags", 405),
-                                     ("GET", "/api/setup", 421), ("GET", "/api/session", 401)):
+                                     ("GET", "/api/setup", 421), ("GET", "/api/session", 401),
+                                     ("POST", "/healthz", 405)):
             with self.subTest(path=path, status=status):
                 self.check.violations.clear()
                 sent = [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store"),
@@ -182,6 +183,7 @@ class ContractCheckTests(unittest.TestCase):
         self.check.wrap(RouteTable(ROUTES))
         self.check.check_private_sent("GET", "/", 200, [("Cache-Control", "no-store, max-age=0")])
         self.check.check_private_sent("GET", "/js/app.js", 200, [])
+        self.check.check_private_sent("GET", "/api", 200, [("Cache-Control", "no-store, max-age=0")])
         self.assertEqual(self.check.violations, [])
 
     def test_the_restored_epoch_is_checked_on_the_answer_sent(self) -> None:

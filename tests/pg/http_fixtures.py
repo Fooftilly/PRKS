@@ -325,6 +325,8 @@ class HttpAuthTestCase(IdentityTestCase):
             answer = Response(res.status, list(res.getheaders()), res.read())
         finally:
             conn.close()
+        if self._contract_check is not None:
+            self._contract_check.check_private_sent("POST", "/api/processing-items", answer.status, answer.headers)
         self.assertEqual(answer.status, 201, answer.raw[:2000])
         return answer.body["item"]
 
