@@ -152,6 +152,7 @@ def _media_type(req: Request) -> Optional[str]:
 
 
 def csp_report(req: Request) -> Response:
+    security_events.skip_input_refusal()
     media_type = _media_type(req)
     if media_type is None:
         return error_response(415, "Unsupported Media Type")

@@ -68,6 +68,12 @@ _UNREAD_POLICY = object()
 _LOGGER = logging.getLogger(LOGGER_NAME)
 _ERRORS = logging.getLogger("prks.security_events")
 _REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("prks_security_request_id", default="")
+# The signed-in actor and Library an authorization of this request named, and whether it already has a
+# request.refused event. A pool thread keeps its context between requests, so begin_request resets both.
+_REQUEST_ACTOR: contextvars.ContextVar[tuple[Optional[str], Optional[str]]] = contextvars.ContextVar(
+    "prks_security_request_actor", default=(None, None)
+)
+_REQUEST_REFUSED: contextvars.ContextVar[bool] = contextvars.ContextVar("prks_security_request_refused", default=False)
 _LOCK = threading.Lock()
 
 
@@ -867,10 +873,32 @@ def detach() -> None:
 def begin_request(request_id: str) -> None:
     """Correlate the events recorded on this thread with one HTTP request."""
     _REQUEST_ID.set(safe_log_id(request_id) if request_id else "")
+    _REQUEST_ACTOR.set((None, None))
+    _REQUEST_REFUSED.set(False)
 
 
 def end_request() -> None:
     _REQUEST_ID.set("")
+    _REQUEST_ACTOR.set((None, None))
+    _REQUEST_REFUSED.set(False)
+
+
+def note_request_actor(actor: Optional[str], library: Optional[str]) -> None:
+    """The signed-in actor and Library of this request, for an event recorded later without them."""
+    _REQUEST_ACTOR.set((actor, library))
+
+
+def skip_input_refusal() -> None:
+    """This request's ``400`` answer is no ``invalid_input`` event: the route answers anyone, so its refusals stay unrecorded."""
+    _REQUEST_REFUSED.set(True)
+
+
+def record_input_refusal() -> None:
+    """A request answered 400 is a ``request.refused`` event (``invalid_input``) unless it recorded a refusal or failure."""
+    if _REQUEST_REFUSED.get():
+        return
+    actor, library = _REQUEST_ACTOR.get()
+    record(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="invalid_input", actor=actor, library=library)
 
 
 def _id(value: object) -> Optional[str]:
@@ -1207,6 +1235,10 @@ def record(
     library: object = None,
 ) -> None:
     """Record one event. Never raises."""
+    # A control refusal (a database address refused for TLS, a statement refused for privilege) says
+    # nothing about the request's fields, so a 400 after it still records invalid_input.
+    if outcome is not Outcome.SUCCESS and event is not Event.CONTROL_REFUSED:
+        _REQUEST_REFUSED.set(True)
     try:
         _retry_attach()
         key = _key(event, outcome, reason, actor, target, library)

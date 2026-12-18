@@ -54,6 +54,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from backend.db import tls_check
 from backend.db.library_isolation import enter_library
 from backend.domain.identity.authorization import (
     ORIGINATOR_ROLE_SQL, Capability, record_grant, record_privilege_refusal, role_grants,
@@ -166,8 +167,9 @@ class _Lease:
     """Renews the run's lease from a second connection while the snapshot transaction is open."""
 
     def __init__(self, conninfo: str, library_id: str, run_id: uuid.UUID, seconds: int,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic, *, originator: Optional[str] = None) -> None:
         self._conninfo = conninfo
+        self._originator = originator
         self._library_id = library_id
         self._run_id = run_id
         self._seconds = seconds
@@ -177,7 +179,8 @@ class _Lease:
     def tick(self) -> None:
         if self._clock() - self._renewed < self._seconds / 3:
             return
-        with psycopg.connect(self._conninfo, autocommit=True) as conn, conn.transaction():
+        with tls_check.connect(self._conninfo, actor=self._originator, library=self._library_id,
+                               autocommit=True) as conn, conn.transaction():
             enter_library(conn, self._library_id)
             updated = conn.execute(_RENEW_SQL, (self._seconds, self._run_id)).rowcount
         if updated != 1:
@@ -189,7 +192,8 @@ def _fail_run(conninfo: str, library_id: str, run_id: uuid.UUID, reason: str, me
               originator: Optional[str]) -> None:
     """Mark the run failed on a fresh connection; best effort, recovery handles the rest."""
     try:
-        with psycopg.connect(conninfo, autocommit=True) as conn, conn.transaction():
+        with tls_check.connect(conninfo, actor=originator, library=library_id, autocommit=True) as conn, \
+                conn.transaction():
             enter_library(conn, library_id)
             conn.execute(_FAIL_SQL, (reason[:64], message, run_id))
     except psycopg.Error as exc:
@@ -460,7 +464,8 @@ def write_backup(
     if not is_library_id(library_id):
         raise ValueError("invalid library id")
     hooks = hooks or {}
-    with maintenance_connection(conninfo, actor=originator, library_id=library_id) as conn:
+    with tls_check.tls_failures_once(set()), \
+            maintenance_connection(conninfo, actor=originator, library_id=library_id) as conn:
         run_id = _start_run(conn, library_id, lease_seconds)
         path = os.path.join(dest_dir, f"{run_id}{BACKUP_EXTENSION}")
         try:
@@ -513,7 +518,7 @@ def _run(conn: psycopg.Connection[Any], conninfo: str, storage: StorageBackend, 
         _check_originator(conn, library_id, originator)
     if originator is not None:
         record_grant(Capability.ADMIN_LIBRARY, originator, library_id)
-    lease = _Lease(conninfo, library_id, run_id, lease_seconds)
+    lease = _Lease(conninfo, library_id, run_id, lease_seconds, originator=originator)
     conn.execute(_OBJECTS_LOCK_SHARED_SQL, (library_id,))
     reach(PHASE_LOCKED)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
