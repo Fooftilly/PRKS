@@ -90,7 +90,7 @@ PROXY_DOC = "docs/https.md"
 COMPOSE_CHECKED_TOGETHER = (FORWARDING_DOC, PROXY_DOC, "docker-compose.yml", "Dockerfile", "docs/releases.md",
                             "scripts/ci/test_postgres_compose.sh", "tests/test_postgres_compose_file.py",
                             "scripts/ci/test_proxy_compose.sh", "scripts/ci/proxy_check.py",
-                            "scripts/ci/compose_secrets.sh",
+                            "tests/test_proxy_check.py", "scripts/ci/compose_secrets.sh",
                             ".env.example", "backend/runtime/config_reference.py", "tests/test_config_reference.py",
                             "backend/runtime/security_log_follow.py")
 # Shared paths, each with the files on the other side that it can affect.

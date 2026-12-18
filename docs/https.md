@@ -174,7 +174,7 @@ volumes:
 	auto_https disable_redirects
 }
 
-# The headers PRKS sends, for the answers Caddy writes itself.
+# PRKS's security headers, with a stricter CSP, for the answers Caddy writes itself.
 (refusal_headers) {
 	header {
 		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; sandbox"

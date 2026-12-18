@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Throwaway database passwords and URLs for a CI Compose stack, written into
-# DIR and exported as the PRKS_DB_* file variables docker-compose.yml reads.
+# Throwaway database passwords and URLs for a CI Compose stack, written
+# owner-only into DIR and exported as the PRKS_DB_* file variables docker-compose.yml reads.
 # Sets `password` and `owner_password` for callers that rewrite the URLs.
 #
 # Usage: source it, then `compose_secrets DIR`.
 compose_secrets() {
-  local dir=$1
+  local dir=$1 mask
+  mask=$(umask)
+  umask 077
   password="$(openssl rand -hex 32)"
   owner_password="$(openssl rand -hex 32)"
   openssl rand -hex 32 > "$dir/db_admin_password"
@@ -18,4 +20,5 @@ compose_secrets() {
   export PRKS_DB_PASSWORD_FILE="$dir/db_password"
   export PRKS_DB_OWNER_URL_FILE="$dir/owner_database_url"
   export PRKS_DB_URL_FILE="$dir/database_url"
+  umask "$mask"
 }

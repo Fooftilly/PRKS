@@ -174,11 +174,14 @@ class Checks:
         each get their own answer: a hop that framed differently would leave
         bytes on the shared upstream connection.
         """
-        smuggled = f"GET /proxy-check-smuggled.js HTTP/1.1\r\nHost: {self.name}\r\n\r\n".encode("latin-1")
+        # Connection: close ends a connection the proxy keeps open after the two answers.
+        smuggled = (f"GET /proxy-check-smuggled.js HTTP/1.1\r\nHost: {self.name}\r\n"
+                    "Connection: close\r\n\r\n").encode("latin-1")
         chunked = b"0\r\n\r\n" + smuggled
         head = f"POST /csp-report HTTP/1.1\r\nHost: {self.name}\r\n".encode("latin-1")
-        refused, by_chunks = "refused", "framed by Transfer-Encoding"
-        cases: dict[str, tuple[bytes, str]] = {
+        by_chunks: Optional[tuple[int, bytes]] = None
+        bad_request = (400, b"400 Bad Request")
+        cases: dict[str, tuple[bytes, Optional[tuple[int, bytes]]]] = {
             "Content-Length and Transfer-Encoding": (head + f"Content-Length: {len(chunked)}\r\n"
                                                      "Transfer-Encoding: chunked\r\n\r\n".encode("latin-1") + chunked,
                                                      by_chunks),
@@ -187,36 +190,28 @@ class Checks:
                                                      + chunked, by_chunks),
             "two Content-Length values": (head + b"Content-Length: 0\r\n"
                                           + f"Content-Length: {len(smuggled)}\r\n\r\n".encode("latin-1") + smuggled,
-                                          refused),
+                                          bad_request),
             "a space before the colon": (head + f"Content-Length: {len(chunked)}\r\n"
-                                         "Transfer-Encoding : chunked\r\n\r\n".encode("latin-1") + chunked, refused),
+                                         "Transfer-Encoding : chunked\r\n\r\n".encode("latin-1") + chunked,
+                                         (400, b"400 Bad Request: invalid header name")),
             "Transfer-Encoding: identity, chunked": (head + f"Content-Length: {len(chunked)}\r\n"
                                                      "Transfer-Encoding: identity, chunked\r\n\r\n".encode("latin-1")
-                                                     + chunked, refused),
+                                                     + chunked, (501, b"Unsupported transfer encoding")),
             "a CR inside a field value": (f"GET /healthz HTTP/1.1\r\nHost: {self.name}\r\n".encode("latin-1")
-                                          + b"X-Check: a\rb\r\n\r\n", refused),
+                                          + b"X-Check: a\rb\r\n\r\n", bad_request),
         }
         for what, (data, expected) in cases.items():
             answers = parse(self.raw(data))
             statuses = [answer.status for answer in answers]
-            if expected == refused:
-                self.check(len(answers) == 1 and statuses[0] in (400, 501) and self.proxy_refusal(answers[0]),
-                           f"framing, {what}: the proxy refuses it and closes (got {statuses})")
-            else:
+            if expected is None:
                 # The empty report, then PRKS's 404 for the missing file.
-                self.check(len(statuses) == 2 and statuses[1] == 404, f"framing, {what}: {expected} (got {statuses})")
+                self.check(len(statuses) == 2 and statuses[1] == 404,
+                           f"framing, {what}: framed by Transfer-Encoding (got {statuses})")
+            else:
+                self.check(len(answers) == 1 and proxy_refusal(answers[0], *expected),
+                           f"framing, {what}: the proxy's fixed {expected[0]} refusal, which closes (got {statuses})")
             followers = [self.request("GET", "/healthz").status for _ in range(3)]
             self.check(followers == [200, 200, 200], f"framing, {what}: the next requests get their own answer")
-
-    def proxy_refusal(self, answer: Answer) -> bool:
-        """Go's HTTP server refuses a request it cannot parse before Caddy sees it.
-
-        That answer carries no configurable header: it is plain text, names
-        the error only, and closes the connection.
-        """
-        return (answer.all("content-type") == ["text/plain; charset=utf-8"]
-                and answer.all("connection") == ["close"]
-                and b"<" not in answer.body)
 
     def tls(self) -> None:
         for version in (ssl.TLSVersion.TLSv1, ssl.TLSVersion.TLSv1_1):
@@ -230,10 +225,37 @@ class Checks:
             ("ECDHE+AES+SHA1:ECDHE+AES+SHA256:ECDHE+AES+SHA384:!AESGCM", "ECDHE with CBC"),
             ("kRSA", "static RSA key exchange"),
             ("kDHE", "finite-field DHE"),
-            ("3DES:RC4:NULL:aNULL", "3DES, RC4, NULL and anonymous suites"),
+            ("NULL", "NULL encryption"),
+            ("aNULL", "anonymous key exchange"),
+            ("3DES", "3DES"),
+            ("RC4", "RC4"),
         ):
+            if not client_offers(ciphers):
+                # No evidence either way: this client's OpenSSL cannot send such a suite.
+                print(f"skip: TLS 1.2: this client cannot offer {what}")
+                continue
             self.check(self.handshake(version=ssl.TLSVersion.TLSv1_2, ciphers=ciphers) is None,
                        f"TLS 1.2: {what} refused")
+
+
+def client_offers(ciphers: str) -> bool:
+    """Whether this client's OpenSSL can offer a TLS 1.2 suite of CIPHERS."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    try:
+        ctx.set_ciphers(f"{ciphers}:@SECLEVEL=0")
+    except ssl.SSLError:
+        return False
+    return any(suite["protocol"] != "TLSv1.3" for suite in ctx.get_ciphers())
+
+
+def proxy_refusal(answer: Answer, status: int, body: bytes) -> bool:
+    """Go's HTTP server inside Caddy refuses a request it cannot parse before Caddy runs.
+
+    That answer is fixed: plain text naming the error, no other header, and
+    the connection closes.
+    """
+    return (answer.status == status and answer.body == body
+            and sorted(answer.fields) == [("connection", "close"), ("content-type", "text/plain; charset=utf-8")])
 
 
 def parse(data: bytes, *, head_only: bool = False) -> list[Answer]:

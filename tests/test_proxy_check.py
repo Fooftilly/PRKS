@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import re
 import unittest
 from pathlib import Path
 
 from scripts.ci import proxy_check
-from scripts.ci.proxy_check import HSTS, PROXY_POLICY, Answer, Checks, parse
+from scripts.ci.proxy_check import HSTS, PROXY_POLICY, Answer, Checks, client_offers, parse, proxy_refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "https.md"
@@ -45,7 +47,7 @@ class ParseTests(unittest.TestCase):
                 b"Connection: close\r\n\r\n400 Bad Request")
         (only,) = parse(data)
         self.assertEqual((only.status, only.body), (400, b"400 Bad Request"))
-        self.assertTrue(checks().proxy_refusal(only))
+        self.assertTrue(proxy_refusal(only, 400, b"400 Bad Request"))
 
     def test_a_head_answer_has_no_body(self):
         data = b"HTTP/1.1 308 Permanent Redirect\r\nContent-Length: 12\r\n\r\n"
@@ -65,7 +67,8 @@ class ParseTests(unittest.TestCase):
 class HeaderRuleTests(unittest.TestCase):
     def failures(self, given: Answer, *, proxy: bool, hsts: bool) -> list[str]:
         run = checks()
-        run.headers(given, "answer", proxy=proxy, hsts=hsts)
+        with contextlib.redirect_stdout(io.StringIO()):
+            run.headers(given, "answer", proxy=proxy, hsts=hsts)
         return run.failures
 
     def test_a_prks_answer_over_https_passes(self):
@@ -86,14 +89,22 @@ class HeaderRuleTests(unittest.TestCase):
                                            proxy=True, hsts=True)), 0)
         self.assertEqual(len(self.failures(answer(*PRKS_FIELDS), proxy=True, hsts=True)), 1)
 
-    def test_a_proxy_refusal_must_be_plain_text_that_closes(self):
-        for fields, body in (
-            ((("content-type", "text/html"), ("connection", "close")), b"x"),
-            ((("content-type", "text/plain; charset=utf-8"),), b"x"),
-            ((("content-type", "text/plain; charset=utf-8"), ("connection", "close")), b"<b>"),
+    def test_a_proxy_refusal_must_be_the_fixed_plain_text_answer(self):
+        plain = (("content-type", "text/plain; charset=utf-8"), ("connection", "close"))
+        self.assertTrue(proxy_refusal(Answer(400, list(plain), b"400 Bad Request"), 400, b"400 Bad Request"))
+        for status, fields, body in (
+            (400, (("content-type", "text/html"), ("connection", "close")), b"400 Bad Request"),
+            (400, (("content-type", "text/plain; charset=utf-8"),), b"400 Bad Request"),
+            (400, (*plain, ("x-content-type-options", "nosniff")), b"400 Bad Request"),
+            (400, plain, b"400 Bad Request: /api/tags?q=proxy-check"),
+            (501, plain, b"400 Bad Request"),
         ):
-            with self.subTest(fields=fields, body=body):
-                self.assertFalse(checks().proxy_refusal(Answer(400, list(fields), body)))
+            with self.subTest(status=status, fields=fields, body=body):
+                self.assertFalse(proxy_refusal(Answer(status, list(fields), body), 400, b"400 Bad Request"))
+
+    def test_a_suite_family_the_client_cannot_offer_is_not_probed(self):
+        self.assertTrue(client_offers("kRSA"))
+        self.assertFalse(client_offers("NO-SUCH-SUITE"))
 
 
 class GuideBlockTests(unittest.TestCase):
