@@ -278,9 +278,12 @@ class CollectTests(unittest.TestCase):
                 page = int(path.rsplit("page=", 1)[1]) if "page=" in path else 1
                 return {"total_count": len(jobs), "jobs": jobs[(page - 1) * 100:page * 100]}
 
-        reader = ci_stats._Reader(Paged(), 5)
+        client = Paged()
+        reader = ci_stats._Reader(client, 5)
         self.assertEqual(len(reader({"id": 1})), 150)
-        self.assertEqual(reader({"id": 1}), reader({"id": 1}))
+        self.assertEqual(client.usage.total, 4)
+        self.assertEqual(len(reader({"id": 1})), 150)
+        self.assertEqual(client.usage.total, 4)
         with self.assertRaises(ApiError) as caught:
             reader({"id": 2})
         self.assertEqual(caught.exception.kind, "budget")
