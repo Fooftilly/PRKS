@@ -1297,12 +1297,10 @@ class ShutdownTests(unittest.TestCase):
             client.join(10)
         self.assertLess(took, 4, "the stop waited past its grace for a request")
         self.assertEqual(len(result), 1)
-        if isinstance(result[0], tuple):  # the stop answered before it closed the connection
-            status, body, headers = result[0]
-            self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
-            assert_own_answer_headers(self, headers)
-        else:
-            self.assertIsInstance(result[0], OSError)
+        self.assertIsInstance(result[0], tuple, result[0])
+        status, body, headers = result[0]
+        self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
+        assert_own_answer_headers(self, headers)
         self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
 
     def test_a_request_still_queued_when_a_stop_ends_its_grace_gets_the_security_headers(self):
