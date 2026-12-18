@@ -7,6 +7,7 @@ let fileFilterSequence = 0
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import PrksIcon from '../../components/PrksIcon.vue'
+import { revealAboveStickyActions } from '../../components/stickyActions'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject, nextTick, onUpdated, ref, useId, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
@@ -343,7 +344,7 @@ useWorkCardCollection(worksHost, {
           @click="jumpToFiles"
         >{{ person.works.length }}</PrksButton>
       </div>
-      <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id">
+      <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id" @focusin="revealAboveStickyActions">
         <div class="card-heading-row card-heading-row--wrap">
           <h3>{{ t('people.detail.editProfile') }}</h3>
         </div>
@@ -433,7 +434,7 @@ useWorkCardCollection(worksHost, {
           </section>
         </div>
         <PrksInlineMessage v-if="statusText && !missingName" tone="error" data-prks-role="person-save-status">{{ statusText }}</PrksInlineMessage>
-        <div class="form-actions prks-form-actions--split person-edit-footer">
+        <div class="form-actions prks-form-actions--split person-edit-footer" data-prks-sticky-actions>
           <PrksButton icon="x" data-prks-person-cancel @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
           <PrksButton
             icon="check"

@@ -11532,9 +11532,6 @@ textarea[data-prks-autosize="1"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: end;
 }
-.person-edit-form :is(input, textarea, button, a) {
-    scroll-margin-block-end: 5rem;
-}
 @media (max-width: 900px), (any-pointer: coarse) {
     .person-edit-form .prks-field :is(input, textarea) {
         min-height: 44px;
