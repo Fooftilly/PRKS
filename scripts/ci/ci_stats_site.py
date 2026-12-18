@@ -168,10 +168,9 @@ def _group(cls: Any) -> str:
 
 
 def minutes_by_group(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[str, dict[str, dict[str, Any]]]:
-    """Per gate (and ``all``): measured runner-minutes per day by class group and in total, to 0.1 minute.
+    """Per gate (and ``all``): measured runner-minutes per day by class group.
 
-    The job seconds are summed before the conversion, so short jobs keep their
-    time. ``unclassified`` is measured time of runs whose class is unknown;
+    ``unclassified`` is measured time of runs whose class is unknown;
     ``unmeasured`` counts the runs that did work but whose jobs were not read.
     """
     found: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
@@ -195,9 +194,8 @@ def minutes_by_group(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) ->
         for name, groups in seconds.items():
             # Runs that did work but whose jobs were not read have an unknown cost: not zero.
             unknown = ran[name] > 0 and measured[name] == 0
-            values: dict[str, Any] = {key: None if unknown else round(value / 60, 1) for key, value in groups.items()}
-            # Rounded once from the seconds: a sum of rounded groups drifts.
-            values["total"] = None if unknown else round(sum(groups.values()) / 60, 1)
+            # Unrounded: the page draws and sums these and rounds only the text.
+            values: dict[str, Any] = {key: None if unknown else round(value / 60, 4) for key, value in groups.items()}
             values["unmeasured"] = ran[name] - measured[name]
             found[name][day.isoformat()] = values
     return dict(found)

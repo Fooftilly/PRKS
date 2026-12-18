@@ -130,13 +130,11 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
 }
 
 // extra: { label, values } shown in the tooltip and the table, outside the stack.
-// sums: totals per day when the series values are rounded, so their sum is not the total.
-function stackedBars(parent, days, series, unit, changes, { labels, extra, digits = 0, sums } = {}) {
+function stackedBars(parent, days, series, unit, changes, { labels, extra, digits = 0 } = {}) {
   legend(parent, series);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
-  const stacked = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
-  const totals = sums || stacked;
-  const max = niceMax(Math.max(0, ...stacked, ...totals));
+  const totals = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
+  const max = niceMax(Math.max(0, ...totals));
   frame(svg, max, labels || days, unit);
   markChanges(svg, days, changes);
   const slot = (W - M.left - M.right) / days.length;
@@ -214,7 +212,7 @@ function render(data) {
       color: key === "unclassified" ? "var(--unknown)" : undefined,
     })), "runner-minutes", data.changes, {
       extra: { label: "runs not measured", values: days.map(d => rows[d] ? rows[d].unmeasured : null) },
-      digits: 1, sums: days.map(d => rows[d] ? rows[d].total : null),
+      digits: 1,
     });
   };
   select.addEventListener("change", draw);

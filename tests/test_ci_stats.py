@@ -562,6 +562,11 @@ class WorkflowTests(unittest.TestCase):
         runs = " ".join(str(step.get("run", "")) for step in site["steps"])
         self.assertIn('--days "$RETAIN_DAYS"', runs)
 
+    def test_a_built_site_deploys_when_store_was_skipped(self):
+        deploy = self.flow["jobs"]["deploy"]
+        self.assertEqual(deploy["needs"], "site")
+        self.assertEqual(deploy["if"], "${{ !cancelled() && needs.site.result == 'success' }}")
+
     def test_the_bookkeeping_workflows_exist(self):
         for name in ci_stats.BOOKKEEPING:
             self.assertTrue((ROOT / ".github/workflows" / name).is_file(), name)

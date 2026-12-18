@@ -221,6 +221,8 @@ jobs:
   deploy:
     name: Publish the dashboard to GitHub Pages
     needs: site
+    # A skipped store propagates its skip through site unless this names site's own result.
+    if: ${{ !cancelled() && needs.site.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # github-pages admits the default branch only.
