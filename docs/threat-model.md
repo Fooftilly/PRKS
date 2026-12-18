@@ -485,7 +485,7 @@ V9 and V10 become applicable then.
 | A7 | Malicious note markup with a script | T-WEB-1 | Sanitized; CSP blocks inline script |
 | A8 | Cross-site form posts to `/api/works` | T-SES-6 | Refused (403 `origin_not_allowed`) |
 | A9 | SQL flaw in a new query | T-DB-1, T-AUTHZ-5 | Bound parameters stop injection; if a flaw existed, the runtime role could still not disable RLS or change the schema |
-| A10 | Caching reverse proxy configured by the operator | T-WEB-3 | Thumbnails may be stored and served to others |
+| A10 | Caching reverse proxy configured by the operator | T-WEB-3 | Every private answer is `no-store`, so a proxy that follows HTTP caching rules stores none. A proxy set to ignore `Cache-Control` could still store and serve them: the operator's configuration |
 | A11 | Compromised parser child | T-DOC-2 | Holds no secret; cannot read other files, open sockets, start programs or signal other processes |
 | A12 | Crafted `.tex` project in a LaTeX compile | T-TEX-1, T-TEX-2 | Planned control |
 | A13 | Prompt-injected issue text asks an agent to widen permissions | T-SUP-4 | Policy refuses; enforced by maintainer review |

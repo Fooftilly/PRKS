@@ -80,7 +80,8 @@ offline copies (`docs/local-first-sync.md`); the browser HTTP cache keeps
 nothing private.
 
 **Static files.** `static.py` serves only the file types in
-`STATIC_CONTENT_TYPES`, each text type with `charset=utf-8`. Any other file
+`STATIC_CONTENT_TYPES`, each text type with `charset=utf-8`, and each with
+its own `Cache-Control` (`static.cache_headers`). Any other file
 in the frontend directory is 404. An unknown path that ends in one of those
 extensions is 404, not the application shell.
 
@@ -116,7 +117,9 @@ a literal endpoint such as `/api/works/bulk` is 405 with that endpoint's own
 
 Only regular files beneath the frontend directory are served, each resolved
 with its symlinks (the shell too): `/` and unknown paths get `index.html`,
-any other directory answers 404, and directory listings are not served.
+except an unknown path that ends in a served file extension (404, see
+"Static files"); any other directory answers 404, and directory listings
+are not served.
 
 #1339 adds PRKS's own TLS on this server: `PRKS_TLS_CERT_FILE` and
 `PRKS_TLS_KEY_FILE` (`backend.web.settings`, loaded once at start) are passed
