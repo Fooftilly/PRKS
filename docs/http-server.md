@@ -69,7 +69,8 @@ Uvicorn and with no framework. The `http.server`-shaped handler, its fake
 
 **Cache rule.** `finalize` sends every answer `Cache-Control: no-store`,
 and replaces any value a handler set. Only a file of the frontend that
-`static.py` serves (`Response.public`) keeps its own `Cache-Control`. An
+`static.py` serves (`Response.public`) keeps its own `Cache-Control` and the
+page policy: a CSP on a worker script applies to the worker. Every other
 answer that is not an HTML page also gets the CSP `sandbox` directive, so
 data, raw files and errors never run as a page of PRKS's origin when opened
 directly. File bytes (PDFs, thumbnails, portraits, saved remote images,
