@@ -610,7 +610,7 @@ def finalize(request: Request, response: Response) -> Response:
     headers.extend(security_headers(sandbox=not response.public and not _is_page(response)))
     if request.scheme == "https":
         # Served over PRKS's own TLS (#1339): browsers keep to https for a
-        # year. Not includeSubDomains: other hosts under the name are not ours.
+        # year, on every name below this host too (PRKS needs a host of its own).
         headers.append(("Strict-Transport-Security", HSTS_VALUE))
     if not response.close and _declares_body(request) and not request.body.consumed:
         # Unread body bytes must never be parsed as the next request.

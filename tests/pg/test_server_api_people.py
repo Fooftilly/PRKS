@@ -22,7 +22,7 @@ import os
 import shutil
 import tempfile
 from io import BytesIO
-from typing import Any
+from typing import Any, Optional
 from unittest import mock
 from urllib.parse import quote
 
@@ -109,9 +109,11 @@ class PortraitTests(ServerApiTestCase):
         before = self.people_files()
         path = f"/api/persons/{quote(person_id)}/profile-image"
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
-            for site in ("cross-site", "same-site", "none", ""):
-                with self.subTest(site=site):
-                    served = self.call("GET", path, cookies=self.cookies, headers=[("Sec-Fetch-Site", site)])
+            sites: tuple[list[tuple[str, Optional[str]]], ...] = tuple(
+                [("Sec-Fetch-Site", value)] for value in ("cross-site", "same-site", "none", "", None))
+            for headers in (*sites, [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Site", "same-origin")]):
+                with self.subTest(headers=headers):
+                    served = self.call("GET", path, cookies=self.cookies, headers=headers)
                     self.assertEqual((served.status, served.raw), (200, self.portrait.body))
                     self.assertIsNone(self.catalogued(person_id)["portrait_locator"])
                     self.assertEqual(self.people_files(), before)

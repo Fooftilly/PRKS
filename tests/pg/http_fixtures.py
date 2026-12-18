@@ -248,6 +248,8 @@ class HttpAuthTestCase(IdentityTestCase):
         if method in ("GET", "HEAD") and not any(name.lower() == "sec-fetch-site" for name, _ in extra):
             # A read from the PRKS page, as a browser marks it; a test that names its own value keeps it.
             out.append(("Sec-Fetch-Site", "same-origin"))
+        # A header named with the value None is not sent: it only suppresses the default above.
+        extra = [(name, value) for name, value in extra if value is not None]
         if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in extra):
             # A fresh key per request, as a client sends; a test that names its own key keeps it.
             out.append(("PRKS-Request-Key", str(uuid.uuid4())))

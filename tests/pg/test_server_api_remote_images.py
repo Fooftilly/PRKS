@@ -13,6 +13,7 @@ from __future__ import annotations
 import shutil
 import tempfile
 from io import BytesIO
+from typing import Optional
 from unittest import mock
 from urllib.parse import quote
 
@@ -120,10 +121,12 @@ class RemoteImageRouteTests(ServerApiTestCase):
 
     def test_only_a_request_from_the_prks_page_saves(self) -> None:
         with mock.patch(_FETCH, return_value=self.picture):
-            for site in ("cross-site", "same-site", "none", ""):
-                with self.subTest(site=site):
+            sites: tuple[list[tuple[str, Optional[str]]], ...] = tuple(
+                [("Sec-Fetch-Site", value)] for value in ("cross-site", "same-site", "none", "", None))
+            for headers in (*sites, [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Site", "same-origin")]):
+                with self.subTest(headers=headers):
                     served = self.call("GET", "/api/remote-images?url=" + quote(THUMB, safe=""),
-                                       cookies=self.cookies, headers=[("Sec-Fetch-Site", site)])
+                                       cookies=self.cookies, headers=headers)
                     self.assertEqual((served.status, served.raw), (200, self.picture.body))
                     self.assertEqual(served.header("ETag"), [])
                     self.assertEqual(self.saved(), set(), "only a same-origin request writes")
