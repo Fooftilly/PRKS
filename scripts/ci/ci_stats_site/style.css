@@ -35,7 +35,7 @@ svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: t
 .tooltip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); padding: 8px 10px; font-size: 12px; display: none; z-index: 2; }
 .tooltip strong { font-variant-numeric: tabular-nums; }
 .filters { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: var(--text-secondary); }
-select { font: inherit; padding: 4px 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+select { font: inherit; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
 details { margin-top: 8px; }
 .table-scroll { overflow-x: auto; max-width: 100%; }
 summary { cursor: pointer; color: var(--text-secondary); }
