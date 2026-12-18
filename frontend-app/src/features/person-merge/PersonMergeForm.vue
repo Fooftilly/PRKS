@@ -94,12 +94,23 @@ const targetRows = ref<TargetOption[]>([])
 
 function renderTargets(): void {
   if (busy.value) return
-  const query = fieldValue(SEARCH_ID).toLowerCase()
-  const own = source.value?.id
-  targetRows.value = people.value
-    .filter((row) => row.id !== own && (`${personName(row)} ${row.aliases || ''}`.toLowerCase().includes(query)
-      || row.id.toLowerCase().includes(query)))
-    .slice(0, 50)
+  const query = fieldValue(SEARCH_ID).trim().toLowerCase()
+  // Rank before limiting, preserving directory order within each group.
+  const exact: PersonMergeRow[] = []
+  const aliases: PersonMergeRow[] = []
+  const prefixes: PersonMergeRow[] = []
+  const others: PersonMergeRow[] = []
+  for (const row of people.value) {
+    if (row.id === source.value?.id) continue
+    const name = personName(row).toLowerCase()
+    const id = row.id.toLowerCase()
+    const alternate = (row.aliases || '').toLowerCase()
+    if (!query || id === query || name === query) exact.push(row)
+    else if (alternate.split(',').some(alias => alias.trim() === query)) aliases.push(row)
+    else if (name.startsWith(query)) prefixes.push(row)
+    else if ((name + ' ' + alternate).includes(query) || id.includes(query)) others.push(row)
+  }
+  targetRows.value = exact.concat(aliases, prefixes, others).slice(0, 50)
     .map((row) => ({ key: row.id, label: personName(row) || row.id, detail: personDetail(row) }))
   targets.shown()
 }
@@ -335,7 +346,7 @@ defineExpose({ openFor, prepare, loadPreview })
         <div
           v-for="row in targetRows"
           :key="row.key"
-          class="result-item"
+          class="result-item person-merge-option"
           :data-person-id="row.key"
           @mousedown.left.prevent="pickTarget(row)"
         >
@@ -394,3 +405,19 @@ defineExpose({ openFor, prepare, loadPreview })
     >{{ t('personMerge.merge') }}</PrksButton>
   </div>
 </template>
+
+<style scoped>
+.prks-work-merge .person-merge-option {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  min-height: 44px;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.person-merge-option .prks-work-merge__label {
+  font-weight: var(--weight-semibold);
+}
+</style>
