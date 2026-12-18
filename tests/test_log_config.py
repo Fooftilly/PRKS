@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from contextlib import contextmanager
 
 
@@ -131,12 +132,12 @@ class TestSetupLogging(unittest.TestCase):
             self.assertEqual(len(formatters), 2)
             record = logging.LogRecord("prks.test", logging.INFO, __file__, 1, "m", None, None)
             record.created = 0.25
-            with _local_time_zone("Asia/Tokyo"):
+            with _local_time_zone("Asia/Tokyo"), mock.patch.object(security_events._STATE, "process", "web"):
                 for formatter in formatters:
                     assert formatter is not None
                     self.assertEqual(json.loads(formatter.format(record)),
                                      {"time": "1970-01-01T00:00:00.250Z", "level": "INFO", "logger": "prks.test",
-                                      "process": "unknown", "message": "m"})
+                                      "process": "web", "message": "m"})
 
     def test_a_line_names_the_request_account_and_library_while_the_request_runs(self):
         formatter = OperationalFormatter()
