@@ -49,6 +49,21 @@ const aliasTag = computed(() => rows.value.find((row) => row.id === aliasTagId.v
 const mergeSource = computed(() => rows.value.find((row) => row.id === mergeSourceId.value) ?? null)
 const mergeTarget = computed(() => rows.value.find((row) => row.id === mergeTargetId.value) ?? null)
 const results = computed(() => filterNames(rows.value, filter.value))
+// Preserve the directory's ordering for ties. Keep one copy of each tag
+// so focus restoration after alias and merge dialogs stays unambiguous.
+const groups = computed(() => {
+  const { matches, needle } = results.value
+  const usageCount = ({ row }: (typeof matches)[number]) => row.workCount + row.folderCount
+  const frequent = needle || matches.length < 6 ? [] : matches
+    .filter((item) => usageCount(item) > 1)
+    .sort((a, b) => usageCount(b) - usageCount(a))
+    .slice(0, 3)
+  if (!frequent.length) return [{ label: '', items: matches }]
+  return [
+    { label: t('tags.frequent'), items: frequent },
+    { label: t('tags.remaining'), items: matches.filter((item) => !frequent.includes(item)) },
+  ]
+})
 const mergeResults = computed(() =>
   filterNames(rows.value, mergeFilter.value, mergeSourceId.value ?? undefined),
 )
@@ -356,48 +371,51 @@ onUnmounted(() => {
         {{ t('tags.empty') }}
       </p>
       <p v-else-if="!results.matches.length" class="tags-page__empty">{{ t('tags.noResults') }}</p>
-      <span
-        v-for="{ row, matchedAlias } in results.matches"
-        :key="row.id"
-        class="tags-page__row"
-        :style="chipStyle(row)"
-      >
+      <template v-for="(group, index) in groups" :key="index">
+        <h3 v-if="group.label" class="tags-group">{{ group.label }}</h3>
         <span
-          class="tags-page__nav"
-          role="button"
-          tabindex="0"
-          :data-prks-route="row.searchHash"
-          data-prks-middleclick-nav="1"
-          :data-tag-nav="row.encodedName"
-          @keydown="onTagKeydown(row, $event)"
+          v-for="{ row, matchedAlias } in group.items"
+          :key="row.id"
+          class="tags-page__row"
+          :style="chipStyle(row)"
         >
-          <span class="tags-page__label">
-            <span class="tags-page__name">{{ row.name }}</span>
-            <span v-if="matchedAlias" class="meta-row">{{ t('aliases.matchedAlias', { alias: matchedAlias }) }}</span>
+          <span
+            class="tags-page__nav"
+            role="button"
+            tabindex="0"
+            :data-prks-route="row.searchHash"
+            data-prks-middleclick-nav="1"
+            :data-tag-nav="row.encodedName"
+            @keydown="onTagKeydown(row, $event)"
+          >
+            <span class="tags-page__label">
+              <span class="tags-page__name">{{ row.name }}</span>
+              <span v-if="matchedAlias" class="meta-row">{{ t('aliases.matchedAlias', { alias: matchedAlias }) }}</span>
+            </span>
+            <span class="tags-page__counts" :title="usage(row)" aria-hidden="true">
+              <span v-if="row.workCount || !row.folderCount"><PrksIcon name="fileText" size="sm" />{{ formatters().number(row.workCount) }}</span>
+              <span v-if="row.folderCount"><PrksIcon name="folder" size="sm" />{{ formatters().number(row.folderCount) }}</span>
+            </span>
+            <span class="prks-sr-only">{{ usage(row) }}</span>
           </span>
-          <span class="tags-page__counts" :title="usage(row)" aria-hidden="true">
-            <span v-if="row.workCount || !row.folderCount"><PrksIcon name="fileText" size="sm" />{{ formatters().number(row.workCount) }}</span>
-            <span v-if="row.folderCount"><PrksIcon name="folder" size="sm" />{{ formatters().number(row.folderCount) }}</span>
-          </span>
-          <span class="prks-sr-only">{{ usage(row) }}</span>
+          <PrksIconButton
+            :label="t('aliases.editFor', { name: row.name })"
+            :title="t('aliases.aliases')"
+            :data-tag-alias-edit="row.id"
+            @click="openAlias(row, $event)"
+          >
+            <PrksIcon name="pencil" size="nav" />
+          </PrksIconButton>
+          <PrksIconButton
+            :label="t('tags.mergeNamed', { name: row.name })"
+            :title="t('tags.mergeInto')"
+            :data-tag-merge="row.id"
+            @click="openMerge(row, $event)"
+          >
+            <PrksIcon name="merge" size="nav" />
+          </PrksIconButton>
         </span>
-        <PrksIconButton
-          :label="t('aliases.editFor', { name: row.name })"
-          :title="t('aliases.aliases')"
-          :data-tag-alias-edit="row.id"
-          @click="openAlias(row, $event)"
-        >
-          <PrksIcon name="pencil" size="nav" />
-        </PrksIconButton>
-        <PrksIconButton
-          :label="t('tags.mergeNamed', { name: row.name })"
-          :title="t('tags.mergeInto')"
-          :data-tag-merge="row.id"
-          @click="openMerge(row, $event)"
-        >
-          <PrksIcon name="merge" size="nav" />
-        </PrksIconButton>
-      </span>
+      </template>
     </div>
 
     <div
@@ -427,7 +445,6 @@ onUnmounted(() => {
           </PrksIconButton>
         </div>
         <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
-          <p class="modal-helper">{{ t('tags.aliasHelp') }}</p>
           <I18nText tag="p" class="tags-page-alias-panel__for" keypath="aliases.canonical">
             <template #name><strong id="tags-page-alias-canonical">{{ aliasTag.name }}</strong></template>
           </I18nText>
@@ -438,6 +455,7 @@ onUnmounted(() => {
               type="text"
               class="prks-input"
               maxlength="120"
+              enterkeyhint="done"
               :placeholder="t('aliases.newPlaceholder')"
               autocomplete="off"
               :aria-label="t('aliases.new')"
@@ -467,55 +485,58 @@ onUnmounted(() => {
           >
             {{ aliasAddError() }}
           </PrksInlineMessage>
-          <ul id="tags-page-alias-list" class="tags-page-alias-list">
-            <li v-if="!aliasTag.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
-            <li v-for="alias in aliasTag.aliases" :key="alias" class="tags-page-alias-list__item">
-              <span class="tags-page-alias-list__text">{{ alias }}</span>
-              <PrksIconButton
-                variant="danger"
-                :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
-                :data-alias-remove="alias"
-                :label="t('aliases.removeAlias', { alias })"
-                :title="t('aliases.remove')"
-                :busy="actionBusy(`alias-remove:${alias}`)"
-                :disabled="actionBlocked(`alias-remove:${alias}`)"
-                :busy-label="t('common.status.removing')"
-                @click="removeAlias(alias)"
-              >
-                <PrksIcon name="x" size="nav" />
-              </PrksIconButton>
-            </li>
-          </ul>
-          <PrksInlineMessage
-            v-if="aliasRemoveError()"
-            id="tags-page-alias-remove-error"
-            tone="error"
-            status
-            data-tags-alias-remove-error
-          >
-            {{ aliasRemoveError() }}
-          </PrksInlineMessage>
-          <div class="tags-page-alias-delete">
-            <PrksButton
-              id="tags-page-alias-delete-btn"
-              icon="trash"
-              variant="quiet-danger"
-              :busy="actionBusy('alias-delete')"
-              :disabled="actionBlocked('alias-delete')"
-              :busy-label="t('common.status.deleting')"
-              @click="removeTag"
-            >
-              {{ t('tags.deleteTag') }}
-            </PrksButton>
+          <div class="tags-page-alias-records">
+            <p class="modal-helper">{{ t('tags.aliasHelp') }}</p>
+            <ul id="tags-page-alias-list" class="tags-page-alias-list">
+              <li v-if="!aliasTag.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
+              <li v-for="alias in aliasTag.aliases" :key="alias" class="tags-page-alias-list__item">
+                <span class="tags-page-alias-list__text">{{ alias }}</span>
+                <PrksIconButton
+                  variant="danger"
+                  :class="{ 'tags-page-alias-remove--busy': actionBusy(`alias-remove:${alias}`) }"
+                  :data-alias-remove="alias"
+                  :label="t('aliases.removeAlias', { alias })"
+                  :title="t('aliases.remove')"
+                  :busy="actionBusy(`alias-remove:${alias}`)"
+                  :disabled="actionBlocked(`alias-remove:${alias}`)"
+                  :busy-label="t('common.status.removing')"
+                  @click="removeAlias(alias)"
+                >
+                  <PrksIcon name="x" size="nav" />
+                </PrksIconButton>
+              </li>
+            </ul>
             <PrksInlineMessage
-              v-if="aliasDeleteError()"
-              id="tags-page-alias-delete-error"
+              v-if="aliasRemoveError()"
+              id="tags-page-alias-remove-error"
               tone="error"
               status
-              data-tags-alias-delete-error
+              data-tags-alias-remove-error
             >
-              {{ aliasDeleteError() }}
+              {{ aliasRemoveError() }}
             </PrksInlineMessage>
+            <div class="tags-page-alias-delete">
+              <PrksButton
+                id="tags-page-alias-delete-btn"
+                icon="trash"
+                variant="quiet-danger"
+                :busy="actionBusy('alias-delete')"
+                :disabled="actionBlocked('alias-delete')"
+                :busy-label="t('common.status.deleting')"
+                @click="removeTag"
+              >
+                {{ t('tags.deleteTag') }}
+              </PrksButton>
+              <PrksInlineMessage
+                v-if="aliasDeleteError()"
+                id="tags-page-alias-delete-error"
+                tone="error"
+                status
+                data-tags-alias-delete-error
+              >
+                {{ aliasDeleteError() }}
+              </PrksInlineMessage>
+            </div>
           </div>
         </div>
       </div>
@@ -623,3 +644,14 @@ onUnmounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.tags-group {
+  grid-column: 1 / -1;
+  margin: var(--space-md) 0 var(--space-xs);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.tags-page__row > button { flex-shrink: 0; }
+</style>
