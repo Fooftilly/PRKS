@@ -200,8 +200,8 @@ def cache_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, p
     written; ``prepare`` (normally :func:`backend.media.person_image.fetch_and_prepare`)
     turns the URL into WebP or JPEG bytes; they go to a fresh key; one
     command names it under the Person row lock
-    (:func:`backend.domain.objects.portraits.commit`). Returns what
-    :func:`portrait` returns, or ``None`` when nothing was cached: no
+    (:func:`backend.domain.objects.portraits.commit`). Returns the portrait
+    as :func:`portrait` gives it in ``cached``, or ``None`` when nothing was cached: no
     ``image_url``, a fetch or transcode that failed, or a URL changed while
     fetching (that write's key is claimed). Raises ``LookupError`` when there
     is no such Person.
