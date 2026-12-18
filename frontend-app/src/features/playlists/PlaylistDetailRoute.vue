@@ -39,6 +39,10 @@ const submitted = shallowRef<PlaylistFieldDraft | null>(null)
 
 const playlist = computed(() => props.projection.playlist)
 const moving = ref<{ id: string; position: number } | null>(null)
+// The busy button is disabled and the rows move when the new order lands; both drop
+// focus to the page. Restore it after each, unless focus went elsewhere.
+let refocus: { id: string; order: string; direction?: -1 | 1 } | null = null
+const itemOrder = computed(() => (playlist.value?.items ?? []).map((item) => item.id).join('\n'))
 // Keep direct destinations to at most two rows of five on a narrow phone.
 const directPositions = computed(() => (playlist.value?.items.length ?? 0) <= 10)
 const editing = computed(() => props.projection.editing && !!playlist.value)
@@ -113,6 +117,7 @@ watch(
   (key, previous) => {
     if (key === previous) return
     moving.value = null
+    refocus = null
     intents?.invalidateEditSession()
     resetPending()
     submitted.value = null
@@ -288,9 +293,13 @@ function stepPosition(step: -1 | 1): void {
   moving.value.position = Math.max(1, Math.min(limit, Math.trunc(value) + step))
 }
 
+function itemButton(kind: 'move' | 'up' | 'down', id: string): HTMLButtonElement | undefined {
+  const buttons = rootEl.value?.querySelectorAll<HTMLButtonElement>(`[data-pl-${kind}]`)
+  return Array.from(buttons ?? []).find((el) => el.getAttribute(`data-pl-${kind}`) === id && !el.disabled)
+}
+
 function focusMoveButton(id: string): void {
-  const triggers = rootEl.value?.querySelectorAll<HTMLButtonElement>('[data-pl-move]')
-  Array.from(triggers ?? []).find((el) => el.dataset.plMove === id)?.focus()
+  itemButton('move', id)?.focus()
 }
 
 function closePosition(): void {
@@ -312,20 +321,31 @@ async function onReorder(workId: string, direction?: -1 | 1, destination?: numbe
   next.splice(index, 1)
   next.splice(target, 0, workId)
   const key = direction ? reorderKey(workId, direction) : `move:${workId}`
+  refocus = { id: workId, order: next.join('\n'), direction }
   await withBusy(key, async () => {
     const result = await intents?.reorder(current.id, next)
     if (!viewStill(identity)) return
     report(result, 'Reorder')
   })
-  if (!direction) {
-    // Wait for the busy button to become focusable, without stealing focus
-    // from a different control or a replacement edit session.
-    await nextTick()
-    if (viewStill(identity) && editing.value && document.activeElement === document.body) {
-      focusMoveButton(workId)
-    }
-  }
+  await nextTick()
+  focusMoved()
 }
+
+function focusMoved(): void {
+  const pending = refocus
+  if (!pending) return
+  const { id, direction } = pending
+  if (actionBusy(direction ? reorderKey(id, direction) : `move:${id}`)) return
+  if (pending.order === itemOrder.value) refocus = null
+  if (!editing.value || (document.activeElement && document.activeElement !== document.body)) return
+  if (!direction) return focusMoveButton(id)
+  ;(itemButton(direction < 0 ? 'up' : 'down', id) ?? itemButton(direction < 0 ? 'down' : 'up', id))?.focus()
+}
+
+watch(itemOrder, (order) => {
+  if (refocus && refocus.order !== order) refocus = null
+  focusMoved()
+}, { flush: 'post' })
 
 function reorderKey(workId: string, direction: -1 | 1): string {
   return `reorder:${workId}:${direction < 0 ? 'up' : 'down'}`
@@ -794,7 +814,7 @@ function onAddFocusOut(event: FocusEvent): void {
                 >{{ position }}</PrksButton>
               </div>
               <div v-else class="playlist-position__stepper">
-                <PrksButton icon="minus" :compact-label="t('playlists.detail.moveUp')" :disabled="moving.position <= 1" @click="stepPosition(-1)" />
+                <PrksButton icon="minus" :compact-label="t('playlists.detail.earlierPosition')" :disabled="moving.position <= 1" @click="stepPosition(-1)" />
                 <input
                   v-model.number="moving.position"
                   data-pl-position
@@ -806,8 +826,8 @@ function onAddFocusOut(event: FocusEvent): void {
                   :max="playlist.items.length"
                   required
                 >
-                <PrksButton icon="plus" :compact-label="t('playlists.detail.moveDown')" :disabled="moving.position >= playlist.items.length" @click="stepPosition(1)" />
-                <PrksButton type="submit" icon="check" variant="primary" :disabled="actionBlocked('position')" :compact-label="t('playlists.detail.moveTo')" />
+                <PrksButton icon="plus" :compact-label="t('playlists.detail.laterPosition')" :disabled="moving.position >= playlist.items.length" @click="stepPosition(1)" />
+                <PrksButton type="submit" icon="check" variant="primary" :disabled="actionBlocked('position')">{{ t('playlists.detail.move') }}</PrksButton>
               </div>
             </form>
           </div>
@@ -855,9 +875,11 @@ function onAddFocusOut(event: FocusEvent): void {
   appearance: none;
   margin: 0;
 }
-.playlist-position :is(.prks-input, .prks-btn) {
-  min-width: 44px;
-  min-height: 44px;
+@media (max-width: 900px), (any-pointer: coarse) {
+  .playlist-position :is(.prks-input, .prks-btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .playlist-position__choices .prks-btn { padding-inline: var(--space-xs); }
 </style>

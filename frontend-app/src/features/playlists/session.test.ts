@@ -105,6 +105,30 @@ describe('Playlists route surface', () => {
     expect(document.activeElement).toBe(el.querySelector('[data-pl-move="W1"]'))
   })
 
+  it('keeps focus on the moved video after the disabled arrow drops it', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = [...playlist.items, { ...playlist.items[0], id: 'W3', title: 'Third' }]
+    // A busy button is disabled, and a browser then moves focus to the page.
+    window.reorderPlaylist = vi.fn(async () => { (document.activeElement as HTMLElement | null)?.blur(); return null })
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.focus()
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.click()
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenLastCalledWith('PL-1', ['W1', 'W3', 'W2'])
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: [items[0]!, items[2]!, items[1]!] }, editing: true, generation: 1 })
+    await flushView()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-up="W3"]'))
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.click()
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenLastCalledWith('PL-1', ['W3', 'W1', 'W2'])
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: [items[2]!, items[0]!, items[1]!] }, editing: true, generation: 1 })
+    await flushView()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-down="W3"]'))
+  })
+
   it('steps or types a destination in a long playlist and commits only on submit', async () => {
     const pane = owner()
     pane.ui.playlistEditing = true

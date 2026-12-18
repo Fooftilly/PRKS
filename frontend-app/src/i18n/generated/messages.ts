@@ -1653,7 +1653,10 @@ export interface MessageParams {
   'playlists.detail.cancelRename': never
   'playlists.detail.delete': never
   'playlists.detail.description': never
+  'playlists.detail.earlierPosition': never
   'playlists.detail.empty': never
+  'playlists.detail.laterPosition': never
+  'playlists.detail.move': never
   'playlists.detail.moveDown': never
   'playlists.detail.moveTo': never
   'playlists.detail.moveUp': never
