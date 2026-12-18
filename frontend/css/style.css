@@ -6998,6 +6998,12 @@ i.prks-icon[data-lucide="x"]::before {
     margin-inline-start: var(--space-sm);
 }
 
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-folder-tree__empty-state [data-prks-role="folder-tree-clear"] {
+        min-height: 44px;
+    }
+}
+
 
 /* Folder detail (#/folders/:id): stretch tree | contents to the tile bottom */
 #main-content:has(.prks-workspace-canvas--stacked .prks-folder-detail) {

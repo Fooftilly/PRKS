@@ -59,7 +59,7 @@ function retry(): void {
   retried = true
   emit('retry')
 }
-// A successful Retry removes its button; keep keyboard users in the pane.
+// Retry hides while it loads; put keyboard focus back on it, or on the list once it loads.
 watch(
   () => props.loading,
   (loading) => {
@@ -109,7 +109,7 @@ defineExpose({ releaseThumbs: () => release() })
       <div v-if="unavailable || waitingFirstFetch" class="added-feedback">
         <PrksInlineMessage status>{{ loading ? t('common.status.loading') : t('folders.recent.unavailable') }}</PrksInlineMessage>
         <PrksButton
-          v-if="unavailable"
+          v-if="unavailable && !loading"
           ref="retryButton"
           icon="rotate-ccw"
           data-prks-role="added-retry"
