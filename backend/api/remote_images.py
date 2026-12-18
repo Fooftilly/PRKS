@@ -105,7 +105,8 @@ ROUTES = (
                     "or a failed fetch (IMAGE_NOT_AVAILABLE).")},
         params=(Param("url", required=True, description="The image's http(s) URL as the Library names it."),
                 IF_NONE_MATCH),
-        description="On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fetches and saves "
-                    "the copy. A reader's miss, and the user's own navigation (`none`), are served it uncached. "
-                    "Any other miss is a 404 and fetches nothing.")),
+        description="A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: "
+                    "same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin "
+                    "request saves the copy; a reader's request and the user's own navigation are served it "
+                    "uncached.")),
 )

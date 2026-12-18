@@ -70,6 +70,7 @@ def assert_own_answer_headers(case, headers):
     case.assertEqual(headers.get("connection"), "close")
     for name, value in dispatch_module.security_headers(sandbox=True):
         case.assertEqual(headers.get(name.lower()), value)
+    case.assertNotIn("cross-origin-opener-policy", headers)
 
 
 class _Collect(logging.Handler):

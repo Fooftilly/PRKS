@@ -87,11 +87,12 @@ def profile_image(req: Request) -> Response:
     (``portrait_locator``), so it is backed up, restored and cleaned up with
     the Library. On a miss an editor fetches ``image_url`` and makes it the
     cached portrait in one command, at the epoch admission read
-    (``backend.api.session``: an ``<img>`` sends none). Only a request the
-    PRKS page sent (``Sec-Fetch-Site: same-origin``) fills the cache. A
-    reader never writes (§9.4): its miss serves the fetched bytes uncached,
-    as do any other request's miss and a fill a restore fenced. Nothing is
-    read from or written to ``people_dir``.
+    (``backend.api.session``: an ``<img>`` sends none). A miss fetches only
+    for a request from the PRKS page or the user (``Sec-Fetch-Site:
+    same-origin`` or ``none``); any other miss is a 404. Only a same-origin
+    request fills the cache. A reader never writes (§9.4): its miss serves the
+    fetched bytes uncached, as do the user's own request and a fill a restore
+    fenced. Nothing is read from or written to ``people_dir``.
     """
     from backend.domain.identity.authorization import AccessRefused, Refusal, record_refusal
     from backend.domain.people import person_commands
@@ -105,12 +106,13 @@ def profile_image(req: Request) -> Response:
     if not url:
         return error_response(404, "Profile image not available")
     store = objects(req)
+    # Only the PRKS page or the user may make PRKS fetch, even uncached.
+    may_fetch = req.page_or_user_fetch()
     try:
         cached = person_commands.portrait(database, ctx, store, person_id)
         if cached is not None:
             return image_response(cached["body"], cached["subtype"])
-        if not req.page_or_user_fetch():
-            # Only the PRKS page or the user may make PRKS fetch, even uncached.
+        if not may_fetch:
             return error_response(404, "Profile image not available")
         if req.same_origin_fetch():
             # ``fetch_and_prepare`` is looked up when called, so the module's
@@ -127,6 +129,8 @@ def profile_image(req: Request) -> Response:
         if exc.refusal not in (Refusal.FORBIDDEN, Refusal.LIBRARY_EPOCH_CHANGED):
             raise
         record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
+        if not may_fetch:
+            return error_response(404, "Profile image not available")
         fresh = _uncached(url)
     if fresh is None:
         LOGGER.info("portrait_fetch_failed request_id=%s", safe_log_id(req.request_id))
@@ -307,7 +311,8 @@ ROUTES = (
         {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"), headers=ATTACHMENT),
          404: plain("No such Person, no image_url, a miss from another sender, or the image could not "
                     "be fetched.")},
-        description="On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache. "
-                    "A reader's miss, and the user's own navigation (`none`), are served the image uncached. "
-                    "Any other miss is a 404 and fetches nothing.")),
+        description="A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: "
+                    "same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin "
+                    "request fills the cache; a reader's request and the user's own navigation are served the "
+                    "image uncached.")),
 )
