@@ -200,9 +200,16 @@ jobs:
       - name: Build the site from the data branch
         run: |
           set -euo pipefail
-          git fetch --quiet --depth 1 origin "$DATA_BRANCH"
           mkdir "$RUNNER_TEMP/data"
-          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/data"
+          # Exit 2 is a branch that does not exist yet: the site shows no days.
+          found=0
+          git ls-remote --exit-code origin "refs/heads/${DATA_BRANCH}" > /dev/null || found=$?
+          if [ "$found" -eq 0 ]; then
+            git fetch --quiet --depth 1 origin "refs/heads/${DATA_BRANCH}"
+            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/data"
+          elif [ "$found" -ne 2 ]; then
+            exit "$found"
+          fi
           python3 scripts/ci/ci_stats_site.py build --data "$RUNNER_TEMP/data" --out "$RUNNER_TEMP/site" --days "$RETAIN_DAYS"
 
       - name: Upload the site

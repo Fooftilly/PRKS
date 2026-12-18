@@ -3,7 +3,7 @@
 
 ``build --data DIR --out SITE`` reads the last ``--days`` days of
 ``runs/`` and ``rollups/`` (``scripts/ci/ci_stats.py``) and writes
-``SITE/index.html``, ``SITE/app.js`` and ``SITE/data.json``. The page draws every view from
+``SITE/index.html``, ``SITE/app.js``, ``SITE/style.css`` and ``SITE/data.json``. The page draws every view from
 ``data.json`` and needs no server. ``scripts/ci/ci_changes.json`` lists the
 dated CI changes that every view marks.
 
@@ -22,7 +22,7 @@ import statistics
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -144,48 +144,75 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
     }
 
 
-def minutes_by_group(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str, dict[str, float]]]:
-    """Per gate (and ``all``): runner-minutes per day in three class groups."""
-    found: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
+GROUPS = ("useful", "waste", "failures", "unclassified")
+
+
+def _day_minutes(groups: Mapping[str, float], runs: int, measured: int) -> dict[str, Any]:
+    # Runs that ran but whose jobs were not read have an unknown cost: not zero.
+    values: dict[str, Any] = {key: None if runs and not measured else round(groups[key]) for key in GROUPS}
+    values["unmeasured"] = runs - measured
+    return values
+
+
+def minutes_by_group(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]:
+    """Per gate (and ``all``): measured runner-minutes per day by class group.
+
+    ``unclassified`` is measured time of runs whose class is unknown;
+    ``unmeasured`` counts the runs whose jobs were not read.
+    """
+    found: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     for day, rollup in sorted(rollups.items()):
-        total = {"useful": 0.0, "waste": 0.0, "failures": 0.0}
+        total = dict.fromkeys(GROUPS, 0.0)
+        total_runs = total_measured = 0
         for workflow in CI_WORKFLOWS:
-            minutes = (rollup.get("workflows", {}).get(workflow) or {}).get("minutes_by_class") or {}
+            entry = rollup.get("workflows", {}).get(workflow) or {}
+            minutes = entry.get("minutes_by_class") or {}
             groups = {
                 "useful": sum(minutes.get(name, 0.0) for name in USEFUL),
                 "waste": sum(minutes.get(name, 0.0) for name in WASTE),
                 "failures": sum(minutes.get(name, 0.0) for name in FAILURES),
             }
-            found[workflow][day.isoformat()] = {key: round(value) for key, value in groups.items()}
+            groups["unclassified"] = max(0.0, float(entry.get("runner_minutes") or 0.0) - sum(minutes.values()))
+            runs, measured = int(entry.get("runs") or 0), int(entry.get("jobs_read") or 0)
+            found[workflow][day.isoformat()] = _day_minutes(groups, runs, measured)
             for key, value in groups.items():
                 total[key] += value
-        found["all"][day.isoformat()] = {key: round(value) for key, value in total.items()}
+            total_runs += runs
+            total_measured += measured
+        found["all"][day.isoformat()] = _day_minutes(total, total_runs, total_measured)
     return dict(found)
 
 
-def queue_by_hour(runs: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Gate job queue seconds by the UTC hour the job started."""
+def queue_by_hour(runs: Iterable[Mapping[str, Any]], first: date, last: date) -> list[dict[str, Any]]:
+    """Queue seconds of the gate jobs that started from ``first`` to ``last`` (UTC), by start hour.
+
+    Runs are stored by creation day, so ``runs`` must include the day before ``first``.
+    """
     hours: dict[int, list[float]] = defaultdict(list)
     for run in runs:
         if run.get("workflow") not in CI_WORKFLOWS:
             continue
         for job in run.get("jobs") or []:
             started = _time(job.get("started"))
-            if started is not None:
+            if started is not None and first <= started.date() <= last:
                 hours[started.hour].append(float(job.get("queue_s") or 0))
     return [{"hour": hour, "jobs": len(hours[hour]), "p50": _percentile(hours[hour], 0.5),
              "p90": _percentile(hours[hour], 0.9)} for hour in range(24)]
 
 
 def e2e_plans(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[str, dict[str, int]]:
-    """Passed pull request runs of the E2E gate by execution kind, per day."""
+    """Passed pull request runs of the E2E gate by execution kind, per day.
+
+    ``unknown`` holds runs whose jobs were not read, so their kind is not known.
+    """
     found: dict[str, dict[str, int]] = {}
     for day, runs in sorted(runs_by_day.items()):
-        counts = {kind: 0 for kind in (*PLAN_KINDS, "other")}
+        counts = {kind: 0 for kind in (*PLAN_KINDS, "other", "unknown")}
         for run in runs:
             if run.get("workflow") == "e2e-gate.yml" and run.get("event") == "pull_request" \
-                    and run.get("conclusion") == "success" and run.get("kind"):
-                counts[run["kind"] if run["kind"] in PLAN_KINDS else "other"] += 1
+                    and run.get("conclusion") == "success":
+                kind = run.get("kind")
+                counts["unknown" if not kind else kind if kind in PLAN_KINDS else "other"] += 1
         found[day.isoformat()] = counts
     return found
 
@@ -203,13 +230,16 @@ def triggers(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str, i
 
 
 def pushes_per_pr(runs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """Distinct head SHAs per pull request, from the Test Gate's pull request runs."""
-    shas: dict[int, set[str]] = defaultdict(set)
+    """Test Gate pull request runs per pull request: one per push, a return to an earlier SHA included.
+
+    A re-run is another attempt of the same run, so it is not a push.
+    """
+    pushes: dict[int, set[int]] = defaultdict(set)
     for run in runs:
         if run.get("workflow") == "test-gate.yml" and run.get("event") == "pull_request":
             for number in run.get("prs") or []:
-                shas[int(number)].add(str(run.get("sha")))
-    counts = [len(values) for values in shas.values()]
+                pushes[int(number)].add(int(run["id"]))
+    counts = [len(values) for values in pushes.values()]
     return {"prs": len(counts), "p50": _percentile(counts, 0.5), "p90": _percentile(counts, 0.9)}
 
 
@@ -232,8 +262,9 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
     all_runs = [run for day in sorted(runs_by_day) for run in runs_by_day[day]]
     # A capped listing can miss a push's gate run, so its waits would be short.
     listed = {day.isoformat() for day, rollup in rollups.items() if not rollup.get("gaps", {}).get("capped", True)}
-    recent = [run for day in sorted(runs_by_day) if day > last - timedelta(days=QUEUE_DAYS)
-              for run in runs_by_day[day]]
+    queue_first = last - timedelta(days=QUEUE_DAYS - 1)
+    near = [run for day in sorted(runs_by_day) if day >= queue_first - timedelta(days=1)
+            for run in runs_by_day[day]]
     first = window[0].isoformat()
     return {
         "schema": SCHEMA,
@@ -245,7 +276,7 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
         "gates": list(CI_WORKFLOWS),
         "waits": push_waits(all_runs, (last - timedelta(days=RECENT_DAYS - 1)).isoformat(), listed),
         "minutes": minutes_by_group(rollups),
-        "queue": {"days": QUEUE_DAYS, "hours": queue_by_hour(recent)},
+        "queue": {"days": QUEUE_DAYS, "hours": queue_by_hour(near, queue_first, last)},
         "plans": e2e_plans(runs_by_day),
         "triggers": triggers(rollups),
         "pushes_per_pr": pushes_per_pr(all_runs),
@@ -277,15 +308,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.days < 1:
         parser.error("--days must be at least 1")
-    last = latest_day(args.data)
-    if last is None:
-        print(f"No stored days under {args.data}", file=sys.stderr)
-        return 1
+    # With no stored day the site still replaces the old deployment, which may show expired days.
+    last = latest_day(args.data) or datetime.now(UTC).date()
     args.out.mkdir(parents=True, exist_ok=True)
     payload = build(args.data, last, args.days, load_changes())
     (args.out / "data.json").write_text(json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n",
                                         encoding="utf-8")
-    for name in ("index.html", "app.js"):
+    for name in ("index.html", "app.js", "style.css"):
         shutil.copyfile(SITE / name, args.out / name)
     print(f"Built {payload['first']}..{payload['last']}: {payload['stored_days']} stored days")
     return 0

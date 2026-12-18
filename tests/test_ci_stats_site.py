@@ -1,15 +1,19 @@
 import gzip
+import itertools
 import json
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
 
-from scripts.ci import ci_stats_site as site
+from scripts.ci import ci_stats, ci_stats_site as site
+
+_IDS = itertools.count(1)
 
 
 def _run(workflow, sha, created, updated, **extra):
-    return {"workflow": workflow, "event": "pull_request", "sha": sha, "attempt": 1, "status": "completed",
+    return {"id": next(_IDS), "workflow": workflow, "event": "pull_request", "sha": sha, "attempt": 1,
+            "status": "completed",
             "conclusion": "success", "class": "passed", "created": created, "updated": updated, **extra}
 
 
@@ -139,7 +143,8 @@ class BuildTests(unittest.TestCase):
         self.assertEqual((payload["first"], payload["last"], payload["stored_days"]), ("2026-12-10", "2026-12-16", 2))
         self.assertEqual(sorted(payload["waits"]["days"]), ["2026-12-16"])
         self.assertEqual(payload["triggers"]["2026-12-16"], {"pull_request": 3, "workflow_dispatch": 2, "other": 0})
-        self.assertEqual(payload["minutes"]["all"]["2026-12-16"], {"useful": 30, "waste": 5, "failures": 2})
+        self.assertEqual(payload["minutes"]["all"]["2026-12-16"],
+                         {"useful": 30, "waste": 5, "failures": 2, "unclassified": 0, "unmeasured": 0})
         self.assertEqual(payload["reliability"]["2026-12-16"], {"flaky": 1, "infrastructure": 0})
         self.assertEqual(payload["queue"]["hours"][10], {"hour": 10, "jobs": 1, "p50": 60.0, "p90": 60.0})
         self.assertEqual(payload["pushes_per_pr"], {"prs": 2, "p50": 1, "p90": 1})
@@ -148,12 +153,76 @@ class BuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit):
             site.main(["build", "--data", tmp, "--out", str(Path(tmp, "site")), "--days", "0"])
 
-    def test_an_empty_branch_builds_nothing(self):
+    def test_an_empty_branch_builds_a_site_with_no_days(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(site.main(["build", "--data", tmp, "--out", str(Path(tmp, "site"))]), 1)
+            out = Path(tmp, "site")
+            self.assertEqual(site.main(["build", "--data", tmp, "--out", str(out)]), 0)
+            payload = json.loads((out / "data.json").read_text(encoding="utf-8"))
+            self.assertTrue(all((out / name).is_file() for name in ("index.html", "app.js", "style.css")))
+        self.assertEqual(payload["stored_days"], 0)
+        self.assertEqual(payload["waits"]["days"], {})
+
+    def test_a_broken_day_file_still_fails_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp, "data")
+            (data / "rollups/2026/12").mkdir(parents=True)
+            (data / "rollups/2026/12/2026-12-16.json").write_text("{", encoding="utf-8")
+            with self.assertRaises(json.JSONDecodeError):
+                site.main(["build", "--data", str(data), "--out", str(Path(tmp, "site"))])
+
+    def test_the_page_needs_no_inline_style(self):
+        page = (site.SITE / "index.html").read_text(encoding="utf-8")
+        self.assertIn("style-src 'self'", page)
+        self.assertNotIn("unsafe-inline", page)
+        self.assertNotIn("<style", page)
+        self.assertNotIn("style:", (site.SITE / "app.js").read_text(encoding="utf-8"))
 
     def test_every_change_marker_has_a_date_and_label(self):
         self.assertTrue(site.load_changes())
+
+
+class MeasureTests(unittest.TestCase):
+    def test_measured_minutes_of_an_unclassified_run_stay_in_the_total(self):
+        job = {"name": "E2E (1/8)", "seconds": 130, "queue_s": 5}
+        records = [{"workflow": "e2e-gate.yml", "event": "pull_request", "conclusion": "failure", "class": None,
+                    "jobs": [job]},
+                   {"workflow": "e2e-gate.yml", "event": "pull_request", "conclusion": "failure", "class": None,
+                    "jobs": None}]
+        day = date(2026, 12, 16)
+        found = site.minutes_by_group({day: ci_stats.rollup(day, records, {"capped": False, "unread": 1, "unfinished": 0})})
+        for key in ("e2e-gate.yml", "all"):
+            self.assertEqual(found[key]["2026-12-16"],
+                             {"useful": 0, "waste": 0, "failures": 0, "unclassified": 2, "unmeasured": 1})
+
+    def test_a_day_with_no_measured_run_has_no_minutes_not_zero(self):
+        rollups = {date(2026, 12, 16): {"workflows": {"e2e-gate.yml": {
+            "runs": 1, "jobs_read": 0, "runner_minutes": 0.0, "minutes_by_class": {}}}}}
+        day = site.minutes_by_group(rollups)["all"]["2026-12-16"]
+        self.assertEqual(day, {"useful": None, "waste": None, "failures": None, "unclassified": None,
+                               "unmeasured": 1})
+        self.assertEqual(site.minutes_by_group({date(2026, 12, 16): {"workflows": {}}})["all"]["2026-12-16"],
+                         {"useful": 0, "waste": 0, "failures": 0, "unclassified": 0, "unmeasured": 0})
+
+    def test_a_passed_e2e_run_of_unknown_plan_is_counted(self):
+        runs = [_run("e2e-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:30:00Z", kind="full"),
+                _run("e2e-gate.yml", "b", "2026-12-16T11:00:00Z", "2026-12-16T11:30:00Z", kind=None)]
+        self.assertEqual(site.e2e_plans({date(2026, 12, 16): runs})["2026-12-16"],
+                         {"full": 1, "affected": 0, "docs-only": 0, "other": 0, "unknown": 1})
+
+    def test_a_return_to_an_earlier_sha_is_another_push(self):
+        runs = [_run("test-gate.yml", sha, f"2026-12-16T{hour}:00:00Z", f"2026-12-16T{hour}:05:00Z", prs=[7])
+                for sha, hour in (("a", 10), ("b", 11), ("a", 12))]
+        self.assertEqual(site.pushes_per_pr(runs), {"prs": 1, "p50": 3, "p90": 3})
+
+    def test_the_queue_window_is_by_job_start(self):
+        def gate(started, queue):
+            return _run("test-gate.yml", "a", "2026-12-03T23:50:00Z", "2026-12-04T00:10:00Z",
+                        jobs=[{"started": started, "queue_s": queue}])
+        runs = [gate("2026-12-04T00:01:00Z", 300), gate("2026-12-04T00:02:00Z", 360),
+                gate("2026-12-03T23:59:00Z", 999), gate("2026-12-18T00:00:00Z", 999)]
+        hours = site.queue_by_hour(runs, date(2026, 12, 4), date(2026, 12, 17))
+        self.assertEqual(hours[0], {"hour": 0, "jobs": 2, "p50": 300.0, "p90": 360.0})
+        self.assertEqual(hours[23]["jobs"], 0)
 
 
 if __name__ == "__main__":

@@ -26,8 +26,10 @@ function showTip(event, title, rows) {
   }
   tooltip.style.display = "block";
   const x = Math.min(event.clientX + 14, window.innerWidth - tooltip.offsetWidth - 8);
-  tooltip.style.left = x + "px";
-  tooltip.style.top = (event.clientY + 14) + "px";
+  let y = event.clientY + 14;
+  if (y + tooltip.offsetHeight > window.innerHeight - 8) y = event.clientY - 14 - tooltip.offsetHeight;
+  tooltip.style.left = Math.max(8, x) + "px";
+  tooltip.style.top = Math.max(8, Math.min(y, window.innerHeight - tooltip.offsetHeight - 8)) + "px";
 }
 const hideTip = () => { tooltip.style.display = "none"; };
 
@@ -76,7 +78,8 @@ function legend(parent, series) {
   const box = el("div", { class: "legend" }, parent);
   series.forEach((s, i) => {
     const item = el("span", {}, box);
-    el("i", { style: "background:" + COLORS[i] }, item);
+    // A style attribute needs 'unsafe-inline' in the page's CSP; a CSSOM property does not.
+    el("i", {}, item).style.background = s.color || COLORS[i];
     item.appendChild(document.createTextNode(s.label));
   });
 }
@@ -103,9 +106,9 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
       if (v === null) return;
       d += (d && s.values[i - 1] !== null ? "L" : "M") + xAt(i, days.length) + " " + yAt(v, max);
     });
-    svgEl("path", { d, fill: "none", stroke: COLORS[k], "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    svgEl("path", { d, fill: "none", stroke: s.color || COLORS[k], "stroke-width": 2, "stroke-linejoin": "round" }, svg);
     const alone = i => (i === 0 || s.values[i - 1] === null) && (i === s.values.length - 1 || s.values[i + 1] === null);
-    s.values.forEach((v, i) => { if (v !== null && (days.length <= 31 || alone(i))) svgEl("circle", { cx: xAt(i, days.length), cy: yAt(v, max), r: 3, fill: COLORS[k], stroke: "var(--surface-1)", "stroke-width": 2 }, svg); });
+    s.values.forEach((v, i) => { if (v !== null && (days.length <= 31 || alone(i))) svgEl("circle", { cx: xAt(i, days.length), cy: yAt(v, max), r: 3, fill: s.color || COLORS[k], stroke: "var(--surface-1)", "stroke-width": 2 }, svg); });
   });
   const cross = svgEl("line", { y1: M.top, y2: H - M.bottom, class: "crosshair", visibility: "hidden" }, svg);
   const hit = svgEl("rect", { x: M.left, y: M.top, width: W - M.left - M.right, height: H - M.top - M.bottom, fill: "transparent" }, svg);
@@ -121,7 +124,8 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
   table(parent, [first, ...series.map(s => s.label)], days.map((d, i) => [d, ...series.map(s => fmt(s.values[i]))]));
 }
 
-function stackedBars(parent, days, series, unit, changes, labels) {
+// extra: { label, values } shown in the tooltip and the table, outside the stack.
+function stackedBars(parent, days, series, unit, changes, labels, extra) {
   legend(parent, series);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
   const totals = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
@@ -138,15 +142,17 @@ function stackedBars(parent, days, series, unit, changes, labels) {
       const y0 = yAt(base, max), y1 = yAt(base + v, max);
       // The surface gap must not hide a small value.
       const height = Math.max(2, y0 - y1 - 2);
-      const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, rx: 2, fill: COLORS[k] }, svg);
+      const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, rx: 2, fill: s.color || COLORS[k] }, svg);
       rect.addEventListener("pointermove", event => showTip(event, (labels || days)[i], [
-        [s.label, fmt(v, 0)], ["total", fmt(totals[i], 0)]]));
+        [s.label, fmt(v, 0)], ["total", fmt(totals[i], 0)],
+        ...(extra && extra.values[i] ? [[extra.label, fmt(extra.values[i], 0)]] : [])]));
       rect.addEventListener("pointerleave", hideTip);
       base += v;
     });
   });
-  table(parent, [labels ? "Hour (UTC)" : "Day", ...series.map(s => s.label), "Total"],
-    days.map((d, i) => [(labels || days)[i], ...series.map(s => fmt(s.values[i], 0)), fmt(totals[i], 0)]));
+  table(parent, [labels ? "Hour (UTC)" : "Day", ...series.map(s => s.label), "Total", ...(extra ? [extra.label] : [])],
+    days.map((d, i) => [(labels || days)[i], ...series.map(s => fmt(s.values[i], 0)), fmt(totals[i], 0),
+      ...(extra ? [fmt(extra.values[i], 0)] : [])]));
 }
 
 function section(title, subtitle) {
@@ -172,13 +178,13 @@ function dayRange(first, last) {
 
 function render(data) {
   const days = dayRange(data.first, data.last);
-  document.getElementById("range").textContent =
+  document.getElementById("range").textContent = !data.stored_days ? `No stored days from ${data.first} to ${data.last}` :
     `${data.first} to ${data.last}, ${data.stored_days} stored days` +
     (data.incomplete_days.length ? `, ${data.incomplete_days.length} with unread jobs or capped listings` : "");
 
   const recent = data.waits.recent;
   tile("Median wait per push, last 7 days", recent.pushes ? fmt(recent.p50) + " min" : "–");
-  tile("Pushes per pull request (median / p90)", `${fmt(data.pushes_per_pr.p50, 0)} / ${fmt(data.pushes_per_pr.p90, 0)}`);
+  tile("Test Gate runs per pull request (median / p90)", `${fmt(data.pushes_per_pr.p50, 0)} / ${fmt(data.pushes_per_pr.p90, 0)}`);
   const lastGate = data.waits.last_gate;
   tile("Gate that finishes last most often", lastGate.length ? lastGate[0][0].replace(".yml", "") : "–");
 
@@ -188,7 +194,7 @@ function render(data) {
     { label: "p90", values: days.map(d => data.waits.days[d] ? data.waits.days[d].p90 : null) },
   ], "minutes", data.changes);
 
-  box = section("Gate runner-minutes", "Job minutes of the gate workflows by how the run ended. Waste is superseded, cancelled, deferred or unread; failures are failed, flaky, infrastructure or regression.");
+  box = section("Gate runner-minutes", "Job minutes of the gate workflows by how the run ended. Waste is superseded, cancelled, deferred or unread; failures are failed, flaky, infrastructure or regression; unclassified is measured time of runs whose class is not known. Runs whose jobs were not read have no minutes here: the table counts them.");
   const filters = el("label", { class: "filters", text: "Gate " }, box);
   const select = el("select", {}, filters);
   ["all", ...data.gates].forEach(g => el("option", { value: g, text: g === "all" ? "All gates" : g }, select));
@@ -196,9 +202,11 @@ function render(data) {
   const draw = () => {
     holder.replaceChildren();
     const rows = data.minutes[select.value] || {};
-    stackedBars(holder, days, ["useful", "waste", "failures"].map((key, k) => ({
-      label: ["passed", "waste", "failures"][k], values: days.map(d => rows[d] ? rows[d][key] : null),
-    })), "runner-minutes", data.changes);
+    stackedBars(holder, days, ["useful", "waste", "failures", "unclassified"].map((key, k) => ({
+      label: ["passed", "waste", "failures", "unclassified"][k], values: days.map(d => rows[d] ? rows[d][key] : null),
+      color: key === "unclassified" ? "var(--unknown)" : undefined,
+    })), "runner-minutes", data.changes, undefined,
+    { label: "runs not measured", values: days.map(d => rows[d] ? rows[d].unmeasured : null) });
   };
   select.addEventListener("change", draw);
   draw();
@@ -210,9 +218,10 @@ function render(data) {
     { label: "p90", values: hours.map(h => h.p90) },
   ], "seconds", [], "Hour (UTC)");
 
-  box = section("E2E plan mix", "Passed pull request runs of the Full E2E Gate by what they ran.");
-  stackedBars(box, days, ["full", "affected", "docs-only", "other"].map(key => ({
+  box = section("E2E plan mix", "Passed pull request runs of the Full E2E Gate by what they ran. Unknown runs had no job read, so their plan is not known.");
+  stackedBars(box, days, ["full", "affected", "docs-only", "other", "unknown"].map(key => ({
     label: key, values: days.map(d => data.plans[d] ? data.plans[d][key] : null),
+    color: key === "unknown" ? "var(--unknown)" : undefined,
   })), "runs", data.changes);
 
   box = section("Gate triggers", "Gate runs per day by event. Manual dispatches compete with pull request runs for runner slots.");
