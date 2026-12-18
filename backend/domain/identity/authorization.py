@@ -34,15 +34,21 @@ here logs.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
 from typing import LiteralString, Optional
 
 from backend.db.database import Transaction
+from backend.db.errors import privilege_refused
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.request_context import RequestContext, Source
+from backend.domain.identity.sessions import STEP_UP_WINDOW
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 
 
 class Capability(Enum):
@@ -96,6 +102,8 @@ class Refusal(Enum):
 
     NOT_AUTHENTICATED = ("not_authenticated", 401, "Sign in again.")
     FORBIDDEN = ("forbidden", 403, "You do not have permission to do that.")
+    # The route needs a passkey or recovery code proved within ``sessions.STEP_UP_WINDOW``.
+    STEP_UP_REQUIRED = ("step_up_required", 403, "Confirm it is you with your passkey, then try again.")
     LIBRARY_EPOCH_REQUIRED = (
         "LIBRARY_EPOCH_REQUIRED",
         400,
@@ -129,8 +137,55 @@ class AccessRefused(Exception):
         self.refusal = refusal
 
 
+_EVENT_REFUSALS = frozenset((Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refusal.STEP_UP_REQUIRED))
+
+
+def record_grant(capability: Capability, user_id: Optional[str], library_id: Optional[str]) -> None:
+    """An authorization a request passed is an ``access.granted`` event (ASVS 16.3.2)."""
+    security_events.note_request_actor(user_id, library_id)
+    security_events.record(Event.ACCESS_GRANTED, Outcome.SUCCESS, reason=capability.value,
+                           actor=user_id, library=library_id)
+
+
+def record_refusal(refusal: Refusal, user_id: Optional[str], library_id: Optional[str]) -> None:
+    """An authorization refusal of a signed-in user is an ``access.refused`` event; epoch and maintenance answers are not."""
+    if refusal in _EVENT_REFUSALS:
+        security_events.record(Event.ACCESS_REFUSED, Outcome.REFUSED, reason=refusal.code,
+                               actor=user_id, library=library_id)
+
+
+_RECORDED_IN_WAIT: ContextVar[Optional[set[tuple[Optional[str], Optional[str]]]]] = ContextVar(
+    "prks_privilege_refusals_in_wait", default=None
+)
+
+
+@contextmanager
+def privilege_refusals_once(recorded: set[tuple[Optional[str], Optional[str]]]) -> Generator[None, None, None]:
+    """Record a privilege refusal once per actor and Library while ``recorded`` is the same set.
+
+    A start wait polls the same refusal; stderr keeps every event, so each poll must not add one.
+    """
+    token = _RECORDED_IN_WAIT.set(recorded)
+    try:
+        yield
+    finally:
+        _RECORDED_IN_WAIT.reset(token)
+
+
+def record_privilege_refusal(exc: BaseException, user_id: Optional[str], library_id: Optional[str]) -> None:
+    """A statement PostgreSQL refused for a grant or a row policy is a ``control.refused`` event."""
+    if privilege_refused(exc):
+        recorded = _RECORDED_IN_WAIT.get()
+        if recorded is not None:
+            if (user_id, library_id) in recorded:
+                return
+            recorded.add((user_id, library_id))
+        security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                               actor=user_id, library=library_id)
+
+
 _BROWSER_SQL = """
-SELECT m.role, s.expires_at
+SELECT m.role, s.expires_at, s.stepped_up_at
   FROM prks.sessions s
   JOIN prks.users u ON u.id = s.user_id
   JOIN prks.library_memberships m ON m.library_id = s.library_id AND m.user_id = s.user_id
@@ -166,7 +221,14 @@ def _still_unexpired(tx: Transaction, deadline: datetime) -> bool:
     return row is not None and bool(row["live"])
 
 
-def _browser_capabilities(tx: Transaction, ctx: RequestContext) -> frozenset[Capability]:
+def _proved_recently(tx: Transaction, stepped_up_at: Optional[datetime]) -> bool:
+    """A passkey or recovery code was proved within ``STEP_UP_WINDOW``, now, after the lock waits."""
+    if stepped_up_at is None:
+        return False
+    return _still_unexpired(tx, stepped_up_at + STEP_UP_WINDOW)
+
+
+def _browser_capabilities(tx: Transaction, ctx: RequestContext, capability: Capability) -> frozenset[Capability]:
     if ctx.session_id is None or ctx.user_id is None or ctx.library_id is None:
         raise AccessRefused(Refusal.NOT_AUTHENTICATED)
     row = tx.execute(
@@ -184,7 +246,11 @@ def _browser_capabilities(tx: Transaction, ctx: RequestContext) -> frozenset[Cap
             raise AccessRefused(Refusal.FORBIDDEN)
     if not _still_unexpired(tx, row["expires_at"]):
         raise AccessRefused(Refusal.NOT_AUTHENTICATED)
-    return ROLE_CAPABILITIES.get(row["role"], frozenset())
+    granted = ROLE_CAPABILITIES.get(row["role"], frozenset())
+    # After the capability, so a member without it learns nothing about step-up.
+    if capability in granted and ctx.step_up and not _proved_recently(tx, row["stepped_up_at"]):
+        raise AccessRefused(Refusal.STEP_UP_REQUIRED)
+    return granted
 
 
 def _worker_capabilities(tx: Transaction, ctx: RequestContext) -> frozenset[Capability]:
@@ -223,7 +289,7 @@ def authorize(tx: Transaction, ctx: RequestContext, capability: Capability) -> N
     not its own). Library capabilities apply to ``ctx.library_id`` only.
     """
     if ctx.source is Source.BROWSER:
-        granted = _browser_capabilities(tx, ctx)
+        granted = _browser_capabilities(tx, ctx, capability)
     elif ctx.source is Source.WORKER:
         granted = _worker_capabilities(tx, ctx)
     else:

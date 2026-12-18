@@ -1,5 +1,5 @@
 -- Users, Libraries, memberships, sessions, the login attempt limiter,
--- login-device tokens and bootstrap tokens (docs/postgresql-architecture.md
+-- login-device tokens, passkeys, session ceremonies, security notices, recovery codes and bootstrap tokens (docs/postgresql-architecture.md
 -- §6.2, §9). L-ID-1 owns this file after PG-2.
 
 CREATE TABLE prks.users (
@@ -44,6 +44,9 @@ CREATE TABLE prks.sessions (
   last_used_at timestamptz NOT NULL DEFAULT now(),
   expires_at   timestamptz NOT NULL,
   revoked_at   timestamptz,
+  -- the last proof of a passkey or recovery code: the second step of the
+  -- sign-in, or a step-up since (§9.3)
+  stepped_up_at timestamptz,
   FOREIGN KEY (library_id, user_id)    -- a session exists only while its membership does
     REFERENCES prks.library_memberships ON DELETE CASCADE
 );
@@ -78,15 +81,97 @@ CREATE INDEX login_device_tokens_user_id ON prks.login_device_tokens (user_id);
 CREATE INDEX login_device_tokens_created_at ON prks.login_device_tokens (created_at);
 
 -- One-time password setup codes (§9.3). A code lets its holder choose the
--- account's password once, before `expires_at`. The database keeps only the
--- SHA-256 of a code; one row per account, so a new code replaces the old.
--- Setting the password deletes the row.
+-- account's password once, before `expires_at`, and register the account's
+-- first passkey. The database keeps only the SHA-256 of a code; one row per
+-- account, so a new code replaces the old. Setting the password deletes the
+-- row. `passkey_challenge` is the open registration challenge, if any.
 CREATE TABLE prks.account_setup_codes (
-  user_id      text PRIMARY KEY REFERENCES prks.users ON DELETE CASCADE,
-  token_sha256 bytea NOT NULL UNIQUE CHECK (octet_length(token_sha256) = 32),
-  created_at   timestamptz NOT NULL DEFAULT now(),
-  expires_at   timestamptz NOT NULL,
+  user_id           text PRIMARY KEY REFERENCES prks.users ON DELETE CASCADE,
+  token_sha256      bytea NOT NULL UNIQUE CHECK (octet_length(token_sha256) = 32),
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  expires_at        timestamptz NOT NULL,
+  passkey_challenge bytea CHECK (octet_length(passkey_challenge) = 32),
   CHECK (expires_at > created_at)
+);
+
+-- Passkeys (WebAuthn public key credentials, §9.3). Every account signs in
+-- with its password and then one of its passkeys. `public_key` is the COSE
+-- key the authenticator registered; `sign_count` the last signature counter
+-- it reported (0 when it keeps none).
+CREATE TABLE prks.passkeys (
+  id            uuid PRIMARY KEY DEFAULT uuidv7(),
+  user_id       text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
+  credential_id bytea NOT NULL UNIQUE CHECK (octet_length(credential_id) BETWEEN 16 AND 1023),
+  public_key    bytea NOT NULL CHECK (octet_length(public_key) BETWEEN 1 AND 2048),
+  sign_count    bigint NOT NULL DEFAULT 0 CHECK (sign_count BETWEEN 0 AND 4294967295),
+  name          text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  last_used_at  timestamptz
+);
+CREATE INDEX passkeys_user_id ON prks.passkeys (user_id);
+
+-- Open WebAuthn ceremonies of signed-in sessions (§9.3): a step-up or a new
+-- passkey. One per session, so a new one replaces the old; the first answer
+-- deletes it, so a challenge is answered at most once.
+CREATE TABLE prks.session_ceremonies (
+  session_id uuid PRIMARY KEY REFERENCES prks.sessions ON DELETE CASCADE,
+  purpose    text NOT NULL CHECK (purpose IN ('step_up', 'add_passkey')),
+  challenge  bytea NOT NULL CHECK (octet_length(challenge) = 32),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  CHECK (expires_at > created_at)
+);
+
+-- Sign-ins that passed the password and wait for a passkey or a recovery
+-- code (§9.3). The `prks_sign_in` cookie holds a 256-bit token; the database
+-- keeps its SHA-256. The second step deletes the row whether it succeeds or
+-- not, so a challenge is answered at most once. The row keeps what the final
+-- step needs: the password hash that matched (a change since refuses the
+-- sign-in), the limiter key that gated the attempt and the login device it
+-- presented.
+CREATE TABLE prks.pending_sign_ins (
+  token_sha256  bytea PRIMARY KEY CHECK (octet_length(token_sha256) = 32),
+  user_id       text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
+  challenge     bytea NOT NULL CHECK (octet_length(challenge) = 32),
+  password_hash text NOT NULL,
+  gating_key    text NOT NULL,
+  device_sha256 bytea CHECK (octet_length(device_sha256) = 32),
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  expires_at    timestamptz NOT NULL,
+  CHECK (expires_at > created_at)
+);
+CREATE INDEX pending_sign_ins_user_id ON prks.pending_sign_ins (user_id);
+CREATE INDEX pending_sign_ins_expires_at ON prks.pending_sign_ins (expires_at);
+
+-- Security notices to the account's holder (ASVS 6.3.5, 6.3.7): one row per
+-- kind, counted. Every write takes a new seq, so a dismissal deletes only the
+-- rows its reader saw. The sessions.prune job deletes rows past their lifetime.
+-- MAXVALUE keeps every version exact as a JSON number in a browser (2^53 - 1).
+CREATE SEQUENCE prks.account_notice_seq MAXVALUE 9007199254740991;
+CREATE TABLE prks.account_notices (
+  user_id  text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
+  kind     text NOT NULL CHECK (kind IN (
+             'sign_in_failed', 'second_step_missed', 'new_device', 'password_changed', 'password_reset',
+             'passkey_added', 'passkey_removed', 'passkeys_reset', 'recovery_codes_replaced')),
+  count    bigint NOT NULL CHECK (count > 0),
+  first_at timestamptz NOT NULL,
+  last_at  timestamptz NOT NULL,
+  seq      bigint NOT NULL,
+  PRIMARY KEY (user_id, kind),
+  CHECK (last_at >= first_at)
+);
+CREATE INDEX account_notices_last_at ON prks.account_notices (last_at);
+
+-- Recovery codes (§9.3): single-use lookup secrets of 120 random bits that
+-- stand in for a passkey at sign-in. The database keeps only their SHA-256.
+-- A new set replaces the old one.
+CREATE TABLE prks.recovery_codes (
+  user_id     text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
+  code_sha256 bytea NOT NULL CHECK (octet_length(code_sha256) = 32),
+  -- every code of one set has the same id: a replacement names the set it replaces
+  set_id      uuid NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, code_sha256)
 );
 
 -- One-time bootstrap tokens (§9.2). The database keeps only the SHA-256 of a

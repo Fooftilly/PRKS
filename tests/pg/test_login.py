@@ -19,8 +19,9 @@ from backend.domain.identity.login import LoginOutcome
 from backend.domain.identity.login_limiter import ClientAddress, LoginLimits, account_key, device_key
 from backend.domain.identity.secret_tokens import LoginDeviceToken
 from tests.pg.identity_fixtures import (
-    CLIENT, PASSWORD, CountingHasher, IdentityTestCase, dst_crossing_idle, params_of,
+    CLIENT, PASSWORD, RP, CountingHasher, IdentityTestCase, dst_crossing_idle, params_of,
 )
+from tests.software_authenticator import b64url
 
 OTHER_CLIENT = ClientAddress.resolve("198.51.100.7")
 
@@ -143,6 +144,21 @@ class LoginOutcomeTests(IdentityTestCase):
         self.assertIs(self.login(library_id=self.library("Elsewhere")).outcome, LoginOutcome.NO_LIBRARY)
         self.user("Loner", library=None)
         self.assertIs(self.login("Loner").outcome, LoginOutcome.NO_LIBRARY)
+
+    def test_the_second_step_refuses_a_library_the_account_is_not_in(self) -> None:
+        user_id = self.user("Owner")
+        own = self.run_sql("SELECT library_id FROM prks.library_memberships WHERE user_id = %s",
+                           (user_id,))[0]["library_id"]
+        counters = "SELECT sign_count, last_used_at FROM prks.passkeys WHERE user_id = %s"
+        before = self.run_sql(counters, (user_id,))
+        first = self.login_password(library_id=own)
+        self.assertIs(first.outcome, LoginOutcome.PASSKEY_REQUIRED)
+        refused = self.finish_with_passkey(first, library_id=self.library("Elsewhere"))
+        self.assertIs(refused.outcome, LoginOutcome.NO_LIBRARY)
+        self.assertIsNone(refused.session)
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.login_device_tokens"), [{"n": 0}])
+        self.assertEqual(self.run_sql(counters, (user_id,)), before)
 
     def test_no_library_is_refused_with_the_same_database_work_as_a_wrong_password(self) -> None:
         self.user("Loner", library=None)
@@ -373,6 +389,31 @@ class LoginDeviceTests(IdentityTestCase):
         for thread in threads:
             thread.join(60)
         self.hasher.on_verify = None
+        # Both passed the password with the token; the passkey step consumes it once.
+        self.assertEqual([r.outcome for r in results], [LoginOutcome.PASSKEY_REQUIRED] * 2)
+        # A synced passkey always sends counter 0, so both answers pass and the token decides.
+        self.run_sql("UPDATE prks.passkeys SET sign_count = 0 WHERE user_id = %s", (user_id,))
+        answers = []
+        for first_step in results:
+            assert first_step.pending is not None
+            authenticator = self.authenticator_for(first_step.pending.credential_ids)
+            authenticator.counter = 0
+            answer = authenticator.get({"challenge": b64url(first_step.pending.challenge), "rpId": RP.rp_id},
+                                       counter_step=0)
+            answers.append((first_step.pending.token.reveal(), answer))
+        both_ready = threading.Barrier(2, timeout=30)
+        finished: list[Any] = []
+
+        def finish(token: str, answer: Any) -> None:
+            both_ready.wait()
+            finished.append(login_module.finish(db, token, rp=RP, passkey_answer=answer))
+
+        threads = [threading.Thread(target=finish, args=pair) for pair in answers]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        results = finished
 
         self.assertEqual(sorted(r.outcome.value for r in results), ["device_replaced", "succeeded"])
         winner = next(r for r in results if r.outcome is LoginOutcome.SUCCEEDED)
@@ -450,7 +491,7 @@ class LoginDeviceTests(IdentityTestCase):
             self.run_sql(
                 "UPDATE prks.login_device_tokens SET created_at = "
                 "clock_timestamp() - make_interval(secs => %s) + "
-                "make_interval(mins => %s) WHERE token_sha256 = %s",
+                "make_interval(mins => %s), last_used_at = clock_timestamp() - interval '1 day' WHERE token_sha256 = %s",
                 (lifetime.total_seconds(), minutes, device.digest),
             )
         with mock.patch.object(login_module, "DEVICE_TOKEN_LIFETIME", lifetime):
@@ -459,7 +500,7 @@ class LoginDeviceTests(IdentityTestCase):
                 self.assertEqual(
                     login_module._known_device(self.db, newer.reveal(), "owner"), newer
                 )
-                self.assertEqual(self.db.command(login_module.prune_device_tokens), 1)
+                self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 1))
         left = self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")
         self.assertEqual([bytes(row["token_sha256"]) for row in left], [newer.digest])
 
@@ -468,13 +509,121 @@ class LoginDeviceTests(IdentityTestCase):
         old = self.first_device()
         fresh = self.first_device()
         self.run_sql(
-            "UPDATE prks.login_device_tokens SET created_at = now() - interval '366 days' "
+            "UPDATE prks.login_device_tokens SET created_at = now() - interval '366 days', last_used_at = now() - interval '1 day' "
             "WHERE token_sha256 = %s",
             (old.digest,),
         )
-        self.assertEqual(self.db.command(login_module.prune_device_tokens), 1)
+        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 1))
         left = self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")
         self.assertEqual([bytes(row["token_sha256"]) for row in left], [fresh.digest])
+
+    def expire(self, device: LoginDeviceToken) -> None:
+        """Move ``device`` past its lifetime and past the last-use recheck, as if time passed."""
+        self.run_sql(
+            "UPDATE prks.login_device_tokens SET created_at = now() - interval '366 days',"
+            " last_used_at = now() - interval '6 minutes' WHERE token_sha256 = %s",
+            (device.digest,),
+        )
+
+    def prune_devices(self) -> tuple[int, int]:
+        return self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10))
+
+    def test_a_device_that_expires_between_the_steps_still_signs_in_after_a_prune(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        first = self.login_password(device_cookie=device.reveal())
+        self.assertIs(first.outcome, LoginOutcome.PASSKEY_REQUIRED)
+        self.expire(device)
+        self.assertEqual(self.prune_devices(), (0, 0))
+        result = self.finish_with_passkey(first)
+        self.assertIs(result.outcome, LoginOutcome.SUCCEEDED)
+        assert result.device_token is not None
+        stored = self.run_sql("SELECT token_sha256 FROM prks.login_device_tokens")
+        self.assertEqual([bytes(row["token_sha256"]) for row in stored], [result.device_token.digest])
+
+    def test_a_prune_while_the_answer_is_checked_keeps_the_device(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        first = self.login_password(device_cookie=device.reveal())
+        self.expire(device)
+        pruned: list[tuple[int, int]] = []
+        check = login_module._second_factor
+
+        def prune_then_check(*args: Any, **kwargs: Any) -> Any:
+            # The waiting sign-in is deleted in this transaction, not yet committed.
+            pruned.append(self.prune_devices())
+            return check(*args, **kwargs)
+
+        with mock.patch.object(login_module, "_second_factor", prune_then_check):
+            result = self.finish_with_passkey(first)
+        self.assertEqual(pruned, [(0, 0)])
+        self.assertIs(result.outcome, LoginOutcome.SUCCEEDED)
+
+    def test_a_refused_answer_leaves_the_expired_device_to_the_prune(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        first = self.login_password(device_cookie=device.reveal())
+        self.expire(device)
+        self.assertIs(self.finish_with_passkey(first, counter_step=0).outcome, LoginOutcome.PASSKEY_REFUSED)
+        self.assertEqual(self.prune_devices(), (0, 0))  # the answer marked it used
+        self.expire(device)
+        self.assertEqual(self.prune_devices(), (1, 1))
+
+    def test_a_device_replaced_between_the_steps_is_still_refused(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        first = self.login_password(device_cookie=device.reveal())
+        self.assertIs(self.login(device_cookie=device.reveal()).outcome, LoginOutcome.SUCCEEDED)
+        self.assert_refused_with_nothing_committed(self.finish_with_passkey(first))
+        self.assertEqual(self.run_sql("SELECT count(*) AS n FROM prks.pending_sign_ins"), [{"n": 0}])
+
+    def test_a_second_answer_waiting_on_a_rolled_back_first_is_not_checked(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        for replaced in (False, True):
+            with self.subTest(device_replaced=replaced):
+                self.answer_twice_while_the_first_rolls_back(device, replaced=replaced)
+
+    def answer_twice_while_the_first_rolls_back(self, device: LoginDeviceToken, *, replaced: bool) -> None:
+        from backend.domain.identity import passkeys
+
+        first = self.login_password(device_cookie=device.reveal())
+        second: list[Any] = []
+        waiting = threading.Thread(target=lambda: second.append(self.finish_with_passkey(first)))
+
+        def let_the_second_answer_in() -> None:
+            waiting.start()
+            # The second answer either ends at once or waits on the account lock until this rolls back.
+            waiting.join(timeout=2)
+
+        def device_gone(*_args: Any, **_kwargs: Any) -> None:
+            let_the_second_answer_in()
+            return None
+
+        def session_fails(*_args: Any, **_kwargs: Any) -> Any:
+            let_the_second_answer_in()
+            raise DatabaseUnavailableError()
+
+        target, effect = ("issue_device_token", device_gone) if replaced else ("create_session", session_fails)
+        with mock.patch.object(passkeys, "verify_assertion", wraps=passkeys.verify_assertion) as verify, \
+                mock.patch.object(login_module, target, side_effect=effect):
+            result = self.finish_with_passkey(first)
+            waiting.join()
+        self.assertIs(result.outcome, LoginOutcome.DEVICE_REPLACED if replaced else LoginOutcome.UNAVAILABLE)
+        self.assertEqual([r.outcome for r in second], [LoginOutcome.SIGN_IN_EXPIRED])
+        self.assertEqual(verify.call_count, 1)
+
+    def test_prune_keeps_an_expired_device_token_used_within_a_ceremony(self) -> None:
+        self.user("Owner")
+        device = self.first_device()
+        self.run_sql(
+            "UPDATE prks.login_device_tokens SET created_at = now() - interval '366 days',"
+            " last_used_at = now() - interval '4 minutes' WHERE token_sha256 = %s",
+            (device.digest,),
+        )
+        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (0, 0))
+        self.run_sql("UPDATE prks.login_device_tokens SET last_used_at = now() - interval '6 minutes'")
+        self.assertEqual(self.db.command(lambda tx: login_module.prune_device_tokens(tx, 10)), (1, 1))
 
 
 class LoginFailureTests(IdentityTestCase):
