@@ -139,6 +139,9 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         page.locator("#folder-title").wait_for(state="visible")
         self.assertEqual(page.locator("#folder-parent-id").input_value(), ids["philosophy"])
         self.assertEqual(page.locator("#folder-parent-search").input_value(), LIBRARY_NAV_PHILOSOPHY)
+        page.keyboard.press("Escape")
+        page.locator("#folder-title").wait_for(state="hidden")
+        self.assertTrue(create.evaluate("button => document.activeElement === button"))
 
     def test_desktop_tree_selects_and_indents(self):
         """Normal-width Folder workspace: persistent tree | contents (not Location+Nearby)."""

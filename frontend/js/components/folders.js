@@ -151,7 +151,7 @@ if (typeof prksOfflineRuntimeSubscribe === 'function') {
     });
 }
 
-function prksOpenFolderModalFromLibrarySearch(query) {
+function prksOpenFolderModalFromLibrarySearch(query, opener) {
     // CREATE_FOLDER is durable: the folder is real the moment it is written.
     // No connectivity guard — unknown-base refusals live inside createFolder.
     const pre = String(query || '').trim();
@@ -163,7 +163,7 @@ function prksOpenFolderModalFromLibrarySearch(query) {
     if (descEl) descEl.value = '';
     if (parentInputEl) parentInputEl.value = '';
     if (parentHiddenEl) parentHiddenEl.value = '';
-    if (typeof openModal === 'function') openModal('folder-modal');
+    if (typeof openModal === 'function') openModal('folder-modal', opener ? { returnFocus: opener } : undefined);
     if (typeof window.prksRefreshFolderModalValidation === 'function') {
         void window.prksRefreshFolderModalValidation();
     }
@@ -618,12 +618,15 @@ function prksEffectiveFolderDetailWorks(folder) {
         : works;
 }
 
-function prksOpenNewFolderFromDetail(folder) {
-    prksOpenFolderModalFromLibrarySearch('');
+function prksOpenNewFolderFromDetail(folder, opener) {
+    prksOpenFolderModalFromLibrarySearch('', opener);
     const parentHidden = document.getElementById('folder-parent-id');
     const parentInput = document.getElementById('folder-parent-search');
     if (parentHidden) parentHidden.value = String((folder && folder.id) || '');
     if (parentInput) parentInput.value = String((folder && folder.title) || '');
+    // The form clears its parent on open. The prefilled parent belongs to
+    // this opening, before the first user edit can happen.
+    if (typeof prksCaptureModalBaseline === 'function') prksCaptureModalBaseline('folder-modal');
     if (typeof window.prksRefreshFolderModalValidation === 'function') {
         void window.prksRefreshFolderModalValidation();
     }
