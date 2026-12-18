@@ -138,6 +138,14 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
   table(parent, [first, ...series.map(s => s.label)], days.map((d, i) => [d, ...series.map(s => fmt(s.values[i]))]));
 }
 
+function stackRows(series, i, total, extra, scale, digits) {
+  return [
+    ...series.filter(s => s.values[i]).map(s => [s.label, fmt(s.values[i] / scale, digits)]),
+    ["total", fmt(total / scale, digits)],
+    ...(extra && extra.values[i] != null ? [[extra.label, fmt(extra.values[i], 0)]] : []),
+  ];
+}
+
 // extra: { label, values } shown in the tooltip and the table, outside the stack.
 // scale: units of the values per unit shown, so values stay exact until the text rounds them.
 function stackedBars(parent, days, series, unit, changes, { labels, extra, digits = 0, scale = 1 } = {}) {
@@ -156,13 +164,16 @@ function stackedBars(parent, days, series, unit, changes, { labels, extra, digit
       const y0 = yAt(base, max), y1 = yAt(base + v, max);
       // The surface gap must not hide a small value.
       const height = Math.max(2, y0 - y1 - 2);
-      const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, fill: s.color || COLORS[k] }, svg);
-      rect.addEventListener("pointermove", event => showTip(event, (labels || days)[i], [
-        [s.label, fmt(v / scale, digits)], ["total", fmt(totals[i] / scale, digits)],
-        ...(extra && extra.values[i] != null ? [[extra.label, fmt(extra.values[i], 0)]] : [])]));
-      rect.addEventListener("pointerleave", hideTip);
+      svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, fill: s.color || COLORS[k] }, svg);
       base += v;
     });
+  });
+  // One target per day: small segments can share pixels, so no segment has its own tooltip.
+  days.forEach((day, i) => {
+    if (totals[i] === null) return;
+    const hit = svgEl("rect", { x: xAt(i, days.length) - slot / 2, y: M.top, width: slot, height: H - M.top - M.bottom, fill: "transparent" }, svg);
+    hit.addEventListener("pointermove", event => showTip(event, (labels || days)[i], stackRows(series, i, totals[i], extra, scale, digits)));
+    hit.addEventListener("pointerleave", hideTip);
   });
   markChanges(parent, svg, days, changes);
   table(parent, [labels ? "Hour (UTC)" : "Day", ...series.map(s => s.label), "Total", ...(extra ? [extra.label] : [])],

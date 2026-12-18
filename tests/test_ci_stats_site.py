@@ -1,6 +1,8 @@
 import gzip
 import itertools
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import date
@@ -230,6 +232,57 @@ class BuildTests(unittest.TestCase):
 
     def test_every_change_marker_has_a_date_and_label(self):
         self.assertTrue(site.load_changes())
+
+
+# A DOM with only what app.js calls; the script runs in node without a browser.
+_FAKE_DOM = r"""
+const vm = require("vm");
+class Node {
+  constructor(tag) { this.tag = tag; this.attrs = {}; this.children = []; this.listeners = {}; this.style = {};
+    this.textContent = ""; this.offsetWidth = 0; this.offsetHeight = 0; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  appendChild(c) { this.children.push(c); return c; }
+  replaceChildren() { this.children = []; }
+  addEventListener(name, fn) { this.listeners[name] = fn; }
+  text() { return this.textContent + this.children.map(c => c.text()).join(""); }
+  all() { return [this, ...this.children.flatMap(c => c.all())]; }
+  closest() { return this; }
+  querySelector(tag) { return this.all().find(node => node.tag === tag); }
+}
+const ids = {};
+const document = {
+  getElementById: id => ids[id] || (ids[id] = new Node("div")),
+  createElement: tag => new Node(tag), createElementNS: (ns, tag) => new Node(tag),
+  createTextNode: text => Object.assign(new Node("#text"), { textContent: text }),
+};
+const context = { document, window: { innerWidth: 1000, innerHeight: 900 }, fetch: () => new Promise(() => {}) };
+vm.createContext(context);
+vm.runInContext(require("fs").readFileSync(process.argv[1], "utf8") + "; this.stackedBars = stackedBars;", context);
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class StackedBarTipTests(unittest.TestCase):
+    def test_two_subpixel_outcomes_are_both_in_the_day_tooltip(self):
+        script = _FAKE_DOM + r"""
+const parent = new Node("section");
+parent.appendChild(Object.assign(new Node("h2"), { textContent: "Runner time" }));
+const series = [
+  { label: "useful", values: [36000, null] },
+  { label: "waste", values: [60, null] },
+  { label: "failures", values: [10, null] },
+];
+context.stackedBars(parent, ["2026-12-01", "2026-12-02"], series, "minutes", [], { digits: 1, scale: 60 });
+const targets = parent.all().filter(node => node.listeners.pointermove);
+targets[0].listeners.pointermove({ clientX: 10, clientY: 10 });
+console.log(JSON.stringify({ targets: targets.length, tip: ids.tooltip.text() }));
+"""
+        out = subprocess.run(["node", "-e", script, str(site.SITE / "app.js")],
+                             check=True, capture_output=True, text=True).stdout
+        result = json.loads(out)
+        self.assertEqual(result["targets"], 1)
+        for row in ("600 useful", "1 waste", "0.2 failures", "601.2 total"):
+            self.assertIn(row, result["tip"])
 
 
 class MeasureTests(unittest.TestCase):
