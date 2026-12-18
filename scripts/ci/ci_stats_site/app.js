@@ -1,7 +1,8 @@
 "use strict";
 const SVG = "http://www.w3.org/2000/svg";
 const COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"];
-const W = 960, H = 272, M = { top: 24, right: 12, bottom: 28, left: 48 };
+// The top margin holds the unit and, below it, the change labels, clear of the bars.
+const W = 960, H = 284, M = { top: 36, right: 12, bottom: 28, left: 48 };
 const tooltip = document.getElementById("tooltip");
 
 function el(tag, attrs, parent, ns) {
@@ -58,13 +59,15 @@ function frame(svg, max, labels, unit, scale = 1) {
 function xAt(i, n) { return M.left + (W - M.left - M.right) * (n === 1 ? 0.5 : (i + 0.5) / n); }
 function yAt(value, max) { const plotH = H - M.top - M.bottom; return M.top + plotH - plotH * value / max; }
 
+// Drawn last, above the marks; the hover targets below stay reachable.
 function markChanges(svg, days, changes) {
+  const layer = svgEl("g", { "pointer-events": "none" }, svg);
   for (const change of changes) {
     const i = days.indexOf(change.date);
     if (i < 0) continue;
     const x = xAt(i, days.length);
-    svgEl("line", { x1: x, x2: x, y1: M.top, y2: H - M.bottom, class: "change" }, svg);
-    const label = svgEl("text", { x: x + 4, y: M.top + 10, text: change.label }, svg);
+    svgEl("line", { x1: x, x2: x, y1: M.top - 10, y2: H - M.bottom, class: "change" }, layer);
+    const label = svgEl("text", { x: x + 4, y: M.top - 4, text: change.label }, layer);
     const width = label.getBBox().width;
     if (x + 4 + width > W - M.right && x - 4 - width >= 0) {
       label.setAttribute("x", x - 4);
@@ -104,7 +107,6 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
   const max = niceMax(Math.max(0, ...series.flatMap(s => s.values.filter(v => v !== null))));
   frame(svg, max, days, unit);
-  markChanges(svg, days, changes);
   series.forEach((s, k) => {
     let d = "";
     s.values.forEach((v, i) => {
@@ -126,6 +128,7 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
     showTip(event, days[i], series.map(s => [s.label, fmt(s.values[i])]));
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+  markChanges(svg, days, changes);
   table(parent, [first, ...series.map(s => s.label)], days.map((d, i) => [d, ...series.map(s => fmt(s.values[i]))]));
 }
 
@@ -137,7 +140,6 @@ function stackedBars(parent, days, series, unit, changes, { labels, extra, digit
   const totals = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
   const max = niceMax(Math.max(0, ...totals) / scale) * scale;
   frame(svg, max, labels || days, unit, scale);
-  markChanges(svg, days, changes);
   const slot = (W - M.left - M.right) / days.length;
   const width = Math.max(2, Math.min(28, slot * 0.7));
   days.forEach((day, i) => {
@@ -156,6 +158,7 @@ function stackedBars(parent, days, series, unit, changes, { labels, extra, digit
       base += v;
     });
   });
+  markChanges(svg, days, changes);
   table(parent, [labels ? "Hour (UTC)" : "Day", ...series.map(s => s.label), "Total", ...(extra ? [extra.label] : [])],
     days.map((d, i) => [(labels || days)[i], ...series.map(s => fmt(s.values[i] === null ? null : s.values[i] / scale, digits)),
       fmt(totals[i] === null ? null : totals[i] / scale, digits),

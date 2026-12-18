@@ -141,11 +141,12 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
         near = {moment.date().isoformat() for moment in (start - PUSH_SPREAD, start, newest, newest + PUSH_SPREAD)}
         if trusted is not None and not near <= trusted:
             continue
-        end, workflow = max((moment, name) for moment, name in ends if moment is not None)
+        end = max(moment for moment, _ in ends if moment is not None)
         day = start.date().isoformat()
         waits[day].append((end - start).total_seconds() / 60)
         if day >= first:
-            last[workflow] += 1
+            # Gates that end in the same second all finished last.
+            last.update({name for moment, name in ends if moment == end})
     recent = [wait for day, values in waits.items() if day >= recent_from for wait in values]
     return {
         "days": {day: {"pushes": len(values), "p50": round(statistics.median(values), 1),
