@@ -163,6 +163,16 @@ class ContractCheckTests(unittest.TestCase):
         self.check.check_sent("GET", "/api/docs", 200, [page_type, no_store, sandboxed])
         self.assertEqual(len(self.check.violations), 4, self.check.violations)
 
+    def test_an_admission_answer_must_be_no_store_and_sandboxed(self) -> None:
+        json_type = ("Content-Type", "application/json; charset=utf-8")
+        sandboxed = ("Content-Security-Policy", SANDBOXED_POLICY)
+        self.check.check_admission("GET", "/api/session", 401, [json_type, ("Cache-Control", "no-store"), sandboxed],
+                                   b'{"error": "not_authenticated"}')
+        self.assertEqual([v for v in self.check.violations if "Cache-Control" in v or "Security-Policy" in v], [])
+        self.check.check_admission("GET", "/api/session", 401, [json_type], b'{"error": "not_authenticated"}')
+        found = [v for v in self.check.violations if "Cache-Control" in v or "Security-Policy" in v]
+        self.assertEqual(len(found), 2, self.check.violations)
+
     def test_the_restored_epoch_is_checked_on_the_answer_sent(self) -> None:
         self.check.wrap(RouteTable(ROUTES))
         restored = _json(200, {"status": "restored", "epoch": 7, "objects_held": 0, "warnings": []})

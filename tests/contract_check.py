@@ -155,6 +155,7 @@ class ContractCheck:
         def header(name: str) -> Optional[str]:
             return next((v for k, v in headers if k.lower() == name.lower()), None)
 
+        self._check_private(where, header)
         try:
             if not self._check_answer(where, operation, status, header, payload):
                 return
@@ -185,6 +186,16 @@ class ContractCheck:
                 for err in self._schema_errors(schema, _header_value(schema, value)):
                     self.violations.append(f"{where}: header {name} {err}")
 
+    def _check_private(self, where: str, header: Callable[[str], Optional[str]]) -> None:
+        """An answer of the API: ``no-store``, and the sandboxed policy unless it is an HTML page."""
+        if header("Cache-Control") != "no-store":
+            self.violations.append(f"{where}: Cache-Control {header('Cache-Control')!r}, not no-store")
+        page = (header("Content-Type") or "").split(";")[0].strip().lower() == "text/html"
+        policy = CONTENT_SECURITY_POLICY if page else SANDBOXED_POLICY
+        if header("Content-Security-Policy") != policy:
+            kind = "page" if page else "sandboxed"
+            self.violations.append(f"{where}: Content-Security-Policy is not the {kind} policy")
+
     def check_sent(self, method: str, path: str, status: int, headers: list[tuple[str, str]]) -> None:
         """The headers the dispatcher adds, on the answer a client got from a routed path."""
         if self._table is None:
@@ -197,12 +208,7 @@ class ContractCheck:
         def header(name: str) -> Optional[str]:
             return next((v for k, v in headers if k.lower() == name.lower()), None)
 
-        if header("Cache-Control") != "no-store":
-            self.violations.append(f"{where}: Cache-Control {header('Cache-Control')!r}, not no-store")
-        page = (header("Content-Type") or "").split(";")[0].strip().lower() == "text/html"
-        policy = CONTENT_SECURITY_POLICY if page else SANDBOXED_POLICY
-        if header("Content-Security-Policy") != policy:
-            self.violations.append(f"{where}: Content-Security-Policy is not the {'page' if page else 'sandboxed'} policy")
+        self._check_private(where, header)
         reply = self._operation(match.route)["responses"].get(str(status))
         if reply is None:
             return  # reported by the route's own check
