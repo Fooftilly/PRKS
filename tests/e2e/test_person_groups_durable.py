@@ -220,6 +220,7 @@ class DurablePersonGroupTests(unittest.TestCase):
         page.set_viewport_size({'width': 390, 'height': 535})
         first.focus()
         overlaps = []
+        sampled = set()
         for _ in range(14):
             page.keyboard.press('Tab')
             overlap = page.evaluate(
@@ -232,8 +233,11 @@ class DurablePersonGroupTests(unittest.TestCase):
                   return { field: field.id, bottom: f.bottom, barTop: b.top, barBottom: b.bottom, view: innerHeight };
                 }"""
             )
+            if overlap:
+                sampled.add(overlap['field'])
             if overlap and (overlap['bottom'] > overlap['barTop'] or overlap['barBottom'] > overlap['view']):
                 overlaps.append(overlap)
+        self.assertGreaterEqual(len(sampled), 5, sampled)
         self.assertEqual(overlaps, [])
 
     def test_a_group_created_offline_is_real_immediately_and_survives_reload(self):
