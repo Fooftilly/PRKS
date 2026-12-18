@@ -58,6 +58,7 @@ from backend.domain.maintenance.format import (
     IO_CHUNK_SIZE,
     MANIFEST_NAME,
     USERS_MEMBER,
+    is_library_id,
     schema_fingerprint,
     table_member,
 )
@@ -71,7 +72,6 @@ DISK_MARGIN_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_LIBRARY_ID_RE = re.compile(r"^LIB-[0-9A-F]{32}$")
 _UNIX_SPECIAL = frozenset({stat_module.S_IFIFO, stat_module.S_IFCHR, stat_module.S_IFBLK,
                            stat_module.S_IFSOCK, stat_module.S_IFLNK, stat_module.S_IFDIR})
 
@@ -271,7 +271,7 @@ def _check_format(manifest: dict[str, Any]) -> None:
                              ("This backup uses a newer backup format" if newer
                               else "This backup's format is not recognised")
                              + f"; this PRKS version restores format {FORMAT_VERSION}.")
-    if not isinstance(manifest.get("library_id"), str) or not _LIBRARY_ID_RE.fullmatch(manifest["library_id"]):
+    if not isinstance(manifest.get("library_id"), str) or not is_library_id(manifest["library_id"]):
         raise ArchiveRefused("manifest", "The backup manifest is malformed.")
 
 

@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Any, Callable, LiteralString, Optional, Union
 from urllib.parse import unquote
 
 from backend.db.database import Database
-from backend.domain.identity.authorization import Capability
+from backend.domain.identity.authorization import Capability, record_grant
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import lifecycle
@@ -276,7 +276,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, url: str,
 def schedule_prune(scope: LibraryScope) -> None:
     """Enqueue the Library's next prune :data:`PRUNE_EVERY` from now, unless one is queued."""
     key = f"{PRUNE_KIND}:{scope.library_id}"
-    queue.enqueue_library_job(scope, PRUNE_KIND, dedupe_key=key, singleton_key=key, delay=PRUNE_EVERY)
+    queue.enqueue_library_maintenance(scope, PRUNE_KIND, dedupe_key=key, singleton_key=key, delay=PRUNE_EVERY)
 
 
 def prune_page(scope: LibraryScope, after: str, *, limit: Optional[int] = None,
@@ -400,6 +400,8 @@ def save(db: Database, ctx: RequestContext, objects: StorageBackend, url: str,
         return named(scope, url), current(scope, url)
 
     is_named_here, found = library_query(db, ctx, look, capability=Capability.EDIT_LIBRARY)
+    # Admission granted a read; saving is a separate decision.
+    record_grant(Capability.EDIT_LIBRARY, ctx.user_id, ctx.library_id)
     if not is_named_here:
         return None
     replaces = None
