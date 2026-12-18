@@ -12420,7 +12420,7 @@ textarea[data-prks-autosize="1"] {
     position: relative;
 }
 .document-view--work .work-notes-focus[data-writing="true"] {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--surface-inset);
 }
 

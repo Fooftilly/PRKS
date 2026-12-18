@@ -21,7 +21,6 @@ const recoveryView = computed(() => (props.recovery ? props.recovery.value : nul
 const hasPdf = ref(false)
 const writing = ref(false)
 const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
-// Seed once on mount. A reactive value binding would overwrite edits on layout changes.
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
 
@@ -35,6 +34,7 @@ watch(writing, () => {
 
 onMounted(() => {
   hasPdf.value = !!field.value?.closest('.work-workspace')?.querySelector('[data-prks-role="pdf-viewer"]')
+  // Seed once. A reactive value binding would overwrite edits on layout changes.
   if (field.value) field.value.value = props.initialText
 })
 </script>
