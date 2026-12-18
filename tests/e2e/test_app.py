@@ -4309,7 +4309,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
-        context = _BROWSER.new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
+        context = require(_BROWSER, "browser").new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
         self.addCleanup(context.close)
         page = context.new_page()
         collector = PageCollector(page, server.origin)
