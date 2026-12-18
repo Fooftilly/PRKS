@@ -163,11 +163,14 @@
     --transition-interactive: border-color var(--duration-normal) var(--ease-standard), background-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
     /* PDF work pane: mockup gray chrome (light theme only; see .document-view--work .work-pdf-pane) */
     --pdf-pane-chrome-light: #dfe3e9;
+    /* Native controls, scrollbars and pickers follow the PRKS theme, not the OS. */
+    color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
         --cover-mat: var(--surface-muted);
+        color-scheme: dark;
         --bg-color: #101827;
         --surface: #1f2937;
         --surface-muted: #131d2b;
@@ -197,6 +200,7 @@
 
 :root[data-theme="dark"] {
     --cover-mat: var(--surface-muted);
+    color-scheme: dark;
     --bg-color: #101827;
     --surface: #1f2937;
     --surface-muted: #131d2b;
@@ -287,6 +291,14 @@ body {
     clip: rect(0, 0, 0, 0) !important;
     white-space: nowrap !important;
     border: 0 !important;
+}
+
+:where(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--accent);
+}
+:where(input[type="checkbox"], input[type="radio"]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
 }
 
 /* 04 Layout primitives */
