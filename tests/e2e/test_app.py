@@ -13037,6 +13037,7 @@ class WorkspaceTilingTests(_BrowserE2E):
             window.prksWorkspaceRefreshTabStatus(id);
         }""", work_tab)
         work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
         self.assertTrue(page.evaluate(close_in_view))
         page.evaluate("""id => {
             window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
@@ -13056,6 +13057,7 @@ class WorkspaceTilingTests(_BrowserE2E):
             window.prksWorkspaceRefreshTabStatus(id);
         }""", work_tab)
         work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
         self.assertTrue(neighbor.evaluate("el => el === document.activeElement"))
         self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         page.evaluate("""id => {
@@ -13089,6 +13091,7 @@ class WorkspaceTilingTests(_BrowserE2E):
                 page.keyboard.press("ArrowRight")
                 self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
                 page.set_viewport_size(portrait)
+                page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
                 self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         page.set_viewport_size({"width": 320, "height": 720})
         opener.click()
