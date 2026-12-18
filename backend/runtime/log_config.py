@@ -114,10 +114,11 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
         """
         if not logging.raiseExceptions:
             return
-        error_type = safe_error_type(sys.exc_info()[1])
+        notice = logging.LogRecord(LOGGER.name, logging.ERROR, __file__, 0, "prks_log_file_write_failed error_type=%s",
+                                   (safe_error_type(sys.exc_info()[1]),), None)
         # When stderr itself is gone there is nothing left to report to.
         with contextlib.suppress(Exception):
-            sys.stderr.write(f"prks_log_file_write_failed error_type={error_type}\n")
+            sys.stderr.write(OperationalFormatter().format(notice) + "\n")
 
     def _reopen_if_moved(self) -> None:
         """Reopen when another process rotated the file this handler holds."""

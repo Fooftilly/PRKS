@@ -146,6 +146,8 @@ class TestSetupLogging(unittest.TestCase):
         try:
             self.assertEqual(json.loads(formatter.format(record))["request_id"], "5e6f7a8b9c0d")
             self.assertNotIn("actor", json.loads(formatter.format(record)))
+            security_events.note_request_actor("U-1A2B", "LIB-3C4D")
+            self.assertEqual(json.loads(formatter.format(record))["library"], "LIB-3C4D")
             security_events.note_request_actor("U-1A2B", "LIB 3C4D")
             line = json.loads(formatter.format(record))
         finally:
@@ -157,10 +159,11 @@ class TestSetupLogging(unittest.TestCase):
     def test_a_job_names_its_account_and_library_only_inside_its_block(self):
         formatter = OperationalFormatter()
         record = logging.LogRecord("prks.jobs", logging.WARNING, __file__, 1, "job_failed", None, None)
-        with security_events.acting_for("U-1A2B", None):
+        with security_events.acting_for("U-1A2B", "LIB-3C4D"):
             line = json.loads(formatter.format(record))
-        self.assertEqual(line["actor"], "U-1A2B")
-        self.assertNotIn("library", line)
+        with security_events.acting_for("U-1A2B", None):
+            self.assertNotIn("library", json.loads(formatter.format(record)))
+        self.assertEqual((line["actor"], line["library"]), ("U-1A2B", "LIB-3C4D"))
         self.assertNotIn("actor", json.loads(formatter.format(record)))
 
     def test_a_message_or_traceback_stays_on_one_line_without_exception_text(self):
@@ -339,7 +342,10 @@ class SharedLogRotationTests(unittest.TestCase):
               mock.patch("sys.stderr", stderr)):
             self.write(second, "lost secret title")  # contained, not raised to the caller
         # Reported by type only: neither the record nor the error text leaks.
-        self.assertEqual(stderr.getvalue(), "prks_log_file_write_failed error_type=OSError\n")
+        self.assertEqual(stderr.getvalue().count("\n"), 1)
+        notice = json.loads(stderr.getvalue())
+        self.assertEqual((notice["level"], notice["logger"], notice["message"]),
+                         ("ERROR", "prks.log_config", "prks_log_file_write_failed error_type=OSError"))
         self.assertIsNone(second.stream)
         self.write(second, "b2")
         self.assertEqual(self.read(self.path), ["a2", "b2"])

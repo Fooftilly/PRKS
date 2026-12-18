@@ -376,10 +376,10 @@ The operator MUST:
 - set its retention at least as long as `PRKS_SECURITY_LOG_RETENTION_DAYS`;
 - alert on `auth.sign_in` failures, `access.refused`, `request.refused`,
   `control.refused` and `backup.*` as the deployment needs;
-- alert on `log.capacity` and on the plain-text `security_event_log_full`
-  line of the error log. The second is the only signal when the budget has
-  no room for the `log.capacity` line. Match it before a filter that keeps
-  only JSON lines.
+- alert on `log.capacity` and on the operational line with level
+  `CRITICAL` and `"message":"security_event_log_full"`. The second is the
+  only signal when the budget has no room for the `log.capacity` line. Match
+  it before a filter that keeps only event lines.
 
 The syslog driver keeps up to 4 MiB in memory while the server is slow, then
 drops lines. A dropped line can be recovered only from `prks-security.log`, and

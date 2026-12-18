@@ -333,6 +333,8 @@ class PruneTests(WorkerTestCase):
         logger = logging.getLogger("prks.jobs")
         logger.addHandler(handler)
         self.addCleanup(logger.removeHandler, handler)
+        self.addCleanup(logger.setLevel, logger.level)
+        logger.setLevel(logging.INFO)
         beat = threading.Event()
 
         def handler_fn(run: JobRun) -> None:
