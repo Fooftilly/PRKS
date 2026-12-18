@@ -72,7 +72,7 @@ BOOKKEEPING = frozenset({
     "scheduled-report.yml",
     "suppress-noisy-bot-comments.yml",
 })
-# Job lists read per collected day. The App token has 5,000 requests an hour,
+# Job list requests per collected day. The App token has 5,000 requests an hour,
 # the job token 1,000 shared with every other job of the repository.
 JOB_READS = {"app": 3000, "job": 300}
 # Requests per collected day for gate classes: newer-run listings and attempt reads.
@@ -202,26 +202,21 @@ class _Reserved:
 
 
 class _Reader:
-    """Each run's jobs, read once, at most ``limit`` reads: collection and scope comparisons share it.
+    """Each run's jobs, read once, at most ``limit`` requests: collection and scope comparisons share it.
 
     A failed read stays failed for the day, so a later lookup cannot give the
     run jobs that its class and kind did not see.
     """
 
     def __init__(self, client: Client, limit: int) -> None:
-        self._jobs = _Jobs(client)
+        self._metered = _Metered(client, limit)
+        self._jobs = _Jobs(self._metered)
         self._failed: dict[int, ApiError] = {}
-        self.left = limit
 
     def __call__(self, run: dict[str, Any]) -> list[dict[str, Any]]:
         run_id = int(run["id"])
         if run_id in self._failed:
             raise self._failed[run_id]
-        if not self._jobs.read(run):
-            if self.left <= 0:
-                raise ApiError(0, "GET", f"actions/runs/{run_id}/jobs", "the day's job reads are spent",
-                               kind="budget")
-            self.left -= 1
         try:
             return self._jobs(run)
         except ApiError as error:
@@ -293,7 +288,7 @@ def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int,
                 class_reads: int | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The day's run records and its gaps: a listing that hit the cap (runs may
     be missing), runs whose jobs or class were not read, and runs that had not
-    finished at collection time. ``reads`` bounds the job lists, ``class_reads``
+    finished at collection time. ``reads`` bounds the job list requests, ``class_reads``
     the other requests that gate classes need.
     """
     runs, capped = day_runs(client, day)

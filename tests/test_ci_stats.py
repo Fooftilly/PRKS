@@ -266,6 +266,27 @@ class CollectTests(unittest.TestCase):
             metered.request("GET", "c")
         self.assertEqual(caught.exception.kind, "budget")
 
+    def test_job_list_pages_and_retries_count_against_the_job_budget(self):
+        jobs = [{"id": n} for n in range(150)]
+
+        class Paged:
+            def __init__(self) -> None:
+                self.usage = mock.Mock(total=0)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                self.usage.total += 2
+                page = int(path.rsplit("page=", 1)[1]) if "page=" in path else 1
+                return {"total_count": len(jobs), "jobs": jobs[(page - 1) * 100:page * 100]}
+
+        reader = ci_stats._Reader(Paged(), 5)
+        self.assertEqual(len(reader({"id": 1})), 150)
+        self.assertEqual(reader({"id": 1}), reader({"id": 1}))
+        with self.assertRaises(ApiError) as caught:
+            reader({"id": 2})
+        self.assertEqual(caught.exception.kind, "budget")
+        with self.assertRaises(ApiError):
+            reader({"id": 2})
+
     def _classic(self, second_created: str) -> tuple[dict[int, dict[str, Any]], dict[str, Any], FakeGitHub]:
         classic = "e2e-classic-distribution-gate.yml"
         shard = "Packaged classic bundles (1/8)"
