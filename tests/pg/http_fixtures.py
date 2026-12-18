@@ -245,6 +245,9 @@ class HttpAuthTestCase(IdentityTestCase):
         if epoch is not None:
             out.append(("PRKS-Library-Epoch", str(epoch)))
         extra = list(headers or [])
+        if method in ("GET", "HEAD") and not any(name.lower() == "sec-fetch-site" for name, _ in extra):
+            # A read from the PRKS page, as a browser marks it; a test that names its own value keeps it.
+            out.append(("Sec-Fetch-Site", "same-origin"))
         if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in extra):
             # A fresh key per request, as a client sends; a test that names its own key keeps it.
             out.append(("PRKS-Request-Key", str(uuid.uuid4())))

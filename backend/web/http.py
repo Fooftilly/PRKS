@@ -201,6 +201,11 @@ class Request:
             "request_id": safe_log_id(self.request_id),
         }
 
+    def same_origin_fetch(self) -> bool:
+        """The browser names the PRKS page itself as the sender: exactly one ``Sec-Fetch-Site: same-origin``."""
+        sites = self.headers.get_all("Sec-Fetch-Site") or []
+        return len(sites) == 1 and sites[0].strip().lower() == "same-origin"
+
     def if_none_match(self, etag: str) -> bool:
         """Whether ``If-None-Match`` names ``etag`` (or ``*``)."""
         # Every field line counts: two lines name the same tags as one joined line.

@@ -104,6 +104,20 @@ class PortraitTests(ServerApiTestCase):
         self.assertIsNone(self.catalogued(person_id)["portrait_locator"], "a reader never writes")
         self.assertEqual(self.people_files(), before)
 
+    def test_only_a_request_from_the_prks_page_fills_the_cache(self) -> None:
+        person_id = self.person("Cross", "Portrait", "https://example.invalid/c.jpg")
+        before = self.people_files()
+        path = f"/api/persons/{quote(person_id)}/profile-image"
+        with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
+            for site in ("cross-site", "same-site", "none", ""):
+                with self.subTest(site=site):
+                    served = self.call("GET", path, cookies=self.cookies, headers=[("Sec-Fetch-Site", site)])
+                    self.assertEqual((served.status, served.raw), (200, self.portrait.body))
+                    self.assertIsNone(self.catalogued(person_id)["portrait_locator"])
+                    self.assertEqual(self.people_files(), before)
+            self.assertEqual(self.image(person_id).status, 200)
+        self.assertIsNotNone(self.catalogued(person_id)["portrait_locator"])
+
     def test_the_backed_up_portrait_is_served_after_a_restore(self) -> None:
         encoded = decode_and_transcode(portrait_png((10, 200, 40)))
         assert encoded is not None

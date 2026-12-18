@@ -1389,7 +1389,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A Person's cached portrait, fetched and cached on a miss */
+        /**
+         * A Person's cached portrait, fetched and cached on a miss
+         * @description On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache; any other request is served the image uncached.
+         */
         get: operations["getPersonProfileImage"];
         put?: never;
         post?: never;
@@ -1961,7 +1964,7 @@ export interface paths {
         };
         /**
          * The Library's saved copy of a remote image it names
-         * @description On a miss an editor fetches and saves the copy; a reader is served it uncached.
+         * @description On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fetches and saves the copy; any other request is served it uncached.
          */
         get: operations["getRemoteImage"];
         put?: never;

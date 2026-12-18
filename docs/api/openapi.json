@@ -8224,6 +8224,7 @@
         "tags": [
           "persons"
         ],
+        "description": "On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache; any other request is served the image uncached.",
         "responses": {
           "200": {
             "description": "The portrait.",
@@ -12189,7 +12190,7 @@
         "tags": [
           "remote-images"
         ],
-        "description": "On a miss an editor fetches and saves the copy; a reader is served it uncached.",
+        "description": "On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fetches and saves the copy; any other request is served it uncached.",
         "parameters": [
           {
             "name": "url",

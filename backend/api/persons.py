@@ -87,9 +87,11 @@ def profile_image(req: Request) -> Response:
     (``portrait_locator``), so it is backed up, restored and cleaned up with
     the Library. On a miss an editor fetches ``image_url`` and makes it the
     cached portrait in one command, at the epoch admission read
-    (``backend.api.session``: an ``<img>`` sends none). A reader never
-    writes (§9.4): its miss serves the fetched bytes uncached, as does a fill
-    a restore fenced. Nothing is read from or written to ``people_dir``.
+    (``backend.api.session``: an ``<img>`` sends none). Only a request the
+    PRKS page sent (``Sec-Fetch-Site: same-origin``) fills the cache. A
+    reader never writes (§9.4): its miss serves the fetched bytes uncached,
+    as do any other request's miss and a fill a restore fenced. Nothing is
+    read from or written to ``people_dir``.
     """
     from backend.domain.identity.authorization import AccessRefused, Refusal, record_refusal
     from backend.domain.people import person_commands
@@ -107,10 +109,13 @@ def profile_image(req: Request) -> Response:
         cached = person_commands.portrait(database, ctx, store, person_id)
         if cached is not None:
             return image_response(cached["body"], cached["subtype"])
-        # ``fetch_and_prepare`` is looked up when called, so the module's
-        # binding is the one used.
-        fresh = person_commands.cache_portrait(database, ctx, store, person_id,
-                                               lambda source: fetch_and_prepare(source))
+        if req.same_origin_fetch():
+            # ``fetch_and_prepare`` is looked up when called, so the module's
+            # binding is the one used.
+            fresh = person_commands.cache_portrait(database, ctx, store, person_id,
+                                                   lambda source: fetch_and_prepare(source))
+        else:
+            fresh = _uncached(url)
     except LookupError:
         return error_response(404, "Person not found")
     except AccessRefused as exc:
@@ -119,12 +124,16 @@ def profile_image(req: Request) -> Response:
         if exc.refusal not in (Refusal.FORBIDDEN, Refusal.LIBRARY_EPOCH_CHANGED):
             raise
         record_refusal(exc.refusal, ctx.user_id, ctx.library_id)
-        prepared = fetch_and_prepare(url)
-        fresh = None if prepared is None else {"body": prepared.body, "subtype": prepared.subtype}
+        fresh = _uncached(url)
     if fresh is None:
         LOGGER.info("portrait_fetch_failed request_id=%s", safe_log_id(req.request_id))
         return error_response(404, "Profile image not available")
     return image_response(fresh["body"], fresh["subtype"])
+
+
+def _uncached(url: str) -> Optional[dict[str, Any]]:
+    prepared = fetch_and_prepare(url)
+    return None if prepared is None else {"body": prepared.body, "subtype": prepared.subtype}
 
 
 def update(req: Request) -> Response:
@@ -293,5 +302,7 @@ ROUTES = (
     route("GET", "/api/persons/{person_id}/profile-image", profile_image, contract=Operation(
         "getPersonProfileImage", "A Person's cached portrait, fetched and cached on a miss", _TAG,
         {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"), headers=ATTACHMENT),
-         404: plain("No such Person, no image_url, or the image could not be fetched.")})),
+         404: plain("No such Person, no image_url, or the image could not be fetched.")},
+        description="On a miss an editor's same-origin request (`Sec-Fetch-Site: same-origin`) fills the cache; "
+                    "any other request is served the image uncached.")),
 )
