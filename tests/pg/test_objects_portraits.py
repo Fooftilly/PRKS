@@ -340,6 +340,16 @@ class AccessTests(PortraitTestCase):
             self.commit(theirs, obj, ctx=other.context)
         self.assertEqual(self.commit(person_id, self.stored(), ctx=other.context), portraits.NOT_FOUND)
 
+    def test_another_library_reads_no_source_of_an_uncached_person(self) -> None:
+        person_id = self.person()
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            with self.assertRaises(LookupError):
+                person_commands.portrait(self.db, self.ctx, self.objects, person_id)
+        self.assertEqual(person_commands.portrait(self.db, self.ctx, self.objects, person_id),
+                         person_commands.PortraitRead(URL, None))
+        self.assertEqual(self.fetched, [])
+
     def test_a_reader_reads_but_is_refused_before_any_fetch(self) -> None:
         person_id = self.person()
         self.cache(person_id)

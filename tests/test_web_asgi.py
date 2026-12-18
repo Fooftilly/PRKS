@@ -1231,8 +1231,8 @@ class ShutdownTests(unittest.TestCase):
             socket.create_connection(("127.0.0.1", port), timeout=1)
 
 
-    def _serving(self):
-        httpd = server_module.make_server(("127.0.0.1", 0), _app(), HttpServerSettings(2))
+    def _serving(self, threads=2):
+        httpd = server_module.make_server(("127.0.0.1", 0), _app(), HttpServerSettings(threads))
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(httpd.server_close)
@@ -1297,12 +1297,38 @@ class ShutdownTests(unittest.TestCase):
             client.join(10)
         self.assertLess(took, 4, "the stop waited past its grace for a request")
         self.assertEqual(len(result), 1)
-        if isinstance(result[0], tuple):  # the stop answered before it closed the connection
-            status, body, headers = result[0]
-            self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
-            assert_own_answer_headers(self, headers)
-        else:
-            self.assertIsInstance(result[0], OSError)
+        self.assertIsInstance(result[0], tuple, result[0])
+        status, body, headers = result[0]
+        self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
+        assert_own_answer_headers(self, headers)
+        self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
+
+    def test_a_request_still_queued_when_a_stop_ends_its_grace_gets_the_security_headers(self):
+        started = threading.Event()
+        running: list = []
+        queued: list = []
+        with mock.patch.object(asgi, "GRACEFUL_SHUTDOWN_SECONDS", 1), self._slow_get(started, 5.0):
+            httpd, thread = self._serving(threads=1)
+            port = httpd.server_address[1]
+            first = threading.Thread(target=self._get_slow, args=(port, running))
+            first.start()
+            self.assertTrue(started.wait(5), "the slow request never started")
+            second = threading.Thread(target=self._get_slow, args=(port, queued))
+            second.start()  # waits for the only thread
+            app = httpd.app
+            assert app is not None
+            deadline = time.monotonic() + 5
+            while app.admitted < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(app.admitted, 2, "the second request was not queued")
+            httpd.shutdown()
+            first.join(10)
+            second.join(10)
+        self.assertEqual(len(queued), 1)
+        self.assertIsInstance(queued[0], tuple, queued[0])
+        status, body, headers = queued[0]
+        self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
+        assert_own_answer_headers(self, headers)
         self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
 
     def test_repeated_servers_leave_no_request_threads_behind(self):

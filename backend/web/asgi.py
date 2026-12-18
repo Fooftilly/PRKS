@@ -452,6 +452,23 @@ class PrksAsgiApp:
         if self._admitted >= self._max_admitted:
             await _send_busy(send, https=scope.get("scheme") == "https")
             return
+        started = False
+        failed = False
+
+        async def tracked(message: Message) -> None:
+            nonlocal started
+            if failed:  # a request thread that outlived its task must not start a second answer
+                raise BrokenPipeError("the request already failed")
+            started = True
+            await send(message)
+
+        async def answer_failure() -> None:
+            # Uvicorn's own 500 for a request that ends before its answer is bare.
+            nonlocal failed
+            if not started:
+                failed = True
+                await _send_own_answer(send, 500, _FAILED_BODY, https=scope.get("scheme") == "https")
+
         self._admitted += 1
         # The receiver starts before the wait for a thread, so a client that
         # leaves while queued is seen (Uvicorn reports it only via receive())
@@ -459,35 +476,20 @@ class PrksAsgiApp:
         # wait in the receiver's queue meanwhile; none is lost.
         receiver = _Receiver(receive)
         watch = asyncio.ensure_future(receiver.run())
+        acquired = False
         try:
-            acquired = await self._acquire_unless_disconnected(receiver)
-            if not acquired:
-                return
-            receiver.start_serving()
-            started = False
-            failed = False
-
-            async def tracked(message: Message) -> None:
-                nonlocal started
-                if failed:  # a request thread that outlived its task must not start a second answer
-                    raise BrokenPipeError("the request already failed")
-                started = True
-                await send(message)
-
-            async def answer_failure() -> None:
-                # Uvicorn's own 500 for a request that ends before its answer is bare.
-                nonlocal failed
-                if not started:
-                    failed = True
-                    await _send_own_answer(send, 500, _FAILED_BODY, https=scope.get("scheme") == "https")
-
             try:
+                acquired = await self._acquire_unless_disconnected(receiver)
+                if not acquired:
+                    return  # the client left while queued: nobody to answer
+                receiver.start_serving()
                 await self._serve(scope, receiver, tracked)
-            except BaseException:  # a thread that cannot start, or a stop past its grace
+            except BaseException:  # a stop past its grace, queued or running, or a thread that cannot start
                 await answer_failure()
                 raise
             finally:
-                self._slots.release()
+                if acquired:
+                    self._slots.release()
             await answer_failure()
         finally:
             self._admitted -= 1
