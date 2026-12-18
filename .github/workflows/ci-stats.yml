@@ -163,7 +163,8 @@ jobs:
               echo "The branch already holds exactly the kept days."
               return 0
             fi
-            git commit --quiet -m "CI statistics from ${cutoff} on (run ${GITHUB_RUN_ID})"
+            # --allow-empty: pruning may leave no day at all.
+            git commit --quiet --allow-empty -m "CI statistics from ${cutoff} on (run ${GITHUB_RUN_ID})"
             git push --quiet --force-with-lease="refs/heads/${DATA_BRANCH}:${lease}" "$url" "HEAD:refs/heads/${DATA_BRANCH}"
           }
           for attempt in 1 2 3; do

@@ -639,6 +639,18 @@ class DataBranchScriptTests(unittest.TestCase):
         self.assertEqual(self._branch_files(), self._paths(self.kept))
 
     @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
+    def test_pruning_the_last_day_leaves_an_empty_branch(self):
+        clone = self.root / "only-old"
+        self._git(self.root, "clone", "--quiet", "--branch", "ci-stats", self.remote.as_uri(), str(clone))
+        self._git(clone, "rm", "--quiet", "-r", "runs", "rollups")
+        self._write(clone, self.kept[0] - timedelta(days=ci_stats.RETAIN_DAYS))
+        self._git(clone, "add", "--all")
+        self._git(clone, "commit", "--quiet", "-m", "old only")
+        self._git(clone, "push", "--quiet", "origin", "HEAD:refs/heads/ci-stats")
+        self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
+        self.assertEqual(self._branch_files(), [])
+
+    @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_an_unchanged_branch_is_not_pushed_again(self):
         head = self._git(self.root, "--git-dir", str(self.remote), "rev-parse", "refs/heads/ci-stats")
         output = self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
