@@ -196,7 +196,8 @@ function render(data) {
   tile(`Median wait per push, last ${recent.days} days`, recent.pushes ? fmt(recent.p50) + " min" : "–");
   tile("Test Gate runs per pull request (median / p90)", `${fmt(data.pushes_per_pr.p50, 0)} / ${fmt(data.pushes_per_pr.p90, 0)}`);
   const lastGate = data.waits.last_gate;
-  tile("Gate that finishes last most often", lastGate.length ? lastGate[0][0].replace(".yml", "") : "–");
+  const leaders = lastGate.filter(([, count]) => lastGate.length && count === lastGate[0][1]);
+  tile("Gate that finishes last most often", leaders.length ? leaders.map(([name]) => name.replace(".yml", "")).join(" / ") : "–");
 
   let box = section("Wait per push", "A pull request push until its last gate finished, first attempts that ran to the end only.");
   lineChart(box, days, [
@@ -243,7 +244,7 @@ function render(data) {
     { label: "other", values: days.map(d => data.triggers[d] ? data.triggers[d].other : null) },
   ], "runs", data.changes);
 
-  box = section("Flaky and infrastructure failures", "Gate runs per day that passed only on a re-run, or failed in setup, on a timeout or at startup.");
+  box = section("Flaky and infrastructure failures", "Gate runs per day that failed and then passed on a re-run or in a later run of the same SHA and scope, or failed in setup, on a timeout or at startup.");
   lineChart(box, days, [
     { label: "flaky", values: days.map(d => data.reliability[d] ? data.reliability[d].flaky : null) },
     { label: "infrastructure", values: days.map(d => data.reliability[d] ? data.reliability[d].infrastructure : null) },

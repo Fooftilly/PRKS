@@ -51,6 +51,12 @@ class PushWaitTests(unittest.TestCase):
         self.assertEqual(found["last_gate"], [["e2e-gate.yml", 3], ["test-gate.yml", 2]])
         self.assertEqual(found["days"]["2026-12-16"]["pushes"], 3)
 
+    def test_gates_tied_for_last_are_listed_by_name(self):
+        runs = [_run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z"),
+                _run("e2e-gate.yml", "a", "2026-12-16T10:00:02Z", "2026-12-16T10:05:00Z")]
+        self.assertEqual(site.push_waits(runs)["last_gate"], [["e2e-gate.yml", 1], ["test-gate.yml", 1]])
+        self.assertEqual(site.push_waits(runs[::-1])["last_gate"], [["e2e-gate.yml", 1], ["test-gate.yml", 1]])
+
     def test_a_gate_that_timed_out_still_ended_the_wait(self):
         found = site.push_waits([_run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T11:00:00Z",
                                       conclusion="timed_out")])

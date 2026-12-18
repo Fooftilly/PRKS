@@ -153,7 +153,7 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
                        "p90": round(_percentile(values, 0.9) or 0.0, 1)}
                  for day, values in sorted(waits.items()) if day >= first},
         "recent": {"pushes": len(recent), "p50": round(statistics.median(recent), 1) if recent else None},
-        "last_gate": [[name, count] for name, count in last.most_common()],
+        "last_gate": [[name, count] for name, count in sorted(last.items(), key=lambda item: (-item[1], item[0]))],
     }
 
 
