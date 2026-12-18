@@ -12384,7 +12384,7 @@ textarea[data-prks-autosize="1"] {
     z-index: 1;
 }
 
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
     .document-view--work .work-workspace:has(.work-notes-focus) {
         --control-height-md: 44px;
         --control-height-sm: 44px;
