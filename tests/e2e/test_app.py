@@ -4299,6 +4299,33 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
         self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
 
+    def test_restoring_the_split_keeps_an_edit_in_a_later_paragraph_in_view(self):
+        page = self._open_notes()
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.scrollTo(null, 0);
+              cm.focus();
+              cm.setCursor({ line: 7, ch: 20 });
+              cm.replaceSelection('new text ');
+            }"""
+        )
+        caret_in_view = """() => {
+          const cm = document.querySelector('.CodeMirror').CodeMirror;
+          const { top, clientHeight } = cm.getScrollInfo();
+          const caret = cm.cursorCoords(null, 'local');
+          return caret.top >= top && caret.bottom <= top + clientHeight;
+        }"""
+        self.assertTrue(page.evaluate(caret_in_view))
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertTrue(page.evaluate(caret_in_view))
+
     def test_a_narrow_notes_pane_keeps_its_controls_and_status_inside(self):
         page = self._open_notes()
         handle = page.locator(".work-split-handle")
