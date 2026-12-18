@@ -33,6 +33,7 @@ interface NotesCodeMirror {
   heightAtLine(line: number, mode: 'local'): number
   scrollTo(x: number | null, y: number): void
   changeGeneration(): number
+  getCursor(): { line: number; ch: number }
 }
 
 function caretInView(cm: NotesCodeMirror): boolean {
@@ -53,17 +54,24 @@ interface NotesAnchor { line: number; fraction: number }
 let anchor: NotesAnchor | null = null
 let caretShown = false
 // The browser clamps a scroll the other layout cannot reach, such as the end of a note
-// that fits. Until the reader scrolls or edits, the anchor they left stays the one to keep.
-let placed: { anchor: NotesAnchor; top: number; generation: number } | null = null
+// that fits, and a wider layout can reveal a caret the reader left off screen. Until the
+// reader scrolls, edits or moves the caret, the view they left stays the one to keep.
+interface NotesView { anchor: NotesAnchor; caretShown: boolean; top: number; generation: number; caret: string }
+let placed: NotesView | null = null
+function caretKey(cm: NotesCodeMirror): string {
+  const { line, ch } = cm.getCursor()
+  return `${line}:${ch}`
+}
 watch(writing, () => {
   const cm = notesCodeMirror()
   if (!cm) return
-  caretShown = caretInView(cm)
   const top = cm.getScrollInfo().top
-  if (placed && placed.top === top && placed.generation === cm.changeGeneration()) {
+  if (placed && placed.top === top && placed.generation === cm.changeGeneration() && placed.caret === caretKey(cm)) {
     anchor = placed.anchor
+    caretShown = placed.caretShown
     return
   }
+  caretShown = caretInView(cm)
   const line = cm.lineAtHeight(top, 'local')
   const start = cm.heightAtLine(line, 'local')
   const height = cm.heightAtLine(line + 1, 'local') - start
@@ -88,7 +96,7 @@ watch(writing, () => {
   }
   // The anchor is the top line; the reader editing lower down must keep the caret in view.
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
-  placed = { anchor: kept, top: cm.getScrollInfo().top, generation: cm.changeGeneration() }
+  placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
 
 onMounted(() => {
