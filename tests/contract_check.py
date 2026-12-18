@@ -200,12 +200,12 @@ class ContractCheck:
     def check_private_sent(self, method: str, path: str, status: int, headers: list[tuple[str, str]]) -> None:
         """Any answer to an ``/api/`` path or a probe path, refusals and unmatched paths included.
 
-        Only the frontend's own files (the shell included) are left out.
+        Only a frontend file the server sent (200 or 304, the shell included) is left out.
         """
         bare = path.split("?", 1)[0]
         if not bare.startswith("/api/"):
             found = resolve_public(self._table or self._served, method, bare)
-            if not (isinstance(found, Match) or found.allowed):
+            if not (isinstance(found, Match) or found.allowed) and method in ("GET", "HEAD") and status in (200, 304):
                 return
 
         def header(name: str) -> Optional[str]:

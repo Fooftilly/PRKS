@@ -169,7 +169,8 @@ class ContractCheckTests(unittest.TestCase):
         self.check.wrap(RouteTable(ROUTES))
         for method, path, status in (("GET", "/api/no-such-family", 404), ("PUT", "/api/tags", 405),
                                      ("GET", "/api/setup", 421), ("GET", "/api/session", 401),
-                                     ("POST", "/healthz", 405)):
+                                     ("POST", "/healthz", 405), ("GET", "/vendor/missing.pdf", 404),
+                                     ("POST", "/js/app.js", 405)):
             with self.subTest(path=path, status=status):
                 self.check.violations.clear()
                 sent = [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store"),
