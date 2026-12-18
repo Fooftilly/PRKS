@@ -513,26 +513,27 @@ class PrksAsgiApp:
         request: Optional[Request] = None
         response: Optional[Response] = None
         try:
-            request = _request(scope, self._server.prks_app, bridge, receiver)
-            begin(request)
             try:
-                response = _head_refusal(request, str(scope.get("http_version", "1.1"))) or dispatch(request)
-                finalize(request, response)
-                _Sender(bridge, send, receiver).respond(response, head_only=request.method == "HEAD")
-            finally:
+                request = _request(scope, self._server.prks_app, bridge, receiver)
+                begin(request)
                 try:
+                    response = _head_refusal(request, str(scope.get("http_version", "1.1"))) or dispatch(request)
+                    finalize(request, response)
+                    _Sender(bridge, send, receiver).respond(response, head_only=request.method == "HEAD")
+                finally:
                     if response is not None and response.cleanup is not None:
                         response.cleanup()
-                finally:
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as exc:  # logged metadata-only, still in the request's scope; the connection closes
+                LOGGER.error(
+                    "http_request_failed error_type=%s request_id=%s",
+                    safe_error_type(exc),
+                    safe_log_id(request.request_id if request is not None else ""),
+                )
+            finally:
+                if request is not None:
                     finish(request)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        except Exception as exc:  # logged metadata-only; the connection closes
-            LOGGER.error(
-                "http_request_failed error_type=%s request_id=%s",
-                safe_error_type(exc),
-                safe_log_id(request.request_id if request is not None else ""),
-            )
         finally:
             with contextlib.suppress(RuntimeError):  # the loop has closed
                 loop.call_soon_threadsafe(_resolve, done)

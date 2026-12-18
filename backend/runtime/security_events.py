@@ -37,7 +37,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from time import monotonic as _monotonic
-from typing import Callable, Mapping, NamedTuple, Optional
+from typing import Callable, Iterator, Mapping, NamedTuple, Optional
 
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.storage.fs_durability import replace_file_atomically
@@ -68,8 +68,8 @@ _UNREAD_POLICY = object()
 _LOGGER = logging.getLogger(LOGGER_NAME)
 _ERRORS = logging.getLogger("prks.security_events")
 _REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("prks_security_request_id", default="")
-# The signed-in actor and Library an authorization of this request named, and whether it already has a
-# request.refused event. A pool thread keeps its context between requests, so begin_request resets both.
+# The signed-in actor and Library an authorization of this request named (or the running job's), and
+# whether the request already has a request.refused event. A pool thread keeps its context between requests, so begin_request resets both.
 _REQUEST_ACTOR: contextvars.ContextVar[tuple[Optional[str], Optional[str]]] = contextvars.ContextVar(
     "prks_security_request_actor", default=(None, None)
 )
@@ -886,6 +886,27 @@ def end_request() -> None:
 def note_request_actor(actor: Optional[str], library: Optional[str]) -> None:
     """The signed-in actor and Library of this request, for an event recorded later without them."""
     _REQUEST_ACTOR.set((actor, library))
+
+
+@contextlib.contextmanager
+def acting_for(actor: Optional[str], library: Optional[str]) -> Iterator[None]:
+    """Name ``actor`` and ``library`` in the operational lines logged in this block (a job run)."""
+    token = _REQUEST_ACTOR.set((actor, library))
+    try:
+        yield
+    finally:
+        _REQUEST_ACTOR.reset(token)
+
+
+def log_context() -> dict[str, str]:
+    """The process, request id, actor and Library an operational log line names."""
+    actor, library = _REQUEST_ACTOR.get()
+    fields = {"process": _STATE.process}
+    for name, value in (("request_id", _REQUEST_ID.get() or None), ("actor", _id(actor)),
+                        ("library", _id(library))):
+        if value is not None:
+            fields[name] = value
+    return fields
 
 
 def skip_input_refusal() -> None:
