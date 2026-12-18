@@ -498,11 +498,10 @@ _STORE_TOOLS = bool(shutil.which("git") and shutil.which("bash")) and _gnu_store
 
 class StoreToolProbeTests(unittest.TestCase):
     def test_a_missing_or_limited_tool_skips_the_store_tests(self):
-        missing = FileNotFoundError(2, "No such file or directory", "date")
-        limited = subprocess.CompletedProcess(["date"], 1)
-        for outcome in ({"side_effect": missing}, {"return_value": limited}):
-            with self.subTest(outcome=outcome), mock.patch.object(subprocess, "run", **outcome):
-                self.assertFalse(_gnu_store_tools())
+        with mock.patch.object(subprocess, "run", side_effect=FileNotFoundError(2, "No such file", "date")):
+            self.assertFalse(_gnu_store_tools())
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["date"], 1)):
+            self.assertFalse(_gnu_store_tools())
 
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
