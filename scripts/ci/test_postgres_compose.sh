@@ -7,8 +7,9 @@
 # stack, database copies refused after the original moved on (by migrate, web
 # and worker), a simulated migrate killed between its database bump and its
 # marker write (set with psql: no fault hooks in the image), and a recreated
-# database volume that bootstrap refuses; a runtime password rotation and a
-# verify-full connection to a disposable TLS database. web serves HTTPS from a
+# database volume that bootstrap refuses; a runtime password rotation, a
+# verify-full connection to a disposable TLS database, and security events
+# forwarded to a disposable TLS syslog server. web serves HTTPS from a
 # disposable certificate, as Compose requires; without one it refuses to start.
 #
 # Environment: PRKS_COMPOSE_SKIP_BUILD=1 reuses an existing prks:latest;
@@ -42,8 +43,10 @@ export PRKS_PUBLISH_PORT="$port"
 disposable_tls "$temp/tls"
 export PRKS_TLS_DIR="$temp/tls"
 https=(--cacert "$temp/tls/cert.pem")
-export PRKS_SESSION_IDLE_DAYS=2 PRKS_SESSION_MAX_DAYS=9
+export PRKS_SESSION_IDLE_MINUTES=30 PRKS_SESSION_MAX_HOURS=9
 export PRKS_SECURITY_LOG_RETENTION_DAYS=30 PRKS_SECURITY_LOG_MAX_BYTES=268435456
+# Empty: Compose's default lifetime (365 days), whatever the caller's shell sets.
+export PRKS_DB_ROLE_VALID_DAYS=
 export UID
 GID="$(id -g)"
 export GID
@@ -53,9 +56,17 @@ if [[ -n "${PRKS_COMPOSE_EXTRA_FILE:-}" ]]; then
   compose+=(--file "$PRKS_COMPOSE_EXTRA_FILE")
 fi
 
+stop_sink() {
+  [[ -n "${sink_pid:-}" ]] || return 0
+  kill "$sink_pid" 2>/dev/null || true
+  wait "$sink_pid" 2>/dev/null || true
+  sink_pid=
+}
+
 cleanup() {
   status=$?
   trap - EXIT
+  stop_sink
   if (( status != 0 )); then
     printf '%s\n' "PostgreSQL Compose acceptance failed; recent logs:"
     "${compose[@]}" logs --tail 40 2>&1 || true
@@ -69,6 +80,28 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*" >&2
   exit 1
+}
+
+same_image_as_web() {
+  # same_image_as_web OUT COMPOSE_ARGS...: write to OUT a Compose file that runs admin-events from
+  # the image web resolves to, so a local image override (PRKS_COMPOSE_EXTRA_FILE) covers it too.
+  local out=$1 image
+  shift
+  image=$(docker compose "$@" config --format json \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["web"]["image"])') \
+    || fail "cannot resolve the image of web"
+  printf 'services:\n  admin-events:\n    image: "%s"\n' "$image" > "$out"
+}
+
+lacks() {
+  # lacks VALUE FILE WHAT: fail with WHAT when FILE holds VALUE, and also when FILE cannot be searched.
+  local found=0
+  grep -qF -e "$1" -- "$2" || found=$?
+  case $found in
+    0) fail "$3" ;;
+    1) ;;
+    *) fail "cannot search $2 (grep exit $found)" ;;
+  esac
 }
 
 pass() {
@@ -188,9 +221,24 @@ if refusal=$(PRKS_SECURITY_LOG_MAX_BYTES=1 "${compose[@]}" run --rm --no-deps we
 fi
 grep -q "PRKS_SECURITY_LOG_MAX_BYTES must be" <<<"$refusal" \
   || fail "web refused an invalid security log budget for another reason: $refusal"
-pass "web refuses an invalid security log setting"
+if refusal=$(PRKS_SESSION_IDLE_DAYS=7 "${compose[@]}" run --rm --no-deps web serve --host 0.0.0.0 2>&1); then
+  fail "web started with a retired session setting"
+fi
+grep -q "PRKS_SESSION_IDLE_DAYS is no longer read" <<<"$refusal" \
+  || fail "web refused a retired session setting for another reason: $refusal"
+pass "web refuses an invalid security log setting and a retired session setting"
 
 # --- first run --------------------------------------------------------------------
+
+if refusal=$(PRKS_DB_ROLE_VALID_DAYS=0 "${compose[@]}" run --rm --no-deps db 2>&1); then
+  fail "db started with an invalid password lifetime"
+fi
+grep -q "PRKS_DB_ROLE_VALID_DAYS must be a whole number from 1 to 3650" <<<"$refusal" \
+  || fail "db refused an invalid password lifetime for another reason: $refusal"
+"${compose[@]}" run --rm --no-deps --entrypoint sh db -c 'test ! -e "$PGDATA/PG_VERSION"' \
+  || fail "an invalid password lifetime left an initialized database volume"
+pass "db refuses an invalid password lifetime before it initializes the volume"
+# The corrected start below initializes the same volume: both roles get 365 days.
 
 "${compose[@]}" up --detach
 db=$("${compose[@]}" ps -q db)
@@ -228,6 +276,20 @@ pass "db refuses a wrong password; PostgreSQL 18 with the builtin locale"
             WHERE r.rolname IN ('prks', 'prks_owner') AND d.datname = 'prks' GROUP BY d.datdba")" == "f|prks_owner" ]] \
   || fail "a PRKS role is privileged, or prks_owner does not own the database"
 pass "prks_owner owns the database; no PRKS role bypasses row-level security"
+[[ "$(query "SELECT string_agg(rolname, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('prks', 'prks_owner')
+            AND rolvaliduntil BETWEEN now() + interval '364 days' AND now() + interval '366 days'")" == "prks,prks_owner" ]] \
+  || fail "the passwords of prks and prks_owner do not expire in 365 days"
+[[ "$(query "SELECT rolvaliduntil IS NULL FROM pg_roles WHERE rolname = 'postgres'")" == t ]] \
+  || fail "the recovery role postgres has a VALID UNTIL time"
+wait_for 60 "web to report its password expiry" \
+  bash -c '"$@" logs web 2>&1 | grep -q "The password of database role prks expires on .*, in 365 days"' sh "${compose[@]}"
+pass "the passwords of prks and prks_owner expire in 365 days, and web reports it; postgres never expires"
+[[ "$(query "SELECT string_agg(rolname, ',' ORDER BY rolname) FROM pg_authid
+            WHERE rolname IN ('prks', 'prks_owner') AND rolpassword LIKE 'SCRAM-SHA-256\$%'")" == "prks,prks_owner" ]] \
+  || fail "a PRKS role password is not a SCRAM-SHA-256 verifier"
+[[ "$(query "SELECT bool_and(auth_method = 'scram-sha-256') FROM pg_hba_file_rules WHERE type = 'host' AND address = 'all'")" == t ]] \
+  || fail "the database does not ask network clients for SCRAM-SHA-256"
+pass "network logins use SCRAM-SHA-256 verifiers"
 
 as_runtime() {
   # As prks, the role web and worker connect as, over the bridge network.
@@ -267,7 +329,12 @@ printf '%s' "owner-password-$(openssl rand -hex 8)" \
 admin=("${compose[@]}" exec -T -e PRKS_BOOTSTRAP_TOKEN_FILE=/tmp/bootstrap-token web
        python /app/prks_app.py admin bootstrap)
 "${admin[@]}" issue-token --root /data
-"${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password
+# The one-time code is a credential: count it, never print it to the log.
+completed="$("${admin[@]}" complete --root /data --login owner --password-file /tmp/owner-password)" \
+  || fail "bootstrap complete failed"
+printed="$(grep -c '^One-time code: ' <<<"$completed" || true)"
+unset completed
+[[ "$printed" == 1 ]] || fail "bootstrap complete printed no one-time code"
 # The claim is generation 1; web and the worker each bump once when they see setup ready.
 wait_settled 3
 pass "bootstrap; web ready and healthy; database and marker at generation 3"
@@ -279,8 +346,8 @@ pass "web answers HTTPS only"
 lifetime="$("${compose[@]}" exec -T web python -c 'import os
 from backend.domain.identity.sessions import lifetime_from_env
 lifetime = lifetime_from_env(os.environ)
-print(lifetime.idle.days, lifetime.maximum.days)')"
-[[ "$lifetime" == "2 9" ]] || fail "web reads the session limits from .env as $lifetime"
+print(int(lifetime.idle.total_seconds()), int(lifetime.maximum.total_seconds()))')"
+[[ "$lifetime" == "1800 32400" ]] || fail "web reads the session limits from .env as $lifetime"
 pass "web reads the session limits that .env sets"
 log_policy="$("${compose[@]}" exec -T web python -c 'import json
 with open("/data/prks-security.log.policy", "rb") as f:
@@ -463,19 +530,22 @@ rm "$temp/database_url.kept"
   && ! -e "$temp/db_password.new" \
   && "$(query "SELECT rolpassword FROM pg_authid WHERE rolname = 'prks'")" == "$verifier_before" ]] \
   || fail "the rotation refused after a right password changed something: $out"
-# An expired role signs in with no password: the rotation refuses until it
-# gets a new VALID UNTIL, which it sets in the password's transaction.
+# An expired role signs in with no password: web names the expiry as a cause,
+# and a rotation renews the role with the default validity in the password's
+# transaction.
 query "ALTER ROLE prks VALID UNTIL '2000-01-01'" >/dev/null
-if out=$("$root/scripts/rotate-db-password" prks "${compose_ca[@]}" 2>&1); then
-  fail "the rotation of an expired role did not ask for --valid-until"
-fi
-[[ "$out" == *"--valid-until"* && "$(cat "$temp/db_password")" == "$password" && ! -e "$temp/db_password.new" ]] \
-  || fail "the refused rotation of an expired role changed something: $out"
-"$root/scripts/rotate-db-password" prks --valid-until infinity "${compose_ca[@]}" \
-  || fail "scripts/rotate-db-password prks --valid-until infinity failed"
+docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web
+wait_for 60 "web to refuse the expired role" \
+  bash -c '"$@" logs web 2>&1 | grep -q "the role.s VALID UNTIL time may have passed"' sh "${compose[@]}"
+[[ "$(readyz)" != 200 ]] || fail "web is ready although its role has expired"
+# Its restart loop would read the new URL file before the rotation recreates it, a start too many.
+"${compose[@]}" stop web >/dev/null
+"$root/scripts/rotate-db-password" prks "${compose_ca[@]}" \
+  || fail "scripts/rotate-db-password prks failed for an expired role"
 password="$(cat "$temp/db_password")"
-[[ "$(query "SELECT rolvaliduntil FROM pg_roles WHERE rolname = 'prks'")" == infinity ]] \
-  || fail "the rotation did not renew VALID UNTIL"
+[[ "$(query "SELECT rolvaliduntil BETWEEN now() + interval '364 days' AND now() + interval '366 days'
+             FROM pg_roles WHERE rolname = 'prks'")" == t ]] \
+  || fail "the rotation did not renew VALID UNTIL by 365 days"
 wait_settled 23
 [[ "$(as_runtime "SELECT current_user")" == prks ]] || fail "the renewed runtime role does not sign in"
 # The owner URL names a CA that only migrate mounts: the rotation checks it there.
@@ -486,10 +556,121 @@ printf 'postgresql://prks_owner:%s@db:5432/prks?sslmode=verify-full&sslrootcert=
 owner_password="$(cat "$temp/db_owner_password")"
 grep -q "sslrootcert=/run/prks-owner-ca.pem" "$temp/owner_database_url" && grep -q "$owner_password" "$temp/owner_database_url" \
   || fail "the rotated owner URL lost its TLS settings or did not change"
-out=$(docker compose "${compose_ca[@]}" run --rm --no-deps migrate) || fail "migrate does not start with the new owner password"
+[[ "$(query "SELECT rolvaliduntil BETWEEN now() + interval '364 days' AND now() + interval '366 days'
+             FROM pg_roles WHERE rolname = 'prks_owner'")" == t ]] \
+  || fail "the rotation did not give prks_owner a new VALID UNTIL"
+# Thirty days or less before the expiry, the start warns.
+query "ALTER ROLE prks_owner VALID UNTIL '$(date -u -d '+10 days' '+%Y-%m-%d %H:%M:%S')+00'" >/dev/null
+out=$(docker compose "${compose_ca[@]}" run --rm --no-deps migrate 2>&1) || fail "migrate does not start with the new owner password"
 grep -q "start generation 24" <<<"$out" || fail "migrate with the new owner password did not bump: $out"
+grep -q "migrate: warning: The password of database role prks_owner expires on .*, in 10 days" <<<"$out" \
+  || fail "migrate did not warn ten days before its role expires: $out"
 wait_settled 24
-pass "rotating passwords: URLs keep verify-full, each is checked in its own service, an expired role is renewed, the old password is refused"
+pass "rotating passwords: URLs keep verify-full, each is checked in its own service, each renews VALID UNTIL, an expired role is refused at start and renewed, a near expiry warns, the old password is refused"
+# --- forwarding to a separate log server (docs/security-events.md, "Forwarding") -----
+
+log_sink() {
+  # log_sink DIR PORT OUT: a TLS syslog server with DIR's certificate. It appends what it receives
+  # to OUT, each failed handshake to OUT.handshake, and creates OUT.ready once it listens.
+  rm -f "$3.ready" "$3.handshake"
+  python3 - "$@" <<'PY' &
+import socket, ssl, sys, threading
+certs, port, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.minimum_version = ssl.TLSVersion.TLSv1_2
+context.load_cert_chain(f"{certs}/cert.pem", f"{certs}/key.pem")
+server = socket.create_server(("127.0.0.1", port))
+open(f"{out}.ready", "w").close()
+lock = threading.Lock()
+
+def serve(conn):
+    try:
+        tls = context.wrap_socket(conn, server_side=True)
+    except (ssl.SSLError, OSError) as exc:
+        with lock, open(f"{out}.handshake", "a") as handle:
+            handle.write(f"{type(exc).__name__}: {exc}\n")
+        return
+    try:
+        with tls:
+            while chunk := tls.recv(65536):
+                with lock, open(out, "ab") as handle:
+                    handle.write(chunk)
+    except OSError:
+        pass
+
+while True:
+    conn, _ = server.accept()
+    threading.Thread(target=serve, args=(conn,), daemon=True).start()
+PY
+  sink_pid=$!
+  wait_for 10 "the log server to listen" test -e "$3.ready"
+}
+sink_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+disposable_tls "$temp/log-sink"
+disposable_tls "$temp/log-sink-other"
+# Trusted as its own CA, but issued for another name: only the host name check refuses it.
+mkdir -p "$temp/log-sink-name"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+  -subj "/CN=other.invalid" -addext "subjectAltName=DNS:other.invalid" \
+  -keyout "$temp/log-sink-name/key.pem" -out "$temp/log-sink-name/cert.pem" 2>/dev/null
+chmod 755 "$temp/log-sink-name"
+chmod 600 "$temp/log-sink-name/key.pem"
+chmod 644 "$temp/log-sink-name/cert.pem"
+awk '/^<!-- compose-log-forwarding:/ { found = 1; next }
+     found && /^```yaml$/ { inside = 1; next }
+     inside && /^```$/ { exit }
+     inside { print }' "$root/docs/security-events.md" > "$temp/compose.log-forwarding.yml"
+grep -q "driver: syslog" "$temp/compose.log-forwarding.yml" || fail "docs/security-events.md has no forwarding block"
+compose_forward=("${compose_ca[@]}" --file "$temp/compose.log-forwarding.yml")
+export PRKS_LOG_FORWARD_ADDRESS="127.0.0.1:$sink_port" PRKS_LOG_FORWARD_CA_FILE="$temp/log-sink/cert.pem"
+same_image_as_web "$temp/admin-events-image.yml" "${compose_forward[@]}"
+compose_forward+=(--file "$temp/admin-events-image.yml")
+log_sink "$temp/log-sink" "$sink_port" "$temp/forwarded.log"
+docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web worker admin-events \
+  || fail "web, worker and admin-events do not start with log forwarding"
+wait_for 90 "web with log forwarding to be ready" is_ready
+code=$(curl "${https[@]}" --silent --output /dev/null --write-out '%{http_code}' --max-time 5 \
+  --header "Host: attacker.example" "https://127.0.0.1:$port/api/works" || true)
+[[ "$code" == 421 ]] || fail "a request for another host was not refused: $code"
+forwarded() { grep -q 'prks-.*"event":"request.refused","outcome":"refused".*"reason":"untrusted_host"' "$temp/forwarded.log" 2>/dev/null; }
+wait_for 30 "the refused request to reach the log server" forwarded
+# exec output bypasses the log driver of web: admin-events forwards the event, not the code.
+issued="$(docker compose "${compose_forward[@]}" exec -T web python /app/prks_app.py admin reset-password owner --root /data)" \
+  || fail "admin reset-password failed"
+code="$(sed -n 's/^One-time code: //p' <<<"$issued")"
+unset issued
+[[ -n "$code" ]] || fail "admin reset-password printed no one-time code"
+admin_forwarded() { grep -q 'prks-.*"event":"account.setup_code","outcome":"success","process":"admin","reason":"operator"' "$temp/forwarded.log" 2>/dev/null; }
+wait_for 30 "the admin event to reach the log server" admin_forwarded
+lacks "$code" "$temp/forwarded.log" "the log server received a one-time code"
+unset code
+docker compose "${compose_forward[@]}" rm --stop --force admin-events >/dev/null \
+  || fail "admin-events does not stop"
+stop_sink
+# A log server whose certificate the CA did not sign gets nothing: the service does not start.
+log_sink "$temp/log-sink-other" "$sink_port" "$temp/forwarded-other.log"
+if out=$(docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web 2>&1); then
+  fail "web started although the log server is not trusted"
+fi
+[[ "$out" == *"logging driver"* && "$out" == *x509* ]] || fail "web failed to start for another reason: $out"
+wait_for 10 "the log server to record the refused handshake" test -s "$temp/forwarded-other.log.handshake"
+stop_sink
+[[ ! -s "$temp/forwarded-other.log" ]] || fail "an untrusted log server received lines"
+# A trusted certificate for another host name gets nothing either.
+export PRKS_LOG_FORWARD_CA_FILE="$temp/log-sink-name/cert.pem"
+log_sink "$temp/log-sink-name" "$sink_port" "$temp/forwarded-name.log"
+if out=$(docker compose "${compose_forward[@]}" up --detach --force-recreate --no-deps web 2>&1); then
+  fail "web started although the log server certificate names another host"
+fi
+[[ "$out" == *"logging driver"* && "$out" == *x509* ]] || fail "web failed to start for another reason: $out"
+wait_for 10 "the log server to record the refused handshake" test -s "$temp/forwarded-name.log.handshake"
+stop_sink
+[[ ! -s "$temp/forwarded-name.log" ]] || fail "a log server with another host name received lines"
+unset PRKS_LOG_FORWARD_ADDRESS PRKS_LOG_FORWARD_CA_FILE
+docker compose "${compose_ca[@]}" up --detach --force-recreate --no-deps web \
+  || fail "web does not start again without log forwarding"
+wait_for 90 "web without log forwarding to be ready" is_ready
+pass "log forwarding: security events, admin events included, reach a separate syslog server over verified TLS without command results; an untrusted server or one with another host name gets nothing"
 # The next volume has no server certificate.
 printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
 printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"

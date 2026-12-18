@@ -167,10 +167,10 @@ SETTINGS: tuple[Setting, ...] = (
             "none", ("serve",), owner="backend.domain.identity.login_limiter"),
     Setting("PRKS_TRUSTED_HOSTS", _D, "Extra Host header names the server accepts, comma-separated.",
             "none", ("serve",), check=trusted_hosts, owner="backend.web.hosts"),
-    Setting("PRKS_SESSION_IDLE_DAYS", _D, "Days a session stays valid without use, 1 to 30, at most PRKS_SESSION_MAX_DAYS.",
-            "7", ("serve",), owner="backend.domain.identity.sessions"),
-    Setting("PRKS_SESSION_MAX_DAYS", _D, "Days a session stays valid after sign-in, however often it is used, 1 to 30.",
-            "30", ("serve",), owner="backend.domain.identity.sessions"),
+    Setting("PRKS_SESSION_IDLE_MINUTES", _D, "Minutes a session stays valid without use, 1 to 60.",
+            "60", ("serve",), owner="backend.domain.identity.sessions"),
+    Setting("PRKS_SESSION_MAX_HOURS", _D, "Hours a session stays valid after sign-in, however often it is used, 1 to 24.",
+            "24", ("serve",), owner="backend.domain.identity.sessions"),
     Setting("PRKS_LOGIN_WINDOW_SECONDS", _D, "Length of the sign-in rate-limit window.",
             "900", ("serve",), owner="backend.domain.identity.login_limiter"),
     Setting("PRKS_LOGIN_ACCOUNT_LIMIT", _D, "Sign-in attempts per account per window from an unknown device.",
@@ -182,7 +182,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("PRKS_BOOTSTRAP_TOKEN_FILE", _D, "An owner-only file holding the setup token an installer chose.",
             "unset", ("admin",), owner="backend.domain.identity.admin", host_path=True),
     # --- logging and diagnostics ------------------------------------------------------
-    Setting("PRKS_LOG_LEVEL", _D, "Stderr log level.", "INFO", ("serve", "worker"), check=log_level,
+    Setting("PRKS_LOG_LEVEL", _D, "Process log (stderr) level of every command.", "INFO",
+            (*_ALL_ROLES, "storage", "config"), check=log_level,
             owner="backend.runtime.log_config"),
     Setting("PRKS_LOG_FILE_LEVEL", _D, "Persistent file log level.", "ERROR", ("serve",), check=log_level,
             owner="backend.runtime.log_config"),
@@ -233,6 +234,9 @@ SETTINGS: tuple[Setting, ...] = (
             "the schema owner migrate connects as (db only).", "./secrets/db_owner_password", ("compose",)),
     Setting("PRKS_DB_PASSWORD_FILE", Scope.COMPOSE, "Owner-only file with the password of prks, the runtime "
             "role web and worker connect as (db only).", "./secrets/db_password", ("compose",)),
+    Setting("PRKS_DB_ROLE_VALID_DAYS", Scope.COMPOSE, "Days until the passwords of prks and prks_owner expire, "
+            "1 to 3650: set when the db volume is created and at each scripts/rotate-db-password run. Each start "
+            "warns 30 days ahead.", "365", ("compose",)),
     Setting("PRKS_DB_OWNER_URL_FILE", Scope.COMPOSE, "Owner-only file with the schema owner's database URL "
             "(the prks_owner_database_url secret, migrate only).", "./secrets/owner_database_url", ("compose",)),
     Setting("PRKS_DB_URL_FILE", Scope.COMPOSE, "Owner-only file with the runtime role's database URL (the "
@@ -240,6 +244,10 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("PRKS_PUBLISH_HOST", Scope.COMPOSE, "Host address the web port is published on.", "127.0.0.1",
             ("compose",)),
     Setting("PRKS_PUBLISH_PORT", Scope.COMPOSE, "Host port the web port is published on.", "8080", ("compose",)),
+    Setting("PRKS_LOG_FORWARD_ADDRESS", Scope.COMPOSE, "Only with compose.log-forwarding.yml: host:port of the "
+            "TLS syslog server that receives the service logs and the admin events.", "unset", ("compose",)),
+    Setting("PRKS_LOG_FORWARD_CA_FILE", Scope.COMPOSE, "Only with compose.log-forwarding.yml: host file with "
+            "the CA certificate that signs the log server's certificate.", "unset", ("compose",)),
     Setting("PRKS_TLS_DIR", Scope.COMPOSE, "Host directory with cert.pem and key.pem; web serves HTTPS from them.",
             "./secrets/tls", ("compose",)),
     # --- library (Settings) -----------------------------------------------------------
@@ -254,6 +262,10 @@ SETTINGS: tuple[Setting, ...] = (
             owner="prks_app"),
     Setting("PRKS_FOR_PROCESSING_DIR", Scope.RETIRED, "Files for Processing live in the Library (PG-C2 #641).",
             owner="backend.storage.config"),
+    Setting("PRKS_SESSION_IDLE_DAYS", Scope.RETIRED, "Sessions follow AAL2 limits: use PRKS_SESSION_IDLE_MINUTES.",
+            owner="backend.domain.identity.sessions"),
+    Setting("PRKS_SESSION_MAX_DAYS", Scope.RETIRED, "Sessions follow AAL2 limits: use PRKS_SESSION_MAX_HOURS.",
+            owner="backend.domain.identity.sessions"),
     # --- internal ---------------------------------------------------------------------
     Setting("PRKS_TESTING", Scope.INTERNAL, "Set by --testing: testing paths, port 8070, stricter checks.",
             "off", _ALL_ROLES, owner="backend.storage.config"),
@@ -361,8 +373,9 @@ _SCOPE_TEXT = {
     ),
     Scope.COMPOSE: (
         "Compose (`.env`)",
-        "Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a password or a database "
-        "URL in `.env`.",
+        "Read by `docker-compose.yml` itself; `.env.example` lists them. The `PRKS_LOG_FORWARD_*` keys are read "
+        "only by the optional `compose.log-forwarding.yml` that `docs/security-events.md` (Forwarding) gives. Never put a password or a database URL in "
+        "`.env`.",
     ),
     Scope.LIBRARY: (
         "Library (Settings)",

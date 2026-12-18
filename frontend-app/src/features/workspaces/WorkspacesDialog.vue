@@ -5,7 +5,7 @@ import WorkspacesForm from './WorkspacesForm.vue'
 </script>
 
 <template>
-  <ModalDialog id="workspaces-modal" :title="t('workspaces.title')">
+  <ModalDialog fit-viewport id="workspaces-modal" :title="t('workspaces.title')" body-class="modal-body--scroll">
     <WorkspacesForm />
   </ModalDialog>
 </template>

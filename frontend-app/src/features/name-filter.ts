@@ -5,10 +5,8 @@ export interface IndexedName {
   readonly aliases: readonly string[]
 }
 
-// The shared key lowercases whole words, which can produce final sigma.
-// For substring matching a sigma must also match in isolation or mid-word.
 export function nameFilterKey(value: string): string {
-  return window.prksNormalizeConceptKey(value).replace(/ς/g, 'σ')
+  return window.prksNameFilterKey(value)
 }
 
 export function indexName(name: string, aliases: readonly string[]) {

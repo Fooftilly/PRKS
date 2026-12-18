@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import http.client
+import json
 import logging
 import os
 import shutil
@@ -388,6 +389,47 @@ class UvicornTransportTests(unittest.TestCase):
                 received += chunk
             sock.close()
             self.assertTrue(ended.wait(3), "the stream kept writing after the client left")
+
+    def test_a_failed_stream_is_logged_with_its_request_account_and_the_next_request_starts_clean(self):
+        from backend.runtime import log_config, security_events
+
+        port = self._start_server(threads=1)
+        lines: list[str] = []
+
+        class Lines(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                lines.append(self.format(record))
+
+        handler = Lines()
+        handler.setFormatter(log_config.OperationalFormatter())
+        logging.getLogger().addHandler(handler)
+        self.addCleanup(logging.getLogger().removeHandler, handler)
+
+        def failing(request):
+            security_events.note_request_actor("U-1A2B", "LIB-3C4D")
+
+            def send(write):
+                raise OSError("PRIVATE_X9Q7")
+
+            return Response(200, [("Content-Type", "application/pdf")], stream=send)
+
+        def probe(request):
+            logging.getLogger("prks.server").error("probe_after_failure")
+            return Response(204, [])
+
+        with mock.patch.object(asgi, "dispatch", failing):
+            with contextlib.suppress(http.client.HTTPException, OSError):
+                self.request("GET", "/stream", port=port)
+        with mock.patch.object(asgi, "dispatch", probe):
+            self.assertEqual(self.request("GET", "/probe", port=port)[0], 204)
+        logged = {json.loads(line)["message"].split(" ", 1)[0]: json.loads(line) for line in lines}
+        failed = logged["http_request_failed"]
+        self.assertEqual((failed["actor"], failed["library"]), ("U-1A2B", "LIB-3C4D"))
+        self.assertRegex(failed["request_id"], r"^[0-9a-f]{12}$")
+        self.assertNotIn("PRIVATE_X9Q7", "\n".join(lines))
+        after = logged["probe_after_failure"]
+        self.assertNotIn("actor", after)
+        self.assertNotEqual(after["request_id"], failed["request_id"])
 
     def test_disconnect_ends_a_stream_whose_request_body_is_unread(self):
         # A GET route never reads its body. Body chunks it leaves unread must

@@ -8,7 +8,10 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
+import { refreshAccount } from './accountRefresh'
 import { newPasswordProblem } from '../account/password-policy'
+import SettingsAccountNotices from './SettingsAccountNotices.vue'
+import SettingsAccountPasskeys from './SettingsAccountPasskeys.vue'
 import SettingsAccountSessions from './SettingsAccountSessions.vue'
 import { settingsActiveCategory } from './navigation'
 
@@ -17,7 +20,7 @@ import { settingsActiveCategory } from './navigation'
  * other session; this browser gets a new session cookie from the answer.
  * Passwords live only in these fields and are cleared after each answer.
  */
-const emit = defineEmits<{ passwordReady: []; sessionsPasswordAvailable: [available: boolean | null] }>()
+const emit = defineEmits<{ controlReady: []; sessionsPasswordAvailable: [available: boolean | null] }>()
 const mode = useQuery({
   queryKey: prksQueryKeys.account.authMode(),
   enabled: computed(() => settingsActiveCategory.value === 'account'),
@@ -61,8 +64,6 @@ async function submit(): Promise<void> {
   try {
     await changePassword(current.value, next.value)
     done.value = true
-    // The change ended every listed session and gave this browser a new one.
-    void queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
   } catch (error) {
     const refused = passwordChangeError(error)
     if (refused.field === 'current') currentError.value = refused.message
@@ -73,6 +74,8 @@ async function submit(): Promise<void> {
     next.value = ''
     again.value = ''
     busy.value = false
+    // Also after a lost answer: a change ends every listed session and writes a notice.
+    void refreshAccount(queryClient)
   }
 }
 </script>
@@ -159,9 +162,11 @@ async function submit(): Promise<void> {
       </div>
     </form>
   </section>
+  <SettingsAccountNotices v-if="mode.data.value === 'session'" />
+  <SettingsAccountPasskeys v-if="mode.data.value === 'session'" @control-ready="emit('controlReady')" />
   <SettingsAccountSessions
     v-if="mode.data.value === 'session'"
-    @password-ready="emit('passwordReady')"
+    @password-ready="emit('controlReady')"
     @password-available="emit('sessionsPasswordAvailable', $event)"
   />
 </template>
