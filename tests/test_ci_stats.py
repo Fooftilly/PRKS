@@ -488,9 +488,20 @@ class DataBranchScriptTests(unittest.TestCase):
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(day.isoformat(), encoding="utf-8")
 
-    def _run(self, script: str, cwd: Path) -> None:
-        subprocess.run(["bash", "-c", script], cwd=cwd, env=self.env, check=True, capture_output=True,
-                       timeout=60)
+    def _run(self, script: str, cwd: Path) -> str:
+        done = subprocess.run(["bash", "-c", script], cwd=cwd, env=self.env, capture_output=True, text=True,
+                              timeout=60, check=False)
+        if done.returncode:
+            self.fail(f"step exited {done.returncode}\n{done.stdout}\n{done.stderr}")
+        return done.stdout
+
+    def _branch_files(self) -> list[str]:
+        return sorted(self._git(self.root, "--git-dir", str(self.remote), "ls-tree", "-r", "--name-only",
+                                "refs/heads/ci-stats").split())
+
+    @staticmethod
+    def _paths(days: list[date]) -> list[str]:
+        return sorted(path for day in days for path in day_paths(day))
 
     def test_the_listing_reads_the_branch_not_a_tag_of_the_same_name(self):
         work = self.root / "checkout"
@@ -503,11 +514,40 @@ class DataBranchScriptTests(unittest.TestCase):
     def test_the_store_keeps_the_branch_days_beside_a_tag_and_a_branch_of_similar_name(self):
         self._write(self.temp / "ci-stats", self.new)
         self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
-        files = self._git(self.root, "--git-dir", str(self.remote), "ls-tree", "-r", "--name-only",
-                          "refs/heads/ci-stats").split()
-        self.assertEqual(sorted(files), sorted(path for day in [*self.kept, self.new] for path in day_paths(day)))
+        self.assertEqual(self._branch_files(), self._paths([*self.kept, self.new]))
         self.assertEqual(self._git(self.root, "--git-dir", str(self.remote), "rev-list", "--count",
                                    "refs/heads/ci-stats").strip(), "1")
+
+
+    def test_the_first_store_creates_the_branch(self):
+        self._git(self.root, "--git-dir", str(self.remote), "update-ref", "-d", "refs/heads/ci-stats")
+        self._write(self.temp / "ci-stats", self.new)
+        self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
+        self.assertEqual(self._branch_files(), self._paths([self.new]))
+
+    def test_a_branch_that_moves_before_the_push_is_read_again(self):
+        moved = self.root / "moved"
+        self._git(self.root, "clone", "--quiet", "--branch", "ci-stats", self.remote.as_uri(), str(moved))
+        late = self.kept[0] - timedelta(days=1)
+        self._write(moved, late)
+        self._git(moved, "add", "--all")
+        self._git(moved, "commit", "--quiet", "-m", "late")
+        self._git(moved, "push", "--quiet", "origin", "HEAD:refs/heads/moved")
+        # The first push of the step moves the branch first, as a concurrent writer would.
+        real_git = shutil.which("git")
+        shim = self.root / "bin" / "git"
+        shim.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = push ] && [ ! -e "{self.root}/moved.done" ]; then\n'
+            f'  : > "{self.root}/moved.done"\n'
+            f'  "{real_git}" --git-dir "{self.remote}" update-ref refs/heads/ci-stats refs/heads/moved\n'
+            "fi\n"
+            f'exec "{real_git}" "$@"\n', encoding="utf-8")
+        shim.chmod(0o755)
+        self._write(self.temp / "ci-stats", self.new)
+        output = self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
+        self.assertIn("Push refused (attempt 1)", output)
+        self.assertEqual(self._branch_files(), self._paths([late, *self.kept, self.new]))
 
 
 if __name__ == "__main__":
