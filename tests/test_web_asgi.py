@@ -284,6 +284,16 @@ class UvicornTransportTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(fallback, body)
 
+    def test_every_alias_of_the_shell_is_sent_no_store(self):
+        for path in ("/index.html", "/%69ndex.html", "/./index.html", "/css/../index.html", "/no/such/route"):
+            with self.subTest(path=path):
+                status, body, headers = self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertIn(b"<html", body.lower())
+                self.assertEqual(headers.get("cache-control"), "no-store, max-age=0")
+        status, _, headers = self.request("GET", "/css/%73tyle.css")
+        self.assertEqual((status, headers.get("cache-control")), (200, "public, max-age=0, must-revalidate"))
+
     def test_an_unknown_path_named_like_a_served_file_is_404_not_the_shell(self):
         for path in ("/no/such.css", "/api-like/x.js", "/account/settings.png", "/missing.html", "/x.JSON"):
             with self.subTest(path=path):
@@ -304,7 +314,8 @@ class UvicornTransportTests(unittest.TestCase):
                     with self.subTest(path=path):
                         status, body, headers = self.request("GET", path)
                         self.assertEqual(status, 404)
-                        self.assertNotIn(body, (b"notes", b"licence", b"import os", b"gz"))
+                        for forbidden in (b"notes", b"licence", b"import os", b"gz"):
+                            self.assertNotIn(forbidden, body)
                         self.assertEqual(headers.get("cache-control"), "no-store")
                 status, body, headers = self.request("GET", "/engine.wasm")
                 self.assertEqual((status, body, headers.get("content-type")), (200, b"wasm", "application/wasm"))

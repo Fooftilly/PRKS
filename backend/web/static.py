@@ -93,8 +93,7 @@ def serve_frontend(request: Request) -> Response:
     def inside(path: str) -> bool:
         return path.startswith(frontend_root + os.sep)
 
-    url_path = request.path or "/"
-    requested = unquote(url_path)
+    requested = unquote(request.path or "/")
     candidate = os.path.realpath(os.path.join(frontend_root, requested.lstrip("/")))
     if candidate != frontend_root and not inside(candidate):
         return error_response(404, "Not Found")
@@ -108,15 +107,16 @@ def serve_frontend(request: Request) -> Response:
     if candidate == frontend_root or not os.path.exists(candidate):
         if static_content_type(requested) is not None and candidate != frontend_root:
             return error_response(404, "Not Found")
-        if candidate != frontend_root:
-            # The shell's Cache-Control goes by the shell's path.
-            url_path = "/" + shell
         candidate = os.path.realpath(os.path.join(frontend_root, shell))
+        served = "/" + shell
+    else:
+        # The policy goes by the file served, not by an encoded or dotted alias of its path.
+        served = "/" + os.path.relpath(candidate, frontend_root).replace(os.sep, "/")
     if not inside(candidate) or not os.path.isfile(candidate):
         return error_response(404, "Not Found")
     response = static_file(request, candidate)
     if response.status in (200, 304):
-        response.headers.extend(cache_headers(url_path, setup=setup))
+        response.headers.extend(cache_headers(served, setup=setup))
         response.public = True
     return response
 
