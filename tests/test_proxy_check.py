@@ -1,0 +1,137 @@
+"""The D4 proxy check: its answer parser, header rules and the blocks it runs."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import unittest
+from pathlib import Path
+
+from scripts.ci import proxy_check
+from scripts.ci.proxy_check import HSTS, PROXY_POLICY, Answer, Checks, parse
+
+ROOT = Path(__file__).resolve().parents[1]
+GUIDE = ROOT / "docs" / "https.md"
+SCRIPT = ROOT / "scripts/ci/test_proxy_compose.sh"
+
+
+def checks() -> Checks:
+    return Checks(argparse.Namespace(name="prks.example.org", address="127.0.0.1", https_port=443,
+                                     http_port=80, ca="ca.pem"))
+
+
+def answer(*fields: tuple[str, str], status: int = 200) -> Answer:
+    return Answer(status, list(fields), b"")
+
+
+PRKS_FIELDS = (
+    ("x-content-type-options", "nosniff"),
+    ("x-frame-options", "DENY"),
+    ("referrer-policy", "no-referrer"),
+    ("cross-origin-resource-policy", "same-origin"),
+    ("content-security-policy", "default-src 'self'; frame-ancestors 'none'"),
+    ("strict-transport-security", HSTS),
+)
+
+
+class ParseTests(unittest.TestCase):
+    def test_answers_are_split_by_their_length(self):
+        data = (b"HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno"
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+        self.assertEqual([(a.status, a.body) for a in parse(data)], [(403, b"no"), (404, b"")])
+
+    def test_an_answer_without_a_length_ends_with_the_connection(self):
+        data = (b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                b"Connection: close\r\n\r\n400 Bad Request")
+        (only,) = parse(data)
+        self.assertEqual((only.status, only.body), (400, b"400 Bad Request"))
+        self.assertTrue(checks().proxy_refusal(only))
+
+    def test_a_head_answer_has_no_body(self):
+        data = b"HTTP/1.1 308 Permanent Redirect\r\nContent-Length: 12\r\n\r\n"
+        self.assertEqual(parse(data, head_only=True)[0].body, b"")
+
+    def test_field_names_are_lower_case_and_repeats_are_kept(self):
+        data = b"HTTP/1.1 200 OK\r\nX-Frame-Options: DENY\r\nx-frame-options: DENY\r\nContent-Length: 0\r\n\r\n"
+        self.assertEqual(parse(data)[0].all("x-frame-options"), ["DENY", "DENY"])
+
+    def test_a_cut_answer_or_a_chunked_answer_fails(self):
+        for data in (b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n",
+                     b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"):
+            with self.subTest(data=data), self.assertRaises(AssertionError):
+                parse(data)
+
+
+class HeaderRuleTests(unittest.TestCase):
+    def failures(self, given: Answer, *, proxy: bool, hsts: bool) -> list[str]:
+        run = checks()
+        run.headers(given, "answer", proxy=proxy, hsts=hsts)
+        return run.failures
+
+    def test_a_prks_answer_over_https_passes(self):
+        self.assertEqual(self.failures(answer(*PRKS_FIELDS), proxy=False, hsts=True), [])
+
+    def test_a_missing_or_repeated_header_fails(self):
+        missing = answer(*PRKS_FIELDS[1:])
+        repeated = answer(*PRKS_FIELDS, ("x-frame-options", "DENY"))
+        self.assertEqual(len(self.failures(missing, proxy=False, hsts=True)), 1)
+        self.assertEqual(len(self.failures(repeated, proxy=False, hsts=True)), 1)
+
+    def test_hsts_must_be_absent_over_plain_http(self):
+        self.assertEqual(len(self.failures(answer(*PRKS_FIELDS), proxy=False, hsts=False)), 1)
+
+    def test_a_proxy_answer_needs_the_sandboxed_policy(self):
+        fields = [field for field in PRKS_FIELDS if field[0] != "content-security-policy"]
+        self.assertEqual(len(self.failures(answer(*fields, ("content-security-policy", PROXY_POLICY)),
+                                           proxy=True, hsts=True)), 0)
+        self.assertEqual(len(self.failures(answer(*PRKS_FIELDS), proxy=True, hsts=True)), 1)
+
+    def test_a_proxy_refusal_must_be_plain_text_that_closes(self):
+        for fields, body in (
+            ((("content-type", "text/html"), ("connection", "close")), b"x"),
+            ((("content-type", "text/plain; charset=utf-8"),), b"x"),
+            ((("content-type", "text/plain; charset=utf-8"), ("connection", "close")), b"<b>"),
+        ):
+            with self.subTest(fields=fields, body=body):
+                self.assertFalse(checks().proxy_refusal(Answer(400, list(fields), body)))
+
+
+class GuideBlockTests(unittest.TestCase):
+    """The CI script finds these blocks by their markers and edits two lines."""
+
+    def block(self, marker: str) -> str:
+        match = re.search(rf"^<!-- {marker}: [^\n]*-->\n```[a-z]+\n(.*?)^```$", GUIDE.read_text(encoding="utf-8"),
+                          re.MULTILINE | re.DOTALL)
+        assert match is not None, marker
+        return match.group(1)
+
+    def test_the_compose_override_mounts_a_caddyfile_beside_it(self):
+        self.assertIn("      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n", self.block("proxy-compose"))
+
+    def test_the_caddyfile_has_the_lines_ci_edits(self):
+        caddyfile = self.block("proxy-caddyfile")
+        self.assertIn("\n\tauto_https disable_redirects\n", caddyfile)
+        self.assertIn("\nprks.example.org {\n", caddyfile)
+        self.assertIn("\thandle_errors {\n\t\timport refusal_headers\n", caddyfile)
+
+    def test_the_access_log_drops_the_uri_and_headers(self):
+        log = self.block("proxy-access-log")
+        for line in ("request>uri delete", "request>headers delete", "resp_headers delete"):
+            self.assertIn(line, log)
+
+    def test_the_proxy_policy_matches_the_caddyfile(self):
+        self.assertIn(f'Content-Security-Policy "{PROXY_POLICY}"', self.block("proxy-caddyfile"))
+
+    def test_the_caddy_image_is_pinned_by_digest(self):
+        self.assertRegex(self.block("proxy-compose"), r"image: caddy:[0-9.]+@sha256:[0-9a-f]{64}\n")
+
+    def test_the_script_runs_both_phases_and_checks_the_log(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+        for phase in ("up", "down"):
+            self.assertIn(f'proxy_check.py" {phase} --ca "$ca" --name "$name"', script)
+        self.assertIn("Caddy's log keeps a request path or query", script)
+        self.assertTrue(proxy_check.__doc__)
+
+
+if __name__ == "__main__":
+    unittest.main()
