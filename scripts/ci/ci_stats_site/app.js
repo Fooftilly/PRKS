@@ -73,10 +73,19 @@ function markChanges(parent, svg, days, changes) {
     svgEl("line", { x1: x, x2: x, y1: M.top - 20, y2: H - M.bottom, class: "change" }, layer);
     const key = svgEl("text", { x, y: M.top - 4, "text-anchor": "middle", class: "change-key", text: String(listed.length) }, layer);
     const half = key.getBBox().width / 2 + 2;
-    const free = rows.findIndex(row => row.every(([a, b]) => x + half < a || x - half > b));
-    const row = free < 0 ? rows.length - 1 : free;
-    rows[row].push([x - half, x + half]);
-    key.setAttribute("y", M.top - 4 - row * 11);
+    const clear = row => row.every(slot => x + half < slot.from || x - half > slot.to);
+    const free = rows.findIndex(clear);
+    if (free < 0) {
+      // Both rows are taken here: the nearest key names this change too ("2,3").
+      key.remove();
+      const slot = rows[rows.length - 1].find(other => !clear([other]));
+      slot.key.textContent += "," + listed.length;
+      const box = slot.key.getBBox();
+      [slot.from, slot.to] = [box.x - 2, box.x + box.width + 2];
+      continue;
+    }
+    rows[free].push({ from: x - half, to: x + half, key });
+    key.setAttribute("y", M.top - 4 - free * 11);
   }
   if (!listed.length) return;
   const list = el("ol", { class: "change-list" }, parent);
