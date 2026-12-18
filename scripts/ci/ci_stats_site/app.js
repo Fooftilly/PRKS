@@ -62,34 +62,24 @@ function yAt(value, max) { const plotH = H - M.top - M.bottom; return M.top + pl
 // Drawn last, above the marks; the hover targets below stay reachable.
 function markChanges(parent, svg, days, changes) {
   const layer = svgEl("g", { "pointer-events": "none" }, svg);
-  // Two rows of numbers in the top margin: markers a day apart still get readable keys.
+  // One numbered key per date, in two rows of the top margin: keys of consecutive dates alternate rows.
+  const dates = [...new Set(changes.map(change => change.date))].filter(date => days.includes(date)).sort();
   const rows = [[], []];
-  const listed = [];
-  for (const change of changes) {
-    const i = days.indexOf(change.date);
-    if (i < 0) continue;
-    listed.push(change);
-    const x = xAt(i, days.length);
+  dates.forEach((date, k) => {
+    const x = xAt(days.indexOf(date), days.length);
     svgEl("line", { x1: x, x2: x, y1: M.top - 20, y2: H - M.bottom, class: "change" }, layer);
-    const key = svgEl("text", { x, y: M.top - 4, "text-anchor": "middle", class: "change-key", text: String(listed.length) }, layer);
+    const key = svgEl("text", { x, y: M.top - 4, "text-anchor": "middle", class: "change-key", text: String(k + 1) }, layer);
     const half = key.getBBox().width / 2 + 2;
-    const clear = row => row.every(slot => x + half < slot.from || x - half > slot.to);
-    const free = rows.findIndex(clear);
-    if (free < 0) {
-      // Both rows are taken here: the nearest key names this change too ("2,3").
-      key.remove();
-      const slot = rows[rows.length - 1].find(other => !clear([other]));
-      slot.key.textContent += "," + listed.length;
-      const box = slot.key.getBBox();
-      [slot.from, slot.to] = [box.x - 2, box.x + box.width + 2];
-      continue;
-    }
-    rows[free].push({ from: x - half, to: x + half, key });
-    key.setAttribute("y", M.top - 4 - free * 11);
-  }
-  if (!listed.length) return;
+    const free = rows.findIndex(row => row.every(([from, to]) => x + half < from || x - half > to));
+    const row = free < 0 ? 0 : free;
+    rows[row].push([x - half, x + half]);
+    key.setAttribute("y", M.top - 4 - row * 11);
+  });
+  if (!dates.length) return;
   const list = el("ol", { class: "change-list" }, parent);
-  listed.forEach(change => el("li", { text: `${change.date}: ${change.label}` }, list));
+  dates.forEach(date => el("li", {
+    text: `${date}: ${changes.filter(change => change.date === date).map(change => change.label).join("; ")}`,
+  }, list));
 }
 
 function chartName(parent, unit) {
