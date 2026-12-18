@@ -20,6 +20,7 @@ from unittest.mock import patch
 import psycopg
 from psycopg import sql
 
+from backend.db import tls_check
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseUnavailableError
@@ -432,7 +433,7 @@ class GracefulStopTests(WorkerTestCase):
     def test_a_stop_is_not_held_by_a_listener_stuck_connecting(self) -> None:
         unblock = threading.Event()
         self.addCleanup(unblock.set)
-        real_connect = psycopg.connect
+        real_connect = tls_check.CheckedConnection.connect
 
         def connect(*args: Any, **kwargs: Any) -> Any:
             if kwargs.get("application_name") == worker_module.LISTEN_APPLICATION_NAME:
@@ -440,7 +441,7 @@ class GracefulStopTests(WorkerTestCase):
                 raise psycopg.OperationalError("gave up")
             return real_connect(*args, **kwargs)
 
-        with patch.object(psycopg, "connect", connect):
+        with patch.object(tls_check.CheckedConnection, "connect", connect):
             worker = self.start_worker()
             began = time.monotonic()
             worker.stop()
@@ -470,7 +471,7 @@ class GracefulStopTests(WorkerTestCase):
 
     def test_the_listener_connect_has_a_timeout(self) -> None:
         listener = worker_module._Listener("dbname=x", threading.Event(), retry=1)
-        with patch.object(worker_module.psycopg, "connect") as connect:
+        with patch.object(tls_check.CheckedConnection, "connect") as connect:
             listener._connect()
         self.assertEqual(connect.call_args.kwargs["connect_timeout"], worker_module.LISTEN_CONNECT_TIMEOUT)
 
@@ -677,7 +678,8 @@ class WorkerStartTests(RootPairingTestCase):
 
             wait_until(lambda: waited("worker_waiting reason=pending") == 1, "the worker to wait for the schema")
             self.assertIn("credential_expiry The password of the database role PRKS signs in as", "\n".join(credentials.output))
-            with patch.object(psycopg, "connect", side_effect=refused) as expired:  # VALID UNTIL passed
+            with patch.object(psycopg, "connect", side_effect=refused) as expired, \
+                    patch.object(tls_check.CheckedConnection, "connect", expired):  # VALID UNTIL passed
                 wait_until(lambda: waited(LOGIN_REFUSED) == 1, "the worker to name a possible expiry")
                 wait_until(lambda: expired.call_count >= 4, "more polls of the refused login")
                 self.assertEqual(waited("worker_waiting reason=database_unavailable"), 1)
