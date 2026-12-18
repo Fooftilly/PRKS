@@ -92,7 +92,10 @@ class Checks:
         head += "".join(f"{key}: {value}\r\n" for key, value in fields)
         if body or method == "POST":
             head += f"Content-Length: {len(body)}\r\n"
-        received, _ = self.raw(head.encode("latin-1") + b"\r\n" + body, tls=tls)
+        received, closed = self.raw(head.encode("latin-1") + b"\r\n" + body, tls=tls)
+        # The request asks to close; a read that timed out may hold a cut answer.
+        if not closed:
+            raise AssertionError(f"{method} {path}: the server did not close the connection")
         answers = parse(received, head_only=method == "HEAD")
         if len(answers) != 1:
             raise AssertionError(f"{method} {path}: {len(answers)} answers")

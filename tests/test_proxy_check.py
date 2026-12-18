@@ -45,7 +45,7 @@ REFUSAL = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\
 
 
 class RawReadTests(unittest.TestCase):
-    def read_from(self, *, close: bool) -> tuple[bytes, bool]:
+    def serve_once(self, *, close: bool) -> Checks:
         server = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(server.close)
         release = threading.Event()
@@ -64,6 +64,10 @@ class RawReadTests(unittest.TestCase):
         self.addCleanup(release.set)
         probe = checks()
         probe.http_port = server.getsockname()[1]
+        return probe
+
+    def read_from(self, *, close: bool) -> tuple[bytes, bool]:
+        probe = self.serve_once(close=close)
         with mock.patch.object(proxy_check, "TIMEOUT", 0.5):
             return probe.raw(b"GET / HTTP/1.1\r\n\r\n", tls=False)
 
@@ -72,6 +76,12 @@ class RawReadTests(unittest.TestCase):
 
     def test_a_read_timeout_is_not_a_close(self):
         self.assertEqual(self.read_from(close=False), (REFUSAL, False))
+
+    def test_a_request_whose_connection_stays_open_fails(self):
+        probe = self.serve_once(close=False)
+        with mock.patch.object(proxy_check, "TIMEOUT", 0.5), \
+                self.assertRaisesRegex(AssertionError, "did not close"):
+            probe.request("GET", "/", tls=False)
 
 
 class ParseTests(unittest.TestCase):
