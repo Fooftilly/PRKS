@@ -86,10 +86,11 @@ class RouteTableTests(unittest.TestCase):
         self.assertIs(route("POST", "/a", _answer, Body.STREAM, outcome=_OUTCOME).body_kind, Body.STREAM)
 
     def test_the_served_table_builds(self) -> None:
-        # Building it refuses a duplicate; every route lives under /api/ or is a probe.
+        # Building it refuses a duplicate; every route lives under /api/, is a probe or receives CSP reports.
         table = served_routes()
         for one in table.routes:
-            self.assertTrue(one.pattern.startswith(("/api/", "/healthz", "/readyz")), one.pattern)
+            self.assertTrue(one.pattern.startswith("/api/") or one.pattern in ("/healthz", "/readyz", "/csp-report"),
+                            one.pattern)
 
 
 # Mutations without a recovery contract yet (#822). A route leaves this list
@@ -128,6 +129,15 @@ class RouteOutcomeTests(unittest.TestCase):
         found = {o: {f"{r.method} {r.pattern}" for r in table.routes if r.outcome is o} for o in Outcome}
         self.assertEqual(found[Outcome.UNPROTECTED], _UNPROTECTED)
         self.assertEqual(found[Outcome.KEYED], _KEYED)
+
+    def test_backup_download_restore_and_every_membership_change_need_a_step_up(self) -> None:
+        table = served_routes()
+        self.assertEqual({f"{r.method} {r.pattern}" for r in table.routes if r.step_up}, {
+            "GET /api/backups/download", "POST /api/backups/restore",
+            *(f"{r.method} {r.pattern}" for r in table.routes
+              if r.pattern.startswith("/api/members") and r.method != "GET"),
+        })
+        self.assertTrue(any(r.pattern.startswith("/api/members") and r.method == "DELETE" for r in table.routes))
 
 
 class PublicPathTests(unittest.TestCase):

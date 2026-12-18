@@ -30,21 +30,23 @@ import {
   DEFAULT_LIBRARY_NAME,
   TOKEN_PATTERN,
   chooseFolder,
+  handOffSetupCode,
   readSetupState,
   submitSetup,
   waitForApplication,
+  type ApplicationAnswer,
   type ChooseFolderResult,
   type SetupResult,
   type SetupStorage,
 } from './setup-service'
 
-type Step = 'loading' | 'unreachable' | 'token' | 'account' | 'review' | 'opening' | 'stuck' | 'restart'
+type Step = 'loading' | 'unreachable' | 'token' | 'account' | 'review' | 'opening' | 'opened' | 'stuck' | 'restart'
 
 const props = withDefaults(
   defineProps<{
     /** Navigates to the application; tests replace it. */
     openApplication?: () => void
-    wait?: () => Promise<boolean>
+    wait?: () => Promise<ApplicationAnswer | null>
   }>(),
   {
     openApplication: () => window.location.assign('/'),
@@ -53,6 +55,13 @@ const props = withDefaults(
 )
 
 const DATA_ROOT = 'DATA_ROOT'
+const OWNER_LOGIN = 'OWNER_LOGIN'
+
+/** `text` as one POSIX shell argument. */
+function shellArgument(text: string): string {
+  return /^[\w.@+-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`
+}
+
 const TOKEN_COMMAND = `python prks_app.py admin bootstrap issue-token --root ${DATA_ROOT}`
 
 const step = ref<Step>('loading')
@@ -70,6 +79,13 @@ const libraryError = ref('')
 const displayNameError = ref('')
 const finishError = ref('')
 const busy = ref(false)
+const unsentCode = ref('')
+const codeUnavailable = ref(false)
+// A setup answer may have been lost after setup committed it, code and all.
+const answerLost = ref(false)
+const codeLost = ref(false)
+// The logins of submissions whose answer was lost: any of them may be the owner PRKS created.
+const lostLogins = ref<string[]>([])
 const resumed = ref(false)
 const storage = ref<SetupStorage>('fixed')
 const folder = ref('')
@@ -80,6 +96,17 @@ const heading = ref<HTMLElement | null>(null)
 
 const stepNumber = computed(() => (step.value === 'token' ? 1 : step.value === 'account' ? 2 : 3))
 const shownDisplayName = computed(() => displayName.value.trim() || login.value.trim())
+const resetLogin = computed(() => {
+  if (lostLogins.value.length > 1) return OWNER_LOGIN
+  return shellArgument(lostLogins.value[0] ?? login.value.trim())
+})
+const resetCommand = computed(
+  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} -- ${resetLogin.value}`,
+)
+// A testing instance refuses an admin command without --testing (testing_mismatch).
+const testingResetCommand = computed(
+  () => `python prks_app.py admin reset-passkeys --root ${DATA_ROOT} --testing -- ${resetLogin.value}`,
+)
 const shownLibraryName = computed(() => libraryName.value.trim() || DEFAULT_LIBRARY_NAME)
 
 async function focusHeading(): Promise<void> {
@@ -94,10 +121,18 @@ async function go(next: Step): Promise<void> {
 
 async function opening(): Promise<void> {
   await go('opening')
-  if (await props.wait()) {
+  const answer = await props.wait()
+  if (answer !== null) {
+    codeLost.value = answerLost.value && answer === 'sign-in' && !unsentCode.value && !codeUnavailable.value
+    if (unsentCode.value || codeUnavailable.value || codeLost.value) {
+      await go('opened')
+      return
+    }
     props.openApplication()
     return
   }
+  // No answer tells whether the code is needed, so the stuck page offers the recovery.
+  codeLost.value = answerLost.value && !unsentCode.value && !codeUnavailable.value
   await go('stuck')
 }
 
@@ -249,6 +284,7 @@ async function finish(): Promise<void> {
   if (busy.value) return
   busy.value = true
   finishError.value = ''
+  const sentLogin = login.value.trim()
   try {
     const result = await submitSetup({
       token: token.value,
@@ -261,10 +297,22 @@ async function finish(): Promise<void> {
       password.value = ''
       passwordAgain.value = ''
       token.value = ''
+      answerLost.value = false
+      lostLogins.value = []
+      if (result.setupCode !== null && !handOffSetupCode(result.setupCode)) unsentCode.value = result.setupCode
+      codeUnavailable.value = result.codeUnavailable
       await opening()
       return
     }
-    if (result.error === 'already_ready') {
+    // No answer from PRKS itself: setup may have committed before it was lost.
+    if (['unreachable', 'unavailable', 'result_lost'].includes(result.error)) {
+      answerLost.value = true
+      if (!lostLogins.value.includes(sentLogin)) lostLogins.value = [...lostLogins.value, sentLogin]
+    }
+    if (result.error === 'result_lost' || result.error === 'already_ready') {
+      password.value = ''
+      passwordAgain.value = ''
+      token.value = ''
       await opening()
       return
     }
@@ -320,17 +368,34 @@ defineExpose({ step })
       </div>
     </template>
 
-    <template v-else-if="step === 'opening' || step === 'stuck'">
+    <template v-else-if="step === 'opening' || step === 'opened' || step === 'stuck'">
       <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">
-        {{ step === 'opening' ? t('setup.openedTitle') : t('setup.stuckTitle') }}
+        {{ step === 'stuck' ? t('setup.stuckTitle') : t('setup.openedTitle') }}
       </h1>
+      <PrksInlineMessage v-if="unsentCode" tone="warning" status>
+        {{ t('setup.codeNotHandedOff') }}
+        <code class="prks-mono" data-testid="setup-code">{{ unsentCode }}</code>
+      </PrksInlineMessage>
+      <PrksInlineMessage v-if="codeUnavailable || codeLost" tone="warning" status
+        :data-testid="codeLost ? 'setup-code-lost' : 'setup-code-unavailable'">
+        {{ t(codeLost ? 'setup.codeLost' : 'setup.codeUnavailable', { dataRoot: DATA_ROOT }) }}
+        <code class="prks-mono" data-testid="setup-reset-command">{{ resetCommand }}</code>
+        {{ t('setup.resetCommandTesting') }}
+        <code class="prks-mono" data-testid="setup-reset-command-testing">{{ testingResetCommand }}</code>
+        <template v-if="lostLogins.length > 1">
+          {{ t('setup.ownerLoginUnknown', { ownerLogin: OWNER_LOGIN, logins: lostLogins.map(shellArgument).join(', ') }) }}
+        </template>
+        <template v-else-if="lostLogins.length === 1">
+          {{ t('setup.ownerLoginUnconfirmed', { login: resetLogin }) }}
+        </template>
+      </PrksInlineMessage>
       <PrksState
         v-if="step === 'opening'"
         kind="loading"
         :message="t('setup.opening')"
       />
       <template v-else>
-        <PrksInlineMessage tone="warning" status>
+        <PrksInlineMessage v-if="step === 'stuck'" tone="warning" status>
           {{ t('setup.stuckBody') }}
         </PrksInlineMessage>
         <div class="prks-form-actions">

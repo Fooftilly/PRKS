@@ -289,7 +289,7 @@
                 const div = document.createElement('div');
                 div.className = 'result-item' + (modifier ? ' ' + modifier : ''); div.textContent = text;
                 if (disabled) div.setAttribute('aria-disabled', 'true');
-                else div.onmousedown = ev => { ev.preventDefault(); void action(); };
+                else div.onmousedown = ev => { if (ev.button !== 0) return; ev.preventDefault(); void action(); };
                 results.appendChild(div);
             }
             if (value && !catalog.some(t => root.prksTagExactMatch(t, query))) {

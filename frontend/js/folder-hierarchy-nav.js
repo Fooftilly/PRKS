@@ -44,6 +44,13 @@
     let boundGlobal = false;
     let boundViewport = false;
     let filterQuery = '';
+    // Only the newest hierarchy load for the open panel paints: an older one holds older rows.
+    let panelLoads = 0;
+    async function loadForPanel(force, owner) {
+        const load = ++panelLoads;
+        const rows = await loadHierarchy(force, signalForOwner(owner));
+        return { rows, newest: load === panelLoads };
+    }
 
     const FOLDER_STRUCTURE_OPS = {
         CREATE_FOLDER: true,
@@ -52,7 +59,11 @@
     };
 
     function folderStructureOpsFingerprint(ops) {
-        return (Array.isArray(ops) ? ops : [])
+        // A pending filing can keep an empty Uncategorized listed, so its destination is structure too.
+        const destinations = typeof root.prksPendingWorkFolders === 'function'
+            ? Array.from(new Set(root.prksPendingWorkFolders(ops).values())).filter(Boolean).sort()
+            : [];
+        const structure = (Array.isArray(ops) ? ops : [])
             .filter(function (op) {
                 return (
                     op &&
@@ -66,6 +77,7 @@
             })
             .sort()
             .join('|');
+        return destinations.length ? structure + '#' + destinations.join(',') : structure;
     }
 
     function invalidateHierarchyBase() {
@@ -125,9 +137,37 @@
                 // Open panel: reload so crumbs/list match the new structure.
                 if (panelEl && !panelEl.hidden && restoreTarget) {
                     const trigger = restoreTarget;
-                    const rows = await loadHierarchy(true, signalForOwner(trigger));
-                    if (!panelEl || panelEl.hidden || restoreTarget !== trigger) return;
+                    const { rows, newest } = await loadForPanel(true, trigger);
+                    if (!newest || !panelEl || panelEl.hidden || restoreTarget !== trigger) return;
+                    // A background refresh keeps the user's place: the filter caret, or the focused option.
+                    const d = doc();
+                    const focused = d ? d.activeElement : null;
+                    const typing = focused && focused.id === FILTER_ID ? focused : null;
+                    const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
+                    const picked = focused && optionEls.indexOf(focused) >= 0 ? focused.dataset.folderId || '' : null;
+                    const scrolled = listboxEl ? listboxEl.scrollTop : 0;
+                    // This refresh can paint the panel first while it still shows Loading.
+                    const opening = !listboxEl;
                     renderPanelBody(rows);
+                    const again = (typing || picked !== null) && d.getElementById(FILTER_ID);
+                    const kept = picked ? optionEls.findIndex(el => el.dataset.folderId === picked) : -1;
+                    if (opening) {
+                        const filter = d.getElementById(FILTER_ID);
+                        if (filter) filter.focus();
+                    } else if (kept >= 0) {
+                        setActiveOption(kept);
+                        // The new list starts at the top; keep the user's place and the focused row in view.
+                        if (listboxEl) listboxEl.scrollTop = scrolled;
+                        optionEls[kept].scrollIntoView({ block: 'nearest' });
+                    } else if (again) {
+                        // Enter must not open a folder the user never chose.
+                        again.focus();
+                        try {
+                            if (caret) again.setSelectionRange(caret[0], caret[1]);
+                        } catch (_e) {
+                            /* ignore */
+                        }
+                    }
                     if (Array.isArray(rows)) {
                         updateTriggerPath(trigger, { id: openFolderId }, rows);
                         positionPanel(trigger);
@@ -176,6 +216,10 @@
         return byId;
     }
 
+    function hiddenInLibrary(row, rows) {
+        return typeof root.prksFolderHiddenInLibrary === 'function' && root.prksFolderHiddenInLibrary(row, rows);
+    }
+
     /** Pure: ancestors (root→parent), parent, siblings, children, path parts. */
     function prksFolderHierarchyContext(folderId, rows) {
         const id = folderId == null || folderId === '' ? null : String(folderId);
@@ -199,6 +243,7 @@
         const siblings = list
             .filter(function (row) {
                 if (!row || row.id == null) return false;
+                if (String(row.id) !== id && hiddenInLibrary(row, list)) return false;
                 const pid = row.parent_id == null || row.parent_id === '' ? null : String(row.parent_id);
                 return pid === parentKey;
             })
@@ -284,7 +329,7 @@
         const scored = [];
         for (let i = 0; i < list.length; i++) {
             const row = list[i];
-            if (!row || row.id == null) continue;
+            if (!row || row.id == null || hiddenInLibrary(row, list)) continue;
             const title = String(row.title || T('folders.nav.untitled'));
             const titleLower = title.toLowerCase();
             const path = pathLabelFor(String(row.id), byId, pathCache);
@@ -869,8 +914,8 @@
         filterInput.addEventListener('input', function () {
             filterQuery = String(filterInput.value || '');
             void (async function () {
-                const rows = await loadHierarchy(false, signalForOwner(restoreTarget));
-                if (!panelEl || panelEl.hidden) return;
+                const { rows, newest } = await loadForPanel(false, restoreTarget);
+                if (!newest || !panelEl || panelEl.hidden) return;
                 renderPanelBody(rows);
                 const again = d.getElementById(FILTER_ID);
                 if (again) {
@@ -934,8 +979,8 @@
                 hierarchyLoadError = false;
                 clearHierarchyPathCache();
                 void (async function () {
-                    const rows = await loadHierarchy(true, signalForOwner(restoreTarget));
-                    if (!panelEl || panelEl.hidden) return;
+                    const { rows, newest } = await loadForPanel(true, restoreTarget);
+                    if (!newest || !panelEl || panelEl.hidden) return;
                     renderPanelBody(rows);
                     if (restoreTarget) {
                         positionPanel(restoreTarget);
@@ -1153,8 +1198,8 @@
         panel.appendChild(loading);
         positionPanel(trigger);
 
-        const rows = await loadHierarchy(false, signalForOwner(trigger));
-        if (!panelEl || panelEl.hidden) return;
+        const { rows, newest } = await loadForPanel(false, trigger);
+        if (!newest || !panelEl || panelEl.hidden) return;
         // Trigger may have unmounted during the await (tab switch / remount).
         if (!triggerStillLive(trigger) || restoreTarget !== trigger) {
             closePanel({ skipFocus: true });
@@ -1368,6 +1413,15 @@
         })();
     }
 
+    /** Paint one Folder detail's band from rows another reader already loaded. */
+    function prksPaintFolderHierarchyNav(container, folder, rows) {
+        const navRoot = findNavRoot(container);
+        if (!navRoot || !folder || folder.id == null || !Array.isArray(rows)) return;
+        const band = navRoot.querySelector('.prks-folder-nav__band') || navRoot;
+        if (String(band.getAttribute('data-prks-folder-nav-current') || '') !== String(folder.id)) return;
+        paintBand(navRoot, folder, rows);
+    }
+
     function prksFolderNavTriggerHtml(folder, rows, options) {
         return crumbHtml(folder, rows, options);
     }
@@ -1396,6 +1450,7 @@
         prksFolderHierarchyFilter: prksFolderHierarchyFilter,
         prksFolderNavTriggerHtml: prksFolderNavTriggerHtml,
         prksMountFolderHierarchyNav: prksMountFolderHierarchyNav,
+        prksPaintFolderHierarchyNav: prksPaintFolderHierarchyNav,
         prksCloseFolderHierarchyNav: closePanel,
         prksFolderHierarchyNavResetForTests: resetForTests,
         /** Load/project folders:index (shared by compact nav + detail tree pane). */
