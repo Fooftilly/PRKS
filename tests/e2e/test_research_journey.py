@@ -508,7 +508,7 @@ class ResearchJourneyFailureTests(_JourneyPage):
             """() => {
                 const el = prksGetFocusedTabContext().root.querySelector('.work-annotation-sync-status__label');
                 const text = el ? el.textContent : '';
-                return text === 'Saved' || text.startsWith('Saved ·');
+                return text === 'PDF annotations saved' || text.startsWith('Saved · PDF updated ');
             }""",
             timeout=30000)
         log = self.log(page)
