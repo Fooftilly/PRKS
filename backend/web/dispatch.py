@@ -46,7 +46,7 @@ from backend.runtime.performance import (
 )
 from backend.web.hosts import is_trusted_request_host, json_content_type_allowed, parse_request_host, parse_request_origin
 from backend.web.http import Request, Response, error_response, json_response, reply_response
-from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome, Route
+from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, NoRoute, Outcome, Route, RouteTable
 from backend.web.static import serve_frontend
 from backend.web.upload_body import TimedBody, body_refused
 
@@ -344,17 +344,25 @@ def _public(request: Request) -> Response:
     recognize ``/%72eadyz``, so ``/%61pi/...`` decodes to an API path that
     never went through admission and must not reach its handler.
     """
-    normalized = unquote(request.path).rstrip("/") or "/"
-    found = request.app.routes.resolve(request.method, normalized)
-    if isinstance(found, Match) and not _is_api_pattern(found.route.pattern):
+    found = resolve_public(request.app.routes, request.method, request.path)
+    if isinstance(found, Match):
         return found.route.handler(request)
-    if not isinstance(found, Match) and found.allowed and not _is_api_pattern(normalized):
+    if found.allowed:
         answer = error_response(405, "Method Not Allowed")
         answer.headers.append(("Allow", ", ".join(found.allowed)))
         return answer
     if request.method in ("GET", "HEAD"):
         return serve_frontend(request)
     return error_response(405, "Method Not Allowed")
+
+
+def resolve_public(routes: RouteTable, method: str, path: str) -> Union[Match, NoRoute]:
+    """The public route (a probe) that owns ``path`` outside ``/api/``: decoded, without a trailing slash."""
+    normalized = unquote(path).rstrip("/") or "/"
+    found = routes.resolve(method, normalized)
+    if isinstance(found, Match):
+        return NoRoute() if _is_api_pattern(found.route.pattern) else found
+    return NoRoute() if _is_api_pattern(normalized) else found
 
 
 def _is_api_pattern(pattern: str) -> bool:

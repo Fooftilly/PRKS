@@ -179,11 +179,20 @@ class ContractCheckTests(unittest.TestCase):
                 self.check.check_private_sent(method, path, status, [])
                 self.assertEqual(len(self.check.violations), 2, self.check.violations)
 
+    def test_a_probe_is_held_to_the_private_rule_under_any_alias_without_a_wrapped_table(self) -> None:
+        for method, path, status in (("GET", "/healthz", 200), ("GET", "/readyz", 503), ("GET", "/healthz/", 200),
+                                     ("GET", "/%72eadyz", 503), ("POST", "/healthz", 405)):
+            with self.subTest(method=method, path=path):
+                check = ContractCheck()
+                check.check_private_sent(method, path, status, [("Content-Type", "text/plain; charset=utf-8")])
+                self.assertEqual(len(check.violations), 2, check.violations)
+
     def test_a_frontend_file_is_not_held_to_the_private_rule(self) -> None:
         self.check.wrap(RouteTable(ROUTES))
         self.check.check_private_sent("GET", "/", 200, [("Cache-Control", "no-store, max-age=0")])
         self.check.check_private_sent("GET", "/js/app.js", 200, [])
         self.check.check_private_sent("GET", "/api", 200, [("Cache-Control", "no-store, max-age=0")])
+        self.check.check_private_sent("GET", "/%61pi/folders", 200, [("Cache-Control", "no-store, max-age=0")])
         self.assertEqual(self.check.violations, [])
 
     def test_the_restored_epoch_is_checked_on_the_answer_sent(self) -> None:

@@ -44,9 +44,10 @@ from referencing.jsonschema import DRAFT202012
 
 from backend.api.identity import IDENTITY_ROUTES
 from backend.api_contract.openapi import openapi_document, openapi_path
-from backend.web.dispatch import CONTENT_SECURITY_POLICY, SANDBOXED_POLICY
+from backend.web.app import served_routes
+from backend.web.dispatch import CONTENT_SECURITY_POLICY, SANDBOXED_POLICY, resolve_public
 from backend.web.http import Request, Response
-from backend.web.routing import Match, NoRoute, Route, RouteTable
+from backend.web.routing import Match, Route, RouteTable
 
 _ROOT = "urn:prks:openapi"
 
@@ -67,6 +68,7 @@ class ContractCheck:
         self.document = openapi_document()
         self.violations: list[str] = []
         self._table: Optional[RouteTable] = None
+        self._served = served_routes()
         self._registry = Registry().with_resource(
             _ROOT, Resource.from_contents(self.document, default_specification=DRAFT202012))
         self._validators: dict[str, Draft202012Validator] = {}
@@ -196,12 +198,15 @@ class ContractCheck:
             self.violations.append(f"{where}: Content-Security-Policy is not the {kind} policy")
 
     def check_private_sent(self, method: str, path: str, status: int, headers: list[tuple[str, str]]) -> None:
-        """Any answer to an ``/api/`` path or a path a route owns, refusals and unmatched paths included."""
+        """Any answer to an ``/api/`` path or a probe path, refusals and unmatched paths included.
+
+        Only the frontend's own files (the shell included) are left out.
+        """
         bare = path.split("?", 1)[0]
-        found = self._table.resolve(method, bare) if self._table is not None else NoRoute()
-        owned = isinstance(found, Match) or bool(found.allowed)
-        if not (owned or bare.startswith("/api/")):
-            return
+        if not bare.startswith("/api/"):
+            found = resolve_public(self._table or self._served, method, bare)
+            if not (isinstance(found, Match) or found.allowed):
+                return
 
         def header(name: str) -> Optional[str]:
             return next((v for k, v in headers if k.lower() == name.lower()), None)
