@@ -550,6 +550,8 @@ def _declares_body(request: Request) -> bool:
 
 def finalize(request: Request, response: Response) -> Response:
     """Add the headers every answer carries, and log it (metadata only)."""
+    if response.status == 400:
+        security_events.record_input_refusal()
     try:
         set_status(int(response.status))
         length = response.header("Content-Length")

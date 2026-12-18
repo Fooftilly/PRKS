@@ -82,7 +82,7 @@ This table shows which check covers each third-party component. "Image SBOM" is 
 | Native libraries inside Python wheels (for example MuPDF in PyMuPDF) | Wheel version | With the wheel | Only advisories filed against the Python package | Only as the Python package |
 | Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (every checkout, CI job and image builds the output from it; the dependency gate checks each build) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
 | Inter font, CSL styles and locales | `VERSION` files with sha256 | None | Not applicable (data) | No |
-| PostgreSQL image (`docker-compose.yml`, CI services, `scripts/test-postgres`) | Tag and digest | None | None | No |
+| PostgreSQL image (`docker-compose.yml`, `scripts/ci/pull_postgres.sh`, `scripts/dev-postgres`) | Tag and digest | None | None | No |
 | GitHub Actions | Commit SHA | Dependabot `github-actions` | Dependency Review, zizmor, CodeQL (`actions`) | Not applicable |
 | Build-only tools (Node.js on CI runners and in the Docker builder stage, npm development packages) | Node.js major in workflows; `Dockerfile` digest; lockfiles | Dependabot `npm` for packages, `docker` for the builder image | Dependabot alerts | Not shipped |
 

@@ -1178,4 +1178,7 @@ def main(
 
 
 if __name__ == "__main__":
+    from backend.runtime.log_config import configure_stderr_logging
+
+    configure_stderr_logging()
     raise SystemExit(main())

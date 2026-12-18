@@ -45,6 +45,7 @@ from typing import Any
 import psycopg
 from psycopg import sql
 
+from backend.db import tls_check
 from backend.db.library_isolation import (
     RUNTIME_GROUP,
     PrivilegedRoleError,
@@ -216,7 +217,7 @@ def plan(files: Sequence[SchemaFile], applied: Sequence[AppliedFile]) -> list[Sc
 
 def _connect(conninfo: str, lock_timeout_ms: int, *, runner: bool) -> psycopg.Connection[Any]:
     try:
-        conn = psycopg.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
+        conn = tls_check.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
     except psycopg.OperationalError as exc:
         message = refusal(exc, conninfo) or "Cannot connect to the database."
         raise MigrationError("database_unavailable", message, sqlstate=exc.sqlstate) from None

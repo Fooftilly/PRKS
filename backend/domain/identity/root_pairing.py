@@ -58,6 +58,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from backend.domain import entity_ids
+from backend.db import tls_check
 from backend.db.database import Database, Isolation, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
@@ -494,7 +495,7 @@ def bootstrap(
 
 def _connect_for_start(conninfo: str, lock_timeout_ms: int) -> psycopg.Connection[Any]:
     try:
-        conn = psycopg.connect(conninfo, autocommit=True, application_name=START_APPLICATION_NAME)
+        conn = tls_check.connect(conninfo, autocommit=True, application_name=START_APPLICATION_NAME)
     except psycopg.Error:
         raise RootPairingRefused(
             "database_unavailable", "Cannot connect to the database.", retryable=True
