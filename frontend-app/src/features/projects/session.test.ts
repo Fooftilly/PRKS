@@ -992,6 +992,49 @@ describe('Research Projects session', () => {
   })
 
 
+  it('combines project state with text search and clears stale filters when the list changes', async () => {
+    vi.stubGlobal('prksNameFilterKey', (value: string) => value.toLowerCase())
+    vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
+    const base = { ...detail(1), question_count: 0, open_question_count: 0, open_problem_count: 0, link_count: 0 }
+    const projects = [
+      { ...base, title: 'Survey', state: 'paused' },
+      { ...base, id: 'RP-2', title: 'Atlas', state: 'active' },
+    ]
+    fakeServer({ 'GET /api/projects': () => ({ status: 200, body: projects.slice() }) })
+    const el = host()
+    presentProjectsIndex({ owner: owner('projects'), host: el, generation: 1 })
+    await flush()
+    const radios = el.querySelectorAll<HTMLInputElement>('.project-states input[type=radio]')
+    expect([...radios].map(radio => radio.value)).toEqual(['all', 'active', 'paused'])
+    radios[2].click()
+    await flush()
+    const rows = () => el.querySelector('#prks-project-rows')!.textContent
+    expect(rows()).toContain('Survey')
+    expect(rows()).not.toContain('Atlas')
+    const input = el.querySelector<HTMLInputElement>('#prks-project-search')!
+    input.value = 'Atlas'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    expect(el.querySelector('[data-research-search-clear]')).not.toBeNull()
+    expect(radios[2].checked).toBe(true)
+    radios[0].click()
+    await flush()
+    expect(input.value).toBe('Atlas')
+    expect(el.querySelector('[data-prks-role="project-row"]')?.textContent).toContain('Atlas')
+    radios[2].click()
+    await flush()
+    expect(input.value).toBe('Atlas')
+    expect(el.querySelector('[data-research-search-clear]')).not.toBeNull()
+    radios[2].focus()
+    projects.shift()
+    await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.list() })
+    await flush()
+    expect(el.querySelector('.project-states')).toBeNull()
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe('Atlas')
+    expect(el.querySelector('[data-prks-role="project-row"]')?.textContent).toContain('Atlas')
+  })
+
   it('creates a Project in the queue, lists it at once and opens it', async () => {
     fakeServer({
       'GET /api/projects': () => ({
