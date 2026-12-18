@@ -4245,6 +4245,66 @@ class WorkDetailsPolishTests(_BrowserE2E):
         collector.failed_requests.clear()
 
 
+class ResearchNotesLayoutTests(_BrowserE2E):
+    def _open_notes(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1800, "height": 900})
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        # The 280 px notes column beside the PDF, as on a wide stacked desktop.
+        page.wait_for_selector(".work-workspace--side .CodeMirror")
+        page.wait_for_selector("[data-prks-role='work-notes-focus']")
+        return page
+
+    def test_notes_only_keeps_the_visible_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 120 }, (_, i) => 'Line ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.setCursor({ line: 79, ch: 0 });
+              cm.scrollTo(null, cm.heightAtLine(77, 'local'));
+            }"""
+        )
+        top = "() => { const cm = document.querySelector('.CodeMirror').CodeMirror; return cm.lineAtHeight(cm.getScrollInfo().top, 'local'); }"
+        self.assertEqual(page.evaluate(top), 77)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(page.evaluate(top), 77)
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.evaluate(top), 77)
+
+    def test_a_narrow_notes_pane_keeps_its_controls_and_status_inside(self):
+        page = self._open_notes()
+        handle = page.locator(".work-split-handle")
+        handle.focus()
+        for _ in range(5):
+            page.keyboard.press("ArrowRight")
+        page.evaluate(
+            """() => {
+              document.querySelector('[data-prks-role="editor-status"]').textContent = 'Drafting\u2026';
+              const sync = document.querySelector('[data-prks-role="annotation-sync-status"]');
+              sync.classList.remove('work-annotation-sync-status--hidden');
+              sync.textContent = 'Saved';
+            }"""
+        )
+        overflow = page.evaluate(
+            """() => {
+              const pane = document.querySelector('.work-notes-pane').getBoundingClientRect();
+              const parts = document.querySelectorAll('.work-notes-pane-header > *, .work-notes-pane-header-actions > *');
+              return { width: pane.width, outside: [...parts].filter(el => {
+                const r = el.getBoundingClientRect();
+                return r.width && (r.right > pane.right + 0.5 || r.left < pane.left - 0.5);
+              }).map(el => el.className || el.dataset.prksRole) };
+            }"""
+        )
+        self.assertLessEqual(overflow["width"], 240, overflow)
+        self.assertEqual(overflow["outside"], [], overflow)
+
+
 class PeopleSearchEmptyRoleTests(_BrowserE2E):
     def test_retained_query_does_not_hide_empty_role_explanation(self):
         _server, page, _collector = self._start_app()
@@ -12977,7 +13037,6 @@ class WorkspaceTilingTests(_BrowserE2E):
             window.prksWorkspaceRefreshTabStatus(id);
         }""", work_tab)
         work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
-        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
         self.assertTrue(page.evaluate(close_in_view))
         page.evaluate("""id => {
             window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
@@ -12997,7 +13056,6 @@ class WorkspaceTilingTests(_BrowserE2E):
             window.prksWorkspaceRefreshTabStatus(id);
         }""", work_tab)
         work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
-        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
         self.assertTrue(neighbor.evaluate("el => el === document.activeElement"))
         self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         page.evaluate("""id => {
@@ -13031,7 +13089,6 @@ class WorkspaceTilingTests(_BrowserE2E):
                 page.keyboard.press("ArrowRight")
                 self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
                 page.set_viewport_size(portrait)
-                page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
                 self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         page.set_viewport_size({"width": 320, "height": 720})
         opener.click()
