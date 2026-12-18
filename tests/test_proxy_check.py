@@ -7,9 +7,11 @@ import contextlib
 import io
 import re
 import socket
+import ssl
 import threading
 import unittest
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 from scripts.ci import proxy_check
@@ -138,9 +140,34 @@ class HeaderRuleTests(unittest.TestCase):
             with self.subTest(status=status, fields=fields, body=body):
                 self.assertFalse(proxy_refusal(Answer(status, list(fields), body), 400, b"400 Bad Request"))
 
-    def test_a_suite_family_the_client_cannot_offer_is_not_probed(self):
+    def test_client_offers_reports_only_suites_openssl_can_offer(self):
         self.assertTrue(client_offers("kRSA"))
         self.assertFalse(client_offers("NO-SUCH-SUITE"))
+
+    def test_a_suite_family_the_client_cannot_offer_is_skipped_not_counted_as_refused(self):
+        probed: list[str] = []
+
+        def handshake(*, version: ssl.TLSVersion, ciphers: str = "DEFAULT") -> Optional[str]:
+            if version == ssl.TLSVersion.TLSv1_3:
+                return "TLS_AES_128_GCM_SHA256"
+            if version == ssl.TLSVersion.TLSv1_2 and ciphers == "DEFAULT":
+                return "ECDHE-ECDSA-AES128-GCM-SHA256"
+            if version == ssl.TLSVersion.TLSv1_2:
+                probed.append(ciphers)
+            return None
+
+        run = checks()
+        out = io.StringIO()
+        with mock.patch.object(run, "handshake", side_effect=handshake), \
+                mock.patch.object(proxy_check, "client_offers", side_effect=lambda c: c not in ("3DES", "RC4")), \
+                contextlib.redirect_stdout(out):
+            run.tls()
+        self.assertEqual(run.failures, [])
+        self.assertNotIn("3DES", probed)
+        self.assertNotIn("RC4", probed)
+        self.assertIn("kRSA", probed)
+        self.assertIn("skip: TLS 1.2: this client cannot offer 3DES", out.getvalue())
+        self.assertNotIn("3DES refused", out.getvalue())
 
 
 class GuideBlockTests(unittest.TestCase):
