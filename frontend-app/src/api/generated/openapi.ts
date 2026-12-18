@@ -11239,8 +11239,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     [name: string]: unknown;
@@ -11254,8 +11254,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     /** @description The range sent, as `bytes <first>-<last>/<size>`. */
@@ -11311,8 +11311,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     [name: string]: unknown;
@@ -11324,8 +11324,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     /** @description The range sent, as `bytes <first>-<last>/<size>`. */
@@ -11431,10 +11431,8 @@ export interface operations {
             /** @description The archive. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store";
-                    /** @description attachment; filename=... */
-                    "Content-Disposition"?: string;
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -11475,8 +11473,6 @@ export interface operations {
             /** @description One JSON object per line until `ready` (with the download token) or `failed`. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -12403,8 +12399,6 @@ export interface operations {
             /** @description An HTML page that renders this document with Swagger UI. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -14587,8 +14581,8 @@ export interface operations {
             /** @description The portrait. */
             200: {
                 headers: {
-                    /** @description Private: a day from the cache, an hour when just fetched. */
-                    "Cache-Control": "private, max-age=86400" | "private, max-age=3600";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -15615,8 +15609,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     [name: string]: unknown;
@@ -15630,8 +15624,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     /** @description The range sent, as `bytes <first>-<last>/<size>`. */
@@ -15684,8 +15678,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     [name: string]: unknown;
@@ -15697,8 +15691,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     /** @description The range sent, as `bytes <first>-<last>/<size>`. */
@@ -16752,11 +16746,11 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The image (saved copies revalidate by ETag; an uncached copy may be kept an hour). */
+            /** @description The image. */
             200: {
                 headers: {
-                    /** @description private, no-cache or private, max-age=3600. */
-                    "Cache-Control"?: string;
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The saved copy's SHA-256, when saved. */
                     ETag?: string;
                     [name: string]: unknown;
@@ -16766,7 +16760,7 @@ export interface operations {
                     "image/webp": string;
                 };
             };
-            /** @description The browser holds the saved copy's bytes. */
+            /** @description The client holds the saved copy's bytes. */
             304: {
                 headers: {
                     /** @description Its SHA-256. */
@@ -17529,11 +17523,9 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Where the Library's files are, the source that chose that place, the root marker's identity, filesystem facts, object counts and the paired database. Carries host paths, so it is sent Cache-Control: no-store. */
+            /** @description Where the Library's files are, the source that chose that place, the root marker's identity, filesystem facts, object counts and the paired database. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -19418,8 +19410,8 @@ export interface operations {
             /** @description The page as WebP (JPEG or PNG when WebP encoding is unavailable). */
             200: {
                 headers: {
-                    /** @description public, max-age=86400 */
-                    "Cache-Control"?: string;
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -19764,8 +19756,6 @@ export interface operations {
             /** @description Received. Each report is one csp.violation event naming the directive, within the per-process limit. */
             204: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -19829,8 +19819,6 @@ export interface operations {
             /** @description Alive. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -19851,8 +19839,6 @@ export interface operations {
             /** @description Alive. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -19871,8 +19857,6 @@ export interface operations {
             /** @description Ready. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -19882,8 +19866,6 @@ export interface operations {
             /** @description Not ready (or no readiness check). */
             503: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -19904,8 +19886,6 @@ export interface operations {
             /** @description Ready. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -19913,8 +19893,6 @@ export interface operations {
             /** @description Not ready (or no readiness check). */
             503: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

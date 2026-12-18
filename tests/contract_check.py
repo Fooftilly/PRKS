@@ -11,6 +11,8 @@ that, while a test server serves it:
   (a ``gzip`` Content-Encoding is undone first), and an answer with no body
   is one whose status documents none; a streamed answer is not read, but its
   Content-Type is one the status documents;
+- the answer a client got is sent ``Cache-Control: no-store``, and one that
+  is not an HTML page carries the CSP ``sandbox`` directive;
 - the JSON body of a request answered with ``2xx`` validates against the
   route's request schema, and a request answered with ``2xx`` without a
   body is one whose body the contract marks optional, so a request model is
@@ -42,6 +44,7 @@ from referencing.jsonschema import DRAFT202012
 
 from backend.api.identity import IDENTITY_ROUTES
 from backend.api_contract.openapi import openapi_document, openapi_path
+from backend.web.dispatch import CONTENT_SECURITY_POLICY, SANDBOXED_POLICY
 from backend.web.http import Request, Response
 from backend.web.routing import Match, Route, RouteTable
 
@@ -189,14 +192,21 @@ class ContractCheck:
         match = self._table.resolve(method, path.split("?", 1)[0])
         if not isinstance(match, Match) or match.route.contract is None:
             return
-        reply = self._operation(match.route)["responses"].get(str(status))
-        if reply is None:
-            return  # reported by the route's own check
+        where = f"{method} {match.route.pattern} -> {status}"
 
         def header(name: str) -> Optional[str]:
             return next((v for k, v in headers if k.lower() == name.lower()), None)
 
-        self._check_headers(f"{method} {match.route.pattern} -> {status}", self._reply(reply), header, "dispatcher")
+        if header("Cache-Control") != "no-store":
+            self.violations.append(f"{where}: Cache-Control {header('Cache-Control')!r}, not no-store")
+        page = (header("Content-Type") or "").split(";")[0].strip().lower() == "text/html"
+        policy = CONTENT_SECURITY_POLICY if page else SANDBOXED_POLICY
+        if header("Content-Security-Policy") != policy:
+            self.violations.append(f"{where}: Content-Security-Policy is not the {'page' if page else 'sandboxed'} policy")
+        reply = self._operation(match.route)["responses"].get(str(status))
+        if reply is None:
+            return  # reported by the route's own check
+        self._check_headers(where, self._reply(reply), header, "dispatcher")
 
     def wrap(self, table: RouteTable) -> RouteTable:
         self._table = table

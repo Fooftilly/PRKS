@@ -86,13 +86,24 @@ CONTENT_SECURITY_POLICY = "; ".join((
     "report-uri /csp-report",
     "report-to csp",
 ))
-SECURITY_HEADERS = (
-    ("X-Content-Type-Options", "nosniff"),
-    ("X-Frame-Options", "DENY"),
-    ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
-    ("Reporting-Endpoints", 'csp="/csp-report"'),
-    ("Referrer-Policy", "no-referrer"),
-)
+# Data, raw files and errors never run as a page of PRKS's origin when
+# opened directly: no script, form, plugin or same-origin access.
+SANDBOXED_POLICY = CONTENT_SECURITY_POLICY + "; sandbox"
+
+
+def security_headers(*, sandbox: bool) -> tuple[tuple[str, str], ...]:
+    """The headers every answer carries; ``sandbox`` for an answer that is not a page."""
+    return (
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Content-Security-Policy", SANDBOXED_POLICY if sandbox else CONTENT_SECURITY_POLICY),
+        ("Reporting-Endpoints", 'csp="/csp-report"'),
+        ("Referrer-Policy", "no-referrer"),
+    )
+
+
+def _is_page(response: Response) -> bool:
+    return (response.header("Content-Type") or "").split(";")[0].strip().lower() == "text/html"
 
 #: The largest JSON request body a route reads.
 MAX_JSON_BODY_BYTES = 50 * 1024 * 1024
@@ -572,10 +583,14 @@ def finalize(request: Request, response: Response) -> Response:
         from backend.api.session import EPOCH_HEADER
 
         headers.append((EPOCH_HEADER, str(request.library_epoch)))
+    if not response.public:
+        # Private answers never enter a browser or shared cache, whatever a handler set.
+        headers[:] = [(name, value) for name, value in headers if name.lower() != "cache-control"]
+        headers.append(("Cache-Control", "no-store"))
     # Every response declares its own Content-Type; no response may be
     # re-interpreted as HTML by MIME sniffing. Framing, CSP and Referer
     # limits ride on every answer too (#1305).
-    headers.extend(SECURITY_HEADERS)
+    headers.extend(security_headers(sandbox=not response.public and not _is_page(response)))
     if request.scheme == "https":
         # Served over PRKS's own TLS (#1339): browsers keep to https for a
         # year. Not includeSubDomains: other hosts under the name are not ours.
