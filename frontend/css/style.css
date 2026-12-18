@@ -6989,8 +6989,13 @@ i.prks-icon[data-lucide="x"]::before {
     color: var(--text-secondary);
 }
 
-.prks-folder-tree__create-btn {
+.prks-folder-tree__create-btn,
+.prks-folder-tree__empty-state [data-prks-role="folder-tree-clear"] {
     margin-top: 12px;
+}
+
+.prks-folder-tree__empty-state [data-prks-role="folder-tree-clear"] {
+    margin-inline-start: var(--space-sm);
 }
 
 

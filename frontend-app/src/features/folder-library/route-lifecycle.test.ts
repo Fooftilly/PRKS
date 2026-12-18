@@ -165,6 +165,30 @@ describe('Folder Library route lifecycle hardening', () => {
     wrapper.unmount()
   })
 
+  it('clears a folder filter that hides every folder and returns to the search field', async () => {
+    vi.useFakeTimers()
+    sessionStorage.setItem('prks-folder-library-tab', 'folders')
+    const contentRoot = document.createElement('div')
+    document.body.appendChild(contentRoot)
+    const wrapper = mountRoute({
+      contentRoot,
+      intents: { ...baseIntents, loadRecentlyAdded: async () => null },
+      folders: [{ id: 'F1', title: 'Alpha', parent_id: null, work_count: 0, child_count: 0 }],
+    })
+    await nextTick()
+    const input = wrapper.get<HTMLInputElement>('#prks-folder-library-search')
+    await input.setValue('zzz')
+    await vi.advanceTimersByTimeAsync(400)
+    const clear = wrapper.get<HTMLButtonElement>('[data-prks-role="folder-tree-clear"]')
+    clear.element.focus()
+    await clear.trigger('click')
+    await nextTick()
+    expect(input.element.value).toBe('')
+    expect(document.activeElement).toBe(input.element)
+    expect(wrapper.find('[data-prks-role="folder-tree-clear"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('invalidates pending debounced files filter persist on clear', async () => {
     vi.useFakeTimers()
     sessionStorage.setItem('prks-folder-library-tab', 'recently-added')

@@ -53,6 +53,7 @@ const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 const folderSearchIcon = ref<HTMLElement | null>(null)
 const filesSearch = ref<HTMLInputElement | null>(null)
+const folderSearch = ref<HTMLInputElement | null>(null)
 const filesSearchIcon = ref<HTMLElement | null>(null)
 const expandToggleBtn = ref<HTMLElement | null>(null)
 const recentlyAddedPane = ref<InstanceType<typeof RecentlyAddedPane> | null>(null)
@@ -289,6 +290,7 @@ function onCreateFolder(query: string): void {
 }
 
 function onFolderSearchClear(): void {
+  folderSearch.value?.focus()
   folderFilterEpoch += 1
   folderFilter.value = ''
   treeFilterQuery.value = ''
@@ -463,6 +465,7 @@ onBeforeUnmount(() => {
           <div class="tag-add-shell__field">
             <span ref="folderSearchIcon" aria-hidden="true"></span>
             <input
+              ref="folderSearch"
               id="prks-folder-library-search"
               v-model="folderFilter"
               type="text"
@@ -550,6 +553,7 @@ onBeforeUnmount(() => {
               @toggle="onToggleFolder"
               @create="onCreateFolder"
               @new-file="intents?.openWorkModal($event)"
+              @clear="onFolderSearchClear"
             />
           </div>
         </div>
