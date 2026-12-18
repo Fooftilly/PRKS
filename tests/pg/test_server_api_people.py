@@ -121,6 +121,22 @@ class PortraitTests(ServerApiTestCase):
             self.assertEqual(self.image(person_id).status, 200)
         self.assertIsNotNone(self.catalogued(person_id)["portrait_locator"])
 
+    def test_a_refused_cache_read_still_needs_a_request_from_the_page_or_the_user(self) -> None:
+        from backend.domain.identity.authorization import AccessRefused, Refusal
+
+        person_id = self.person("Raced", "Portrait", "https://example.invalid/r.jpg")
+        path = f"/api/persons/{quote(person_id)}/profile-image"
+        # The grant ends between the Person read and the cache read.
+        refused = AccessRefused(Refusal.FORBIDDEN)
+        with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait) as fetch, \
+                mock.patch("backend.domain.people.person_commands.portrait", side_effect=refused):
+            for headers in NOT_PAGE_OR_USER_FETCHES:
+                with self.subTest(headers=headers):
+                    self.assertEqual(self.call("GET", path, cookies=self.cookies, headers=headers).status, 404)
+            fetch.assert_not_called()
+            served = self.call("GET", path, cookies=self.cookies, headers=[("Sec-Fetch-Site", "none")])
+            self.assertEqual((served.status, served.raw), (200, self.portrait.body))
+
     def test_the_backed_up_portrait_is_served_after_a_restore(self) -> None:
         encoded = decode_and_transcode(portrait_png((10, 200, 40)))
         assert encoded is not None
