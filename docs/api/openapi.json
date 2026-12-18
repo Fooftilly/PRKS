@@ -3,7 +3,7 @@
   "info": {
     "title": "PRKS API",
     "version": "0.2.0",
-    "description": "The PRKS HTTP API, generated from the route table (backend/api) and the Pydantic boundary models (backend/api_contract). Every /api/ request needs a live session, except sign-in, sign-out and setup. Sign-in has two steps: POST /api/login checks the password and sets a short-lived waiting cookie; POST /api/login/passkey or /api/login/recovery then creates the session. A Library mutation also sends the PRKS-Library-Epoch header. Each operation's security and parameters say what it needs."
+    "description": "The PRKS HTTP API, generated from the route table (backend/api) and the Pydantic boundary models (backend/api_contract). Every /api/ request needs a live session, except sign-in, sign-out and setup. Sign-in has two steps: POST /api/login checks the password and sets a short-lived waiting cookie; POST /api/login/passkey or /api/login/recovery then creates the session. A Library mutation also sends the PRKS-Library-Epoch header. Each operation's security and parameters say what it needs. Every answer is sent Cache-Control: no-store, and every answer that is not an HTML page carries the CSP sandbox directive."
   },
   "tags": [
     {
@@ -2305,11 +2305,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2344,11 +2344,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2458,11 +2458,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2489,11 +2489,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2639,19 +2639,13 @@
           "200": {
             "description": "The archive.",
             "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
-              },
-              "Content-Disposition": {
-                "description": "attachment; filename=...",
-                "schema": {
-                  "type": "string"
-                }
               }
             },
             "content": {
@@ -2729,16 +2723,6 @@
         "responses": {
           "200": {
             "description": "One JSON object per line until `ready` (with the download token) or `failed`.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                },
-                "required": true
-              }
-            },
             "content": {
               "application/x-ndjson": {
                 "schema": {
@@ -4363,16 +4347,6 @@
         "responses": {
           "200": {
             "description": "An HTML page that renders this document with Swagger UI.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                },
-                "required": true
-              }
-            },
             "content": {
               "text/html": {
                 "schema": {
@@ -8254,14 +8228,11 @@
           "200": {
             "description": "The portrait.",
             "headers": {
-              "Cache-Control": {
-                "description": "Private: a day from the cache, an hour when just fetched.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "enum": [
-                    "private, max-age=86400",
-                    "private, max-age=3600"
-                  ]
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               }
@@ -10252,11 +10223,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10291,11 +10262,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10396,11 +10367,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10427,11 +10398,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -12241,13 +12212,15 @@
         ],
         "responses": {
           "200": {
-            "description": "The image (saved copies revalidate by ETag; an uncached copy may be kept an hour).",
+            "description": "The image.",
             "headers": {
-              "Cache-Control": {
-                "description": "private, no-cache or private, max-age=3600.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
-                }
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                },
+                "required": true
               },
               "ETag": {
                 "description": "The saved copy's SHA-256, when saved.",
@@ -12272,7 +12245,7 @@
             }
           },
           "304": {
-            "description": "The browser holds the saved copy's bytes.",
+            "description": "The client holds the saved copy's bytes.",
             "headers": {
               "ETag": {
                 "description": "Its SHA-256.",
@@ -13487,17 +13460,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Where the Library's files are, the source that chose that place, the root marker's identity, filesystem facts, object counts and the paired database. Carries host paths, so it is sent Cache-Control: no-store.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                },
-                "required": true
-              }
-            },
+            "description": "Where the Library's files are, the source that chose that place, the root marker's identity, filesystem facts, object counts and the paired database.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17581,11 +17544,13 @@
           "200": {
             "description": "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
             "headers": {
-              "Cache-Control": {
-                "description": "public, max-age=86400",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
-                }
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                },
+                "required": true
               }
             },
             "content": {
@@ -17713,15 +17678,7 @@
         },
         "responses": {
           "204": {
-            "description": "Received. Each report is one csp.violation event naming the directive, within the per-process limit.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Received. Each report is one csp.violation event naming the directive, within the per-process limit."
           },
           "400": {
             "description": "Not a report, an invalid or conflicting Content-Length, or the body ended before Content-Length.",
@@ -17788,14 +17745,6 @@
         "responses": {
           "200": {
             "description": "Alive.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -17817,15 +17766,7 @@
         "description": "Public: no session, no I/O.",
         "responses": {
           "200": {
-            "description": "Alive.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Alive."
           }
         },
         "security": []
@@ -17842,14 +17783,6 @@
         "responses": {
           "200": {
             "description": "Ready.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -17861,14 +17794,6 @@
           },
           "503": {
             "description": "Not ready (or no readiness check).",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -17890,26 +17815,10 @@
         "description": "Public: no session.",
         "responses": {
           "200": {
-            "description": "Ready.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Ready."
           },
           "503": {
-            "description": "Not ready (or no readiness check).",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Not ready (or no readiness check)."
           }
         },
         "security": []

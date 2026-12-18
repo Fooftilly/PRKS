@@ -45,7 +45,7 @@ import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from backend.web.app import App
-from backend.web.dispatch import HSTS_VALUE, SECURITY_HEADERS, begin, dispatch, finalize, finish
+from backend.web.dispatch import HSTS_VALUE, begin, dispatch, finalize, finish, security_headers
 from backend.web.http import Headers, Request, Response, error_response
 from backend.runtime.credential_expiry import SERVED_CERTIFICATE
 from backend.web.settings import served_tls_context
@@ -553,7 +553,7 @@ async def _send_busy(send: Send, *, https: bool) -> None:
         (b"retry-after", b"1"),
         *(
             (name.lower().encode("ascii"), value.encode("ascii"))
-            for name, value in SECURITY_HEADERS
+            for name, value in security_headers(sandbox=True)
         ),
         (b"connection", b"close"),
     ]

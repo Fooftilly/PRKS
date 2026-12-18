@@ -309,7 +309,7 @@ impact**.
 | Dangerous function | Outbound fetch, open: oEmbed (`backend/api/works.py` `fetch_youtube_oembed`) | Server-side request through its own client | Fixed host only. Follows redirects, no body bound, no total deadline (T-OUT-3). One shared outbound policy is #1788 work | #1788 |
 | Dangerous function | Child processes (`restricted_process.py`) | Native code and a program run | Fixed argv, no shell, Landlock, seccomp, limits | #1785 |
 | Dangerous function | Admin CLI (`backend/domain/identity/admin.py`) | Host operator powers | Host account, root pairing check | #1791 |
-| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`. Planned: extension allowlist (#1786) | #1786 |
+| Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`. Only the file types in `static.STATIC_CONTENT_TYPES` are served, each with its own type; an unknown path with an extension is 404. API file answers are `no-store`, `attachment` with a file name, and CSP `sandbox` | #1786 |
 | Dangerous function | Testing reset (`--testing --reset-db`) | Empties a database and a data root | Testing mark, pair proof, typed confirmation | #1789 |
 
 ## 6. Threats by area
@@ -380,8 +380,8 @@ exception on a recorded date), **Planned** (feature not built).
 | T-API-5 | I | Stack traces, SQL or paths in errors | `internal_error` logs type and route, answers a fixed body | `tests/pg/test_http_route_failures.py` | Mitigated | |
 | T-WEB-1 | T, E | Stored XSS through notes or metadata | DOMPurify allowlist for Markdown; Vue text interpolation; CSP `script-src 'self'` without inline or eval | `tests/test_markdown_security.py`, `tests/test_frontend_csp.py` | Partial: 89 legacy `innerHTML` writes and 63 `v-html` slots have no mechanical guard | #1780 |
 | T-WEB-2 | T | Clickjacking | `frame-ancestors 'none'`, `X-Frame-Options: DENY` | `tests/pg/test_server_api_freshness.py` | Mitigated | |
-| T-WEB-3 | I | Private content kept by a shared cache | Shell, PDFs and admission replies `no-store`; ETag JSON `private, no-cache` | Code review | Partial: thumbnails are `public, max-age=86400`; JSON without ETag has no `Cache-Control` | #1786 |
-| T-WEB-4 | T | An uploaded PDF rendered as active content on the PRKS origin | `application/pdf`, `nosniff`, global CSP | Code review | Partial: no `Content-Disposition` or CSP `sandbox` on raw file responses | #1786 |
+| T-WEB-3 | I | Private content kept by a shared cache | `dispatch.finalize` sends every answer except a frontend file `Cache-Control: no-store`, whatever its handler set | `tests/test_web_routing.py`, `tests/contract_check.py` (`check_private_sent`, on every answer seen through the PostgreSQL HTTP test clients) | Mitigated | |
+| T-WEB-4 | T | An uploaded PDF rendered as active content on the PRKS origin | `application/pdf`, `nosniff`, global CSP; every answer except an HTML page or a frontend file carries CSP `sandbox`; file bytes are `Content-Disposition: attachment` with a server-made name | `tests/pg/test_server_api_freshness.py` (`ShellTests`), `tests/test_contract_check.py` | Mitigated. A same-site page can still embed an image or PDF (3.5.8) | #1786 (3.5.8) |
 | T-WEB-5 | I | Referer leaks of research URLs | `Referrer-Policy: no-referrer` | `tests/pg/test_server_api_freshness.py` | Mitigated | |
 
 ### 6.5 Offline storage, synchronization and recovery (TB6)
@@ -391,7 +391,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-OFF-1 | I | Next user of a shared device reads the offline Library copy | Stores scoped by instance, user and Library; nothing cleared at sign-out by design | Review | Proposed exception for trusted devices (E3); Open for shared devices | #1784 |
 | T-OFF-2 | E | Replay of a queued operation after the user lost access | Server authorizes each replay as a new request (`library_command`); ledger idempotency | `tests/pg/test_cross_library_sync.py`, `tests/pg/sync_ledger_cases.py` (#1464) | Mitigated | |
 | T-OFF-3 | T | Cross-account adoption of pending operations or drafts | Store scope key; no automatic adoption | `frontend/AGENTS.md` "Offline / PWA" tests | Mitigated | #1784 (review) |
-| T-OFF-4 | I | Browser HTTP cache keeps private responses after sign-out | `private, no-cache` responses stay in the browser cache | Review | Partial | #1786, #1784 |
+| T-OFF-4 | I | Browser HTTP cache keeps private responses after sign-out | Every private answer is `no-store`, so the browser HTTP cache keeps none. The service worker's account-scoped copies are T-OFF-1 | `tests/test_web_routing.py` | Mitigated | |
 
 ### 6.6 PDF, images, uploads and archives (TB3, TB4)
 
@@ -485,7 +485,7 @@ V9 and V10 become applicable then.
 | A7 | Malicious note markup with a script | T-WEB-1 | Sanitized; CSP blocks inline script |
 | A8 | Cross-site form posts to `/api/works` | T-SES-6 | Refused (403 `origin_not_allowed`) |
 | A9 | SQL flaw in a new query | T-DB-1, T-AUTHZ-5 | Bound parameters stop injection; if a flaw existed, the runtime role could still not disable RLS or change the schema |
-| A10 | Caching reverse proxy configured by the operator | T-WEB-3 | Thumbnails may be stored and served to others |
+| A10 | Caching reverse proxy configured by the operator | T-WEB-3 | Every private answer is `no-store`, so a proxy that follows HTTP caching rules stores none. A proxy set to ignore `Cache-Control` could still store and serve them: the operator's configuration |
 | A11 | Compromised parser child | T-DOC-2 | Holds no secret; cannot read other files, open sockets, start programs or signal other processes |
 | A12 | Crafted `.tex` project in a LaTeX compile | T-TEX-1, T-TEX-2 | Planned control |
 | A13 | Prompt-injected issue text asks an agent to widen permissions | T-SUP-4 | Policy refuses; enforced by maintainer review |

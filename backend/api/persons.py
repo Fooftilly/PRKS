@@ -27,7 +27,7 @@ from typing import Any, Optional
 from urllib.parse import unquote
 
 from backend.api.common import objects, revalidated
-from backend.api_contract.operation import BINARY, Header, Operation, body, error, ok, plain
+from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import Created, Done
 from backend.api_contract.people import (
@@ -48,18 +48,18 @@ from backend.media.person_image import (
     identify_cached_portrait_subtype,
     normalize_person_image_url,
 )
-from backend.web.http import Request, Response, bytes_response, error_response, json_response
+from backend.web.http import Request, Response, attachment, bytes_response, error_response, json_response
 from backend.web.routing import Outcome, route
 
 LOGGER = logging.getLogger("prks.server")
 
 
-def image_response(body: bytes, subtype: str, *, max_age: int = 86400,
-                   cache_control: Optional[str] = None, etag: Optional[str] = None) -> Response:
+def image_response(body: bytes, subtype: str, *, etag: Optional[str] = None) -> Response:
     """A cached image (a portrait or a saved remote image), typed by its bytes."""
     actual = identify_cached_portrait_subtype(body) or subtype
+    ext = "webp" if actual == "webp" else "jpg"
     mime = "image/webp" if actual == "webp" else "image/jpeg"
-    headers = [("Cache-Control", cache_control or f"private, max-age={max_age}")]
+    headers = [attachment("image." + ext)]
     if etag:
         headers.append(("ETag", etag))
     return bytes_response(200, body, mime, headers)
@@ -124,7 +124,7 @@ def profile_image(req: Request) -> Response:
     if fresh is None:
         LOGGER.info("portrait_fetch_failed request_id=%s", safe_log_id(req.request_id))
         return error_response(404, "Profile image not available")
-    return image_response(fresh["body"], fresh["subtype"], max_age=3600)
+    return image_response(fresh["body"], fresh["subtype"])
 
 
 def update(req: Request) -> Response:
@@ -292,10 +292,6 @@ ROUTES = (
                     "that name this Person are refused PERSON_MERGED.")),
     route("GET", "/api/persons/{person_id}/profile-image", profile_image, contract=Operation(
         "getPersonProfileImage", "A Person's cached portrait, fetched and cached on a miss", _TAG,
-        {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"),
-                 headers={"Cache-Control": Header("Private: a day from the cache, an hour when just fetched.",
-                                                  {"type": "string",
-                                                   "enum": ["private, max-age=86400", "private, max-age=3600"]},
-                                                  required=True)}),
+        {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"), headers=ATTACHMENT),
          404: plain("No such Person, no image_url, or the image could not be fetched.")})),
 )
