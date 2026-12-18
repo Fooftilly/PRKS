@@ -168,9 +168,10 @@ class _Metered:
         if self.left <= 0:
             raise ApiError(0, method, path, "the day's request budget is spent", kind="budget")
         before = _sent(self._client)
-        transport = getattr(self._client, "reader", None)
-        policy = getattr(transport, "policy", None)
-        if before is not None and isinstance(policy, github_api.Policy):
+        reader = getattr(self._client, "reader", None)
+        transport = reader if isinstance(reader, github_api.Transport) else None
+        policy = transport.policy if transport is not None else None
+        if before is not None and transport is not None and policy is not None:
             # The read transport retries inside one call: cap its attempts at what this budget has left.
             cap = before + self.left
             if policy.request_budget is not None:
@@ -179,7 +180,7 @@ class _Metered:
         try:
             return self._client.request(method, path, body)
         finally:
-            if isinstance(policy, github_api.Policy):
+            if transport is not None and policy is not None:
                 transport.policy = policy
             after = _sent(self._client)
             self.left -= max(1, after - before) if before is not None and after is not None else 1
