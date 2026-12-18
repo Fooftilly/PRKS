@@ -14869,6 +14869,36 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             arg=work_id,
         )
 
+    def test_new_file_destination_stays_above_the_phone_keyboard(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.locator("#prks-ribbon-new-file").click()
+        self._wait_work_modal_uncategorized(page)
+        page.locator("#work-folder-search").fill("unc")
+        page.wait_for_selector("#folder-results.is-open .result-item")
+        try:
+            page.evaluate("""() => {
+                const v = window.visualViewport;
+                Object.defineProperty(v, 'height', {value: 420, configurable: true});
+                Object.defineProperty(v, 'offsetTop', {value: 52, configurable: true});
+                v.dispatchEvent(new Event('resize'));
+                v.dispatchEvent(new Event('scroll'));
+            }""")
+            page.wait_for_function("""() => {
+                const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                const body = rect('#work-modal .modal-body--scroll');
+                const first = rect('#folder-results .result-item');
+                return rect('#work-modal').top >= 52 && rect('#save-work-btn').bottom <= 472
+                    && rect('#work-folder-search').top >= body.top && first.height > 0
+                    && first.bottom <= body.bottom;
+            }""")
+        finally:
+            page.evaluate("""() => {
+                delete window.visualViewport.height;
+                delete window.visualViewport.offsetTop;
+                window.visualViewport.dispatchEvent(new Event('resize'));
+            }""")
+
     def test_default_folder_visible_destination_matches_stored_destination(self):
         _server, page, _collector = self._start_app()
         page.locator("#prks-ribbon-new-file").click()
