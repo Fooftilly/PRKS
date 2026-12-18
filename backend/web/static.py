@@ -5,15 +5,17 @@ of the frontend directory, or the application shell (``index.html``) for
 ``/`` and unknown paths (the SPA's own routes). During a first run's setup
 the setup page stands in for the shell. Every path is resolved (symlinks
 included) and must stay beneath the frontend directory; only regular files
-are served, never a directory listing. ``If-Modified-Since`` (without
-``If-None-Match``) answers 304 for an unchanged file.
+of the types in :data:`STATIC_CONTENT_TYPES` are served, never a directory
+listing. An unknown path that ends in one of those extensions is 404, not
+the shell, so no cache can keep the shell under a file's name.
+``If-Modified-Since`` (without ``If-None-Match``) answers 304 for an
+unchanged file.
 """
 
 from __future__ import annotations
 
 import datetime
 import email.utils
-import mimetypes
 import os
 import posixpath
 from typing import BinaryIO, Optional
@@ -26,41 +28,35 @@ SETUP_PAGE = "setup.html"
 SHELL_PAGE = "index.html"
 STATIC_CHUNK_BYTES = 65536
 
-#: Content types for the files the frontend ships, so they do not depend on
-#: the host's ``mimetypes`` tables. Anything else falls back to ``mimetypes``.
+#: The file types the frontend ships, by lowercase extension. No other file
+#: is served (a checkout's notes and licence files stay unserved).
 STATIC_CONTENT_TYPES = {
-    ".html": "text/html",
-    ".js": "text/javascript",
-    ".mjs": "text/javascript",
-    ".css": "text/css",
-    ".map": "application/json",
-    ".json": "application/json",
-    ".webmanifest": "application/manifest+json",
-    ".svg": "image/svg+xml",
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".map": "application/json; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
+    ".svg": "image/svg+xml; charset=utf-8",
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".webp": "image/webp",
     ".ico": "image/vnd.microsoft.icon",
     ".woff2": "font/woff2",
-    ".csl": "application/vnd.citationstyles.style+xml",
-    ".xml": "application/xml",
-    ".txt": "text/plain",
-    ".gz": "application/gzip",
+    ".wasm": "application/wasm",
+    ".csl": "application/vnd.citationstyles.style+xml; charset=utf-8",
+    ".xml": "application/xml; charset=utf-8",
 }
 # Non-fingerprinted JS/CSS must revalidate so users don't get stale app versions.
 _REVALIDATE_EXTS = frozenset({".css", ".js", ".map"})
 _LONG_CACHE_EXTS = frozenset({".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2"})
 
 
-def static_content_type(path: str) -> str:
-    """The ``Content-Type`` for a static file at ``path``."""
-    ext = posixpath.splitext(path)[1]
-    known = STATIC_CONTENT_TYPES.get(ext) or STATIC_CONTENT_TYPES.get(ext.lower())
-    if known:
-        return known
-    guess, _ = mimetypes.guess_type(path)
-    return guess or "application/octet-stream"
+def static_content_type(path: str) -> Optional[str]:
+    """The ``Content-Type`` for a static file at ``path``, or ``None`` for a type never served."""
+    return STATIC_CONTENT_TYPES.get(posixpath.splitext(path)[1].lower())
 
 
 def cache_headers(path: str, *, setup: bool) -> list[tuple[str, str]]:
@@ -105,7 +101,7 @@ def serve_frontend(request: Request) -> Response:
     requested = unquote(url_path)
     candidate = os.path.realpath(os.path.join(frontend_root, requested.lstrip("/")))
     if candidate != frontend_root and not inside(candidate):
-        return _with(error_response(404, "Not Found"), cache_headers(url_path, setup=setup))
+        return error_response(404, "Not Found")
     shell = SHELL_PAGE
     if setup:
         # The setup phase of a first run (#612): the setup page stands in
@@ -114,24 +110,25 @@ def serve_frontend(request: Request) -> Response:
         if candidate == os.path.join(frontend_root, SHELL_PAGE):
             candidate = frontend_root
     if candidate == frontend_root or not os.path.exists(candidate):
+        if static_content_type(requested) is not None and candidate != frontend_root:
+            return error_response(404, "Not Found")
         if candidate != frontend_root:
             # The shell's Cache-Control goes by the shell's path.
             url_path = "/" + shell
         candidate = os.path.realpath(os.path.join(frontend_root, shell))
-    headers = cache_headers(url_path, setup=setup)
     if not inside(candidate) or not os.path.isfile(candidate):
-        return _with(error_response(404, "Not Found"), headers)
-    return _with(static_file(request, candidate), headers)
-
-
-def _with(response: Response, headers: list[tuple[str, str]]) -> Response:
-    response.headers.extend(headers)
+        return error_response(404, "Not Found")
+    response = static_file(request, candidate)
+    if response.status in (200, 304):
+        response.headers.extend(cache_headers(url_path, setup=setup))
+        response.public = True
     return response
 
 
 def static_file(request: Request, file_path: str) -> Response:
-    """The regular file at ``file_path`` (resolved and checked by the caller), else 404."""
-    if not os.path.isfile(file_path):
+    """The regular file at ``file_path`` (resolved and typed by the caller), else 404."""
+    content_type = static_content_type(file_path)
+    if content_type is None or not os.path.isfile(file_path):
         return error_response(404, "File not found")
     try:
         f: BinaryIO = open(file_path, "rb")
@@ -143,7 +140,7 @@ def static_file(request: Request, file_path: str) -> Response:
             f.close()
             return Response(304)
         headers = [
-            ("Content-Type", static_content_type(file_path)),
+            ("Content-Type", content_type),
             ("Content-Length", str(fs.st_size)),
             ("Last-Modified", email.utils.formatdate(fs.st_mtime, usegmt=True)),
         ]

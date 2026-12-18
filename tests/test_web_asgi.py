@@ -277,16 +277,45 @@ class UvicornTransportTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<html", body.lower())
         self.assertEqual(headers.get("cache-control"), "no-store, max-age=0")
-        status, fallback, _ = self.request("GET", "/no/such/route")
-        self.assertEqual(status, 200)
-        self.assertEqual(fallback, body)
+        self.assertEqual(headers.get("content-type"), "text/html; charset=utf-8")
+        for path in ("/no/such/route", "/works/W-1", "/notes.v2/view"):
+            with self.subTest(path=path):
+                status, fallback, _ = self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertEqual(fallback, body)
+
+    def test_an_unknown_path_named_like_a_served_file_is_404_not_the_shell(self):
+        for path in ("/no/such.css", "/api-like/x.js", "/account/settings.png", "/missing.html", "/x.JSON"):
+            with self.subTest(path=path):
+                status, body, headers = self.request("GET", path)
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"<html", body.lower())
+                self.assertEqual(headers.get("cache-control"), "no-store")
+                self.assertEqual(headers.get("content-security-policy"), dispatch_module.SANDBOXED_POLICY)
+
+    def test_only_the_file_types_the_frontend_ships_are_served(self):
+        with tempfile.TemporaryDirectory() as frontend:
+            for name, text in (("index.html", "<html>shell"), ("AGENTS.md", "notes"), ("LICENSE", "licence"),
+                               ("tool.py", "import os"), ("archive.gz", "gz"), ("engine.wasm", "wasm")):
+                with open(os.path.join(frontend, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            with mock.patch.object(self.httpd.prks_app, "frontend_dir", frontend):
+                for path in ("/AGENTS.md", "/LICENSE", "/tool.py", "/archive.gz"):
+                    with self.subTest(path=path):
+                        status, body, headers = self.request("GET", path)
+                        self.assertEqual(status, 404)
+                        self.assertNotIn(body, (b"notes", b"licence", b"import os", b"gz"))
+                        self.assertEqual(headers.get("cache-control"), "no-store")
+                status, body, headers = self.request("GET", "/engine.wasm")
+                self.assertEqual((status, body, headers.get("content-type")), (200, b"wasm", "application/wasm"))
 
     def test_static_files_carry_type_length_cache_and_last_modified(self):
         for path, content_type, cache in (
             ("/css/", None, None),  # a directory without index.html: 404, never a listing
-            ("/manifest.webmanifest", "application/manifest+json", "public, max-age=3600"),
-            ("/favicon.svg", "image/svg+xml", "public, max-age=604800, immutable"),
-            ("/sw.js", "text/javascript", "no-cache"),
+            ("/manifest.webmanifest", "application/manifest+json; charset=utf-8", "public, max-age=3600"),
+            ("/favicon.svg", "image/svg+xml; charset=utf-8", "public, max-age=604800, immutable"),
+            ("/sw.js", "text/javascript; charset=utf-8", "no-cache"),
+            ("/css/style.css", "text/css; charset=utf-8", "public, max-age=0, must-revalidate"),
         ):
             with self.subTest(path=path):
                 status, body, headers = self.request("GET", path)
@@ -294,6 +323,7 @@ class UvicornTransportTests(unittest.TestCase):
                     self.assertEqual(status, 404)
                     self.assertEqual(headers.get("content-type"), "text/plain; charset=utf-8")
                     self.assertEqual(headers.get("connection"), "close")
+                    self.assertEqual(headers.get("cache-control"), "no-store")
                     continue
                 self.assertEqual(status, 200)
                 self.assertEqual(headers.get("content-type"), content_type)
@@ -1005,7 +1035,7 @@ class TlsTransportTests(unittest.TestCase):
             with self.subTest(https=https):
                 self.assertEqual(sent[0]["status"], 503)
                 self.assertEqual(headers.get(b"strict-transport-security"), expected)
-                for name, value in dispatch_module.SECURITY_HEADERS:
+                for name, value in dispatch_module.security_headers(sandbox=True):
                     self.assertEqual(headers.get(name.lower().encode("ascii")), value.encode("ascii"))
 
     def test_the_client_sees_the_configured_certificate(self):
