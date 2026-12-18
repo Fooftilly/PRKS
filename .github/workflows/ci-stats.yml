@@ -65,9 +65,10 @@ jobs:
           set -euo pipefail
           : > "$RUNNER_TEMP/stored.txt"
           status=0
-          git ls-remote --exit-code --heads origin "$DATA_BRANCH" > /dev/null || status=$?
+          # Full ref names: a short name can match a tag or a branch such as agent/ci-stats.
+          git ls-remote --exit-code origin "refs/heads/${DATA_BRANCH}" > /dev/null || status=$?
           if [ "$status" -eq 0 ]; then
-            git fetch --quiet --depth 1 --filter=blob:none origin "$DATA_BRANCH"
+            git fetch --quiet --depth 1 --filter=blob:none origin "refs/heads/${DATA_BRANCH}"
             git ls-tree -r --name-only FETCH_HEAD > "$RUNNER_TEMP/stored.txt"
           elif [ "$status" -ne 2 ]; then
             exit "$status"
@@ -123,12 +124,13 @@ jobs:
             cd "$RUNNER_TEMP/data"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            local cutoff head lease status=0
+            local cutoff lease status=0
             cutoff="$(date -u -d "-${RETAIN_DAYS} days" +%F)"
-            head="$(git ls-remote --exit-code --heads "$url" "$DATA_BRANCH")" || status=$?
+            git ls-remote --exit-code "$url" "refs/heads/${DATA_BRANCH}" > /dev/null || status=$?
             if [ "$status" -eq 0 ]; then
-              lease="${head%%[[:space:]]*}"
-              git fetch --quiet --depth 1 "$url" "$DATA_BRANCH"
+              # The lease is the commit that was fetched, so the push replaces only what was read.
+              git fetch --quiet --depth 1 "$url" "refs/heads/${DATA_BRANCH}"
+              lease="$(git rev-parse FETCH_HEAD)"
               git checkout --quiet --detach FETCH_HEAD
             elif [ "$status" -eq 2 ]; then
               lease=""

@@ -172,19 +172,31 @@ class _Metered:
 
 
 class _Reader:
-    """Each run's jobs, read once, at most ``limit`` reads: collection and scope comparisons share it."""
+    """Each run's jobs, read once, at most ``limit`` reads: collection and scope comparisons share it.
+
+    A failed read stays failed for the day, so a later lookup cannot give the
+    run jobs that its class and kind did not see.
+    """
 
     def __init__(self, client: Client, limit: int) -> None:
         self._jobs = _Jobs(client)
+        self._failed: dict[int, ApiError] = {}
         self.left = limit
 
     def __call__(self, run: dict[str, Any]) -> list[dict[str, Any]]:
+        run_id = int(run["id"])
+        if run_id in self._failed:
+            raise self._failed[run_id]
         if not self._jobs.read(run):
             if self.left <= 0:
-                raise ApiError(0, "GET", f"actions/runs/{run['id']}/jobs", "the day's job reads are spent",
+                raise ApiError(0, "GET", f"actions/runs/{run_id}/jobs", "the day's job reads are spent",
                                kind="budget")
             self.left -= 1
-        return self._jobs(run)
+        try:
+            return self._jobs(run)
+        except ApiError as error:
+            self._failed[run_id] = error
+            raise
 
     def read(self, run: dict[str, Any]) -> bool:
         return self._jobs.read(run)

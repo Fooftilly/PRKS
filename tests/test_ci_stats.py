@@ -7,6 +7,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import UTC, date, datetime, timedelta
@@ -64,8 +66,10 @@ def _job(name: str, conclusion: str = "success", failed_step: str | None = None)
 
 class FakeGitHub:
     def __init__(self, runs: list[dict[str, Any]], jobs: dict[int, list[dict[str, Any]]] | None = None,
-                 cap_wide: bool = False, attempts_fail: bool = False, context_fails: bool = False) -> None:
+                 cap_wide: bool = False, attempts_fail: bool = False, context_fails: bool = False,
+                 jobs_fail_once: set[int] | None = None) -> None:
         self.runs = runs
+        self.jobs_fail_once = set(jobs_fail_once or ())
         self.jobs = jobs or {}
         self.cap_wide = cap_wide
         self.attempts_fail = attempts_fail
@@ -95,6 +99,9 @@ class FakeGitHub:
         match = re.match(r"actions/runs/(\d+)/jobs", path)
         if match:
             run_id = int(match.group(1))
+            if run_id in self.jobs_fail_once:
+                self.jobs_fail_once.discard(run_id)
+                raise ApiError(502, "GET", path, "bad gateway")
             if run_id not in self.jobs:
                 raise ApiError(404, "GET", path, "gone")
             return {"jobs": self.jobs[run_id][(page - 1) * 100:page * 100]}
@@ -281,6 +288,22 @@ class CollectTests(unittest.TestCase):
                 if 2 in by_id:
                     self.assertIsNone(by_id[2]["jobs"])
 
+    def test_a_failed_job_read_stays_failed_when_a_scope_lookup_asks_again(self):
+        classic = "e2e-classic-distribution-gate.yml"
+        shard = "Packaged classic bundles (1/8)"
+        runs = [_run(1, classic, "2026-12-16T10:00:00Z", event="workflow_dispatch", pull_requests=[],
+                     conclusion="failure"),
+                _run(2, classic, "2026-12-16T11:00:00Z", event="workflow_dispatch", pull_requests=[])]
+        jobs = {1: [_job(shard, "failure", "Set up Python")], 2: [_job(shard)]}
+        client = FakeGitHub(runs, jobs, jobs_fail_once={1})
+        records, gaps = collect_day(client, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC), 10)
+        first = next(record for record in records if record["id"] == 1)
+        self.assertEqual(len([call for call in client.calls if "/runs/1/jobs" in call]), 1)
+        self.assertIsNone(first["class"])
+        self.assertIsNone(first["kind"])
+        self.assertIsNone(first["jobs"])
+        self.assertGreaterEqual(gaps["unread"], 1)
+
     def test_an_old_busy_day_fits_the_job_token_quota(self):
         runs = [_run(run_id, "e2e-gate.yml", f"2026-12-16T{run_id % 24:02d}:{run_id % 60:02d}:00Z",
                      head_sha=f"{run_id:040d}", conclusion="failure" if run_id % 3 else "cancelled")
@@ -405,6 +428,86 @@ class WorkflowTests(unittest.TestCase):
     def test_the_bookkeeping_workflows_exist(self):
         for name in ci_stats.BOOKKEEPING:
             self.assertTrue((ROOT / ".github/workflows" / name).is_file(), name)
+
+
+
+def _step_script(job: str, name: str) -> str:
+    flow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    return next(str(step["run"]) for step in flow["jobs"][job]["steps"] if step.get("name") == name)
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("bash"), "needs git and bash")
+class DataBranchScriptTests(unittest.TestCase):
+    """The workflow's own shell steps against a local bare repository that stands in for GitHub."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.remote = self.root / "remote.git"
+        self._git(self.root, "init", "--quiet", "--bare", str(self.remote))
+        today = datetime.now(UTC).date()
+        self.kept = [today - timedelta(days=3), today - timedelta(days=2)]
+        self.new = today - timedelta(days=1)
+        seed = self.root / "seed"
+        self._git(self.root, "init", "--quiet", str(seed))
+        for day in self.kept:
+            self._write(seed, day)
+        self._git(seed, "add", "--all")
+        self._git(seed, "commit", "--quiet", "-m", "days")
+        self._git(seed, "push", "--quiet", str(self.remote), "HEAD:refs/heads/ci-stats")
+        decoy = self.root / "decoy"
+        self._git(self.root, "init", "--quiet", str(decoy))
+        (decoy / "README").write_text("unrelated\n", encoding="utf-8")
+        self._git(decoy, "add", "--all")
+        self._git(decoy, "commit", "--quiet", "-m", "unrelated")
+        self._git(decoy, "push", "--quiet", str(self.remote), "HEAD:refs/tags/ci-stats",
+                  "HEAD:refs/heads/agent/ci-stats")
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (bin_dir / "gh").chmod(0o755)
+        self.temp = self.root / "runner"
+        self.temp.mkdir()
+        self.env = {
+            **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(self.temp),
+            "DATA_BRANCH": "ci-stats", "RETAIN_DAYS": str(ci_stats.RETAIN_DAYS), "GITHUB_RUN_ID": "1",
+            "GITHUB_REPOSITORY": REPO, "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.root),
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.remote.as_uri()}.insteadOf",
+            "GIT_CONFIG_VALUE_0": f"https://github.com/{REPO}.git",
+        }
+
+    @staticmethod
+    def _git(cwd: Path, *args: str) -> str:
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                              cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+    @staticmethod
+    def _write(root: Path, day: date) -> None:
+        for path in day_paths(day):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(day.isoformat(), encoding="utf-8")
+
+    def _run(self, script: str, cwd: Path) -> None:
+        subprocess.run(["bash", "-c", script], cwd=cwd, env=self.env, check=True, capture_output=True,
+                       timeout=60)
+
+    def test_the_listing_reads_the_branch_not_a_tag_of_the_same_name(self):
+        work = self.root / "checkout"
+        self._git(self.root, "init", "--quiet", str(work))
+        self._git(work, "remote", "add", "origin", self.remote.as_uri())
+        self._run(_step_script("collect", "List the days the data branch holds"), work)
+        stored = (self.temp / "stored.txt").read_text(encoding="utf-8").split()
+        self.assertEqual(sorted(stored), sorted(path for day in self.kept for path in day_paths(day)))
+
+    def test_the_store_keeps_the_branch_days_beside_a_tag_and_a_branch_of_similar_name(self):
+        self._write(self.temp / "ci-stats", self.new)
+        self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
+        files = self._git(self.root, "--git-dir", str(self.remote), "ls-tree", "-r", "--name-only",
+                          "refs/heads/ci-stats").split()
+        self.assertEqual(sorted(files), sorted(path for day in [*self.kept, self.new] for path in day_paths(day)))
+        self.assertEqual(self._git(self.root, "--git-dir", str(self.remote), "rev-list", "--count",
+                                   "refs/heads/ci-stats").strip(), "1")
 
 
 if __name__ == "__main__":
