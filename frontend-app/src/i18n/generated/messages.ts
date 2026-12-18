@@ -2936,6 +2936,21 @@ export interface MessageParams {
   'sync.restored.discard': never
   'sync.restored.discardMessage': never
   'sync.restored.heading': { count: number }
+  'sync.review.apply': never
+  'sync.review.applyMessage': { field: string | number; id: string | number }
+  'sync.review.applyTitle': never
+  'sync.review.device': never
+  'sync.review.empty': never
+  'sync.review.failed': never
+  'sync.review.fileMerged': never
+  'sync.review.keep': never
+  'sync.review.keepMessage': { field: string | number; id: string | number }
+  'sync.review.keepTitle': never
+  'sync.review.keptFile': { id: string | number }
+  'sync.review.keptPerson': { id: string | number }
+  'sync.review.manual': never
+  'sync.review.personMerged': never
+  'sync.review.server': never
   'sync.roleEditor.conflict': never
   'sync.roleEditor.link': never
   'sync.roleEditor.unavailable': never

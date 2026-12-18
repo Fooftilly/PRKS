@@ -485,26 +485,14 @@
             const row = document.createElement('p');
             row.dataset.prksRole = 'restored-change';
             row.dataset.opId = op.op_id;
-            row.appendChild(document.createTextNode(describe(op) + ' · ' + op.entity_id + sizeNote(op) + ' '));
-            const copy = document.createElement('button');
-            copy.type = 'button';
-            copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-            copy.textContent = root.prksI18n.t('sync.copyText');
-            copy.onclick = async () => {
-                if (scopeRetired()) {
-                    row.remove();
-                    return;
-                }
-                try {
-                    await root.prksCopyTextToClipboard(copyableText(op));
-                    copy.textContent = root.prksI18n.t('common.status.copied');
-                } catch (_) {
-                    copy.textContent = root.prksI18n.t('sync.copyRetry');
-                }
-            };
+            const title = document.createElement('span');
+            title.textContent = describe(op);
+            row.appendChild(title);
+            appendDetails(row, op, false);
+            const copy = copyButton(op, row);
             const discard = document.createElement('button');
             discard.type = 'button';
-            discard.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+            discard.className = 'prks-btn prks-btn--quiet-danger prks-btn--sm';
             discard.textContent = root.prksI18n.t('sync.restored.discard');
             discard.onclick = async () => {
                 // This row may be the only copy of what was typed: never on one click.
@@ -538,7 +526,196 @@
     /* Renders overlap (a refresh while the panel opens): only the latest may fill the section. */
     const renders = new WeakMap();
 
-    root.prksRenderSyncDiagnostics = async host => {
+    function appendDetails(row, op, showStatus) {
+        row.className = 'prks-sync-change';
+        const details = document.createElement('span');
+        details.className = 'prks-sync-change__details';
+        details.textContent = op.entity_id + sizeNote(op);
+        if (showStatus) {
+            const state = document.createElement('span');
+            state.className = 'prks-sync-change__state';
+            if (op.status === 'conflict' || op.last_error) state.className += ' prks-sync-change__state--attention';
+            state.textContent = status(op);
+            details.append(document.createTextNode(' · '), state, document.createTextNode(conflictDetail(op)));
+        }
+        row.appendChild(details);
+    }
+
+    function part(className, text, icon) {
+        const el = document.createElement('span');
+        el.className = className;
+        el.textContent = text;
+        if (icon && typeof root.prksIcon === 'function') {
+            el.insertAdjacentHTML('afterbegin', root.prksIcon(icon, { size: 'sm' }));
+        }
+        return el;
+    }
+
+    function copyButton(op, row) {
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+        copy.textContent = root.prksI18n.t('sync.copyText');
+        copy.onclick = async () => {
+            if (scopeRetired()) {
+                row.remove();
+                return;
+            }
+            try {
+                await root.prksCopyTextToClipboard(copyableText(op));
+                copy.textContent = root.prksI18n.t('common.status.copied');
+            } catch (_) {
+                copy.textContent = root.prksI18n.t('sync.copyRetry');
+            }
+        };
+        return copy;
+    }
+
+    // A preview can hide the only difference. Decisions here require two
+    // complete scalar values and the server revision used by the outbox.
+    function comparableField(op, result) {
+        if (!result || result.code !== 'REVISION_CONFLICT' || op.operation !== 'SET_WORK_METADATA_FIELD' ||
+            !Number.isSafeInteger(result.current_revision) || result.current_revision < 0 ||
+            typeof result.current_preview === 'string' || typeof result.current_value !== 'string' ||
+            typeof op.payload.value !== 'string' ||
+            result.current_value.length > PREVIEW_CHARS || op.payload.value.length > PREVIEW_CHARS) return null;
+        return reviewLabel(op);
+    }
+
+    // Highlight the changed run of words, including any intermediate spaces.
+    // The original strings stay selectable and are never parsed as markup.
+    function comparedText(value, other) {
+        const el = part('prks-sync-side__value', '');
+        if (!value) {
+            el.textContent = root.prksI18n.t('sync.review.empty');
+            el.className += ' prks-sync-side__value--empty';
+            return el;
+        }
+        const words = value.split(/(\s+)/);
+        const peer = other.split(/(\s+)/);
+        let start = 0;
+        let end = words.length;
+        let peerEnd = peer.length;
+        while (start < end && words[start] === peer[start]) start++;
+        while (end > start && peerEnd > start && words[end - 1] === peer[peerEnd - 1]) {
+            end--;
+            peerEnd--;
+        }
+        el.append(document.createTextNode(words.slice(0, start).join('')));
+        if (start < end) el.appendChild(part('prks-sync-side__difference', words.slice(start, end).join('')));
+        el.append(document.createTextNode(words.slice(end).join('')));
+        return el;
+    }
+
+    function side(kind, heading, icon, value, action) {
+        const pane = part('prks-sync-side prks-sync-side--' + kind, '');
+        pane.append(part('prks-sync-side__heading', heading, icon), value, action);
+        return pane;
+    }
+
+    function reviewLabel(op) {
+        const t = root.prksI18n.t;
+        if (op.operation === 'SET_WORK_PRIVATE_NOTE') return t('sync.field.reminders');
+        if (op.operation === 'SET_WORK_RESEARCH_NOTE') return t('sync.field.researchNotes');
+        if (op.operation === 'SET_WORK_METADATA_FIELD' || op.operation === 'SET_PERSON_METADATA_FIELD') {
+            const labels = op.operation === 'SET_WORK_METADATA_FIELD'
+                ? root.PRKS_SYNCED_WORK_FIELD_LABELS : root.PRKS_PERSON_FIELD_LABELS;
+            return (labels || {})[op.payload.field] || op.payload.field;
+        }
+        return null;
+    }
+
+    function reviewChange(row, op, link, field, merged, current) {
+        const t = root.prksI18n.t;
+        const result = op.server_result;
+        const file = merged && merged.noun === 'file';
+        const label = field || reviewLabel(op);
+        row.className = 'prks-sync-review';
+        row.dataset.prksRole = merged ? 'merged-change' : 'field-conflict';
+        const header = part('prks-sync-review__header', '');
+        const state = merged ? t(file ? 'sync.review.fileMerged' : 'sync.review.personMerged') : t('sync.editor.conflict');
+        // Merged-away IDs redirect to the kept record. Offer that destination once.
+        const title = merged ? part('prks-sync-review__subject', label || t('sync.review.device')) : link;
+        if (!merged) link.textContent = field + ' · ' + op.entity_id;
+        header.append(title, part('prks-sync-review__state', state, merged ? 'git-merge' : 'git-compare'));
+        const panels = part('prks-sync-review__sides', '');
+        const error = part('prks-sync-review__error', '');
+        error.setAttribute('role', 'alert');
+        row.append(header, panels);
+        const decision = (choice, caption) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'prks-btn prks-btn--sm ' + (merged ? 'prks-btn--quiet-danger' : 'prks-btn--secondary');
+            button.textContent = caption;
+            button.onclick = async () => {
+                if (scopeRetired() || !current()) return;
+                const restoreFocus = row.contains(document.activeElement);
+                const apply = choice === 'apply';
+                const confirmed = typeof root.prksConfirmDestructive === 'function' &&
+                    await root.prksConfirmDestructive({
+                        title: merged ? t('sync.discardTitle') : t(apply ? 'sync.review.applyTitle' : 'sync.review.keepTitle'),
+                        message: merged ? t(file ? 'sync.merged.discardFileMessage' : 'sync.merged.discardPersonMessage')
+                            : t(apply ? 'sync.review.applyMessage' : 'sync.review.keepMessage', { field, id: op.entity_id }),
+                        confirmLabel: merged ? t('sync.discardConfirm') : caption,
+                        danger: !apply,
+                    });
+                if (!confirmed || scopeRetired() || !current()) return;
+                const buttons = row.querySelectorAll('button');
+                for (const item of buttons) item.disabled = true;
+                error.textContent = '';
+                try {
+                    await root.prksSync.resolveConflict(op, choice);
+                } catch (_) {
+                    for (const item of buttons) item.disabled = false;
+                    error.textContent = t('sync.review.failed');
+                    return;
+                }
+                if (scopeRetired()) return;
+                if (!apply) notifyDiscard(op);
+                if (!current()) return;
+                const heading = document.getElementById('prks-settings-offline-heading');
+                if (heading && restoreFocus && !heading.closest('[hidden], [inert], .hidden') &&
+                    (document.activeElement === document.body || row.contains(document.activeElement))) {
+                    heading.focus({ preventScroll: true });
+                }
+                row.remove();
+                await root.prksLoadOfflineCacheStatus();
+            };
+            return button;
+        };
+
+        if (merged) {
+            // A redirect supplies only an ID. Never replay an edit on a different entity.
+            const kept = document.createElement('a');
+            kept.href = merged.href;
+            kept.dataset.prksRole = merged.role;
+            kept.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+            kept.textContent = merged.label;
+            const target = t(file ? 'sync.review.keptFile' : 'sync.review.keptPerson',
+                { id: file ? result.target_work_id : result.target_person_id });
+            const local = label ? bounded(payloadValue(op) ?? op.payload.value) : describe(op);
+            panels.append(
+                side('device', t('sync.review.device') + sizeNote(op), 'monitor',
+                    part('prks-sync-side__value', local || t('sync.review.empty')), copyButton(op, row)),
+                side('server', target, file ? 'file-text' : 'user',
+                    part('prks-sync-side__value', t('sync.review.manual')), kept));
+            row.appendChild(decision('discard', t('sync.discardLocal')));
+        } else {
+            panels.append(
+                side('device', t('sync.review.device'), 'monitor', comparedText(op.payload.value, result.current_value),
+                    decision('apply', t('sync.review.apply'))),
+                side('server', t('sync.review.server'), 'cloud', comparedText(result.current_value, op.payload.value),
+                    decision('discard', t('sync.review.keep'))));
+        }
+        row.appendChild(error);
+    }
+
+    function notifyDiscard(op) {
+        if (typeof root.prksResearchNotesConflictDiscarded === 'function') root.prksResearchNotesConflictDiscarded(op);
+        if (typeof root.prksWorkPrivateNoteConflictDiscarded === 'function') root.prksWorkPrivateNoteConflictDiscarded(op);
+    }
+
+    root.prksRenderSyncDiagnostics = async (host, active = () => true) => {
         let section = host.parentElement.querySelector('[data-sync-diagnostics]');
         if (!section) {
             section = document.createElement('div');
@@ -547,13 +724,15 @@
         }
         const turn = (renders.get(section) || 0) + 1;
         renders.set(section, turn);
-        const current = () => renders.get(section) === turn;
+        const current = () => renders.get(section) === turn && active();
         section.replaceChildren();
         clearOnRetire();
         if (scopeRetired()) return;
         const operations = (await root.prksSync.store.listOperations())
             .filter(op => op.status !== 'acknowledged');
         if (scopeRetired() || !current()) return;
+        // Decisions stay ahead of routine queue traffic, in their original relative order.
+        operations.sort((a, b) => Number(b.status === 'conflict') - Number(a.status === 'conflict'));
         for (const op of operations) {
             const row = document.createElement('p');
             const link = document.createElement('a');
@@ -578,12 +757,6 @@
                     : op.entity_type === 'passage'
                         ? '#/works/' + encodeURIComponent((op.local_context && op.local_context.work_id) || '')
                     : '#/works/' + encodeURIComponent(op.entity_id);
-            link.textContent = describe(op);
-            row.append(link, document.createTextNode(
-                ' · ' + op.entity_id + sizeNote(op) + ' · ' + status(op) + conflictDetail(op) + ' '));
-            /* The merged entity's route now opens the one it was merged into,
-             * and its editor with it: this row is the only full copy left of
-             * what was typed. Reapplying it to the kept one is not offered yet. */
             const result = op.status === 'conflict' ? op.server_result : null;
             const merged = result && result.code === 'WORK_MERGED' && result.target_work_id
                 ? { href: '#/works/' + encodeURIComponent(result.target_work_id), noun: 'file',
@@ -592,56 +765,25 @@
                     ? { href: '#/people/' + encodeURIComponent(result.target_person_id), noun: 'person',
                         role: 'merged-person-target', label: root.prksI18n.t('sync.merged.openPerson') }
                     : null;
-            if (merged) {
-                row.dataset.prksRole = 'merged-change';
-                const kept = document.createElement('a');
-                kept.href = merged.href;
-                kept.dataset.prksRole = merged.role;
-                kept.textContent = merged.label;
-                const copy = document.createElement('button');
-                copy.type = 'button';
-                copy.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                copy.textContent = root.prksI18n.t('sync.copyText');
-                copy.onclick = async () => {
-                    if (scopeRetired()) {
-                        row.remove();
-                        return;
-                    }
-                    try {
-                        await root.prksCopyTextToClipboard(copyableText(op));
-                        copy.textContent = root.prksI18n.t('common.status.copied');
-                    } catch (_) {
-                        copy.textContent = root.prksI18n.t('sync.copyRetry');
-                    }
-                };
-                row.append(kept, document.createTextNode(' '), copy, document.createTextNode(' '));
+            const field = comparableField(op, result);
+            if (field || merged) {
+                reviewChange(row, op, link, field, merged, current);
+                section.appendChild(row);
+                continue;
             }
+            link.textContent = describe(op);
+            row.appendChild(link);
+            appendDetails(row, op, true);
             if (op.status === 'conflict') {
                 const discard = document.createElement('button');
                 discard.type = 'button';
-                discard.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+                discard.className = 'prks-btn prks-btn--quiet-danger prks-btn--sm';
                 discard.textContent = root.prksI18n.t('sync.discardLocal');
                 discard.onclick = async () => {
-                    if (merged) {
-                        const confirmed = typeof root.prksConfirmDestructive === 'function' &&
-                            await root.prksConfirmDestructive({
-                                title: root.prksI18n.t('sync.discardTitle'),
-                                message: merged.noun === 'file'
-                                    ? root.prksI18n.t('sync.merged.discardFileMessage')
-                                    : root.prksI18n.t('sync.merged.discardPersonMessage'),
-                                confirmLabel: root.prksI18n.t('sync.discardConfirm'),
-                            });
-                        if (!confirmed) return;
-                    }
                     discard.disabled = true;
                     try {
                         await root.prksSync.resolveConflict(op, 'discard');
-                        if (typeof root.prksResearchNotesConflictDiscarded === 'function') {
-                            root.prksResearchNotesConflictDiscarded(op);
-                        }
-                        if (typeof root.prksWorkPrivateNoteConflictDiscarded === 'function') {
-                            root.prksWorkPrivateNoteConflictDiscarded(op);
-                        }
+                        notifyDiscard(op);
                         await root.prksRenderSyncDiagnostics(host);
                     } catch (_) {
                         discard.disabled = false;
@@ -652,6 +794,7 @@
             }
             section.appendChild(row);
         }
+        if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons();
         await renderRestored(section, host, current);
     };
 })(typeof window === 'undefined' ? globalThis : window);
