@@ -37,6 +37,7 @@ svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: t
 .filters { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: var(--text-secondary); }
 select { font: inherit; padding: 4px 8px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
 details { margin-top: 8px; }
+.table-scroll { overflow-x: auto; max-width: 100%; }
 summary { cursor: pointer; color: var(--text-secondary); }
 table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; }
 th, td { padding: 3px 10px 3px 0; text-align: right; border-bottom: 1px solid var(--grid); }

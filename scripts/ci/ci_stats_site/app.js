@@ -87,7 +87,7 @@ function legend(parent, series) {
 function table(parent, header, rows) {
   const details = el("details", {}, parent);
   el("summary", { text: "Table" }, details);
-  const t = el("table", {}, details);
+  const t = el("table", {}, el("div", { class: "table-scroll" }, details));
   const head = el("tr", {}, el("thead", {}, t));
   header.forEach(h => el("th", { text: h }, head));
   const body = el("tbody", {}, t);
