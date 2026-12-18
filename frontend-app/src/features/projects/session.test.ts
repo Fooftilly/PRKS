@@ -1450,12 +1450,28 @@ describe('Research Projects session', () => {
     expect(added.payload).toMatchObject({ project_id: 'RP-1', statement: 'Who decides?', kind: 'question', parent_question_id: null })
     expect(statements()).toEqual(['What is late style?', 'What is a fragment?', 'Who decides?', 'No study of the sketches'])
 
-    ;(el.querySelector('[data-prks-project-question="RQ-3"] [aria-label="Move up"]') as HTMLButtonElement).click()
+    const order = el.querySelector<HTMLButtonElement>('[data-order-questions="question"]')!
+    expect(el.querySelector('[aria-label="Move up"]')).toBeNull()
+    order.click()
+    await flush()
+    expect(order.title).toBe('Finish reordering')
+    const up = el.querySelector('[data-prks-project-question="RQ-3"] [aria-label="Move up"]') as HTMLButtonElement
+    up.focus()
+    up.click()
+    // A busy button is disabled, and a browser then moves focus to the page.
+    up.blur()
     await flush()
     expect(queue.last('MOVE_PROJECT_QUESTION')).toMatchObject({
       entity_id: 'RQ-3', payload: { project_id: 'RP-1', after_question_id: null, kind: 'question' },
     })
     expect(statements()).toEqual(['What is a fragment?', 'What is late style?', 'Who decides?', 'No study of the sketches'])
+    // The first question cannot move up, so focus takes its other arrow.
+    expect(document.activeElement).toBe(el.querySelector('[data-prks-project-question="RQ-3"] [aria-label="Move down"]'))
+
+    order.click()
+    await flush()
+    expect(el.querySelector('[aria-label="Move up"]')).toBeNull()
+    expect(el.querySelector('[data-prks-role="project-question-add-sub"]')).not.toBeNull()
 
     window.prksConfirmDestructive = vi.fn(async () => true)
     ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-question-delete"]') as HTMLButtonElement).click()
