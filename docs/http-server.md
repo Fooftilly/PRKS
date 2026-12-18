@@ -82,8 +82,9 @@ nothing private.
 **Static files.** `static.py` serves only the file types in
 `STATIC_CONTENT_TYPES`, each text type with `charset=utf-8`, and each with
 its own `Cache-Control` (`static.cache_headers`). Any other file
-in the frontend directory is 404. An unknown path that ends in one of those
-extensions is 404, not the application shell.
+in the frontend directory is 404. An unknown path whose last segment has an
+extension (`/vendor/missing.pdf`) is 404, not the application shell, so the
+service worker never caches the shell under a file's name.
 
 **JSON bodies.** The dispatcher reads a JSON route's body once, before the
 route runs. Each chunk has a 30 s idle timeout, and the whole body has an

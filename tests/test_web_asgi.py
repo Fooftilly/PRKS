@@ -14,6 +14,7 @@ import os
 import shutil
 import socket
 import ssl
+import subprocess
 import sys
 import tempfile
 import threading
@@ -294,14 +295,50 @@ class UvicornTransportTests(unittest.TestCase):
         status, _, headers = self.request("GET", "/css/%73tyle.css")
         self.assertEqual((status, headers.get("cache-control")), (200, "public, max-age=0, must-revalidate"))
 
-    def test_an_unknown_path_named_like_a_served_file_is_404_not_the_shell(self):
-        for path in ("/no/such.css", "/api-like/x.js", "/account/settings.png", "/missing.html", "/x.JSON"):
+    def test_an_unknown_path_named_like_a_file_is_404_not_the_shell(self):
+        for path in ("/no/such.css", "/api-like/x.js", "/account/settings.png", "/missing.html", "/x.JSON",
+                     "/vendor/missing.pdf", "/vendor/missing.txt", "/vendor/missing.gz", "/js/%6Dissing.md"):
             with self.subTest(path=path):
                 status, body, headers = self.request("GET", path)
                 self.assertEqual(status, 404)
                 self.assertNotIn(b"<html", body.lower())
                 self.assertEqual(headers.get("cache-control"), "no-store")
                 self.assertEqual(headers.get("content-security-policy"), dispatch_module.SANDBOXED_POLICY)
+
+    def test_the_service_worker_never_caches_the_shell_under_a_missing_file_name(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for service worker tests"
+        script = """
+const sw = require(process.argv[1]);
+const puts = [];
+const cache = {
+    put: async function (request) { puts.push(new URL(request.url).pathname); },
+    match: async function () { return undefined; },
+};
+const handlers = sw.createHandlers({
+    pdfCacheName: 'prks-pdf-test',
+    caches: { open: async function () { return cache; } },
+    fetchImpl: function (request) { return fetch(request.url); },
+});
+(async function () {
+    const statuses = {};
+    for (const path of JSON.parse(process.argv[3])) {
+        const res = await handlers.handleStatic(new Request(process.argv[2] + path));
+        statuses[path] = res.status;
+    }
+    process.stdout.write(JSON.stringify({ statuses, puts }));
+})();
+"""
+        paths = ["/vendor/missing.pdf", "/vendor/missing.txt", "/vendor/missing.gz", "/js/missing.js",
+                 "/css/style.css"]
+        proc = subprocess.run(
+            [node, "-e", script, os.path.join(FRONTEND_DIR, "sw.source.js"), f"http://127.0.0.1:{self.port}",
+             json.dumps(paths)],
+            capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        got = json.loads(proc.stdout)
+        self.assertEqual(got["statuses"], {path: 404 for path in paths[:-1]} | {"/css/style.css": 200})
+        self.assertEqual(got["puts"], ["/css/style.css"])
 
     def test_only_the_file_types_the_frontend_ships_are_served(self):
         with tempfile.TemporaryDirectory() as frontend:

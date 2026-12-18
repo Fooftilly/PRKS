@@ -6,7 +6,7 @@ of the frontend directory, or the application shell (``index.html``) for
 the setup page stands in for the shell. Every path is resolved (symlinks
 included) and must stay beneath the frontend directory; only regular files
 of the types in :data:`STATIC_CONTENT_TYPES` are served, never a directory
-listing. An unknown path that ends in one of those extensions is 404, not
+listing. An unknown path whose last segment has an extension is 404, not
 the shell, so no cache can keep the shell under a file's name.
 ``If-Modified-Since`` (without ``If-None-Match``) answers 304 for an
 unchanged file.
@@ -105,7 +105,7 @@ def serve_frontend(request: Request) -> Response:
         if candidate == os.path.join(frontend_root, SHELL_PAGE):
             candidate = frontend_root
     if candidate == frontend_root or not os.path.exists(candidate):
-        if static_content_type(requested) is not None and candidate != frontend_root:
+        if posixpath.splitext(posixpath.basename(requested))[1] and candidate != frontend_root:
             return error_response(404, "Not Found")
         candidate = os.path.realpath(os.path.join(frontend_root, shell))
         served = "/" + shell
