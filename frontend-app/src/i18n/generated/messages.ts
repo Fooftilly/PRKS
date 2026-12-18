@@ -1812,7 +1812,12 @@ export interface MessageParams {
   'projects.detail.state': never
   'projects.detail.title': never
   'projects.edit.clearedElsewhere': never
-  'projects.edit.savedElsewhere': { value: string | number }
+  'projects.edit.draft': never
+  'projects.edit.keepOnSave': never
+  'projects.edit.saved': never
+  'projects.edit.savedElsewhere': never
+  'projects.edit.showLess': never
+  'projects.edit.showMore': never
   'projects.edit.textRequired': never
   'projects.error.create': never
   'projects.error.delete': never
