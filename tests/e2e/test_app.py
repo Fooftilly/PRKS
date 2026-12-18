@@ -2594,7 +2594,10 @@ class FolderPanelFilingTests(_BrowserE2E):
             arg=server.ids["work_b"],
             message="the refresh never showed the first Work",
         )
-        self.assertEqual(outcome.text_content(), "Move refused")
+        # The rebuilt picker takes the outcome once the reload returns, after the Folder commits.
+        page.wait_for_function(
+            "() => document.getElementById('prks-folder-library-outcome')?.textContent === 'Move refused'"
+        )
         self.assertEqual(refresh.count(), 0)
         self.assertEqual(page.evaluate("() => window.__filings"), 1)
 
