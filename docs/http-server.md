@@ -110,15 +110,15 @@ for a non-object body. A known path asked with a method it does not serve is
 
 **Paths.** The route table sees the path as sent: `;params` are no longer
 stripped, so `;x` stays part of the segment. `/api/assets/<id>;x/content` names
-another Asset (404), and a frontend path such as `/index.html;x` falls back to
-the app shell. A path segment is percent-decoded by the route that reads it,
+another Asset (404), and a frontend path such as `/index.html;x` names a
+missing file (404, see "Static files"). A path segment is percent-decoded by the route that reads it,
 once. The most specific pattern that takes a path owns it: a wrong method on
 a literal endpoint such as `/api/works/bulk` is 405 with that endpoint's own
 `Allow`, never a fall-through to `/api/works/{work_id}`.
 
 Only regular files beneath the frontend directory are served, each resolved
 with its symlinks (the shell too): `/` and unknown paths get `index.html`,
-except an unknown path that ends in a served file extension (404, see
+except an unknown path whose last segment has an extension (404, see
 "Static files"); any other directory answers 404, and directory listings
 are not served.
 
