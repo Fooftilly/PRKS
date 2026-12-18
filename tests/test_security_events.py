@@ -1576,7 +1576,6 @@ class PolicyTests(_Isolated):
                         mock.patch.object(prks_app, "refuse_source_checkout"), \
                         mock.patch.object(prks_app, "refuse_untested_database", return_value=None), \
                         mock.patch.object(prks_app, "configure_malware_scan"), \
-                        mock.patch("logging.basicConfig"), \
                         mock.patch("backend.db.config.testing_owner_conninfo", return_value=None), \
                         mock.patch("backend.runtime.process_roles.run_worker", side_effect=run_worker), \
                         mock.patch("sys.stderr", io.StringIO()):

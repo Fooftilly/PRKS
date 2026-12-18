@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -18,7 +19,7 @@ from run_tests import apply_isolated_test_env
 apply_isolated_test_env(_PROJECT_DIR)
 
 from backend.runtime import security_events
-from backend.runtime.log_config import OperationalFormatter, setup_logging
+from backend.runtime.log_config import OperationalFormatter, configure_stderr_logging, setup_logging
 from backend.storage.config import StorageConfig
 
 
@@ -180,6 +181,41 @@ class TestSetupLogging(unittest.TestCase):
         self.assertEqual(line["message"], "a\nfake_line level=INFO")
         self.assertTrue(line["exception"].startswith("Traceback:\n"))
         self.assertTrue(line["exception"].endswith("\nValueError"))
+
+    def test_the_error_log_joins_the_stderr_handler_without_a_second_one(self):
+        with tempfile.TemporaryDirectory(prefix="prks-log-") as tmp:
+            with _env(testing="1", storage=tmp, log_file=os.path.join(tmp, "prks-errors.log")):
+                cfg = StorageConfig.from_env()
+                with _isolated_logging() as added:
+                    configure_stderr_logging()
+                    configure_stderr_logging()
+                    self.assertEqual(len(added()), 1)
+                    setup_logging(cfg)
+                    handlers = added()
+        self.assertEqual(sorted(type(h).__name__ for h in handlers),
+                         ["OwnerOnlyTimedRotatingFileHandler", "StreamHandler"])
+
+    def test_every_entry_point_writes_json_before_its_command_runs(self):
+        # A fresh process: nothing configured logging before the entry point.
+        program = (
+            "import logging, runpy, sys\n"
+            "sys.argv = [sys.argv[1]] + sys.argv[2:]\n"
+            "try:\n"
+            "    runpy.run_path(sys.argv[0], run_name='__main__') if sys.argv[0].endswith('.py') "
+            "else runpy.run_module(sys.argv[0], run_name='__main__')\n"
+            "except SystemExit:\n"
+            "    pass\n"
+            "logging.getLogger('prks.security_events').warning('security_event_log_policy_conflict')\n"
+        )
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
+        for entry in (["prks_app.py", "storage", "--help"], ["prks_app.py", "admin", "--help"],
+                      ["prks_app.py", "worker", "--help"], ["backend.domain.identity.admin", "--help"]):
+            with self.subTest(entry=entry):
+                done = subprocess.run([sys.executable, "-c", program, *entry], cwd=_PROJECT_DIR, env=env,
+                                      capture_output=True, text=True, timeout=120)
+                last = done.stderr.strip().splitlines()[-1]
+                line = json.loads(last)
+                self.assertEqual((line["level"], line["message"]), ("WARNING", "security_event_log_policy_conflict"))
 
     def test_posix_log_file_is_owner_only(self):
         if os.name != "posix":

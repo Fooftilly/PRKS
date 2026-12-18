@@ -266,17 +266,34 @@ def _formatter() -> OperationalFormatter:
 
 
 def stderr_handler() -> logging.Handler:
-    """The stderr handler of a process without a log file (``worker``): JSON lines, privacy-safe tracebacks."""
+    """A stderr handler of the process log: JSON lines, privacy-safe tracebacks."""
     handler = logging.StreamHandler()
     handler.setFormatter(_formatter())
     return handler
 
 
+def configure_stderr_logging() -> None:
+    """The process log: JSON lines on stderr from ``PRKS_LOG_LEVEL`` up. Idempotent.
+
+    Every role calls it at start, before any warning, so no line falls back to the stdlib's plain text.
+    """
+    root = logging.getLogger()
+    # The handler is kept on the root logger, which survives module reloads.
+    if getattr(root, "_prks_stderr_handler", None) in root.handlers:
+        return
+    handler = stderr_handler()
+    root.setLevel(stderr_log_level())
+    root.addHandler(handler)
+    setattr(root, "_prks_stderr_handler", handler)
+
+
 def setup_logging(config: StorageConfig) -> None:
+    """Add the error log file to the process log, once the root is validated."""
     root = logging.getLogger()
     if getattr(root, "_prks_logging_configured", False):
         return
 
+    configure_stderr_logging()
     level = stderr_log_level()
     file_level = _resolve_file_log_level()
     log_file = config.log_file
@@ -296,12 +313,7 @@ def setup_logging(config: StorageConfig) -> None:
     file_handler.setLevel(file_level)
     file_handler.setFormatter(formatter)
 
-    stderr_handler = logging.StreamHandler()
-    stderr_handler.setFormatter(formatter)
-
-    root.setLevel(level)
     root.addHandler(file_handler)
-    root.addHandler(stderr_handler)
     # A marker on the root logger survives module reloads; Logger has no such attribute.
     setattr(root, "_prks_logging_configured", True)
 
