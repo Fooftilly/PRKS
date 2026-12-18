@@ -352,6 +352,47 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
             "id => location.hash === '#/folders/' + encodeURIComponent(id)", arg=picked
         )
 
+    def test_switcher_focuses_the_filter_when_a_structure_change_paints_it_first(self):
+        _server, page, ids = self.start()
+        # The create stays pending, so only it changes the structure.
+        page.route("**/api/sync/operations", lambda route: None)
+        self.open_folder(page, ids["research"])
+        self.force_narrow_folder_layout(page)
+        # A first structure change gives the switcher its baseline; only a later change refreshes it.
+        page.evaluate(
+            """() => {
+                const refresh = window.prksRefreshLiveFolderDetailTrees;
+                window.__structureChanges = 0;
+                window.prksRefreshLiveFolderDetailTrees = (...args) => {
+                    window.__structureChanges += 1;
+                    return refresh(...args);
+                };
+                return createFolder('Pp', '');
+            }"""
+        )
+        page.wait_for_function("() => window.__structureChanges > 0")
+        # The switcher's first projection waits, so the refresh after the create paints the panel first.
+        page.evaluate(
+            """() => {
+                const project = window.prksEffectiveFolderRows;
+                window.__held = [];
+                window.prksEffectiveFolderRows = (...args) => {
+                    if (new Error().stack.includes('prksFillFolderDetailTree')) return project(...args);
+                    window.prksEffectiveFolderRows = project;
+                    return new Promise(resolve => window.__held.push(() => project(...args).then(resolve)));
+                };
+            }"""
+        )
+        self.trigger_in(page, ".prks-tile--main").click()
+        page.wait_for_function("() => window.__held.length > 0")
+        page.evaluate("() => createFolder('Qq', '')")
+        page.wait_for_selector("#prks-folder-nav-listbox [role='option']")
+        self.assertTrue(page.evaluate("() => document.activeElement?.id === 'prks-folder-nav-filter'"))
+        page.evaluate("async () => { await Promise.all(window.__held.map(release => release())); }")
+        page.keyboard.type("eth")
+        self.assertEqual(page.locator("#prks-folder-nav-filter").input_value(), "eth")
+        self.assertTrue(page.locator("#prks-folder-nav-panel").is_visible())
+
     def test_switcher_keeps_the_newest_rows_when_an_older_refresh_lands_last(self):
         _server, page, ids = self.start()
         # The creates stay pending, so only they change the structure.

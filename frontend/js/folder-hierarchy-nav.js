@@ -146,10 +146,15 @@
                     const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
                     const picked = focused && optionEls.indexOf(focused) >= 0 ? focused.dataset.folderId || '' : null;
                     const scrolled = listboxEl ? listboxEl.scrollTop : 0;
+                    // This refresh can paint the panel first while it still shows Loading.
+                    const opening = !listboxEl;
                     renderPanelBody(rows);
                     const again = (typing || picked !== null) && d.getElementById(FILTER_ID);
                     const kept = picked ? optionEls.findIndex(el => el.dataset.folderId === picked) : -1;
-                    if (kept >= 0) {
+                    if (opening) {
+                        const filter = d.getElementById(FILTER_ID);
+                        if (filter) filter.focus();
+                    } else if (kept >= 0) {
                         setActiveOption(kept);
                         // The new list starts at the top; keep the user's place and the focused row in view.
                         if (listboxEl) listboxEl.scrollTop = scrolled;
