@@ -152,6 +152,8 @@ jobs:
             if [ -d "$RUNNER_TEMP/ci-stats" ]; then
               cp -R --no-clobber "$RUNNER_TEMP/ci-stats/." .
             fi
+            # A pruned branch may hold neither folder; Git keeps no empty folders.
+            mkdir -p runs rollups
             find runs rollups -type f | while read -r path; do
               day="$(basename "$path")"
               if [[ "${day%%.*}" < "$cutoff" ]]; then rm "$path"; fi

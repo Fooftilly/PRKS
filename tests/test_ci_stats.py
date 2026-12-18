@@ -480,6 +480,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("GH_TOKEN}", script)
         self.assertNotIn("@github.com", script)
 
+    def test_the_store_job_runs_for_new_or_expired_days(self):
+        collect, store = self.flow["jobs"]["collect"], self.flow["jobs"]["store"]
+        listing = next(step for step in collect["steps"] if step.get("name") == "List the days the data branch holds")
+        self.assertEqual(listing["id"], "stored")
+        self.assertEqual(collect["outputs"]["expired"], "${{ steps.stored.outputs.expired }}")
+        self.assertEqual(store["if"],
+                         "${{ needs.collect.outputs.new == 'true' || needs.collect.outputs.expired == 'true' }}")
+        download = next(step for step in store["steps"] if step.get("name") == "Download the new days")
+        self.assertEqual(download["if"], "${{ needs.collect.outputs.new == 'true' }}")
+
     def test_the_branch_keeps_the_collector_retention(self):
         self.assertEqual(self.flow["env"]["RETAIN_DAYS"], str(ci_stats.RETAIN_DAYS))
         with self.assertRaises(SystemExit):
@@ -649,6 +659,9 @@ class DataBranchScriptTests(unittest.TestCase):
         self._git(clone, "push", "--quiet", "origin", "HEAD:refs/heads/ci-stats")
         self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
         self.assertEqual(self._branch_files(), [])
+        # A retry after a push whose answer was lost finds the empty branch.
+        output = self._run(_step_script("store", "Replace the branch with one commit of the kept days"), self.root)
+        self.assertIn("already holds exactly the kept days", output)
 
     @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_an_unchanged_branch_is_not_pushed_again(self):
