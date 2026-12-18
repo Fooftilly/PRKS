@@ -87,6 +87,7 @@ from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.prune import PRUNE_KIND  # importing it registers jobs.prune
 from backend.jobs.queue import DEFAULT_BACKOFF, DEFAULT_LEASE, Backoff, ClaimedJob
 from backend.jobs.runner import JobRun, Outcome, run_job
+from backend.runtime import security_events
 from backend.storage.errors import StorageRootError
 from backend.storage.file_lock import SharedFileLock
 from backend.storage.root_binding import acquire_shared_root_lease
@@ -383,6 +384,10 @@ class Worker:
         self._release(job)
 
     def _release(self, job: ClaimedJob) -> None:
+        with security_events.acting_for(job.created_by, job.library_id):
+            self._release_claim(job)
+
+    def _release_claim(self, job: ClaimedJob) -> None:
         try:
             state = queue.release(self.db, job)
         except DatabaseError as exc:
@@ -433,7 +438,12 @@ class Worker:
 
     def _error(self, step: str, exc: DatabaseError, job: Optional[ClaimedJob] = None) -> None:
         self.stats.add("errors")
-        LOGGER.warning("worker_error step=%s error=%s", step, queue.error_code(exc))
+        if job is None:
+            LOGGER.warning("worker_error step=%s error=%s", step, queue.error_code(exc))
+        else:
+            with security_events.acting_for(job.created_by, job.library_id):
+                LOGGER.warning("worker_error step=%s job_id=%s kind=%s error=%s",
+                               step, job.id, job.kind, queue.error_code(exc))
         # run_job records a handler's own refusals; these are the worker's steps.
         record_privilege_refusal(exc, None if job is None else job.created_by, None if job is None else job.library_id)
 

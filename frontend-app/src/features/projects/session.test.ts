@@ -67,7 +67,7 @@ describe('Research Projects session', () => {
   })
 
   it('keeps an open link draft reachable across filters and restores the other rows on clear', async () => {
-    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase())
+    vi.stubGlobal('prksNameFilterKey', (value: string) => value.toLowerCase())
     const base = detail(4)
     const links = Array.from({ length: 6 }, (_, i) => ({
       ...base.links[0], id: 'RL-' + i, question_id: null, role: 'related', note: 'Note ' + i,
@@ -108,7 +108,7 @@ describe('Research Projects session', () => {
   })
 
   it('keeps the link search and its focus when a refresh leaves too few links to show it', async () => {
-    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase())
+    vi.stubGlobal('prksNameFilterKey', (value: string) => value.toLowerCase())
     const base = detail(4)
     const links = Array.from({ length: 6 }, (_, i) => ({
       ...base.links[0], id: 'RL-' + i, question_id: null, role: 'related', note: 'Note ' + i,

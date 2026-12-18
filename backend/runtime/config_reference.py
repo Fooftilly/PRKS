@@ -182,7 +182,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("PRKS_BOOTSTRAP_TOKEN_FILE", _D, "An owner-only file holding the setup token an installer chose.",
             "unset", ("admin",), owner="backend.domain.identity.admin", host_path=True),
     # --- logging and diagnostics ------------------------------------------------------
-    Setting("PRKS_LOG_LEVEL", _D, "Stderr log level.", "INFO", ("serve", "worker"), check=log_level,
+    Setting("PRKS_LOG_LEVEL", _D, "Process log (stderr) level of every command.", "INFO",
+            (*_ALL_ROLES, "storage", "config"), check=log_level,
             owner="backend.runtime.log_config"),
     Setting("PRKS_LOG_FILE_LEVEL", _D, "Persistent file log level.", "ERROR", ("serve",), check=log_level,
             owner="backend.runtime.log_config"),

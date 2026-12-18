@@ -1,9 +1,12 @@
+import json
 import logging
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from contextlib import contextmanager
 
 
@@ -15,7 +18,8 @@ from run_tests import apply_isolated_test_env
 
 apply_isolated_test_env(_PROJECT_DIR)
 
-from backend.runtime.log_config import setup_logging
+from backend.runtime import log_config, security_events
+from backend.runtime.log_config import OperationalFormatter, configure_stderr_logging, setup_logging
 from backend.storage.config import StorageConfig
 
 
@@ -128,11 +132,98 @@ class TestSetupLogging(unittest.TestCase):
                     formatters = [h.formatter for h in added()]
             self.assertEqual(len(formatters), 2)
             record = logging.LogRecord("prks.test", logging.INFO, __file__, 1, "m", None, None)
-            record.created = 0.0
-            with _local_time_zone("Asia/Tokyo"):
+            record.created = 0.25
+            with _local_time_zone("Asia/Tokyo"), mock.patch.object(security_events._STATE, "process", "web"):
                 for formatter in formatters:
                     assert formatter is not None
-                    self.assertTrue(formatter.format(record).startswith("1970-01-01T00:00:00Z INFO prks.test m"))
+                    self.assertEqual(json.loads(formatter.format(record)),
+                                     {"time": "1970-01-01T00:00:00.250Z", "level": "INFO", "logger": "prks.test",
+                                      "process": "web", "message": "m"})
+
+    def test_a_line_names_the_request_account_and_library_while_the_request_runs(self):
+        formatter = OperationalFormatter()
+        record = logging.LogRecord("prks.test", logging.ERROR, __file__, 1, "slow_request status=%s", (500,), None)
+        security_events.begin_request("5e6f7a8b9c0d")
+        try:
+            self.assertEqual(json.loads(formatter.format(record))["request_id"], "5e6f7a8b9c0d")
+            self.assertNotIn("actor", json.loads(formatter.format(record)))
+            security_events.note_request_actor("U-1A2B", "LIB-3C4D")
+            self.assertEqual(json.loads(formatter.format(record))["library"], "LIB-3C4D")
+            security_events.note_request_actor("U-1A2B", "LIB 3C4D")
+            line = json.loads(formatter.format(record))
+        finally:
+            security_events.end_request()
+        self.assertEqual((line["actor"], line["library"], line["message"]),
+                         ("U-1A2B", "invalid", "slow_request status=500"))
+        self.assertEqual(set(json.loads(formatter.format(record))), {"time", "level", "logger", "process", "message"})
+
+    def test_a_job_names_its_account_and_library_only_inside_its_block(self):
+        formatter = OperationalFormatter()
+        record = logging.LogRecord("prks.jobs", logging.WARNING, __file__, 1, "job_failed", None, None)
+        with security_events.acting_for("U-1A2B", "LIB-3C4D"):
+            line = json.loads(formatter.format(record))
+        with security_events.acting_for("U-1A2B", None):
+            self.assertNotIn("library", json.loads(formatter.format(record)))
+        self.assertEqual((line["actor"], line["library"]), ("U-1A2B", "LIB-3C4D"))
+        self.assertNotIn("actor", json.loads(formatter.format(record)))
+
+    def test_a_message_or_traceback_stays_on_one_line_without_exception_text(self):
+        formatter = OperationalFormatter()
+        try:
+            raise ValueError("PRIVATE_X9Q7")
+        except ValueError:
+            record = logging.LogRecord("prks.test", logging.ERROR, __file__, 1, "a\nfake_line level=INFO", None,
+                                       sys.exc_info())
+        text = formatter.format(record)
+        self.assertNotIn("\n", text)
+        self.assertNotIn("PRIVATE_X9Q7", text)
+        line = json.loads(text)
+        self.assertEqual(line["message"], "a\nfake_line level=INFO")
+        self.assertTrue(line["exception"].startswith("Traceback:\n"))
+        self.assertTrue(line["exception"].endswith("\nValueError"))
+
+    def test_a_level_setting_that_names_no_level_keeps_the_default(self):
+        for value, expected in (("BASIC_FORMAT", logging.INFO), ("warn", logging.WARNING), ("", logging.INFO)):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"PRKS_LOG_LEVEL": value}):
+                self.assertEqual(log_config.stderr_log_level(), expected)
+                with _isolated_logging():
+                    configure_stderr_logging()
+                    self.assertEqual(logging.getLogger().level, expected)
+
+    def test_the_error_log_joins_the_stderr_handler_without_a_second_one(self):
+        with tempfile.TemporaryDirectory(prefix="prks-log-") as tmp:
+            with _env(testing="1", storage=tmp, log_file=os.path.join(tmp, "prks-errors.log")):
+                cfg = StorageConfig.from_env()
+                with _isolated_logging() as added:
+                    configure_stderr_logging()
+                    configure_stderr_logging()
+                    self.assertEqual(len(added()), 1)
+                    setup_logging(cfg)
+                    handlers = added()
+        self.assertEqual(sorted(type(h).__name__ for h in handlers),
+                         ["OwnerOnlyTimedRotatingFileHandler", "StreamHandler"])
+
+    def test_every_entry_point_writes_json_before_its_command_runs(self):
+        # A fresh process: nothing configured logging before the entry point.
+        program = (
+            "import logging, runpy, sys\n"
+            "sys.argv = [sys.argv[1]] + sys.argv[2:]\n"
+            "try:\n"
+            "    runpy.run_path(sys.argv[0], run_name='__main__') if sys.argv[0].endswith('.py') "
+            "else runpy.run_module(sys.argv[0], run_name='__main__')\n"
+            "except SystemExit:\n"
+            "    pass\n"
+            "logging.getLogger('prks.security_events').warning('security_event_log_policy_conflict')\n"
+        )
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PRKS_")}
+        for entry in (["prks_app.py", "storage", "--help"], ["prks_app.py", "admin", "--help"],
+                      ["prks_app.py", "worker", "--help"], ["backend.domain.identity.admin", "--help"]):
+            with self.subTest(entry=entry):
+                done = subprocess.run([sys.executable, "-c", program, *entry], cwd=_PROJECT_DIR, env=env,
+                                      capture_output=True, text=True, timeout=120)
+                last = done.stderr.strip().splitlines()[-1]
+                line = json.loads(last)
+                self.assertEqual((line["level"], line["message"]), ("WARNING", "security_event_log_policy_conflict"))
 
     def test_posix_log_file_is_owner_only(self):
         if os.name != "posix":
@@ -295,7 +386,10 @@ class SharedLogRotationTests(unittest.TestCase):
               mock.patch("sys.stderr", stderr)):
             self.write(second, "lost secret title")  # contained, not raised to the caller
         # Reported by type only: neither the record nor the error text leaks.
-        self.assertEqual(stderr.getvalue(), "prks_log_file_write_failed error_type=OSError\n")
+        self.assertEqual(stderr.getvalue().count("\n"), 1)
+        notice = json.loads(stderr.getvalue())
+        self.assertEqual((notice["level"], notice["logger"], notice["message"]),
+                         ("ERROR", "prks.log_config", "prks_log_file_write_failed error_type=OSError"))
         self.assertIsNone(second.stream)
         self.write(second, "b2")
         self.assertEqual(self.read(self.path), ["a2", "b2"])
