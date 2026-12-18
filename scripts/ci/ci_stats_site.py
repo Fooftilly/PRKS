@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts.ci.ci_stats import RETAIN_DAYS  # noqa: E402
 from scripts.ci.scheduled_report import CI_WORKFLOWS  # noqa: E402
 
 SITE = Path(__file__).with_name("ci_stats_site")
@@ -147,48 +148,55 @@ def push_waits(runs: Iterable[Mapping[str, Any]], recent_from: str = "",
 GROUPS = ("useful", "waste", "failures", "unclassified")
 
 
-def _day_minutes(groups: Mapping[str, float], runs: int, measured: int) -> dict[str, Any]:
-    # Runs that ran but whose jobs were not read have an unknown cost: not zero.
-    values: dict[str, Any] = {key: None if runs and not measured else round(groups[key]) for key in GROUPS}
-    values["unmeasured"] = runs - measured
-    return values
+def _group(cls: Any) -> str:
+    if cls in USEFUL:
+        return "useful"
+    if cls in WASTE:
+        return "waste"
+    if cls in FAILURES:
+        return "failures"
+    return "unclassified"
 
 
-def minutes_by_group(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str, dict[str, Any]]]:
-    """Per gate (and ``all``): measured runner-minutes per day by class group.
+def minutes_by_group(runs_by_day: Mapping[date, Iterable[Mapping[str, Any]]]) -> dict[str, dict[str, dict[str, Any]]]:
+    """Per gate (and ``all``): measured runner-minutes per day by class group, to 0.1 minute.
 
-    ``unclassified`` is measured time of runs whose class is unknown;
-    ``unmeasured`` counts the runs whose jobs were not read.
+    The job seconds are summed before the conversion, so short jobs keep their
+    time. ``unclassified`` is measured time of runs whose class is unknown;
+    ``unmeasured`` counts the runs that did work but whose jobs were not read.
     """
     found: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
-    for day, rollup in sorted(rollups.items()):
-        total: dict[str, float] = dict.fromkeys(GROUPS, 0.0)
-        total_runs = total_measured = 0
-        for workflow in CI_WORKFLOWS:
-            entry = rollup.get("workflows", {}).get(workflow) or {}
-            minutes = entry.get("minutes_by_class") or {}
-            groups: dict[str, float] = {
-                "useful": sum(minutes.get(name, 0.0) for name in USEFUL),
-                "waste": sum(minutes.get(name, 0.0) for name in WASTE),
-                "failures": sum(minutes.get(name, 0.0) for name in FAILURES),
-            }
-            groups["unclassified"] = max(0.0, float(entry.get("runner_minutes") or 0.0) - sum(minutes.values()))
+    for day, runs in sorted(runs_by_day.items()):
+        seconds: dict[str, dict[str, float]] = {name: dict.fromkeys(GROUPS, 0.0) for name in (*CI_WORKFLOWS, "all")}
+        ran: Counter[str] = Counter()
+        measured: Counter[str] = Counter()
+        for run in runs:
+            workflow = run.get("workflow")
             # A skipped run started no job, so its cost is known: zero.
-            skipped = int((entry.get("conclusions") or {}).get("skipped") or 0)
-            runs, measured = int(entry.get("runs") or 0) - skipped, int(entry.get("jobs_read") or 0)
-            found[workflow][day.isoformat()] = _day_minutes(groups, runs, measured)
-            for key, value in groups.items():
-                total[key] += value
-            total_runs += runs
-            total_measured += measured
-        found["all"][day.isoformat()] = _day_minutes(total, total_runs, total_measured)
+            if workflow not in CI_WORKFLOWS or run.get("conclusion") == "skipped":
+                continue
+            for name in (str(workflow), "all"):
+                ran[name] += 1
+            if run.get("jobs") is None:
+                continue
+            spent = sum(float(job.get("seconds") or 0) for job in run["jobs"])
+            for name in (str(workflow), "all"):
+                measured[name] += 1
+                seconds[name][_group(run.get("class"))] += spent
+        for name, groups in seconds.items():
+            # Runs that did work but whose jobs were not read have an unknown cost: not zero.
+            unknown = ran[name] > 0 and measured[name] == 0
+            values: dict[str, Any] = {key: None if unknown else round(value / 60, 1) for key, value in groups.items()}
+            values["unmeasured"] = ran[name] - measured[name]
+            found[name][day.isoformat()] = values
     return dict(found)
 
 
 def queue_by_hour(runs: Iterable[Mapping[str, Any]], first: date, last: date) -> list[dict[str, Any]]:
     """Queue seconds of the gate jobs that started from ``first`` to ``last`` (UTC), by start hour.
 
-    Runs are stored by creation day, so ``runs`` must include the day before ``first``.
+    Runs are stored by creation day, and a re-run can start days later, so
+    ``runs`` must include the days before ``first``.
     """
     hours: dict[int, list[float]] = defaultdict(list)
     for run in runs:
@@ -260,16 +268,22 @@ def reliability(rollups: Mapping[date, Mapping[str, Any]]) -> dict[str, dict[str
 
 def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]]) -> dict[str, Any]:
     window = [last - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
-    queue_days = min(QUEUE_DAYS, days)
-    queue_first = last - timedelta(days=queue_days - 1)
-    # Runs are stored by creation day: a job that starts in the queue window can belong to the day before.
-    _, before = read_days(data, [queue_first - timedelta(days=1)])
-    rollups, runs_by_day = read_days(data, window)
-    all_runs = [run for day in sorted(runs_by_day) for run in runs_by_day[day]]
-    # A capped listing can miss a push's gate run, so its waits would be short.
-    listed = {day.isoformat() for day, rollup in rollups.items() if not rollup.get("gaps", {}).get("capped", True)}
-    near = [run for day, runs in sorted({**before, **runs_by_day}.items()) if day >= queue_first - timedelta(days=1)
-            for run in runs]
+    # The queue and recent-wait figures have fixed periods, so they read every retained day:
+    # a run is stored on its creation day, and a re-run can start days later.
+    history = [last - timedelta(days=offset) for offset in range(max(days, RETAIN_DAYS) - 1, -1, -1)]
+    all_rollups, all_runs_by_day = read_days(data, history)
+    rollups = {day: rollup for day, rollup in all_rollups.items() if day >= window[0]}
+    runs_by_day = {day: runs for day, runs in all_runs_by_day.items() if day >= window[0]}
+    window_runs = [run for day in sorted(runs_by_day) for run in runs_by_day[day]]
+    history_runs = [run for day in sorted(all_runs_by_day) for run in all_runs_by_day[day]]
+
+    def listed(found: Mapping[date, Mapping[str, Any]]) -> set[str]:
+        # A capped listing can miss a push's gate run, so its waits would be short.
+        return {day.isoformat() for day, rollup in found.items() if not rollup.get("gaps", {}).get("capped", True)}
+
+    recent_from = (last - timedelta(days=RECENT_DAYS - 1)).isoformat()
+    waits = push_waits(window_runs, recent_from, listed(rollups))
+    waits["recent"] = {**push_waits(history_runs, recent_from, listed(all_rollups))["recent"], "days": RECENT_DAYS}
     first = window[0].isoformat()
     return {
         "schema": SCHEMA,
@@ -279,12 +293,13 @@ def build(data: Path, last: date, days: int, changes: Sequence[Mapping[str, str]
         "incomplete_days": sorted(day.isoformat() for day, rollup in rollups.items() if not rollup.get("complete")),
         "changes": [change for change in changes if first <= change["date"] <= last.isoformat()],
         "gates": list(CI_WORKFLOWS),
-        "waits": push_waits(all_runs, (last - timedelta(days=RECENT_DAYS - 1)).isoformat(), listed),
-        "minutes": minutes_by_group(rollups),
-        "queue": {"days": queue_days, "hours": queue_by_hour(near, queue_first, last)},
+        "waits": waits,
+        "minutes": minutes_by_group(runs_by_day),
+        "queue": {"days": QUEUE_DAYS,
+                  "hours": queue_by_hour(history_runs, last - timedelta(days=QUEUE_DAYS - 1), last)},
         "plans": e2e_plans(runs_by_day),
         "triggers": triggers(rollups),
-        "pushes_per_pr": pushes_per_pr(all_runs),
+        "pushes_per_pr": pushes_per_pr(window_runs),
         "reliability": reliability(rollups),
     }
 

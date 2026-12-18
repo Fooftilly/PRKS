@@ -127,7 +127,7 @@ class BuildTests(unittest.TestCase):
                     "classes": {"flaky": 1}, "minutes_by_class": {"passed": 30.4, "superseded": 5, "failed": 2}}
             self._store(data, "2026-12-16", [
                 _run("test-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z",
-                     prs=[7], jobs=[{"started": "2026-12-16T10:01:00Z", "queue_s": 60}]),
+                     prs=[7], jobs=[{"started": "2026-12-16T10:01:00Z", "queue_s": 60, "seconds": 90}]),
             ], {"test-gate.yml": gate})
             # Outside the 7-day window: its pull request must not count.
             self._store(data, "2026-12-01", [
@@ -144,7 +144,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(sorted(payload["waits"]["days"]), ["2026-12-16"])
         self.assertEqual(payload["triggers"]["2026-12-16"], {"pull_request": 3, "workflow_dispatch": 2, "other": 0})
         self.assertEqual(payload["minutes"]["all"]["2026-12-16"],
-                         {"useful": 30, "waste": 5, "failures": 2, "unclassified": 0, "unmeasured": 0})
+                         {"useful": 1.5, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "unmeasured": 0})
         self.assertEqual(payload["reliability"]["2026-12-16"], {"flaky": 1, "infrastructure": 0})
         self.assertEqual(payload["queue"]["hours"][10], {"hour": 10, "jobs": 1, "p50": 60.0, "p90": 60.0})
         self.assertEqual(payload["pushes_per_pr"], {"prs": 2, "p50": 1, "p90": 1})
@@ -182,45 +182,67 @@ class BuildTests(unittest.TestCase):
 
 
 class MeasureTests(unittest.TestCase):
+    DAY = date(2026, 12, 16)
+
+    def _gate(self, workflow, cls, conclusion="failure", seconds=None, **extra):
+        jobs = None if seconds is None else [{"name": "job", "seconds": seconds, "queue_s": 5}]
+        return _run(workflow, "a", "2026-12-16T10:00:00Z", "2026-12-16T10:30:00Z", conclusion=conclusion,
+                    **{"class": cls, "jobs": jobs, **extra})
+
     def test_measured_minutes_of_an_unclassified_run_stay_in_the_total(self):
-        job = {"name": "E2E (1/8)", "seconds": 130, "queue_s": 5}
-        records = [{"workflow": "e2e-gate.yml", "event": "pull_request", "conclusion": "failure", "class": None,
-                    "jobs": [job]},
-                   {"workflow": "e2e-gate.yml", "event": "pull_request", "conclusion": "failure", "class": None,
-                    "jobs": None}]
-        day = date(2026, 12, 16)
-        found = site.minutes_by_group({day: ci_stats.rollup(day, records, {"capped": False, "unread": 1, "unfinished": 0})})
+        runs = [self._gate("e2e-gate.yml", None, seconds=130), self._gate("e2e-gate.yml", None)]
+        found = site.minutes_by_group({self.DAY: runs})
         for key in ("e2e-gate.yml", "all"):
             self.assertEqual(found[key]["2026-12-16"],
-                             {"useful": 0, "waste": 0, "failures": 0, "unclassified": 2, "unmeasured": 1})
+                             {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 2.2, "unmeasured": 1})
+
+    def test_short_outcomes_keep_their_time(self):
+        runs = [self._gate("static-analysis.yml", cls, conclusion, seconds=30)
+                for cls, conclusion in (("passed", "success"), ("failed", "failure"), ("cancelled", "cancelled"))]
+        day = site.minutes_by_group({self.DAY: runs})["all"]["2026-12-16"]
+        self.assertEqual(day, {"useful": 0.5, "waste": 0.5, "failures": 0.5, "unclassified": 0.0, "unmeasured": 0})
+        # Every run has a class: none of its time is unclassified, whatever the rounding.
+        many = [self._gate(gate, "passed", "success", seconds=8) for gate in site.CI_WORKFLOWS for _ in range(3)]
+        self.assertEqual(site.minutes_by_group({self.DAY: many})["all"]["2026-12-16"]["unclassified"], 0.0)
 
     def test_a_day_with_no_measured_run_has_no_minutes_not_zero(self):
-        rollups = {date(2026, 12, 16): {"workflows": {"e2e-gate.yml": {
-            "runs": 1, "jobs_read": 0, "runner_minutes": 0.0, "minutes_by_class": {}}}}}
-        day = site.minutes_by_group(rollups)["all"]["2026-12-16"]
+        day = site.minutes_by_group({self.DAY: [self._gate("e2e-gate.yml", None)]})["all"]["2026-12-16"]
         self.assertEqual(day, {"useful": None, "waste": None, "failures": None, "unclassified": None,
                                "unmeasured": 1})
-        self.assertEqual(site.minutes_by_group({date(2026, 12, 16): {"workflows": {}}})["all"]["2026-12-16"],
-                         {"useful": 0, "waste": 0, "failures": 0, "unclassified": 0, "unmeasured": 0})
+        self.assertEqual(site.minutes_by_group({self.DAY: []})["all"]["2026-12-16"],
+                         {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "unmeasured": 0})
 
     def test_a_skipped_run_costs_zero_minutes(self):
-        rollups = {date(2026, 12, 16): {"workflows": {"e2e-gate.yml": {
-            "runs": 1, "jobs_read": 0, "runner_minutes": 0.0, "minutes_by_class": {},
-            "conclusions": {"skipped": 1}}}}}
-        self.assertEqual(site.minutes_by_group(rollups)["all"]["2026-12-16"],
-                         {"useful": 0, "waste": 0, "failures": 0, "unclassified": 0, "unmeasured": 0})
+        skipped = self._gate("e2e-gate.yml", None, conclusion="skipped")
+        self.assertEqual(site.minutes_by_group({self.DAY: [skipped]})["all"]["2026-12-16"],
+                         {"useful": 0.0, "waste": 0.0, "failures": 0.0, "unclassified": 0.0, "unmeasured": 0})
 
-    def test_a_short_window_still_reads_the_queue_from_the_day_before(self):
+    def test_a_rerun_days_later_counts_in_the_queue_of_a_short_build(self):
         with tempfile.TemporaryDirectory() as tmp:
             data, out = Path(tmp, "data"), Path(tmp, "site")
-            late = _run("test-gate.yml", "a", "2026-12-15T23:50:00Z", "2026-12-16T00:10:00Z",
-                        jobs=[{"started": "2026-12-16T00:01:00Z", "queue_s": 600}])
-            BuildTests._store(BuildTests(), data, "2026-12-15", [late], {})
-            BuildTests._store(BuildTests(), data, "2026-12-16", [], {})
-            self.assertEqual(site.main(["build", "--data", str(data), "--out", str(out), "--days", "1"]), 0)
-            queue = json.loads((out / "data.json").read_text(encoding="utf-8"))["queue"]
-        self.assertEqual(queue["days"], 1)
-        self.assertEqual(queue["hours"][0]["jobs"], 1)
+            resumed = _run("test-gate.yml", "a", "2026-12-01T10:00:00Z", "2026-12-05T00:20:00Z",
+                           jobs=[{"started": "2026-12-05T00:05:00Z", "queue_s": 300, "seconds": 60}])
+            BuildTests._store(BuildTests(), data, "2026-12-01", [resumed], {})
+            BuildTests._store(BuildTests(), data, "2026-12-17", [], {})
+            for days in ("1", "90"):
+                self.assertEqual(site.main(["build", "--data", str(data), "--out", str(out), "--days", days]), 0)
+                queue = json.loads((out / "data.json").read_text(encoding="utf-8"))["queue"]
+                self.assertEqual((queue["days"], queue["hours"][0]["jobs"], queue["hours"][0]["p50"]),
+                                 (14, 1, 300.0), days)
+
+    def test_the_recent_wait_covers_its_days_in_a_short_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, out = Path(tmp, "data"), Path(tmp, "site")
+            for day in range(10, 17):
+                minutes = 30 if day == 16 else 1
+                push = _run("test-gate.yml", f"s{day}", f"2026-12-{day}T10:00:00Z", f"2026-12-{day}T10:{minutes:02d}:00Z")
+                BuildTests._store(BuildTests(), data, f"2026-12-{day}", [push], {})
+            results = []
+            for days in ("1", "7"):
+                site.main(["build", "--data", str(data), "--out", str(out), "--days", days])
+                results.append(json.loads((out / "data.json").read_text(encoding="utf-8"))["waits"]["recent"])
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(results[0], {"pushes": 7, "p50": 1.0, "days": 7})
 
     def test_a_passed_e2e_run_of_unknown_plan_is_counted(self):
         runs = [_run("e2e-gate.yml", "a", "2026-12-16T10:00:00Z", "2026-12-16T10:30:00Z", kind="full"),

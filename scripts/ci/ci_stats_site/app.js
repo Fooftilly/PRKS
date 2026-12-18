@@ -125,7 +125,7 @@ function lineChart(parent, days, series, unit, changes, first = "Day") {
 }
 
 // extra: { label, values } shown in the tooltip and the table, outside the stack.
-function stackedBars(parent, days, series, unit, changes, labels, extra) {
+function stackedBars(parent, days, series, unit, changes, labels, extra, digits = 0) {
   legend(parent, series);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": chartName(parent, unit) }, parent);
   const totals = days.map((_, i) => series.every(s => s.values[i] === null) ? null : series.reduce((sum, s) => sum + (s.values[i] || 0), 0));
@@ -144,14 +144,14 @@ function stackedBars(parent, days, series, unit, changes, labels, extra) {
       const height = Math.max(2, y0 - y1 - 2);
       const rect = svgEl("rect", { x: xAt(i, days.length) - width / 2, y: y1, width, height, rx: 2, fill: s.color || COLORS[k] }, svg);
       rect.addEventListener("pointermove", event => showTip(event, (labels || days)[i], [
-        [s.label, fmt(v, 0)], ["total", fmt(totals[i], 0)],
+        [s.label, fmt(v, digits)], ["total", fmt(totals[i], digits)],
         ...(extra && extra.values[i] != null ? [[extra.label, fmt(extra.values[i], 0)]] : [])]));
       rect.addEventListener("pointerleave", hideTip);
       base += v;
     });
   });
   table(parent, [labels ? "Hour (UTC)" : "Day", ...series.map(s => s.label), "Total", ...(extra ? [extra.label] : [])],
-    days.map((d, i) => [(labels || days)[i], ...series.map(s => fmt(s.values[i], 0)), fmt(totals[i], 0),
+    days.map((d, i) => [(labels || days)[i], ...series.map(s => fmt(s.values[i], digits)), fmt(totals[i], digits),
       ...(extra ? [fmt(extra.values[i], 0)] : [])]));
 }
 
@@ -180,10 +180,10 @@ function render(data) {
   const days = dayRange(data.first, data.last);
   document.getElementById("range").textContent = !data.stored_days ? `No stored days from ${data.first} to ${data.last}` :
     `${data.first} to ${data.last}, ${data.stored_days} stored days` +
-    (data.incomplete_days.length ? `, ${data.incomplete_days.length} with unread jobs or capped listings` : "");
+    (data.incomplete_days.length ? `, ${data.incomplete_days.length} incomplete` : "");
 
   const recent = data.waits.recent;
-  tile("Median wait per push, last 7 days", recent.pushes ? fmt(recent.p50) + " min" : "–");
+  tile(`Median wait per push, last ${recent.days} days`, recent.pushes ? fmt(recent.p50) + " min" : "–");
   tile("Test Gate runs per pull request (median / p90)", `${fmt(data.pushes_per_pr.p50, 0)} / ${fmt(data.pushes_per_pr.p90, 0)}`);
   const lastGate = data.waits.last_gate;
   tile("Gate that finishes last most often", lastGate.length ? lastGate[0][0].replace(".yml", "") : "–");
@@ -206,7 +206,7 @@ function render(data) {
       label: ["passed", "waste", "failures", "unclassified"][k], values: days.map(d => rows[d] ? rows[d][key] : null),
       color: key === "unclassified" ? "var(--unknown)" : undefined,
     })), "runner-minutes", data.changes, undefined,
-    { label: "runs not measured", values: days.map(d => rows[d] ? rows[d].unmeasured : null) });
+    { label: "runs not measured", values: days.map(d => rows[d] ? rows[d].unmeasured : null) }, 1);
   };
   select.addEventListener("change", draw);
   draw();
