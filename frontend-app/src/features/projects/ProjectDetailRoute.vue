@@ -425,7 +425,7 @@ watch(project, refreshIcons, { flush: 'post' })
   }
   .prks-project :deep(.prks-project-question__actions .prks-btn) { padding-inline: var(--space-xs); }
 }
-@media (pointer: coarse), (max-width: 900px) {
+@media (any-pointer: coarse), (max-width: 900px) {
   .prks-project :deep(.prks-btn) {
     min-height: 44px;
     min-width: 44px;
@@ -437,7 +437,7 @@ watch(project, refreshIcons, { flush: 'post' })
 .project-link-filter :deep(input) {
   width: 100%;
 }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
   /* This is the last section. While the on-screen keyboard is up, keep the
      input from dropping behind it when the list shrinks to a few matches. */
   .project-links-filtered:focus-within {
