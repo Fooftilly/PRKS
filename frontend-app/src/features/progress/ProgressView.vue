@@ -17,7 +17,8 @@ import { isWorkStatus, progressNavigationOrder, type WorkStatus } from '../../do
 import { formatters, t } from '../../i18n'
 import { progressCanonicalHash } from './status'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardSearchFields, workCardThumbOptions } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardMatchesFilter, workCardThumbOptions } from '../../components/work-card'
+import { nameFilterKey } from '../name-filter'
 import { progressCardSubtitle, progressFileCountLabel, progressPageTitle, progressVisibleRows } from './rows'
 import type { ProgressSnapshot } from './state'
 
@@ -35,11 +36,9 @@ const filter = ref('')
 watch(status, () => { filter.value = '' })
 // As in Folder detail, keep selection-owned cards mounted. Select all skips hidden cards.
 const matching = computed(() => {
-  const needle = filter.value.trim().toLocaleLowerCase()
+  const needle = nameFilterKey(filter.value)
   if (!needle) return null
-  return new Set(visible.value.filter(work =>
-    workCardSearchFields(work).some(field => String(field ?? '').toLocaleLowerCase().includes(needle)),
-  ))
+  return new Set(visible.value.filter(work => workCardMatchesFilter(work, needle)))
 })
 const shortcuts = computed(() => {
   const counts = new Map<WorkStatus, number>()

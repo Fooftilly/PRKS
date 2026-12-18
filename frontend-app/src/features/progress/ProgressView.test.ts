@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { presentProgress, resetProgressSessionForTests } from './session'
@@ -93,6 +94,22 @@ describe('ProgressView', () => {
     await nextTick()
     expect(el.querySelector('input[type=search]')).toBeNull()
     expect(el.querySelector<HTMLElement>('[data-work-id="c"]')?.style.display).toBe('')
+  })
+
+  it('folds the filter the same way as every other name filter', async () => {
+    installBrowseChrome()
+    const el = host()
+    const rows = [
+      { id: 'a', title: 'Straße', status: 'Paused' },
+      { id: 'b', title: 'Survey', status: 'Paused' },
+    ]
+    presentProgress({ owner: owner(), host: el, status: 'Paused', rows, offlineCached: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('input[type=search]')!
+    input.value = 'STRASSE'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(el.querySelector<HTMLElement>('[data-work-id="a"]')!.style.display).toBe('')
+    expect(el.querySelector<HTMLElement>('[data-work-id="b"]')!.style.display).toBe('none')
   })
 
   it('renders each status, alphabetical cards, the file count, and the empty state', async () => {
