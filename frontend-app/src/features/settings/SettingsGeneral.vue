@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { t, type PlainMessageKey } from '../../i18n'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
@@ -15,7 +17,12 @@ const THEMES = [
 const theme = ref(window.prksReadStoredTheme?.() ?? 'system')
 const hints = ref(window.prksGetHintsEnabled?.() ?? true)
 const author = ref(typeof window.__prksAnnotationAuthor === 'string' ? window.__prksAnnotationAuthor : '')
-let authorDirty = false
+const authorState = ref<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+let confirmed = author.value
+let savedLocally = false
+let revision = 0
+let writing = false
+let queued = false
 let authorTimer = 0
 
 function commitTheme(next: string): void {
@@ -33,30 +40,62 @@ function toggleHints(): void {
 function onAuthorInput(event: Event): void {
   const el = event.target
   if (!(el instanceof HTMLInputElement)) return
+  if (author.value === el.value) return
   author.value = el.value
-  persistAuthor()
+  revision++
+  authorState.value = 'saving'
+  window.prksSetAnnotationAuthorCache?.(author.value.trim())
+  window.clearTimeout(authorTimer)
+  queued = false
+  authorTimer = window.setTimeout(saveAuthor, 450)
 }
 
-function persistAuthor(): void {
-  authorDirty = true
-  const trimmed = author.value.trim()
-  window.prksSetAnnotationAuthorCache?.(trimmed)
-  window.clearTimeout(authorTimer)
-  authorTimer = window.setTimeout(() => {
-    void window.prksPatchAppSettings?.({ annotation_author: trimmed }).catch((error: unknown) => {
-      console.warn(error)
-    })
-  }, 450)
+// Keep edits in order even when the next debounce expires before the last
+// response. The field retains the draft, while PDF creation uses the cache.
+async function saveAuthor(): Promise<void> {
+  if (writing) {
+    queued = true
+    return
+  }
+  const edit = revision
+  const next = author.value.trim()
+  writing = true
+  authorState.value = 'saving'
+  try {
+    if (!window.prksPatchAppSettings) throw new Error()
+    const answer = await window.prksPatchAppSettings({ annotation_author: next })
+    savedLocally = true
+    confirmed = answer && typeof answer === 'object' && 'annotation_author' in answer &&
+      typeof answer.annotation_author === 'string' ? answer.annotation_author.trim() : next
+    if (edit === revision) authorState.value = 'saved'
+  } catch {
+    if (edit === revision) authorState.value = 'failed'
+  } finally {
+    writing = false
+    window.prksSetAnnotationAuthorCache?.(edit === revision ? confirmed : author.value.trim())
+    if (queued) {
+      queued = false
+      void saveAuthor()
+    }
+  }
 }
 
 onMounted(async () => {
   try {
-    await window.prksLoadAppSettings?.()
+    const initial = await window.prksLoadAppSettings?.()
+    if (!savedLocally && initial && typeof initial === 'object' &&
+        'annotation_author' in initial && typeof initial.annotation_author === 'string') {
+      confirmed = initial.annotation_author.trim()
+    }
   } catch {
-    /* The field stays editable. The next change retries the patch. */
+    // The field stays editable even if the initial read failed.
   }
-  if (authorDirty) return
-  author.value = typeof window.__prksAnnotationAuthor === 'string' ? window.__prksAnnotationAuthor : ''
+  if (revision) {
+    window.prksSetAnnotationAuthorCache?.(authorState.value === 'saving' ? author.value.trim() : confirmed)
+    return
+  }
+  confirmed = typeof window.__prksAnnotationAuthor === 'string' ? window.__prksAnnotationAuthor : confirmed
+  author.value = confirmed
 })
 
 onBeforeUnmount(() => {
@@ -99,11 +138,22 @@ onBeforeUnmount(() => {
       type="text"
       class="prks-settings-text-input"
       autocomplete="name"
+      aria-describedby="prks-author-hint prks-author-status"
       :placeholder="t('settings.general.author.label')"
       @input="onAuthorInput"
       @change="onAuthorInput"
     >
-    <p class="prks-settings-hint">{{ t('settings.general.author.hint') }}</p>
+    <div id="prks-author-status" class="prks-preference-feedback" role="status">
+      <template v-if="authorState === 'failed'">
+        <PrksInlineMessage tone="error">{{ t('settings.general.author.failed') }}</PrksInlineMessage>
+        <PrksButton id="prks-author-retry" icon="rotate-ccw" @click="saveAuthor">{{ t('common.action.retry') }}</PrksButton>
+      </template>
+      <span v-else-if="authorState === 'saving'">{{ t('common.status.saving') }}</span>
+      <template v-else-if="authorState === 'saved'">
+        <PrksIcon name="check" size="nav" />{{ t('settings.general.author.saved') }}
+      </template>
+    </div>
+    <p id="prks-author-hint" class="prks-settings-hint">{{ t('settings.general.author.hint') }}</p>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-help-heading">
     <PrksSectionHeader id="prks-settings-help-heading">

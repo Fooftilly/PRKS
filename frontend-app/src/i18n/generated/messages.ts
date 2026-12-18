@@ -2234,9 +2234,11 @@ export interface MessageParams {
   'settings.export.title': never
   'settings.findSetting': never
   'settings.general.appearance': never
+  'settings.general.author.failed': never
   'settings.general.author.heading': never
   'settings.general.author.hint': never
   'settings.general.author.label': never
+  'settings.general.author.saved': never
   'settings.general.chooseTheme': never
   'settings.general.help.heading': never
   'settings.general.help.hints': never
