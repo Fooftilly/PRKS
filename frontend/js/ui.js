@@ -5787,8 +5787,9 @@ function prksSegmentedKeydown(event) {
     buttons[next].click();
 }
 
-function prksBindSegmentedHidden(hiddenId) {
-    const hidden = document.getElementById(hiddenId);
+/* Takes the hidden input itself where tiled panes repeat its id. */
+function prksBindSegmentedHidden(hiddenOrId) {
+    const hidden = typeof hiddenOrId === 'string' ? document.getElementById(hiddenOrId) : hiddenOrId;
     if (!hidden || hidden.dataset.prksSegBound === '1') return;
     const wrap = hidden.closest('.prks-segmented-wrap');
     const seg = wrap && wrap.querySelector('.prks-segmented');

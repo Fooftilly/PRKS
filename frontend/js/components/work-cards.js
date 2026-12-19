@@ -229,8 +229,8 @@ function prksBindWorkBrowseMode(root, options) {
         const seg = wrap.querySelector('.prks-segmented');
         if (!seg) return;
         if (typeof window.prksRefreshIcons === 'function') window.prksRefreshIcons(wrap);
-        if (hidden && typeof prksBindSegmentedHidden === 'function' && hidden.id) {
-            prksBindSegmentedHidden(hidden.id);
+        if (hidden && typeof prksBindSegmentedHidden === 'function') {
+            prksBindSegmentedHidden(hidden);
         }
         seg.querySelectorAll('.prks-segmented__btn').forEach((btn) => {
             btn.addEventListener('click', () => {
