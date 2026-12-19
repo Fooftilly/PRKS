@@ -512,6 +512,19 @@ class StorageTests(unittest.TestCase):
             collect_day(ci_stats._Reserved(Low(), 100), REPO, DAY,  # type: ignore[arg-type]
                         datetime(2026, 12, 18, 6, tzinfo=UTC), 10, 10)
 
+    def test_a_run_listing_cut_short_by_the_time_limit_stores_no_day(self):
+        class Fast:
+            usage = types.SimpleNamespace(total=0)
+            reader = types.SimpleNamespace(low=lambda floor: False)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                raise AssertionError(path)
+
+        reserved = ci_stats._Reserved(Fast(), 100, deadline=10, clock=lambda: 10.0)  # type: ignore[arg-type]
+        with self.assertRaises(ci_stats.Stopped):
+            collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC), 10, 10)
+        self.assertEqual(reserved.reached, "reading time over")
+
     def test_a_quota_reserve_keeps_the_days_already_collected(self):
         # (call that meets the reserve, whether it was still listing runs, days stored)
         for stop_at, listing, kept in ((2, True, ["2026-12-10.json"]), (1, True, []),
