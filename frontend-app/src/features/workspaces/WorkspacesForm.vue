@@ -8,7 +8,7 @@
  * owns the global next/previous workspace shortcut.
  */
 import { t } from '../../i18n'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { nameFilterKey } from '../name-filter'
@@ -204,6 +204,23 @@ function focusAfterListChange(at = 0): void {
   focusField(filter.value ? FILTER_ID : NAME_ID)
 }
 
+// A list change can remove the focused control (a filtered-out row, the filter itself).
+let held: HTMLElement | null = null
+
+function onFocusIn(event: FocusEvent): void {
+  held = event.target instanceof HTMLElement ? event.target : null
+}
+
+function onFocusOut(event: FocusEvent): void {
+  if (event.relatedTarget instanceof Node && !pane.value?.contains(event.relatedTarget)) held = null
+}
+
+onUpdated(() => {
+  if (!held || held.isConnected) return
+  held = null
+  if (!document.activeElement || document.activeElement === document.body) focusAfterListChange()
+})
+
 let unsubscribe = (): void => {}
 let boundButton: HTMLElement | null = null
 
@@ -265,6 +282,9 @@ useDialogLifecycle({
     focusField(FILTER_ID)
     return true
   },
+  closed: () => {
+    held = null
+  },
   opened: () => {
     filter.value = ''
     name.value = ''
@@ -281,7 +301,7 @@ useDialogLifecycle({
 </script>
 
 <template>
-  <div ref="pane" class="form-pane prks-workspaces">
+  <div ref="pane" class="form-pane prks-workspaces" @focusin="onFocusIn" @focusout="onFocusOut">
     <div class="prks-workspaces__save">
       <PrksField
         v-slot="{ labelledBy, describedBy }"
