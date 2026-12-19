@@ -112,10 +112,7 @@ function notesPreview(): HTMLElement | null {
 function viewTop(preview: HTMLElement): number {
   return preview.getBoundingClientRect().top + preview.clientTop
 }
-function positionAt(preview: HTMLElement): { node: Node; offset: number } | null {
-  const box = preview.getBoundingClientRect()
-  const x = box.left + preview.clientLeft + parseFloat(getComputedStyle(preview).paddingLeft) + 1
-  const y = viewTop(preview) + 1
+function caretAt(preview: HTMLElement, x: number, y: number): { node: Node; offset: number } | null {
   const caret = document.caretPositionFromPoint?.(x, y)
   const range = caret ? null : document.caretRangeFromPoint?.(x, y)
   const node = caret ? caret.offsetNode : range?.startContainer
@@ -132,6 +129,23 @@ function lineTop(node: Node, offset: number): number | null {
   const target = node.childNodes[offset] ?? node
   return (target instanceof Element ? target : target.parentElement)?.getBoundingClientRect().top ?? null
 }
+// Probe across the width: table cells side by side put different lines under the left edge.
+const PROBES = 8
+function topPosition(preview: HTMLElement): PreviewAnchor | null {
+  const box = preview.getBoundingClientRect()
+  const style = getComputedStyle(preview)
+  const left = box.left + preview.clientLeft + parseFloat(style.paddingLeft)
+  const width = preview.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  const top = viewTop(preview)
+  let best: PreviewAnchor | null = null
+  for (let probe = 0; probe < PROBES; probe += 1) {
+    const at = caretAt(preview, left + 1 + (width - 2) * probe / PROBES, top + 1)
+    const line = at && lineTop(at.node, at.offset)
+    if (!at || line == null) continue
+    if (!best || Math.abs(line - top) < Math.abs(best.delta)) best = { ...at, delta: line - top }
+  }
+  return best
+}
 watch(writing, () => {
   previewAnchor = null
   const preview = notesPreview()
@@ -141,10 +155,7 @@ watch(writing, () => {
     previewAnchor = previewPlaced.anchor
     return
   }
-  const at = positionAt(preview)
-  const top = at && lineTop(at.node, at.offset)
-  if (!at || top == null) return
-  previewAnchor = { ...at, delta: top - viewTop(preview) }
+  previewAnchor = topPosition(preview)
 }, { flush: 'pre' })
 watch(writing, () => {
   const kept = previewAnchor
