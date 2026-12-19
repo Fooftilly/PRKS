@@ -4,7 +4,6 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
-import I18nText from '../../i18n/I18nText'
 import type { ProcessingQueueState } from './queue'
 
 const props = defineProps<{ state: ProcessingQueueState }>()
@@ -39,6 +38,11 @@ watch(groupUploads, grouped => {
   if (!grouped && expanded.value === 'queued') expanded.value = null
 })
 
+function review(id: string): void {
+  expanded.value = null
+  emit('choose', id)
+}
+
 function toggle(group: 'imported' | 'queued'): void {
   expanded.value = expanded.value === group ? null : group
 }
@@ -64,13 +68,13 @@ function toggle(group: 'imported' | 'queued'): void {
             <strong>{{ note.filename }}</strong> · {{ note.message() }}
           </li>
           <li v-for="item in errors" :key="item.id" class="activity-error">
-            <PrksButton variant="ghost" icon="arrow-right" :data-activity-error="item.id" @click="emit('choose', item.id)">
+            <PrksButton variant="ghost" icon="arrow-right" :data-activity-error="item.id" @click="review(item.id)">
               {{ item.original_filename }}
             </PrksButton>
             {{ state.errors[item.id]?.() }}
           </li>
           <li v-for="(row, index) in duplicates" :key="row.id + ':' + index" class="activity-duplicate" data-processing-upload-state="done">
-            <PrksButton v-if="loaded.has(row.id)" variant="ghost" icon="copy" @click="emit('choose', row.id)">
+            <PrksButton v-if="loaded.has(row.id)" variant="ghost" icon="copy" @click="review(row.id)">
               {{ row.name }}
             </PrksButton>
             <strong v-else>{{ row.name }}</strong>
@@ -84,7 +88,7 @@ function toggle(group: 'imported' | 'queued'): void {
                 >{{ t('processing.queue.mergeIntoButton') }}</PrksButton>
               </template>
               <template v-for="other in row.matches.items" :key="other.id">
-                <PrksButton v-if="loaded.has(other.id)" variant="ghost" @click="emit('choose', other.id)">{{ other.original_filename }}</PrksButton>
+                <PrksButton v-if="loaded.has(other.id)" variant="ghost" @click="review(other.id)">{{ other.original_filename }}</PrksButton>
                 <span v-else>{{ other.original_filename }}</span>
               </template>
               <span v-if="row.matches.more_items || row.matches.more_works">{{ t('processing.queue.andMore') }}</span>
@@ -112,10 +116,10 @@ function toggle(group: 'imported' | 'queued'): void {
         <li v-for="(note, index) in queued" :key="index" data-processing-upload-state="done">
           <PrksButton
             variant="ghost" :data-activity-file="note.itemId" :aria-label="t('processing.queue.reviewFile', { file: note.filename })"
-            @click="emit('choose', note.itemId!)"
+            @click="review(note.itemId!)"
           >
             <span>{{ note.filename }}</span>
-            <small>{{ note.message() }}</small>
+            <small :class="{ 'prks-sr-only': groupUploads && !note.alreadyQueued }">{{ note.message() }}</small>
             <PrksIcon name="chevronRight" size="nav" />
           </PrksButton>
         </li>
@@ -125,9 +129,13 @@ function toggle(group: 'imported' | 'queued'): void {
       v-if="state.imported.length" v-show="!groupImports || expanded === 'imported'"
       :id="importedId" class="activity-results" data-processing-imported aria-live="polite"
     >
-      <I18nText v-for="done in state.imported" :key="done.itemId" tag="li" keypath="processing.queue.imported">
-        <template #work><a :href="`#/works/${encodeURIComponent(done.workId)}`">{{ done.filename || t('processing.queue.theWork') }}</a></template>
-      </I18nText>
+      <li v-for="done in state.imported" :key="done.itemId">
+        <a :href="`#/works/${encodeURIComponent(done.workId)}`">
+          <PrksIcon name="check" size="nav" />
+          <span>{{ groupImports ? done.filename || t('processing.queue.theWork') : t('processing.queue.imported', { work: done.filename || t('processing.queue.theWork') }) }}</span>
+          <PrksIcon name="arrowRight" size="nav" />
+        </a>
+      </li>
     </ul>
   </div>
 </template>
@@ -153,7 +161,7 @@ function toggle(group: 'imported' | 'queued'): void {
 .activity-attention, .activity-controls { margin-block: var(--space-xs); }
 .activity-attention ul, .activity-results {
   overflow: auto;
-  max-height: min(35dvh, 16rem);
+  max-height: min(40dvh, 18rem);
 }
 .activity-attention li { padding-inline: var(--space-sm); }
 .activity-error { background: var(--danger-soft); color: var(--text-danger); padding-block: var(--space-xs); }
@@ -174,6 +182,12 @@ function toggle(group: 'imported' | 'queued'): void {
   display: inline-flex;
   align-items: center;
   color: var(--accent-text);
+}
+.activity-results a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
 }
 .activity-results :deep(.prks-btn) {
   display: grid;

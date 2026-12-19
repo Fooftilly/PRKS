@@ -67,7 +67,7 @@
     "upload": "Upload PDFs",
     "pickerLabel": "Choose PDFs to upload",
     "drop": "Drop PDFs here, or use Upload PDFs. Items wait here, outside search and the graph, until you import them.",
-    "queuedFiles": "Queued ({{count}})",
+    "queuedFiles": "Uploaded ({{count}})",
     "importedFiles": "Imported ({{count}})",
     "reviewFile": "Review {{file}}",
     "needsAttention": "Needs attention ({{count}})",
