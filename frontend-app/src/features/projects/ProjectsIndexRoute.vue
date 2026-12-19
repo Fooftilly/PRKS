@@ -14,7 +14,7 @@ import { PROJECT_STATES, type ProjectState, type ProjectSummary } from '../../ap
 import { useConnected } from './connected'
 import type { ProjectIntents } from './intents'
 import { useProjectsList } from './records'
-import { matchesProject, projectEditorDomId, projectHref, projectStateLabel, projectSummaryMeta } from './view'
+import { matchesProject, projectEditorDomId, rankProjects, projectHref, projectStateLabel, projectSummaryMeta } from './view'
 
 const props = defineProps<{
   intents: ProjectIntents
@@ -65,9 +65,9 @@ const {
   openSingleMatch,
 } = useResearchIndexList<ProjectSummary>({
   icon: 'telescope',
-  filter: (items, query) => items.filter((item) =>
+  filter: (items, query) => rankProjects(items.filter((item) =>
     (selectedState.value === 'all' || item.state === selectedState.value) && matchesProject(item, query),
-  ),
+  ), query),
   items: projects,
   unavailable: computed(() => false),
   generation: computed(() => props.generation),
