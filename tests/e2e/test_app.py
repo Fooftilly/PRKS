@@ -4423,6 +4423,38 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         )
         self.assertLessEqual(hidden, 0, "the opening words of the first bullet stay in view")
 
+    def test_leaving_notes_only_keeps_the_visible_line_of_a_paragraph_with_line_breaks(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const long = 'wrapped research note text '.repeat(11);
+              cm.setValue(Array.from({ length: 78 }, (_, i) => 'Line ' + (i + 1) + ' ' + (i < 12 ? long : 'short')).join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        line_top = """(el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const at = node.data.indexOf('Line 18 ');
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            return range.getClientRects()[0].top - el.getBoundingClientRect().top - el.clientTop;
+          }
+          return null;
+        }"""
+        self.assertEqual(preview.evaluate("el => el.querySelectorAll('p').length"), 1, "one paragraph with line breaks")
+        preview.evaluate("(el, lineTop) => { el.scrollTop += eval(lineTop)(el) - 6; }", line_top)
+        before = preview.evaluate(line_top)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertAlmostEqual(preview.evaluate(line_top), before, delta=1)
+
     def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
         page = self._open_notes()
         page.evaluate(

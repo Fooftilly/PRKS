@@ -99,66 +99,60 @@ watch(writing, () => {
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
 
-// Markdown Preview scrolls on its own, so it keeps its top visible block the same way.
-// Lists, quotes and tables rewrap item by item, so the anchor is the innermost block
-// at the top, named by its child index at each level.
-// `gap` keeps a top that sits in the margin above the block.
-interface PreviewAnchor { path: number[]; fraction: number; gap: number }
+// Markdown Preview scrolls on its own, so it keeps the text position at its top the same
+// way. Single line breaks, list items and sublists all rewrap differently, so the anchor is
+// the character at the top left, with the distance from the viewport top to its line.
+interface PreviewAnchor { node: Node; offset: number; delta: number }
 let previewAnchor: PreviewAnchor | null = null
 let previewPlaced: { anchor: PreviewAnchor; top: number; generation: number | undefined } | null = null
 function notesPreview(): HTMLElement | null {
   const wrap = field.value?.closest('.work-notes-editor-wrap')
   return wrap?.querySelector<HTMLElement>('.editor-preview-active, .editor-preview-active-side') ?? null
 }
-function blockTop(preview: HTMLElement, block: Element): number {
-  return block.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop
+function viewTop(preview: HTMLElement): number {
+  return preview.getBoundingClientRect().top + preview.clientTop
 }
-// Text of the block itself, such as a bullet's words before its sublist.
-function contentBefore(block: Element, child: Element): boolean {
-  for (const node of Array.from(block.childNodes)) {
-    if (node === child) return false
-    if (node.nodeType === Node.TEXT_NODE ? node.textContent?.trim() : node instanceof Element && getComputedStyle(node).display === 'inline') return true
-  }
-  return false
+function positionAt(preview: HTMLElement): { node: Node; offset: number } | null {
+  const box = preview.getBoundingClientRect()
+  const x = box.left + preview.clientLeft + parseFloat(getComputedStyle(preview).paddingLeft) + 1
+  const y = viewTop(preview) + 1
+  const caret = document.caretPositionFromPoint?.(x, y)
+  const range = caret ? null : document.caretRangeFromPoint?.(x, y)
+  const node = caret ? caret.offsetNode : range?.startContainer
+  const offset = caret ? caret.offset : range?.startOffset ?? 0
+  return node && preview.contains(node) ? { node, offset } : null
 }
-function topBlock(preview: HTMLElement, top: number): { path: number[]; block: Element } | null {
-  const path: number[] = []
-  let block: Element = preview
-  for (;;) {
-    const index = Array.from(block.children).findIndex((el) =>
-      getComputedStyle(el).display !== 'inline' && blockTop(preview, el) + el.getBoundingClientRect().height > top)
-    if (index < 0) break
-    const child = block.children[index]
-    if (blockTop(preview, child) > top && contentBefore(block, child)) break
-    path.push(index)
-    block = child
+function lineTop(node: Node, offset: number): number | null {
+  if (node instanceof Text) {
+    const range = document.createRange()
+    range.setStart(node, Math.min(offset, node.length))
+    range.setEnd(node, Math.min(offset + 1, node.length))
+    return range.getClientRects()[0]?.top ?? null
   }
-  return path.length ? { path, block } : null
+  const target = node.childNodes[offset] ?? node
+  return (target instanceof Element ? target : target.parentElement)?.getBoundingClientRect().top ?? null
 }
 watch(writing, () => {
   previewAnchor = null
   const preview = notesPreview()
   if (!preview) return
-  const top = preview.scrollTop
-  if (previewPlaced && previewPlaced.top === top && previewPlaced.generation === notesCodeMirror()?.changeGeneration()) {
+  if (previewPlaced && previewPlaced.top === preview.scrollTop && preview.contains(previewPlaced.anchor.node) &&
+    previewPlaced.generation === notesCodeMirror()?.changeGeneration()) {
     previewAnchor = previewPlaced.anchor
     return
   }
-  const found = topBlock(preview, top)
-  if (!found) return
-  const height = found.block.getBoundingClientRect().height
-  const into = top - blockTop(preview, found.block)
-  previewAnchor = { path: found.path, fraction: height > 0 && into > 0 ? into / height : 0, gap: Math.min(0, into) }
+  const at = positionAt(preview)
+  const top = at && lineTop(at.node, at.offset)
+  if (!at || top == null) return
+  previewAnchor = { ...at, delta: top - viewTop(preview) }
 }, { flush: 'pre' })
 watch(writing, () => {
   const kept = previewAnchor
   previewAnchor = null
   const preview = notesPreview()
-  if (!kept || !preview) return
-  let block: Element | undefined = preview
-  for (const index of kept.path) block = block?.children[index]
-  if (!block) return
-  preview.scrollTop = Math.ceil(blockTop(preview, block) + kept.fraction * block.getBoundingClientRect().height + kept.gap)
+  const top = kept && preview?.contains(kept.node) ? lineTop(kept.node, kept.offset) : null
+  if (!kept || !preview || top == null) return
+  preview.scrollTop = Math.ceil(preview.scrollTop + top - viewTop(preview) - kept.delta)
   previewPlaced = { anchor: kept, top: preview.scrollTop, generation: notesCodeMirror()?.changeGeneration() }
 }, { flush: 'post' })
 
