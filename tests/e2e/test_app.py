@@ -27,6 +27,7 @@ from tests.e2e.fixtures import (
 from tests.e2e.harness import (
     AppServer,
     FixtureServer,
+    PageCollector,
     open_app_page,
     profile_e2e_phase,
     require_chromium,
@@ -1287,6 +1288,2692 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         )
 
 
+class FolderPanelFilingTests(_BrowserE2E):
+    @staticmethod
+    def _seed_filing(root, work_a_in="source"):
+        from backend.domain.organization import folder_commands
+        from tests.e2e import fixtures
+
+        ids = seed_library(root)
+        db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+        ctx = fixtures.current_context()
+
+        def folder(title, parent=None):
+            return folder_commands.create(db.database, ctx, title, "", parent)
+
+        field = folder("Field studies")
+        folder("Annual marsh survey", field)
+        ids["destination"] = folder("Marsh", field)
+        folder("Water quality", ids["destination"])
+        ids["source"] = folder("Estuary", field)
+        folder("Marsh plots", ids["source"])
+        folder_commands.file_work(db.database, ctx, ids[work_a_in], ids["work_a"])
+        ids["strasse"] = folder("Straße")
+        return ids
+
+    @staticmethod
+    def _seed_work_a_in_marsh(root):
+        return FolderPanelFilingTests._seed_filing(root, work_a_in="destination")
+
+    def test_work_folder_browse_and_select(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator("#prks-work-folder-edit-btn").click()
+        search = page.locator("#prks-work-folder-search")
+        search.click()
+        results = page.locator("#prks-work-folder-results .folder-choice")
+        results.filter(has_text="Annual marsh survey").wait_for()
+        self.assertEqual(search.input_value(), "")
+        search.fill("marsh")
+        results.first.locator("strong", has_text=re.compile("^Marsh$")).wait_for()
+        search.press("Enter")
+        target = page.locator("#prks-work-folder-id")
+        self.assertEqual(target.input_value(), server.ids["destination"])
+        self.assertEqual(page.locator("#prks-work-folder-search-selection").inner_text(), "Field studies")
+        self.assertTrue(page.locator("#prks-work-folder-set-btn").is_enabled())
+        page.locator(".prks-work-folder-card .folder-picker__clear").click()
+        self.assertEqual(target.input_value(), "")
+        self.assertTrue(page.locator("#prks-work-folder-set-btn").is_disabled())
+        self.assertEqual(page.locator(".prks-work-folder-card a").first.get_attribute("href"),
+                         "#/folders/" + server.ids["source"])
+
+    def test_move_folder_picks_an_exact_destination_without_moving_on_enter(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-parent-edit-btn").click()
+        search = page.locator("#prks-folder-parent-search")
+        search.wait_for()
+        self.assertEqual(search.input_value(), "")
+        search.fill("marsh")
+        results = page.locator("#prks-folder-parent-results .folder-choice")
+        results.first.locator("strong", has_text=re.compile("^Marsh$")).wait_for()
+        self.assertEqual(results.first.locator(".meta-row").inner_text(), "Field studies")
+        self.assertEqual(results.filter(has_text="Marsh plots").count(), 0)
+        page.evaluate(
+            """() => {
+                // Save reloads the page, so the record outlives this window.
+                const patch = window.patchFolder;
+                sessionStorage.setItem('__moves', '[]');
+                window.patchFolder = (id, fields, ...rest) => {
+                    if (fields && 'parent_id' in fields) {
+                        const moves = JSON.parse(sessionStorage.getItem('__moves'));
+                        sessionStorage.setItem('__moves', JSON.stringify([...moves, fields.parent_id]));
+                    }
+                    return patch(id, fields, ...rest);
+                };
+            }"""
+        )
+        search.press("Enter")
+        self.assertEqual(page.locator("#prks-folder-parent-id").input_value(), server.ids["destination"])
+        self.assertTrue(page.locator("#prks-folder-parent-save-btn").is_enabled())
+        self.assertEqual(page.evaluate("() => JSON.parse(sessionStorage.getItem('__moves'))"), [])
+        page.locator("#prks-folder-parent-edit-wrap .folder-picker__clear").click()
+        self.assertEqual(page.locator("#prks-folder-parent-id").input_value(), "")
+        self.assertTrue(page.locator("#prks-folder-parent-save-btn").is_disabled())
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        search.fill("marsh")
+        results.first.locator("strong", has_text=re.compile("^Marsh$")).click()
+        page.locator("#prks-folder-parent-save-btn").click()
+        parent = page.locator("#panel-content").get_by_role("link", name="Marsh", exact=True)
+        parent.wait_for()
+        self.assertEqual(parent.get_attribute("href"), "#/folders/" + server.ids["destination"])
+        self.assertEqual(page.evaluate("() => JSON.parse(sessionStorage.getItem('__moves'))"), [server.ids["destination"]])
+
+    def test_folder_library_in_a_secondary_pane_beside_the_library_searches_and_clears(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.set_viewport_size({"width": 1600, "height": 900})
+        page.evaluate("() => prksNavigate('#/folders')")
+        library_filter = page.locator("#main-content #prks-folder-library-search")
+        library_filter.fill("Marsh")
+        page.evaluate("id => prksNavigate('#/folders/' + id, { target: 'tile' })", server.ids["source"])
+        page.wait_for_function("() => !!window.prksWorkspaceSnapshot()?.secondaryTree?.tabId")
+        page.evaluate("() => window.prksWorkspaceFocusTab(window.prksWorkspaceSnapshot().secondaryTree.tabId)")
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        search.fill("E2E")
+        page.locator("#prks-folder-library-results .folder-choice", has_text=WORK_B_TITLE).wait_for()
+        page.locator("#prks-folder-library-add-search + .folder-picker__clear").click()
+        self.assertTrue(search.evaluate("el => el === document.activeElement && !el.value"))
+        self.assertEqual(page.locator("#prks-folder-library-results .folder-choice").count(), 0)
+        self.assertEqual(library_filter.input_value(), "Marsh")
+
+    def test_folder_library_shows_current_file_matches_only(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        current.get_by_text("In this folder", exact=False).first.wait_for()
+        self.assertEqual(current.locator("button").count(), 0)
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        add.wait_for()
+        search.press("ArrowDown")
+        self.assertTrue(add.evaluate("el => el === document.activeElement"))
+        search.fill("Research")
+        self.assertEqual(add.count(), 0)
+        current.wait_for()
+        page.locator("#prks-folder-library-add-search + .folder-picker__clear").click()
+        self.assertTrue(search.evaluate("el => el === document.activeElement && !el.value"))
+        self.assertEqual(results.locator(".folder-choice").count(), 0)
+
+    def test_folder_library_results_close_on_escape_and_blur(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        search.fill("E2E")
+        add.wait_for()
+        search.press("ArrowDown")
+        page.keyboard.press("Escape")
+        results.locator(".folder-choice").first.wait_for(state="detached")
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        # A search restarted by the returning focus would show Loading at once.
+        self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "")
+        self.assertTrue(page.locator("#prks-folder-library-add-search").is_visible())
+
+        search.fill("E2ER")
+        search.fill("E2E")
+        add.wait_for()
+        results.locator(".folder-choice").first.locator(".folder-choice__label").click()
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        self.assertTrue(add.is_visible())
+        page.keyboard.press("Shift+Tab")
+        results.locator(".folder-choice").first.wait_for(state="detached")
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+
+    def test_folder_library_results_close_when_focus_leaves_during_a_failed_filing(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        page.evaluate(
+            """() => {
+                window.addWorkToFolder = () => new Promise((_resolve, reject) => {
+                    window.__failFiling = () => reject(new Error('Filing refused'));
+                });
+            }"""
+        )
+        search.fill("E2E")
+        add.click()
+        page.wait_for_function("() => typeof window.__failFiling === 'function'")
+        # A pointer press keeps focus in the search, as in browsers that never focus a pressed button.
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Shift+Tab")
+        self.assertTrue(add.is_visible())
+        page.evaluate("() => window.__failFiling()")
+        results.locator(".folder-choice").first.wait_for(state="detached")
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "Filing refused")
+
+    def test_folder_library_results_show_a_pending_filing(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        # The server keeps Work B unfiled while its filing waits in the durable queue.
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search.fill("E2E")
+            old_search = search.element_handle()
+            row.get_by_role("button", name=re.compile("^Add")).click()
+            # The refresh after a filing replaces the whole panel, the search included.
+            page.wait_for_function("el => !el.isConnected", arg=old_search)
+            search.wait_for()
+            search.fill("E2E")
+            row.get_by_text("In this folder").wait_for()
+            self.assertEqual(row.get_by_role("button").count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_work_folder_enter_creates_the_typed_folder_when_nothing_matches(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.locator("#prks-work-folder-edit-btn").click()
+        search = page.locator("#prks-work-folder-search")
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create", has_text="Tidal channels").wait_for()
+        search.press("Enter")
+        wait_for_async(
+            page,
+            """async id => {
+                const work = await (await prksRequest('/api/works/' + encodeURIComponent(id))).json();
+                const folders = await (await prksRequest('/api/folders')).json();
+                return folders.find(f => f.id === work.folder_id)?.title === 'Tidal channels';
+            }""",
+            arg=server.ids["work_a"],
+            message="Enter did not file the Work in the new folder",
+        )
+
+    def test_work_folder_enter_picks_the_empty_uncategorized_folder_the_library_hides(self):
+        def seed(root):
+            from backend.domain.organization import folder_commands
+            from tests.e2e import fixtures
+
+            ids = self._seed_filing(root)
+            db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+            ids["uncategorized"] = folder_commands.ensure_uncategorized(db.database, fixtures.current_context())
+            return ids
+
+        server, page, _collector = self._start_app(seed_fn=seed)
+        page.evaluate("() => { void prksNavigate('#/folders') }")
+        page.locator("#main-content a[href='#/folders/%s']" % server.ids["destination"]).first.wait_for()
+        self.assertEqual(page.locator("a[href='#/folders/%s']" % server.ids["uncategorized"]).count(), 0)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.locator("#prks-work-folder-edit-btn").click()
+        search = page.locator("#prks-work-folder-search")
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search.fill("Uncategorized")
+        results = page.locator("#prks-work-folder-results")
+        results.locator(".folder-choice strong", has_text=re.compile("^Uncategorized$")).wait_for()
+        self.assertEqual(results.locator(".result-item--create").count(), 0)
+        search.press("Enter")
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["uncategorized"])
+        self.assertEqual(page.evaluate("""async () => (await prksReadDurableOperations() || [])
+            .filter(op => op.operation === 'CREATE_FOLDER').length"""), 0)
+
+    def test_library_lists_a_new_uncategorized_that_holds_a_pending_filing(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+            page.locator("#prks-work-folder-edit-btn").click()
+            search = page.locator("#prks-work-folder-search")
+            page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+            search.fill("Uncategorized")
+            page.locator("#prks-work-folder-results .result-item--create", has_text="Uncategorized").wait_for()
+            search.press("Enter")
+            folder_id = wait_for_async(
+                page,
+                """async () => {
+                    const ops = await prksReadDurableOperations() || [];
+                    const create = ops.find(op => op.operation === 'CREATE_FOLDER');
+                    return create && ops.some(op => op.operation === 'SET_WORK_FOLDER' &&
+                        op.payload.folder_id === create.entity_id) && create.entity_id;
+                }""",
+                message="the create and its filing were not queued",
+            )
+            page.evaluate("() => { void prksNavigate('#/folders') }")
+            page.locator("#main-content a[href='#/folders/%s']" % folder_id).first.wait_for()
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_library_tree_shows_a_folder_moved_into_the_empty_uncategorized(self):
+        def seed(root):
+            from backend.domain.organization import folder_commands
+            from tests.e2e import fixtures
+
+            ids = self._seed_filing(root)
+            db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+            ctx = fixtures.current_context()
+            ids["uncategorized"] = folder_commands.ensure_uncategorized(db.database, ctx)
+            ids["notes"] = folder_commands.create(db.database, ctx, "Loose notes", "", None)
+            return ids
+
+        server, page, _collector = self._start_app(seed_fn=seed)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.evaluate("ids => patchFolder(ids.notes, { parent_id: ids.uncategorized })", server.ids)
+            page.evaluate("() => { void prksNavigate('#/folders') }")
+            tree = page.locator("[data-prks-folder-tree-host]")
+            branch = tree.locator(".prks-folder-tree__branch[data-folder-id='%s']" % server.ids["uncategorized"])
+            branch.locator("a[href='#/folders/%s']" % server.ids["notes"]).wait_for(state="attached")
+            self.assertEqual(
+                tree.locator("[data-folder-id='%s'] > .prks-folder-tree__toggle" % server.ids["uncategorized"]).count(), 1)
+            page.locator("#main-content #prks-folder-library-search").fill("Loose")
+            tree.locator("a[href='#/folders/%s']" % server.ids["notes"]).wait_for()
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_work_folder_creates_nothing_until_the_catalogue_reads(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.evaluate(
+            """() => {
+                const read = window.fetchFolders;
+                window.__restoreFolders = () => { window.fetchFolders = read; };
+                window.fetchFolders = async (options = {}) => {
+                    if (options.requireAvailable) throw new Error('Folder catalogue is unavailable.');
+                    return [];
+                };
+                const create = window.createFolder;
+                window.__creates = 0;
+                window.createFolder = (...args) => { window.__creates += 1; return create(...args); };
+            }"""
+        )
+        page.locator("#prks-work-folder-edit-btn").click()
+        search = page.locator("#prks-work-folder-search")
+        status = page.locator("#prks-work-folder-status")
+        results = page.locator("#prks-work-folder-results")
+        status.filter(has_text="Could not load folders.").wait_for()
+        search.fill("Marsh")
+        search.press("Enter")
+        self.assertEqual(status.text_content(), "Could not load folders.")
+        self.assertEqual(results.locator(".result-item").count(), 0)
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
+        # A keyboard Retry that fails again keeps the place and says so.
+        retry = page.locator("#panel-content").get_by_role("button", name="Retry")
+        retry.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.activeElement?.id === 'prks-work-folder-search'")
+        retry.and_(page.locator(":enabled")).wait_for()
+        self.assertEqual(status.text_content(), "Could not load folders.")
+        page.evaluate("() => window.__restoreFolders()")
+        retry.focus()
+        page.keyboard.press("Enter")
+        retry.wait_for(state="detached")
+        self.assertEqual(status.text_content(), "")
+        self.assertEqual(page.evaluate("() => document.activeElement?.id"), "prks-work-folder-search")
+        self.assertEqual(search.input_value(), "Marsh")
+        results.locator(".folder-choice", has_text="Field studies").first.wait_for()
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["destination"])
+        self.assertEqual(page.evaluate("() => window.__creates"), 0)
+
+    def test_work_folder_sets_the_created_folder_after_its_filing_failed(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.evaluate(
+            """() => {
+                const create = window.createFolder;
+                window.__creates = [];
+                window.createFolder = (...args) => create(...args).then(id => { window.__creates.push(id); return id; });
+                const file = window.patchWorkFolder;
+                window.__filings = [];
+                window.patchWorkFolder = (workId, folderId, ...rest) => {
+                    window.__filings.push(folderId);
+                    if (window.__filings.length === 1) return Promise.reject(new Error('Filing refused'));
+                    return file(workId, folderId, ...rest);
+                };
+            }"""
+        )
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.locator("#prks-work-folder-status", has_text="Folder created. Could not set it.").wait_for()
+        created = page.evaluate("() => window.__creates")
+        self.assertEqual(len(created), 1)
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), created[0])
+        page.locator("#prks-work-folder-set-btn").click()
+        wait_for_async(
+            page,
+            """async id => {
+                const work = await (await prksRequest('/api/works/' + encodeURIComponent(id))).json();
+                const folders = await (await prksRequest('/api/folders')).json();
+                return folders.find(f => f.id === work.folder_id)?.title === 'Tidal channels';
+            }""",
+            arg=server.ids["work_a"],
+            message="Set folder did not file the Work in the created folder",
+        )
+        self.assertEqual(page.evaluate("() => window.__creates"), created)
+        self.assertEqual(page.evaluate("() => window.__filings"), created * 2)
+
+    def test_work_folder_enter_picks_a_folder_whose_name_folds_to_the_query(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.evaluate(
+            """() => {
+                const create = window.createFolder;
+                window.__creates = 0;
+                window.createFolder = (...args) => { window.__creates += 1; return create(...args); };
+            }"""
+        )
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        results = page.locator("#prks-work-folder-results")
+        search.fill("STRASSE")
+        results.locator(".folder-choice", has_text="Straße").wait_for()
+        self.assertEqual(results.locator(".result-item--create").count(), 0)
+        search.press("Enter")
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["strasse"])
+        self.assertEqual(page.evaluate("() => window.__creates"), 0)
+
+    def test_work_folder_offers_no_create_while_the_pending_changes_cannot_be_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+            pending = page.evaluate("() => createFolder('Tidal', '')")
+            # The server list lacks the pending folder; only the queue holds it.
+            page.evaluate(
+                """() => {
+                    const store = prksSync.store;
+                    const list = store.listOperations.bind(store);
+                    window.__failOperations = true;
+                    store.listOperations = () => window.__failOperations
+                        ? Promise.reject(new Error('Operations read aborted'))
+                        : list();
+                }"""
+            )
+            page.locator("#prks-work-folder-edit-btn").click()
+            status = page.locator("#prks-work-folder-status")
+            status.filter(has_text="Could not load folders.").wait_for()
+            search = page.locator("#prks-work-folder-search")
+            search.fill("Tidal")
+            results = page.locator("#prks-work-folder-results")
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
+            search.press("Enter")
+            page.evaluate("() => { window.__failOperations = false; }")
+            retry = page.get_by_role("button", name="Retry")
+            retry.click()
+            retry.wait_for(state="detached")
+            search.focus()
+            results.locator(".folder-choice strong", has_text=re.compile("^Tidal$")).wait_for()
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), pending)
+            creates = page.evaluate(
+                "async () => (await prksDurableOperationsOrNone() || [])"
+                ".filter(op => op.operation === 'CREATE_FOLDER').length"
+            )
+            self.assertEqual(creates, 1)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    @staticmethod
+    def _seed_filing_with_tidal(root):
+        from backend.domain.organization import folder_commands
+        from tests.e2e import fixtures
+
+        ids = FolderPanelFilingTests._seed_filing(root)
+        db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+        ids["tidal"] = folder_commands.create(db.database, fixtures.current_context(), "Tidal", "", None)
+        return ids
+
+    def test_work_folder_drops_a_create_that_sync_refuses_during_the_catalogue_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing_with_tidal)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+            # The server already holds a root "Tidal", so this create is refused TITLE_TAKEN.
+            refused = page.evaluate("() => createFolder('Tidal', '')")
+            # Hold the editor's catalogue read: the list read that follows its strict queue read.
+            page.evaluate(
+                """() => {
+                    const strict = window.prksReadDurableOperations;
+                    const read = window.prksOfflineReadList;
+                    let armed = false;
+                    window.prksReadDurableOperations = (...args) => strict(...args).then(ops => {
+                        window.prksReadDurableOperations = strict;
+                        armed = true;
+                        return ops;
+                    });
+                    window.prksOfflineReadList = (key, ...rest) => {
+                        if (!armed || key !== PRKS_FOLDERS_LIST_KEY) return read(key, ...rest);
+                        window.prksOfflineReadList = read;
+                        const answer = read(key, ...rest);
+                        return new Promise(resolve => { window.__deliverList = () => answer.then(resolve); });
+                    };
+                }"""
+            )
+            page.locator("#prks-work-folder-edit-btn").click()
+            page.wait_for_function("() => typeof window.__deliverList === 'function'")
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                """async id => (await prksDurableOperationsOrNone() || [])
+                    .some(op => op.op_id && op.entity_id === id && op.status === 'conflict')""",
+                arg=refused,
+                message="sync never refused the duplicate create",
+            )
+            # The refusal is this test's own.
+            conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+            collector.console_errors.remove(conflict)
+            page.evaluate("() => window.__deliverList()")
+            search = page.locator("#prks-work-folder-search")
+            page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+            search.fill("Tidal")
+            results = page.locator("#prks-work-folder-results")
+            exact = results.locator(".folder-choice strong", has_text=re.compile("^Tidal$"))
+            exact.first.wait_for()
+            self.assertEqual(exact.count(), 1)
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), server.ids["tidal"])
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_work_folder_drops_a_create_that_sync_refuses_during_the_filing_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        # Another client creates "Tidal" after this editor read the catalogue.
+        tidal = page.evaluate(
+            """async () => (await (await prksRequest('/api/folders', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: 'Tidal', parent_id: null }),
+            })).json()).id"""
+        )
+        page.evaluate(
+            """() => {
+                const observed = window.prksAcknowledgedWorkFolder;
+                window.prksAcknowledgedWorkFolder = (...args) => {
+                    window.prksAcknowledgedWorkFolder = observed;
+                    return new Promise(resolve => { window.__releaseObserved = () => resolve(observed(...args)); });
+                };
+            }"""
+        )
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search = page.locator("#prks-work-folder-search")
+            search.fill("Tidal")
+            page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("Enter")
+            page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
+            refused = page.evaluate(
+                """async () => (await prksReadDurableOperations()).find(op => op.operation === 'CREATE_FOLDER').entity_id"""
+            )
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                """async id => (await prksDurableOperationsOrNone() || [])
+                    .some(op => op.entity_id === id && op.status === 'conflict')""",
+                arg=refused,
+                message="sync never refused the duplicate create",
+            )
+            conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+            collector.console_errors.remove(conflict)
+            page.evaluate("() => window.__releaseObserved()")
+            page.locator("#prks-work-folder-status", has_text="Could not create folder.").wait_for()
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
+            search.fill("Tidal")
+            results = page.locator("#prks-work-folder-results")
+            results.locator(".folder-choice strong", has_text=re.compile("^Tidal$")).first.wait_for()
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
+            search.press("ArrowDown")
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), tidal)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def _open_work_folder_editor_before_tidal(self, page, server):
+        """Open Work A's folder editor, then let another client create "Tidal"."""
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        return page.evaluate(
+            """async () => (await (await prksRequest('/api/folders', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: 'Tidal', parent_id: null }),
+            })).json()).id"""
+        )
+
+    @staticmethod
+    def _wait_for_create_refusal(page, collector):
+        refused = page.evaluate(
+            """async () => (await prksReadDurableOperations()).find(op => op.operation === 'CREATE_FOLDER').entity_id"""
+        )
+        wait_for_async(
+            page,
+            """async id => (await prksDurableOperationsOrNone() || [])
+                .some(op => op.entity_id === id && op.status === 'conflict')""",
+            arg=refused,
+            message="sync never refused the duplicate create",
+        )
+        conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+        collector.console_errors.remove(conflict)
+        return refused
+
+    def test_work_folder_drops_a_refused_create_when_the_catalogue_read_fails(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        tidal = self._open_work_folder_editor_before_tidal(page, server)
+        page.evaluate(
+            """() => {
+                const observed = window.prksAcknowledgedWorkFolder;
+                window.prksAcknowledgedWorkFolder = (...args) => {
+                    window.prksAcknowledgedWorkFolder = observed;
+                    return new Promise(resolve => { window.__releaseObserved = () => resolve(observed(...args)); });
+                };
+            }"""
+        )
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search = page.locator("#prks-work-folder-search")
+            search.fill("Tidal")
+            page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("Enter")
+            page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
+            # The next fresh catalogue read fails.
+            page.evaluate(
+                """() => {
+                    const read = window.fetchFolders;
+                    window.__catalogueFailures = 0;
+                    window.fetchFolders = (...args) => {
+                        window.fetchFolders = read;
+                        window.__catalogueFailures += 1;
+                        return Promise.reject(new Error('Catalogue unavailable'));
+                    };
+                }"""
+            )
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            refused = self._wait_for_create_refusal(page, collector)
+            page.evaluate("() => window.__releaseObserved()")
+            status = page.locator("#prks-work-folder-status")
+            status.filter(has_text="Could not create folder.").wait_for()
+            self.assertEqual(page.evaluate("() => window.__catalogueFailures"), 1)
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
+            retry = page.locator(".prks-work-folder-card button", has_text="Retry")
+            retry.wait_for()
+            # The refused Folder left the kept choices, which cannot show that "Tidal" is free.
+            search.fill("Tidal")
+            results = page.locator("#prks-work-folder-results")
+            status.filter(has_text="Could not load folders.").wait_for()
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
+            self.assertEqual(results.locator(".folder-choice strong", has_text=re.compile("^Tidal$")).count(), 0)
+            search.press("ArrowDown")
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
+            retry.click()
+            retry.wait_for(state="detached")
+            self.assertTrue(status.inner_text().startswith("Could not create folder."))
+            search.fill("")
+            search.fill("Tidal")
+            results.locator(".folder-choice strong", has_text=re.compile("^Tidal$")).first.wait_for()
+            self.assertEqual(results.locator(".result-item--create").count(), 0)
+            search.press("ArrowDown")
+            search.press("Enter")
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), tidal)
+            self.assertEqual(
+                page.evaluate(
+                    "async () => (await prksReadDurableOperations())"
+                    ".filter(op => op.operation === 'CREATE_FOLDER').map(op => op.entity_id)"
+                ),
+                [refused],
+            )
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_work_folder_create_keeps_its_late_work_read_from_a_reopened_editor(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        edit = page.locator("#prks-work-folder-edit-btn")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        # The Work read after the filing waits, then answers with data the reopened editor must not take.
+        page.evaluate(
+            """() => {
+                const read = window.fetchWorkDetails;
+                window.fetchWorkDetails = (...args) => {
+                    window.fetchWorkDetails = read;
+                    return new Promise(resolve => {
+                        window.__releaseWork = () => read(...args).then(work => {
+                            resolve({ ...work, title: 'Late read' });
+                        });
+                    });
+                };
+            }"""
+        )
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.wait_for_function("() => typeof window.__releaseWork === 'function'")
+        edit.click()
+        search.wait_for(state="detached")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        reopened = page.locator("#prks-work-folder-search").element_handle()
+        page.evaluate("() => window.__releaseWork()")
+        wait_for_async(page, "() => true")
+        self.assertNotEqual(page.evaluate("() => prksGetFocusedTabContext().getEntity('work')?.title"), "Late read")
+        self.assertTrue(reopened.evaluate("el => el.isConnected"))
+
+    def _file_with_a_late_work_read_then_reopen(self, action):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        edit = page.locator("#prks-work-folder-edit-btn")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        if action == "set":
+            search.fill("marsh")
+            page.locator("#prks-work-folder-results .folder-choice").first.locator(
+                "strong", has_text=re.compile("^Marsh$")
+            ).wait_for()
+            search.press("Enter")
+        page.evaluate(
+            """() => {
+                const read = window.fetchWorkDetails;
+                window.fetchWorkDetails = (...args) => {
+                    window.fetchWorkDetails = read;
+                    return new Promise(resolve => {
+                        window.__releaseWork = () => read(...args).then(work => {
+                            resolve({ ...work, title: 'Late read' });
+                        });
+                    });
+                };
+            }"""
+        )
+        button = "#prks-work-folder-set-btn" if action == "set" else "#prks-work-folder-clear-btn"
+        page.locator(button).click()
+        page.wait_for_function("() => typeof window.__releaseWork === 'function'")
+        edit.click()
+        search.wait_for(state="detached")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        reopened = page.locator("#prks-work-folder-search").element_handle()
+        page.evaluate("() => window.__releaseWork()")
+        wait_for_async(page, "() => true")
+        self.assertNotEqual(page.evaluate("() => prksGetFocusedTabContext().getEntity('work')?.title"), "Late read")
+        self.assertTrue(reopened.evaluate("el => el.isConnected"))
+
+    def test_work_folder_set_keeps_its_late_work_read_from_a_reopened_editor(self):
+        self._file_with_a_late_work_read_then_reopen("set")
+
+    def test_work_folder_remove_keeps_its_late_work_read_from_a_reopened_editor(self):
+        self._file_with_a_late_work_read_then_reopen("remove")
+
+    def test_work_folder_editor_reopened_keeps_one_tab_cleanup(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        edit = page.locator("#prks-work-folder-edit-btn")
+        cleanups = "() => prksGetFocusedTabContext().cleanupCallbacks.size"
+        counts = []
+        # Work Notes registers its own tab cleanup once its deferred setup runs.
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesCollapseSync')")
+        edit.click()
+        for _ in range(5):
+            page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+            counts.append(page.evaluate(cleanups))
+            edit.click()
+            page.locator("#prks-work-folder-search").wait_for(state="detached")
+            edit.click()
+        self.assertEqual(len(set(counts)), 1, counts)
+
+    def test_work_folder_drops_a_create_that_sync_refuses_after_its_filing_failed(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        self._open_work_folder_editor_before_tidal(page, server)
+        page.evaluate(
+            """() => {
+                const file = window.patchWorkFolder;
+                window.patchWorkFolder = () => {
+                    window.patchWorkFolder = file;
+                    return Promise.reject(new Error('Filing refused'));
+                };
+            }"""
+        )
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search = page.locator("#prks-work-folder-search")
+            search.fill("Tidal")
+            page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("Enter")
+            status = page.locator("#prks-work-folder-status")
+            status.filter(has_text="Folder created. Could not set it.").wait_for()
+            created = page.locator("#prks-work-folder-id").input_value()
+            self.assertTrue(created)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            self.assertEqual(self._wait_for_create_refusal(page, collector), created)
+            status.filter(has_text="Could not create folder.").wait_for()
+            self.assertEqual(page.locator("#prks-work-folder-id").input_value(), "")
+            self.assertTrue(page.locator("#prks-work-folder-set-btn").is_disabled())
+            self.assertFalse(
+                page.evaluate(
+                    "async () => (await prksReadDurableOperations()).some(op => op.operation === 'SET_WORK_FOLDER')"
+                )
+            )
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def _hold_work_folder_writes(self, page):
+        page.evaluate(
+            """() => {
+                const create = window.createFolder;
+                window.__creates = [];
+                window.createFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseCreate = () => create(...args)
+                        .then(id => { window.__creates.push(id); return id; }).then(resolve, reject);
+                });
+                const file = window.patchWorkFolder;
+                window.__filings = [];
+                window.patchWorkFolder = (workId, folderId, ...rest) => {
+                    window.__filings.push(folderId);
+                    return new Promise((resolve, reject) => {
+                        window.__releaseFiling = () => file(workId, folderId, ...rest).then(resolve, reject);
+                    });
+                };
+            }"""
+        )
+
+    def test_work_folder_create_leaves_a_reopened_editor_alone(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        self._hold_work_folder_writes(page)
+        edit = page.locator("#prks-work-folder-edit-btn")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
+        old_search = search.element_handle()
+        edit.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search.fill("marsh")
+        page.evaluate("() => window.__releaseCreate()")
+        wait_for_async(
+            page,
+            "async () => (await fetchFolders()).some(row => row.title === 'Tidal channels')",
+            message="the folder was never created",
+        )
+        self.assertEqual(page.evaluate("() => window.__filings"), [])
+        self.assertEqual(search.input_value(), "marsh")
+        self.assertEqual(page.locator("#prks-work-folder-edit-btn").get_attribute("aria-expanded"), "true")
+
+    def test_work_folder_create_files_nothing_after_the_editor_reopens_during_the_filing_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        work_a = server.ids["work_a"]
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", work_a)
+        # The filing's folder-state read waits; every durable filing is counted.
+        page.evaluate(
+            """() => {
+                const observed = window.prksAcknowledgedWorkFolder;
+                window.prksAcknowledgedWorkFolder = (...args) => {
+                    window.prksAcknowledgedWorkFolder = observed;
+                    return new Promise(resolve => {
+                        window.__releaseObserved = () => {
+                            const answer = observed(...args);
+                            resolve(answer);
+                            return answer;
+                        };
+                    });
+                };
+                const file = window.prksSetWorkFolderDurably;
+                window.__durableFilings = 0;
+                window.prksSetWorkFolderDurably = (...args) => { window.__durableFilings += 1; return file(...args); };
+            }"""
+        )
+        edit = page.locator("#prks-work-folder-edit-btn")
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
+        old_search = search.element_handle()
+        edit.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        edit.click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        # The held read itself, then one task: the old handler's continuation runs in between.
+        page.evaluate(
+            """async () => {
+                await window.__releaseObserved();
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }"""
+        )
+        self.assertEqual(page.evaluate("() => window.__durableFilings"), 0)
+        filings = page.evaluate(
+            """async id => (await prksReadDurableOperations() || [])
+                .filter(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id).length""",
+            work_a,
+        )
+        self.assertEqual(filings, 0)
+
+    def test_work_folder_set_waits_for_the_new_folder_filing(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        self._hold_work_folder_writes(page)
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("Enter")
+        page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
+        page.evaluate("() => window.__releaseCreate()")
+        page.wait_for_function("() => typeof window.__releaseFiling === 'function'")
+        set_button = page.locator("#prks-work-folder-set-btn")
+        self.assertTrue(set_button.is_disabled())
+        # A connectivity change recomputes the editor's controls and keeps Set unavailable.
+        page.evaluate("() => prksApplyWorkFolderOfflineState(prksGetFocusedTabContext())")
+        self.assertTrue(set_button.is_disabled())
+        set_button.dispatch_event("click")
+        created = page.evaluate("() => window.__creates")
+        self.assertEqual(page.evaluate("() => window.__filings"), created)
+        page.evaluate("() => window.__releaseFiling()")
+        page.locator("#prks-work-folder-edit-btn", has_text="Edit").wait_for()
+        self.assertEqual(page.evaluate("() => window.__filings"), created)
+
+    def test_work_folder_drops_the_create_row_reopened_while_the_folder_saves(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
+        page.evaluate(
+            """() => {
+                const create = window.createFolder;
+                window.__creates = [];
+                window.__createCalls = 0;
+                let release;
+                window.__releaseCreate = new Promise(resolve => { release = resolve; });
+                window.__letCreateFinish = release;
+                window.createFolder = (...args) => (window.__createCalls += 1, window.__releaseCreate)
+                    .then(() => create(...args))
+                    .then(id => { window.__creates.push(id); return id; });
+                const file = window.patchWorkFolder;
+                window.__filings = [];
+                window.patchWorkFolder = (workId, folderId, ...rest) => {
+                    window.__filings.push(folderId);
+                    if (window.__filings.length === 1) return Promise.reject(new Error('Filing refused'));
+                    return file(workId, folderId, ...rest);
+                };
+            }"""
+        )
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
+        search = page.locator("#prks-work-folder-search")
+        search.fill("Tidal channels")
+        results = page.locator("#prks-work-folder-results")
+        results.locator(".result-item--create").wait_for()
+        search.press("Enter")
+        search.press("ArrowDown")
+        results.locator(".result-item--create").wait_for()
+        page.evaluate("() => window.__letCreateFinish()")
+        page.locator("#prks-work-folder-status", has_text="Folder created. Could not set it.").wait_for()
+        created = page.evaluate("() => window.__creates")
+        self.assertEqual(len(created), 1)
+        self.assertEqual(page.locator("#prks-work-folder-id").input_value(), created[0])
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        # The Create row calls createFolder synchronously from its mousedown.
+        search.press("Enter")
+        self.assertEqual(page.evaluate("() => window.__createCalls"), 1)
+        self.assertEqual(page.evaluate("() => window.__filings"), created)
+
+    def test_move_folder_results_stay_closed_when_focus_left_before_the_catalogue(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        catalogue = re.compile(r".*/api/folders(\?.*)?$")
+        held = []
+
+        def hold_catalogue(route):
+            held.append(route)
+
+        # The request event comes before the route callback: wait for the held route itself.
+        page.expose_function("__prksHeldCatalogue", lambda: bool(held))
+        with page.expect_response(catalogue):
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        edit = page.locator("#prks-folder-parent-edit-btn")
+        edit.wait_for()
+        # Held from here on: the Folder page's own catalogue read has answered.
+        page.route(catalogue, hold_catalogue)
+        try:
+            with page.expect_request(catalogue):
+                edit.click()
+            wait_for_async(page, "() => window.__prksHeldCatalogue()", message="the editor's catalogue read was not held")
+            search = page.locator("#prks-folder-parent-search")
+            search.fill("marsh")
+            search.evaluate("el => el.blur()")
+        finally:
+            page.unroute(catalogue, hold_catalogue)
+            for route in held:
+                route.continue_()
+        self.assertGreater(len(held), 0)
+        page.wait_for_function("() => typeof document.getElementById('prks-folder-parent-search').onfocus === 'function'")
+        results = page.locator("#prks-folder-parent-results")
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        self.assertEqual(search.input_value(), "marsh")
+        search.focus()
+        results.locator(".folder-choice strong", has_text=re.compile("^Marsh$")).wait_for()
+
+    def test_a_panel_refresh_keeps_the_pending_move_on_screen(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        source = server.ids["source"]
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.locator("#prks-folder-parent-edit-btn").click()
+        page.locator("#prks-folder-parent-search").fill("marsh")
+        page.locator("#prks-folder-parent-results .folder-choice strong", has_text=re.compile("^Marsh$")).click()
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        # The server keeps the old parent while the move waits in the durable queue.
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            page.locator("#prks-folder-parent-save-btn").click()
+            panel = page.locator("#panel-content")
+            panel.get_by_role("link", name="Marsh", exact=True).wait_for()
+            # Filing or a tag change re-reads the server detail, which still names the old parent.
+            page.evaluate("() => { document.querySelector('#panel-content > *').dataset.e2eOld = '1' }")
+            page.evaluate("id => prksReloadEntityTagsUI('folder', id)", source)
+            page.wait_for_function("() => !document.querySelector('#panel-content [data-e2e-old]')")
+            panel.get_by_role("link", name="Marsh", exact=True).wait_for()
+            self.assertEqual(panel.get_by_role("link", name="Field studies", exact=True).count(), 0)
+            # Move folder offers the old parent back and hides the effective one.
+            page.locator("#prks-folder-parent-edit-btn").click()
+            search = page.locator("#prks-folder-parent-search")
+            choices = page.locator("#prks-folder-parent-results .folder-choice strong")
+            search.fill("field")
+            choices.filter(has_text=re.compile("^Field studies$")).wait_for()
+            search.fill("marsh")
+            choices.first.wait_for()
+            self.assertEqual(choices.filter(has_text=re.compile("^Marsh$")).count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    _COUNT_FILINGS_AND_HOLD_REFRESH_JS = """() => {
+        window.__filings = 0;
+        const add = window.addWorkToFolder;
+        window.addWorkToFolder = (...args) => { window.__filings += 1; return add(...args); };
+        const reload = window.prksReloadEntityTagsUI;
+        window.__holdNextRefresh = () => {
+            window.prksReloadEntityTagsUI = (...args) => new Promise((resolve, reject) => {
+                window.prksReloadEntityTagsUI = reload;
+                window.__failRefresh = () => reject(new Error('Refresh refused'));
+                window.__passRefresh = () => reload(...args).then(resolve, reject);
+            });
+        };
+    }"""
+
+    def _open_library_picker(self, seed_fn=None):
+        server, page, collector = self._start_app(seed_fn=seed_fn or self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        page.evaluate(self._COUNT_FILINGS_AND_HOLD_REFRESH_JS)
+        return server, page, collector
+
+    def test_folder_library_add_keeps_its_text_when_icons_do_not_render(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        page.set_viewport_size({"width": 320, "height": 720})
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        search.fill("E2E")
+        add.wait_for()
+        self.assertEqual(add.locator("svg").count(), 1)
+        self.assertLessEqual(add.locator(".prks-btn__label").bounding_box()["width"], 1)
+        page.evaluate("() => { window.lucide = undefined; }")
+        search.fill("")
+        search.fill("E2E")
+        add.wait_for()
+        self.assertEqual(add.locator("svg").count(), 0)
+        self.assertEqual(add.inner_text().strip(), "Add")
+        self.assertGreater(add.locator(".prks-btn__label").bounding_box()["width"], 10)
+        box = add.bounding_box()
+        self.assertGreaterEqual(box["width"], 44)
+        self.assertGreaterEqual(box["height"], 44)
+
+    def test_folder_library_rebuilt_picker_keeps_the_outcome_and_keyboard_focus(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        old_search = search.element_handle()
+        add.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        page.locator("#prks-folder-library-outcome", has_text="Added.").wait_for()
+        page.wait_for_function("() => document.activeElement?.id === 'prks-folder-library-add-search'")
+
+    def _fail_held_refresh(self, page):
+        page.wait_for_function("() => typeof window.__failRefresh === 'function'")
+        page.evaluate("() => { const fail = window.__failRefresh; window.__failRefresh = null; fail(); }")
+
+    @staticmethod
+    def _drop_injected_connection_failures(collector, url_suffix, count):
+        """Remove the records of exactly `count` connections this test dropped for one URL."""
+        for records, matches in (
+            (collector.failed_requests, lambda record: record.startswith("GET ") and record.endswith(url_suffix)),
+            (
+                collector.console_errors,
+                lambda record: "ERR_CONNECTION_FAILED" in record and record.endswith(url_suffix + ")"),
+            ),
+        ):
+            dropped = 0
+            kept = []
+            for record in records:
+                if dropped < count and matches(record):
+                    dropped += 1
+                else:
+                    kept.append(record)
+            records[:] = kept
+
+    @staticmethod
+    def _drop_injected_503s(collector, path, url_suffix, count):
+        """Remove the records of exactly `count` 503 answers this test injected for one URL."""
+        record = "GET %s -> 503" % path
+        for _ in range(count):
+            collector.http_5xx.remove(record)
+        dropped = 0
+        kept = []
+        for error in collector.console_errors:
+            if dropped < count and "status of 503" in error and error.endswith(url_suffix + ")"):
+                dropped += 1
+            else:
+                kept.append(error)
+        collector.console_errors[:] = kept
+
+    def test_folder_library_keeps_a_saved_filing_when_the_refresh_fails(self):
+        server, page, collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        search.fill("E2E")
+        old_search = search.element_handle()
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        self._fail_held_refresh(page)
+        outcome.filter(has_text="Added. Could not refresh the folder.").wait_for()
+        page.locator("#prks-folder-library-refresh").wait_for()
+        # The search is read again: the filed Work shows as in this Folder, with no second action.
+        filed = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        filed.get_by_text("In this folder").wait_for()
+        self.assertEqual(filed.get_by_role("button").count(), 0)
+
+        # A failed detail read keeps the Folder on screen and the refresh on offer.
+        detail = re.compile(r".*/api/folders/%s$" % re.escape(server.ids["source"]))
+        refused = []
+
+        def refuse_detail(route):
+            refused.append(route.request.url)
+            route.fulfill(status=503, content_type="application/json", body='{"detail":"busy"}')
+
+        page.route(detail, refuse_detail)
+        try:
+            refresh = page.locator("#prks-folder-library-refresh")
+            refresh.click()
+            page.wait_for_function("() => document.querySelector('#prks-folder-library-refresh:enabled')")
+            self.assertGreater(len(refused), 0)
+        finally:
+            page.unroute(detail, refuse_detail)
+        detail_path = "/api/folders/" + server.ids["source"]
+        self._drop_injected_503s(collector, detail_path, detail_path, len(refused))
+        self.assertTrue(old_search.evaluate("el => el.isConnected"))
+        self.assertEqual(outcome.text_content(), "Added. Could not refresh the folder.")
+        page.locator("#prks-folder-library-refresh").click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        search.fill("E2E")
+        row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        row.get_by_text("In this folder").wait_for()
+        self.assertEqual(page.evaluate("() => window.__filings"), 1)
+
+    def test_folder_library_offers_the_refresh_to_a_keyboard_filing(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        search.fill("E2E")
+        add.wait_for()
+        old_search = search.element_handle()
+        page.evaluate("() => window.__holdNextRefresh()")
+        search.press("ArrowDown")
+        self.assertTrue(add.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Enter")
+        self._fail_held_refresh(page)
+        refresh = page.locator("#prks-folder-library-refresh")
+        refresh.wait_for()
+        self.assertTrue(refresh.evaluate("el => el === document.activeElement"))
+        # The search the filing scheduled was cancelled with the list: its status goes with it.
+        page.wait_for_function("() => document.getElementById('prks-folder-library-status').textContent === ''")
+        page.keyboard.press("Enter")
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        self.assertEqual(page.evaluate("() => window.__filings"), 1)
+
+    def test_folder_library_keeps_the_refresh_when_the_next_filing_fails(self):
+        server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        refresh = page.locator("#prks-folder-library-refresh")
+        search.fill("E2E")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        self._fail_held_refresh(page)
+        outcome.filter(has_text="Added. Could not refresh the folder.").wait_for()
+        refresh.wait_for()
+        self.assertFalse(self._shown_in_folder(page, server.ids["work_b"]))
+        # The next filing fails before its write: the folder still lacks the first Work.
+        page.evaluate(
+            """() => {
+                window.patchWorkFolder = () => new Promise((resolve, reject) => {
+                    window.__refuseMove = () => reject(new Error('Move refused'));
+                });
+            }"""
+        )
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        page.wait_for_function("() => typeof window.__refuseMove === 'function'")
+        # A refresh meanwhile could rebuild the panel under the filing.
+        self.assertTrue(refresh.is_disabled())
+        page.evaluate("() => window.__refuseMove()")
+        outcome.filter(has_text="Move refused").wait_for()
+        page.wait_for_function("() => document.querySelector('#prks-folder-library-refresh:enabled')")
+        old_search = search.element_handle()
+        refresh.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        wait_for_async(
+            page,
+            "async id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+            arg=server.ids["work_b"],
+            message="the refresh never showed the first Work",
+        )
+        # The rebuilt picker takes the outcome once the reload returns, after the Folder commits.
+        page.wait_for_function(
+            "() => document.getElementById('prks-folder-library-outcome')?.textContent === 'Move refused'"
+        )
+        self.assertEqual(refresh.count(), 0)
+        self.assertEqual(page.evaluate("() => window.__filings"), 1)
+
+    def test_folder_route_shows_a_folder_whose_deletion_sync_refuses_during_its_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        source = server.ids["source"]
+        held_sync = []
+        held_detail = []
+
+        def hold_sync(route):
+            held_sync.append(route)
+
+        def hold_detail(route):
+            held_detail.append(route)
+
+        detail = re.compile(r".*/api/folders/%s$" % re.escape(source))
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            # Estuary holds a Work and a subfolder, so the server refuses its deletion.
+            page.evaluate("id => deleteFolderCanonical(id, 'Estuary')", source)
+            page.route(detail, hold_detail)
+            page.expose_function("__prksHeldDetail", lambda: bool(held_detail))
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+            wait_for_async(page, "() => window.__prksHeldDetail()", message="Folder detail read was not held")
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held_sync:
+                route.continue_()
+            held_sync.clear()
+            wait_for_async(
+                page,
+                """async id => (await prksDurableOperationsOrNone() || [])
+                    .some(op => op.operation === 'DELETE_FOLDER' && op.entity_id === id && op.status === 'conflict')""",
+                arg=source,
+                message="sync never refused the deletion",
+            )
+            conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+            collector.console_errors.remove(conflict)
+            page.unroute(detail, hold_detail)
+            for route in held_detail:
+                route.continue_()
+            held_detail.clear()
+            page.wait_for_function(
+                "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=source
+            )
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            page.unroute(detail, hold_detail)
+            for route in held_sync + held_detail:
+                route.continue_()
+
+    def test_folder_library_keeps_a_newer_filing_picker_when_an_older_retry_lands(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        refresh = page.locator("#prks-folder-library-refresh")
+        search.fill("E2E")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        self._fail_held_refresh(page)
+        refresh.wait_for()
+        # The retry waits while a newer filing starts from the same picker.
+        page.evaluate("() => window.__holdNextRefresh()")
+        refresh.click()
+        page.wait_for_function("() => typeof window.__passRefresh === 'function'")
+        page.evaluate(
+            """() => {
+                window.patchWorkFolder = () => new Promise((resolve, reject) => {
+                    window.__refuseMove = () => reject(new Error('Move refused'));
+                });
+            }"""
+        )
+        # The same results, so the search generation stays.
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        page.wait_for_function("() => typeof window.__refuseMove === 'function'")
+        picker = search.element_handle()
+        page.evaluate("async () => { await window.__passRefresh(); }")
+        self.assertTrue(picker.evaluate("el => el.isConnected"))
+        page.evaluate("() => window.__refuseMove()")
+        outcome.filter(has_text="Move refused").wait_for()
+        self.assertTrue(picker.evaluate("el => el.isConnected"))
+
+    def test_folder_library_keeps_the_refresh_when_the_reload_does_not_publish(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        # A newer reload supersedes this one: it settles without publishing the Folder.
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.prksReloadEntityTagsUI = () => {
+                    window.prksReloadEntityTagsUI = reload;
+                    return Promise.resolve(undefined);
+                };
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+        page.locator("#prks-folder-library-refresh").wait_for()
+
+    def test_folder_library_keeps_keyboard_focus_on_a_newer_search_when_the_refresh_fails(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+        search.fill("E2E")
+        add.wait_for()
+        page.evaluate("() => window.__holdNextRefresh()")
+        search.press("ArrowDown")
+        self.assertTrue(add.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => typeof window.__failRefresh === 'function'")
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        search.fill("Research")
+        newer = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        newer.wait_for()
+        self._fail_held_refresh(page)
+        page.locator("#prks-folder-library-refresh").wait_for()
+        newer.wait_for()
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        page.keyboard.type("x")
+        self.assertEqual(search.input_value(), "Researchx")
+
+    def _hold_a_refresh_retry(self, page):
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        self._fail_held_refresh(page)
+        refresh = page.locator("#prks-folder-library-refresh")
+        page.evaluate("() => window.__holdNextRefresh()")
+        refresh.click()
+        page.wait_for_function("() => typeof window.__failRefresh === 'function'")
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        return search, results
+
+    def test_folder_library_drops_a_late_refresh_failure_after_escape(self):
+        _server, page, _collector = self._open_library_picker()
+        search, results = self._hold_a_refresh_retry(page)
+        search.press("Escape")
+        self._fail_held_refresh(page)
+        self.assertFalse(results.evaluate("el => el.classList.contains('is-open')"))
+        self.assertEqual(results.get_by_role("button").count(), 0)
+        self.assertEqual(page.locator("#prks-folder-library-status").text_content(), "")
+        self.assertEqual(
+            page.locator("#prks-folder-library-outcome").text_content(), "Added. Could not refresh the folder."
+        )
+
+    def test_folder_library_keeps_the_refresh_beside_a_newer_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search, results = self._hold_a_refresh_retry(page)
+        search.fill("Research")
+        current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        current.wait_for()
+        self._fail_held_refresh(page)
+        page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+        current.wait_for()
+        page.locator("#prks-folder-library-refresh:enabled").wait_for()
+        self.assertEqual(search.input_value(), "Research")
+
+    def test_folder_library_clears_the_refresh_failure_when_a_retry_succeeds_beside_a_newer_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search, results = self._hold_a_refresh_retry(page)
+        search.fill("Research")
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).wait_for()
+        page.evaluate("() => window.__passRefresh()")
+        page.locator("#prks-folder-library-outcome", has_text=re.compile("^Added\\.$")).wait_for()
+        self.assertEqual(page.locator("#prks-folder-library-refresh").count(), 0)
+        self.assertEqual(search.input_value(), "Research")
+
+    def test_folder_library_keeps_a_newer_refusal_when_an_older_retry_fails(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search, results = self._hold_a_refresh_retry(page)
+        outcome = page.locator("#prks-folder-library-outcome")
+        page.evaluate(
+            """() => {
+                window.patchWorkFolder = () => Promise.reject(new Error('Move refused'));
+            }"""
+        )
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        outcome.filter(has_text="Move refused").wait_for()
+        self._fail_held_refresh(page)
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).wait_for()
+        self.assertEqual(outcome.text_content(), "Move refused")
+
+    def test_folder_library_keeps_a_newer_refresh_button_when_an_older_retry_fails(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search, results = self._hold_a_refresh_retry(page)
+        outcome = page.locator("#prks-folder-library-outcome")
+        page.evaluate(
+            """() => {
+                window.__failOlderRetry = window.__failRefresh;
+                window.__failRefresh = null;
+                window.__moves = 0;
+                const move = window.patchWorkFolder;
+                window.patchWorkFolder = (...args) => { window.__moves += 1; return move(...args); };
+            }"""
+        )
+        search.fill("Research")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        self._fail_held_refresh(page)
+        refresh = page.locator("#prks-folder-library-refresh")
+        refresh.wait_for()
+        page.evaluate("async () => { window.__failOlderRetry(); await new Promise(resolve => setTimeout(resolve)); }")
+        self.assertEqual(outcome.text_content(), "Moved. Could not refresh the folder.")
+        self.assertEqual(refresh.count(), 1)
+        moved = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        moved.get_by_text("In this folder").wait_for()
+        self.assertEqual(moved.get_by_role("button").count(), 0)
+        old_search = search.element_handle()
+        refresh.click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        outcome.filter(has_text="Moved.").wait_for()
+        self.assertEqual(page.evaluate("() => window.__moves"), 1)
+
+    def test_folder_library_reissues_a_search_that_was_pending_when_the_filing_landed(self):
+        server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseAdd = () => add(...args).then(resolve, reject);
+                });
+                const reload = window.prksReloadEntityTagsUI;
+                window.__refreshed = 0;
+                window.prksReloadEntityTagsUI = (...args) => reload(...args).finally(() => { window.__refreshed += 1; });
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__releaseAdd === 'function'")
+        # The newer query reads the server before the filing reaches it.
+        page.evaluate(
+            """() => {
+                const read = window.fetchSearch;
+                window.fetchSearch = (...args) => new Promise(resolve => {
+                    window.fetchSearch = read;
+                    const answer = read(...args).then(rows => { window.__staleRows = rows; return rows; });
+                    window.__releaseSearch = () => answer.then(resolve);
+                });
+            }"""
+        )
+        search.fill("Related")
+        page.wait_for_function("() => Array.isArray(window.__staleRows)")
+        # The held answer still shows the Work outside this Folder.
+        stale_row = page.evaluate("id => window.__staleRows.find(row => row.id === id) || null", server.ids["work_b"])
+        self.assertIsNotNone(stale_row)
+        self.assertFalse(stale_row.get("folder_id"))
+        page.evaluate("() => window.__releaseAdd()")
+        wait_for_async(
+            page,
+            "async () => (await prksReadDurableOperations())?.length === 0",
+            message="sync never retired the filing",
+        )
+        page.wait_for_function("() => window.__refreshed === 1")
+        page.evaluate("async () => { await window.__releaseSearch(); await new Promise(resolve => setTimeout(resolve)); }")
+        row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        row.get_by_text("In this folder").wait_for()
+        self.assertEqual(row.get_by_role("button").count(), 0)
+        self.assertEqual(search.input_value(), "Related")
+
+    def test_folder_library_refreshes_the_folder_when_done_follows_a_saved_filing(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => add(...args).then(value => new Promise(resolve => {
+                    window.__finishAdd = () => resolve(value);
+                }));
+                const reload = window.prksReloadEntityTagsUI;
+                window.__refreshed = 0;
+                window.prksReloadEntityTagsUI = (...args) => reload(...args).finally(() => { window.__refreshed += 1; });
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        # The filing is saved; Done lands before the write call returns.
+        page.wait_for_function("() => typeof window.__finishAdd === 'function'")
+        page.locator("#prks-folder-library-edit-btn").click()
+        search.wait_for(state="detached")
+        page.evaluate("() => window.__finishAdd()")
+        page.wait_for_function("() => window.__refreshed === 1")
+        page.wait_for_function(
+            "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+            arg=_server.ids["work_b"],
+        )
+
+    def test_folder_library_keeps_a_reopened_picker_when_an_old_refresh_lands(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        edit = page.locator("#prks-folder-library-edit-btn")
+        search.fill("E2E")
+        page.evaluate("() => window.__holdNextRefresh()")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__passRefresh === 'function'")
+        # Done, then Manage files again: a new picker while the old refresh waits.
+        edit.click()
+        search.wait_for(state="detached")
+        edit.click()
+        page.evaluate(
+            """() => {
+                const move = window.patchWorkFolder;
+                window.patchWorkFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseMove = () => move(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        page.wait_for_function("() => typeof window.__releaseMove === 'function'")
+        reopened = search.element_handle()
+        page.evaluate("() => window.__passRefresh()")
+        self.assertTrue(reopened.evaluate("el => el.isConnected"))
+        page.evaluate("() => window.__releaseMove()")
+        page.wait_for_function("el => !el.isConnected", arg=reopened)
+        search.fill("Research")
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).get_by_text("In this folder").wait_for()
+
+
+    def test_folder_library_keeps_the_next_filing_when_a_refresh_retry_succeeds_late(self):
+        _server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search, results = self._hold_a_refresh_retry(page)
+        page.evaluate(
+            """() => {
+                const move = window.patchWorkFolder;
+                window.patchWorkFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseMove = () => move(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        page.wait_for_function("() => typeof window.__releaseMove === 'function'")
+        old_search = search.element_handle()
+        # The retry's read lands while the move waits: the newer search keeps the panel.
+        page.evaluate("() => window.__passRefresh()")
+        self.assertTrue(old_search.evaluate("el => el.isConnected"))
+        page.evaluate("() => window.__releaseMove()")
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        search.fill("Research")
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).get_by_text("In this folder").wait_for()
+
+    def test_folder_library_reports_a_late_filing_refusal_after_a_new_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        refusal = "Could not add %s. Filing refused" % WORK_B_TITLE
+        page.evaluate(
+            """() => {
+                window.addWorkToFolder = () => new Promise((_resolve, reject) => {
+                    window.__failFiling = () => reject(new Error('Filing refused'));
+                });
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__failFiling === 'function'")
+        # The refusal lands first and the newer search last.
+        page.evaluate(
+            """() => {
+                const read = window.fetchSearch;
+                window.fetchSearch = (...args) => new Promise(resolve => {
+                    window.fetchSearch = read;
+                    window.__releaseSearch = () => read(...args).then(resolve);
+                });
+            }"""
+        )
+        search.fill("Research")
+        page.wait_for_function("() => typeof window.__releaseSearch === 'function'")
+        page.evaluate("() => window.__failFiling()")
+        outcome.filter(has_text=refusal).wait_for()
+        page.evaluate("() => window.__releaseSearch()")
+        results.locator(".folder-choice", has_text=WORK_A_TITLE).wait_for()
+        self.assertEqual(outcome.text_content(), refusal)
+
+    def test_folder_library_reports_a_refusal_that_lands_after_the_newer_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        page.evaluate(
+            """() => {
+                window.addWorkToFolder = () => new Promise((_resolve, reject) => {
+                    window.__failFiling = () => reject(new Error('Filing refused'));
+                });
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__failFiling === 'function'")
+        search.fill("Research")
+        current = results.locator(".folder-choice", has_text=WORK_A_TITLE)
+        current.wait_for()
+        page.evaluate("() => window.__failFiling()")
+        page.locator(
+            "#prks-folder-library-outcome",
+            has_text="Could not add %s. Filing refused" % WORK_B_TITLE,
+        ).wait_for()
+        self.assertTrue(current.is_visible())
+
+    def test_folder_library_keeps_the_folder_current_when_a_filing_lands_after_a_new_search(self):
+        _server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseAdd = () => add(...args).then(resolve, reject);
+                });
+                const reload = window.prksReloadEntityTagsUI;
+                window.__refreshes = 0;
+                window.prksReloadEntityTagsUI = (...args) => { window.__refreshes += 1; return reload(...args); };
+            }"""
+        )
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__releaseAdd === 'function'")
+        # The newer query still matches the Work being filed.
+        search.fill("Related")
+        row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+        row.get_by_role("button").wait_for()
+        old_search = search.element_handle()
+        page.evaluate("() => window.__releaseAdd()")
+        row.get_by_text("In this folder").wait_for()
+        self.assertEqual(row.get_by_role("button").count(), 0)
+        # The Folder itself is read again; only the picker stays.
+        page.wait_for_function("() => window.__refreshes === 1")
+        self.assertTrue(old_search.evaluate("el => el.isConnected"))
+        self.assertEqual(search.input_value(), "Related")
+        self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "Added.")
+
+    def test_folder_library_projects_a_pending_filing_that_lands_after_a_new_search(self):
+        server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseAdd = () => add(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        # The server keeps Work B unfiled while its filing waits in the durable queue.
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.wait_for_function("() => typeof window.__releaseAdd === 'function'")
+            search.fill("Related")
+            row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+            row.get_by_role("button").wait_for()
+            page.evaluate("() => window.__releaseAdd()")
+            row.get_by_text("In this folder").wait_for()
+            page.wait_for_function(
+                "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+                arg=server.ids["work_b"],
+            )
+            self.assertEqual(search.input_value(), "Related")
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_rereads_rows_when_sync_acknowledges_during_the_browse_read(self):
+        server, page, _collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        held_sync = []
+        held_browse = []
+
+        def hold_sync(route):
+            held_sync.append(route)
+
+        def hold_browse(route):
+            held_browse.append(route)
+
+        page.evaluate(
+            """() => {
+                const add = window.addWorkToFolder;
+                window.addWorkToFolder = (...args) => new Promise((resolve, reject) => {
+                    window.__releaseAdd = () => add(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        page.route("**/api/sync/operations", hold_sync)
+        page.route("**/api/works?projection=browse*", hold_browse)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.wait_for_function("() => typeof window.__releaseAdd === 'function'")
+            search.fill("Related")
+            row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+            row.get_by_role("button").wait_for()
+            picker = search.element_handle()
+            with page.expect_request("**/api/works?projection=browse*"):
+                page.evaluate("() => window.__releaseAdd()")
+            # Sync acknowledges and retires the filing while the refresh's browse read waits.
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held_sync:
+                route.continue_()
+            held_sync.clear()
+            wait_for_async(
+                page,
+                "async () => (await prksReadDurableOperations())?.length === 0",
+                message="sync never retired the filing",
+            )
+            page.unroute("**/api/works?projection=browse*", hold_browse)
+            for route in held_browse:
+                route.continue_()
+            held_browse.clear()
+            row.get_by_text("In this folder").wait_for()
+            self.assertTrue(picker.evaluate("el => el.isConnected"))
+            self.assertEqual(row.get_by_role("button").count(), 0)
+            page.wait_for_function(
+                "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+                arg=server.ids["work_b"],
+            )
+            self.assertEqual(search.input_value(), "Related")
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            page.unroute("**/api/works?projection=browse*", hold_browse)
+            for route in held_sync + held_browse:
+                route.continue_()
+
+    def test_folder_library_keeps_a_newer_refresh_when_an_older_browse_read_lands_last(self):
+        server, page, _collector = self._open_library_picker(self._seed_work_a_in_marsh)
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        edit = page.locator("#prks-folder-library-edit-btn")
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        both = sorted([server.ids["work_a"], server.ids["work_b"]])
+        has_both = (
+            "ids => { const got = (prksGetFocusedTabContext().getEntity('folder')?.works || []).map(w => w.id).sort();"
+            " return got.length === ids.length && got.every((id, i) => id === ids[i]); }"
+        )
+        # The first filing's refresh waits on its browse read; later reads pass.
+        page.evaluate(
+            """() => {
+                const browse = window.prksOfflineWorksBrowseFetch;
+                window.prksOfflineWorksBrowseFetch = (...args) => new Promise((resolve, reject) => {
+                    window.prksOfflineWorksBrowseFetch = browse;
+                    window.__releaseOlderBrowse = () => browse(...args).then(resolve, reject);
+                });
+            }"""
+        )
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.wait_for_function("() => typeof window.__releaseOlderBrowse === 'function'")
+            # Done, then Manage files again: the second filing comes from a new picker.
+            edit.click()
+            search.wait_for(state="detached")
+            edit.click()
+            search.fill("Research")
+            results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+            page.wait_for_function(has_both, arg=both)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                "async () => (await prksReadDurableOperations())?.length === 0",
+                message="sync never retired the filings",
+            )
+            page.evaluate(
+                "async () => { await window.__releaseOlderBrowse(); await new Promise(resolve => setTimeout(resolve)); }"
+            )
+            self.assertTrue(page.evaluate(has_both, both))
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_keeps_refresh_when_the_browse_catalogue_lacks_the_incoming_work(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        def browse_without_work_b(route):
+            rows = [row for row in route.fetch().json() if row.get("id") != server.ids["work_b"]]
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(rows))
+
+        page.route("**/api/sync/operations", hold_sync)
+        page.route("**/api/works?projection=browse*", browse_without_work_b)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+            page.locator("#prks-folder-library-refresh").wait_for()
+        finally:
+            page.unroute("**/api/works?projection=browse*", browse_without_work_b)
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_refresh_keeps_a_filing_that_sync_commits_during_the_detail_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        source = server.ids["source"]
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        outcome = page.locator("#prks-folder-library-outcome")
+        held = []
+        refused = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        def refuse_browse(route):
+            refused.append(route.request.url)
+            route.fulfill(status=503, content_type="application/json", body='{"detail":"busy"}')
+
+        page.route("**/api/sync/operations", hold_sync)
+        page.route("**/api/works?projection=browse*", refuse_browse)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            outcome.filter(has_text="Added. Could not refresh the folder.").wait_for()
+            page.unroute("**/api/works?projection=browse*", refuse_browse)
+            self._drop_injected_503s(collector, "/api/works", "/api/works?projection=browse", len(refused))
+            # An unread queue is not an empty one: the retry stays.
+            page.evaluate(
+                """() => {
+                    const store = prksSync.store;
+                    const list = store.listOperations.bind(store);
+                    window.__failOperations = true;
+                    store.listOperations = () => window.__failOperations
+                        ? Promise.reject(new Error('Operations read aborted'))
+                        : list();
+                }"""
+            )
+            refresh = page.locator("#prks-folder-library-refresh")
+            refresh.click()
+            page.wait_for_function("() => !!document.querySelector('#prks-folder-library-refresh:enabled')")
+            self.assertEqual(outcome.text_content(), "Added. Could not refresh the folder.")
+            page.evaluate("() => { window.__failOperations = false; }")
+            # The server answers with the old contents; sync commits and retires the filing before that answer lands.
+            page.evaluate(
+                """() => {
+                    const read = window.fetchFolderDetails;
+                    window.fetchFolderDetails = (...args) => {
+                        window.fetchFolderDetails = read;
+                        const answer = read(...args).then(folder => { window.__oldDetail = folder; return folder; });
+                        return new Promise(resolve => { window.__deliverDetail = () => answer.then(resolve); });
+                    };
+                }"""
+            )
+            refresh.click()
+            page.wait_for_function("() => window.__oldDetail !== undefined")
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                "async () => (await prksReadDurableOperations())?.length === 0",
+                message="sync never retired the filing",
+            )
+            self.assertNotIn(
+                server.ids["work_b"], page.evaluate("() => (window.__oldDetail?.works || []).map(work => work.id)")
+            )
+            page.evaluate("() => window.__deliverDetail()")
+            page.wait_for_function(
+                "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)",
+                arg=server.ids["work_b"],
+            )
+            self.assertEqual(page.locator("#prks-folder-library-refresh").count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_drops_a_filing_that_sync_refuses_during_the_detail_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        work_b = server.ids["work_b"]
+        held = []
+        refusing = []
+        # Another device filed the Work elsewhere first.
+        refusal = {
+            "code": "REVISION_CONFLICT",
+            "work_id": work_b,
+            "current_revision": 99,
+            "current_value": server.ids["destination"],
+        }
+
+        def refuse(route):
+            route.fulfill(status=409, content_type="application/json", body=json.dumps(refusal))
+
+        def hold_sync(route):
+            if refusing:
+                refuse(route)
+            else:
+                held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            # The first Folder detail read after the filing answers with the old contents, held in the page.
+            page.evaluate(
+                """() => {
+                    const reload = window.prksReloadEntityTagsUI;
+                    window.__reloads = [];
+                    window.prksReloadEntityTagsUI = (...args) => {
+                        const done = reload(...args);
+                        window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+                        return done;
+                    };
+                    const read = window.fetchFolderDetails;
+                    window.fetchFolderDetails = (...args) => {
+                        window.fetchFolderDetails = read;
+                        const answer = read(...args).then(folder => { window.__oldDetail = folder; return folder; });
+                        return new Promise(resolve => { window.__deliverDetail = () => answer.then(resolve); });
+                    };
+                }"""
+            )
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.wait_for_function("() => window.__oldDetail !== undefined")
+            refusing.append(True)
+            for route in held:
+                refuse(route)
+            held.clear()
+            wait_for_async(
+                page,
+                """async id => (await prksDurableOperationsOrNone() || [])
+                    .some(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id && op.status === 'conflict')""",
+                arg=work_b,
+                message="sync never recorded the refused filing",
+            )
+            conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+            collector.console_errors.remove(conflict)
+            reloads = page.evaluate("async () => { window.__deliverDetail(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
+            self.assertFalse(
+                page.evaluate(
+                    "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)", work_b
+                )
+            )
+            # The outcome follows one more queue read after the reload.
+            page.locator(
+                "#prks-folder-library-outcome",
+                has_text=re.compile(r"^Not added: the server refused this change\. Resolve it in Diagnostics\.$"),
+            ).wait_for()
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    _HOLD_OLD_DETAIL = """() => {
+        const reload = window.prksReloadEntityTagsUI;
+        window.__reloads = [];
+        window.prksReloadEntityTagsUI = (...args) => {
+            const done = reload(...args);
+            window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+            return done;
+        };
+        const read = window.fetchFolderDetails;
+        window.fetchFolderDetails = (...args) => {
+            window.fetchFolderDetails = read;
+            const answer = read(...args).then(folder => { window.__oldDetail = folder; return folder; });
+            return new Promise(resolve => { window.__deliverDetail = () => answer.then(resolve); });
+        };
+    }"""
+
+    # Deliver the held detail, then wait for the outcome: the queue reads that follow the reloads, and the
+    # microtasks that write their result, finish before the next task.
+    _DELIVER_AND_SETTLE = """async () => {
+        const read = window.prksReadDurableOperations;
+        const reads = [];
+        window.prksReadDurableOperations = (...args) => {
+            const answer = read(...args);
+            reads.push(answer.catch(() => null));
+            return answer;
+        };
+        try {
+            window.__deliverDetail();
+            const reloads = await Promise.all(window.__reloads);
+            await Promise.all(reads);
+            await new Promise(resolve => setTimeout(resolve, 0));
+            return reloads;
+        } finally {
+            window.prksReadDurableOperations = read;
+        }
+    }"""
+
+    def _shown_in_folder(self, page, work_id):
+        return page.evaluate(
+            "id => (prksGetFocusedTabContext().getEntity('folder')?.works || []).some(w => w.id === id)", work_id
+        )
+
+    def test_folder_library_shows_a_filing_acknowledged_while_its_row_awaits_retirement(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        work_b = server.ids["work_b"]
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        page.evaluate(self._HOLD_OLD_DETAIL)
+        # Sync acknowledges the filing; the acknowledged row stays in the queue until released.
+        page.evaluate(
+            """() => {
+                const store = prksSync.store;
+                const retire = store.deleteAcknowledgedOperation.bind(store);
+                window.__retirements = [];
+                store.deleteAcknowledgedOperation = id =>
+                    new Promise(resolve => window.__retirements.push(() => resolve(retire(id))));
+            }"""
+        )
+        try:
+            page.locator("#prks-folder-library-add-search").fill("E2E")
+            page.locator("#prks-folder-library-results").get_by_role(
+                "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+            ).click()
+            page.wait_for_function("() => window.__oldDetail !== undefined")
+            self.assertFalse(
+                page.evaluate("id => (window.__oldDetail.works || []).some(w => w.id === id)", work_b),
+                "the held detail must predate the filing",
+            )
+            # The commit follows the detail read.
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                """async id => (await prksReadDurableOperations() || [])
+                    .some(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id && op.status === 'acknowledged')""",
+                arg=work_b,
+                message="sync never acknowledged the filing",
+            )
+            reloads = page.evaluate("async () => { window.__deliverDetail(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
+            self.assertTrue(self._shown_in_folder(page, work_b))
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            page.evaluate("() => { for (const release of window.__retirements.splice(0)) release(); }")
+
+    def test_folder_library_drops_a_filing_cancelled_during_the_detail_read(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        work_b = server.ids["work_b"]
+        page.evaluate(self._HOLD_OLD_DETAIL)
+        # Sync cannot claim the filing, so another editor may still cancel it locally.
+        page.evaluate(
+            """() => {
+                const store = prksSync.store;
+                const claim = store.claimOperation.bind(store);
+                window.__claims = [];
+                store.claimOperation = (...args) =>
+                    new Promise(resolve => window.__claims.push(() => resolve(claim(...args))));
+            }"""
+        )
+        try:
+            page.locator("#prks-folder-library-add-search").fill("E2E")
+            page.locator("#prks-folder-library-results").get_by_role(
+                "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+            ).click()
+            page.wait_for_function("() => window.__oldDetail !== undefined")
+            page.evaluate("id => patchWorkFolder(id, null)", work_b)
+            wait_for_async(
+                page,
+                """async id => {
+                    const ops = await prksReadDurableOperations();
+                    return Array.isArray(ops) && !ops.some(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id);
+                }""",
+                arg=work_b,
+                message="the filing was never cancelled",
+            )
+            reloads = page.evaluate(self._DELIVER_AND_SETTLE)
+            self.assertEqual(set(reloads), {"ok"})
+            self.assertFalse(self._shown_in_folder(page, work_b))
+            # A cancelled filing is neither added nor refused.
+            self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "")
+        finally:
+            page.evaluate("() => { for (const release of window.__claims.splice(0)) release(); }")
+
+    def test_folder_library_reads_a_folder_whose_create_is_acknowledged_during_the_refresh(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            folder_id = page.evaluate("() => createFolder('Unsent shelf', '')")
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", folder_id)
+            page.wait_for_function(
+                "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=folder_id
+            )
+            page.locator("#prks-folder-library-edit-btn").click()
+            # The refresh chooses the pending base, then waits while sync acknowledges the create.
+            page.evaluate(
+                """() => {
+                    const reload = window.prksReloadEntityTagsUI;
+                    window.__reloads = [];
+                    window.prksReloadEntityTagsUI = (...args) => {
+                        const done = reload(...args);
+                        window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+                        return done;
+                    };
+                    const base = window.prksPendingCreatedFolder;
+                    window.prksPendingCreatedFolder = (...args) => {
+                        window.prksPendingCreatedFolder = base;
+                        return new Promise(resolve => {
+                            window.__continueBase = () => resolve(base(...args));
+                        });
+                    };
+                }"""
+            )
+            page.locator("#prks-folder-library-add-search").fill("E2E")
+            page.locator("#prks-folder-library-results").get_by_role(
+                "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+            ).click()
+            page.wait_for_function("() => typeof window.__continueBase === 'function'")
+            self.assertEqual(len(held), 1)
+            held.pop().continue_()
+            wait_for_async(
+                page,
+                """async id => {
+                    const ops = await prksReadDurableOperations();
+                    return Array.isArray(ops) &&
+                        ops.some(op => op.operation === 'CREATE_FOLDER' && op.entity_id === id && op.status === 'acknowledged');
+                }""",
+                arg=folder_id,
+                message="sync never acknowledged the Folder",
+            )
+            reloads = page.evaluate("async () => { window.__continueBase(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
+            page.locator("#prks-folder-library-outcome", has_text=re.compile("^Added\\.$")).wait_for()
+            folder = page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')")
+            self.assertEqual(folder["id"], folder_id)
+            self.assertIn(server.ids["work_b"], [w["id"] for w in folder.get("works") or []])
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    _HOLD_PENDING_BASE = """() => {
+        const reload = window.prksReloadEntityTagsUI;
+        window.__reloads = [];
+        window.prksReloadEntityTagsUI = (...args) => {
+            const done = reload(...args);
+            window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+            return done;
+        };
+        const base = window.prksPendingCreatedFolder;
+        window.prksPendingCreatedFolder = (...args) => {
+            window.prksPendingCreatedFolder = base;
+            return new Promise(resolve => {
+                window.__continueBase = () => resolve(base(...args));
+            });
+        };
+    }"""
+
+    def _refuse_unsent_tidal(self, page, collector, hold_sync, held, folder_id):
+        """Send the held writes; the server refuses the duplicate "Tidal" create."""
+        page.unroute("**/api/sync/operations", hold_sync)
+        for route in held:
+            route.continue_()
+        held.clear()
+        wait_for_async(
+            page,
+            """async id => (await prksDurableOperationsOrNone() || [])
+                .some(op => op.operation === 'CREATE_FOLDER' && op.entity_id === id && op.status === 'conflict')""",
+            arg=folder_id,
+            message="sync never refused the duplicate create",
+        )
+        # The one refused create; any other sync conflict stays for teardown.
+        conflict = next(e for e in collector.console_errors if "409 (Conflict)" in e and "/api/sync/operations" in e)
+        collector.console_errors.remove(conflict)
+
+    @staticmethod
+    def _drop_missing_folder_reads(collector, folder_id):
+        """Remove the 404 answers for the refused Folder's own detail read."""
+        missing = "/api/folders/%s)" % folder_id
+        collector.console_errors[:] = [
+            e for e in collector.console_errors if not ("status of 404" in e and e.endswith(missing))
+        ]
+
+    def test_folder_library_resolves_a_folder_whose_create_is_refused_during_the_refresh(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing_with_tidal)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            # The server already holds a root "Tidal": this create is refused TITLE_TAKEN.
+            folder_id = page.evaluate("() => createFolder('Tidal', '')")
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", folder_id)
+            page.wait_for_function("id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=folder_id)
+            page.locator("#prks-folder-library-edit-btn").click()
+            # The refresh chooses the pending base, then waits while sync refuses the create.
+            page.evaluate(self._HOLD_PENDING_BASE)
+            page.locator("#prks-folder-library-add-search").fill("E2E")
+            page.locator("#prks-folder-library-results").get_by_role(
+                "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+            ).click()
+            page.wait_for_function("() => typeof window.__continueBase === 'function'")
+            # A newer search keeps a live Folder's picker, but not a gone one's.
+            page.locator("#prks-folder-library-add-search").fill("E2E B")
+            self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
+            reloads = page.evaluate("async () => { window.__continueBase(); return await Promise.all(window.__reloads); }")
+            self.assertEqual(set(reloads), {"ok"})
+            page.get_by_text("Folder not found.").first.wait_for()
+            self._drop_missing_folder_reads(collector, folder_id)
+            self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
+            self.assertEqual(page.locator("#prks-folder-library-add-search").count(), 0)
+            self.assertIn("#/folders/" + folder_id, page.evaluate("() => location.hash"))
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_route_resolves_a_folder_whose_create_is_refused_during_its_read(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing_with_tidal)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            folder_id = page.evaluate("() => createFolder('Tidal', '')")
+            page.evaluate(self._HOLD_PENDING_BASE)
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", folder_id)
+            page.wait_for_function("() => typeof window.__continueBase === 'function'")
+            self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
+            page.evaluate("() => window.__continueBase()")
+            page.get_by_text("Folder not found.").first.wait_for()
+            self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
+            self._drop_missing_folder_reads(collector, folder_id)
+            self.assertEqual(page.locator("#prks-folder-library-edit-btn").count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_keeps_a_late_outcome_out_of_the_next_folder(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        source, destination = server.ids["source"], server.ids["destination"]
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.locator("#prks-folder-library-edit-btn").click()
+        # The outcome's queue read waits after the refresh rebuilt this Folder's picker.
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.prksReloadEntityTagsUI = (...args) => reload(...args).then(value => {
+                    window.prksReloadEntityTagsUI = reload;
+                    const read = window.prksReadDurableOperations;
+                    window.prksReadDurableOperations = (...rest) => {
+                        window.prksReadDurableOperations = read;
+                        return new Promise(resolve => {
+                            window.__releaseOutcome = () => {
+                                const answer = read(...rest);
+                                resolve(answer);
+                                return answer;
+                            };
+                        });
+                    };
+                    return value;
+                });
+            }"""
+        )
+        page.locator("#prks-folder-library-add-search").fill("E2E")
+        page.locator("#prks-folder-library-results").get_by_role(
+            "button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))
+        ).click()
+        page.wait_for_function("() => typeof window.__releaseOutcome === 'function'")
+        # The same tab moves to another Folder with Manage files open.
+        page.evaluate(
+            """id => {
+                window.__prksFolderDetailEditing = { ...(window.__prksFolderDetailEditing || {}), [id]: true };
+                void prksNavigate('#/folders/' + id);
+            }""",
+            destination,
+        )
+        page.wait_for_function(
+            "id => prksGetFocusedTabContext().getEntity('folder')?.id === id"
+            " && !!document.getElementById('prks-folder-library-add-search')",
+            arg=destination,
+        )
+        next_search = page.locator("#prks-folder-library-add-search").element_handle()
+        # The held read itself, then one task: the picker's continuation runs in between.
+        page.evaluate(
+            """async () => {
+                await window.__releaseOutcome().catch(() => null);
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }"""
+        )
+        self.assertTrue(next_search.evaluate("el => el.isConnected"))
+        self.assertEqual(page.locator("#prks-folder-library-outcome").text_content(), "")
+        self.assertFalse(next_search.evaluate("el => document.activeElement === el"))
+
+    def test_folder_library_keeps_a_newer_refusal_from_the_rebuilt_picker_over_a_late_outcome(self):
+        _server, page, _collector = self._start_app(seed_fn=self._seed_work_a_in_marsh)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", _server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        # The outcome's queue read waits after the refresh rebuilt the picker.
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.prksReloadEntityTagsUI = (...args) => reload(...args).then(value => {
+                    window.prksReloadEntityTagsUI = reload;
+                    const read = window.prksReadDurableOperations;
+                    window.prksReadDurableOperations = (...rest) => {
+                        window.prksReadDurableOperations = read;
+                        return new Promise(resolve => {
+                            window.__releaseOutcome = () => {
+                                const answer = read(...rest);
+                                resolve(answer);
+                                return answer;
+                            };
+                        });
+                    };
+                    return value;
+                });
+            }"""
+        )
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        old_search = search.element_handle()
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("el => !el.isConnected", arg=old_search)
+        page.wait_for_function("() => typeof window.__releaseOutcome === 'function'")
+        # The rebuilt picker starts another filing, which fails.
+        page.evaluate("() => { window.patchWorkFolder = () => Promise.reject(new Error('Move refused')); }")
+        search.fill("Research")
+        results.get_by_role("button", name=re.compile("Move here.*" + re.escape(WORK_A_TITLE))).click()
+        outcome = page.locator("#prks-folder-library-outcome")
+        outcome.filter(has_text="Move refused").wait_for()
+        # The held read itself, then one task: the first filing's continuation runs in between.
+        page.evaluate(
+            """async () => {
+                await window.__releaseOutcome().catch(() => null);
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }"""
+        )
+        self.assertEqual(outcome.text_content(), "Move refused")
+
+    def test_folder_library_rereads_a_replacement_search_that_a_filing_commits_during(self):
+        server, page, collector = self._open_library_picker()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            search.fill("E2E")
+            add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
+            add.wait_for()
+            # The search that follows the failed refresh answers before the filing commits, and is held.
+            page.evaluate(
+                """() => {
+                    const fetch = window.fetchSearch;
+                    window.fetchSearch = (...args) => {
+                        window.fetchSearch = fetch;
+                        const answer = fetch(...args).then(rows => { window.__oldRows = rows; return rows; });
+                        return new Promise(resolve => { window.__deliverSearch = () => answer.then(resolve); });
+                    };
+                    window.__holdNextRefresh();
+                }"""
+            )
+            add.click()
+            self._fail_held_refresh(page)
+            page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+            page.wait_for_function("() => window.__oldRows !== undefined")
+            self.assertFalse(
+                page.evaluate(
+                    "([id, folder]) => window.__oldRows.some(w => w.id === id && w.folder_id === folder)",
+                    [server.ids["work_b"], server.ids["source"]],
+                ),
+                "the held search must predate the commit",
+            )
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+            held.clear()
+            wait_for_async(
+                page,
+                """async id => {
+                    const ops = await prksReadDurableOperations();
+                    return Array.isArray(ops) && !ops.some(op => op.operation === 'SET_WORK_FOLDER' && op.entity_id === id);
+                }""",
+                arg=server.ids["work_b"],
+                message="sync never retired the filing",
+            )
+            page.evaluate("() => window.__deliverSearch()")
+            filed = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+            filed.get_by_text("In this folder").wait_for()
+            self.assertEqual(filed.get_by_role("button").count(), 0)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_files_into_a_folder_that_has_not_reached_the_server(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_filing)
+        held = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        page.route("**/api/sync/operations", hold_sync)
+        try:
+            folder_id = page.evaluate("() => createFolder('Unsent shelf', '')")
+            page.evaluate("id => { void prksNavigate('#/folders/' + id) }", folder_id)
+            page.wait_for_function(
+                "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=folder_id
+            )
+            page.locator("#prks-folder-library-edit-btn").click()
+            search = page.locator("#prks-folder-library-add-search")
+            results = page.locator("#prks-folder-library-results")
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.locator("#prks-folder-library-outcome", has_text=re.compile("^Added\\.$")).wait_for()
+            page.wait_for_function(
+                """([id, work]) => {
+                    const folder = prksGetFocusedTabContext().getEntity('folder');
+                    return folder?.id === id && (folder.works || []).some(w => w.id === work);
+                }""",
+                arg=[folder_id, server.ids["work_b"]],
+            )
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+    def test_folder_library_refresh_from_an_earlier_visit_does_not_publish(self):
+        server, page, _collector = self._open_library_picker()
+        source = server.ids["source"]
+        page.evaluate(
+            """() => {
+                const reload = window.prksReloadEntityTagsUI;
+                window.__reloads = [];
+                window.prksReloadEntityTagsUI = (...args) => {
+                    const done = reload(...args);
+                    window.__reloads.push(done.then(() => 'ok', () => 'failed'));
+                    return done;
+                };
+                const read = window.fetchFolderDetails;
+                window.fetchFolderDetails = (...args) => {
+                    window.fetchFolderDetails = read;
+                    // Marked so a publication of this read shows.
+                    const answer = read(...args).then(folder => ({ ...folder, title: 'From the earlier visit' }));
+                    return new Promise(resolve => { window.__deliverDetail = () => answer.then(resolve); });
+                };
+            }"""
+        )
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        search.fill("E2E")
+        results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+        page.wait_for_function("() => typeof window.__deliverDetail === 'function'")
+        generation = page.evaluate("() => prksGetFocusedTabContext().generation")
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["destination"])
+        page.wait_for_function(
+            "id => prksGetFocusedTabContext().getEntity('folder')?.id === id", arg=server.ids["destination"]
+        )
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", source)
+        page.wait_for_function(
+            "([id, old]) => prksGetFocusedTabContext().getEntity('folder')?.id === id"
+            " && prksGetFocusedTabContext().generation !== old",
+            arg=[source, generation],
+        )
+        reloads = page.evaluate("async () => { window.__deliverDetail(); return await Promise.all(window.__reloads); }")
+        self.assertEqual(set(reloads), {"ok"})
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder').title"), "Estuary")
+
+    def test_folder_library_keeps_a_pending_filing_when_the_browse_read_fails(self):
+        server, page, collector = self._start_app(seed_fn=self._seed_filing)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["source"])
+        page.locator("#prks-folder-library-edit-btn").click()
+        search = page.locator("#prks-folder-library-add-search")
+        results = page.locator("#prks-folder-library-results")
+        held = []
+        refused = []
+
+        def hold_sync(route):
+            held.append(route)
+
+        def refuse_browse(route):
+            refused.append(route.request.url)
+            route.fulfill(status=503, content_type="application/json", body='{"detail":"busy"}')
+
+        dropped = []
+
+        def drop_browse(route):
+            dropped.append(route.request.url)
+            route.abort("connectionfailed")
+
+        # With the filing pending, the panel refresh needs the browse catalogue.
+        page.route("**/api/sync/operations", hold_sync)
+        page.route("**/api/works?projection=browse*", refuse_browse)
+        try:
+            search.fill("E2E")
+            results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE))).click()
+            page.locator("#prks-folder-library-outcome", has_text="Added. Could not refresh the folder.").wait_for()
+            # The search is read again and shows the pending filing.
+            results.locator(".folder-choice", has_text=WORK_B_TITLE).get_by_text("In this folder").wait_for()
+            page.unroute("**/api/works?projection=browse*", refuse_browse)
+            self._drop_injected_503s(collector, "/api/works", "/api/works?projection=browse", len(refused))
+            # A lost connection with no cached catalogue cannot show the incoming Work either.
+            page.route("**/api/works?projection=browse*", drop_browse)
+            refresh = page.locator("#prks-folder-library-refresh")
+            refresh.click()
+            page.wait_for_function("() => !!document.querySelector('#prks-folder-library-refresh:enabled')")
+            self.assertTrue(dropped)
+            self.assertEqual(
+                page.locator("#prks-folder-library-outcome").text_content(), "Added. Could not refresh the folder."
+            )
+            page.unroute("**/api/works?projection=browse*", drop_browse)
+            self._drop_injected_connection_failures(collector, "/api/works?projection=browse", len(dropped))
+            old_search = search.element_handle()
+            refresh.click()
+            page.wait_for_function("el => !el.isConnected", arg=old_search)
+            search.fill("E2E")
+            row = results.locator(".folder-choice", has_text=WORK_B_TITLE)
+            row.get_by_text("In this folder").wait_for()
+            filings = page.evaluate(
+                "async () => (await prksDurableOperationsOrNone() || [])"
+                ".filter(op => op.operation === 'SET_WORK_FOLDER').length"
+            )
+            self.assertEqual(filings, 1)
+        finally:
+            page.unroute("**/api/sync/operations", hold_sync)
+            for route in held:
+                route.continue_()
+
+
 class WorkDetailsPolishTests(_BrowserE2E):
     @staticmethod
     def _seed_similar_tags(root):
@@ -1366,18 +4053,45 @@ class WorkDetailsPolishTests(_BrowserE2E):
         gamma_chip = page.locator("#work-tags-list .work-tag-chip").filter(has_text=gamma)
         gamma_chip.wait_for()
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content button", has_text=re.compile("^Done$"))
+        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
         done.wait_for()
 
         gamma_chip.locator(".work-tag-remove").click()
         gamma_chip.wait_for(state="detached")
         page.locator("#work-tag-search").wait_for()
-        done = page.locator("#panel-content button", has_text=re.compile("^Done$"))
+        done = page.locator("#panel-content").get_by_role("button", name="Done", exact=True)
         done.wait_for()
         done.click()
 
         self.assertEqual(page.locator("#work-tag-search").count(), 0)
         page.locator("#panel-content button", has_text="Manage tags").wait_for()
+
+    def test_section_shortcuts_focus_the_control_they_open_and_done_returns(self):
+        _server, page, _collector = self._start_app()
+        _open_work_from_home(page, WORK_A_TITLE)
+        panel = page.locator("#panel-content")
+        panel.locator(".card-title", has_text=WORK_A_TITLE).wait_for()
+        focused = "sel => { const el = document.activeElement; return !!el && el.matches(sel); }"
+
+        status = panel.locator(".work-status-shortcut")
+        self.assertTrue(status.get_attribute("title"))
+        self.assertIn("Edit status", status.inner_text())
+        status.click()
+        page.wait_for_function(
+            focused, arg='[data-prks-role="work-status-editor"] [aria-checked="true"]')
+        panel.locator(".work-meta-editor__sticky-actions").get_by_role("button", name="Close", exact=True).click()
+
+        people = panel.get_by_role("button", name="Manage relationships", exact=True)
+        people.click()
+        page.wait_for_function(focused, arg="#panel-content .work-link-person-btn:enabled")
+        panel.get_by_role("button", name="Done", exact=True).click()
+        page.wait_for_function(focused, arg='#panel-content [data-work-focus="people"]')
+
+        tags = panel.get_by_role("button", name="Manage tags", exact=True)
+        tags.click()
+        page.wait_for_function(focused, arg="#work-tag-search:enabled")
+        panel.get_by_role("button", name="Done", exact=True).click()
+        page.wait_for_function(focused, arg='#panel-content [data-work-focus="tags"]')
 
     def test_metadata_draft_isolated_to_its_work_context(self):
         server, page, _collector = self._start_app()
@@ -1585,6 +4299,451 @@ class WorkDetailsPolishTests(_BrowserE2E):
         # for. They must not fail teardown's clean-browser check.
         collector.console_errors.clear()
         collector.failed_requests.clear()
+
+
+class ResearchNotesLayoutTests(_BrowserE2E):
+    def _open_notes(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1800, "height": 900})
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        # The 280 px notes column beside the PDF, as on a wide stacked desktop.
+        page.wait_for_selector(".work-workspace--side .CodeMirror")
+        page.wait_for_selector("[data-prks-role='work-notes-focus']")
+        return page
+
+    def test_notes_only_keeps_the_visible_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 120 }, (_, i) => 'Line ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.setCursor({ line: 79, ch: 0 });
+              cm.scrollTo(null, cm.heightAtLine(77, 'local'));
+            }"""
+        )
+        top = "() => { const cm = document.querySelector('.CodeMirror').CodeMirror; return cm.lineAtHeight(cm.getScrollInfo().top, 'local'); }"
+        self.assertEqual(page.evaluate(top), 77)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(page.evaluate(top), 77)
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.evaluate(top), 77)
+
+    def test_notes_only_round_trip_keeps_the_end_of_a_note_that_fits(self):
+        page = self._open_notes()
+        start = page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.focus();
+              cm.execCommand('goDocEnd');
+              return cm.getScrollInfo().top;
+            }"""
+        )
+        self.assertGreater(start, 0)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), 0)
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
+
+    def test_restoring_the_split_keeps_an_edit_in_a_later_paragraph_in_view(self):
+        page = self._open_notes()
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.scrollTo(null, 0);
+              cm.focus();
+              cm.setCursor({ line: 7, ch: 20 });
+              cm.replaceSelection('new text ');
+            }"""
+        )
+        caret_in_view = """() => {
+          const cm = document.querySelector('.CodeMirror').CodeMirror;
+          const { top, clientHeight } = cm.getScrollInfo();
+          const caret = cm.cursorCoords(null, 'local');
+          return caret.top >= top && caret.bottom <= top + clientHeight;
+        }"""
+        self.assertTrue(page.evaluate(caret_in_view))
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertTrue(page.evaluate(caret_in_view))
+
+    def test_a_round_trip_keeps_the_reading_position_above_an_idle_caret(self):
+        page = self._open_notes()
+        start = page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.setCursor({ line: 0, ch: 0 });
+              cm.scrollTo(null, cm.heightAtLine(6, 'local'));
+              return cm.getScrollInfo().top;
+            }"""
+        )
+        self.assertGreater(start, 0)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
+
+    def test_a_round_trip_keeps_the_markdown_preview_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+            }"""
+        )
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        start = preview.evaluate("el => { el.scrollTop = el.scrollHeight; return el.scrollTop; }")
+        self.assertGreater(start, 0)
+        top_block = """el => {
+          const top = el.getBoundingClientRect().top;
+          return [...el.children].find(p => p.getBoundingClientRect().bottom > top + 1).textContent.split(' ').slice(0, 2).join(' ');
+        }"""
+        before = preview.evaluate(top_block)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the wide preview fits the note")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), start)
+        self.assertEqual(preview.evaluate(top_block), before)
+
+    def test_leaving_notes_only_keeps_the_visible_list_item_in_preview(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const long = 'wrapped research note text '.repeat(10);
+              cm.setValue(Array.from({ length: 64 }, (_, i) => '- Item ' + (i + 1) + ' ' + (i < 12 ? long : 'short')).join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        preview.evaluate(
+            """el => {
+              const item = el.querySelectorAll('li')[14];
+              el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top;
+            }"""
+        )
+        top_item = """el => {
+          const top = el.getBoundingClientRect().top;
+          return [...el.querySelectorAll('li')].find(li => li.getBoundingClientRect().bottom > top + 1).textContent.split(' ').slice(0, 2).join(' ');
+        }"""
+        self.assertEqual(preview.evaluate(top_item), "Item 15")
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate(top_item), "Item 15")
+
+    def test_leaving_notes_only_keeps_the_opening_words_of_a_bullet_with_a_sublist(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const short = Array.from({ length: 40 }, (_, i) => '- Sibling ' + (i + 1));
+              cm.setValue(['- Opening ' + 'wrapped research note text '.repeat(17), '  - Child bullet', ...short].join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        hidden = preview.evaluate(
+            "el => el.getBoundingClientRect().top - el.querySelector('li').getBoundingClientRect().top"
+        )
+        self.assertLessEqual(hidden, 0, "the opening words of the first bullet stay in view")
+
+    def test_leaving_notes_only_keeps_the_visible_line_of_a_paragraph_with_line_breaks(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const long = 'wrapped research note text '.repeat(11);
+              cm.setValue(Array.from({ length: 78 }, (_, i) => 'Line ' + (i + 1) + ' ' + (i < 12 ? long : 'short')).join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        line_top = """(el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const at = node.data.indexOf('Line 18 ');
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            return range.getClientRects()[0].top - el.getBoundingClientRect().top - el.clientTop;
+          }
+          return null;
+        }"""
+        self.assertEqual(preview.evaluate("el => el.querySelectorAll('p').length"), 1, "one paragraph with line breaks")
+        preview.evaluate("el => { el.scrollTop += (" + line_top + ")(el) - 6; }")
+        before = preview.evaluate(line_top)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertAlmostEqual(preview.evaluate(line_top), before, delta=1)
+
+    def test_leaving_notes_only_keeps_the_opening_of_a_long_table_cell(self):
+        self._keep_table_note_line(24, line=0, lines=lambda count: count > 1)
+
+    def test_leaving_notes_only_keeps_a_middle_line_of_a_long_table_cell(self):
+        # Three lines centre the page number on the second, so both start at the top edge.
+        # Each notes width wraps the cell differently; the line start must hold at every one.
+        self._keep_table_note_line(15, line=1, lines=lambda count: count == 3, gap=0, widths=8)
+
+    def test_leaving_notes_only_keeps_the_opening_of_a_table_row_that_fits_one_line(self):
+        self._keep_table_note_line(5, line=0, lines=lambda count: count == 1)
+
+    def _keep_table_note_line(self, repeat, line, lines, gap=4, widths=1):
+        page = self._open_notes()
+        page.evaluate(
+            """(repeat) => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const rows = Array.from({ length: 120 }, (_, i) => '| ' + (i + 1) + ' | ' +
+                (i === 33 ? 'Opening ' + 'of a longer research note '.repeat(repeat) : 'short') + ' |');
+              cm.setValue(['| Page | Note |', '| --- | --- |', ...rows].join('\\n'));
+            }""",
+            repeat,
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        self.assertEqual(preview.evaluate("el => el.querySelectorAll('td').length"), 240, "a two-column table")
+        note = """(el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.data.startsWith('Opening ')) return node;
+          }
+          return null;
+        }"""
+        char_top = """((el, offset) => {
+          const range = document.createRange();
+          range.setStart(NOTE, offset);
+          range.setEnd(NOTE, offset + 1);
+          return range.getClientRects()[0].top - el.getBoundingClientRect().top - el.clientTop;
+        })""".replace("NOTE", "(" + note + ")(el)")
+        starts = preview.evaluate(
+            "el => { const node = (" + note + ")(el); const top = " + char_top + "; const starts = [0];"
+            " for (let i = 1; i < node.length; i += 1) {"
+            "   if (top(el, i) > top(el, starts[starts.length - 1]) + 1) starts.push(i);"
+            " }"
+            " return starts; }"
+        )
+        self.assertTrue(lines(len(starts)), f"the note spans {len(starts)} lines in Notes only")
+        offset = starts[line]
+        top = "(el, offset) => " + char_top + "(el, offset)"
+        for width in range(widths):
+            if width:
+                page.locator(".work-split-handle").focus()
+                page.keyboard.press("Shift+ArrowLeft")
+                self._notes_only(page)
+            preview.evaluate("(el, offset) => { el.scrollTop += " + char_top + "(el, offset) - " + str(gap) + "; }", offset)
+            before = preview.evaluate(top, offset)
+            page.locator("[data-prks-role='work-notes-focus']").click()
+            page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+            self.assertAlmostEqual(preview.evaluate(top, offset), before, delta=1, msg=f"notes width step {width}")
+
+    def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+            }"""
+        )
+        button = page.locator(".work-notes-editor-wrap .editor-toolbar .preview")
+        button.click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        preview.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+        self._notes_only(page)
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the wide preview fits the note")
+        button.click()
+        preview.wait_for(state="detached")
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'inserted research note text '.repeat(14);
+              const added = Array.from({ length: 40 }, (_, i) => 'Inserted ' + (i + 1) + ' ' + words).join('\\n\\n');
+              cm.replaceRange(added + '\\n\\n', { line: 0, ch: 0 });
+              cm.setCursor({ line: 0, ch: 0 });
+              cm.scrollTo(null, 0);
+            }"""
+        )
+        button.click()
+        preview.wait_for()
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the reader stays at the start of the edited note")
+
+    def _notes_only(self, page):
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+
+    def _assert_pdf_shown(self, page):
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.locator(".work-pdf-pane").evaluate("el => getComputedStyle(el).visibility"), "visible")
+
+    def test_following_a_pdf_link_from_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('Draft [[pdf:ann-1]]')")
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        link = page.locator(".editor-preview-active a.wiki-link-pdf-ann")
+        link.wait_for()
+        page.evaluate(
+            """() => {
+              const runtime = window.prksGetFocusedTabContext().getResource('pdf');
+              runtime.annotationList = { allItems: [{ id: 'ann-1', pageIndex: 2 }], items: [] };
+              runtime.viewer.jumpToAnnotation = (id, page) => { window.__jumped = [id, page]; };
+            }"""
+        )
+        link.click()
+        self._assert_pdf_shown(page)
+        self.assertEqual(page.evaluate("() => window.__jumped"), ["ann-1", 2])
+        self.assertIn("[[pdf:ann-1]]", page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getValue()"))
+
+    def test_find_from_a_focused_tile_in_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        self._notes_only(page)
+        page.evaluate("""() => {
+            const tile = document.querySelector('[data-prks-role="pdf-viewer"]').closest('.prks-tile[data-prks-tab-id]');
+            document.activeElement.blur();
+            window.prksWorkspaceApplyRestoredFocus(tile.getAttribute('data-prks-tab-id'));
+        }""")
+        self.assertTrue(page.evaluate("() => document.activeElement.matches('.prks-tile')"))
+        page.keyboard.press("Control+f")
+        query = page.locator('[data-prks-role="pdf-viewer"] [data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        self._assert_pdf_shown(page)
+        self.assertTrue(query.evaluate("el => el === document.activeElement"))
+
+    def test_going_to_a_passage_page_from_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        self._notes_only(page)
+        shown = page.evaluate(
+            """() => {
+              const ctx = window.prksGetFocusedTabContext();
+              const runtime = ctx.getResource('pdf');
+              const assetId = /\\/api\\/assets\\/(AS-[0-9A-Za-z-]+)\\/content/.exec(runtime.viewerFilePath)[1];
+              runtime.passageSource = { asset_id: assetId, source_sha256: 'sha' };
+              runtime.viewer.goToPage = (n) => { window.__page = n; };
+              return window.prksShowWorkPdfPage(ctx.tabId, ctx.generation, runtime.workId, assetId, 1, { source_sha256: 'sha' });
+            }"""
+        )
+        self.assertTrue(shown)
+        self._assert_pdf_shown(page)
+        self.assertEqual(page.evaluate("() => window.__page"), 2)
+
+    def test_a_narrow_notes_pane_keeps_its_controls_and_status_inside(self):
+        page = self._open_notes()
+        handle = page.locator(".work-split-handle")
+        handle.focus()
+        for _ in range(5):
+            page.keyboard.press("ArrowRight")
+        page.evaluate(
+            """() => {
+              document.querySelector('[data-prks-role="editor-status"]').textContent = 'Drafting\u2026';
+              const sync = document.querySelector('[data-prks-role="annotation-sync-status"]');
+              sync.classList.remove('work-annotation-sync-status--hidden');
+              sync.textContent = 'Saved';
+            }"""
+        )
+        overflow = page.evaluate(
+            """() => {
+              const pane = document.querySelector('.work-notes-pane').getBoundingClientRect();
+              const parts = document.querySelectorAll('.work-notes-pane-header > *, .work-notes-pane-header-actions > *');
+              return { width: pane.width, outside: [...parts].filter(el => {
+                const r = el.getBoundingClientRect();
+                return r.width && (r.right > pane.right + 0.5 || r.left < pane.left - 0.5);
+              }).map(el => el.className || el.dataset.prksRole) };
+            }"""
+        )
+        self.assertLessEqual(overflow["width"], 240, overflow)
+        self.assertEqual(overflow["outside"], [], overflow)
+
+    def _open_touch_drawer(self, viewport):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = require(_BROWSER, "browser").new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        page.set_viewport_size(viewport)
+        page.wait_for_selector(".work-workspace--notes-drawer")
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.wait_for_selector(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) [data-prks-role='work-notes-focus']")
+        return page
+
+    def test_an_open_pdf_zoom_menu_reaches_over_the_notes_drawer(self):
+        page = self._open_touch_drawer({"width": 820, "height": 600})
+        zoom = page.locator(".prks-pdf-toolbar [aria-haspopup='menu'][aria-expanded]").filter(has=page.locator(".prks-pdf-toolbar__zoom-pct"))
+        zoom.tap()
+        preset = page.locator(".prks-pdf-toolbar__menu [role='menuitem']", has_text="200%")
+        self.assertTrue(preset.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            const notes = document.querySelector('.work-notes-pane').getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.bottom > notes.top && el.contains(hit);
+        }"""))
+        preset.tap()
+        page.wait_for_function("() => document.querySelector('.prks-pdf-toolbar__zoom-pct').textContent.trim() === '200%'")
+        self.assertEqual(page.locator("[data-prks-role='work-notes-focus']").get_attribute("data-writing"), "false")
+        self.assertEqual(page.locator(".work-pdf-pane").evaluate("el => getComputedStyle(el).visibility"), "visible")
+
+    def test_a_short_landscape_drawer_keeps_notes_only_tappable(self):
+        page = self._open_touch_drawer({"width": 320, "height": 568})
+        page.set_viewport_size({"width": 568, "height": 320})
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        centre_hits = """el => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return !!hit && el.contains(hit);
+        }"""
+        page.wait_for_function(f"() => ({centre_hits})(document.querySelector(\"[data-prks-role='work-notes-focus']\"))")
+        toggle.tap()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertTrue(toggle.evaluate(centre_hits))
+        toggle.tap()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertTrue(toggle.evaluate(centre_hits))
 
 
 class PeopleSearchEmptyRoleTests(_BrowserE2E):
@@ -1998,6 +5157,24 @@ class ResearchGraphChromeTests(_BrowserE2E):
 
         legend_btn.click()
         self.assertFalse(legend_panel.is_visible())
+
+    def test_narrow_toolbar_hides_tool_names_only_beside_a_rendered_icon(self):
+        server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        page.evaluate("() => { document.querySelector('.research-graph__toolbar').style.width = '20rem' }")
+        label_width = """(role) => document.querySelector(`[data-prks-role="${role}"] .research-graph__tool-label`)
+            .getBoundingClientRect().width"""
+        roles = ("graph-fit", "graph-filters-toggle", "graph-legend-toggle")
+        for role in roles:
+            page.wait_for_function(f"() => document.querySelector('[data-prks-role=\"{role}\"] svg')")
+            self.assertLessEqual(page.evaluate(label_width, role), 1, role)
+        page.evaluate(
+            """(roles) => roles.forEach((role) =>
+                document.querySelectorAll(`[data-prks-role="${role}"] svg`).forEach((icon) => icon.remove()))""",
+            roles,
+        )
+        for role in roles:
+            self.assertGreater(page.evaluate(label_width, role), 1, role)
 
     def test_escape_closes_filters_and_returns_focus(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
@@ -7767,7 +10944,7 @@ class TabContextHostRootTests(_BrowserE2E):
 
         _open_work_from_home(page, WORK_A_TITLE)
         page.wait_for_selector(".work-detail")
-        page.locator("#panel-content button.inline-action-btn", has_text="Edit").click()
+        page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
         page.wait_for_selector("#meta-title")
         page.wait_for_function(
             "() => { const b = document.getElementById('save-work-metadata-btn');"
@@ -7794,7 +10971,7 @@ class TabContextHostRootTests(_BrowserE2E):
             self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
             page.wait_for_function("id => location.hash.indexOf('#/works/' + id) === 0", arg=work_b)
             page.wait_for_selector(".work-detail")
-            page.locator("#panel-content button.inline-action-btn", has_text="Edit").click()
+            page.locator("#panel-content").get_by_role("button", name="Edit metadata", exact=True).click()
             page.wait_for_selector("#meta-title")
             page.wait_for_function(
                 "() => { const b = document.getElementById('save-work-metadata-btn');"
@@ -8951,6 +12128,14 @@ class WorkspaceTilingTests(_BrowserE2E):
         close_btn = page.locator("#prks-right-panel-close")
         self.assertTrue(close_btn.is_visible())
         self.assertEqual(close_btn.get_attribute("aria-label"), "Close details")
+
+        # The entire scrollport must stay clear, even when a control scrolls
+        # to its first visible pixel. Compare within the same animation frame.
+        self.assertTrue(close_btn.evaluate("""button => {
+            const close = button.getBoundingClientRect();
+            const content = document.getElementById('panel-content').getBoundingClientRect();
+            return close.width >= 44 && close.height >= 44 && close.bottom <= content.top;
+        }"""))
 
         boxes_open = {
             "main": _tile_box(page, ids["mainTabId"]),
@@ -10208,6 +13393,180 @@ class WorkspaceTilingTests(_BrowserE2E):
         parked = overview.locator(".prks-workspace-overview__section-label", has_text="Parked")
         self.assertTrue(parked.count() >= 1)
         page.keyboard.press("Escape")
+
+    def test_workspace_overview_find_tab_on_phone(self):
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        for route in ("projects", "people", "works/" + server.ids["work_a"], "playlists", "tags"):
+            page.evaluate(
+                """route => window.prksNavigate('#/' + route, { target: 'new-tab', activate: true })""",
+                arg=route,
+            )
+            page.wait_for_function("route => location.hash === '#/' + route", arg=route)
+
+        opener = page.locator("#prks-workspace-overview-btn")
+        for button in (
+            opener,
+            page.locator("#prks-workspaces-btn"),
+            page.locator("#prks-workspace-new-tab"),
+            page.locator("#prks-workspace-tab-overflow"),
+            page.locator("#prks-workspace-tile-layout"),
+            page.locator(".is-main .prks-workspace-tab__close"),
+        ):
+            if not button.is_visible():
+                continue
+            box = button.bounding_box()
+            self.assertIsNotNone(box)
+            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+        parked = page.locator(".prks-workspace-tab.is-parked", has=page.locator(".prks-workspace-tab__split"))
+        parked.scroll_into_view_if_needed()
+        sizes = parked.evaluate("""tab => ({
+            activate: tab.querySelector('.prks-workspace-tab__activate').getBoundingClientRect().width,
+            title: tab.querySelector('.prks-workspace-tab__title').getBoundingClientRect().width,
+            split: tab.querySelector('.prks-workspace-tab__split').getBoundingClientRect().width,
+            close: tab.querySelector('.prks-workspace-tab__close').getBoundingClientRect().width,
+        })""")
+        self.assertGreaterEqual(sizes["activate"], 44, sizes)
+        self.assertGreaterEqual(sizes["title"], 40, sizes)
+        self.assertGreaterEqual(min(sizes["split"], sizes["close"]), 44, sizes)
+        # Every tab is wider than the strip here; arrow keys keep the focused title in view.
+        title_in_view = """() => {
+            const strip = document.getElementById('prks-workspace-tabs').getBoundingClientRect();
+            const title = document.activeElement.querySelector('.prks-workspace-tab__title').getBoundingClientRect();
+            return Math.min(title.right, strip.right) - Math.max(title.left, strip.left);
+        }"""
+        page.locator(".prks-workspace-tab__activate").first.focus()
+        steps = page.locator(".prks-workspace-tab").count() - 1
+        for key in ["ArrowRight"] * steps + ["ArrowLeft"] * steps:
+            page.keyboard.press(key)
+            self.assertGreaterEqual(page.evaluate(title_in_view), 20, key)
+
+        # A save status repaint keeps a keyboard-focused Close in view.
+        work_tab = parked.get_attribute("data-tab-id")
+        work = page.locator(f'.prks-workspace-tab[data-tab-id="{work_tab}"]')
+        work.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("Tab")
+        close_in_view = """() => {
+            const strip = document.getElementById('prks-workspace-tabs').getBoundingClientRect();
+            const box = document.activeElement.getBoundingClientRect();
+            return document.activeElement.classList.contains('prks-workspace-tab__close')
+                && box.left >= strip.left - 1 && box.right <= strip.right + 1;
+        }"""
+        self.assertTrue(page.evaluate(close_in_view))
+        # Tab to a partly clipped Close brings it fully into the strip.
+        for width in range(330, 441, 5):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 720})
+                work.locator(".prks-workspace-tab__activate").focus()
+                work.evaluate("""tab => {
+                    const strip = document.getElementById('prks-workspace-tabs');
+                    const start = tab.querySelector('.prks-workspace-tab__activate').getBoundingClientRect().left;
+                    strip.scrollLeft += start - strip.getBoundingClientRect().left;
+                }""")
+                page.keyboard.press("Tab")
+                self.assertTrue(page.evaluate(close_in_view))
+                page.keyboard.press("Shift+Tab")
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.set_viewport_size({"width": 320, "height": 720})
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("Tab")
+        page.evaluate("""id => {
+            window.__realPendingSync = window.prksHasPendingWorkAnnotationSync;
+            window.prksHasPendingWorkAnnotationSync = () => true;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertTrue(page.evaluate(close_in_view))
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status").wait_for(state="detached")
+
+        # Arrow focus on another tab survives a status repaint of Main.
+        work.locator(".prks-workspace-tab__activate").focus()
+        page.keyboard.press("ArrowRight")
+        self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        neighbor = page.evaluate_handle("() => document.activeElement")
+        self.assertFalse(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = () => true;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status--saving").wait_for(state="attached")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertTrue(neighbor.evaluate("el => el === document.activeElement"))
+        self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.evaluate("""id => {
+            window.prksHasPendingWorkAnnotationSync = window.__realPendingSync;
+            window.prksWorkspaceRefreshTabStatus(id);
+        }""", work_tab)
+        work.locator(".prks-workspace-tab__status").wait_for(state="detached")
+        # Shift+Tab back from Split and Close of a parked tab shows its title again.
+        main_tab = work.locator("xpath=preceding-sibling::*[@data-tab-id][1]")
+        main_tab.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => !location.hash.startsWith('#/works/')")
+        self.assertIn("is-parked", work.get_attribute("class"))
+        for width in range(320, 441, 10):
+            with self.subTest(width=width, path="Tab and Shift+Tab across a parked tab"):
+                page.set_viewport_size({"width": width, "height": 720})
+                main_tab.locator(".prks-workspace-tab__activate").focus()
+                page.keyboard.press("ArrowRight")
+                for key in ("Tab", "Tab", "Shift+Tab", "Shift+Tab"):
+                    page.keyboard.press(key)
+                self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        work.locator(".prks-workspace-tab__activate").click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        # Rotation narrows the strip with no new key press; the focused title stays in view.
+        for landscape, portrait in (({"width": 640, "height": 360}, {"width": 360, "height": 640}),
+                                    ({"width": 568, "height": 320}, {"width": 320, "height": 568})):
+            with self.subTest(rotate_to=portrait["width"]):
+                page.set_viewport_size(landscape)
+                work.locator(".prks-workspace-tab__activate").focus()
+                page.keyboard.press("ArrowLeft")
+                page.keyboard.press("ArrowRight")
+                self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
+                page.set_viewport_size(portrait)
+                page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                self.assertGreaterEqual(page.evaluate(title_in_view), 20)
+        page.set_viewport_size({"width": 320, "height": 720})
+        opener.click()
+        search = page.locator("[data-prks-tab-filter]")
+        search.fill("missing tab")
+        self.assertTrue(page.locator("[data-prks-tab-empty]").is_visible())
+        self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 0)
+        search.press("Escape")
+        self.assertTrue(opener.evaluate("button => button === document.activeElement"))
+        opener.click()
+        self.assertEqual(search.input_value(), "")
+        search.fill("  ReSeArCh WoRk ")
+        self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
+        search.dispatch_event("keydown", {"key": "Escape", "isComposing": True})
+        self.assertTrue(search.is_visible())
+        self.assertEqual(search.input_value(), "  ReSeArCh WoRk ")
+        search.fill("#/projects")
+        self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
+        search.press("Enter")
+        page.wait_for_function("() => location.hash === '#/projects'")
+        self.assertEqual(opener.get_attribute("aria-expanded"), "false")
+
+        # A tap on the centre of the parked Work's Close closes that tab, not its neighbour.
+        tabs = page.locator(".prks-workspace-tab")
+        count = tabs.count()
+        close = parked.locator(".prks-workspace-tab__close")
+        close.scroll_into_view_if_needed()
+        box = close.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        self.assertTrue(close.evaluate("(button, [x, y]) => button.contains(document.elementFromPoint(x, y))", [x, y]))
+        page.mouse.click(x, y)
+        parked.wait_for(state="detached")
+        self.assertEqual(tabs.count(), count - 1)
+        self.assertEqual(page.evaluate("() => location.hash"), "#/projects")
 
     def test_workspace_overview_narrow_fallback_main_only(self):
         server, page, _collector = self._start_app()
@@ -14705,6 +18064,36 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             arg=work_id,
         )
 
+    def test_new_file_destination_stays_above_the_phone_keyboard(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.locator("#prks-ribbon-new-file").click()
+        self._wait_work_modal_uncategorized(page)
+        page.locator("#work-folder-search").fill("unc")
+        page.wait_for_selector("#folder-results.is-open .result-item")
+        try:
+            page.evaluate("""() => {
+                const v = window.visualViewport;
+                Object.defineProperty(v, 'height', {value: 420, configurable: true});
+                Object.defineProperty(v, 'offsetTop', {value: 52, configurable: true});
+                v.dispatchEvent(new Event('resize'));
+                v.dispatchEvent(new Event('scroll'));
+            }""")
+            page.wait_for_function("""() => {
+                const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                const body = rect('#work-modal .modal-body--scroll');
+                const first = rect('#folder-results .result-item');
+                return rect('#work-modal').top >= 52 && rect('#save-work-btn').bottom <= 472
+                    && rect('#work-folder-search').top >= body.top && first.height > 0
+                    && first.bottom <= body.bottom;
+            }""")
+        finally:
+            page.evaluate("""() => {
+                delete window.visualViewport.height;
+                delete window.visualViewport.offsetTop;
+                window.visualViewport.dispatchEvent(new Event('resize'));
+            }""")
+
     def test_default_folder_visible_destination_matches_stored_destination(self):
         _server, page, _collector = self._start_app()
         page.locator("#prks-ribbon-new-file").click()
@@ -15058,11 +18447,13 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         rows.first.wait_for()
         self.assertEqual(page.locator("#upload-role-row-0").input_value(), "Author")
         self.assertEqual(page.locator("#upload-person-search").input_value(), "")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "upload-person-search")
 
         # Pointer pick adds a second person immediately.
         page.fill("#upload-person-search", "Lovel")
         page.locator("#person-results .result-item--person-pick", has_text="Ada Lovelace").click()
         page.wait_for_function("() => document.querySelectorAll('#upload-roles-list li').length === 2")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "upload-person-search")
         page.select_option("#upload-role-row-1", "Translator")
 
         # The same person again takes the next free role, and a duplicate

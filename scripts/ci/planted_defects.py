@@ -241,7 +241,7 @@ DEFECTS: tuple[Defect, ...] = (
            "            sql.Identifier(*tables.split_name(table)), lib))\n",
            _RESTORE_CONTRACT, high_risk=True),
     Defect("restore-rebuild-not-queued", _RESTORE,
-           "        rebuild.enqueue_for_host(tx, library_id, epoch)\n", "",
+           "        rebuild.enqueue_for_host(tx, library_id, epoch, actor=actor)\n", "",
            _RESTORE_CONTRACT, high_risk=True),
     Defect("restore-jobs-cancelled-everywhere", _RESTORE,
            " WHERE library_id = %(library_id)s AND state IN ('queued', 'running')\n",

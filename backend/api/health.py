@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 
 from backend.runtime.log_safety import safe_error_type
-from backend.api_contract.operation import Header, Operation, ok
+from backend.api_contract.operation import Operation, ok
 from backend.web.http import Request, Response, bytes_response
 from backend.web.routing import route
 
@@ -22,7 +22,7 @@ LOGGER = logging.getLogger("prks.server")
 
 def _answer(ready: bool) -> Response:
     return bytes_response(200 if ready else 503, b"ok" if ready else b"not ready",
-                          "text/plain; charset=utf-8", [("Cache-Control", "no-store")])
+                          "text/plain; charset=utf-8")
 
 
 def healthz(req: Request) -> Response:
@@ -40,16 +40,15 @@ def readyz(req: Request) -> Response:
 
 
 _TEXT = "text/plain"
-_NO_STORE = {"Cache-Control": Header("Always no-store.")}
 _HEALTHZ = Operation(
     "healthz", "Liveness: the process answers", "probes",
-    {200: ok({"type": "string", "const": "ok"}, "Alive.", media_type=_TEXT, headers=_NO_STORE)},
+    {200: ok({"type": "string", "const": "ok"}, "Alive.", media_type=_TEXT)},
     description="Public: no session, no I/O.")
 _READYZ = Operation(
     "readyz", "Readiness: database, schema, setup and storage root are ready", "probes",
-    {200: ok({"type": "string", "const": "ok"}, "Ready.", media_type=_TEXT, headers=_NO_STORE),
+    {200: ok({"type": "string", "const": "ok"}, "Ready.", media_type=_TEXT),
      503: ok({"type": "string", "const": "not ready"}, "Not ready (or no readiness check).",
-             media_type=_TEXT, headers=_NO_STORE)},
+             media_type=_TEXT)},
     description="Public: no session.")
 
 ROUTES = (
