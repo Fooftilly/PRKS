@@ -1301,6 +1301,8 @@ export interface MessageParams {
   'passages.deleteNamed': { name: string | number }
   'passages.discardBody': never
   'passages.discardTitle': never
+  'passages.filterPlaceholder': never
+  'passages.find': never
   'passages.goTo': never
   'passages.goToNamed': { name: string | number }
   'passages.hint': never
