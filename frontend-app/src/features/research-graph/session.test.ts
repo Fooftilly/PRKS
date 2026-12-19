@@ -63,6 +63,81 @@ describe('Research Graph route bridge', () => {
     expect(plain.querySelector('.prks-segmented__btn')?.getAttribute('aria-pressed')).toBe('false')
   })
 
+  it('matches words across records, puts exact connections first and resets results on filtering', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    window.renderResearchGraph = vi.fn(async () => {})
+    const graph = host()
+    presentResearchGraph({ owner: owner('search'), host: graph, chrome: { findId: 'graph-find-side' }, attach: {} })
+    const panel = graph.querySelector('[data-prks-role="graph-filters-panel"]')!
+    const people = panel.querySelector<HTMLInputElement>('[data-graph-filter="people"]')!
+    expect(panel.querySelector('[data-graph-filter="projects"]')).not.toBeNull()
+    const data = {
+      nodes: [
+        { id: 'work:1', label: 'Marsh survey' },
+        { id: 'argument:2', label: 'Coastal erosion in winter' },
+        { id: 'concept:3', label: 'Coastal erosion' },
+      ],
+      edges: [
+        { id: 'a', source: 'argument:2', target: 'work:1', label: 'Source' },
+        { id: 'b', source: 'work:1', target: 'concept:3', label: 'Note mention' },
+      ],
+    }
+    const publish = () => graph.querySelector('.research-graph')!.dispatchEvent(new CustomEvent('prks-connections', { detail: data }))
+    publish()
+    await nextTick()
+    const list = graph.querySelector<HTMLElement>('.graph-links')!
+    const input = graph.querySelector<HTMLInputElement>('#graph-find-side-connections')!
+    const find = async (text: string) => {
+      input.value = text
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+    list.scrollTop = 400
+    await find('  COASTAL   erosion ')
+    expect(list.scrollTop).toBe(0)
+    expect(list.querySelector('.graph-links__source')?.textContent).toBe('Marsh survey')
+    expect(list.querySelector('[data-graph-open="concept:3"]')?.getAttribute('aria-label')).toContain('Concept')
+    await find('winter source survey')
+    expect(list.querySelectorAll('.graph-links__row')).toHaveLength(1)
+    expect(list.textContent).toContain('Coastal erosion in winter')
+    await find('missing')
+    expect(list.textContent).toContain('No matching connections.')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(list.querySelectorAll('.graph-links__row')).toHaveLength(2)
+    expect(document.activeElement).toBe(input)
+    people.checked = true
+    publish()
+    await nextTick()
+    expect(graph.querySelector('.graph-filter-count')?.textContent).toBe('1')
+    people.checked = false
+    publish()
+    await nextTick()
+    expect(graph.querySelector('.graph-filter-count')).toBeNull()
+  })
+
+  it('moves focus to the first additional connection and restarts the page after a new search', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    window.renderResearchGraph = vi.fn(async () => {})
+    const graph = host()
+    presentResearchGraph({ owner: owner('more'), host: graph, attach: {} })
+    graph.querySelector('.research-graph')!.dispatchEvent(new CustomEvent('prks-connections', { detail: {
+      nodes: [{ id: 'work:1', label: 'Survey' }, { id: 'concept:2', label: 'Estuary' }],
+      edges: Array.from({ length: 41 }, (_, i) => ({ id: String(i), source: 'work:1', target: 'concept:2', label: 'Note mention' })),
+    } }))
+    await nextTick()
+    expect(graph.querySelectorAll('.graph-links__row')).toHaveLength(40)
+    graph.querySelector<HTMLButtonElement>('.graph-links__more')!.click()
+    await nextTick()
+    expect(document.activeElement).toBe(graph.querySelectorAll('.graph-links__source')[40])
+    const input = graph.querySelector<HTMLInputElement>('.prks-name-filter input')!
+    input.value = 'Survey'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(graph.querySelectorAll('.graph-links__row')).toHaveLength(40)
+    expect(graph.querySelector('.graph-links__count')?.textContent).toContain('40 of 41')
+  })
+
   it('paints each owner and asks the coordinator to mount that owner only', async () => {
     const mounts: object[] = []
     window.renderResearchGraph = vi.fn(async (_container, options) => {

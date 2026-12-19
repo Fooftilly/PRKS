@@ -5074,6 +5074,35 @@ class ResearchGraphChromeTests(_BrowserE2E):
         # second X on the inspector itself any more.
         self.assertEqual(inspector.locator("[data-graph-clear-selection]").inner_text().strip(), "Clear selection")
 
+    def test_connections_keep_both_titles_reachable_on_a_phone(self):
+        server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        page.set_viewport_size({"width": 320, "height": 720})
+        graph = page.locator("[data-prks-research-graph]")
+        graph.get_by_role("button", name="Connections", exact=True).click()
+        find = graph.get_by_role("searchbox", name="Find a connection")
+        find.fill(server.ids["concept_a"] + " mention")
+        records = graph.locator("[data-graph-open]")
+        records.first.wait_for()
+        self.assertEqual(records.count(), 2)
+        first, second = records.first.bounding_box(), records.last.bounding_box()
+        self.assertGreaterEqual(second["y"], first["y"] + first["height"])
+        self.assertGreaterEqual(min(first["height"], second["height"]), 44)
+        self.assertEqual(records.last.inner_text(), server.ids["concept_a"])
+        find.press("Escape")
+        self.assertEqual(find.input_value(), "")
+        self.assertTrue(find.evaluate("el => el === document.activeElement"))
+
+        filters = graph.locator('[data-prks-role="graph-filters-toggle"]')
+        filters.click()
+        graph.locator('[data-graph-filter="sources"]').uncheck()
+        filters.click()
+        self.assertEqual(filters.locator(".graph-filter-count").inner_text(), "1")
+        self.assertEqual(graph.locator(".graph-links__row").count(), 2)
+        find.fill(server.ids["concept_a"])
+        records.last.click()
+        page.wait_for_function("() => location.hash.startsWith('#/concepts/')")
+
     def test_filters_and_legend_disclosure_are_mutually_exclusive(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
         self._open_graph(page)
