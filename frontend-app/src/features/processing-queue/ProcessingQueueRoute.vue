@@ -7,6 +7,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
 import type { MergeOpener } from '../work-merge/model'
 import CitationImport from './CitationImport.vue'
+import ProcessingQueueFinder from './ProcessingQueueFinder.vue'
 import ProcessingQueueCard from './ProcessingQueueCard.vue'
 
 const recentFolder = ref('')
@@ -88,7 +89,38 @@ watch(() => active.value?.id, () => {
 }, { flush: 'post' })
 
 const selectedCount = computed(() => state.items.filter((one) => state.selected.has(one.id)).length)
-const selectedUnsaved = computed(() => state.items.some((one) => state.selected.has(one.id) && state.dirty.has(one.id)))
+const selectedUnsaved = computed(() => state.items.filter((one) => state.selected.has(one.id) && state.dirty.has(one.id)))
+const cards = ref<InstanceType<typeof ProcessingQueueCard>[]>([])
+const drafts = computed(() => new Map(cards.value.map(card => [card.searchInfo.id, card.searchInfo])))
+const finder = ref<'all' | 'unsaved' | null>(null)
+let returnTo: HTMLElement | null = null
+
+function findFile(event: MouseEvent, mode: 'all' | 'unsaved'): void {
+  if (mode === 'unsaved' && selectedUnsaved.value.length === 1) {
+    void showFile(selectedUnsaved.value[0]!.id)
+    return
+  }
+  returnTo = event.currentTarget as HTMLElement
+  finder.value = mode
+}
+
+async function showFile(id?: string): Promise<void> {
+  if (id) currentId.value = id
+  finder.value = null
+  await nextTick()
+  if (!mounted) return
+  const card = cards.value.find(one => one.searchInfo.id === id)
+  if (card) card.focusFile()
+  else if (returnTo?.isConnected) returnTo.focus()
+  else if (batchBar.value) batchBar.value.focus()
+  else heading.value?.focus()
+  returnTo = null
+}
+
+watch(() => state.items.length, count => {
+  if (!count && finder.value) void showFile()
+})
+
 const allSelected = computed(() => state.items.length > 0 && selectedCount.value === state.items.length)
 
 let mounted = true
@@ -231,13 +263,21 @@ onMounted(() => {
       </I18nText>
     </ul>
     <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
-    <div v-if="state.items.length" ref="batchBar" class="prks-processing-batch" tabindex="-1">
+    <ProcessingQueueFinder
+      v-if="finder" :queue="queue" :drafts="drafts" :current="active?.id" :blocked="finder === 'unsaved'"
+      @choose="showFile" @close="showFile()"
+    />
+    <div v-if="state.items.length" v-show="!finder" ref="batchBar" class="prks-processing-batch" tabindex="-1">
       <strong>{{ t('processing.queueLabel') }}<template v-if="state.items.length === 1"> · {{ state.items.length }}</template></strong>
       <label class="meta-row">
         <input type="checkbox" :checked="allSelected" :indeterminate="selectedCount > 0 && !allSelected" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
         {{ t('processing.queue.selectAll') }}
       </label>
       <div v-if="state.items.length > 1" class="processing-review__steps">
+        <PrksButton
+          variant="ghost" size="sm" icon="search" :compact-label="t('processing.queue.find')"
+          data-processing-find @click="findFile($event, 'all')"
+        />
         <PrksButton
           ref="previousButton"
           variant="ghost" size="sm" icon="chevron-left"
@@ -254,12 +294,17 @@ onMounted(() => {
           :disabled="!canStep.next" data-processing-next @click="step(1)"
         />
       </div>
-      <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved" data-processing-import-selected @click="queue.importSelected()">
+      <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved.length > 0" data-processing-import-selected @click="queue.importSelected()">
         {{ t('processing.queue.importSelected', { count: selectedCount }) }}
       </PrksButton>
-      <span v-if="selectedUnsaved" class="meta-row" data-processing-batch-unsaved>{{ t('processing.queue.unsavedSelected') }}</span>
+      <PrksButton
+        v-if="selectedUnsaved.length" icon="pencil" :title="t('processing.queue.unsavedSelected')"
+        :aria-description="t('processing.queue.unsavedSelected')" data-processing-batch-unsaved @click="findFile($event, 'unsaved')"
+      >
+        {{ t('processing.queue.review', { count: selectedUnsaved.length }) }}
+      </PrksButton>
     </div>
-    <div class="processing-review">
+    <div v-show="!finder" class="processing-review">
       <nav v-if="state.items.length > 1" ref="queueList" :aria-label="t('processing.queueLabel')" class="processing-review__queue">
         <div v-for="item in state.items" :key="item.id" class="processing-review__row"
           :class="{ 'is-current': item === active }">
@@ -278,6 +323,7 @@ onMounted(() => {
       <div class="list-view" data-processing-list>
         <p v-if="state.loaded && !state.items.length" class="meta-row" data-processing-empty>{{ t('processing.queue.empty') }}</p>
         <ProcessingQueueCard
+          ref="cards"
           v-for="item in state.items"
           :key="item.id"
           v-show="item === active"
@@ -409,6 +455,7 @@ onMounted(() => {
   text-align: start;
 }
 @container (max-width: 720px) {
+  .prks-processing-batch { column-gap: var(--space-xs); }
   .prks-processing-batch:has(.processing-review__steps) > strong {
     display: none;
   }
