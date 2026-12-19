@@ -40,7 +40,7 @@ describe('Find in Research Notes', () => {
   })
 
   it('navigates real headings by line and preserves duplicate titles as text', async () => {
-    const { pane, cm } = note('# Banks\n## <b>Shore</b>\n```\n# Example\n```\n## <b>Shore</b> ##')
+    const { pane, cm } = note('# Banks\n## <b>Shore</b>\n```\n# Example\n```\n## <b>Shore</b> ##\n## #\n### ###')
     cm.getTokenAt.mockReturnValueOnce({ type: 'header header-1' })
       .mockReturnValueOnce({ type: 'header header-2' }).mockReturnValueOnce({ type: 'comment' })
     await pane.get('[data-notes-find-open]').trigger('click')
