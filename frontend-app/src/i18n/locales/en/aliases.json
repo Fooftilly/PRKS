@@ -1,5 +1,9 @@
 {
   "aliases": "Aliases",
+  "showOnly": "Show only entries with aliases",
+  "names": "Aliases: {{names}}",
+  "noMatches": "No matches with aliases. Turn off Aliases to see all matching names.",
+  "scope": "{{shown}} / {{total}}",
   "editFor": "Edit aliases for {{name}}",
   "canonical": "Canonical name: {{name}}",
   "none": "No aliases yet.",
