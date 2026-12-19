@@ -30,6 +30,34 @@ describe('Processing folder destinations', () => {
     expect(view.find(input).exists()).toBe(false)
   })
 
+  it('wraps arrows in both directions and restores focus after dismissal or selection', async () => {
+    const view = mount(ProcessingFolderPicker, { props, attachTo: document.body })
+    try {
+      const button = view.get(trigger)
+      await button.trigger('click')
+      await view.get(input).setValue('marsh')
+      const [first, last] = view.findAll(option)
+      await view.get(input).trigger('keydown.down')
+      expect(document.activeElement).toBe(first!.element)
+      await first!.trigger('keydown.up')
+      expect(document.activeElement).toBe(last!.element)
+      await last!.trigger('keydown.down')
+      expect(document.activeElement).toBe(first!.element)
+      await first!.trigger('keydown.esc')
+      expect(document.activeElement).toBe(view.get(input).element)
+      await view.get(input).trigger('keydown.esc')
+      expect(document.activeElement).toBe(button.element)
+      await button.trigger('click')
+      await view.get(input).trigger('keydown.up')
+      expect(document.activeElement).toBe(view.findAll(option).at(-1)!.element)
+      await view.findAll(option).at(-1)!.trigger('click')
+      expect(document.activeElement).toBe(button.element)
+      expect(view.emitted('choose')).toEqual([['g']])
+    } finally {
+      view.unmount()
+    }
+  })
+
   it('keeps the selected folder through empty results and Escape', async () => {
     const view = mount(ProcessingFolderPicker, { props })
     await view.get(trigger).trigger('click')

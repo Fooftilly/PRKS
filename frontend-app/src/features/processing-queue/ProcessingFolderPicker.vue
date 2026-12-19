@@ -52,7 +52,7 @@ watch(query, () => {
 function focusResult(index: number): void {
   const buttons = results.value?.querySelectorAll('button')
   if (!buttons?.length) return
-  buttons[Math.max(0, Math.min(index, buttons.length - 1))]?.focus()
+  buttons[(index + buttons.length) % buttons.length]?.focus()
 }
 
 async function toggle(event: MouseEvent): Promise<void> {
@@ -127,7 +127,7 @@ function pickFirst(event: KeyboardEvent): void {
           :tabindex="index === Math.min(focused, matches.length - 1) ? 0 : -1"
           :disabled="disabled" @focus="focused = index" @click="choose(choice.value)"
           @keydown.down.prevent="focusResult(index + 1)"
-          @keydown.up.prevent="index === 0 && search ? search.focus() : focusResult(index - 1)"
+          @keydown.up.prevent="focusResult(index - 1)"
         >
           <span class="folder-picker__name">
             {{ choice.label }}
