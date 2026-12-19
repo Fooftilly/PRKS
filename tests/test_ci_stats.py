@@ -553,6 +553,20 @@ class WorkflowTests(unittest.TestCase):
         runs = " ".join(str(step.get("run", "")) for step in self.flow["jobs"]["collect"]["steps"])
         self.assertIn('--stored "$RUNNER_TEMP/stored.txt"', runs)
 
+    def test_the_site_is_built_without_write_access(self):
+        site = self.flow["jobs"]["site"]
+        self.assertEqual(site["permissions"], {"contents": "read"})
+        self.assertEqual(site["needs"], ["collect", "store"])
+        # A night with no new day skips store and still publishes.
+        self.assertEqual(site["if"], "${{ !cancelled() && needs.collect.result == 'success' && needs.store.result != 'failure' }}")
+        runs = " ".join(str(step.get("run", "")) for step in site["steps"])
+        self.assertIn('--days "$RETAIN_DAYS"', runs)
+
+    def test_a_built_site_deploys_when_store_was_skipped(self):
+        deploy = self.flow["jobs"]["deploy"]
+        self.assertEqual(deploy["needs"], "site")
+        self.assertEqual(deploy["if"], "${{ !cancelled() && needs.site.result == 'success' }}")
+
     def test_the_bookkeeping_workflows_exist(self):
         for name in ci_stats.BOOKKEEPING:
             self.assertTrue((ROOT / ".github/workflows" / name).is_file(), name)
@@ -675,6 +689,47 @@ class DataBranchScriptTests(unittest.TestCase):
         self._git(clone, "add", "--all")
         self._git(clone, "commit", "--quiet", "-m", "old")
         self._git(clone, "push", "--quiet", "origin", "HEAD:refs/heads/ci-stats")
+
+    def _site(self, *, expect_failure: bool = False) -> dict[str, Any]:
+        work = self.root / "site-checkout"
+        self._git(self.root, "init", "--quiet", str(work))
+        self._git(work, "remote", "add", "origin", f"https://github.com/{REPO}.git")
+        (work / "scripts").symlink_to(ROOT / "scripts")
+        script = _step_script("site", "Build the site from the data branch")
+        done = subprocess.run(["bash", "-c", script], cwd=work, env=self.env, capture_output=True, text=True,
+                              timeout=60, check=False)
+        if expect_failure:
+            self.assertNotEqual(done.returncode, 0)
+            return {}
+        if done.returncode:
+            self.fail(f"step exited {done.returncode}\n{done.stdout}\n{done.stderr}")
+        return json.loads((self.temp / "site" / "data.json").read_text(encoding="utf-8"))
+
+    def _replace_branch(self, days: list[date]) -> None:
+        clone = self.root / "real"
+        self._git(self.root, "clone", "--quiet", "--branch", "ci-stats", self.remote.as_uri(), str(clone))
+        self._git(clone, "rm", "--quiet", "-r", "runs", "rollups")
+        for day in days:
+            write_day(clone, day, [], NO_GAPS)
+        self._git(clone, "add", "--all")
+        self._git(clone, "commit", "--quiet", "--allow-empty", "-m", "real days")
+        self._git(clone, "push", "--quiet", "origin", "HEAD:refs/heads/ci-stats")
+
+    def test_the_site_reads_the_branch_not_a_tag_of_the_same_name(self):
+        self._replace_branch(self.kept)
+        self.assertEqual(self._site()["stored_days"], 2)
+
+    def test_the_site_shows_no_days_once_the_last_day_is_pruned(self):
+        self._replace_branch([])
+        self.assertEqual(self._site()["stored_days"], 0)
+
+    def test_the_site_shows_no_days_before_the_first_store(self):
+        self._git(self.root, "--git-dir", str(self.remote), "update-ref", "-d", "refs/heads/ci-stats")
+        self.assertEqual(self._site()["stored_days"], 0)
+
+    def test_an_unreachable_data_branch_fails_the_site(self):
+        self.env["GIT_CONFIG_KEY_0"] = f"url.{(self.root / 'missing.git').as_uri()}.insteadOf"
+        self._site(expect_failure=True)
 
     @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_the_listing_reports_expired_days(self):
