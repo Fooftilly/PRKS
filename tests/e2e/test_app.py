@@ -4670,8 +4670,8 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         handle = page.locator(".work-split-handle")
         handle.focus()
-        for _ in range(5):
-            page.keyboard.press("ArrowRight")
+        for _ in range(10):
+            page.keyboard.press("Shift+ArrowRight")
         page.evaluate(
             """() => {
               document.querySelector('[data-prks-role="editor-status"]').textContent = 'Drafting\u2026';
@@ -4690,7 +4690,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
               }).map(el => el.className || el.dataset.prksRole) };
             }"""
         )
-        self.assertLessEqual(overflow["width"], 240, overflow)
+        self.assertLessEqual(overflow["width"], 256, overflow)
         self.assertEqual(overflow["outside"], [], overflow)
 
     def _open_touch_drawer(self, viewport):

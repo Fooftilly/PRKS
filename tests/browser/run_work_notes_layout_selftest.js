@@ -226,6 +226,66 @@ vm.runInNewContext(
     sandbox
 );
 
+function testNotesToolbarNavigation() {
+    const keys = {};
+    let preview = false;
+    let onClassChange;
+    sandbox.MutationObserver = class {
+        constructor(callback) { onClassChange = callback; }
+        observe() {}
+    };
+    const buttons = Array.from({ length: 14 }, (_, i) => ({
+        disabled: i === 1,
+        classList: { contains: name => name === 'no-disable' && [10, 11, 12].includes(i) },
+        tabIndex: -1,
+        offsetLeft: (i % 7) * 36,
+        getClientRects: () => [{}],
+        focus() { active = this; sandbox.document.activeElement = this; },
+    }));
+    let active = buttons[0];
+    sandbox.prksBindNotesToolbar({
+        classList: { contains: name => name === 'disabled-for-preview' && preview },
+        querySelectorAll: () => buttons,
+        setAttribute() {},
+        addEventListener(name, fn) { keys[name] = fn; },
+    });
+    function press(key) {
+        keys.keydown({ key, target: active, preventDefault() {}, stopPropagation() {} });
+    }
+    assertEq('notes toolbar has one entry point', buttons.filter(b => b.tabIndex === 0).length, 1);
+    press('ArrowRight');
+    assert('arrow skips locked commands', active === buttons[2]);
+    press('ArrowDown');
+    assert('second row keeps the column', active === buttons[9]);
+    press('Home');
+    assert('Home returns to the first tool', active === buttons[0]);
+    press('ArrowLeft');
+    assert('left wraps to Help', active === buttons[13]);
+    assertEq('only the current tool is tabbable', buttons.filter(b => b.tabIndex === 0).length, 1);
+    keys.focusin({ target: buttons[5] });
+    assert('a clicked tool becomes the tab stop', buttons[5].tabIndex === 0 && buttons[13].tabIndex === -1);
+    preview = true;
+    onClassChange();
+    assert('preview moves the tab stop to an available tool', buttons[10].tabIndex === 0 && buttons[13].tabIndex === -1);
+    assert('preview prevents insertion', buttons[8].inert && buttons[9].inert);
+    buttons[10].focus();
+    press('ArrowLeft');
+    assert('preview skips the insertion tools', active === buttons[12]);
+    preview = false;
+    onClassChange();
+    buttons[3].focus();
+    preview = true;
+    onClassChange();
+    assert('a tool that locks under focus hands focus to the tab stop', !active.inert && active.tabIndex === 0 && active !== buttons[3]);
+    preview = false;
+    onClassChange();
+    press('Home');
+    press('ArrowRight');
+    assert('closing preview restores insert tools and respects locks', !buttons[9].inert && active === buttons[2]);
+    delete sandbox.MutationObserver;
+}
+testNotesToolbarNavigation();
+
 sandbox.prksReapplyWorkNotesSplitLayout(ctxA);
 assert('A workspace side width set', !!wsA._vars['--work-notes-width']);
 assert('B workspace untouched', !wsB._vars['--work-notes-width'] && !wsB._vars['--work-notes-height']);
@@ -251,6 +311,12 @@ function runLayoutModeMatrix() {
     };
 
     sandbox.prksReapplyWorkNotesSplitLayout(ctxL);
+    assertEq('default notes width follows the pane', wsL._vars['--work-notes-width'], '304px');
+    assertEq('wide sidecar has a readable minimum', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 160), 256);
+    assertEq('phone sidecar can still be resized', sandbox.prksClampWorkNotesSideWidth(makeWorkspace('W-narrow', { clientWidth: 370 }), wsL._handle, 160), 160);
+    assertEq('saved width wins over the default', sandbox.prksWorkNotesPreferredWidth(wsL, '360'), 360);
+    assertEq('large default leaves room for the PDF', sandbox.prksWorkNotesPreferredWidth({ clientWidth: 1600 }, null), 420);
+    assertEq('drag limit matches the largest restorable width', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 700), 600);
     assert('stacked wide uses side sidecar', wsL._classes.has('work-workspace--side'));
     assert('stacked wide does not use drawer', !wsL._classes.has('work-workspace--notes-drawer'));
 
@@ -658,6 +724,15 @@ function runHorizontalSplitterCleanup() {
         preventDefault: function () {},
         stopPropagation: function () {},
     };
+    ws._classes.add('work-workspace--side');
+    ws._classes.add('work-workspace--notes-collapsed');
+    const width = ws._vars['--work-notes-width'];
+    ws._handle.dispatch('pointerdown', down);
+    assertEq('collapsed rail cannot start dragging', (documentListeners.pointermove || []).length, 0);
+    ws._handle.dispatch('keydown', { key: 'ArrowLeft', preventDefault: function () {} });
+    assertEq('collapsed rail preserves the expanded width', ws._vars['--work-notes-width'], width);
+    ws._classes.delete('work-workspace--notes-collapsed');
+    ws._classes.delete('work-workspace--side');
     ws._handle.dispatch('pointerdown', down);
     assertEq('horizontal pointer drag adds document move listener', (documentListeners.pointermove || []).length, 1);
     assert('horizontal pointer drag class set', ws._handle.classList.contains('dragging'));

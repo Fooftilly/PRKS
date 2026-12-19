@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ShallowRef } from 'vue'
+import { useNotesViewport } from './notes-viewport'
 import PrksIcon from '../../components/PrksIcon.vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
@@ -18,6 +19,8 @@ const emit = defineEmits<{
 
 const recoveryView = computed(() => (props.recovery ? props.recovery.value : null))
 
+const pane = ref<HTMLElement | null>(null)
+const { frame, focusEditor, schedule, dismiss } = useNotesViewport(pane)
 const hasPdf = ref(false)
 const writing = ref(false)
 const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
@@ -28,7 +31,7 @@ interface NotesCodeMirror {
   refresh(): void
   getScrollInfo(): { top: number; clientHeight: number }
   cursorCoords(where: null, mode: 'local'): { top: number; bottom: number }
-  scrollIntoView(what: null): void
+  scrollIntoView(what: null, margin?: number): void
   lineAtHeight(height: number, mode: 'local'): number
   heightAtLine(line: number, mode: 'local'): number
   scrollTo(x: number | null, y: number): void
@@ -97,6 +100,13 @@ watch(writing, () => {
   // The anchor is the top line; the reader editing lower down must keep the caret in view.
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
+}, { flush: 'post' })
+// The mobile keyboard changes the frame, not the workspace size.
+watch(() => frame.value?.height, () => {
+  const cm = notesCodeMirror()
+  if (!cm) return
+  cm.refresh()
+  if (frame.value) cm.scrollIntoView(null, 16)
 }, { flush: 'post' })
 
 // Markdown Preview scrolls on its own, so it keeps the text position at its top the same
@@ -220,13 +230,32 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="work-notes-pane">
+  <div
+    ref="pane"
+    class="work-notes-pane"
+    :data-notes-keyboard="frame ? '' : undefined"
+    :style="frame ? { '--notes-top': frame.top + 'px', '--notes-height': frame.height + 'px' } : undefined"
+    @focusin="focusEditor"
+    @focusout="schedule"
+  >
     <div class="work-notes-pane-header">
       <h3 class="work-notes-title">
         <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
       </h3>
       <div class="work-notes-pane-header-actions">
         <button
+          v-if="frame"
+          type="button"
+          class="work-notes-toggle-btn work-notes-dismiss"
+          :aria-label="t('work.surface.hideKeyboard')"
+          :title="t('work.surface.hideKeyboard')"
+          @mousedown.prevent
+          @click="dismiss"
+        >
+          <PrksIcon name="keyboard-off" size="nav" />
+        </button>
+        <button
+          v-show="!frame"
           v-if="hasPdf"
           type="button"
           class="work-notes-toggle-btn work-notes-focus"
@@ -239,7 +268,7 @@ onBeforeUnmount(() => {
           <PrksIcon :name="writing ? 'minimize-2' : 'maximize-2'" size="nav" />
         </button>
         <button
-          @click="writing = false"
+          @click="writing = false; dismiss()"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
