@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import I18nText from '../../i18n/I18nText'
+import ProcessingActivity from './ProcessingActivity.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -156,11 +156,6 @@ function dropped(event: DragEvent): void {
   if (files.length) void props.queue.upload(files)
 }
 
-/** The Work an upload was imported as, which a duplicate warning can merge away. */
-function importedWork(itemId: string | null): string | null {
-  return state.imported.find((done) => done.itemId === itemId)?.workId ?? null
-}
-
 function mergeInto(sourceId: string, target: { id: string, title: string }, event: MouseEvent): void {
   window.prksOpenWorkMerge?.({ id: sourceId }, {
     target,
@@ -211,48 +206,7 @@ onMounted(() => {
       </p>
     </div>
     <CitationImport />
-    <ul v-if="state.uploads.length" class="prks-processing-uploads" data-processing-uploads aria-live="polite">
-      <li
-        v-for="(note, index) in state.uploads"
-        :key="index"
-        :class="{ 'meta-row--error': note.state === 'failed' }"
-        class="meta-row"
-        :data-processing-upload-state="note.state"
-      >
-        <strong>{{ note.filename }}</strong>:
-        <template v-if="note.state === 'sending'">
-          {{ t('common.status.uploading') }}
-          <progress
-            max="100"
-            :value="note.percent"
-            :aria-label="t('processing.queue.uploadingFile', { file: note.filename })"
-            data-processing-upload-progress
-          >{{ note.percent }}%</progress>
-          {{ note.percent }}%
-        </template>
-        <template v-else>{{ note.message() }}</template>
-        <template v-if="note.duplicates">
-          {{ t('processing.queue.sameFileAs') }}
-          <template v-for="work in note.duplicates.works" :key="`w-${work.id}`">
-            <a :href="`#/works/${encodeURIComponent(work.id)}`">{{ work.title || t('processing.queue.aWork') }}</a>{{ ' ' }}
-            <PrksButton
-              v-if="importedWork(note.itemId)"
-              size="sm"
-              :aria-label="t('processing.queue.mergeInto', { work: work.title || t('processing.queue.thisWork') })"
-              :data-processing-merge-into="work.id"
-              @click="mergeInto(importedWork(note.itemId)!, work, $event)"
-            >{{ t('processing.queue.mergeIntoButton') }}</PrksButton>{{ ' ' }}
-          </template>
-          <template v-for="other in note.duplicates.items" :key="`i-${other.id}`">“{{ other.original_filename }}” </template>
-          <template v-if="note.duplicates.more_items || note.duplicates.more_works">{{ t('processing.queue.andMore') }}</template>.
-        </template>
-      </li>
-    </ul>
-    <ul v-if="state.imported.length" class="prks-processing-imported" data-processing-imported aria-live="polite">
-      <I18nText v-for="done in state.imported" :key="done.itemId" tag="li" class="meta-row" keypath="processing.queue.imported">
-        <template #work><a :href="`#/works/${encodeURIComponent(done.workId)}`">{{ done.filename || t('processing.queue.theWork') }}</a></template>
-      </I18nText>
-    </ul>
+    <ProcessingActivity v-show="!finder" :state="state" @choose="showFile" @merge="mergeInto" />
     <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
     <ProcessingQueueFinder
       v-if="finder" :queue="queue" :drafts="drafts" :current="active?.id" :blocked="finder === 'unsaved'"
@@ -485,14 +439,5 @@ onMounted(() => {
   margin-block: var(--space-sm);
   border-top: 1px solid var(--border);
   padding-top: var(--space-sm);
-}
-
-.prks-processing-uploads,
-.prks-processing-imported {
-  list-style: none;
-  padding: 0;
-  max-height: 8rem;
-  overflow: auto;
-  overflow-wrap: anywhere;
 }
 </style>

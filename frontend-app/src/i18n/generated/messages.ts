@@ -1774,6 +1774,7 @@ export interface MessageParams {
   'processing.queue.importFailed': never
   'processing.queue.importSelected': { count: string | number }
   'processing.queue.imported': { work: string | number }
+  'processing.queue.importedFiles': { count: string | number }
   'processing.queue.importing': never
   'processing.queue.leaveMessage': never
   'processing.queue.leaveTitle': never
@@ -1782,6 +1783,7 @@ export interface MessageParams {
   'processing.queue.mergeInto': { work: string | number }
   'processing.queue.mergeIntoButton': never
   'processing.queue.more': never
+  'processing.queue.needsAttention': { count: string | number }
   'processing.queue.next': never
   'processing.queue.noMatches': never
   'processing.queue.onlyPdf': never
@@ -1789,12 +1791,14 @@ export interface MessageParams {
   'processing.queue.placeholder': never
   'processing.queue.position': { current: string | number; total: string | number }
   'processing.queue.previous': never
+  'processing.queue.queuedFiles': { count: string | number }
   'processing.queue.removeConfirm': never
   'processing.queue.removeDirty': never
   'processing.queue.removeFailed': never
   'processing.queue.removeMessage': never
   'processing.queue.removeTitle': { file: string | number }
   'processing.queue.review': { count: string | number }
+  'processing.queue.reviewFile': { file: string | number }
   'processing.queue.sameFileAs': never
   'processing.queue.saveFailed': never
   'processing.queue.search': never
