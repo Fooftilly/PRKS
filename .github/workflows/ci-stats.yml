@@ -90,10 +90,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PRKS_CI_READ_TOKEN: ${{ steps.app.outputs.token }}
-          # Stored days are skipped, so a missed night is collected on the next one.
+          # Stored days are skipped; a missed day older than DAYS needs a manual run with more days.
           DAYS: ${{ inputs.days || '7' }}
         run: |
-          python3 scripts/ci/ci_stats.py collect --out "$RUNNER_TEMP/ci-stats" --days "$DAYS" --stored "$RUNNER_TEMP/stored.txt"
+          python3 -u scripts/ci/ci_stats.py collect --out "$RUNNER_TEMP/ci-stats" --days "$DAYS" --stored "$RUNNER_TEMP/stored.txt"
           if [ -d "$RUNNER_TEMP/ci-stats" ]; then echo "new=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Upload the new days

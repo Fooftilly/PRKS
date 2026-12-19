@@ -130,7 +130,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timezone
 from urllib.parse import unquote
-from backend.web.http import Headers
+from backend.web.http import Headers, same_origin_fetch
 from typing import Any, Optional, Union
 
 from backend.db.errors import DatabaseError, TransientDatabaseError
@@ -398,9 +398,7 @@ def origin_allowed(request: HttpRequest, auth: WebAuth) -> bool:
 def origin_matches(request: HttpRequest, public_origin: Optional[Origin]) -> bool:
     """:func:`origin_allowed` for an expected ``public_origin`` (``None``: the request's own)."""
     fetch_sites = request.all("Sec-Fetch-Site")
-    if len(fetch_sites) > 1:
-        return False
-    same_origin = bool(fetch_sites) and fetch_sites[0].strip().lower() == "same-origin"
+    same_origin = same_origin_fetch(fetch_sites)
     if fetch_sites and not same_origin:
         return False
     origins = request.all("Origin")

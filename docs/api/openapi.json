@@ -8220,10 +8220,11 @@
       ],
       "get": {
         "operationId": "getPersonProfileImage",
-        "summary": "A Person's cached portrait, fetched and cached on a miss",
+        "summary": "A Person's cached portrait, fetched on a miss",
         "tags": [
           "persons"
         ],
+        "description": "A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request fills the cache; a reader's request and the user's own navigation are served the image uncached.",
         "responses": {
           "200": {
             "description": "The portrait.",
@@ -8259,7 +8260,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No such Person, no image_url, or the image could not be fetched.",
+            "description": "No such Person, no image_url, a miss from another sender, or the image could not be fetched.",
             "content": {
               "text/plain": {
                 "schema": {
@@ -12189,7 +12190,7 @@
         "tags": [
           "remote-images"
         ],
-        "description": "On a miss an editor fetches and saves the copy; a reader is served it uncached.",
+        "description": "A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request saves the copy; a reader's request and the user's own navigation are served it uncached.",
         "parameters": [
           {
             "name": "url",
@@ -12262,7 +12263,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "A URL the Library does not name, not public http(s), or a failed fetch (IMAGE_NOT_AVAILABLE).",
+            "description": "A URL the Library does not name, not public http(s), a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE).",
             "content": {
               "application/json": {
                 "schema": {
