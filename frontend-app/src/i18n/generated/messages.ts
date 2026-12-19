@@ -3250,11 +3250,13 @@ export interface MessageParams {
   'work.notes.findPlaceholder': never
   'work.notes.findPosition': { count: string | number; index: string | number }
   'work.notes.goToMatch': never
+  'work.notes.headings': never
   'work.notes.helpFallback': never
   'work.notes.helpTitle': never
   'work.notes.helpTooltip': never
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
+  'work.notes.line': { number: string | number }
   'work.notes.nextMatch': never
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never

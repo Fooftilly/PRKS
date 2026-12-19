@@ -765,7 +765,12 @@ Tiling:
 
 ### Find in Research Notes
 
-The magnifying glass in the expanded Notes header searches the current pane’s Markdown, including unsaved text. The search field, match count, previous, next and cursor controls take the formatting toolbar’s place. Enter and Shift+Enter cycle through literal matches in either direction. Only the active match is marked. Move cursor after match closes search and places the caret without selecting or replacing text. Escape or Close restores the earlier reading position. A changed note invalidates search offsets. Search has no save or sync state of its own.
+The magnifying glass in the expanded Notes header opens Find in the current pane and temporarily leaves Markdown preview. It uses the live draft, including unsaved text. Keep the editor mounted throughout.
+
+- With an empty query, list the editor’s hash headings in document order. Indent nested headings, mark the section containing the caret and show line numbers to distinguish repeated titles. Skip code samples. On touch, let the user choose a heading without opening the keyboard. Otherwise focus the search field. Down and Up move between the field and headings.
+- Typing replaces the outline with the draft and puts the match count, previous, next and cursor controls in the formatting toolbar’s space. Notes without headings open here directly. Search is literal and case-insensitive. Enter and Shift+Enter cycle through matches. Highlight only the active match. Clearing the field brings the outline back when available.
+- Choosing a heading or **Move cursor after match** closes Find, keeps preview off and focuses the editor at the start of the heading or just after the matched text. Neither action selects or replaces text.
+- Escape or Close restores the earlier reading position and preview mode and returns focus to the magnifying glass. An edit or a sync replacement closes Find and drops the old matches and outline. Find has no save or sync state of its own.
 
 ### Research Notes recovery
 

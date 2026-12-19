@@ -29,6 +29,12 @@ const hasPdf = ref(false)
 const writing = ref(false)
 const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
 const finding = shallowRef<NoteEditor | null>(null)
+const browseFirst = ref(false)
+function toggleFind(event: MouseEvent) {
+  // Leave room for the outline when the user taps Find on a touch screen.
+  browseFirst.value = event.detail > 0 && !!window.matchMedia?.('(any-pointer: coarse)').matches
+  finding.value = finding.value ? null : props.currentEditor()
+}
 const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
 
 // Seed once on mount. A reactive value binding would overwrite edits on layout changes.
@@ -72,7 +78,7 @@ onMounted(() => {
           :label="findLabel"
           :title="findLabel"
           :aria-expanded="!!finding"
-          @click="finding = finding ? null : currentEditor()"
+          @click="toggleFind"
         >
           <PrksIcon :name="finding ? 'x' : 'search'" size="nav" />
         </PrksIconButton>
@@ -126,7 +132,7 @@ onMounted(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
-    <WorkNotesFind v-if="finding" :editor="finding" @close="finding = null" />
+    <WorkNotesFind v-if="finding" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
     <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <textarea
         ref="field"
@@ -147,6 +153,7 @@ onMounted(() => {
 .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header :is(.work-notes-focus, .work-notes-dismiss) { grid-column: 4; }
 .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header [data-prks-role="work-notes-collapse-btn"] { grid-column: 5; }
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }
+.document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
 .document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
   color: var(--surface);
