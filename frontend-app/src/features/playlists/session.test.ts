@@ -107,6 +107,33 @@ describe('Playlists route surface', () => {
     }
   })
 
+  it('ranks titles above descriptions and exposes the matching passage', async () => {
+    const el = host()
+    const navigate = vi.fn()
+    vi.stubGlobal('prksNavigate', navigate)
+    presentPlaylistsIndex({
+      owner: owner('side'), host: el, generation: 1,
+      items: [
+        { id: 'PL-1', title: 'Methods', description: 'Notes '.repeat(50) + 'Tides at the pier' },
+        { id: 'PL-2', title: 'Rising tides' },
+        { id: 'PL-3', title: 'Tides' },
+      ],
+    })
+    const search = el.querySelector<HTMLInputElement>('#prks-playlists-search')!
+    const titles = () => [...el.querySelectorAll('.playlists-page__name')].map(row => row.textContent)
+    expect(titles()).toEqual(['Methods', 'Rising tides', 'Tides'])
+    for (const term of ['TIDES', 'pier']) {
+      search.value = term
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+      if (term === 'TIDES') expect(titles()).toEqual(['Tides', 'Rising tides', 'Methods'])
+      expect(el.querySelector('.playlist-summary .meta-row')?.textContent).toContain('Tides at the pier')
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    }
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(navigate).toHaveBeenCalledWith('#/playlists/PL-1', { tabId: 'side' })
+  })
+
   it('opens the single matching playlist in the originating pane and ignores stale Edit clicks', async () => {
     const pane = owner('side')
     const el = host()

@@ -6,6 +6,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { filterNames, indexName } from '../name-filter'
 import { playlistItemCountLabel, playlistTitleText } from './format'
 import { playlistIntentsKey } from './intents'
@@ -22,9 +23,17 @@ const items = computed(() => props.projection.items)
 const query = ref('')
 const rows = computed(() => items.value.map(item => {
   const title = playlistTitleText(item.title)
-  return { ...item, title, aliases: [], ...indexName(title, []) }
+  const aliases = item.description.trim() ? [item.description] : []
+  return { ...item, title, aliases, ...indexName(title, aliases) }
 }))
-const results = computed(() => filterNames(rows.value, query.value))
+const results = computed(() => {
+  const { matches, needle } = filterNames(rows.value, query.value)
+  if (!needle) return { matches, needle }
+  // Preserve the directory order within exact, partial and description hits.
+  const rank = ({ row, matchedAlias }: (typeof matches)[number]) =>
+    matchedAlias ? 2 : row.nameKey === needle ? 0 : 1
+  return { needle, matches: matches.sort((a, b) => rank(a) - rank(b)) }
+})
 
 function openMatch(): void {
   const { needle, matches } = results.value
@@ -82,7 +91,7 @@ function activateRouteLink(event: KeyboardEvent): void {
       <div class="list-view playlists-page__list">
         <template v-if="results.matches.length">
           <div
-            v-for="{ row: item } in results.matches"
+            v-for="{ row: item, matchedAlias } in results.matches"
             :key="item.id"
             class="playlists-page__list-item"
             role="link"
@@ -92,7 +101,11 @@ function activateRouteLink(event: KeyboardEvent): void {
             @keydown.enter.prevent="activateRouteLink"
           >
             <PrksIcon name="clapperboard" size="nav" />
-            <span class="playlists-page__name">{{ item.title }}</span>
+            <span class="playlist-summary">
+              <span class="playlists-page__name">{{ item.title }}</span>
+              <span v-if="matchedAlias" class="meta-row">{{ matchingExcerpt(matchedAlias, query) }}</span>
+              <span v-else-if="item.description.trim()" class="meta-row playlist-preview">{{ item.description }}</span>
+            </span>
             <span class="meta-row playlists-page__list-stats">{{ playlistItemCountLabel(item.itemCount) }}</span>
             <PrksIcon name="chevronRight" size="sm" />
           </div>
@@ -110,3 +123,21 @@ function activateRouteLink(event: KeyboardEvent): void {
     </div>
   </div>
 </template>
+
+<style scoped>
+.playlist-summary {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xs);
+}
+.playlist-summary .meta-row {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.playlist-preview {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>
