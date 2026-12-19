@@ -240,7 +240,7 @@ function testNotesToolbarNavigation() {
         tabIndex: -1,
         offsetLeft: (i % 7) * 36,
         getClientRects: () => [{}],
-        focus() { active = this; },
+        focus() { active = this; sandbox.document.activeElement = this; },
     }));
     let active = buttons[0];
     sandbox.prksBindNotesToolbar({
@@ -262,6 +262,8 @@ function testNotesToolbarNavigation() {
     press('ArrowLeft');
     assert('left wraps to Help', active === buttons[13]);
     assertEq('only the current tool is tabbable', buttons.filter(b => b.tabIndex === 0).length, 1);
+    keys.focusin({ target: buttons[5] });
+    assert('a clicked tool becomes the tab stop', buttons[5].tabIndex === 0 && buttons[13].tabIndex === -1);
     preview = true;
     onClassChange();
     assert('preview moves the tab stop to an available tool', buttons[10].tabIndex === 0 && buttons[13].tabIndex === -1);
@@ -269,6 +271,12 @@ function testNotesToolbarNavigation() {
     buttons[10].focus();
     press('ArrowLeft');
     assert('preview skips the insertion tools', active === buttons[12]);
+    preview = false;
+    onClassChange();
+    buttons[3].focus();
+    preview = true;
+    onClassChange();
+    assert('a tool that locks under focus hands focus to the tab stop', !active.inert && active.tabIndex === 0 && active !== buttons[3]);
     preview = false;
     onClassChange();
     press('Home');
