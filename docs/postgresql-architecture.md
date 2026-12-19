@@ -319,6 +319,9 @@ A PRKS-owned PostgreSQL job table (§12.1). Alternatives:
   five packages (`pyOpenSSL`, `cbor2`, `pyasn1`, `pyasn1-modules`,
   `cryptography`) for the same checks. PRKS checks the signature counter
   itself, because `fido2` does not.
+- **`cryptography`** is also pinned directly in `requirements.txt`. The
+  certificate expiry warnings (#1789) read `not_valid_after_utc`, which needs
+  version 42 or later. The `fido2` range alone allows version 40.
 - **No new search engine**: PostgreSQL FTS and `pg_trgm` are enough at
   personal-library scale. A dedicated engine may be evaluated later behind the
   search service boundary (#310).
@@ -1409,8 +1412,9 @@ authenticated owner of a `ready` instance (§11.4).
   - **Operator unlock.** `prks admin unlock-login <login>` on the host
     deletes that account's `acct:` row, for an owner signing in from a new
     browser while the account-wide limit is tripped.
-  - Window 15 minutes and all limits configurable. The `sessions.prune` job
-    deletes expired windows and device tokens unused for a year.
+  - Window 15 minutes and all limits configurable. The hourly
+    `sessions.prune` job deletes windows that started more than 1 day ago
+    (the longest window a setting allows) and device tokens older than a year.
 - **Passkey second step** (#1782; `docs/login-security.md` "Passkeys"). A
   right password stores a waiting sign-in in `pending_sign_ins(token_sha256
   bytea PRIMARY KEY, user_id, challenge, password_hash, gating_key,
@@ -2860,9 +2864,12 @@ The job counters and queue depth are served to the Library owner at
 - **E2E**: seeded templates become seeded template databases plus a copied
   data root; each `AppServer` gets its own database cloned from the seed
   template.
-- **CI**: `test-gate.yml` and `e2e-gate.yml` add a `services: postgres:18`
-  container with the builtin locale; a nightly or label-triggered matrix adds
-  PostgreSQL 19 once it is released.
+- **CI**: `test-gate.yml` and `e2e-gate.yml` start a disposable PostgreSQL 18
+  server with the builtin locale through the `.github/actions/postgres` step.
+  It pulls the `docker-compose.yml` digest with `scripts/ci/pull_postgres.sh`,
+  which falls back to mirrors when Docker Hub refuses. Jobs MUST NOT use a
+  `services:` container: it cannot fall back. A nightly or label-triggered
+  matrix adds PostgreSQL 19 once it is released.
 - **Answers**: the recorded SQLite answers are retired (#1426). Each
   family's PostgreSQL tests spell out the fields they check
   (`tests/pg/answers.py`): a dict in the expected value names only the keys
