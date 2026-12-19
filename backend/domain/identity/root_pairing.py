@@ -58,6 +58,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from backend.domain import entity_ids
+from backend.db import tls_check
 from backend.db.database import Database, Isolation, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
@@ -69,6 +70,7 @@ from backend.domain.identity.bootstrap_tokens import (
     consumed_token,
     record_setup_refusal,
 )
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
@@ -493,7 +495,7 @@ def bootstrap(
 
 def _connect_for_start(conninfo: str, lock_timeout_ms: int) -> psycopg.Connection[Any]:
     try:
-        conn = psycopg.connect(conninfo, autocommit=True, application_name=START_APPLICATION_NAME)
+        conn = tls_check.connect(conninfo, autocommit=True, application_name=START_APPLICATION_NAME)
     except psycopg.Error:
         raise RootPairingRefused(
             "database_unavailable", "Cannot connect to the database.", retryable=True
@@ -503,7 +505,8 @@ def _connect_for_start(conninfo: str, lock_timeout_ms: int) -> psycopg.Connectio
         conn.execute("SELECT set_config('lock_timeout', %s, false)", (str(int(lock_timeout_ms)),))
         conn.execute("SELECT set_config('statement_timeout', '0', false)")
         conn.execute("SELECT set_config('transaction_timeout', '0', false)")
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)
         conn.close()
         raise RootPairingRefused(
             "database_unavailable", "Cannot configure the database session.", retryable=True
@@ -520,7 +523,8 @@ def _take_start_key(conn: psycopg.Connection[Any]) -> None:
             "Another PRKS process of this database is still starting; try again.",
             retryable=True,
         ) from None
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)
         raise RootPairingRefused(
             "database_unavailable",
             "Lost the database connection while waiting for the start lock.",
@@ -528,12 +532,12 @@ def _take_start_key(conn: psycopg.Connection[Any]) -> None:
         ) from None
 
 
-def _release(conn: psycopg.Connection[Any]) -> None:
+def _release(conn: psycopg.Connection[Any], locked: bool) -> None:
     try:
-        if not conn.closed:
+        if locked and not conn.closed:
             conn.execute("SELECT pg_advisory_unlock(%s)", (START_LOCK_KEY,))
-    except psycopg.Error:
-        pass  # closing the session below releases it anyway
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)  # closing the session below releases it anyway
     finally:
         conn.close()
 
@@ -559,12 +563,14 @@ def start_process(
     """
     _lease(root, lease)
     conn = _connect_for_start(db.config.conninfo, lock_timeout_ms)
+    locked = False
     try:
         _take_start_key(conn)
+        locked = True
         return _check_and_bump(conn, root=root, lease=lease, testing=testing, bump=bump,
                                reconcile=reconcile, faults=faults)
     finally:
-        _release(conn)
+        _release(conn, locked)
 
 
 def _read_instance(conn: psycopg.Connection[Any]) -> Optional[dict[str, Any]]:
@@ -575,7 +581,8 @@ def _read_instance(conn: psycopg.Connection[Any]) -> Optional[dict[str, Any]]:
                 "start_token, prev_start_token FROM prks.instance"
             )
             return cursor.fetchone()
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)
         raise RootPairingRefused(
             "database_unavailable", "Cannot read the instance row.", retryable=True
         ) from None
@@ -695,7 +702,8 @@ def _bump_database(
                 "WHERE id = %s AND start_generation = %s AND start_token = %s RETURNING id",
                 (after.generation, after.token, instance_id, database.generation, database.token),
             ).fetchone()
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, None, None)
         raise RootPairingRefused(
             "database_unavailable", "Cannot record the start generation.", retryable=True
         ) from None

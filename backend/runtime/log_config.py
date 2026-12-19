@@ -1,11 +1,14 @@
 import contextlib
+import json
 import logging
 import os
 import stat
 import sys
 import time
+from datetime import datetime, timezone
 from logging.handlers import TimedRotatingFileHandler
 
+from backend.runtime import security_events
 from backend.runtime.log_safety import PrivacySafeFormatter, safe_error_type
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.storage.config import StorageConfig
@@ -21,15 +24,18 @@ _ROTATE_LOCK_SUFFIX = ".rotate.lock"
 LOGGER = logging.getLogger("prks.log_config")
 
 
+def _level(name: str, default: int) -> int:
+    level = logging.getLevelNamesMapping().get((os.environ.get(name) or "").strip().upper())
+    return default if level is None else level
+
+
 def stderr_log_level() -> int:
-    """``PRKS_LOG_LEVEL``: the stderr level of the web process and of a worker."""
-    raw = (os.environ.get("PRKS_LOG_LEVEL") or "INFO").strip().upper()
-    return getattr(logging, raw, logging.INFO)
+    """``PRKS_LOG_LEVEL``: the level of the process log of every role."""
+    return _level("PRKS_LOG_LEVEL", logging.INFO)
 
 
 def _resolve_file_log_level() -> int:
-    raw = (os.environ.get("PRKS_LOG_FILE_LEVEL") or "ERROR").strip().upper()
-    return getattr(logging, raw, logging.ERROR)
+    return _level("PRKS_LOG_FILE_LEVEL", logging.ERROR)
 
 
 def _resolve_retention_days() -> int:
@@ -111,10 +117,11 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
         """
         if not logging.raiseExceptions:
             return
-        error_type = safe_error_type(sys.exc_info()[1])
+        notice = logging.LogRecord(LOGGER.name, logging.ERROR, __file__, 0, "prks_log_file_write_failed error_type=%s",
+                                   (safe_error_type(sys.exc_info()[1]),), None)
         # When stderr itself is gone there is nothing left to report to.
         with contextlib.suppress(Exception):
-            sys.stderr.write(f"prks_log_file_write_failed error_type={error_type}\n")
+            sys.stderr.write(OperationalFormatter().format(notice) + "\n")
 
     def _reopen_if_moved(self) -> None:
         """Reopen when another process rotated the file this handler holds."""
@@ -240,24 +247,56 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
         return super()._open()
 
 
-def _formatter() -> PrivacySafeFormatter:
-    formatter = PrivacySafeFormatter("%(asctime)s %(levelname)s %(name)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%SZ")
-    formatter.converter = time.gmtime
-    return formatter
+class OperationalFormatter(PrivacySafeFormatter):
+    """One JSON object per line: UTC time, level, logger, the security events' correlation fields, and the message."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        moment = datetime.fromtimestamp(record.created, timezone.utc)
+        fields: dict[str, str] = {
+            "time": moment.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "level": record.levelname,
+            "logger": record.name,
+            **security_events.log_context(),
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            fields["exception"] = self.formatException(record.exc_info).rstrip("\n")
+        return json.dumps(fields, ensure_ascii=True, separators=(",", ":"))
+
+
+def _formatter() -> OperationalFormatter:
+    return OperationalFormatter()
 
 
 def stderr_handler() -> logging.Handler:
-    """The stderr handler of a process without a log file (``worker``): UTC times, privacy-safe tracebacks."""
+    """A stderr handler of the process log: JSON lines, privacy-safe tracebacks."""
     handler = logging.StreamHandler()
     handler.setFormatter(_formatter())
     return handler
 
 
+def configure_stderr_logging() -> None:
+    """The process log: JSON lines on stderr from ``PRKS_LOG_LEVEL`` up. Idempotent.
+
+    Every role calls it at start, before any warning, so no line falls back to the stdlib's plain text.
+    """
+    root = logging.getLogger()
+    # The handler is kept on the root logger, which survives module reloads.
+    if getattr(root, "_prks_stderr_handler", None) in root.handlers:
+        return
+    handler = stderr_handler()
+    root.setLevel(stderr_log_level())
+    root.addHandler(handler)
+    setattr(root, "_prks_stderr_handler", handler)
+
+
 def setup_logging(config: StorageConfig) -> None:
+    """Add the error log file to the process log, once the root is validated."""
     root = logging.getLogger()
     if getattr(root, "_prks_logging_configured", False):
         return
 
+    configure_stderr_logging()
     level = stderr_log_level()
     file_level = _resolve_file_log_level()
     log_file = config.log_file
@@ -277,12 +316,7 @@ def setup_logging(config: StorageConfig) -> None:
     file_handler.setLevel(file_level)
     file_handler.setFormatter(formatter)
 
-    stderr_handler = logging.StreamHandler()
-    stderr_handler.setFormatter(formatter)
-
-    root.setLevel(level)
     root.addHandler(file_handler)
-    root.addHandler(stderr_handler)
     # A marker on the root logger survives module reloads; Logger has no such attribute.
     setattr(root, "_prks_logging_configured", True)
 
