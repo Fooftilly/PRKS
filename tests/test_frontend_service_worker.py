@@ -115,9 +115,10 @@ class FrontendServiceWorkerTests(unittest.TestCase):
         src = _read(_SW)
         # IndexedDB only for the scope database (#629): the page's record of
         # the last confirmed scope and each page's binding. No domain data.
-        self.assertEqual(src.count("indexedDB"), 2)
-        self.assertIn("readScopeState(scope.indexedDB)", src)
-        self.assertIn("writeClientBinding(scope.indexedDB,", src)
+        self.assertEqual(src.count("scope.indexedDB"), 1)
+        self.assertIn("readScopeState(scopeIndexedDB())", src)
+        self.assertIn("writeClientBinding(scopeIndexedDB(),", src)
+        self.assertEqual(src.count("(scopeIndexedDB()"), 2)
         self.assertNotIn("localStorage", src)
 
     def test_eligibility_helpers_are_pure_and_exported(self):
