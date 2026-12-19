@@ -650,6 +650,31 @@ describe('Research Projects session', () => {
     expect(window.prksOpenPassagePage).toHaveBeenCalledWith('W-7', 'AS-1', 4, { source_sha256: 'hash-1' })
   })
 
+  it('shows the whole quote of an untitled Passage with a copy button and names its Work as the link', async () => {
+    const quote = 'Opening words ' + 'word '.repeat(80) + 'closing words'
+    const link = {
+      id: 'RL-1', question_id: null, role: 'related', locator: '', note: '', revision: 0, created_at: NOW, updated_at: NOW,
+      target: {
+        type: 'passage', id: 'PS-1', label: quote.slice(0, 80), kind: null, project_id: null, project_title: null,
+        passage: {
+          title: '', quote, work_id: 'W-7', work_title: 'Prisms', asset_id: 'AS-1', asset_primary: true, asset_state: 'active',
+          source_sha256: 'hash-1', source_state: 'current', page_index_start: 4, page_index_end: 4,
+          page_label_start: '3', page_label_end: '3',
+        },
+      },
+    }
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: { ...detail(), links: [link] } }) })
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
+    await flush()
+    const row = el.querySelector('[data-prks-project-link="RL-1"]')!
+    expect(row.querySelector('.prks-project-link__title')?.textContent).toBe('Prisms')
+    expect(row.querySelector('.prks-project-link__kind')?.textContent).not.toContain('Prisms')
+    expect(row.querySelector('[data-prks-role="whole-quote"]')?.textContent).toContain('closing words')
+    expect(row.querySelector('[data-prks-role="copy-quote"]')?.getAttribute('aria-label'))
+      .toBe('Copy quote from the Passage “Opening words word word word word word word word word word…”')
+  })
+
   it('counts the Projects that link a record with the links this device still sends', async () => {
     fakeQueue()
     const store = window.prksSync!.store as unknown as {
