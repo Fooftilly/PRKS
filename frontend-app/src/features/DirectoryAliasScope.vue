@@ -51,5 +51,4 @@ button[aria-pressed="true"] {
   background: var(--accent-soft);
   border-color: var(--accent-text);
 }
-button:focus-visible { outline-offset: -3px; }
 </style>
