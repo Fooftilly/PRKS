@@ -49,6 +49,7 @@ from tests.e2e.fixtures import (
     seed_positions_library,
 )
 from tests.e2e.harness import AppServer, PageCollector, open_app_page, require_chromium, wait_for_async
+from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD, add_virtual_authenticator
 from tests.e2e.test_app import (
     MINIMAL_PDF,
     _FOCUSED_PDF,
@@ -1281,20 +1282,21 @@ class OfflineFoundationTests(unittest.TestCase):
         page.wait_for_function("() => document.getElementById('prks-connectivity-indicator').hidden")
 
     def test_online_prks_works_with_indexeddb_disabled(self):
-        """Scenario 6: IndexedDB unavailable never blocks ordinary online PRKS use."""
+        """Scenario 6: IndexedDB unavailable never blocks ordinary online PRKS use (loopback owner)."""
         self._check_online_without_indexeddb(
             "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
         )
 
     def test_online_prks_works_with_indexeddb_denied(self):
-        """A browser that denies storage throws on reading indexedDB; sign-in and reading still work."""
+        """A browser that denies storage throws on reading indexedDB; it signs in on the page and reads."""
         self._check_online_without_indexeddb(
             "Object.defineProperty(window, 'indexedDB', { configurable: true,"
-            " get() { throw new DOMException('storage denied', 'SecurityError'); } });"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } });",
+            signed_out=True,
         )
 
-    def _check_online_without_indexeddb(self, init_script):
-        server = AppServer(seed_fn=seed_library)
+    def _check_online_without_indexeddb(self, init_script, signed_out=False):
+        server = AppServer(seed_fn=seed_library, auth="session" if signed_out else None)
         self.addCleanup(server.stop_later)
         server.start()
         assert _BROWSER is not None
@@ -1305,9 +1307,21 @@ class OfflineFoundationTests(unittest.TestCase):
         self.addCleanup(context.close)
         context.add_init_script(init_script)
         page = context.new_page()
-        collector = PageCollector(page, server.origin)
-        self.addCleanup(collector.assert_clean)
+        collector = None if signed_out else PageCollector(page, server.origin)
         page.goto(server.origin + "/", wait_until="domcontentloaded")
+        if signed_out:
+            page.locator("#prks-sign-in").wait_for(state="visible")
+            library = server.library
+            assert library is not None
+            add_virtual_authenticator(page, library.passkeys[OWNER_LOGIN])
+            page.fill("#prks-sign-in-login", OWNER_LOGIN)
+            page.fill("#prks-sign-in-password", PASSWORD)
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                page.click("#prks-sign-in button[type=submit]")
+            # The signed-out page's 401 answers are expected; collect from the signed-in page on.
+            collector = PageCollector(page, server.origin)
+        assert collector is not None
+        self.addCleanup(collector.assert_clean)
         page.wait_for_selector("#sidebar")
         page.wait_for_selector("#page-content")
         page.locator('#sidebar a.nav-link[href="#/folders"]').click()

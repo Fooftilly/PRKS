@@ -250,7 +250,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.7.2 | 2 | Verified (review) | The server sends no `Location` to another host | | |
 | 3.7.3 | 3 | Missing | The server sends no off-site redirect (3.7.2). Links in Library content open the target directly, with `rel=noopener noreferrer` | **Deferred:** members are invited and see the link target. Reassess for Web ingestion (#42) or any public sharing, which bring third-party links | #42 |
 | 3.7.4 | 3 | Not verified | Preload is a property of the operator's domain (D4, D5). PRKS sends HSTS under HTTPS (3.4.1) but cannot submit a domain | **Optional:** `docs/https.md` MAY describe HSTS preload for an Internet-facing deployment with a dedicated domain | #1786 |
-| 3.7.5 | 3 | Verified | As `docs/https.md` ("Browser features") documents, and as the maintainer chose on 2026-12-19 (warn, never block): on load the page checks for a service worker (a refused registration counts as none) and for an IndexedDB that opens a database (`prksIndexedDBUsable` in `local-store.js`). Each missing one shows a lasting top-bar notice with its effect: "Opens online only", or "Edits cannot be saved" while reading still works. `tests/browser/run_sw_selftest.js` (probe outcomes), `frontend-app/src/app-shell/chrome.test.ts` (notices), `tests/e2e/test_offline.py` (`test_online_prks_works_with_indexeddb_disabled` and `..._denied`: in Chromium with no IndexedDB, or one whose access throws `SecurityError`, the page signs in, reads the Library and shows the notice) | | #1786 |
+| 3.7.5 | 3 | Verified | As `docs/https.md` ("Browser features") documents, and as the maintainer chose on 2026-12-19 (warn, never block): on load the page checks for a service worker (a refused registration counts as none) and for an IndexedDB that opens a database (`prksIndexedDBUsable` in `local-store.js`). Each missing one shows a lasting top-bar notice with its effect: "Opens online only", or "Edits cannot be saved" while reading still works. `tests/browser/run_sw_selftest.js` (probe outcomes), `frontend-app/src/app-shell/chrome.test.ts` (notices), `tests/e2e/test_offline.py` in Chromium: `test_online_prks_works_with_indexeddb_disabled` (no IndexedDB, loopback owner) and `..._denied` (reading `indexedDB` throws `SecurityError`, session sign-in: the page starts signed out, shows the sign-in dialog, signs in by password and passkey) each read the Library, show the notice and refuse metadata saves; `test_feature_notices_keep_the_ribbon_controls_in_a_narrow_main_column` (service worker API removed) shows the service-worker notice | | #1786 |
 
 ### V4 API and Web Service
 
@@ -1057,10 +1057,9 @@ personal.
   requirements only.
 - Level 3: rows marked "review" were read, not tested. The TLS probe
   (§2.2) ran on the development host, not the release image. For 3.7.5,
-  the missing service worker checks run against fake browser APIs (Node
-  and jsdom). Only the missing IndexedDB case also runs in real Chromium
-  (`tests/e2e/test_offline.py`,
-  `test_online_prks_works_with_indexeddb_disabled` and `..._denied`).
+  a missing or denied IndexedDB and a missing service worker API run in
+  real Chromium (`tests/e2e/test_offline.py`). A refused registration and
+  a failed first install run only against fake browser APIs (Node).
 - Full E2E was not run for this documentation change.
 
 ## 7. Keeping the matrix current
