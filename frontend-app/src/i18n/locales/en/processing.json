@@ -82,6 +82,8 @@
     "selected": "Selected",
     "unsaved": "Unsaved",
     "review": "Unsaved ({{count}})",
+    "matches_one": "{{count}} match",
+    "matches_other": "{{count}} matches",
     "noMatches": "No matching PDFs in the loaded queue.",
     "more": "Load more PDFs",
     "previous": "Previous PDF",

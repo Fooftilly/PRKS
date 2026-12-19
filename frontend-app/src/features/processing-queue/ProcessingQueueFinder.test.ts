@@ -1,10 +1,11 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import ProcessingQueueRoute from './ProcessingQueueRoute.vue'
 import { ProcessingQueue, type ProcessingQueueApi } from './queue'
 import '../../../../frontend/js/research-links.js'
 
+enableAutoUnmount(afterEach)
 afterEach(() => {
   document.body.innerHTML = ''
 })
@@ -22,6 +23,22 @@ async function openQueue() {
 }
 
 describe('Processing queue finder', () => {
+  it('keeps Enter in the finder for zero or several matches and names the count', async () => {
+    const { view } = await openQueue()
+    await view.get('[data-processing-find]').trigger('click')
+    const input = view.get<HTMLInputElement>('.queue-finder input')
+    input.element.focus()
+    await input.setValue('missing')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(document.activeElement).toBe(input.element)
+    await input.setValue('c.pdf')
+    expect(view.get('.queue-finder [role=status]').text()).toBe('1 match')
+    await input.setValue('pdf')
+    expect(view.get('.queue-finder [role=status]').text()).toBe('3 matches')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(document.activeElement).toBe(view.get('[data-finder-id="a"]').element)
+  })
+
   it('searches live fields, jumps to a single match and preserves other edits and choices', async () => {
     const { view, field, hits, queue } = await openQueue()
     await field('a', 'title').setValue('Keep me')
@@ -43,7 +60,6 @@ describe('Processing queue finder', () => {
     expect(view.get('[data-processing-position]').text()).toBe('3 / 3')
     expect((field('a', 'title').element as HTMLInputElement).value).toBe('Keep me')
     expect([...queue.state.selected]).toEqual(['b'])
-    view.unmount()
   })
 
   it('isolates import blockers without changing selection and goes directly to a lone blocker', async () => {
@@ -67,7 +83,6 @@ describe('Processing queue finder', () => {
     expect(document.activeElement?.textContent).toBe('c.pdf')
     expect(view.get('[data-processing-import-selected]').attributes('disabled')).toBeDefined()
     expect([...queue.state.dirty].sort()).toEqual(['a', 'b', 'c'])
-    view.unmount()
   })
 
   it('keeps the query across pagination and lets Escape clear it before returning to Find', async () => {
@@ -86,6 +101,5 @@ describe('Processing queue finder', () => {
     await flushPromises()
     expect(document.activeElement).toBe(find.element)
     expect(view.get('[data-processing-position]').text()).toBe('1 / 4')
-    view.unmount()
   })
 })

@@ -1773,6 +1773,7 @@ export interface MessageParams {
   'processing.queue.leaveMessage': never
   'processing.queue.leaveTitle': never
   'processing.queue.loadFailed': never
+  'processing.queue.matches': { count: number }
   'processing.queue.mergeInto': { work: string | number }
   'processing.queue.mergeIntoButton': never
   'processing.queue.more': never

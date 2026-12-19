@@ -63,7 +63,7 @@ if (window.visualViewport) useEventListener(window.visualViewport, 'resize', res
 
 function submit(): void {
   if (results.value.length === 1) emit('choose', results.value[0]!.id)
-  else field()?.blur()
+  else list.value?.querySelector<HTMLButtonElement>('[data-finder-id]')?.focus()
 }
 
 function escape(event: KeyboardEvent): void {
@@ -91,7 +91,7 @@ function escape(event: KeyboardEvent): void {
         size="sm" icon="pencil" :aria-pressed="unsaved" data-finder-unsaved @click="unsaved = !unsaved"
       >{{ t('processing.queue.unsaved') }}</PrksButton>
       <span class="meta-row" role="status">
-        {{ t('processing.queue.position', { current: results.length, total: files.length }) }}
+        {{ t('processing.queue.matches', { count: results.length }) }}
       </span>
     </div>
     <p v-if="selected && unsaved && results.length" class="meta-row">{{ t('processing.queue.unsavedSelected') }}</p>
