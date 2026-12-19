@@ -10,7 +10,7 @@ afterEach(() => {
 })
 
 function note(id: string): ProcessingUploadNote {
-  return { filename: id + '.pdf', itemId: id, state: 'done', percent: 100, message: () => 'Queued', duplicates: null }
+  return { batch: 0, filename: id + '.pdf', itemId: id, state: 'done', percent: 100, message: () => 'Queued', duplicates: null }
 }
 
 async function activity() {
@@ -57,9 +57,11 @@ describe('Processing activity', () => {
     expect(view.get('[data-processing-imported] a').attributes('href')).toBe('#/works/W%2Fa')
     expect(queued.attributes('aria-expanded')).toBe('false')
     await queued.trigger('click')
-    state.uploads = [note('c'), note('b')]
+    state.uploadBatch++
+    state.uploads.push({ ...note('c'), batch: 1 }, { ...note('b'), batch: 1 })
     await flushPromises()
     expect(queued.attributes('aria-expanded')).toBe('false')
+    expect(view.findAll('[data-activity-file]')).toHaveLength(2)
     state.items.pop()
     await flushPromises()
     expect(view.get('[data-activity-file="b"]').isVisible()).toBe(true)
