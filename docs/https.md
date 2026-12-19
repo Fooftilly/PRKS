@@ -221,6 +221,7 @@ Go's HTTP server, inside Caddy, answers a request it cannot parse (a malformed
 head, two `Content-Length` values, an unknown `Transfer-Encoding`) before
 any Caddy configuration runs. That `400` or `501` is plain text with a fixed
 message, carries no security header and no HSTS, and closes the connection.
+This is accepted exception E20 in `docs/asvs-verification.md`.
 
 `ports: !reset []` needs Docker Compose 2.24 or later. Keep the `caddy_data`
 volume: it holds Caddy's certificates and account key. The `edge` subnet is an
