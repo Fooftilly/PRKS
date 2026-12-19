@@ -122,7 +122,9 @@ function prksWatchFirstServiceWorker(registration) {
     const worker = registration.installing;
     if (registration.active || !worker) return;
     worker.addEventListener('statechange', () => {
-        if (worker.state === 'redundant' && !registration.active && !registration.installing && !registration.waiting) {
+        // The redundant statechange can fire while registration.installing still names this worker.
+        const replaced = registration.installing && registration.installing !== worker;
+        if (worker.state === 'redundant' && !registration.active && !replaced && !registration.waiting) {
             prksNoteMissingBrowserFeature('service-worker');
         }
     });

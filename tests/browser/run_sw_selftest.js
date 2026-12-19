@@ -1424,9 +1424,13 @@ async function run() {
             onLoad();
             await new Promise(function (resolve) { setTimeout(resolve, 10); });
             if (options.install) {
+                // The Install algorithm queues the redundant statechange before it clears
+                // registration.installing; 'cleared first' covers the other order.
                 installing.state = 'redundant';
-                registration.installing = null;
+                if (options.order === 'cleared first') registration.installing = null;
+                if (options.order === 'replaced') registration.installing = { state: 'installing' };
                 stateListeners.forEach(function (fn) { fn(); });
+                if (options.order !== 'replaced') registration.installing = null;
             }
             return notes.length ? notes[notes.length - 1].join(',') : '';
         }
@@ -1449,6 +1453,11 @@ async function run() {
             'indexeddb,service-worker');
         assertEq('a first install that fails', await missing({ worker: 'ok', install: 'first fails', factory: probeFactory('ok') }),
             'service-worker');
+        assertEq('a first install that fails, installing cleared first',
+            await missing({ worker: 'ok', install: 'first fails', order: 'cleared first', factory: probeFactory('ok') }),
+            'service-worker');
+        assertEq('a failed first install with a newer one installing waits for that one',
+            await missing({ worker: 'ok', install: 'first fails', order: 'replaced', factory: probeFactory('ok') }), '');
         assertEq('a failed update keeps the active worker',
             await missing({ worker: 'ok', install: 'update fails', factory: probeFactory('ok') }), '');
 
