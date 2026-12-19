@@ -17,6 +17,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/ci/compose_secrets.sh
 source "$root/scripts/ci/compose_secrets.sh"
 temp="$(mktemp -d)"
+# Until the Compose arguments exist, cleanup only removes the directory.
+trap 'rm -rf "$temp"' EXIT
 umask 077
 project="prksproxy${GITHUB_RUN_ID:-$$}${GITHUB_RUN_ATTEMPT:-1}"
 name=prks.example.org

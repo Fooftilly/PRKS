@@ -22,6 +22,8 @@ source "$root/scripts/ci/disposable_tls.sh"
 # shellcheck source=scripts/ci/compose_secrets.sh
 source "$root/scripts/ci/compose_secrets.sh"
 temp="$(mktemp -d)"
+# Until the Compose arguments exist, cleanup only removes the directory.
+trap 'rm -rf "$temp"' EXIT
 umask 077
 project="prkspg${GITHUB_RUN_ID:-$$}${GITHUB_RUN_ATTEMPT:-1}"
 port="${PRKS_PUBLISH_PORT:-18080}"
