@@ -1354,8 +1354,11 @@ function prksNotesToolbarTabStop(toolbar, preferred) {
     const preview = toolbar.classList.contains('disabled-for-preview');
     for (const button of buttons) button.inert = preview && !button.classList.contains('no-disable');
     const available = buttons.filter((button) => !button.disabled && !button.inert);
+    const focused = buttons.find((button) => button === document.activeElement);
     const current = available.includes(preferred) ? preferred : available.find((button) => button.tabIndex === 0) || available[0];
     for (const button of buttons) button.tabIndex = button === current ? 0 : -1;
+    // A tool that locks under focus would drop focus to the page.
+    if (focused && current && !available.includes(focused)) current.focus();
 }
 
 function prksBindNotesToolbar(toolbar) {
@@ -1364,6 +1367,7 @@ function prksBindNotesToolbar(toolbar) {
     toolbar.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
     toolbar.setAttribute('data-i18n-attr', 'aria-label:work.surface.researchNotes');
     prksNotesToolbarTabStop(toolbar);
+    toolbar.addEventListener('focusin', (event) => prksNotesToolbarTabStop(toolbar, event.target));
     toolbar.addEventListener('keydown', (event) => {
         if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.defaultPrevented) return;
         const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
