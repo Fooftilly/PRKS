@@ -165,7 +165,17 @@ function topPosition(preview: HTMLElement): PreviewAnchor | null {
     const offset = Array.prototype.indexOf.call(row.parentNode.childNodes, row)
     return { node: row.parentNode, offset, delta: row.getBoundingClientRect().top - top }
   }
-  return nearest(found.filter((at) => crossing.some((cell) => cell.contains(at.node)))) ?? best
+  const inCell = nearest(found.filter((at) => crossing.some((cell) => cell.contains(at.node))))
+  if (!inCell) return best
+  // A probe can land words into the line, and those words can wrap onto a later line.
+  const cell = crossing.find((candidate) => candidate.contains(inCell.node)) as HTMLTableCellElement
+  const cellStyle = getComputedStyle(cell)
+  const cellLeft = cell.getBoundingClientRect().left + cell.clientLeft + parseFloat(cellStyle.paddingLeft)
+  const start = caretAt(preview, cellLeft + 1, top + 1)
+  const startLine = start && cell.contains(start.node) ? lineTop(start.node, start.offset) : null
+  return start && startLine != null && Math.abs(startLine - top - inCell.delta) < 1
+    ? { ...start, delta: startLine - top }
+    : inCell
 }
 watch(writing, () => {
   previewAnchor = null
