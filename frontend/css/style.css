@@ -7559,12 +7559,23 @@ button.prks-folder-nav__crumb:focus-visible {
 }
 
 .prks-folder-nav__filter {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
     flex: 0 0 auto;
     padding: 6px 8px;
     border-bottom: 1px solid var(--border);
 }
 
+.prks-folder-nav__filter .prks-folder-nav__close {
+    flex: 0 0 auto;
+    max-width: 42%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .prks-folder-nav__filter-input {
+    min-width: 0;
     width: 100%;
     min-height: var(--control-height-sm, 28px);
     padding: 4px 8px;
@@ -7593,12 +7604,13 @@ button.prks-folder-nav__crumb:focus-visible {
 }
 
 .prks-folder-nav__option {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
+    gap: 2px 8px;
     width: 100%;
     min-height: var(--control-height-md, 32px);
-    padding: 4px 10px;
+    padding: var(--space-sm) 10px;
     margin: 0;
     border: 0;
     border-radius: 0;
@@ -7641,29 +7653,38 @@ button.prks-folder-nav__crumb:focus-visible {
     background: var(--surface-selected);
 }
 
-.prks-folder-nav__option-title {
+.prks-folder-nav__option-title,
+.prks-folder-nav__option-meta,
+.prks-folder-nav__option-mark {
     min-width: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
 }
 
 .prks-folder-nav__option-meta {
-    flex-shrink: 1;
-    min-width: 0;
-    max-width: 45%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    grid-column: 1 / -1;
     font-size: var(--text-xs);
     color: var(--text-secondary);
 }
 
 .prks-folder-nav__option-mark {
-    flex-shrink: 0;
+    grid-row: 1;
+    grid-column: 2;
     font-size: var(--text-xs);
     color: var(--text-secondary);
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-folder-nav__filter .prks-folder-nav__close,
+    .prks-folder-nav__filter-input,
+    .prks-folder-nav__option,
+    .prks-folder-nav__trigger {
+        min-height: 44px;
+    }
+
+    .prks-folder-nav__filter-input {
+        font-size: max(16px, var(--text-sm));
+    }
 }
 
 @media (max-width: 640px) {
