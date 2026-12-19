@@ -62,9 +62,7 @@ afterEach(() => {
 })
 
 async function choose(wrapper: ReturnType<typeof mount>, style: string): Promise<void> {
-  const select = wrapper.get('#prks-citation-style')
-  ;(select.element as HTMLSelectElement).value = style
-  await select.trigger('change')
+  await wrapper.get(`#prks-citation-style input[value="${style}"]`).setValue()
   await flushPromises()
 }
 
@@ -76,7 +74,7 @@ describe('SettingsExport citation style', () => {
     answer = () => 'chicago-author-date'
     await choose(wrapper, 'ieee')
     expect(sent).toEqual(['ieee'])
-    expect((wrapper.get('#prks-citation-style').element as HTMLSelectElement).value).toBe('chicago-author-date')
+    expect(wrapper.get('#prks-citation-style input:checked').attributes('value')).toBe('chicago-author-date')
     expect(win.__prksCitationStyle).toBe('chicago-author-date')
 
     answer = (chosen) => chosen
@@ -96,13 +94,13 @@ describe('SettingsExport citation style', () => {
     win.prksConfirmDestructive = vi.fn(async () => true)
     const wrapper = mount(SettingsExport, { attachTo: document.body })
     await flushPromises()
-    const select = wrapper.get('#prks-citation-style').element as HTMLSelectElement
-    expect([...select.querySelectorAll('optgroup option')].map((option) => option.textContent)).toEqual(['House Style'])
-    expect(select.value).toBe(HOUSE)
+    const picker = wrapper.get('#prks-citation-style')
+    expect(picker.get('[data-prks-style-id] label').text()).toBe('House Style')
+    expect(picker.get('input:checked').attributes('value')).toBe(HOUSE)
     await wrapper.get(`[data-prks-style-id="${HOUSE}"] button`).trigger('click')
     await flushPromises()
-    expect(select.value).toBe('apa')
-    expect(select.querySelector('optgroup')).toBeNull()
+    expect(picker.get('input:checked').attributes('value')).toBe('apa')
+    expect(picker.find('[data-prks-style-id]').exists()).toBe(false)
     expect(sent).toEqual([])
     wrapper.unmount()
   })
@@ -428,8 +426,8 @@ describe('SettingsExport BibTeX toggles', () => {
     vi.advanceTimersByTime(450)
     await flushPromises()
     expect(patches).toEqual([{ doi: true }])
-    const select = wrapper.get('#prks-citation-style').element as HTMLSelectElement
-    expect(select.value).toBe('ieee')
+    const picker = wrapper.get('#prks-citation-style')
+    expect(picker.get('input:checked').attributes('value')).toBe('ieee')
     await choose(wrapper, 'apa')
     expect(win.prksPatchAppSettings).toHaveBeenLastCalledWith({ citation_style: 'apa' })
     wrapper.unmount()

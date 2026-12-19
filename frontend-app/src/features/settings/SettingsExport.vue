@@ -6,7 +6,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { LOOKUP_SERVICES } from '../../api/metadata-lookup'
 import { setBibtexProfileFlush, setBibtexProfileUnreconciled, trackBibtexProfileWrite } from '../citations/bibtex-profile'
-import { CITATION_STYLES, importedStyles, libraryCitationStyle } from '../citations/styles'
+import { libraryCitationStyle } from '../citations/styles'
 import ImportedCitationStyles from './ImportedCitationStyles.vue'
 import { bibtexExportSummary } from './bibtex-summary'
 import { settingsOpenCount } from './navigation'
@@ -38,18 +38,15 @@ const styleSave = createSerialSave(style.value, {
   },
 })
 
-function onStyleChange(event: Event): void {
-  const el = event.target
-  if (!(el instanceof HTMLSelectElement)) return
-  style.value = el.value
+function onStyleChange(chosen: string): void {
+  style.value = chosen
   styleDirty = true
   styleStatus.value = NO_TEXT
-  window.prksSetCitationStyleCache?.(el.value)
+  window.prksSetCitationStyleCache?.(chosen)
   // One save at a time, newest last, so the last response is the newest
   // choice's. prksPatchAppSettings sets the cache from each response; once
   // the queue is idle the selector shows what PRKS saved, even when another
   // session saved a style in between.
-  const chosen = el.value
   void styleSave.choose(chosen).then(() => {
     if (style.value !== chosen || styleSave.saved() !== chosen) return
     // What PRKS answered may be another session's newer style; take it as
@@ -263,16 +260,10 @@ onBeforeUnmount(() => {
     <PrksSectionHeader id="prks-settings-citation-heading">
       {{ t('settings.export.style.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>
     </PrksSectionHeader>
-    <label for="prks-citation-style" class="prks-sr-only">{{ t('settings.export.style.label') }}</label>
-    <select id="prks-citation-style" class="prks-settings-text-input" :value="style" @change="onStyleChange">
-      <option v-for="option in CITATION_STYLES" :key="option.id" :value="option.id">{{ option.label }}</option>
-      <optgroup v-if="importedStyles.length" :label="t('settings.export.style.imported')">
-        <option v-for="option in importedStyles" :key="option.id" :value="option.id">{{ option.label }}</option>
-      </optgroup>
-    </select>
-    <p class="prks-settings-hint">{{ t('settings.export.style.hint') }}</p>
-    <p v-if="styleStatus()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ styleStatus() }}</p>
-    <ImportedCitationStyles @changed="onStylesChanged" />
+    <ImportedCitationStyles :selected="style" @choose="onStyleChange" @changed="onStylesChanged">
+      <p v-if="styleStatus()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ styleStatus() }}</p>
+      <p class="prks-settings-hint">{{ t('settings.export.style.hint') }}</p>
+    </ImportedCitationStyles>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-bibtex-heading">
     <PrksSectionHeader id="prks-settings-bibtex-heading">

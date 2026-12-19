@@ -78,7 +78,7 @@ function closes(): string[] {
 }
 
 function names(wrapper: ReturnType<typeof mount>): string[] {
-  return wrapper.findAll('.prks-setting-row__label').map((row) => row.text())
+  return wrapper.findAll('[data-prks-style-id] label').map((row) => row.text())
 }
 
 describe('ImportedCitationStyles', () => {

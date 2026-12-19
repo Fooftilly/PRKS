@@ -179,6 +179,12 @@ export interface MessageParams {
   'citations.formatting': never
   'citations.heading': never
   'citations.importedStyle': never
+  'citations.short.apa': never
+  'citations.short.chicagoAuthorDate': never
+  'citations.short.chicagoNotes': never
+  'citations.short.harvard': never
+  'citations.short.mla': never
+  'citations.short.vancouver': never
   'citations.style.apa': never
   'citations.style.chicagoAuthorDate': never
   'citations.style.chicagoNotes': never

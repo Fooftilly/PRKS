@@ -24,13 +24,16 @@ import { PrksApiError } from '../../api/http'
 import { requestFailureText } from '../../api/failure-text'
 import { newRequestId } from '../../api/request-id'
 import { sendKeyedOnce, type KeyedAttempt } from '../../api/request-outcomes'
-import { importedStyles, loadImportedStyles } from '../citations/styles'
+import CitationStyleChoices from '../citations/CitationStyleChoices.vue'
+import { libraryCitationStyle, loadImportedStyles } from '../citations/styles'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
 import { clearDialogLifecycle, setDialogLifecycle, type DialogLifecycle } from '../../modal/dialogs'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 
+defineProps<{ selected?: string }>()
 const emit = defineEmits<{
+  choose: [id: string]
   /** An import or a delete finished, so the style picker may need to read the settings again. */
   changed: [deleted: string | null]
 }>()
@@ -256,6 +259,22 @@ watch(settingsActiveCategory, (category) => {
 
 <template>
   <div class="prks-imported-styles" data-prks-role="imported-citation-styles">
+    <CitationStyleChoices
+      id="prks-citation-style" :deleting="deleting" :label="t('settings.export.style.label')" :value="selected ?? libraryCitationStyle()"
+      @choose="emit('choose', $event)"
+    >
+      <template #action="{ style }">
+        <PrksButton
+          size="sm"
+          variant="quiet-danger" icon="trash-2"
+          :disabled="deleting !== ''"
+          :aria-busy="deleting === style.id ? 'true' : undefined"
+          :compact-label="deleting === style.id ? t('settings.export.imported.deleting') : t('settings.export.imported.deleteNamed', { name: style.label })"
+          @click="remove(style.id, style.label)"
+        />
+      </template>
+    </CitationStyleChoices>
+    <slot />
     <I18nText tag="p" class="prks-settings-hint" keypath="settings.export.imported.hint">
       <template #repository>
         <a href="https://www.zotero.org/styles" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.repository') }}</a>
@@ -264,21 +283,6 @@ watch(settingsActiveCategory, (category) => {
         <a href="https://editor.citationstyles.org/visualEditor/" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.editor') }}</a>
       </template>
     </I18nText>
-    <div v-if="importedStyles.length" class="prks-imported-styles__list" role="list" :aria-label="t('settings.export.imported.list')">
-      <div v-for="style in importedStyles" :key="style.id" class="prks-setting-row" role="listitem" :data-prks-style-id="style.id">
-        <div class="prks-setting-row__text">
-          <span class="prks-setting-row__label">{{ style.label }}</span>
-        </div>
-        <PrksButton
-          size="sm"
-          variant="quiet-danger"
-          :disabled="deleting !== ''"
-          :aria-busy="deleting === style.id ? 'true' : undefined"
-          :aria-label="t('settings.export.imported.deleteNamed', { name: style.label })"
-          @click="remove(style.id, style.label)"
-        >{{ t(deleting === style.id ? 'settings.export.imported.deleting' : 'settings.export.imported.delete') }}</PrksButton>
-      </div>
-    </div>
     <label for="prks-import-citation-style-file" class="prks-sr-only" aria-hidden="true">{{ t('settings.export.imported.fileLabel') }}</label>
     <input
       id="prks-import-citation-style-file"

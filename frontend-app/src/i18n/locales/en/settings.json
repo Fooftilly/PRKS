@@ -87,7 +87,7 @@
       "heading": "Citation style",
       "label": "Default citation style",
       "imported": "Imported",
-      "hint": "Used when you copy a formatted citation or bibliography. A file can use its own style instead (Edit metadata).",
+      "hint": "Applies to copied citations and bibliographies. Choose a different style for one file in Edit metadata.",
       "saveFailed": "The citation style could not be saved. Try again when PRKS is reachable."
     },
     "bibtex": {
@@ -105,7 +105,7 @@
       "isbn": "ISBN: {{name}} ({{host}})"
     },
     "imported": {
-      "hint": "Add a style PRKS does not ship from its .csl file. Find one in the {{repository}}, or make or adjust one in the {{editor}}. Dependent styles, which only point to another style, cannot be imported: import the style they name.",
+      "hint": "Find a .csl file in the {{repository}} or create one in the {{editor}}. For a dependent style, import its parent instead.",
       "repository": "Zotero Style Repository",
       "editor": "CSL visual editor",
       "list": "Imported citation styles",

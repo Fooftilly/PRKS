@@ -42,8 +42,8 @@
     "thumbPage": "Thumbnail page",
     "thumbPageHelp": "Which page of the PDF to use as the card image. Leave empty for page 1.",
     "citationStyle": "Citation style",
-    "citationStyleHelp": "How this file is cited when you copy a formatted citation. The library default is set in Settings.",
-    "libraryDefault": "Library default ({{style}})",
+    "citationStyleHelp": "Choose a style for this file or follow the library default in Settings.",
+    "libraryDefault": "Library default · {{style}}",
     "imported": "Imported",
     "unlistedStyle": "An imported style that is not available (cited in the library default)",
     "save": "Save changes"

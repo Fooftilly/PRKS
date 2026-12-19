@@ -442,12 +442,12 @@ class WorkCitationTests(unittest.TestCase):
                              {"name": "house.csl", "mimeType": "application/xml", "buffer": house.encode("utf-8")})
         page.locator("[data-prks-role='imported-citation-styles'] [role='status']",
                      has_text="Imported “House Numbered”").wait_for(timeout=15000)
-        style_id = page.locator("#prks-citation-style optgroup option").get_attribute("value")
+        style_id = page.locator("#prks-citation-style [data-prks-style-id] input").get_attribute("value")
         self.assertRegex(style_id or "", r"^custom-[0-9a-f]{32}$")
         # The picker updates its cache before the PATCH answers, so wait for the saved setting itself.
         with page.expect_response(lambda r: r.request.method == "PATCH" and r.url.endswith("/api/settings")
                                   and r.ok, timeout=10000):
-            page.locator("#prks-citation-style").select_option(style_id)
+            page.locator('#prks-citation-style [data-prks-style-id] label').click()
         saved = page.evaluate("() => fetch('/api/settings', {credentials: 'same-origin'}).then(r => r.json())")
         self.assertEqual(saved["citation_style"], style_id)
         page.keyboard.press("Escape")
