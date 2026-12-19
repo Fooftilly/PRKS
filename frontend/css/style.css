@@ -2638,10 +2638,21 @@ body.prks-workspace-dragging * {
     opacity: 0.85;
 }
 
-/* A missing browser feature stays for the whole visit; in a narrow main column only its icon shows. */
+/* A missing browser feature stays for the whole visit; in a narrow main column only its icon shows.
+ * Beside such a notice the connection status shows its icon only too, so New File keeps its room;
+ * its label stays in the accessibility tree because the pill is a live status. */
 @container prks-main (max-width: 720px) {
     .prks-feature-notice__label {
         display: none;
+    }
+    .top-ribbon__right:has(.prks-feature-notice) .prks-connectivity-indicator__label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
     }
 }
 

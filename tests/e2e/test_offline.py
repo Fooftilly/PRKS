@@ -1424,6 +1424,48 @@ class OfflineFoundationTests(unittest.TestCase):
         self.assertTrue(layout["search"], layout)
         self.assertTrue(layout["newFile"], layout)
 
+    def test_feature_notices_and_reconnecting_leave_new_file_tappable_on_a_phone(self):
+        """On a 320 px phone both notices and Reconnecting show as icons; New File stays whole and tappable."""
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        assert _BROWSER is not None
+        context = _BROWSER.new_context(viewport={"width": 320, "height": 760}, has_touch=True)
+        self.addCleanup(context.close)
+        context.add_init_script(
+            "delete Navigator.prototype.serviceWorker;"
+            "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
+        )
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        page.locator('[data-prks-missing-feature="service-worker"]').wait_for()
+        page.locator('[data-prks-missing-feature="indexeddb"]').wait_for()
+        # A connectivity event starts a probe and shows Reconnecting until it settles.
+        page.evaluate("() => prksNoteShellChrome({ connectivity: 'reconnecting' })")
+        page.locator("#prks-connectivity-indicator.prks-connectivity-indicator--reconnecting").wait_for()
+
+        layout = page.evaluate(
+            """() => {
+                const button = document.getElementById('prks-ribbon-new-file');
+                const r = button.getBoundingClientRect();
+                const c = document.querySelector('#prks-top-ribbon .top-ribbon__center').getBoundingClientRect();
+                const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                return {
+                    width: r.width,
+                    visible: Math.min(r.right, c.right) - Math.max(r.left, c.left),
+                    tappable: !!hit && button.contains(hit),
+                    label: getComputedStyle(button.querySelector('.ribbon-btn__label')).display !== 'none',
+                };
+            }"""
+        )
+        self.assertTrue(layout["label"], layout)
+        self.assertGreaterEqual(layout["visible"], layout["width"] - 0.5, layout)
+        self.assertTrue(layout["tappable"], layout)
+        # Only the icon shows, but the live status still reads out its text.
+        self.assertEqual(page.locator("#prks-connectivity-indicator-label").text_content(), "Reconnecting…")
+
     def test_research_notes_stay_editable_immediately_when_offline(self):
         """Reopening a cached Work offline must leave Research Notes editable
         -- they are durable, not a connectivity-gated PATCH."""
