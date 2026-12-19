@@ -76,7 +76,8 @@ token in the `prks_sign_in` cookie (`HttpOnly`, `SameSite=Strict`,
 `Path=/`, five minutes). The browser asks the person for a passkey of the
 account and sends the answer to `POST /api/login/passkey`. PRKS deletes the
 waiting sign-in first, in its own transaction, so no answer is checked
-twice. Then, in one transaction, it:
+twice. That transaction also marks the login device of the sign-in used.
+Then, in one transaction, it:
 
 1. locks the account and refuses the step when the account was disabled or
    its password changed since the password step;
@@ -128,7 +129,120 @@ server refuses the code, so a reload does not lose it.
 shown once, when the first passkey is added. PRKS stores the SHA-256 of
 each. `POST /api/login/recovery` spends one in place of the passkey, under
 the same rules, and the answer tells how many are left. A recovery code is
-not a password: it works only after the right password.
+not a password: it works only after the right password. **Settings >
+Account > Recovery codes** makes ten new codes after a step-up
+(`POST /api/account/recovery-codes`). Every earlier code stops working in
+the same transaction, and the new codes are shown once. All codes of one
+set share an id (`recovery_codes_set` in `GET /api/account/passkeys`), and
+the request names the set it replaces. When the current set is another
+one, the server answers 409 `recovery_codes_changed` and changes nothing,
+so a repeated request never replaces the set it made. The answer names the
+new set. Settings keeps that id until a read started after the codes
+arrived names the same set, also after the holder confirms they saved
+them and after Settings reopens. When that read names another set, Settings removes any codes on
+screen and says that they were replaced. The warning stays, also when
+Settings reopens, until the holder asks for new codes. Each read compares again, also
+one that names the same set as the read before it. While a read of the list
+fails, Settings hides the code count and offers no replacement. When the answer is lost after the request left, Settings says
+that the earlier codes may no longer work and that new codes give a set the
+holder can see.
+
+**Managing passkeys.** **Settings > Account > Passkeys** lists the
+account's passkeys (`GET /api/account/passkeys`) and adds, renames and
+removes them:
+
+- **Add.** `POST /api/account/passkeys/options` needs a step-up and gives
+  the creation options. It checks the name first (400 `invalid_name`), so
+  a refused name stops before the browser asks the authenticator. The
+  options list the account's passkeys as
+  `excludeCredentials`, so an authenticator that already holds one of them
+  refuses to make another, and Settings says so. `POST /api/account/passkeys`
+  verifies the answer and stores the passkey. With less than two minutes of
+  step-up left, Settings first asks for a passkey, so the proof outlasts
+  the browser prompt. When that proof is not possible (the earlier passkey
+  is not at hand, or a recovery-code sign-in left no passkey) and the
+  step-up still holds, the registration goes on with the time left; with no
+  step-up left, nothing is added. When the step-up runs out during the
+  prompt, the last request answers
+  `step_up_required`; Settings asks for a passkey again and starts a new
+  registration, because the first challenge is spent. An account holds at most 20
+  passkeys (409 `too_many_passkeys`).
+- **Rename.** `PATCH /api/account/passkeys/{id}` changes only the label
+  and needs no step-up. A name has at most 100 printable characters after
+  trimming: no tabs, line breaks or special spaces (400 `invalid_name`).
+- **Remove.** `DELETE /api/account/passkeys/{id}` needs a step-up. The last
+  passkey cannot be removed (409 `last_passkey`): every account keeps one.
+  Removing a passkey does not end the sessions it signed in; **Sign out
+  other sessions** below does.
+
+When the answer to an add, a rename or a removal is lost after the request
+left, or does not confirm the change (a removal answers `{"removed": true}`),
+Settings does not say that nothing changed: it reads the list again, keeps
+the controls disabled until that read ends (also a read that starts when
+the holder comes back to Account), shows the name the server kept, and asks the holder to check it before a new
+attempt. A pending removal closes when a new read leaves one passkey.
+
+Each challenge is stored in `prks.session_ceremonies`: one row for each
+session, with its purpose (`step_up` or `add_passkey`), for five minutes.
+The first answer deletes the row in its own transaction, so no challenge is
+answered twice, and a new request replaces the row. A change of passkeys or
+recovery codes locks the session row, then the account row, then the
+account's passkeys, and checks the step-up again under those locks.
+
+**Step-up.** Some actions need a fresh proof of a second factor in the
+last five minutes (`STEP_UP_WINDOW`), in addition to the session:
+
+| Action | Route |
+| --- | --- |
+| Download a backup | `GET /api/backups/download` |
+| Restore a backup | `POST /api/backups/restore` |
+| Change members: add, change a role, remove, disable, enable, new code | every mutation under `/api/members` |
+| Add or remove a passkey, make new recovery codes | the routes above |
+
+Two proofs set `prks.sessions.stepped_up_at`:
+
+- **A fresh sign-in.** The second sign-in step, with a passkey or with a
+  recovery code after the right password, counts for five minutes. This is
+  how a holder who lost every passkey adds a new one.
+- **A step-up in a running session.** `POST /api/account/step-up/options`
+  and `POST /api/account/step-up` prove a passkey with user verification.
+  A recovery code cannot step up a running session.
+
+A route that needs a step-up refuses an older proof with 403
+`step_up_required`. `authorize` checks it after the capability, so a member
+without the right gets `forbidden` first, and checks it again in the
+transaction that does the work, with the clock read after the lock waits.
+Settings keeps that order: before it asks for a passkey for a backup, it
+reads the session's role and tells a reader or an editor that backups are
+for owners. A restore checks it once more when its run starts, under the Library row
+lock. The restore moves the staged upload in one rename, so it starts at
+once, and syncs both directories under the file lock; after a refusal the
+upload goes back the same way, and the same token restores
+after a new step-up. When the upload cannot go back, the restore answers
+507 `staged_lost` instead, still records the refusal, and Settings asks
+for the backup file again. Settings then asks the browser for a passkey and
+sends the same request again, with the same request key.
+
+Refusals and their events:
+
+| Where it is refused | Answer | Event |
+| --- | --- | --- |
+| Request admission | 403 `step_up_required` | `access.refused` |
+| The route's own transaction (`authorize` again, or a restore at its run start) | 403 `step_up_required` | `access.refused` |
+| A passkey or recovery-code change (`account_factors`) | 403 `step_up_required` | the change's own event, `refused` with `step_up_required` (`auth.passkey_add`, `auth.passkey_remove`, `auth.recovery_codes`) |
+ A backup download
+is a link that cannot be sent again, so Settings steps up before it asks
+for the archive unless at least four minutes of the step-up are left, and
+again before it opens the link when less than ten seconds are left. Stop
+during either step-up, or while Settings reads how long the step-up has
+left, ends the backup and closes an open passkey prompt. When a step-up request meets an ended session or a server failure, Settings
+says to sign in again or to try again; nothing changed. A step-up counts
+only when its answer names the time left; any other answer gets the same
+try-again message, and Settings opens no link. **Sign out a member's
+sessions** keeps the owner's password check and needs no step-up. Whoever
+lost every passkey signs out, signs in with a recovery code and adds a
+passkey within five minutes. A `loopback-owner`
+instance has no sessions, so no action asks for a step-up there.
 
 **A lost passkey.** A password reset keeps every passkey: a code for a
 forgotten password changes only the password. Whoever lost every passkey
@@ -417,6 +531,43 @@ the session untouched. Then they end the server session and retire every
 open page of this browser's sign-in, and reload to the sign-in page.
 In `loopback-owner` mode neither is shown, because there is no session.
 
+### Security notices
+
+PRKS sends no mail, so it tells the account holder in the app
+(`backend/domain/identity/account_notices.py`). These events write a notice
+to the account. A change writes it in the transaction that makes the
+change. A refused sign-in changes nothing, so it writes the notice in its
+own transaction, as the last part below says:
+
+| Notice | When |
+| --- | --- |
+| Failed sign-ins | A sign-in that names an enabled account is refused at the password step: a wrong password, or a right password without a Library to sign in to or without a passkey (after an operator passkey reset, until the holder spends the code). An attempt over a limit is not counted: the limit already stopped it |
+| Sign-ins with no second step | The right password, then a refused passkey or recovery code, an answer after the 5 minutes, or no answer at all (found at the account's next sign-in or by `sessions.prune`) |
+| Sign-ins from a new browser | A finished sign-in without a known login device, when the account already has another login device younger than one year. The first browser of a new account is no notice |
+| Password changed | A change in Settings > Account |
+| Password set with a code | A one-time code spent on an account that has a passkey. A spend that registers the first passkey (a new account, or after `reset-passkeys`) is no notice |
+| Passkey added, passkey removed, new recovery codes | Changes in Settings > Account |
+| Passkeys reset | `prks admin reset-passkeys` |
+
+Each kind is one row with a count and the times of the first and the last
+event. A waiting sign-in that is found expired later counts at its expiry
+time. The second step of a sign-in reads the notices before it writes its
+own, and the dialog shows them before the Library opens, under "Recent
+security notices". **Continue** dismisses them (`POST
+/api/account/notices/dismiss`); when that fails, the sign-in goes on and the
+notices stay. Settings > Account lists the notices (`GET
+/api/account/notices`) with **Dismiss notices**. Each notice has a version
+that changes on every repeat. A dismissal names the versions shown, so a
+notice written or repeated after the read stays. A page does not show a kind
+it does not know, and does not dismiss it.
+A notice is not shown 90 days after its last event, and `sessions.prune`
+deletes it.
+
+A refused sign-in writes its notice with one statement that looks up the
+login name, for an unknown login too: the notice write is one statement for
+every login name. Only an enabled account adds the notice row. A failure to
+store the notice never changes the answer.
+
 ### Ending sessions from the host
 
 ```bash
@@ -430,9 +581,11 @@ session cookie. Passwords and login devices stay. Like every command that
 changes data, it first checks that the database is paired with that data
 root. Add `--testing` for a disposable testing instance.
 
-The `sessions.prune` job (when the job runtime arrives) deletes expired and
-revoked sessions, ended attempt windows and login-device tokens older than a
-year.
+The worker runs the `sessions.prune` job once an hour. It deletes expired
+and revoked sessions, expired waiting sign-ins, attempt windows that started
+more than 1 day ago and login-device tokens older than a year. A
+login-device token that a waiting sign-in names, or that a sign-in used in
+the last five minutes, stays, so the answer can still replace it.
 
 ## Accounts and members
 
@@ -620,7 +773,6 @@ its own TLS (`PRKS_TLS_CERT_FILE`, [docs/https.md](https.md)) and
 `origin_not_allowed` before the request is counted or authenticated.
 
 Cookies are `Secure` and `__Host-` prefixed when `PRKS_PUBLIC_ORIGIN` is an
-`https` origin and when PRKS serves HTTPS itself; responses PRKS writes over its own TLS also send
-`Strict-Transport-Security: max-age=31536000` (not the `400` Uvicorn
-sends itself for a request it cannot parse; see [https.md](https.md)). The public origin's host
+`https` origin and when PRKS serves HTTPS itself; every response over PRKS's own TLS also sends
+`Strict-Transport-Security: max-age=31536000; includeSubDomains` (see [https.md](https.md)). The public origin's host
 is accepted as a request host without listing it in `PRKS_TRUSTED_HOSTS`.

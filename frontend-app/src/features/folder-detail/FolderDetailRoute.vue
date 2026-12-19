@@ -5,7 +5,8 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { formatters, t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, workCardSearchFields, type PrksWorkCardWork } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
+import { nameFilterKey } from '../name-filter'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
 import { folderDetailExpandIds, readFolderDetailTreeSnapshot } from '../folder-library/tree'
@@ -102,11 +103,9 @@ watch(() => folder.value?.id, () => { fileQuery.value = '' })
 // selected styling, and its Select all action already ignores hidden cards.
 const works = computed(() => props.projection.effectiveWorks as readonly PrksWorkCardWork[])
 const matching = computed(() => {
-  const query = fileQuery.value.trim().toLocaleLowerCase()
-  if (!query) return null
-  return new Set(works.value.filter((work) =>
-    workCardSearchFields(work).some((part) => String(part ?? '').toLocaleLowerCase().includes(query)),
-  ))
+  const needle = nameFilterKey(fileQuery.value)
+  if (!needle) return null
+  return new Set(works.value.filter((work) => workCardMatchesFilter(work, needle)))
 })
 
 function paintMode(): void {
@@ -195,6 +194,16 @@ function commitSurface(): void {
   })
 }
 
+function retryTree(): void {
+  const load = window.prksFillFolderDetailTree
+  if (!rootEl.value || !folder.value || !load || hierarchyStatus.value !== 'error') return
+  // The Retry button unmounts while loading; keep keyboard focus in the tree pane.
+  if (treeHost.value?.contains(document.activeElement)) treeHost.value.focus()
+  hierarchyStatus.value = 'loading'
+  // The catalogue keeps a failed read until a forced one.
+  void load(intents?.owner() ?? null, folder.value.source, rootEl.value, { force: true })
+}
+
 function onDelete(): void {
   const id = folder.value?.id
   if (!id) return
@@ -264,16 +273,18 @@ watch(
       </div>
       <div
         ref="treeHost"
+        tabindex="-1"
         class="prks-folder-detail__tree-scroll"
         data-prks-folder-tree-host
         data-prks-folder-detail-tree-host
       >
-        <PrksInlineMessage v-if="hierarchyStatus === 'loading'" class="prks-folder-tree__empty">
+        <PrksInlineMessage v-if="hierarchyStatus === 'loading'" status class="prks-folder-tree__empty folder-tree-feedback">
           {{ t('folders.detail.loading') }}
         </PrksInlineMessage>
-        <PrksInlineMessage v-else-if="hierarchyStatus === 'error'" class="prks-folder-tree__empty">
-          {{ t('folders.detail.loadFailed') }}
-        </PrksInlineMessage>
+        <div v-else-if="hierarchyStatus === 'error'" class="folder-tree-feedback">
+          <PrksInlineMessage tone="error">{{ t('folders.detail.loadFailed') }}</PrksInlineMessage>
+          <PrksButton icon="rotate-ccw" @click="retryTree">{{ t('common.action.retry') }}</PrksButton>
+        </div>
         <FolderTree
           v-else
           variant="detail"
@@ -336,7 +347,12 @@ watch(
         </div>
       </div>
       <PrksInlineMessage v-if="!works.length">{{ t('folders.detail.empty') }}</PrksInlineMessage>
-      <PrksInlineMessage v-else-if="matching?.size === 0" status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+      <div v-else-if="matching?.size === 0" class="folder-query-empty">
+        <PrksInlineMessage status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+        <PrksButton icon="x" data-prks-role="folder-clear-query" @click="clearFileSearch">
+          {{ t('common.clearSearch') }}
+        </PrksButton>
+      </div>
       <div :class="collectionClass">
         <PrksWorkCard
           v-for="work in works"
@@ -366,3 +382,16 @@ watch(
     </div>
   </div>
 </template>
+
+<style scoped>
+.folder-tree-feedback {
+  min-height: 5rem;
+}
+.folder-query-empty, .folder-tree-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+}
+</style>

@@ -27,10 +27,12 @@ from typing import Any, Optional, TextIO
 
 from backend.db.config import load_database_config
 from backend.db.database import Database
-from backend.db.errors import DatabaseConfigError, DatabaseError
+from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
 from backend.db.migrate import SCHEMA_DIR, MigrationError, migrate
+from backend.runtime.credential_expiry import Certificates, print_notices, start_notices
 from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session, prove_testing_connection
 from backend.domain.identity import root_pairing
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.storage.errors import StorageRootError
 from backend.storage.root_binding import acquire_shared_root_lease
@@ -131,8 +133,8 @@ def run_migrate(
     except DatabaseConfigError as exc:
         print(f"migrate: {exc.message}", file=err)
         return EXIT_USAGE
-    except DatabaseError:
-        print("migrate: the database cannot be reached.", file=err)
+    except DatabaseError as exc:
+        print(f"migrate: {unreachable_reason(exc)}", file=err)
         return EXIT_REFUSED
     with db:
         prove_target = None
@@ -143,10 +145,12 @@ def run_migrate(
         try:
             result = migrate(db.config.conninfo, directory=schema_dir, prove_target=prove_target)
         except (MigrationError, TestingDatabaseRefused) as exc:
+            record_privilege_refusal(exc, None, None)
             print(f"migrate: {exc.message}", file=err)
             return EXIT_REFUSED
         for filename in result.applied:
             print(f"migrate: applied {filename}", file=out)
+        print_notices(start_notices(result.credentials, Certificates()), "migrate: ", err)
         if not result.applied:
             print("migrate: schema is up to date", file=out)
         try:
@@ -154,7 +158,8 @@ def run_migrate(
         except RootPairingRefused as exc:
             print(f"migrate: refused to start: {exc.message}", file=err)
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, None)
             print("migrate: the database cannot be reached.", file=err)
             return EXIT_REFUSED
     if started.status is root_pairing.StartStatus.SETUP_PENDING:

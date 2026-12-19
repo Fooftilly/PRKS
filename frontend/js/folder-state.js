@@ -138,6 +138,21 @@
         return values;
     }
 
+    /* The server lists an empty root "Uncategorized" so filing pickers can choose it;
+     * the Library hides it until it holds something. A pending filing or child counts. */
+    function hiddenInLibrary(row, rows) {
+        if (!row || row.parent_id || Number(row.work_count) || Number(row.pending_filings) ||
+            String(row.title || '').replace(/^ +| +$/g, '') !== 'Uncategorized') return false;
+        return !(rows || []).some(other => other && other.parent_id === row.id);
+    }
+
+    /** `rows` as the Library shows them; `keepId` stays listed (the open Folder). */
+    function libraryFolders(rows, keepId) {
+        if (!Array.isArray(rows)) return rows;
+        const keep = keepId == null ? null : String(keepId);
+        return rows.filter(row => String(row && row.id) === keep || !hiddenInLibrary(row, rows));
+    }
+
     /* ---- effective projections ---- */
 
     /**
@@ -165,6 +180,25 @@
             if (row) byId.set(folderId, applyFields(row, pendingFieldValues(ops, folderId)));
         });
         pendingDeletions(operations).forEach(function (folderId) { byId.delete(folderId); });
+        const incoming = new Map();
+        pendingWorkFolders(operations).forEach(function (folderId) {
+            if (folderId) incoming.set(folderId, (incoming.get(folderId) || 0) + 1);
+        });
+        incoming.forEach(function (count, folderId) {
+            const row = byId.get(folderId);
+            if (row) byId.set(folderId, Object.assign({}, row, { pending_filings: count }));
+        });
+        /* Parent links are complete here, so child counts follow pending creates, moves and deletes. */
+        const children = new Map();
+        byId.forEach(function (row) {
+            if (row && row.parent_id) children.set(row.parent_id, (children.get(row.parent_id) || 0) + 1);
+        });
+        byId.forEach(function (row, folderId) {
+            const count = children.get(folderId) || 0;
+            if (row && Number(row.child_count || 0) !== count) {
+                byId.set(folderId, Object.assign({}, row, { child_count: count }));
+            }
+        });
         const out = Array.from(byId.values()).filter(Boolean);
         /* `work_count` is deliberately NOT adjusted for a pending filing. The
          * count moves between TWO folders, and this projection sees only the
@@ -1129,6 +1163,8 @@
         prksPendingFolderDeletions: pendingDeletions,
         prksPendingWorkFolders: pendingWorkFolders,
         prksEffectiveFolders: effectiveFolders,
+        prksFolderHiddenInLibrary: hiddenInLibrary,
+        prksLibraryFolders: libraryFolders,
         prksEffectiveFolderDetail: effectiveFolderDetail,
         prksEffectiveWorkFolder: effectiveWorkFolder,
         prksEffectiveWorkFolderRows: effectiveWorkFolderRows,

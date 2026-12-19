@@ -353,6 +353,29 @@ describe('app chrome presentation', () => {
     expect(modals).toEqual(['work-modal', 'folder-modal'])
   })
 
+  it('reports the bottom Create button expanded only while it owns the menu', async () => {
+    const create = document.querySelector('.prks-quick-nav .quick-new') as HTMLButtonElement
+    const chevron = document.getElementById('prks-ribbon-new-more') as HTMLButtonElement
+    expect(create.textContent?.trim()).toBe('Create')
+    expect(create.getAttribute('aria-expanded')).toBe('false')
+    await pointerOpen()
+    expect(createMenu()).not.toBeNull()
+    expect(create.getAttribute('aria-expanded')).toBe('false')
+    expect(create.hasAttribute('aria-controls')).toBe(false)
+    await pressOn(document.activeElement, 'Escape')
+
+    create.click()
+    await settle()
+    expect(createMenu()).not.toBeNull()
+    expect(create.getAttribute('aria-expanded')).toBe('true')
+    expect(create.getAttribute('aria-controls')).toBe('prks-create-menu')
+    expect(chevron.getAttribute('aria-expanded')).toBe('false')
+    await pressOn(document.activeElement, 'Escape')
+    expect(createMenu()).toBeNull()
+    expect(document.activeElement).toBe(create)
+    expect(create.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('moves Tab on from the chevron and Shift+Tab back to it', async () => {
     const modals: string[] = []
     window.openModal = (id) => {
