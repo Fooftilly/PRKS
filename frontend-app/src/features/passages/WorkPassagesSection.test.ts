@@ -1060,7 +1060,7 @@ describe('Passages in the Work panel', () => {
       expect(view.text()).toContain('1 selected')
       await all.trigger('click')
       expect(view.text()).toContain('3 selected')
-      expect(all.text()).toBe('Clear')
+      expect(all.text()).toBe('Clear all links')
       await all.trigger('click')
       expect(confirm.attributes('disabled')).toBeDefined()
       expect(view.text()).toContain('0 selected')

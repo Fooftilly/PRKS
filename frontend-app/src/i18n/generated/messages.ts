@@ -1304,6 +1304,7 @@ export interface MessageParams {
   'passages.hint': never
   'passages.moveLinks.action': never
   'passages.moveLinks.actionNamed': { name: string | number }
+  'passages.moveLinks.clearAll': never
   'passages.moveLinks.confirm': never
   'passages.moveLinks.done': { count: number }
   'passages.moveLinks.failed': never

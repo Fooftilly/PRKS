@@ -659,7 +659,7 @@ async function remove(row: PassageRow): Promise<void> {
               :disabled="busy !== null"
               @click="toggleLinks"
             >
-              {{ moving.chosen.length === moving.links.length ? t('bulk.clear') : t('passages.moveLinks.selectAll') }}
+              {{ moving.chosen.length === moving.links.length ? t('passages.moveLinks.clearAll') : t('passages.moveLinks.selectAll') }}
             </PrksButton>
           </div>
           <label v-for="link in moving.links" :key="link.link_id" class="prks-work-passages__choice" data-prks-role="work-passage-move-choice">
