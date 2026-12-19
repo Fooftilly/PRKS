@@ -1,0 +1,191 @@
+<script setup lang="ts">
+import { computed, ref, useId, watch } from 'vue'
+import PrksButton from '../../components/PrksButton.vue'
+import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
+import { t } from '../../i18n'
+import I18nText from '../../i18n/I18nText'
+import type { ProcessingQueueState } from './queue'
+
+const props = defineProps<{ state: ProcessingQueueState }>()
+const emit = defineEmits<{
+  choose: [id: string]
+  merge: [source: string, target: { id: string; title: string }, event: MouseEvent]
+}>()
+const queuedId = useId()
+const importedId = useId()
+const expanded = ref<'queued' | 'imported' | null>(null)
+const loaded = computed(() => new Set(props.state.items.map(item => item.id)))
+const imported = computed(() => new Map(props.state.imported.map(done => [done.itemId, done.workId])))
+const queued = computed(() => props.state.uploads.filter(note => note.itemId && loaded.value.has(note.itemId)))
+const sending = computed(() => props.state.uploads.filter(note => note.state === 'sending'))
+const failed = computed(() => props.state.uploads.filter(note => note.state === 'failed'))
+const errors = computed(() => props.state.items.filter(item => props.state.errors[item.id]))
+// Imported duplicates still need the original Work link and merge action.
+const duplicates = computed(() => props.state.uploads.flatMap(note => {
+  if (!note.itemId || !note.duplicates) return []
+  const source = imported.value.get(note.itemId)
+  if (!source && !loaded.value.has(note.itemId) && !props.state.nextCursor) return []
+  return [{ id: note.itemId, name: note.filename, matches: note.duplicates, source }]
+}))
+const attention = computed(() => failed.value.length + errors.value.length + duplicates.value.length)
+const groupUploads = computed(() => queued.value.length > 1)
+const groupImports = computed(() => props.state.imported.length > 3)
+
+watch(() => props.state.uploads, () => {
+  if (expanded.value === 'queued') expanded.value = null
+})
+watch(groupUploads, grouped => {
+  if (!grouped && expanded.value === 'queued') expanded.value = null
+})
+
+function toggle(group: 'imported' | 'queued'): void {
+  expanded.value = expanded.value === group ? null : group
+}
+</script>
+
+<template>
+  <div class="processing-activity">
+    <div data-processing-uploads>
+      <ul v-if="sending.length" aria-live="polite">
+        <li v-for="(note, index) in sending" :key="index" data-processing-upload-state="sending" class="activity-line">
+          <strong>{{ note.filename }}</strong>
+          <progress
+            max="100" :value="note.percent" :aria-label="t('processing.queue.uploadingFile', { file: note.filename })"
+            data-processing-upload-progress
+          >{{ note.percent }}%</progress>
+          {{ note.percent }}%
+        </li>
+      </ul>
+      <div v-if="attention" class="activity-attention" aria-live="polite">
+        <strong v-if="attention > 2">{{ t('processing.queue.needsAttention', { count: attention }) }}</strong>
+        <ul>
+          <li v-for="(note, index) in failed" :key="index" class="activity-error" data-processing-upload-state="failed">
+            <strong>{{ note.filename }}</strong> · {{ note.message() }}
+          </li>
+          <li v-for="item in errors" :key="item.id" class="activity-error">
+            <PrksButton variant="ghost" icon="arrow-right" :data-activity-error="item.id" @click="emit('choose', item.id)">
+              {{ item.original_filename }}
+            </PrksButton>
+            {{ state.errors[item.id]?.() }}
+          </li>
+          <li v-for="(row, index) in duplicates" :key="row.id + ':' + index" class="activity-duplicate" data-processing-upload-state="done">
+            <PrksButton v-if="loaded.has(row.id)" variant="ghost" icon="copy" @click="emit('choose', row.id)">
+              {{ row.name }}
+            </PrksButton>
+            <strong v-else>{{ row.name }}</strong>
+            <div class="activity-line">
+              {{ t('processing.queue.sameFileAs') }}
+              <template v-for="work in row.matches.works" :key="work.id">
+                <a :href="`#/works/${encodeURIComponent(work.id)}`">{{ work.title || t('processing.queue.aWork') }}</a>
+                <PrksButton
+                  v-if="row.source" size="sm" :aria-label="t('processing.queue.mergeInto', { work: work.title || t('processing.queue.thisWork') })"
+                  :data-processing-merge-into="work.id" @click="emit('merge', row.source, work, $event)"
+                >{{ t('processing.queue.mergeIntoButton') }}</PrksButton>
+              </template>
+              <template v-for="other in row.matches.items" :key="other.id">
+                <PrksButton v-if="loaded.has(other.id)" variant="ghost" @click="emit('choose', other.id)">{{ other.original_filename }}</PrksButton>
+                <span v-else>{{ other.original_filename }}</span>
+              </template>
+              <span v-if="row.matches.more_items || row.matches.more_works">{{ t('processing.queue.andMore') }}</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+      <div v-if="groupUploads || groupImports" class="activity-line activity-controls" aria-live="polite">
+        <PrksDisclosureButton
+          v-if="groupUploads" :expanded="expanded === 'queued'" :controls="queuedId"
+          data-activity-queued @click="toggle('queued')"
+        >
+          <PrksIcon :name="expanded === 'queued' ? 'chevronUp' : 'chevronDown'" size="nav" />
+          {{ t('processing.queue.queuedFiles', { count: queued.length }) }}
+        </PrksDisclosureButton>
+        <PrksDisclosureButton
+          v-if="groupImports" :expanded="expanded === 'imported'" :controls="importedId"
+          data-activity-imported @click="toggle('imported')"
+        >
+          <PrksIcon :name="expanded === 'imported' ? 'chevronUp' : 'chevronDown'" size="nav" />
+          {{ t('processing.queue.importedFiles', { count: state.imported.length }) }}
+        </PrksDisclosureButton>
+      </div>
+      <ul :id="queuedId" v-if="groupUploads || (queued.length && !queued[0]?.duplicates)" v-show="!groupUploads || expanded === 'queued'" class="activity-results" aria-live="polite">
+        <li v-for="(note, index) in queued" :key="index" data-processing-upload-state="done">
+          <PrksButton
+            variant="ghost" :data-activity-file="note.itemId" :aria-label="t('processing.queue.reviewFile', { file: note.filename })"
+            @click="emit('choose', note.itemId!)"
+          >
+            <span>{{ note.filename }}</span>
+            <small>{{ note.message() }}</small>
+            <PrksIcon name="chevronRight" size="nav" />
+          </PrksButton>
+        </li>
+      </ul>
+    </div>
+    <ul
+      v-if="state.imported.length" v-show="!groupImports || expanded === 'imported'"
+      :id="importedId" class="activity-results" data-processing-imported aria-live="polite"
+    >
+      <I18nText v-for="done in state.imported" :key="done.itemId" tag="li" keypath="processing.queue.imported">
+        <template #work><a :href="`#/works/${encodeURIComponent(done.workId)}`">{{ done.filename || t('processing.queue.theWork') }}</a></template>
+      </I18nText>
+    </ul>
+  </div>
+</template>
+
+<style scoped>
+.processing-activity {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.processing-activity ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.activity-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+.activity-line progress { max-width: 100%; }
+.activity-controls :deep(.prks-btn) { padding-inline: var(--space-sm); }
+.activity-attention, .activity-controls { margin-block: var(--space-xs); }
+.activity-attention ul, .activity-results {
+  overflow: auto;
+  max-height: min(35dvh, 16rem);
+}
+.activity-attention li { padding-inline: var(--space-sm); }
+.activity-error { background: var(--danger-soft); color: var(--text-danger); padding-block: var(--space-xs); }
+.activity-duplicate { background: var(--warning-soft); color: var(--text-warning); }
+.activity-duplicate > strong { display: block; padding-block: var(--space-sm); }
+.processing-activity li + li { border-top: 1px solid var(--border); }
+.processing-activity a,
+.processing-activity :deep(.prks-btn) {
+  max-width: 100%;
+  min-height: var(--control-height-md);
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+  outline-offset: -2px;
+}
+.processing-activity a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-text);
+}
+.activity-results :deep(.prks-btn) {
+  display: grid;
+  width: 100%;
+  justify-content: stretch;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--space-xs) var(--space-sm);
+  gap: 0 var(--space-sm);
+}
+.activity-results :deep(.prks-btn small) { font-size: var(--text-sm); color: var(--text-secondary); }
+.activity-results :deep(.prks-btn > :last-child) { grid-row: 1 / 3; grid-column: 2; }
+@media (max-width: 900px), (pointer: coarse) {
+  .processing-activity a, .processing-activity :deep(.prks-btn) { min-height: 44px; }
+}
+</style>
