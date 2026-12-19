@@ -9255,7 +9255,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     margin-top: var(--space-sm);
 }
 #work-modal .prks-segmented--status .prks-segmented__btn {
-    min-height: 44px;
     padding: var(--space-xs);
     gap: var(--space-xs);
     font-size: var(--text-xs);
@@ -9264,6 +9263,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 #work-modal .prks-segmented--status .prks-segmented__btn-icon {
     flex: none;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    #work-modal .prks-segmented--status .prks-segmented__btn {
+        min-height: 44px;
+    }
 }
 @container prks-status-seg (max-width: 34rem) {
     #work-modal .prks-segmented--status .prks-segmented__btn {
