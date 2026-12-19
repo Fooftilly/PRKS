@@ -4486,6 +4486,21 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertEqual(page.evaluate("() => window.__jumped"), ["ann-1", 2])
         self.assertIn("[[pdf:ann-1]]", page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getValue()"))
 
+    def test_find_from_a_focused_tile_in_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        self._notes_only(page)
+        page.evaluate("""() => {
+            const tile = document.querySelector('[data-prks-role="pdf-viewer"]').closest('.prks-tile[data-prks-tab-id]');
+            document.activeElement.blur();
+            window.prksWorkspaceApplyRestoredFocus(tile.getAttribute('data-prks-tab-id'));
+        }""")
+        self.assertTrue(page.evaluate("() => document.activeElement.matches('.prks-tile')"))
+        page.keyboard.press("Control+f")
+        query = page.locator('[data-prks-role="pdf-viewer"] [data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        self._assert_pdf_shown(page)
+        self.assertTrue(query.evaluate("el => el === document.activeElement"))
+
     def test_going_to_a_passage_page_from_notes_only_shows_the_pdf(self):
         page = self._open_notes()
         self._notes_only(page)

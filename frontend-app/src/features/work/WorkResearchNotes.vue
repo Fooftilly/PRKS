@@ -164,6 +164,7 @@ watch(writing, () => {
 
 // A jump into the PDF of this pane, such as a Passage or a [[pdf:…]] link, shows the PDF.
 function revealPdf(event: Event): void {
+  if (!writing.value) return
   writing.value = false
   ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
 }
