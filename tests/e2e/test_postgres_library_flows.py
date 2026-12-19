@@ -478,13 +478,18 @@ class ProcessingQueueTests(unittest.TestCase):
         matches.first.click(button="right")
         self.assertEqual(folder.get_attribute("value"), "", "a secondary click picked a folder")
         page.keyboard.press("Escape")
+        self.assertEqual(find.input_value(), "")
+        page.keyboard.press("Escape")
+        find.wait_for(state="detached")
+        self.assertTrue(folder.evaluate("element => element === document.activeElement"))
 
+        folder.click()
         find.fill("marsh")
         self.assertEqual(matches.all_inner_texts(), ["Marsh\nNorth", "Marsh\nSouth"])
         find.press("ArrowDown")
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
-        self.assertEqual(folder.get_attribute("value"), server.ids["south_marsh"])
+        self.assertEqual(folder.inner_text().split(), ["Marsh", "South"])
         self.assertTrue(folder.evaluate("element => element === document.activeElement"))
 
         # One real click on Save while the matches are open saves the draft. The

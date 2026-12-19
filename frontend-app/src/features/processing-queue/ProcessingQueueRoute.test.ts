@@ -263,7 +263,7 @@ describe('Processing queue page', () => {
     const reuse = card('b').get('.processing-recent-folder')
     expect(reuse.text()).toBe('Use Folder 5 again')
     await reuse.trigger('click')
-    expect((card('b').get('[data-field="target_folder_id"]').element as HTMLButtonElement).value).toBe('5')
+    expect(card('b').get('[data-field="target_folder_id"]').text()).toBe('Folder 5')
     expect(card('b').find('.processing-recent-folder').exists()).toBe(false)
     wrapper.unmount()
   })
