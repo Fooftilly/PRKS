@@ -8345,7 +8345,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
 }
 
-.annotation-row:hover {
+.annotation-row:not([data-selected="true"]):hover {
     background: var(--surface-muted);
 }
 
