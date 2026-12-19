@@ -12284,14 +12284,21 @@ textarea[data-prks-autosize="1"] {
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 6;
+    /* Above the PDF toolbar, below the PDF overlays. */
+    z-index: calc(var(--z-toolbar) + 1);
     flex: none;
     width: auto;
     height: min(58%, 360px);
-    min-height: 160px;
+    /* A short landscape workspace has less than 160px: fill it, never clip the header. */
+    min-height: min(160px, 100%);
     max-height: min(70%, 420px);
     border-top: 1px solid var(--border-strong);
     background: var(--surface);
+}
+
+/* An open PDF toolbar menu reaches over the drawer. */
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .prks-pdf-toolbar:has(.prks-pdf-toolbar__menu) {
+    z-index: calc(var(--z-toolbar) + 2);
 }
 
 /* Wide sidecar / narrow forced side: PDF left, research notes right. */
@@ -12382,6 +12389,50 @@ textarea[data-prks-autosize="1"] {
     align-self: stretch;
     position: relative;
     z-index: 1;
+}
+
+@media (any-pointer: coarse) {
+    .document-view--work .work-workspace:has(.work-notes-focus) {
+        --control-height-md: 44px;
+        --control-height-sm: 44px;
+    }
+}
+/* A narrow side pane wraps the save status under the controls instead of clipping it. */
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header:has(.work-notes-focus) {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 0 var(--space-xs);
+}
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header-actions:has(.work-notes-focus) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 var(--space-xs);
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Preserve the PDF viewport and editor instance while the user writes. */
+.document-view--work .work-workspace--notes-collapsed .work-notes-focus,
+.document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-split-handle {
+    display: none;
+}
+.document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-pdf-pane {
+    visibility: hidden;
+}
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed):has(.work-notes-focus[data-writing="true"]) .work-notes-pane {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    width: auto;
+    height: auto;
+    max-height: none;
+}
+.document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) {
+    position: relative;
+}
+.document-view--work .work-notes-focus[data-writing="true"] {
+    color: var(--accent-text);
+    background: var(--surface-inset);
 }
 
 /* Collapsed: keep splitter visible and draggable; notes column stays same width, header-only height. */
