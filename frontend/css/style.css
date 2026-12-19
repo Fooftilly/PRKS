@@ -7551,7 +7551,6 @@ button.prks-folder-nav__crumb:focus-visible {
 
 .prks-folder-nav__filter .prks-folder-nav__close {
     flex: 0 0 auto;
-    min-height: 44px;
     max-width: 42%;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -7658,6 +7657,7 @@ button.prks-folder-nav__crumb:focus-visible {
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {
+    .prks-folder-nav__filter .prks-folder-nav__close,
     .prks-folder-nav__filter-input,
     .prks-folder-nav__option,
     .prks-folder-nav__trigger {
