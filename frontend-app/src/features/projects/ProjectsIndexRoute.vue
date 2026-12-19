@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -9,11 +10,11 @@ import PrksState from '../../components/PrksState.vue'
 import { t } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
-import type { ProjectSummary } from '../../api/projects'
+import { PROJECT_STATES, type ProjectState, type ProjectSummary } from '../../api/projects'
 import { useConnected } from './connected'
 import type { ProjectIntents } from './intents'
 import { useProjectsList } from './records'
-import { matchesProject, projectHref, projectSummaryMeta } from './view'
+import { matchesProject, projectEditorDomId, projectHref, projectStateLabel, projectSummaryMeta } from './view'
 
 const props = defineProps<{
   intents: ProjectIntents
@@ -24,6 +25,30 @@ const { projects, loaded, loading, loadFailed, refreshFailed, retry } = useProje
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 // The list does not refetch on reconnect by itself.
 useConnected(retry)
+
+type StateChoice = ProjectState | 'all'
+const stateGroupId = projectEditorDomId('state-filter')
+const selectedState = ref<StateChoice>('all')
+function stateLabel(state: StateChoice): string {
+  return state === 'all' ? t('common.filterAll') : projectStateLabel(state)
+}
+
+// Derive the choices from the entire list so typing never removes a filter.
+const availableStates = computed(() => PROJECT_STATES.filter(state => projects.value.some(item => item.state === state)))
+const choices = computed<StateChoice[]>(() => ['all', ...availableStates.value])
+watch(availableStates, (states) => {
+  const stale = selectedState.value !== 'all' && !states.includes(selectedState.value)
+  if (states.length >= 2 && !stale) return
+  selectedState.value = 'all'
+  // The focused choice can leave with its state, or the whole group can.
+  const group = document.getElementById(stateGroupId)
+  if (!group?.contains(document.activeElement)) return
+  void nextTick(() => {
+    const target = document.getElementById(stateGroupId)?.querySelector<HTMLInputElement>('input[value="all"]')
+      ?? document.getElementById('prks-project-search')
+    target?.focus()
+  })
+})
 
 const rootEl = ref<HTMLElement | null>(null)
 const titleIconHost = ref<HTMLElement | null>(null)
@@ -40,7 +65,9 @@ const {
   openSingleMatch,
 } = useResearchIndexList<ProjectSummary>({
   icon: 'telescope',
-  filter: (items, query) => items.filter((item) => matchesProject(item, query)),
+  filter: (items, query) => items.filter((item) =>
+    (selectedState.value === 'all' || item.state === selectedState.value) && matchesProject(item, query),
+  ),
   items: projects,
   unavailable: computed(() => false),
   generation: computed(() => props.generation),
@@ -61,7 +88,7 @@ function onCreate(): void {
           <span ref="titleIconHost" aria-hidden="true"></span>
           {{ t('projects.index.title') }}
         </h2>
-        <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
+        <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" :filter="selectedState !== 'all' || scopeLine.filter" />
       </div>
       <div class="page-header__actions">
         <PrksButton
@@ -82,6 +109,17 @@ function onCreate(): void {
           @submit="openSingleMatch"
         />
       </div>
+      <PrksChoiceGroup
+        v-if="showToolbar && availableStates.length > 1"
+        :id="stateGroupId"
+        v-model="selectedState"
+        class="project-states"
+        :label="t('projects.detail.state')"
+        :choices="choices"
+        :label-for="stateLabel"
+        :short-label-for="stateLabel"
+        :disabled="false"
+      />
     </div>
     <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-projects-refresh-error>
       {{ t('projects.error.refresh') }}
@@ -127,3 +165,30 @@ function onCreate(): void {
     </template>
   </div>
 </template>
+
+<style scoped>
+.project-states { grid-column: 1 / -1; }
+.project-states :deep(.prks-field__label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.project-states :deep(.prks-choice-group) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  align-self: start;
+  max-width: 100%;
+}
+.project-states :deep(.prks-segmented__btn) {
+  flex: 1 1 auto;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .project-states :deep(.prks-segmented__btn) { min-width: 44px; }
+}
+@container prks-directory (max-width: 40rem) {
+  .project-states :deep(.prks-choice-group) { width: 100%; }
+}
+</style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, reactive, ref, toRefs, watch } from 'vue'
+import { computed, inject, nextTick, reactive, ref, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
@@ -31,6 +31,7 @@ const props = defineProps<{
   node: QuestionNode
   /** Ids of this node and its siblings, in display order. */
   siblings: readonly string[]
+  ordering: boolean
 }>()
 
 const editing = inject(projectEditingKey)
@@ -121,6 +122,36 @@ function groupLabel(role: string): string {
   return t('projects.question.related')
 }
 
+const actionsEl = ref<HTMLElement | null>(null)
+// A move disables its arrow while busy and moves this row when the order lands; both drop
+// focus to the page. Restore it after each, unless focus went elsewhere.
+let refocus: { step: -1 | 1; index: number } | null = null
+
+function focusMoved(): void {
+  const pending = refocus
+  if (!pending || busy.value) return
+  if (index.value === pending.index) refocus = null
+  if (!props.ordering || (document.activeElement && document.activeElement !== document.body)) return
+  const arrow = (step: -1 | 1) =>
+    actionsEl.value?.querySelector<HTMLButtonElement>(`[data-prks-role="project-question-${step < 0 ? 'up' : 'down'}"]:not(:disabled)`)
+  ;(arrow(pending.step) ?? arrow(pending.step < 0 ? 1 : -1))?.focus()
+}
+
+watch(index, (now) => {
+  if (refocus && now !== refocus.index) refocus = null
+  focusMoved()
+}, { flush: 'post' })
+
+async function move(step: -1 | 1): Promise<void> {
+  refocus = { step, index: index.value + step }
+  const moved = await act((ops) => ops.moveQuestion(props.siblings, question.value.id, step))
+  await nextTick()
+  focusMoved()
+  if (!moved) refocus = null
+}
+
+watch(() => props.ordering, (ordering) => { if (!ordering) refocus = null })
+
 async function act(run: (ops: NonNullable<typeof editing>) => Promise<EditOutcome>): Promise<boolean> {
   if (!editing || busy.value) return false
   busy.value = true
@@ -187,44 +218,50 @@ async function save(): Promise<void> {
         </p>
         <h4 :id="headingId" class="prks-project-question__statement">{{ question.statement }}</h4>
       </div>
-      <div v-if="!open" class="prks-project-question__actions">
-        <PrksButton icon="pencil" :compact-label="t('common.action.edit')" variant="ghost" size="sm" :disabled="busy" data-prks-role="project-question-edit" @click="startEdit" />
-        <PrksButton
-          icon="list-plus"
-          :compact-label="t('projects.question.addSubquestion')"
-          variant="ghost"
-          size="sm"
-          :disabled="busy"
-          data-prks-role="project-question-add-sub"
-          @click="act((ops) => ops.addQuestion(question.kind, question))"
-        />
-        <PrksButton
-          icon="arrowUp"
-          :compact-label="t('projects.question.moveUp')"
-          variant="ghost"
-          size="sm"
-          :disabled="busy || index <= 0"
-          :aria-label="t('projects.question.moveUp')"
-          @click="act((ops) => ops.moveQuestion(siblings, question.id, -1))"
-        />
-        <PrksButton
-          icon="arrowDown"
-          :compact-label="t('projects.question.moveDown')"
-          variant="ghost"
-          size="sm"
-          :disabled="busy || index < 0 || index >= siblings.length - 1"
-          :aria-label="t('projects.question.moveDown')"
-          @click="act((ops) => ops.moveQuestion(siblings, question.id, 1))"
-        />
-        <PrksButton
-          icon="trash"
-          :compact-label="t('common.action.delete')"
-          variant="quiet-danger"
-          size="sm"
-          :disabled="busy"
-          data-prks-role="project-question-delete"
-          @click="act((ops) => ops.deleteQuestion(question))"
-        />
+      <div v-if="!open" ref="actionsEl" class="prks-project-question__actions">
+        <template v-if="ordering && siblings.length > 1">
+          <PrksButton
+            icon="arrowUp"
+            :compact-label="t('projects.question.moveUp')"
+            variant="ghost"
+            size="sm"
+            :disabled="busy || index <= 0"
+            :aria-label="t('projects.question.moveUp')"
+            data-prks-role="project-question-up"
+            @click="move(-1)"
+          />
+          <PrksButton
+            icon="arrowDown"
+            :compact-label="t('projects.question.moveDown')"
+            variant="ghost"
+            size="sm"
+            :disabled="busy || index < 0 || index >= siblings.length - 1"
+            :aria-label="t('projects.question.moveDown')"
+            data-prks-role="project-question-down"
+            @click="move(1)"
+          />
+        </template>
+        <template v-else>
+          <PrksButton icon="pencil" :compact-label="t('common.action.edit')" variant="ghost" size="sm" :disabled="busy" data-prks-role="project-question-edit" @click="startEdit" />
+          <PrksButton
+            icon="list-plus"
+            :compact-label="t('projects.question.addSubquestion')"
+            variant="ghost"
+            size="sm"
+            :disabled="busy"
+            data-prks-role="project-question-add-sub"
+            @click="act((ops) => ops.addQuestion(question.kind, question))"
+          />
+          <PrksButton
+            icon="trash"
+            :compact-label="t('common.action.delete')"
+            variant="quiet-danger"
+            size="sm"
+            :disabled="busy"
+            data-prks-role="project-question-delete"
+            @click="act((ops) => ops.deleteQuestion(question))"
+          />
+        </template>
       </div>
     </div>
 
@@ -370,6 +407,7 @@ async function save(): Promise<void> {
         :key="child.question.id"
         :node="child"
         :siblings="childIds"
+        :ordering="ordering"
       />
     </ol>
   </li>
