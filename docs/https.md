@@ -47,14 +47,11 @@ connection has forward secrecy. The server picks the suite in its own order.
 With TLS on, PRKS treats the site as HTTPS:
 
 - the session and sign-in device cookies are `Secure`;
-- every response PRKS itself writes sends
-  `Strict-Transport-Security: max-age=31536000` (browsers then refuse plain
-  HTTP to that host name for a year; it does not cover other subdomains). The
-  exception is the `400 Bad Request` Uvicorn sends on its own for a request it
-  cannot parse (a malformed request line or headers, duplicate `Host`), before
-  PRKS sees the request: that answer carries no HSTS. Browsers that already hold
-  the header keep it, so this only matters if you need every response to carry
-  it; put a proxy such as Caddy in front for that;
+- every response sends
+  `Strict-Transport-Security: max-age=31536000; includeSubDomains`, the `400`
+  for a request the server cannot parse included: browsers then refuse plain
+  HTTP to that host name and every name below it for a year ("Host name and
+  HSTS" below);
 - the cross-site check expects the request's own `https` origin. Set
   `PRKS_PUBLIC_ORIGIN` only when browsers use a different name or port than
   the one PRKS serves.
@@ -69,7 +66,7 @@ without listing it there.
 Plain HTTP is not served on the TLS port: one process speaks either HTTP or
 HTTPS. HTTP/2 is not offered.
 
-**Renewal needs a restart.** PRKS reads the certificate only at start.
+**Renewal needs a restart.** PRKS reads the certificate only at start. From 30 days before the earliest certificate that `web` serves expires, `web` logs a warning when its listener loads the file and once a day. The warning follows the chain the listener loaded, not the file: a replaced file stops it only after the restart that loads the new chain.
 After you replace the files, restart the web process (`docker compose restart
 web`). Until then it keeps serving the old certificate, and browsers start
 refusing it once it expires.
@@ -123,14 +120,17 @@ and stops publishing the PRKS port on the host. DNS for `prks.example.org` must
 point at this machine, and ports 80 and 443 must reach it (Caddy answers the
 certificate authority's challenge on them).
 
+<!-- proxy-compose: CI starts this override (scripts/ci/test_proxy_compose.sh) -->
 ```yaml
 # docker-compose.override.yml
 services:
   web:
     ports: !reset []
     networks:
-      - default
-      - edge
+      default:
+      # Fixed too: web starts first, and would otherwise take Caddy's address.
+      edge:
+        ipv4_address: 172.31.250.3
     environment:
       PRKS_PUBLIC_ORIGIN: https://prks.example.org
       PRKS_TRUSTED_PROXIES: 172.31.250.2
@@ -139,8 +139,7 @@ services:
       PRKS_TLS_KEY_FILE: ""
 
   caddy:
-    # Pin a digest, as docker-compose.yml pins PostgreSQL.
-    image: caddy:2.10
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     ports:
       - "80:80"
@@ -167,12 +166,62 @@ volumes:
   caddy_config:
 ```
 
+<!-- proxy-caddyfile: CI serves PRKS through this file (scripts/ci/test_proxy_compose.sh) -->
 ```caddyfile
 # Caddyfile
+{
+	# Plain HTTP is redirected for pages only (see "Redirects").
+	auto_https disable_redirects
+}
+
+# PRKS's security headers, with a stricter CSP, for the answers Caddy writes itself.
+(refusal_headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; sandbox"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Cross-Origin-Resource-Policy same-origin
+	}
+}
+
 prks.example.org {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	reverse_proxy web:8080
+	# Also keeps the request, with its query string, out of Caddy's error log.
+	handle_errors {
+		import refusal_headers
+		respond {err.status_code}
+	}
+}
+
+http://prks.example.org {
+	import refusal_headers
+	@page {
+		not path /api /api/*
+		method GET HEAD
+	}
+	# handle blocks are exclusive; bare redir would run before respond.
+	handle @page {
+		redir https://{host}{uri} 308
+	}
+	handle {
+		respond 403
+	}
 }
 ```
+
+Caddy does not send HSTS by itself, so the `Strict-Transport-Security` line is
+required. PRKS sends its other security headers on every answer it writes.
+Caddy writes some answers itself: the redirect and the `403` over plain HTTP,
+and a `502` while PRKS is unreachable. `refusal_headers` gives those the same
+headers, with a policy that lets them load and run nothing.
+
+Go's HTTP server, inside Caddy, answers a request it cannot parse (a malformed
+head, two `Content-Length` values, an unknown `Transfer-Encoding`) before
+any Caddy configuration runs. That `400` or `501` is plain text with a fixed
+message, carries no security header and no HSTS, and closes the connection.
+This is accepted exception E20 in `docs/asvs-verification.md`.
 
 `ports: !reset []` needs Docker Compose 2.24 or later. Keep the `caddy_data`
 volume: it holds Caddy's certificates and account key. The `edge` subnet is an
@@ -199,3 +248,50 @@ use this only on a machine you alone control.
 
 Do not combine the two: with Caddy in front, set `PRKS_TLS_CERT_FILE` and
 `PRKS_TLS_KEY_FILE` to empty (Compose) or leave them unset (direct run).
+
+## Host name and HSTS
+
+PRKS MUST have a host name of its own, such as `prks.example.org`. It serves
+from the root of that name and has no sub-path mode. Do not route other
+paths of the same name to another application: a page there runs as PRKS's
+origin and can use the signed-in session.
+
+PRKS sends `includeSubDomains`, and the Caddy example does too. A browser
+that has seen it refuses plain HTTP for every name below the PRKS host name
+for a year, so every such name MUST serve HTTPS. A name that only serves
+plain HTTP must not sit below the PRKS host name.
+
+## Redirects
+
+Only a page load (`GET` or `HEAD` outside `/api/`) is redirected from plain
+HTTP to HTTPS. Every other request over plain HTTP, an API request or a
+`POST` such as a CSP report, is refused (`403`), not redirected: a redirect
+would hide a client that sends its session or its data in the clear. The
+Caddy example turns off Caddy's automatic redirect of every path
+(`auto_https disable_redirects`) and adds the `http://` site that redirects
+page loads and refuses the rest. PRKS's own TLS does not listen on plain HTTP, so
+it redirects nothing.
+
+## Access logs
+
+Search terms and the address of a remote image travel in the query string
+(`GET /api/search?q=`, `GET /api/remote-images?url=`). PRKS logs routes as
+templates without the query string. A proxy access log MUST NOT keep the
+query string or a raw path: a path holds record ids, and an unknown path is
+whatever the client sent. The Caddy example writes no access log, because it
+has no `log` directive, and its `handle_errors` keeps failed requests out of
+Caddy's error log. Caddy cannot map a path to a PRKS route template, so to
+keep an access log, add this `log` directive to the `prks.example.org` site.
+It drops the logged URI and headers (a `Referer` from another page can carry a
+query too). PRKS's own log keeps the route template.
+
+<!-- proxy-access-log: CI adds this to the HTTPS site (scripts/ci/test_proxy_compose.sh) -->
+```caddyfile
+	log {
+		format filter {
+			request>uri delete
+			request>headers delete
+			resp_headers delete
+		}
+	}
+```

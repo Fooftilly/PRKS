@@ -52,7 +52,7 @@ from backend.runtime.log_safety import safe_log_label
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Body, Outcome, route
 from backend.web.upload_body import (
-    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, pdf_content_length, single_header,
+    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, pdf_content_length, single_header,
 )
 
 if TYPE_CHECKING:
@@ -223,6 +223,8 @@ def upload(req: Request) -> Response:
         LOGGER.warning("processing_upload_timed_out")
         return _error(req, 408, "PROCESSING_UPLOAD_TIMEOUT")
     except uploads.UploadRefused as exc:
+        if exc.code == "PROCESSING_UPLOAD_TOO_LARGE":
+            body_refused(req, "request_too_large")
         return _error(req, _UPLOAD_STATUS[exc.code], exc.code)
     except malware_scan.MalwareRefused as exc:
         return _error(req, exc.status, exc.code, exc.message)

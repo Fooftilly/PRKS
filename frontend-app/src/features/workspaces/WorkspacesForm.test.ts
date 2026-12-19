@@ -298,6 +298,49 @@ describe('Workspaces dialog', () => {
     expect(document.activeElement?.id).toBe('prks-workspace-name')
   })
 
+  it('keeps the keyboard closed on touch screens after Archive and Delete', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }) as MediaQueryList)
+    try {
+      await saveAs('Thesis')
+      await saveAs('Reading')
+      button('Archive Thesis').click()
+      await flush()
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Open workspace Reading')
+      window.prksConfirmDestructive = vi.fn(async () => true)
+      button('Delete Reading').click()
+      await flush()
+      expect(document.activeElement?.textContent).toBe('Archived (1)')
+      button('Delete Thesis').click()
+      await flush()
+      expect(document.activeElement?.id).toBe('prks-workspace-name')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('focuses and reveals the row that takes the place of an archived row on touch screens', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }) as MediaQueryList)
+    const revealed: string[] = []
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      revealed.push(this.getAttribute('aria-label') || this.textContent || '')
+    }
+    try {
+      for (const name of ['One', 'Two', 'Three']) await saveAs(name)
+      const order = names()
+      button('Archive ' + order[1]).click()
+      await flush()
+      const label = 'Open workspace ' + order[2]
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(label)
+      expect(revealed.at(-1)).toBe(label)
+      button('Archive ' + order[2]).click()
+      await flush()
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Open workspace ' + order[0])
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('updates only after confirming', async () => {
     await saveAs('Thesis')
     const update = vi.spyOn(store, 'updateWithCurrent')

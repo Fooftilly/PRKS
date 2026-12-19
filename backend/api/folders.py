@@ -174,7 +174,7 @@ _MISSING = error("No Folder with that id.")
 ROUTES = (
     route("GET", "/api/folders", catalog, contract=revalidated_read(
         "listFolders", "Every Folder with its counts", _TAG, list[FolderCard],
-        "Every Folder by title; an empty root Uncategorized is left out.")),
+        "Every Folder by title, an empty root Uncategorized included.")),
     route("POST", "/api/folders", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createFolder", "Create a Folder", _TAG,
         {200: ok(Created, "Created."),

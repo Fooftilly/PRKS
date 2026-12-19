@@ -26,6 +26,7 @@ from backend.storage.preflight import (
 )
 from backend.storage.root_marker import MAINTENANCE_DIRNAME
 from backend.web.app import App
+from backend.web.dispatch import finalize
 from backend.web.http import Headers, Request, Response
 from backend.web.routing import Match
 from tests.openapi_api import served_openapi
@@ -34,11 +35,11 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 
 def _get(app: App) -> Response:
-    """``GET /api/storage-status`` through the route table."""
+    """``GET /api/storage-status`` through the route table, as sent."""
     found = app.routes.resolve("GET", storage_api.PATH)
     assert isinstance(found, Match)
     request = Request("GET", storage_api.PATH, "", Headers(), app)
-    return found.route.handler(request)
+    return finalize(request, found.route.handler(request))
 
 
 # Every /api/ operation needs the session cookie (components.securitySchemes).
