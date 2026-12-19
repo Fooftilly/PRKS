@@ -339,7 +339,7 @@ def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int,
             except ApiError as error:
                 failed(run, error)
 
-    # Gate jobs and classes first: a spent budget or the time limit leaves advisory runs unread, never a gate's.
+    # Gate jobs and classes first, so a spent budget or the time limit leaves advisory runs unread before gates.
     read_jobs(gate_runs)
 
     def deferral(run: dict[str, Any], attempt: int) -> bool | None:
