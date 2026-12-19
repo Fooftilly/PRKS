@@ -1326,7 +1326,10 @@ class OfflineFoundationTests(unittest.TestCase):
         self.addCleanup(context.close)
         context.add_init_script(init_script)
         page = context.new_page()
-        collector = None if signed_out else PageCollector(page, server.origin)
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        unauthorized = []
+        page.on("response", lambda response: unauthorized.append(response.url) if response.status == 401 else None)
         page.goto(server.origin + "/", wait_until="domcontentloaded")
         if signed_out:
             page.locator("#prks-sign-in").wait_for(state="visible")
@@ -1337,10 +1340,13 @@ class OfflineFoundationTests(unittest.TestCase):
             page.fill("#prks-sign-in-password", PASSWORD)
             with page.expect_navigation(wait_until="domcontentloaded"):
                 page.click("#prks-sign-in button[type=submit]")
-            # The signed-out page's 401 answers are expected; collect from the signed-in page on.
-            collector = PageCollector(page, server.origin)
-        assert collector is not None
-        self.addCleanup(collector.assert_clean)
+            # Only the signed-out page's recorded 401 answers are expected.
+            self.assertTrue(unauthorized)
+            collector.console_errors[:] = [
+                error for error in collector.console_errors
+                if not ("401 (Unauthorized)" in error and any(url in error for url in unauthorized))
+            ]
+        self.assertTrue(signed_out or not unauthorized, unauthorized)
         page.wait_for_selector("#sidebar")
         page.wait_for_selector("#page-content")
         page.locator('#sidebar a.nav-link[href="#/folders"]').click()
