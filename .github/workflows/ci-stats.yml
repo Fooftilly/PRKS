@@ -90,10 +90,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PRKS_CI_READ_TOKEN: ${{ steps.app.outputs.token }}
-          # Stored days are skipped, so a missed night is collected on the next one.
+          # Stored days are skipped; a missed day older than DAYS needs a manual run with more days.
           DAYS: ${{ inputs.days || '7' }}
         run: |
-          python3 scripts/ci/ci_stats.py collect --out "$RUNNER_TEMP/ci-stats" --days "$DAYS" --stored "$RUNNER_TEMP/stored.txt"
+          python3 -u scripts/ci/ci_stats.py collect --out "$RUNNER_TEMP/ci-stats" --days "$DAYS" --stored "$RUNNER_TEMP/stored.txt"
           if [ -d "$RUNNER_TEMP/ci-stats" ]; then echo "new=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Upload the new days
@@ -182,3 +182,59 @@ jobs:
             sleep $((attempt * 5))
           done
           exit 1
+
+  site:
+    name: Build the CI statistics dashboard
+    needs: [collect, store]
+    if: ${{ !cancelled() && needs.collect.result == 'success' && needs.store.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout PRKS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the site from the data branch
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/data"
+          # Exit 2 is a branch that does not exist yet: the site shows no days.
+          found=0
+          git ls-remote --exit-code origin "refs/heads/${DATA_BRANCH}" > /dev/null || found=$?
+          if [ "$found" -eq 0 ]; then
+            git fetch --quiet --depth 1 origin "refs/heads/${DATA_BRANCH}"
+            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/data"
+          elif [ "$found" -ne 2 ]; then
+            exit "$found"
+          fi
+          python3 scripts/ci/ci_stats_site.py build --data "$RUNNER_TEMP/data" --out "$RUNNER_TEMP/site" --days "$RETAIN_DAYS"
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/site/
+
+  deploy:
+    name: Publish the dashboard to GitHub Pages
+    needs: site
+    # A skipped store propagates its skip through site unless this names site's own result.
+    if: ${{ !cancelled() && needs.site.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # github-pages admits the default branch only.
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write # deploy-pages proves the run's identity to Pages
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages

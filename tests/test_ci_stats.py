@@ -443,6 +443,63 @@ class StorageTests(unittest.TestCase):
         self.assertGreater(gaps["unread"], 0)
         self.assertFalse(ci_stats.is_complete(gaps))
 
+    def test_collection_stops_when_the_reading_time_is_over(self):
+        runs = [_run(run_id, "e2e-gate.yml", f"2026-12-16T{run_id % 24:02d}:{run_id % 60:02d}:00Z",
+                     head_sha=f"{run_id:040d}", conclusion="failure")
+                for run_id in range(1, 50)]
+        fake = FakeGitHub(runs, {run["id"]: [_job("E2E (1/8)", "failure", "Run tests")] for run in runs})
+        now = {"seconds": 0.0}
+
+        class Slow:
+            usage = types.SimpleNamespace(total=0)
+            reader = types.SimpleNamespace(low=lambda floor: False)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                now["seconds"] += 1
+                self.usage.total += 1
+                return fake.request(method, path, body)
+
+        sent_before_deadline = 30
+        reserved = ci_stats._Reserved(Slow(), 100, deadline=sent_before_deadline,  # type: ignore[arg-type]
+                                      clock=lambda: now["seconds"])
+        records, gaps = collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC),
+                                    ci_stats.JOB_READS["app"], ci_stats.CLASS_READS["app"])
+        self.assertEqual(reserved.reached, "reading time over")
+        self.assertEqual(reserved.usage.total, sent_before_deadline)
+        self.assertEqual(len(records), len(runs))
+        self.assertTrue(any(record["jobs"] for record in records))
+        self.assertGreater(gaps["unread"], 0)
+
+    def test_the_time_limit_during_advisory_reads_keeps_every_gate_class(self):
+        gates = [_run(run_id, "e2e-gate.yml", f"2026-12-16T10:{run_id:02d}:00Z", head_sha=f"{run_id:040d}",
+                      conclusion="failure" if run_id % 2 else "cancelled") for run_id in range(1, 9)]
+        advisory = [_run(run_id, "codeql.yml", f"2026-12-16T09:{run_id - 100:02d}:00Z")
+                    for run_id in range(100, 110)]
+        fake = FakeGitHub(gates + advisory, {run["id"]: [_job("E2E (1/8)", "failure", "Run tests")]
+                                             for run in gates + advisory})
+        advisory_ids = {str(run["id"]) for run in advisory}
+        now = {"seconds": 0.0}
+
+        class Clock:
+            usage = types.SimpleNamespace(total=0)
+            reader = types.SimpleNamespace(low=lambda floor: False)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                parts = path.split("?")[0].split("/")
+                if "jobs" in parts and advisory_ids & set(parts):
+                    now["seconds"] = 60.0
+                self.usage.total += 1
+                return fake.request(method, path, body)
+
+        reserved = ci_stats._Reserved(Clock(), 100, deadline=30, clock=lambda: now["seconds"])  # type: ignore[arg-type]
+        records, gaps = collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC),
+                                    ci_stats.JOB_READS["app"], ci_stats.CLASS_READS["app"])
+        self.assertEqual(reserved.reached, "reading time over")
+        by_id = {record["id"]: record for record in records}
+        self.assertTrue(all(by_id[run["id"]].get("class") for run in gates))
+        self.assertTrue(all(by_id[run["id"]].get("jobs") for run in gates))
+        self.assertEqual(gaps["unread"], len(advisory) - 1)
+
     def test_a_run_listing_cut_short_by_the_reserve_stores_no_day(self):
         class Low:
             usage = types.SimpleNamespace(total=0)
@@ -451,14 +508,27 @@ class StorageTests(unittest.TestCase):
             def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
                 raise AssertionError(path)
 
-        with self.assertRaises(ci_stats.QuotaReserve):
+        with self.assertRaises(ci_stats.Stopped):
             collect_day(ci_stats._Reserved(Low(), 100), REPO, DAY,  # type: ignore[arg-type]
                         datetime(2026, 12, 18, 6, tzinfo=UTC), 10, 10)
 
+    def test_a_run_listing_cut_short_by_the_time_limit_stores_no_day(self):
+        class Fast:
+            usage = types.SimpleNamespace(total=0)
+            reader = types.SimpleNamespace(low=lambda floor: False)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                raise AssertionError(path)
+
+        reserved = ci_stats._Reserved(Fast(), 100, deadline=10, clock=lambda: 10.0)  # type: ignore[arg-type]
+        with self.assertRaises(ci_stats.Stopped):
+            collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC), 10, 10)
+        self.assertEqual(reserved.reached, "reading time over")
+
     def test_a_quota_reserve_keeps_the_days_already_collected(self):
         # (call that meets the reserve, whether it was still listing runs, days stored)
-        for stop_at, listing, kept in ((2, True, ["2026-12-08.json"]), (1, True, []),
-                                       (2, False, ["2026-12-08.json", "2026-12-09.json"])):
+        for stop_at, listing, kept in ((2, True, ["2026-12-10.json"]), (1, True, []),
+                                       (2, False, ["2026-12-09.json", "2026-12-10.json"])):
             calls: list[date] = []
 
             def collect(client, repo, day, now, reads, class_reads, calls=calls, stop_at=stop_at,
@@ -466,8 +536,8 @@ class StorageTests(unittest.TestCase):
                 calls.append(day)
                 if len(calls) == stop_at:
                     if listing:
-                        raise ci_stats.QuotaReserve("GET", "actions/runs", 100)
-                    client.reached = True
+                        raise ci_stats.Stopped("GET", "actions/runs", "API quota at its reserve")
+                    client.reached = "API quota at its reserve"
                 return [], NO_GAPS
 
             with self.subTest(stop_at=stop_at, listing=listing), tempfile.TemporaryDirectory() as out, \
@@ -497,13 +567,13 @@ class StorageTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "x"}), \
                 redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(ci_stats.main(["collect", "--out", out, "--day", "2026-12-10", "--days", "3"]), 0)
-            self.assertEqual(sorted(path.name for path in Path(out).rglob("*.json")), ["2026-12-08.json"])
-        self.assertEqual(calls, [date(2026, 12, 8), date(2026, 12, 9)])
+            self.assertEqual(sorted(path.name for path in Path(out).rglob("*.json")), ["2026-12-10.json"])
+        self.assertEqual(calls, [date(2026, 12, 10), date(2026, 12, 9)])
         self.assertIn("API quota spent at 2026-12-09", printed.getvalue())
 
     def test_stored_days_are_skipped(self):
         stored = {day_paths(date(2026, 12, 15))[0]}
-        self.assertEqual(days_to_collect(DAY, 3, stored), [date(2026, 12, 14), DAY])
+        self.assertEqual(days_to_collect(DAY, 3, stored), [DAY, date(2026, 12, 14)])
 
 
 class WorkflowTests(unittest.TestCase):
@@ -552,6 +622,20 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/master'", self.flow["jobs"]["collect"]["if"])
         runs = " ".join(str(step.get("run", "")) for step in self.flow["jobs"]["collect"]["steps"])
         self.assertIn('--stored "$RUNNER_TEMP/stored.txt"', runs)
+
+    def test_the_site_is_built_without_write_access(self):
+        site = self.flow["jobs"]["site"]
+        self.assertEqual(site["permissions"], {"contents": "read"})
+        self.assertEqual(site["needs"], ["collect", "store"])
+        # A night with no new day skips store and still publishes.
+        self.assertEqual(site["if"], "${{ !cancelled() && needs.collect.result == 'success' && needs.store.result != 'failure' }}")
+        runs = " ".join(str(step.get("run", "")) for step in site["steps"])
+        self.assertIn('--days "$RETAIN_DAYS"', runs)
+
+    def test_a_built_site_deploys_when_store_was_skipped(self):
+        deploy = self.flow["jobs"]["deploy"]
+        self.assertEqual(deploy["needs"], "site")
+        self.assertEqual(deploy["if"], "${{ !cancelled() && needs.site.result == 'success' }}")
 
     def test_the_bookkeeping_workflows_exist(self):
         for name in ci_stats.BOOKKEEPING:
@@ -675,6 +759,47 @@ class DataBranchScriptTests(unittest.TestCase):
         self._git(clone, "add", "--all")
         self._git(clone, "commit", "--quiet", "-m", "old")
         self._git(clone, "push", "--quiet", "origin", "HEAD:refs/heads/ci-stats")
+
+    def _site(self, *, expect_failure: bool = False) -> dict[str, Any]:
+        work = self.root / "site-checkout"
+        self._git(self.root, "init", "--quiet", str(work))
+        self._git(work, "remote", "add", "origin", f"https://github.com/{REPO}.git")
+        (work / "scripts").symlink_to(ROOT / "scripts")
+        script = _step_script("site", "Build the site from the data branch")
+        done = subprocess.run(["bash", "-c", script], cwd=work, env=self.env, capture_output=True, text=True,
+                              timeout=60, check=False)
+        if expect_failure:
+            self.assertNotEqual(done.returncode, 0)
+            return {}
+        if done.returncode:
+            self.fail(f"step exited {done.returncode}\n{done.stdout}\n{done.stderr}")
+        return json.loads((self.temp / "site" / "data.json").read_text(encoding="utf-8"))
+
+    def _replace_branch(self, days: list[date]) -> None:
+        clone = self.root / "real"
+        self._git(self.root, "clone", "--quiet", "--branch", "ci-stats", self.remote.as_uri(), str(clone))
+        self._git(clone, "rm", "--quiet", "-r", "runs", "rollups")
+        for day in days:
+            write_day(clone, day, [], NO_GAPS)
+        self._git(clone, "add", "--all")
+        self._git(clone, "commit", "--quiet", "--allow-empty", "-m", "real days")
+        self._git(clone, "push", "--quiet", "origin", "HEAD:refs/heads/ci-stats")
+
+    def test_the_site_reads_the_branch_not_a_tag_of_the_same_name(self):
+        self._replace_branch(self.kept)
+        self.assertEqual(self._site()["stored_days"], 2)
+
+    def test_the_site_shows_no_days_once_the_last_day_is_pruned(self):
+        self._replace_branch([])
+        self.assertEqual(self._site()["stored_days"], 0)
+
+    def test_the_site_shows_no_days_before_the_first_store(self):
+        self._git(self.root, "--git-dir", str(self.remote), "update-ref", "-d", "refs/heads/ci-stats")
+        self.assertEqual(self._site()["stored_days"], 0)
+
+    def test_an_unreachable_data_branch_fails_the_site(self):
+        self.env["GIT_CONFIG_KEY_0"] = f"url.{(self.root / 'missing.git').as_uri()}.insteadOf"
+        self._site(expect_failure=True)
 
     @unittest.skipUnless(_STORE_TOOLS, "the workflow steps need GNU date and cp, as on Ubuntu runners")
     def test_the_listing_reports_expired_days(self):
