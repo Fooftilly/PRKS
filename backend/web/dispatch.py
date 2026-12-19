@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger("prks.server")
 
 # Sent on every response served over PRKS's own TLS (#1339).
-HSTS_VALUE = "max-age=31536000"
+HSTS_VALUE = "max-age=31536000; includeSubDomains"
 # Sent on every response (#1305). The policy allows only PRKS's own scripts:
 # no inline script or handler, no eval. 'wasm-unsafe-eval' lets the PDF viewer
 # compile its PDFium WebAssembly, and blob: workers and images are what that
@@ -92,13 +92,22 @@ SANDBOXED_POLICY = CONTENT_SECURITY_POLICY + "; sandbox"
 
 
 def security_headers(*, sandbox: bool) -> tuple[tuple[str, str], ...]:
-    """The headers every answer carries; ``sandbox`` for an answer that is not a page."""
+    """The headers every answer carries; ``sandbox`` for an answer that is not a page.
+
+    No other site may load an answer as a subresource (CORP). A page and the
+    frontend's files also keep their browsing context group to PRKS's own
+    origin (COOP); a sandboxed answer omits it, because browsers refuse to
+    show a sandboxed document with COOP.
+    """
+    page = () if sandbox else (("Cross-Origin-Opener-Policy", "same-origin"),)
     return (
         ("X-Content-Type-Options", "nosniff"),
         ("X-Frame-Options", "DENY"),
         ("Content-Security-Policy", SANDBOXED_POLICY if sandbox else CONTENT_SECURITY_POLICY),
         ("Reporting-Endpoints", 'csp="/csp-report"'),
         ("Referrer-Policy", "no-referrer"),
+        ("Cross-Origin-Resource-Policy", "same-origin"),
+        *page,
     )
 
 
@@ -601,7 +610,7 @@ def finalize(request: Request, response: Response) -> Response:
     headers.extend(security_headers(sandbox=not response.public and not _is_page(response)))
     if request.scheme == "https":
         # Served over PRKS's own TLS (#1339): browsers keep to https for a
-        # year. Not includeSubDomains: other hosts under the name are not ours.
+        # year, on every name below this host too (PRKS needs a host of its own).
         headers.append(("Strict-Transport-Security", HSTS_VALUE))
     if not response.close and _declares_body(request) and not request.body.consumed:
         # Unread body bytes must never be parsed as the next request.

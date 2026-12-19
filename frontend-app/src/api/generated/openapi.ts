@@ -1389,7 +1389,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A Person's cached portrait, fetched and cached on a miss */
+        /**
+         * A Person's cached portrait, fetched on a miss
+         * @description A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request fills the cache; a reader's request and the user's own navigation are served the image uncached.
+         */
         get: operations["getPersonProfileImage"];
         put?: never;
         post?: never;
@@ -1961,7 +1964,7 @@ export interface paths {
         };
         /**
          * The Library's saved copy of a remote image it names
-         * @description On a miss an editor fetches and saves the copy; a reader is served it uncached.
+         * @description A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request saves the copy; a reader's request and the user's own navigation are served it uncached.
          */
         get: operations["getRemoteImage"];
         put?: never;
@@ -14592,7 +14595,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No such Person, no image_url, or the image could not be fetched. */
+            /** @description No such Person, no image_url, a miss from another sender, or the image could not be fetched. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -16771,7 +16774,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description A URL the Library does not name, not public http(s), or a failed fetch (IMAGE_NOT_AVAILABLE). */
+            /** @description A URL the Library does not name, not public http(s), a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE). */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -56,6 +56,23 @@ def _app(**fields):
     return App(bind_host="127.0.0.1", trusted_hosts=frozenset(), **fields)
 
 
+def parse_raw_head(received):
+    head, _, body = received.partition(b"\r\n\r\n")
+    fields = {}
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        fields[name.strip().lower().decode("latin-1")] = value.strip().decode("latin-1")
+    return fields, body
+
+
+def assert_own_answer_headers(case, headers):
+    case.assertEqual(headers.get("cache-control"), "no-store")
+    case.assertEqual(headers.get("connection"), "close")
+    for name, value in dispatch_module.security_headers(sandbox=True):
+        case.assertEqual(headers.get(name.lower()), value)
+    case.assertNotIn("cross-origin-opener-policy", headers)
+
+
 class _Collect(logging.Handler):
     def __init__(self) -> None:
         super().__init__(logging.NOTSET)
@@ -939,6 +956,33 @@ const handlers = sw.createHandlers({
                 _, _, headers = self.request("GET", path)
                 self.assertNotIn("strict-transport-security", headers)
 
+    def test_a_request_the_parser_refuses_gets_the_security_headers(self):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
+            sock.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\n\r\n")
+            received = b""
+            with contextlib.suppress(OSError):
+                while chunk := sock.recv(4096):
+                    received += chunk
+        head, body = parse_raw_head(received)
+        self.assertTrue(received.startswith(b"HTTP/1.1 400"), received[:40])
+        self.assertEqual(body, b"Invalid HTTP request received.")
+        self.assertNotIn("strict-transport-security", head)
+        assert_own_answer_headers(self, head)
+
+    def test_a_request_that_fails_before_its_answer_gets_a_500_with_the_security_headers(self):
+        with mock.patch.object(asgi, "finalize", side_effect=RuntimeError("synthetic")):
+            status, body, headers = self.request("GET", "/healthz")
+        self.assertEqual(status, 500)
+        self.assertEqual(json.loads(body), {"error": "internal_error"})
+        assert_own_answer_headers(self, headers)
+
+    def test_a_request_whose_thread_cannot_start_gets_a_500_with_the_security_headers(self):
+        with mock.patch.object(asgi._Workers, "submit", side_effect=RuntimeError("can't start new thread")):
+            status, body, headers = self.request("GET", "/healthz")
+        self.assertEqual(status, 500)
+        self.assertEqual(json.loads(body), {"error": "internal_error"})
+        assert_own_answer_headers(self, headers)
+
     def test_a_long_request_target_is_414_not_431(self):
         # The request line counts toward the head as well; it is checked first.
         path = "/healthz?" + "a" * 66000
@@ -1059,9 +1103,7 @@ class TlsTransportTests(unittest.TestCase):
                 self.assertEqual(got, status)
                 self.assertEqual(headers.get("strict-transport-security"), dispatch_module.HSTS_VALUE)
 
-    def test_uvicorns_own_parser_400_carries_no_hsts(self):
-        # The documented boundary (docs/https.md): Uvicorn answers a request it
-        # cannot parse before PRKS runs, so that 400 has no HSTS header.
+    def test_a_request_the_parser_refuses_gets_the_security_headers_and_hsts(self):
         raw = socket.create_connection(("127.0.0.1", self.port), timeout=10)
         with client_context(self.cert).wrap_socket(raw, server_hostname="127.0.0.1") as sock:
             sock.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\n\r\n")
@@ -1069,9 +1111,10 @@ class TlsTransportTests(unittest.TestCase):
             with contextlib.suppress(OSError):
                 while chunk := sock.recv(4096):
                     received += chunk
-        head = received.split(b"\r\n\r\n", 1)[0].lower()
-        self.assertTrue(head.startswith(b"http/1.1 400"), received[:40])
-        self.assertNotIn(b"strict-transport-security", head)
+        head, _ = parse_raw_head(received)
+        self.assertTrue(received.startswith(b"HTTP/1.1 400"), received[:40])
+        self.assertEqual(head.get("strict-transport-security"), dispatch_module.HSTS_VALUE)
+        assert_own_answer_headers(self, head)
 
     def test_the_busy_answer_carries_the_security_headers_and_hsts_over_tls(self):
         for https, expected in ((True, dispatch_module.HSTS_VALUE.encode("ascii")), (False, None)):
@@ -1188,8 +1231,8 @@ class ShutdownTests(unittest.TestCase):
             socket.create_connection(("127.0.0.1", port), timeout=1)
 
 
-    def _serving(self):
-        httpd = server_module.make_server(("127.0.0.1", 0), _app(), HttpServerSettings(2))
+    def _serving(self, threads=2):
+        httpd = server_module.make_server(("127.0.0.1", 0), _app(), HttpServerSettings(threads))
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(httpd.server_close)
@@ -1214,7 +1257,7 @@ class ShutdownTests(unittest.TestCase):
             try:
                 conn.request("GET", "/slow")
                 response = conn.getresponse()
-                result.append((response.status, response.read()))
+                result.append((response.status, response.read(), {k.lower(): v for k, v in response.getheaders()}))
                 return
             except ConnectionRefusedError:
                 time.sleep(0.05)
@@ -1236,7 +1279,7 @@ class ShutdownTests(unittest.TestCase):
             httpd.shutdown()  # waits for serving to end
             took = time.monotonic() - began
             client.join(10)
-        self.assertEqual(result, [(200, b"slow")])
+        self.assertEqual([answer[:2] for answer in result], [(200, b"slow")])
         self.assertGreater(took, 0.5, "the stop did not wait for the request in flight")
         self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
 
@@ -1253,7 +1296,39 @@ class ShutdownTests(unittest.TestCase):
             took = time.monotonic() - began
             client.join(10)
         self.assertLess(took, 4, "the stop waited past its grace for a request")
-        self.assertNotEqual(result, [(200, b"slow")])
+        self.assertEqual(len(result), 1)
+        self.assertIsInstance(result[0], tuple, result[0])
+        status, body, headers = result[0]
+        self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
+        assert_own_answer_headers(self, headers)
+        self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
+
+    def test_a_request_still_queued_when_a_stop_ends_its_grace_gets_the_security_headers(self):
+        started = threading.Event()
+        running: list = []
+        queued: list = []
+        with mock.patch.object(asgi, "GRACEFUL_SHUTDOWN_SECONDS", 1), self._slow_get(started, 5.0):
+            httpd, thread = self._serving(threads=1)
+            port = httpd.server_address[1]
+            first = threading.Thread(target=self._get_slow, args=(port, running))
+            first.start()
+            self.assertTrue(started.wait(5), "the slow request never started")
+            second = threading.Thread(target=self._get_slow, args=(port, queued))
+            second.start()  # waits for the only thread
+            app = httpd.app
+            assert app is not None
+            deadline = time.monotonic() + 5
+            while app.admitted < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(app.admitted, 2, "the second request was not queued")
+            httpd.shutdown()
+            first.join(10)
+            second.join(10)
+        self.assertEqual(len(queued), 1)
+        self.assertIsInstance(queued[0], tuple, queued[0])
+        status, body, headers = queued[0]
+        self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
+        assert_own_answer_headers(self, headers)
         self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
 
     def test_repeated_servers_leave_no_request_threads_behind(self):
