@@ -15,6 +15,7 @@ import argparse
 import socket
 import ssl
 import sys
+import time
 import warnings
 from dataclasses import dataclass
 from typing import Optional
@@ -30,6 +31,8 @@ ANY_ANSWER = {
 #: The policy the documented Caddyfile sends on the answers Caddy writes.
 PROXY_POLICY = "default-src 'none'; frame-ancestors 'none'; sandbox"
 TIMEOUT = 10
+READ_SECONDS = 30
+MAX_ANSWER_BYTES = 1 << 20
 
 
 @dataclass
@@ -68,7 +71,8 @@ class Checks:
     def raw(self, data: bytes, *, tls: bool = True) -> tuple[bytes, bool]:
         """Send DATA on one connection; the bytes read, and whether the server closed it.
 
-        A read timeout ends the read but is not a close.
+        A read timeout ends the read but is not a close. A peer that keeps
+        sending past READ_SECONDS or MAX_ANSWER_BYTES fails the check.
         """
         sock: socket.socket = socket.create_connection(
             (self.address, self.https_port if tls else self.http_port), timeout=TIMEOUT
@@ -76,11 +80,14 @@ class Checks:
         if tls:
             sock = self.context(alpn=["http/1.1"]).wrap_socket(sock, server_hostname=self.name)
         received = b""
+        deadline = time.monotonic() + READ_SECONDS
         with sock:
             sock.sendall(data)
             try:
                 while chunk := sock.recv(65536):
                     received += chunk
+                    if len(received) > MAX_ANSWER_BYTES or time.monotonic() > deadline:
+                        raise AssertionError(f"answer still arriving after {len(received)} bytes")
             except TimeoutError:
                 return received, False
             except ConnectionResetError:

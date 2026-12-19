@@ -77,6 +77,39 @@ class RawReadTests(unittest.TestCase):
     def test_a_read_timeout_is_not_a_close(self):
         self.assertEqual(self.read_from(close=False), (REFUSAL, False))
 
+    def test_an_answer_past_the_size_cap_fails(self):
+        probe = self.serve_once(close=False)
+        with mock.patch.object(proxy_check, "TIMEOUT", 0.5), \
+                mock.patch.object(proxy_check, "MAX_ANSWER_BYTES", 8), \
+                self.assertRaisesRegex(AssertionError, "still arriving"):
+            probe.raw(b"GET / HTTP/1.1\r\n\r\n", tls=False)
+
+    def test_an_answer_that_trickles_past_the_read_deadline_fails(self):
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        stop = threading.Event()
+
+        def trickle() -> None:
+            conn, _ = server.accept()
+            with conn:
+                conn.recv(65536)
+                while not stop.wait(0.05):
+                    try:
+                        conn.sendall(b"x")
+                    except OSError:
+                        return
+
+        thread = threading.Thread(target=trickle)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(stop.set)
+        probe = checks()
+        probe.http_port = server.getsockname()[1]
+        with mock.patch.object(proxy_check, "TIMEOUT", 0.5), \
+                mock.patch.object(proxy_check, "READ_SECONDS", 0.3), \
+                self.assertRaisesRegex(AssertionError, "still arriving"):
+            probe.raw(b"GET / HTTP/1.1\r\n\r\n", tls=False)
+
     def test_a_request_whose_connection_stays_open_fails(self):
         probe = self.serve_once(close=False)
         with mock.patch.object(proxy_check, "TIMEOUT", 0.5), \
