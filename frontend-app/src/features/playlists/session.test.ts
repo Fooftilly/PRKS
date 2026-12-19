@@ -346,6 +346,24 @@ describe('Playlists route surface', () => {
     expect(positions()).toEqual(['1', '2', '3'])
   })
 
+  it('keeps the focused video search when the playlist drops below three videos', async () => {
+    const pane = owner()
+    const el = host()
+    const list = { ...playlist, items: [...playlist.items, { id: 'W3', title: 'Second take' }] }
+    presentPlaylistDetail({ owner: pane, host: el, playlist: list, editing: false, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('.playlist-filter input')!
+    input.focus()
+    input.value = 'second'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...list, items: list.items.slice(1) }, editing: false, generation: 2 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('.playlist-filter button')!.click()
+    await nextTick()
+    expect(el.querySelectorAll('.prks-playlist-item__number')).toHaveLength(2)
+    expect(document.activeElement).toBe(el.querySelector('.playlist-filter input'))
+  })
+
   it('renders detail states from the projection', () => {
     const pane = owner()
     const el = host()
