@@ -161,6 +161,52 @@ describe('Tags route bridge', () => {
     expect(el.querySelectorAll('[data-tag-nav]')).toHaveLength(2)
   })
 
+  it('shows aliases in just this pane and keeps all merge targets available', async () => {
+    const pane = owner()
+    const el = host()
+    const other = host()
+    const tags = [{ ...ALPHA, aliases: ['Latin', '<em>Alpha</em>'] }, BETA]
+    presentTags({ owner: pane, host: el, tags, generation: 4 })
+    presentTags({ owner: owner(), host: other, tags, generation: 4 })
+    const toggle = el.querySelector<HTMLButtonElement>('[data-directory-aliases]')!
+    toggle.click()
+    await nextTick()
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(el.querySelectorAll('[data-tag-nav]')).toHaveLength(1)
+    expect(other.querySelectorAll('[data-tag-nav]')).toHaveLength(2)
+    expect(el.querySelector('.alias-names')?.textContent).toContain('<em>Alpha</em>')
+    expect(el.querySelector('.alias-names em')).toBeNull()
+    filterBy(el, 'latin')
+    await nextTick()
+    expect(el.querySelector('.alias-names .matched')?.textContent).toBe('Latin')
+    el.querySelector<HTMLButtonElement>('[data-tag-merge="t1"]')!.click()
+    await nextTick()
+    expect(el.querySelector('[data-tag-merge-pick="t2"]')).not.toBeNull()
+  })
+
+  it('preserves the aliases view through a refresh even if the last alias disappears', async () => {
+    const pane = owner()
+    const el = host()
+    presentTags({ owner: pane, host: el, tags: [ALPHA, BETA], generation: 4 })
+    el.querySelector<HTMLButtonElement>('[data-directory-aliases]')!.click()
+    await nextTick()
+    const next = host()
+    presentTags({ owner: pane, host: next, tags: [BETA], generation: 4 })
+    await nextTick()
+    const toggle = next.querySelector<HTMLButtonElement>('[data-directory-aliases]')!
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(next.querySelector('[data-tag-nav]')).toBeNull()
+    expect(next.textContent).toContain('No matches with aliases')
+    toggle.focus()
+    toggle.click()
+    await nextTick()
+    expect(document.activeElement).toBe(next.querySelector('#tags-page-filter'))
+    expect(next.querySelector('[data-tag-nav="Beta"]')).not.toBeNull()
+    const fresh = host()
+    presentTags({ owner: pane, host: fresh, tags: [ALPHA, BETA], generation: 5 })
+    expect(fresh.querySelectorAll('[data-tag-nav]')).toHaveLength(2)
+  })
+
   it('preserves a filter through alias refresh and resets it on a new route generation', async () => {
     const pane = owner()
     const el = host()

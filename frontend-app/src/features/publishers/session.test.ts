@@ -179,6 +179,46 @@ describe('Publishers route surface', () => {
     expect(mainHost.querySelector('#publishers-page-alias-modal')).toBeNull()
   })
 
+  it('checks alternate names without a second read and keeps the text filter when toggling', async () => {
+    const server = fakeServer([{ ...OUP, aliases: ['OUP', 'Clarendon Press'] }, CUP])
+    const el = host()
+    const other = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    presentPublishers({ owner: owner(), host: other, generation: 1 })
+    await flush()
+    const toggle = el.querySelector<HTMLButtonElement>('[data-directory-aliases]')!
+    toggle.click()
+    await nextTick()
+    expect(aliasIds(el)).toEqual(['p1'])
+    expect(aliasIds(other)).toEqual(['p1', 'p2'])
+    expect(el.querySelector('[data-publisher-nav]')?.getAttribute('aria-description')).toContain('Clarendon Press')
+    typeInto(el, '#publishers-page-filter', 'clarendon')
+    await nextTick()
+    expect(el.querySelector('.alias-names .matched')?.textContent).toBe('Clarendon Press')
+    typeInto(el, '#publishers-page-filter', 'Cambridge')
+    await nextTick()
+    expect(aliasIds(el)).toEqual([])
+    toggle.click()
+    await nextTick()
+    expect(aliasIds(el)).toEqual(['p2'])
+    expect(server.gets()).toBe(1)
+  })
+
+  it('reveals a newly created publisher that has no aliases', async () => {
+    fakeServer([OUP, CUP])
+    const el = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    await flush()
+    const toggle = el.querySelector<HTMLButtonElement>('[data-directory-aliases]')!
+    toggle.click()
+    await nextTick()
+    typeInto(el, '#publishers-page-new-name', 'Island Press')
+    el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')!.click()
+    await flush()
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    expect(el.querySelector('#publishers-page-cloud')?.textContent).toContain('Island Press')
+  })
+
   it('filters each pane locally and opens only an unambiguous match on Enter', async () => {
     const server = fakeServer([OUP, CUP])
     const navigate = vi.fn()
