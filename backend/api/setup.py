@@ -53,7 +53,9 @@ from backend.api.session import (
     ANSWERED,
     HttpRequest,
     Reply,
+    database_unavailable,
     origin_matches,
+    refused_request,
     transport_allowed,
 )
 from backend.domain.identity.errors import RootPairingRefused
@@ -87,8 +89,8 @@ def _error(status: int, error: str, **extra: Any) -> Reply:
 def _state(phase: SetupPhase) -> Reply:
     try:
         return Reply(200, {"state": phase.state(), "storage": phase.storage_choice()})
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc)
 
 
 def _refusal(exc: RootPairingRefused) -> Reply:
@@ -104,8 +106,8 @@ def _refusal(exc: RootPairingRefused) -> Reply:
 
 def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     if not origin_matches(request, phase.settings.public_origin):
-        return _error(403, "origin_not_allowed")
-    data = request.read_json()
+        return refused_request("origin_not_allowed")
+    data = request.read_json(None)
     if data is ANSWERED:
         return None  # the body reader already answered
     try:
@@ -133,8 +135,8 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
 
 def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     if not origin_matches(request, phase.settings.public_origin):
-        return _error(403, "origin_not_allowed")
-    data = request.read_json()
+        return refused_request("origin_not_allowed")
+    data = request.read_json(None)
     if data is ANSWERED:
         return None
     if not isinstance(data, dict):
@@ -162,15 +164,15 @@ def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         return _refusal(exc)
     except StorageRootError as exc:
         return _error(409, "storage_refused", reason=exc.reason, message=exc.message)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc)
     return Reply(200, {"folder": chosen.root, "created": chosen.created, "restart_required": True})
 
 
 def handle_setup_phase(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     """Answer an ``/api/`` request of the setup phase; ``None`` when the body reader already answered."""
     if request.method == "POST" and not transport_allowed(phase.settings, request):
-        return _error(403, "https_required")
+        return refused_request("https_required")
     if request.path == SETUP_PATH:
         if request.method in ("GET", "HEAD"):
             return _state(phase)

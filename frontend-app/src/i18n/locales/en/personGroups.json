@@ -42,6 +42,7 @@
     "topLevel": "Top-level group",
     "subgroups": "Subgroups · {{count}}",
     "members": "Members",
+    "filterMembers": "Find a member",
     "manageMembers": "Manage members",
     "addPerson": "Add a person",
     "memberSearch": "Find a person",
