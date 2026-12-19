@@ -4455,6 +4455,38 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
         self.assertAlmostEqual(preview.evaluate(line_top), before, delta=1)
 
+    def test_leaving_notes_only_keeps_the_opening_of_a_long_table_cell(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const rows = Array.from({ length: 120 }, (_, i) => '| ' + (i + 1) + ' | ' +
+                (i === 33 ? 'Opening ' + 'of a longer research note '.repeat(24) : 'short') + ' |');
+              cm.setValue(['| Page | Note |', '| --- | --- |', ...rows].join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        opening = """(el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.data.startsWith('Opening ')) continue;
+            const range = document.createRange();
+            range.setStart(node, 0);
+            range.setEnd(node, 1);
+            return range.getClientRects()[0].top - el.getBoundingClientRect().top - el.clientTop;
+          }
+          return null;
+        }"""
+        self.assertEqual(preview.evaluate("el => el.querySelectorAll('td').length"), 240, "a two-column table")
+        preview.evaluate("el => { el.scrollTop += (" + opening + ")(el) - 4; }")
+        before = preview.evaluate(opening)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertAlmostEqual(preview.evaluate(opening), before, delta=1)
+
     def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
         page = self._open_notes()
         page.evaluate(
