@@ -3,6 +3,7 @@ import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import { nameFilterKey } from '../name-filter'
 import {
   annotationPopupEscapeYields,
   focusAfterAnnotationPopupClose,
@@ -60,13 +61,13 @@ const listRef = ref<HTMLElement | null>(null)
 const filterId = computed(() => `prks-pdf-find-annotations-${props.tabId}`)
 const finding = ref(false)
 const query = ref('')
-const term = computed(() => query.value.trim().toLowerCase())
+const term = computed(() => query.value.trim() ? nameFilterKey(query.value) : '')
 const matches = computed(() => {
   const needle = term.value
   if (!needle) return props.state.items
   return props.state.items.filter(item =>
     [item.pageLabel, item.text, item.comment, ...item.metadataLabels].some(value =>
-      value.toLowerCase().includes(needle),
+      nameFilterKey(value).includes(needle),
     ),
   )
 })
@@ -264,11 +265,13 @@ async function copyLink(annId: string) {
 }
 
 function resetActions() {
+  const held = finding.value && !!panelRef.value?.contains(document.activeElement)
   finding.value = false
   query.value = ''
   for (const { timer } of copies.values()) window.clearTimeout(timer)
   copies.clear()
   deleting.value = new Set()
+  if (held) void nextTick(() => { if (props.state.open) (findRef.value ?? closeRef.value)?.focus() })
 }
 
 watch([() => props.state.viewerToken, () => props.state.generation, () => props.tabId], resetActions)

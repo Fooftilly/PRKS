@@ -7,6 +7,7 @@ import { installLocaleReactivity } from '../../i18n/vue'
 import ModalHost from '../../modal/ModalHost.vue'
 import splitSource from '../../../../frontend/js/workspace-split.js?raw'
 import runtimeSource from '../../../../frontend/js/pdf-work-runtime.js?raw'
+import '../../../../frontend/js/research-links.js'
 import WorkPdfAnnotationDrawer from './WorkPdfAnnotationDrawer.vue'
 
 const state = {
@@ -176,7 +177,7 @@ describe('annotation drawer', () => {
     const onClose = vi.fn()
     const items = [
       ...state.items,
-      { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'River', metadataLabels: ['Tides'] },
+      { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'River', metadataLabels: ['Tides', 'Straße'] },
     ]
     const wrapper = mount(WorkPdfAnnotationDrawer, {
       props: {
@@ -192,7 +193,7 @@ describe('annotation drawer', () => {
     const field = wrapper.get('input[type="search"]')
     expect(document.activeElement).toBe(field.element)
     expect(field.attributes('id')).toBe('prks-pdf-find-annotations-tab-a')
-    for (const term of ['Page 9', '  MARsh ', 'river', 'Tides']) {
+    for (const term of ['Page 9', '  MARsh ', 'river', 'TIDES', 'strasse']) {
       await field.setValue(term)
       expect(wrapper.get('[role="status"]').text()).toBe('1 of 2 matching')
       expect(wrapper.get('.annotation-row').attributes('data-ann-id')).toBe('ann-b')
@@ -211,10 +212,13 @@ describe('annotation drawer', () => {
     expect(document.activeElement).toBe(find().element)
     expect(onClose).not.toHaveBeenCalled()
     await find().trigger('click')
+    await nextTick()
     await wrapper.get('input').setValue('Tides')
     await wrapper.setProps({ state: { ...state, items, viewerToken: 5 } })
+    await nextTick()
     expect(wrapper.find('input').exists()).toBe(false)
     expect(wrapper.findAll('.annotation-row')).toHaveLength(2)
+    expect(document.activeElement).toBe(find().element)
   })
 
   it('pins and resizes through the open generation', async () => {
