@@ -305,10 +305,12 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
             ".some(o => o.textContent.includes('Ethics'))"
         )
         old_filter = page.locator("#prks-folder-nav-filter").element_handle()
-        # Another change to the Folder structure refreshes the open switcher.
+        old_option = page.locator("#prks-folder-nav-listbox [role='option']").first.element_handle()
+        # Another change to the Folder structure refreshes the open switcher's options.
         page.evaluate("() => createFolder('Zeta notes', '')")
-        page.wait_for_function("el => !el.isConnected", arg=old_filter)
-        self.assertTrue(page.evaluate("() => document.activeElement?.id === 'prks-folder-nav-filter'"))
+        page.wait_for_function("el => !el.isConnected", arg=old_option)
+        # The refresh keeps the field the user types in.
+        self.assertTrue(old_filter.evaluate("el => el.isConnected && el === document.activeElement"))
         page.keyboard.type("i")
         self.assertEqual(page.locator("#prks-folder-nav-filter").input_value(), "Ethi")
 
@@ -344,9 +346,9 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         # The refresh would otherwise focus the open Folder or the first match, at the top of the list.
         self.assertNotIn(picked, (first, ids["research"]))
         self.assertGreater(scrolled, 0)
-        old_list = page.locator("#prks-folder-nav-listbox").element_handle()
+        old_option = page.evaluate_handle("() => document.activeElement")
         page.evaluate("() => createFolder('Qq', '')")
-        page.wait_for_function("el => !el.isConnected", arg=old_list)
+        page.wait_for_function("el => !el.isConnected", arg=old_option)
         self.assertEqual(page.evaluate("() => document.activeElement?.dataset.folderId"), picked)
         self.assertTrue(
             page.evaluate(
@@ -434,10 +436,10 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         page.evaluate("() => createFolder('Zeta notes', '')")
         page.wait_for_function("() => window.__held.length > 0")
         page.evaluate("() => { window.__holding = false; }")
-        old_list = page.locator("#prks-folder-nav-listbox").element_handle()
+        old_option = page.locator("#prks-folder-nav-listbox [role='option']").first.element_handle()
         # A newer change refreshes the switcher with a read that answers first.
         page.evaluate("() => createFolder('Yotta notes', '')")
-        page.wait_for_function("el => !el.isConnected", arg=old_list)
+        page.wait_for_function("el => !el.isConnected", arg=old_option)
         self.assertIn(LIBRARY_NAV_ETHICS, self._filter_options(page))
         # Every held read answers; its projection and any paint follow before the next task.
         page.evaluate(
