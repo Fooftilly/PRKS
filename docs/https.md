@@ -316,6 +316,8 @@ setting, a policy or a private mode, gets the behaviour in the last column.
 | IndexedDB | Changes kept on this device before they reach the server, the offline cache, editor recovery drafts | A lasting **Edits cannot be saved** notice shows in the top bar. The Library can be read, but every edit that PRKS keeps on this device first (`docs/local-first-sync.md`) fails |
 
 PRKS checks the last two when the page loads. A browser that has the
-service worker API but refuses the registration counts as without it, and so
-does a browser whose IndexedDB refuses to open a database. The notices stay
+service worker API but refuses the registration, or fails the first install,
+counts as without it. A failed update keeps the active worker, so it shows no
+notice. A browser whose IndexedDB refuses to open a database, or denies access
+to it, counts as without IndexedDB. The notices stay
 until the page loads again; they never block reading.

@@ -1333,11 +1333,21 @@ async function run() {
         async function missing(options) {
             const notes = [];
             let onLoad = null;
+            const stateListeners = [];
+            const installing = {
+                state: 'installing',
+                addEventListener: function (type, fn) { if (type === 'statechange') stateListeners.push(fn); },
+            };
+            const registration = {
+                active: options.install === 'update fails' ? { state: 'activated' } : null,
+                installing: options.install ? installing : null,
+                waiting: null,
+            };
             const navigator = options.worker === 'absent' ? {} : {
                 serviceWorker: {
                     register: function () {
                         if (options.worker === 'throws') throw new TypeError('register throws');
-                        return options.worker === 'refused' ? Promise.reject(new Error('refused')) : Promise.resolve({});
+                        return options.worker === 'refused' ? Promise.reject(new Error('refused')) : Promise.resolve(registration);
                     },
                 },
             };
@@ -1355,6 +1365,11 @@ async function run() {
             vm.runInContext(code, ctx);
             onLoad();
             await new Promise(function (resolve) { setTimeout(resolve, 10); });
+            if (options.install) {
+                installing.state = 'redundant';
+                registration.installing = null;
+                stateListeners.forEach(function (fn) { fn(); });
+            }
             return notes.length ? notes[notes.length - 1].join(',') : '';
         }
 
@@ -1374,6 +1389,20 @@ async function run() {
             'indexeddb');
         assertEq('both missing', await missing({ worker: 'absent', factory: probeFactory('error') }),
             'indexeddb,service-worker');
+        assertEq('a first install that fails', await missing({ worker: 'ok', install: 'first fails', factory: probeFactory('ok') }),
+            'service-worker');
+        assertEq('a failed update keeps the active worker',
+            await missing({ worker: 'ok', install: 'update fails', factory: probeFactory('ok') }), '');
+
+        Object.defineProperty(globalThis, 'indexedDB', {
+            configurable: true,
+            get: function () { throw new Error('SecurityError'); },
+        });
+        try {
+            assertEq('a denied indexedDB property counts as none', await localStore.prksIndexedDBUsable(), false);
+        } finally {
+            delete globalThis.indexedDB;
+        }
     }
 
     if (failed) {

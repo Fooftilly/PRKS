@@ -1308,7 +1308,8 @@ class OfflineFoundationTests(unittest.TestCase):
         notice.wait_for()
         self.assertEqual(notice.locator(".prks-feature-notice__label").inner_text(), "Edits cannot be saved")
         self.assertIn("You can read your Library", notice.get_attribute("title") or "")
-        self.assertTrue(page.evaluate("() => navigator.serviceWorker.ready.then(() => true)"))
+        page.evaluate("() => { navigator.serviceWorker.ready.then(() => { window.__prksTestWorkerReady = true; }); }")
+        page.wait_for_function("() => window.__prksTestWorkerReady === true", timeout=20000)
         self.assertEqual(page.locator('[data-prks-missing-feature="service-worker"]').count(), 0)
         available = page.evaluate(
             """() => (typeof prksOfflineDiagnostics === 'function'

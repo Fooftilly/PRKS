@@ -744,9 +744,16 @@
      * @param {IDBFactory | null} [factory]
      * @returns {Promise<boolean>}
      */
-    function indexedDBUsable(factory = defaultIndexedDB()) {
-        if (!factory) return Promise.resolve(false);
-        const idb = factory;
+    function indexedDBUsable(factory) {
+        /** @type {IDBFactory | null} */
+        let idb;
+        try {
+            idb = factory === undefined ? defaultIndexedDB() : factory;
+        } catch (_e) {
+            // Reading window.indexedDB throws SecurityError where storage is denied.
+            return Promise.resolve(false);
+        }
+        if (!idb) return Promise.resolve(false);
         return new Promise(function (resolve) {
             const name = 'prks-feature-probe';
             /** @type {IDBOpenDBRequest} */

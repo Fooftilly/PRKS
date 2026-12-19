@@ -117,9 +117,23 @@ function prksNoteMissingBrowserFeature(feature) {
     }
 }
 
+/** A first install that fails leaves no worker; a failed update keeps the active one. */
+function prksWatchFirstServiceWorker(registration) {
+    const worker = registration.installing;
+    if (registration.active || !worker) return;
+    worker.addEventListener('statechange', () => {
+        if (worker.state === 'redundant' && !registration.active && !registration.installing && !registration.waiting) {
+            prksNoteMissingBrowserFeature('service-worker');
+        }
+    });
+}
+
 window.addEventListener('load', () => {
     if ('serviceWorker' in navigator) {
-        Promise.resolve().then(() => navigator.serviceWorker.register('/sw.js')).then(prksNudgeWaitingServiceWorker).catch((err) => {
+        Promise.resolve().then(() => navigator.serviceWorker.register('/sw.js')).then((registration) => {
+            prksWatchFirstServiceWorker(registration);
+            prksNudgeWaitingServiceWorker(registration);
+        }).catch((err) => {
             console.warn('PRKS service worker registration failed:', err);
             prksNoteMissingBrowserFeature('service-worker');
         });
