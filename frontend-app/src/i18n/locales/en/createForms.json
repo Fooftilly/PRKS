@@ -45,6 +45,7 @@
     "titleRequired": "Playlist title is required.",
     "createFailed": "Could not create playlist.",
     "field": "Playlist",
+    "clear": "Clear playlist",
     "searchPlaceholder": "Search playlists…",
     "createRow": "Create playlist \"{{title}}\"",
     "noResults": "No playlists found",
@@ -52,6 +53,7 @@
     "hint": "The video is added to this playlist when the file is created."
   },
   "person": {
+    "linksSummary": "Portrait and reference links",
     "saveFailed": "Could not save this person locally. Please retry.",
     "birthInvalid": "Birth:\n{{help}}",
     "deathInvalid": "Date of death:\n{{help}}",
@@ -121,6 +123,7 @@
     "fieldMissing": "Could not find field \"{{field}}\" in edit form."
   },
   "roleLink": {
+    "clearField": "Clear {{field}} search",
     "person": "Person",
     "personPlaceholder": "Find or create a person…",
     "quickCreate": "Quick-create person \"{{name}}\"",
@@ -261,6 +264,7 @@
     "search": "Add tag for new file",
     "createRow": "Create tag \"{{name}}\"",
     "none": "No tags selected",
+    "alreadyAdded": "Already added",
     "remove": "Remove tag {{name}}"
   }
 }

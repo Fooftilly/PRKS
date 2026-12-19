@@ -1,5 +1,9 @@
 import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
+import { formatters } from '../../i18n'
+import { bundledCatalogs } from '../../i18n/catalog'
+import { createI18nRuntime } from '../../i18n/runtime'
+import { installLocaleReactivity } from '../../i18n/vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
 import {
@@ -36,6 +40,8 @@ afterEach(() => {
   delete window.addWorkToPlaylist
   delete window.removeWorkFromPlaylist
   delete window.fetchWorks
+  delete window.prksHydratePendingWorkMetadata
+  delete window.prksEffectiveBrowseRows
   delete window.prksConsumeApiError
   delete window.prksInferWorkSourceKind
   delete window.prksSaveWorkFieldDurably
@@ -78,6 +84,101 @@ const playlist = {
 }
 
 describe('Playlists route surface', () => {
+  it('moves straight to a chosen position without swapping the intervening titles', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = [...playlist.items, { ...playlist.items[0], id: 'W3', title: 'Third' }]
+    window.reorderPlaylist = vi.fn(async () => null)
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    expect(el.querySelector<HTMLButtonElement>('[data-pl-destination="1"]')!.disabled).toBe(true)
+    expect(el.querySelector('[data-pl-position]')).toBeNull()
+    const destination = el.querySelector<HTMLButtonElement>('[data-pl-destination="3"]')!
+    destination.focus()
+    destination.click()
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', ['W2', 'W3', 'W1'])
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-move="W1"]'))
+  })
+
+  it('keeps focus on the moved video after the disabled arrow drops it', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = [...playlist.items, { ...playlist.items[0], id: 'W3', title: 'Third' }]
+    // A busy button is disabled, and a browser then moves focus to the page.
+    window.reorderPlaylist = vi.fn(async () => { (document.activeElement as HTMLElement | null)?.blur(); return null })
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.focus()
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.click()
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenLastCalledWith('PL-1', ['W1', 'W3', 'W2'])
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: [items[0]!, items[2]!, items[1]!] }, editing: true, generation: 1 })
+    await flushView()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-up="W3"]'))
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.click()
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenLastCalledWith('PL-1', ['W3', 'W1', 'W2'])
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: [items[2]!, items[0]!, items[1]!] }, editing: true, generation: 1 })
+    await flushView()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-down="W3"]'))
+  })
+
+  it('steps or types a destination in a long playlist and commits only on submit', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = Array.from({ length: 11 }, (_, i) => ({ ...playlist.items[0], id: 'W' + (i + 1) }))
+    window.reorderPlaylist = vi.fn(async () => null)
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    const field = el.querySelector<HTMLInputElement>('[data-pl-position]')!
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    const plus = field.nextElementSibling as HTMLButtonElement
+    plus.click()
+    await nextTick()
+    expect(field.value).toBe('2')
+    field.value = '11'
+    field.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(plus.disabled).toBe(true)
+    expect(window.reorderPlaylist).not.toHaveBeenCalled()
+    field.form!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', [...items.slice(1).map(item => item.id), 'W1'])
+  })
+
+  it('closes the position picker when its video leaves and stays closed when it returns', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = Array.from({ length: 4 }, (_, i) => ({ ...playlist.items[0], id: 'W' + (i + 1) }))
+    window.reorderPlaylist = vi.fn(async () => null)
+    const show = (rows: typeof items) =>
+      presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: rows }, editing: true, generation: 1 })
+    show(items)
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    expect(el.querySelector('[data-pl-destination]')).not.toBeNull()
+    show(items.slice(1))
+    await flushView()
+    show([...items.slice(1), items[0]!])
+    await flushView()
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    expect(el.querySelector<HTMLButtonElement>('[data-pl-destination="4"]')!.disabled).toBe(true)
+    expect(window.reorderPlaylist).not.toHaveBeenCalled()
+  })
+
   it('matches equivalent Unicode titles without changing their display text', async () => {
     const el = host()
     const navigate = vi.fn()
@@ -250,7 +351,7 @@ describe('Playlists route surface', () => {
     expect(el.textContent).toContain('Course')
     expect(el.textContent).toContain('A description')
     expect(el.textContent).toContain('First')
-    expect(el.textContent).toContain('Channel · 04/03/2021')
+    expect(el.textContent).toContain('Channel · ' + formatters().date(new Date(2021, 2, 4, 12)))
     expect(el.textContent).toContain('Second')
     expect(el.querySelector('[data-pl-nav="W1"]')).not.toBeNull()
     expect(el.querySelector('#prks-playlist-delete-btn')).not.toBeNull()
@@ -294,6 +395,39 @@ describe('Playlists route surface', () => {
     expect(el.textContent).toContain('Unsent playlist')
     expect(el.textContent).toContain('Pending video')
     expect(el.textContent).not.toContain('Playlist not found')
+  })
+
+  it('keeps a loaded video and the picker in sync across locale changes', async () => {
+    let region = 'en-US'
+    const runtime = createI18nRuntime({
+      catalogs: bundledCatalogs(),
+      languages: () => [region],
+      storage: null,
+    })
+    vi.stubGlobal('prksI18n', runtime)
+    installLocaleReactivity(runtime)
+    const el = host()
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ ...playlist.items[0], id: 'W3' }])
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const check = (expected: string) => {
+      expect(el.querySelector('.prks-playlist-item .meta-row')?.textContent).toBe(expected)
+      expect(el.querySelector('.prks-playlist-add-result .meta-row')?.textContent).toBe(expected)
+    }
+    const date = new Date(2021, 2, 4, 12)
+    const before = 'Channel · ' + formatters().date(date)
+    await vi.waitFor(() => check(before))
+    region = 'en-GB'
+    runtime.setPreference('system')
+    await nextTick()
+    const after = 'Channel · ' + formatters().date(date)
+    expect(after).not.toBe(before)
+    check(after)
   })
 
   it('keeps the editor draft across a same-playlist refresh and saves dirty fields only', async () => {
@@ -559,6 +693,177 @@ describe('Playlists route surface', () => {
     expect(results()?.classList.contains('hidden')).toBe(true)
   })
 
+  it('keeps exact matches above the cutoff and supports channel lookup and keyboard return', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [
+      ...Array.from({ length: 32 }, (_, i) => ({ id: 'V' + i, title: 'Early Tides ' + i })),
+      { id: 'V99', title: 'Tides', author_text: 'Coastal survey', published_date: '2021-03-04' },
+    ])
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const buttons = () => el.querySelectorAll<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(buttons()).toHaveLength(30))
+    for (const query of ['TIDES', 'coastal']) {
+      input.value = query
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+      expect(buttons()[0].getAttribute('aria-label')).toContain('Add Tides (Coastal survey')
+    }
+    expect(buttons()).toHaveLength(1)
+    const expectDate = () => {
+      const date = formatters().date(new Date(2021, 2, 4, 12))
+      expect(buttons()[0].getAttribute('aria-label')).toContain(' Tides (Coastal survey · ' + date + ')')
+      expect(el.querySelector('.prks-playlist-add-result__label')?.textContent).toContain(date)
+    }
+    expectDate()
+    window.prksI18n!.setPreference('en-XA')
+    try {
+      await nextTick()
+      expectDate()
+    } finally {
+      window.prksI18n!.setPreference('en')
+      await nextTick()
+    }
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement).toBe(buttons()[0])
+    buttons()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe('coastal')
+    expect(el.querySelector('#prks-playlist-add-results')?.classList.contains('hidden')).toBe(true)
+    el.querySelector<HTMLButtonElement>('#prks-playlist-add-clear')!.click()
+    await nextTick()
+    expect(input.value).toBe('')
+    expect(buttons()).toHaveLength(30)
+  })
+
+  it('returns keyboard focus to the search field after adding a video', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides' }])
+    window.addWorkToPlaylist = vi.fn(async () => null)
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    expect(button()!.getAttribute('aria-label')).toBe('Add Tides')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement).toBe(button())
+    button()!.click()
+    await vi.waitFor(() => expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(input))
+  })
+
+  it('leaves focus alone when the user moves away while a video is being added', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides' }])
+    let finish: (value: null) => void = () => {}
+    window.addWorkToPlaylist = vi.fn(() => new Promise<null>((resolve) => { finish = resolve }))
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    button()!.click()
+    await vi.waitFor(() => expect(window.addWorkToPlaylist).toHaveBeenCalled())
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    try {
+      elsewhere.focus()
+      finish(null)
+      await vi.waitFor(() => expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.'))
+      await nextTick()
+      expect(document.activeElement).toBe(elsewhere)
+    } finally {
+      elsewhere.remove()
+    }
+  })
+
+  it('lists videos with their pending local edits applied', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [{ id: 'V1', title: 'Tides', author_text: 'Studio' }])
+    let hydrated = false
+    window.prksHydratePendingWorkMetadata = vi.fn(async () => { hydrated = true })
+    window.prksEffectiveBrowseRows = (rows, projection) => {
+      expect(projection).toBe('works-browse')
+      return hydrated ? rows.map((row) => ({ ...(row as object), author_text: 'Lab' })) : rows
+    }
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const button = () => el.querySelector<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(button()).not.toBeNull())
+    input.value = 'lab'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(button()!.getAttribute('aria-label')).toBe('Add Tides (Lab)')
+    input.value = 'studio'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(button()).toBeNull()
+  })
+
+  it('moves the next keyboard add past a video it just added while the catalogue reloads', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    const catalogue = [{ id: 'VA', title: 'Alpha' }, { id: 'VB', title: 'Bravo' }]
+    let hold = false
+    window.fetchWorks = vi.fn(() => (hold ? new Promise<typeof catalogue>(() => {}) : Promise.resolve(catalogue)))
+    window.addWorkToPlaylist = vi.fn(async () => null)
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const labels = () => [...el.querySelectorAll('.prks-playlist-add-result button')].map((b) => b.getAttribute('aria-label'))
+    await vi.waitFor(() => expect(labels()).toEqual(['Add Alpha', 'Add Bravo']))
+    hold = true
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    ;(document.activeElement as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(document.activeElement).toBe(input))
+    expect(labels()).toEqual(['Add Bravo'])
+    presentPlaylistDetail({
+      owner: pane,
+      host: el,
+      playlist: { ...playlist, items: [...playlist.items, { id: 'VA', title: 'Alpha', author_text: '', published_date: '' }] },
+      editing: true,
+      generation: 1,
+    })
+    await nextTick()
+    expect(labels()).toEqual(['Add Bravo'])
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Add Bravo')
+  })
+
   it('finds an untitled video by the title it shows', async () => {
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOfflineRuntimeState = () => 'online'
@@ -785,8 +1090,8 @@ describe('Playlists route surface', () => {
     expect(addBtn?.textContent).toContain('Adding…')
     releaseAdd(null)
     await flushView()
-    expect(addBtn?.getAttribute('aria-busy')).toBeNull()
-    expect(addBtn?.textContent).toContain('Add')
+    expect(addBtn?.isConnected).toBe(false)
+    expect(el.querySelector('#prks-playlist-add-status')?.textContent).toBe('Added.')
 
     el.querySelector<HTMLButtonElement>('[data-pl-remove="W2"]')?.click()
     await nextTick()
