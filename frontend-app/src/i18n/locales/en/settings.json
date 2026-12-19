@@ -75,7 +75,6 @@
     "style": {
       "heading": "Citation style",
       "label": "Default citation style",
-      "imported": "Imported",
       "hint": "Applies to copied citations and bibliographies. Choose a different style for one file in Edit metadata.",
       "saveFailed": "The citation style could not be saved. Choose a style to try again."
     },
@@ -99,7 +98,6 @@
       "repository": "Zotero Style Repository",
       "editor": "CSL visual editor",
       "list": "Imported citation styles",
-      "delete": "Delete",
       "deleteNamed": "Delete {{name}}",
       "deleting": "Deleting…",
       "fileLabel": "Citation style file",
