@@ -1180,6 +1180,51 @@ async function run() {
         );
     }
 
+    /* ---- a denied IndexedDB getter in the worker: PDF and figure reads still reach the server ---- */
+    {
+        const listeners = {};
+        const fetched = [];
+        const cacheStorage = makeFakeCacheStorage();
+        const scope = {
+            location: { origin: 'https://prks.example' },
+            caches: cacheStorage,
+            clients: { matchAll: function () { return Promise.resolve([{ id: 'page-1' }]); } },
+            addEventListener: function (type, fn) { listeners[type] = fn; },
+            fetch: function (input) {
+                fetched.push(typeof input === 'string' ? input : input.url);
+                return Promise.resolve(new Response('bytes', { status: 200 }));
+            },
+        };
+        Object.defineProperty(scope, 'indexedDB', { get: function () { throw new Error('SecurityError'); } });
+        sw.attachServiceWorkerListeners(scope);
+        async function read(url) {
+            let answer = null;
+            listeners.fetch({
+                request: fakeRequest({ url: url }),
+                clientId: 'page-1',
+                respondWith: function (p) { answer = p; },
+                waitUntil: function () {},
+            });
+            assert('the worker answers ' + url, !!answer);
+            return (await answer).status;
+        }
+        const pdf = 'https://prks.example/api/assets/AS-abc/content?v=0a1b';
+        const figure = 'https://prks.example/api/remote-images?url=https%3A%2F%2Fimg.example%2Fa.png&figure=1';
+        assert('the figure URL is a note figure', sw.isRemoteFigureRequest('/api/remote-images', figure.slice(figure.indexOf('?'))));
+        assertEq('a managed PDF read reaches the server with storage denied', await read(pdf), 200);
+        assertEq('a note-figure read reaches the server with storage denied', await read(figure), 200);
+        assertEq('both reads went to the network', fetched.filter(function (u) { return u === pdf || u === figure; }).length, 2);
+        assertEq('no scoped cache was opened', (await cacheStorage.keys()).filter(function (n) { return n.indexOf('prks-pdf') === 0; }).length, 0);
+        let bound = null;
+        listeners.message({
+            source: { id: 'page-1' },
+            data: { type: sw.PRKS_SW_SCOPE_BIND_MESSAGE, key: 'k', epoch: 'e' },
+            waitUntil: function (p) { bound = p; },
+        });
+        assert('a bind message with storage denied keeps the worker alive until it settles', !!bound);
+        await bound;
+    }
+
     /* ---- a waiting worker asked again skips waiting again ---- */
     {
         const listeners = {};
@@ -1288,7 +1333,8 @@ async function run() {
     assert('sw.js has no localStorage', src.indexOf('localStorage') === -1);
     // IndexedDB only for the scope database: read the page's record, keep each
     // page's binding. No domain data.
-    assertEq('sw.js reaches IndexedDB twice, read and bind', src.split('scope.indexedDB').length - 1, 2);
+    assertEq('sw.js reads its IndexedDB factory in one place', src.split('scope.indexedDB').length - 1, 1);
+    assertEq('sw.js reaches IndexedDB twice, read and bind', src.split('(scopeIndexedDB()').length - 1, 2);
     assertEq('sw.js opens only the scope database', src.split('idbFactory.open(').length - 1, 1);
     assert('the one open names the scope database at the page version',
         src.indexOf('idbFactory.open(SCOPE_POINTER_DB, SCOPE_POINTER_DB_VERSION)') !== -1);

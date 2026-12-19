@@ -1173,6 +1173,15 @@
     function attachServiceWorkerListeners(scope) {
         if (!scope || typeof scope.addEventListener !== 'function') return;
 
+        // Reading indexedDB throws SecurityError where the browser denies storage; that is no factory.
+        function scopeIndexedDB() {
+            try {
+                return scope.indexedDB || null;
+            } catch (_e) {
+                return null;
+            }
+        }
+
         const origin = (scope.location && scope.location.origin) || '';
         function liveClientIds(type) {
             if (!scope.clients || typeof scope.clients.matchAll !== 'function') return Promise.resolve(new Set());
@@ -1203,7 +1212,7 @@
             (bindWaiters.get(clientId) || []).slice().forEach(function (settle) { settle(); });
         }
         function selectNow(clientId, strict) {
-            return Promise.all([readScopeState(scope.indexedDB), liveClientIds('window')]).then(function (parts) {
+            return Promise.all([readScopeState(scopeIndexedDB()), liveClientIds('window')]).then(function (parts) {
                 return { state: parts[0], live: parts[1], name: selectPdfCacheName(parts[0], clientId, parts[1], strict) };
             });
         }
@@ -1313,7 +1322,7 @@
             if (data && data.type === SCOPE_BIND_MESSAGE) {
                 const retired = data.retired === true;
                 const bind = liveClientIds('all').then(function (live) {
-                    return writeClientBinding(scope.indexedDB, sourceId, data.key, data.epoch, retired, live);
+                    return writeClientBinding(scopeIndexedDB(), sourceId, data.key, data.epoch, retired, live);
                 }).then(function (written) {
                     bindingWritten(sourceId);
                     // A page of a newer Library epoch: its scope's caches of
