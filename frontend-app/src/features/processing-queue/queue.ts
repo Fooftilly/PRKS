@@ -77,6 +77,7 @@ export interface ProcessingUploadNote {
   message: LiveText
   /** The queue item the upload became, once the queue answered. */
   itemId: string | null
+  alreadyQueued?: boolean
   duplicates: ProcessingDuplicates | null
 }
 
@@ -295,6 +296,7 @@ export class ProcessingQueue {
           percent: 100,
           message: uploaded.created ? () => t('processing.queue.added') : () => t('processing.queue.alreadyQueued'),
           itemId: uploaded.item.id,
+          alreadyQueued: !uploaded.created,
           duplicates: hasDup ? dup : null,
         })
       } catch (error) {
@@ -338,6 +340,7 @@ export class ProcessingQueue {
   async remove(id: string): Promise<void> {
     const marker = await this.act(id, 'remove', REMOVE_FAILURE, () => this.api.remove(id))
     if (!marker) return
+    this.state.uploads = this.state.uploads.filter(note => note.itemId !== id)
     this.drop(id)
     this.count()
   }

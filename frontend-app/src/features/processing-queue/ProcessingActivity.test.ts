@@ -51,6 +51,8 @@ describe('Processing activity', () => {
     await view.get('[data-activity-file="c"]').trigger('click')
     await flushPromises()
     expect(document.activeElement?.textContent).toBe('c.pdf')
+    expect(queued.attributes('aria-expanded')).toBe('false')
+    await queued.trigger('click')
     await view.get('[data-activity-imported]').trigger('click')
     expect(view.get('[data-processing-imported] a').attributes('href')).toBe('#/works/W%2Fa')
     expect(queued.attributes('aria-expanded')).toBe('false')
