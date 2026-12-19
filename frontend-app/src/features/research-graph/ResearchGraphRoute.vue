@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -15,7 +16,7 @@ const props = defineProps<{
 }>()
 
 const rootEl = ref<HTMLElement | null>(null)
-type NodeLabel = { id: string; label: string }
+type NodeLabel = { id: string; label: string; type?: string; kind?: string }
 interface Connections {
   nodes: NodeLabel[]
   edges: { id: string; source: string; target: string; label: string }[]
@@ -25,17 +26,73 @@ const projection = shallowRef<Connections | null>(null)
 const list = ref(!props.focus && !!window.matchMedia?.('(max-width: 640px)').matches)
 const term = ref('')
 const limit = ref(40)
-const labels = computed(() => new Map(projection.value?.nodes.map((node) => [node.id, node.label])))
+const searchId = (props.chrome?.findId || useId()) + '-connections'
+const rows = ref<HTMLElement | null>(null)
+const filterChanges = ref(0)
+const records = computed(() => new Map(projection.value?.nodes.map(node => [node.id, node])))
+
+function identity(id: string) {
+  const node = records.value.get(id)
+  const label = node?.label ?? id
+  const type = node?.type || id.split(':')[0]
+  switch (type) {
+    case 'concept': return { label, icon: 'network', kind: t('graph.kind.concept') }
+    case 'position': return { label, icon: 'flag', kind: t('graph.kind.position') }
+    case 'argument': return { label, icon: 'messages-square', kind: node?.kind === 'stance' ? t('graph.kind.stance') : t('graph.kind.argument') }
+    case 'work': return { label, icon: 'file-text', kind: t('graph.kind.work') }
+    case 'person': return { label, icon: 'user', kind: t('graph.kind.person') }
+    case 'project': return { label, icon: 'telescope', kind: t('graph.kind.project') }
+    default: return { label, icon: 'link', kind: t('graph.kind.record') }
+  }
+}
+
+function normalize(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+const query = computed(() => normalize(term.value))
 const links = computed(() => {
-  const query = term.value.trim().toLocaleLowerCase()
-  return projection.value?.edges.filter((edge) => !query ||
-    [edge.label, labels.value.get(edge.source), labels.value.get(edge.target)]
-      .some((value) => value?.toLocaleLowerCase().includes(query))) ?? []
+  const edges = projection.value?.edges ?? []
+  if (!query.value) return edges
+  const words = query.value.split(' ')
+  const exact: typeof edges = []
+  const partial: typeof edges = []
+  for (const edge of edges) {
+    const fields = [records.value.get(edge.source)?.label ?? '', records.value.get(edge.target)?.label ?? '', edge.label].map(normalize)
+    if (fields.includes(query.value)) exact.push(edge)
+    else if (words.every(word => fields.some(field => field.includes(word)))) partial.push(edge)
+  }
+  return exact.concat(partial)
+})
+
+const visible = computed(() => links.value.slice(0, limit.value).map(edge => ({
+  ...edge, from: identity(edge.source), to: identity(edge.target),
+})))
+
+watch([query, projection], () => {
+  limit.value = 40
+  if (rows.value) rows.value.scrollTop = 0
 })
 
 function updateConnections(event: Event): void {
   projection.value = (event as CustomEvent<Connections | null>).detail
-  limit.value = 40
+  // The graph runtime owns the filters and publishes the updated projection.
+  const inputs = rootEl.value?.querySelectorAll<HTMLInputElement>('[data-graph-filter]') ?? []
+  filterChanges.value = Array.from(inputs).filter(input => {
+    const optional = input.dataset.graphFilter === 'people' || input.dataset.graphFilter === 'projects'
+    return optional ? input.checked : !input.checked
+  }).length
+}
+
+async function loadMore(): Promise<void> {
+  const first = limit.value
+  limit.value += 40
+  await nextTick()
+  rows.value?.querySelectorAll<HTMLButtonElement>('.graph-links__source')[first]?.focus()
+}
+
+function finishSearch(): void {
+  rootEl.value?.querySelector<HTMLInputElement>('.prks-name-filter input')?.blur()
 }
 
 const graphUnavailable = ref(false)
@@ -66,15 +123,35 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div class="prks-toolbar research-graph__toolbar">
-      <div class="prks-segmented prks-segmented--normal">
-        <button type="button" class="prks-segmented__btn" :aria-pressed="!list" @click="list = false">{{ t('graph.mapView') }}</button>
-        <button type="button" class="prks-segmented__btn" :aria-pressed="list" @click="list = true">{{ t('graph.connections') }}</button>
+      <div class="research-graph__views">
+        <div class="prks-segmented prks-segmented--normal">
+          <button type="button" class="prks-segmented__btn" :aria-pressed="!list" @click="list = false">{{ t('graph.mapView') }}</button>
+          <button type="button" class="prks-segmented__btn" :aria-pressed="list" @click="list = true">{{ t('graph.connections') }}</button>
+        </div>
+        <PrksDisclosureButton
+          :expanded="false"
+          :controls="chrome?.filtersPanelId"
+          :title="t('graph.filters')"
+          data-prks-role="graph-filters-toggle"
+        >
+          <PrksIcon name="sliders-horizontal" size="nav" />
+          <span class="research-graph__tool-label">{{ t('graph.filters') }}</span>
+          <span v-if="filterChanges" class="graph-filter-count" :title="t('graph.filterChanges', { count: filterChanges })">{{ filterChanges }}</span>
+        </PrksDisclosureButton>
+        <PrksDisclosureButton
+          :expanded="false"
+          :controls="chrome?.legendPanelId"
+          :title="t('graph.legend')"
+          data-prks-role="graph-legend-toggle"
+        >
+          <PrksIcon name="list" size="nav" />
+          <span class="research-graph__tool-label">{{ t('graph.legend') }}</span>
+        </PrksDisclosureButton>
       </div>
-      <input v-if="list" v-model="term" class="prks-input" type="search" :placeholder="t('graph.searchLinks')" :aria-label="t('graph.searchLinks')" @input="limit = 40">
-      <PrksButton v-show="!list" icon="maximize" :title="t('graph.fit')" data-prks-role="graph-fit">
-        <span class="research-graph__tool-label">{{ t('graph.fit') }}</span>
-      </PrksButton>
-      <PrksButton v-show="!list" icon="rotate-ccw" data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
+      <PrksNameFilter
+        v-if="list" v-model="term" :input-id="searchId" class="graph-links__search"
+        :label="t('graph.searchLinks')" :placeholder="t('graph.searchLinks')" @submit="finishSearch"
+      />
       <label
         v-show="!list"
         class="research-graph__find-label"
@@ -93,26 +170,10 @@ onBeforeUnmount(() => {
         aria-expanded="false"
         :aria-controls="chrome?.resultsId || undefined"
       >
-      <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="people" :checked="includePeople"> <span>{{ t('graph.filter.people') }}</span></label>
-      <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="projects" disabled> <span>{{ t('graph.filter.projects') }}</span></label>
-      <PrksDisclosureButton
-        :expanded="false"
-        :controls="chrome?.filtersPanelId"
-        :title="t('graph.filters')"
-        data-prks-role="graph-filters-toggle"
-      >
-        <PrksIcon name="sliders-horizontal" size="nav" />
-        <span class="research-graph__tool-label">{{ t('graph.filters') }}</span>
-      </PrksDisclosureButton>
-      <PrksDisclosureButton
-        :expanded="false"
-        :controls="chrome?.legendPanelId"
-        :title="t('graph.legend')"
-        data-prks-role="graph-legend-toggle"
-      >
-        <PrksIcon name="list" size="nav" />
-        <span class="research-graph__tool-label">{{ t('graph.legend') }}</span>
-      </PrksDisclosureButton>
+      <PrksButton v-show="!list" icon="maximize" :title="t('graph.fit')" data-prks-role="graph-fit">
+        <span class="research-graph__tool-label">{{ t('graph.fit') }}</span>
+      </PrksButton>
+      <PrksButton v-show="!list" icon="rotate-ccw" data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
     </div>
     <div
       :id="chrome?.resultsId || undefined"
@@ -140,6 +201,8 @@ onBeforeUnmount(() => {
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="positions" checked> <span>{{ t('graph.filter.positions') }}</span></label>
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="arguments" checked> <span>{{ t('graph.filter.arguments') }}</span></label>
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="works" checked> <span>{{ t('graph.filter.works') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="people" :checked="includePeople"> <span>{{ t('graph.filter.people') }}</span></label>
+        <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="projects" disabled> <span>{{ t('graph.filter.projects') }}</span></label>
       </div>
       <div class="research-graph__filters">
         <span class="research-graph__filter-group">{{ t('graph.relations') }}</span>
@@ -184,14 +247,23 @@ onBeforeUnmount(() => {
       {{ t('graph.emptyHelp') }} <a href="#/concepts">{{ t('graph.openConcepts') }}</a>
     </div>
     <p data-prks-role="graph-summary" class="meta-row" role="status" hidden></p>
-    <div v-if="list && projection?.nodes.length" class="graph-links">
-      <p v-if="!links.length" role="status">{{ t('graph.emptyLinks') }}</p>
-      <div v-for="edge in links.slice(0, limit)" :key="edge.id" class="graph-links__row">
-        <PrksButton variant="ghost" :data-graph-open="edge.source">{{ labels.get(edge.source) }}</PrksButton>
-        <span class="meta-row">{{ edge.label }}</span>
-        <PrksButton variant="ghost" :data-graph-open="edge.target">{{ labels.get(edge.target) }}</PrksButton>
+    <div v-if="list && projection?.nodes.length" ref="rows" class="graph-links">
+      <p v-if="!links.length" class="meta-row" role="status">{{ t('graph.emptyLinks') }}</p>
+      <p v-else-if="query || links.length > 40" class="meta-row graph-links__count" role="status">
+        {{ t('graph.shownLinks', { shown: visible.length, total: links.length }) }}
+      </p>
+      <div v-for="edge in visible" :key="edge.id" class="graph-links__row">
+        <PrksButton
+          variant="ghost" class="graph-links__source" :icon="edge.from.icon" :data-graph-open="edge.source"
+          :title="t('graph.open', { kind: edge.from.kind })" :aria-label="edge.from.label + ' · ' + edge.from.kind"
+        >{{ edge.from.label }}</PrksButton>
+        <span class="meta-row graph-links__relation"><PrksIcon name="arrowRight" size="nav" />{{ edge.label }}</span>
+        <PrksButton
+          variant="ghost" :icon="edge.to.icon" :data-graph-open="edge.target"
+          :title="t('graph.open', { kind: edge.to.kind })" :aria-label="edge.to.label + ' · ' + edge.to.kind"
+        >{{ edge.to.label }}</PrksButton>
       </div>
-      <PrksButton v-if="links.length > limit" @click="limit += 40">{{ t('common.action.loadMore') }}</PrksButton>
+      <PrksButton v-if="links.length > limit" class="graph-links__more" @click="loadMore">{{ t('common.action.loadMore') }}</PrksButton>
     </div>
     <div data-prks-role="graph-body" :class="{ 'graph-list-active': list && projection }">
       <PrksInlineMessage v-if="graphUnavailable" status>{{ t('graph.unavailable') }}</PrksInlineMessage>
@@ -220,6 +292,10 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 .research-graph__toolbar .prks-input { min-width: min(100%, 9rem); }
+.research-graph__views { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
+.research-graph__toolbar :deep(:focus-visible), .research-graph__aux-panel :focus-visible {
+  outline-offset: -2px;
+}
 .research-graph__toolbar { container: graph-toolbar / inline-size; }
 /* Wait for Lucide so an unavailable icon leaves a usable text action. */
 @container graph-toolbar (max-width: 36rem) {
@@ -232,7 +308,7 @@ onBeforeUnmount(() => {
     white-space: nowrap;
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 900px), (any-pointer: coarse) {
   .research-graph__toolbar .prks-segmented,
   .research-graph__toolbar .prks-segmented__btn { min-height: 44px; }
 }
@@ -249,19 +325,77 @@ onBeforeUnmount(() => {
   height: 0;
   overflow: hidden;
 }
+/* Both graph views use the same row of controls in a narrow pane. */
+.graph-links__search { flex: 1 1 12rem; min-width: 0; }
+.graph-links__search :deep(input) { width: 100%; min-width: 0; }
+.graph-filter-count { color: var(--accent-text); font-weight: var(--weight-semibold); }
+.research-graph__filters-panel { container: graph-filters / inline-size; }
+.research-graph__aux-panel { flex: none; max-height: 44dvh; overflow-y: auto; }
+.research-graph__filters { gap: var(--space-xs); }
+.research-graph__filters .prks-filter-toggle { min-width: 0; overflow-wrap: anywhere; }
+.research-graph__filters input { flex: none; }
+@container graph-filters (max-width: 43rem) {
+  .research-graph__filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .research-graph__filter-group { grid-column: 1 / -1; }
+}
+@container graph-filters (min-width: 30rem) and (max-width: 43rem) {
+  .research-graph__filters:first-child { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .research-graph__filters:last-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-height: 32rem) {
+  .research-graph .prks-page-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .research-graph__aux-panel { max-height: 26dvh; }
+}
+@container graph-toolbar (max-width: 36rem) {
+  .research-graph__views { flex-basis: 100%; }
+  .research-graph__toolbar .prks-segmented { flex: 1 1 auto; }
+  .research-graph__toolbar .prks-segmented__btn { flex: 1 1 auto; }
+  .graph-links__search { flex-basis: 100%; }
+  .research-graph__toolbar [data-prks-role="graph-find"] { flex-basis: 6rem; min-width: 6rem; }
+}
+.graph-links { container: links / inline-size; }
 .graph-links__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(5rem, 20%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(6rem, 20%) minmax(0, 1fr);
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
   border-bottom: 1px solid var(--border);
-  padding-block: var(--space-sm);
-  text-align: center;
+  padding-block: var(--space-xs);
 }
-.graph-links__row :deep(.prks-btn) {
+.graph-links__row .prks-btn {
   height: auto;
+  min-width: 0;
+  padding: var(--space-xs) var(--space-sm);
+  justify-content: flex-start;
   white-space: normal;
   overflow-wrap: anywhere;
+  text-align: start;
   color: var(--accent-text);
+  outline-offset: -2px;
+}
+.graph-links__row :deep(.prks-btn__icon) { flex-shrink: 0; color: var(--text-secondary); }
+.graph-links__relation {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.graph-links__relation > span { display: inline-flex; flex: none; }
+.graph-links__more { width: 100%; margin-block: var(--space-sm); }
+.graph-links__count { margin: 0; }
+@container links (max-width: 34rem) {
+  .graph-links__row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .graph-links__relation { padding-inline: calc(var(--space-sm) + 1px); }
+  .graph-links__relation > span { transform: rotate(90deg); }
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .research-graph__filters .prks-filter-toggle, .graph-links .prks-btn { min-height: 44px; }
 }
 </style>

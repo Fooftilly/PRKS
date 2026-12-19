@@ -1001,6 +1001,7 @@ export interface MessageParams {
   'graph.filter.responses': never
   'graph.filter.sources': never
   'graph.filter.works': never
+  'graph.filterChanges': { count: string | number }
   'graph.filteredEmpty': never
   'graph.filters': never
   'graph.find': never
@@ -1051,6 +1052,7 @@ export interface MessageParams {
   'graph.relations': never
   'graph.reset': never
   'graph.searchLinks': never
+  'graph.shownLinks': { shown: string | number; total: string | number }
   'graph.sparseSummary': { edges: string | number; nodes: string | number }
   'graph.title': never
   'graph.unavailable': never
