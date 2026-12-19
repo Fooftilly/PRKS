@@ -288,7 +288,7 @@ esac
 case "$1" in
   rand) echo 00 ;;
   s_client) echo certificate ;;
-  x509) printf 'Public Key Algorithm: id-ecPublicKey\\nNIST CURVE: P-256\\n' ;;
+  x509) cat >/dev/null; printf 'Public Key Algorithm: id-ecPublicKey\\nNIST CURVE: P-256\\n' ;;
 esac
 """,
     "python3": "#!/bin/sh\n",
@@ -320,6 +320,7 @@ class TeardownTests(unittest.TestCase):
     def test_a_failed_teardown_fails_a_passing_run(self):
         result = self.run_script(up=0, down=1)
         self.assertEqual(result.returncode, 1)
+        self.assertIn("ok: Caddy's access and error log keep no request path or query string", result.stdout)
         self.assertNotIn("PASS", result.stdout)
         self.assertIn("cannot remove Compose project prksproxyteardown1:\nnetwork prks-edge has active endpoints",
                       result.stderr)
