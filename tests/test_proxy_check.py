@@ -307,7 +307,9 @@ class TeardownTests(unittest.TestCase):
     """The Compose stack must go away, or the next run finds its ports taken."""
 
     def run_script(self, *, up: int, down: int, grep_error: str = "") -> subprocess.CompletedProcess[str]:
-        tools = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # sed, awk -v and grep would each read these characters as syntax.
+        tools = Path(self.enterContext(tempfile.TemporaryDirectory())) / "R&D [1] \\n"
+        tools.mkdir()
         for name, text in FAKE_TOOLS.items():
             (tools / name).write_text(text, encoding="utf-8")
             (tools / name).chmod(0o755)
@@ -331,7 +333,7 @@ class TeardownTests(unittest.TestCase):
                 result = self.run_script(up=0, down=0, grep_error=value)
                 self.assertEqual(result.returncode, 1)
                 self.assertNotIn("PASS", result.stdout)
-                self.assertRegex(result.stderr, r"FAIL: cannot search \S+/caddy\.log \(grep exit 2\)")
+                self.assertRegex(result.stderr, r"FAIL: cannot search .+/caddy\.log \(grep exit 2\)\n")
 
     def test_a_failed_teardown_fails_a_passing_run(self):
         result = self.run_script(up=0, down=1)

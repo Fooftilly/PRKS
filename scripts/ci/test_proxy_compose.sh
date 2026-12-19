@@ -69,14 +69,18 @@ wait_for() {
   done
 }
 
-block proxy-compose | sed "s#\./Caddyfile:#$temp/Caddyfile:#" > "$temp/proxy.yml"
-grep -q "$temp/Caddyfile:/etc/caddy/Caddyfile:ro" "$temp/proxy.yml" || fail "no Compose override with a Caddyfile mount"
+# The temporary path is data, never a pattern or a replacement.
+block proxy-compose | MOUNT="$temp/Caddyfile:" awk '
+  { at = index($0, "./Caddyfile:"); if (at) $0 = substr($0, 1, at - 1) ENVIRON["MOUNT"] substr($0, at + 12); print }
+' > "$temp/proxy.yml"
+grep -qF -e "$temp/Caddyfile:/etc/caddy/Caddyfile:ro" -- "$temp/proxy.yml" \
+  || fail "no Compose override with a Caddyfile mount"
 # Caddy's local CA instead of a public certificate; the access log directive in the HTTPS site.
 block proxy-access-log > "$temp/access-log"
 [[ -s "$temp/access-log" ]] || fail "no access log directive"
-block proxy-caddyfile | awk -v log_file="$temp/access-log" '
+block proxy-caddyfile | LOG_FILE="$temp/access-log" awk '
   /^\tauto_https disable_redirects$/ { print; print "\tlocal_certs"; next }
-  $0 == "'"$name"' {" { print; while ((getline line < log_file) > 0) print line; next }
+  $0 == "'"$name"' {" { print; while ((getline line < ENVIRON["LOG_FILE"]) > 0) print line; next }
   { print }' > "$temp/Caddyfile"
 grep -q "local_certs" "$temp/Caddyfile" && grep -q "request>uri delete" "$temp/Caddyfile" \
   || fail "the Caddyfile has no global block or no $name site"
