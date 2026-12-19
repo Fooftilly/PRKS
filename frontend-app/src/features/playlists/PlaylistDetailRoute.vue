@@ -343,6 +343,8 @@ function focusMoved(): void {
 }
 
 watch(itemOrder, (order) => {
+  const items = playlist.value?.items ?? []
+  if (moving.value && (items.length <= 2 || !items.some((item) => item.id === moving.value?.id))) moving.value = null
   if (refocus && refocus.order !== order) refocus = null
   focusMoved()
 }, { flush: 'post' })
