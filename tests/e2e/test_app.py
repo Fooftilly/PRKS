@@ -4449,7 +4449,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
           return null;
         }"""
         self.assertEqual(preview.evaluate("el => el.querySelectorAll('p').length"), 1, "one paragraph with line breaks")
-        preview.evaluate("(el, lineTop) => { el.scrollTop += eval(lineTop)(el) - 6; }", line_top)
+        preview.evaluate("el => { el.scrollTop += (" + line_top + ")(el) - 6; }")
         before = preview.evaluate(line_top)
         page.locator("[data-prks-role='work-notes-focus']").click()
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
