@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PassageQuote from './PassageQuote.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -206,7 +207,6 @@ onBeforeUnmount(() => {
 const visible = computed(
   () => rows.value.length > 0 || refused.value.length > 0 || stranded.value.length > 0 || props.pdfAssetId !== '',
 )
-const QUOTE_PREVIEW = 280
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 
 function meta(row: PassageRow): string {
@@ -544,11 +544,7 @@ async function remove(row: PassageRow): Promise<void> {
     <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
       <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
         <p v-if="row.title && editing !== row.id" class="prks-work-passages__title">{{ row.title }}</p>
-        <blockquote class="prks-work-passages__quote">{{ excerpt(row.quote, QUOTE_PREVIEW) }}</blockquote>
-        <details v-if="excerpt(row.quote, QUOTE_PREVIEW) !== row.quote" class="prks-work-passages__whole">
-          <summary class="meta-row">{{ t('passages.wholeQuote') }}</summary>
-          <blockquote class="prks-work-passages__quote prks-work-passages__quote--whole" data-prks-role="whole-quote">{{ row.quote }}</blockquote>
-        </details>
+        <PassageQuote :quote="row.quote" :name="passageName(row)" />
         <p class="meta-row prks-work-passages__meta">
           <button
             v-if="editing !== row.id && row.asset_id === pdfAssetId && row.source_state === 'current'"
@@ -725,15 +721,6 @@ async function remove(row: PassageRow): Promise<void> {
   padding-left: var(--space-sm);
   border-left: 2px solid var(--border);
   overflow-wrap: anywhere;
-}
-
-.prks-work-passages__quote--whole {
-  margin-top: var(--space-xs);
-  white-space: pre-wrap;
-}
-
-.prks-work-passages__whole summary {
-  cursor: pointer;
 }
 
 .prks-work-passages__meta {

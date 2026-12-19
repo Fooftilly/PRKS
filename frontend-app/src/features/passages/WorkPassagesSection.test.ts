@@ -837,11 +837,29 @@ describe('Passages in the Work panel', () => {
     const view = open()
     await flushPromises()
     const [long, short] = view.findAll('[data-prks-role="work-passage"]')
-    expect(long.get('blockquote').text().length).toBeLessThan(300)
+    expect(long.get('.passage-quote__preview').text().length).toBeLessThan(300)
     const whole = long.get('details')
     expect(whole.get('summary').text()).toBe('Show the whole quote')
     expect((whole.get('[data-prks-role="whole-quote"]').element as HTMLElement).textContent).toBe(quote)
     expect(short.find('details').exists()).toBe(false)
+  })
+
+  it('copies the original quote from its preview and reports a failed retry', async () => {
+    const quote = 'Opening line\n' + 'word '.repeat(90) + 'end'
+    world([row({ quote, title: 'Creeks' })])
+    const view = open()
+    await flushPromises()
+    const write = vi.fn(async () => undefined)
+    window.prksCopyTextToClipboard = write
+    const button = view.get('[data-prks-role="copy-quote"]')
+    await button.trigger('click')
+    await flushPromises()
+    expect(write).toHaveBeenCalledWith(quote)
+    expect(view.text()).toContain('Copied')
+    delete window.prksCopyTextToClipboard
+    await button.trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('Copy failed')
   })
 
   it('asks before a changed title gives way to the editor of another Passage', async () => {

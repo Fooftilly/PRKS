@@ -8,9 +8,10 @@ import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
 import { projectEditingKey } from './editing'
-import { excerpt, pageReference } from '../passages/model'
+import { pageReference } from '../passages/model'
 import { canOpenPassagePage, openPassagePage } from '../passages/records'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
+import PassageQuote from '../passages/PassageQuote.vue'
 import {
   changedFields,
   clashedFields,
@@ -120,11 +121,8 @@ function openPage(): void {
   if (props.link.target.passage) openPassagePage(props.link.target.passage)
 }
 
-const quote = computed(() => {
-  const place = props.link.target.passage
-  // A titled Passage shows its quote below the title; an untitled one already shows it as the label.
-  return place?.title ? excerpt(place.quote, 280) : ''
-})
+// A titled Passage shows its quote below the title; an untitled one already shows it as the label.
+const titledPassage = computed(() => props.link.target.passage?.title ? props.link.target.passage : null)
 
 function startEdit(): void {
   base.value = props.link
@@ -206,7 +204,7 @@ async function remove(): Promise<void> {
         />
       </span>
     </div>
-    <blockquote v-if="quote" class="prks-project-link__quote">{{ quote }}</blockquote>
+    <PassageQuote v-if="titledPassage" :quote="titledPassage.quote" :name="titledPassage.title" />
     <p v-if="link.note && !open" class="prks-project-text prks-project-link__note">{{ link.note }}</p>
     <form v-if="open" class="prks-project-form" @submit.prevent="save">
       <PrksChoiceGroup
