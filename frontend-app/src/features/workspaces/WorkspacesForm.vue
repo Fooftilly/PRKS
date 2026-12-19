@@ -11,6 +11,7 @@ import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
@@ -44,9 +45,9 @@ const FILTER_ID = 'prks-workspace-filter'
 const store = props.store ?? browserNamedWorkspaceStore()
 const items = ref<NamedWorkspaceSummary[]>([])
 const filter = ref('')
-const needle = computed(() => filter.value.trim().toLowerCase())
+const needle = computed(() => nameFilterKey(filter.value))
 const showFilter = computed(() => items.value.length > 1 || !!filter.value)
-const matches = computed(() => items.value.filter(item => item.name.toLowerCase().includes(needle.value)))
+const matches = computed(() => items.value.filter(item => nameFilterKey(item.name).includes(needle.value)))
 const activeItems = computed(() => matches.value.filter(item => !item.archived))
 const archivedItems = computed(() => matches.value.filter(item => item.archived))
 

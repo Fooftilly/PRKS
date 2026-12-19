@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -254,6 +255,16 @@ describe('Workspaces dialog', () => {
     expect(document.activeElement).toBe(input)
     await find('sources')
     expect(readNamed).toHaveBeenCalledWith('ws-test3')
+  })
+
+  it('folds case and spacing the same way as other name filters', async () => {
+    await saveAs('Straße notes')
+    await saveAs('Sources')
+    const input = document.getElementById('prks-workspace-filter') as HTMLInputElement
+    input.value = '  STRASSE   NOTES '
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(names()).toEqual(['Straße notes'])
   })
 
   it('archives into a separate list and restores', async () => {
