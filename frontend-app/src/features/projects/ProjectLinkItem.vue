@@ -208,7 +208,7 @@ async function remove(): Promise<void> {
         />
       </span>
     </div>
-    <PassageQuote v-if="passage" :quote="passage.quote" :name="passageNamed" />
+    <PassageQuote v-if="passage" :key="link.target.id" :quote="passage.quote" :name="passageNamed" />
     <p v-if="link.note && !open" class="prks-project-text prks-project-link__note">{{ link.note }}</p>
     <form v-if="open" class="prks-project-form" @submit.prevent="save">
       <PrksChoiceGroup
