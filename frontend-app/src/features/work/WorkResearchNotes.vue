@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onMounted, ref, type ShallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ShallowRef } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 
@@ -17,11 +18,157 @@ const emit = defineEmits<{
 
 const recoveryView = computed(() => (props.recovery ? props.recovery.value : null))
 
+const hasPdf = ref(false)
+const writing = ref(false)
+const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
 
+interface NotesCodeMirror {
+  refresh(): void
+  getScrollInfo(): { top: number; clientHeight: number }
+  cursorCoords(where: null, mode: 'local'): { top: number; bottom: number }
+  scrollIntoView(what: null): void
+  lineAtHeight(height: number, mode: 'local'): number
+  heightAtLine(line: number, mode: 'local'): number
+  scrollTo(x: number | null, y: number): void
+  changeGeneration(): number
+  getCursor(): { line: number; ch: number }
+}
+
+function caretInView(cm: NotesCodeMirror): boolean {
+  const { top, clientHeight } = cm.getScrollInfo()
+  const caret = cm.cursorCoords(null, 'local')
+  return caret.bottom > top && caret.top < top + clientHeight
+}
+
+function notesCodeMirror(): NotesCodeMirror | null {
+  const wrap = field.value?.closest('.work-notes-editor-wrap')
+  return wrap?.querySelector<HTMLElement & { CodeMirror?: NotesCodeMirror }>('.CodeMirror')?.CodeMirror ?? null
+}
+
+// Rewrapping moves every line, so keep the top visible line where it was, at the same
+// fraction of its height. The workspace size does not change when the editor covers
+// the PDF, so its resize observer cannot refresh CodeMirror's line widths.
+interface NotesAnchor { line: number; fraction: number }
+let anchor: NotesAnchor | null = null
+let caretShown = false
+// The browser clamps a scroll the other layout cannot reach, such as the end of a note
+// that fits, and a wider layout can reveal a caret the reader left off screen. Until the
+// reader scrolls, edits or moves the caret, the view they left stays the one to keep.
+interface NotesView { anchor: NotesAnchor; caretShown: boolean; top: number; generation: number; caret: string }
+let placed: NotesView | null = null
+function caretKey(cm: NotesCodeMirror): string {
+  const { line, ch } = cm.getCursor()
+  return `${line}:${ch}`
+}
+watch(writing, () => {
+  const cm = notesCodeMirror()
+  if (!cm) return
+  const top = cm.getScrollInfo().top
+  if (placed && placed.top === top && placed.generation === cm.changeGeneration() && placed.caret === caretKey(cm)) {
+    anchor = placed.anchor
+    caretShown = placed.caretShown
+    return
+  }
+  caretShown = caretInView(cm)
+  const line = cm.lineAtHeight(top, 'local')
+  const start = cm.heightAtLine(line, 'local')
+  const height = cm.heightAtLine(line + 1, 'local') - start
+  anchor = { line, fraction: height > 0 ? (top - start) / height : 0 }
+}, { flush: 'pre' })
+watch(writing, () => {
+  const cm = notesCodeMirror()
+  const kept = anchor
+  anchor = null
+  if (!cm) return
+  cm.refresh()
+  if (!kept) return
+  // A refresh leaves estimated heights. Scrolling measures the lines it renders above
+  // the anchor and moves it, so scroll again until the anchor stays put.
+  for (let pass = 0; pass < 3; pass += 1) {
+    const start = cm.heightAtLine(kept.line, 'local')
+    const height = cm.heightAtLine(kept.line + 1, 'local') - start
+    // scrollTop is whole pixels: rounding down would land on the line above.
+    const target = Math.ceil(start + kept.fraction * height)
+    if (pass > 0 && cm.getScrollInfo().top === target) break
+    cm.scrollTo(null, target)
+  }
+  // The anchor is the top line; the reader editing lower down must keep the caret in view.
+  if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
+  placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
+}, { flush: 'post' })
+
+// Markdown Preview scrolls on its own, so it keeps its top visible block the same way.
+// Lists, quotes and tables rewrap item by item, so the anchor is the innermost block
+// at the top, named by its child index at each level.
+// `gap` keeps a top that sits in the margin above the block.
+interface PreviewAnchor { path: number[]; fraction: number; gap: number }
+let previewAnchor: PreviewAnchor | null = null
+let previewPlaced: { anchor: PreviewAnchor; top: number; generation: number | undefined } | null = null
+function notesPreview(): HTMLElement | null {
+  const wrap = field.value?.closest('.work-notes-editor-wrap')
+  return wrap?.querySelector<HTMLElement>('.editor-preview-active, .editor-preview-active-side') ?? null
+}
+function blockTop(preview: HTMLElement, block: Element): number {
+  return block.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop
+}
+function topBlock(preview: HTMLElement, top: number): { path: number[]; block: Element } | null {
+  const path: number[] = []
+  let block: Element = preview
+  for (;;) {
+    const index = Array.from(block.children).findIndex((el) =>
+      getComputedStyle(el).display !== 'inline' && blockTop(preview, el) + el.getBoundingClientRect().height > top)
+    if (index < 0) break
+    path.push(index)
+    block = block.children[index]
+  }
+  return path.length ? { path, block } : null
+}
+watch(writing, () => {
+  previewAnchor = null
+  const preview = notesPreview()
+  if (!preview) return
+  const top = preview.scrollTop
+  if (previewPlaced && previewPlaced.top === top && previewPlaced.generation === notesCodeMirror()?.changeGeneration()) {
+    previewAnchor = previewPlaced.anchor
+    return
+  }
+  const found = topBlock(preview, top)
+  if (!found) return
+  const height = found.block.getBoundingClientRect().height
+  const into = top - blockTop(preview, found.block)
+  previewAnchor = { path: found.path, fraction: height > 0 && into > 0 ? into / height : 0, gap: Math.min(0, into) }
+}, { flush: 'pre' })
+watch(writing, () => {
+  const kept = previewAnchor
+  previewAnchor = null
+  const preview = notesPreview()
+  if (!kept || !preview) return
+  let block: Element | undefined = preview
+  for (const index of kept.path) block = block?.children[index]
+  if (!block) return
+  preview.scrollTop = Math.ceil(blockTop(preview, block) + kept.fraction * block.getBoundingClientRect().height + kept.gap)
+  previewPlaced = { anchor: kept, top: preview.scrollTop, generation: notesCodeMirror()?.changeGeneration() }
+}, { flush: 'post' })
+
+// A jump into the PDF of this pane, such as a Passage or a [[pdf:…]] link, shows the PDF.
+function revealPdf(event: Event): void {
+  writing.value = false
+  ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
+}
+let workspace: HTMLElement | null = null
+
 onMounted(() => {
+  workspace = field.value?.closest<HTMLElement>('.work-workspace') ?? null
+  hasPdf.value = !!workspace?.querySelector('[data-prks-role="pdf-viewer"]')
+  workspace?.addEventListener('prks:work-pdf-reveal', revealPdf)
+  // Seed once. A reactive value binding would overwrite edits on layout changes.
   if (field.value) field.value.value = props.initialText
+})
+
+onBeforeUnmount(() => {
+  workspace?.removeEventListener('prks:work-pdf-reveal', revealPdf)
 })
 </script>
 
@@ -33,6 +180,19 @@ onMounted(() => {
       </h3>
       <div class="work-notes-pane-header-actions">
         <button
+          v-if="hasPdf"
+          type="button"
+          class="work-notes-toggle-btn work-notes-focus"
+          data-prks-role="work-notes-focus"
+          :aria-label="writingLabel"
+          :title="writingLabel"
+          :data-writing="writing"
+          @click="writing = !writing"
+        >
+          <PrksIcon :name="writing ? 'minimize-2' : 'maximize-2'" size="nav" />
+        </button>
+        <button
+          @click="writing = false"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
@@ -62,7 +222,6 @@ onMounted(() => {
         ref="field"
         :id="notesEditorId"
         data-prks-role="research-notes-editor"
-        :value="initialText"
       ></textarea>
     </div>
   </div>

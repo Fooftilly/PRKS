@@ -193,6 +193,16 @@ class DesignSystemContractTests(unittest.TestCase):
         self.assertIn(".prks-workspace-tabs", text)
         self.assertIn("Local / content tabs", text)
 
+    def test_touch_sizes_apply_whenever_a_touch_pointer_is_available(self):
+        sources = [_CSS, os.path.join(_PROJECT_DIR, "tools", "pdf-viewer", "src", "styles.css")]
+        sources += glob.glob(os.path.join(_PROJECT_DIR, "frontend-app", "src", "**", "*.vue"), recursive=True)
+        primary_only = [
+            os.path.relpath(path, _PROJECT_DIR)
+            for path in sources
+            if re.search(r"@media[^{]*(?<!any-)\(pointer: coarse\)", _read(path))
+        ]
+        self.assertEqual(primary_only, [], "a mouse-first touchscreen needs (any-pointer: coarse)")
+
     def test_canonical_tokens_and_square_radii(self):
         css = _read(_CSS)
         block = _root_token_block(css)
