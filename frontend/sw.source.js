@@ -1211,17 +1211,20 @@
         function bindingWritten(clientId) {
             (bindWaiters.get(clientId) || []).slice().forEach(function (settle) { settle(); });
         }
-        function selectNow(clientId, strict) {
-            return Promise.all([readScopeState(scopeIndexedDB()), liveClientIds('window')]).then(function (parts) {
+        function selectNow(idbFactory, clientId, strict) {
+            return Promise.all([readScopeState(idbFactory), liveClientIds('window')]).then(function (parts) {
                 return { state: parts[0], live: parts[1], name: selectPdfCacheName(parts[0], clientId, parts[1], strict) };
             });
         }
         const pdfCacheName = function (clientId, strict) {
-            return selectNow(clientId, strict).then(function (first) {
+            const idbFactory = scopeIndexedDB();
+            // Without a factory no page can bind, so waiting would only delay the network read.
+            if (!idbFactory) return Promise.resolve(null);
+            return selectNow(idbFactory, clientId, strict).then(function (first) {
                 const unboundPage = !!clientId && first.live.has(clientId) && !first.state.bindings.has(clientId);
                 if (!unboundPage) return first.name;
                 return waitForBinding(clientId).then(function () {
-                    return selectNow(clientId, strict).then(function (again) { return again.name; });
+                    return selectNow(idbFactory, clientId, strict).then(function (again) { return again.name; });
                 });
             });
         };

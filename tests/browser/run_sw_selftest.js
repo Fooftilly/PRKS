@@ -1211,10 +1211,6 @@ async function run() {
         const pdf = 'https://prks.example/api/assets/AS-abc/content?v=0a1b';
         const figure = 'https://prks.example/api/remote-images?url=https%3A%2F%2Fimg.example%2Fa.png&figure=1';
         assert('the figure URL is a note figure', sw.isRemoteFigureRequest('/api/remote-images', figure.slice(figure.indexOf('?'))));
-        assertEq('a managed PDF read reaches the server with storage denied', await read(pdf), 200);
-        assertEq('a note-figure read reaches the server with storage denied', await read(figure), 200);
-        assertEq('both reads went to the network', fetched.filter(function (u) { return u === pdf || u === figure; }).length, 2);
-        assertEq('no scoped cache was opened', (await cacheStorage.keys()).filter(function (n) { return n.indexOf('prks-pdf') === 0; }).length, 0);
         let bound = null;
         listeners.message({
             source: { id: 'page-1' },
@@ -1223,6 +1219,21 @@ async function run() {
         });
         assert('a bind message with storage denied keeps the worker alive until it settles', !!bound);
         await bound;
+        const realSetTimeout = global.setTimeout;
+        const delays = [];
+        global.setTimeout = function (fn, ms) {
+            delays.push(ms);
+            return realSetTimeout(fn, ms);
+        };
+        try {
+            assertEq('a managed PDF read reaches the server with storage denied', await read(pdf), 200);
+            assertEq('a note-figure read reaches the server with storage denied', await read(figure), 200);
+        } finally {
+            global.setTimeout = realSetTimeout;
+        }
+        assertEq('no read waits for a binding that cannot be stored', delays.length, 0);
+        assertEq('both reads went to the network', fetched.filter(function (u) { return u === pdf || u === figure; }).length, 2);
+        assertEq('no scoped cache was opened', (await cacheStorage.keys()).filter(function (n) { return n.indexOf('prks-pdf') === 0; }).length, 0);
     }
 
     /* ---- a waiting worker asked again skips waiting again ---- */
@@ -1334,7 +1345,7 @@ async function run() {
     // IndexedDB only for the scope database: read the page's record, keep each
     // page's binding. No domain data.
     assertEq('sw.js reads its IndexedDB factory in one place', src.split('scope.indexedDB').length - 1, 1);
-    assertEq('sw.js reaches IndexedDB twice, read and bind', src.split('(scopeIndexedDB()').length - 1, 2);
+    assertEq('sw.js reaches IndexedDB twice, select and bind', src.split('scopeIndexedDB()').length - 1, 3);
     assertEq('sw.js opens only the scope database', src.split('idbFactory.open(').length - 1, 1);
     assert('the one open names the scope database at the page version',
         src.indexOf('idbFactory.open(SCOPE_POINTER_DB, SCOPE_POINTER_DB_VERSION)') !== -1);
