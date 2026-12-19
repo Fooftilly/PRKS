@@ -8,7 +8,8 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { isWorkStatus, WORK_STATUSES } from '../../domain/work-status'
 import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
-import { CITATION_STYLES, citationStyleLabel, importedStyles, isCitationStyle, libraryCitationStyle, loadImportedStyles } from '../citations/styles'
+import CitationStyleChoices from '../citations/CitationStyleChoices.vue'
+import { loadImportedStyles } from '../citations/styles'
 import { workMetaGroupFields, type WorkMetaDraft, type WorkMetaField } from './metadata-draft'
 import type { WorkMetadataChrome, WorkMetadataConflict, WorkMetadataGroupChrome } from './metadata-session'
 import WorkConflictChoice from './WorkConflictChoice.vue'
@@ -144,18 +145,6 @@ function onInput(field: WorkMetaField, event: Event): void {
   if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return
   setField(field, target.value)
 }
-
-function onSelect(field: WorkMetaField, event: Event): void {
-  const target = event.target
-  if (target instanceof HTMLSelectElement) setField(field, target.value)
-}
-
-const libraryStyleLabel = computed(() => citationStyleLabel(libraryCitationStyle()))
-/** A Work naming an imported style that is gone (or not listed yet) still shows a choice for it. */
-const unlistedStyle = computed(() => {
-  const value = props.draft.citation_style
-  return value && !isCitationStyle(value) ? value : ''
-})
 
 function chooseStatus(value: string): void {
   if (fieldOff('status')) return
@@ -582,32 +571,19 @@ watch(() => props.draft.doc_type, () => {
       </PrksField>
       </template>
 
-      <PrksField
-        v-slot="{ labelledBy, describedBy }"
-        :label="t('work.meta.citationStyle')"
-        for-id="meta-citation-style"
-        :help="t('work.meta.citationStyleHelp')"
-      >
-      <select
-        id="meta-citation-style"
-        data-prks-work-field="citation_style"
-        :value="draft.citation_style"
-        :disabled="fieldOff('citation_style')"
-        :title="fieldTitle('citation_style')"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-        @change="onSelect('citation_style', $event)"
-        @focus="onFocus('citation_style')"
-        @blur="onBlur('citation_style')"
-      >
-        <option value="">{{ t('work.meta.libraryDefault', { style: libraryStyleLabel }) }}</option>
-        <option v-for="style in CITATION_STYLES" :key="style.id" :value="style.id">{{ style.label }}</option>
-        <optgroup v-if="importedStyles.length" :label="t('work.meta.imported')">
-          <option v-for="style in importedStyles" :key="style.id" :value="style.id">{{ style.label }}</option>
-        </optgroup>
-        <option v-if="unlistedStyle" :value="unlistedStyle" disabled>{{ t('work.meta.unlistedStyle') }}</option>
-      </select>
-      </PrksField>
+      <div class="prks-field">
+        <span class="prks-field__label">{{ t('work.meta.citationStyle') }}</span>
+        <CitationStyleChoices
+          id="meta-citation-style" work data-prks-work-field="citation_style"
+          :value="draft.citation_style" :label="t('work.meta.citationStyle')"
+          :disabled="fieldOff('citation_style')" :title="fieldTitle('citation_style')"
+          aria-describedby="meta-citation-help"
+          @choose="setField('citation_style', $event)"
+          @focusin="onFocus('citation_style')"
+          @focusout="onBlur('citation_style')"
+        />
+        <span id="meta-citation-help" class="prks-field__help">{{ t('work.meta.citationStyleHelp') }}</span>
+      </div>
 
       <div class="meta-row" data-prks-role="work-bib-sync" aria-live="polite">
         <span>{{ statusLine('bib') }}</span>

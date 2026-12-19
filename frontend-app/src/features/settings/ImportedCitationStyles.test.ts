@@ -80,7 +80,7 @@ function closes(): string[] {
 }
 
 function names(wrapper: ReturnType<typeof mount>): string[] {
-  return wrapper.findAll('.prks-setting-row__label').map((row) => row.text())
+  return wrapper.findAll('[data-prks-style-id] label').map((row) => row.text())
 }
 
 describe('ImportedCitationStyles', () => {
@@ -111,9 +111,6 @@ describe('ImportedCitationStyles', () => {
 
   it('reloads a failed style list once without uploading or changing a selection', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
-    const select = document.createElement('select')
-    select.id = 'prks-citation-style'
-    document.body.append(select)
     const wrapper = mount(ImportedCitationStyles, { attachTo: document.body })
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('could not be listed')
@@ -124,7 +121,7 @@ describe('ImportedCitationStyles', () => {
     await flushPromises()
     expect(names(wrapper)).toEqual(['House Style'])
     expect(wrapper.find('#prks-csl-reload').exists()).toBe(false)
-    expect(document.activeElement).toBe(select)
+    expect(document.activeElement).toBe(wrapper.get('#prks-citation-style').element)
     expect(wrapper.emitted('changed')).toBeUndefined()
     expect(calls.slice(beforeReload).map((call) => call.method)).toEqual(['GET'])
     wrapper.unmount()
