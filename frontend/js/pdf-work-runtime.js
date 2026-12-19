@@ -521,6 +521,18 @@
      * The listener does not create a viewer. A foreign editable, including an
      * annotation field, keeps the shortcut.
      */
+    /**
+     * A jump to a place in the PDF must not land behind Notes only. Returns a
+     * promise that resolves once the PDF shows, or null when it already shows.
+     */
+    function prksRevealWorkPdf(ctx) {
+        const workspace = ctx && typeof ctx.query === 'function' ? ctx.query('.work-workspace') : null;
+        if (!workspace) return null;
+        const reveal = new root.CustomEvent('prks:work-pdf-reveal', { detail: { shown: null } });
+        workspace.dispatchEvent(reveal);
+        return reveal.detail.shown;
+    }
+
     function bindPdfSurfaceSearch(ctx, runtime, surface, generation) {
         if (!runtime || runtime._destroyed || typeof runtime.openSearch !== 'function' || !surface) {
             return function () {};
@@ -548,12 +560,19 @@
             if (!prksPdfSearchStill(ctx, generation, runtime)) return;
             if (typeof event.preventDefault === 'function') event.preventDefault();
             if (typeof event.stopPropagation === 'function') event.stopPropagation();
-            runtime.openSearch();
-            if (pdfSearchRole(target) === 'pdf-search-query' && typeof target.select === 'function') {
-                try {
-                    target.select();
-                } catch (_e) {}
-            }
+            const open = function () {
+                if (!prksPdfSearchStill(ctx, generation, runtime)) return;
+                runtime.openSearch();
+                if (pdfSearchRole(target) === 'pdf-search-query' && typeof target.select === 'function') {
+                    try {
+                        target.select();
+                    } catch (_e) {}
+                }
+            };
+            // The field sits in the PDF pane, so Notes only must give way before it takes focus.
+            const shown = prksRevealWorkPdf(ctx);
+            if (shown) shown.then(open);
+            else open();
         }
         // Workspace focus restore focuses the pane's tile, which is outside the surface.
         function onTileKey(event) {
@@ -1262,6 +1281,7 @@
         prksInstallPdfLeaveProbe: prksInstallPdfLeaveProbe,
         prksEmptyPdfAnnotationCache: emptyAnnotationCache,
         prksPdfSearchStill: prksPdfSearchStill,
+        prksRevealWorkPdf: prksRevealWorkPdf,
         bindPdfSurfaceSearch: bindPdfSurfaceSearch,
         prksPdfAnnotationDrawerZoomAction: prksPdfAnnotationDrawerZoomAction,
         prksApplyPdfAnnotationDrawerChrome: prksApplyPdfAnnotationDrawerChrome,

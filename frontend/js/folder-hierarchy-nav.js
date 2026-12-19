@@ -53,7 +53,11 @@
     };
 
     function folderStructureOpsFingerprint(ops) {
-        return (Array.isArray(ops) ? ops : [])
+        // A pending filing can keep an empty Uncategorized listed, so its destination is structure too.
+        const destinations = typeof root.prksPendingWorkFolders === 'function'
+            ? Array.from(new Set(root.prksPendingWorkFolders(ops).values())).filter(Boolean).sort()
+            : [];
+        const structure = (Array.isArray(ops) ? ops : [])
             .filter(function (op) {
                 return (
                     op &&
@@ -67,6 +71,7 @@
             })
             .sort()
             .join('|');
+        return destinations.length ? structure + '#' + destinations.join(',') : structure;
     }
 
     function invalidateHierarchyBase() {
@@ -170,6 +175,10 @@
         return byId;
     }
 
+    function hiddenInLibrary(row, rows) {
+        return typeof root.prksFolderHiddenInLibrary === 'function' && root.prksFolderHiddenInLibrary(row, rows);
+    }
+
     /** Pure: ancestors (root→parent), parent, siblings, children, path parts. */
     function prksFolderHierarchyContext(folderId, rows) {
         const id = folderId == null || folderId === '' ? null : String(folderId);
@@ -193,6 +202,7 @@
         const siblings = list
             .filter(function (row) {
                 if (!row || row.id == null) return false;
+                if (String(row.id) !== id && hiddenInLibrary(row, list)) return false;
                 const pid = row.parent_id == null || row.parent_id === '' ? null : String(row.parent_id);
                 return pid === parentKey;
             })
@@ -278,7 +288,7 @@
         const scored = [];
         for (let i = 0; i < list.length; i++) {
             const row = list[i];
-            if (!row || row.id == null) continue;
+            if (!row || row.id == null || hiddenInLibrary(row, list)) continue;
             const title = String(row.title || T('folders.nav.untitled'));
             const titleLower = title.toLowerCase();
             const path = pathLabelFor(String(row.id), byId, pathCache);
@@ -1171,12 +1181,19 @@
             openOwnerTabId = trigger.getAttribute('data-prks-folder-nav-tab-id') || openOwnerTabId;
             if (Array.isArray(rows)) updateTriggerPath(trigger, { id: openFolderId }, rows);
         }
-        // Never replace a live filter or steal focus during composition or sync.
-        const optionFocused = listboxEl && listboxEl.contains(d.activeElement);
+        // Never replace a live filter. Keep the focused option and the list scroll.
+        const focused = d.activeElement;
+        const picked = !opening && optionEls.indexOf(focused) >= 0 ? focused.dataset.folderId || '' : null;
+        const scrolled = listboxEl ? listboxEl.scrollTop : 0;
         if (opening) renderPanelBody(rows);
-        else renderOptions(listboxEl, rows, !optionFocused);
+        else renderOptions(listboxEl, rows, true);
         positionPanel(trigger, !opening);
-        if (opening || (optionFocused && !optionEls.length)) {
+        const kept = picked ? optionEls.findIndex(el => el.dataset.folderId === picked) : -1;
+        if (kept >= 0) {
+            listboxEl.scrollTop = scrolled;
+            setActiveOption(kept);
+        } else if (opening || picked !== null) {
+            // Enter must not open a folder the user never chose.
             const input = d.getElementById(FILTER_ID);
             if (input) input.focus({ preventScroll: true });
         }
@@ -1381,6 +1398,15 @@
         })();
     }
 
+    /** Paint one Folder detail's band from rows another reader already loaded. */
+    function prksPaintFolderHierarchyNav(container, folder, rows) {
+        const navRoot = findNavRoot(container);
+        if (!navRoot || !folder || folder.id == null || !Array.isArray(rows)) return;
+        const band = navRoot.querySelector('.prks-folder-nav__band') || navRoot;
+        if (String(band.getAttribute('data-prks-folder-nav-current') || '') !== String(folder.id)) return;
+        paintBand(navRoot, folder, rows);
+    }
+
     function prksFolderNavTriggerHtml(folder, rows, options) {
         return crumbHtml(folder, rows, options);
     }
@@ -1409,6 +1435,7 @@
         prksFolderHierarchyFilter: prksFolderHierarchyFilter,
         prksFolderNavTriggerHtml: prksFolderNavTriggerHtml,
         prksMountFolderHierarchyNav: prksMountFolderHierarchyNav,
+        prksPaintFolderHierarchyNav: prksPaintFolderHierarchyNav,
         prksCloseFolderHierarchyNav: closePanel,
         prksFolderHierarchyNavResetForTests: resetForTests,
         /** Load/project folders:index (shared by compact nav + detail tree pane). */

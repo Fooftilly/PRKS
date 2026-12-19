@@ -19,7 +19,7 @@ import logging
 from typing import Any
 
 from backend.api_contract.openapi import openapi_document
-from backend.api_contract.operation import NO_STORE, Operation, Reply, body, error, ok, plain
+from backend.api_contract.operation import Operation, Reply, body, error, ok, plain
 from backend.api_contract.boundary import dump_response, parse_request
 from backend.api_contract.client_errors import ClientErrorLogged, ClientErrorReport
 from backend.api_contract.jobs import JobDiagnostics
@@ -98,7 +98,7 @@ _HTML = "text/html"
 
 
 def api_docs(req: Request) -> Response:
-    return bytes_response(200, API_DOCS_PAGE, _HTML + "; charset=utf-8", [("Cache-Control", "no-store")])
+    return bytes_response(200, API_DOCS_PAGE, _HTML + "; charset=utf-8")
 
 
 _TAG = "diagnostics"
@@ -131,6 +131,6 @@ ROUTES: tuple[Route, ...] = (
     route("GET", "/api/docs", api_docs, contract=Operation(
         "getApiDocs", "The API reference page", "meta",
         {200: ok({"type": "string"}, "An HTML page that renders this document with Swagger UI.",
-                 media_type=_HTML, headers={"Cache-Control": NO_STORE})},
+                 media_type=_HTML)},
         description="Library owner only.")),
 )

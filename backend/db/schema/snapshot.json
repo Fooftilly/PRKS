@@ -399,6 +399,67 @@
       },
       "row_security": true
     },
+    "prks.account_notice_seq": {
+      "cache": 1,
+      "cycle": false,
+      "increment": 1,
+      "kind": "sequence",
+      "max": 9007199254740991,
+      "min": 1,
+      "start": 1,
+      "type": "bigint"
+    },
+    "prks.account_notices": {
+      "columns": [
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "count",
+          "not_null": true,
+          "type": "bigint"
+        },
+        {
+          "name": "first_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "last_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "seq",
+          "not_null": true,
+          "type": "bigint"
+        }
+      ],
+      "constraints": {
+        "account_notices_check": "CHECK (last_at >= first_at)",
+        "account_notices_count_check": "CHECK (count > 0)",
+        "account_notices_count_not_null": "NOT NULL count",
+        "account_notices_first_at_not_null": "NOT NULL first_at",
+        "account_notices_kind_check": "CHECK (kind = ANY (ARRAY['sign_in_failed'::text, 'second_step_missed'::text, 'new_device'::text, 'password_changed'::text, 'password_reset'::text, 'passkey_added'::text, 'passkey_removed'::text, 'passkeys_reset'::text, 'recovery_codes_replaced'::text]))",
+        "account_notices_kind_not_null": "NOT NULL kind",
+        "account_notices_last_at_not_null": "NOT NULL last_at",
+        "account_notices_pkey": "PRIMARY KEY (user_id, kind)",
+        "account_notices_seq_not_null": "NOT NULL seq",
+        "account_notices_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id) ON DELETE CASCADE",
+        "account_notices_user_id_not_null": "NOT NULL user_id"
+      },
+      "indexes": {
+        "account_notices_last_at": "CREATE INDEX account_notices_last_at ON prks.account_notices USING btree (last_at)",
+        "account_notices_pkey": "CREATE UNIQUE INDEX account_notices_pkey ON prks.account_notices USING btree (user_id, kind)"
+      }
+    },
     "prks.account_setup_codes": {
       "columns": [
         {
@@ -4314,6 +4375,11 @@
           "type": "bytea"
         },
         {
+          "name": "set_id",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
           "default": "now()",
           "name": "created_at",
           "not_null": true,
@@ -4325,6 +4391,7 @@
         "recovery_codes_code_sha256_not_null": "NOT NULL code_sha256",
         "recovery_codes_created_at_not_null": "NOT NULL created_at",
         "recovery_codes_pkey": "PRIMARY KEY (user_id, code_sha256)",
+        "recovery_codes_set_id_not_null": "NOT NULL set_id",
         "recovery_codes_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id) ON DELETE CASCADE",
         "recovery_codes_user_id_not_null": "NOT NULL user_id"
       },
@@ -5203,6 +5270,51 @@
         "schema_migrations_pkey": "CREATE UNIQUE INDEX schema_migrations_pkey ON prks.schema_migrations USING btree (version)"
       }
     },
+    "prks.session_ceremonies": {
+      "columns": [
+        {
+          "name": "session_id",
+          "not_null": true,
+          "type": "uuid"
+        },
+        {
+          "name": "purpose",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "challenge",
+          "not_null": true,
+          "type": "bytea"
+        },
+        {
+          "default": "now()",
+          "name": "created_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "expires_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "session_ceremonies_challenge_check": "CHECK (octet_length(challenge) = 32)",
+        "session_ceremonies_challenge_not_null": "NOT NULL challenge",
+        "session_ceremonies_check": "CHECK (expires_at > created_at)",
+        "session_ceremonies_created_at_not_null": "NOT NULL created_at",
+        "session_ceremonies_expires_at_not_null": "NOT NULL expires_at",
+        "session_ceremonies_pkey": "PRIMARY KEY (session_id)",
+        "session_ceremonies_purpose_check": "CHECK (purpose = ANY (ARRAY['step_up'::text, 'add_passkey'::text]))",
+        "session_ceremonies_purpose_not_null": "NOT NULL purpose",
+        "session_ceremonies_session_id_fkey": "FOREIGN KEY (session_id) REFERENCES prks.sessions(id) ON DELETE CASCADE",
+        "session_ceremonies_session_id_not_null": "NOT NULL session_id"
+      },
+      "indexes": {
+        "session_ceremonies_pkey": "CREATE UNIQUE INDEX session_ceremonies_pkey ON prks.session_ceremonies USING btree (session_id)"
+      }
+    },
     "prks.sessions": {
       "columns": [
         {
@@ -5245,6 +5357,11 @@
         },
         {
           "name": "revoked_at",
+          "not_null": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "stepped_up_at",
           "not_null": false,
           "type": "timestamp with time zone"
         }

@@ -287,6 +287,179 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         self.select_option_by_title(page, LIBRARY_NAV_AI)
         self.wait_folder_title(page, LIBRARY_NAV_AI, ids["ai"])
 
+    def _filter_options(self, page):
+        return page.evaluate(
+            """() => [...document.querySelectorAll('#prks-folder-nav-listbox [role="option"] .prks-folder-nav__option-title')]
+                .map(el => el.textContent.trim())"""
+        )
+
+    def test_switcher_filter_keeps_focus_when_a_structure_change_refreshes_it(self):
+        _server, page, ids = self.start()
+        # The creates stay pending, so only they change the structure.
+        page.route("**/api/sync/operations", lambda route: None)
+        self.open_folder(page, ids["research"])
+        self.open_switcher(page)
+        page.fill("#prks-folder-nav-filter", "Eth")
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('#prks-folder-nav-listbox [role=\"option\"]')]"
+            ".some(o => o.textContent.includes('Ethics'))"
+        )
+        old_filter = page.locator("#prks-folder-nav-filter").element_handle()
+        # Another change to the Folder structure refreshes the open switcher.
+        page.evaluate("() => createFolder('Zeta notes', '')")
+        page.wait_for_function("el => !el.isConnected", arg=old_filter)
+        self.assertTrue(page.evaluate("() => document.activeElement?.id === 'prks-folder-nav-filter'"))
+        page.keyboard.type("i")
+        self.assertEqual(page.locator("#prks-folder-nav-filter").input_value(), "Ethi")
+
+    def test_switcher_keeps_the_keyboard_selected_folder_when_a_structure_change_refreshes_it(self):
+        _server, page, ids = self.start()
+        page.set_viewport_size({"width": 820, "height": 760})
+        # The creates stay pending, so only they change the structure.
+        page.route("**/api/sync/operations", lambda route: None)
+        self.open_folder(page, ids["research"])
+        page.evaluate(
+            """async () => {
+                for (let n = 1; n <= 20; n += 1) await createFolder('Entry ' + String(n).padStart(2, '0'), '');
+            }"""
+        )
+        self.open_switcher(page)
+        page.fill("#prks-folder-nav-filter", "e")
+        # Ethics and the Entry folders appear only in the filtered list.
+        page.wait_for_function(
+            """id => !!document.querySelector('#prks-folder-nav-listbox [data-folder-id="' + id + '"]')
+                && document.querySelectorAll('#prks-folder-nav-listbox [role="option"]').length > 20
+                && document.activeElement?.id === 'prks-folder-nav-filter'""",
+            arg=ids["ethics"],
+        )
+        page.evaluate("() => { const list = document.getElementById('prks-folder-nav-listbox'); list.scrollTop = list.scrollHeight; }")
+        page.keyboard.press("ArrowUp")
+        first, picked, scrolled = page.evaluate(
+            """() => [
+                document.querySelector('#prks-folder-nav-listbox [role="option"]').dataset.folderId,
+                document.activeElement.dataset.folderId,
+                document.getElementById('prks-folder-nav-listbox').scrollTop,
+            ]"""
+        )
+        # The refresh would otherwise focus the open Folder or the first match, at the top of the list.
+        self.assertNotIn(picked, (first, ids["research"]))
+        self.assertGreater(scrolled, 0)
+        old_list = page.locator("#prks-folder-nav-listbox").element_handle()
+        page.evaluate("() => createFolder('Qq', '')")
+        page.wait_for_function("el => !el.isConnected", arg=old_list)
+        self.assertEqual(page.evaluate("() => document.activeElement?.dataset.folderId"), picked)
+        self.assertTrue(
+            page.evaluate(
+                """() => {
+                    const row = document.activeElement.getBoundingClientRect();
+                    const list = document.getElementById('prks-folder-nav-listbox').getBoundingClientRect();
+                    return row.top >= list.top && row.bottom <= list.bottom;
+                }"""
+            )
+        )
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "id => location.hash === '#/folders/' + encodeURIComponent(id)", arg=picked
+        )
+
+    def test_switcher_focuses_the_filter_when_a_structure_change_paints_it_first(self):
+        _server, page, ids = self.start()
+        # The create stays pending, so only it changes the structure.
+        page.route("**/api/sync/operations", lambda route: None)
+        self.open_folder(page, ids["research"])
+        self.force_narrow_folder_layout(page)
+        # A first structure change gives the switcher its baseline; only a later change refreshes it.
+        page.evaluate(
+            """() => {
+                const refresh = window.prksRefreshLiveFolderDetailTrees;
+                window.__structureChanges = 0;
+                window.prksRefreshLiveFolderDetailTrees = (...args) => {
+                    window.__structureChanges += 1;
+                    return refresh(...args);
+                };
+                return createFolder('Pp', '');
+            }"""
+        )
+        page.wait_for_function("() => window.__structureChanges > 0")
+        # The switcher's first projection waits, so the refresh after the create paints the panel first.
+        page.evaluate(
+            """() => {
+                const project = window.prksEffectiveFolderRows;
+                window.__held = [];
+                window.prksEffectiveFolderRows = (...args) => {
+                    if (new Error().stack.includes('prksFillFolderDetailTree')) return project(...args);
+                    window.prksEffectiveFolderRows = project;
+                    return new Promise(resolve => window.__held.push(() => project(...args).then(resolve)));
+                };
+            }"""
+        )
+        self.trigger_in(page, ".prks-tile--main").click()
+        page.wait_for_function("() => window.__held.length > 0")
+        page.evaluate("() => createFolder('Qq', '')")
+        page.wait_for_selector("#prks-folder-nav-listbox [role='option']")
+        self.assertTrue(page.evaluate("() => document.activeElement?.id === 'prks-folder-nav-filter'"))
+        page.evaluate("async () => { await Promise.all(window.__held.map(release => release())); }")
+        page.keyboard.type("eth")
+        self.assertEqual(page.locator("#prks-folder-nav-filter").input_value(), "eth")
+        self.assertTrue(page.locator("#prks-folder-nav-panel").is_visible())
+
+    def test_switcher_keeps_the_newest_rows_when_an_older_refresh_lands_last(self):
+        _server, page, ids = self.start()
+        # The creates stay pending, so only they change the structure.
+        page.route("**/api/sync/operations", lambda route: None)
+        self.open_folder(page, ids["research"])
+        self.open_switcher(page)
+        page.fill("#prks-folder-nav-filter", "Eth")
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('#prks-folder-nav-listbox [role=\"option\"]')]"
+            ".some(o => o.textContent.includes('Ethics'))"
+        )
+        # The switcher's catalogue reads wait while held, and then answer with rows that predate Ethics.
+        # The wide tree reads the same catalogue; its reads pass.
+        page.evaluate(
+            """() => {
+                const read = window.prksOfflineListFetch;
+                window.__held = [];
+                window.__holding = true;
+                window.prksOfflineListFetch = (...args) => {
+                    if (!window.__holding || new Error().stack.includes('prksFillFolderDetailTree')) return read(...args);
+                    return new Promise(resolve => {
+                        window.__held.push(() => read(...args).then(result => {
+                            resolve({ ...result, value: (result.value || []).filter(row => row.title !== 'Ethics') });
+                        }));
+                    });
+                };
+            }"""
+        )
+        page.evaluate("() => createFolder('Zeta notes', '')")
+        page.wait_for_function("() => window.__held.length > 0")
+        page.evaluate("() => { window.__holding = false; }")
+        old_list = page.locator("#prks-folder-nav-listbox").element_handle()
+        # A newer change refreshes the switcher with a read that answers first.
+        page.evaluate("() => createFolder('Yotta notes', '')")
+        page.wait_for_function("el => !el.isConnected", arg=old_list)
+        self.assertIn(LIBRARY_NAV_ETHICS, self._filter_options(page))
+        # Every held read answers; its projection and any paint follow before the next task.
+        page.evaluate(
+            """async () => {
+                const project = window.prksEffectiveFolderRows;
+                const projected = [];
+                window.prksEffectiveFolderRows = (...args) => {
+                    const answer = project(...args);
+                    projected.push(answer.catch(() => null));
+                    return answer;
+                };
+                try {
+                    await Promise.all(window.__held.map(release => release()));
+                    await Promise.all(projected);
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                } finally {
+                    window.prksEffectiveFolderRows = project;
+                }
+            }"""
+        )
+        self.assertIn(LIBRARY_NAV_ETHICS, self._filter_options(page))
+
     def test_band_crumb_and_nearby_chip_navigate_without_popover(self):
         """Location crumbs and Nearby chips switch Folders without opening Browse hierarchy."""
         _server, page, ids = self.start()

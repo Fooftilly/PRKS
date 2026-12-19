@@ -49,6 +49,7 @@ from argon2 import PasswordHasher
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.domain.identity import bootstrap_tokens, password_policy, root_pairing, setup_codes
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.setup_codes import IssuedCode
@@ -462,6 +463,6 @@ class SetupPhase:
             bootstrap_tokens.sweep_temporary_token_files(
                 os.path.dirname(path), lambda held: bootstrap_tokens.issued_here(self.db, held)
             )
-        except (RootPairingRefused, OSError):
-            pass  # best effort, as for the CLI
+        except (RootPairingRefused, OSError) as exc:
+            record_privilege_refusal(exc, None, None)  # best effort, as for the CLI
 

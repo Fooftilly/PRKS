@@ -99,6 +99,7 @@ async function fetchPlaylistDetails(id, options) {
  * link: PRKS being unreachable says nothing about the rest of the internet. */
 const PRKS_PLAYLIST_MUTATION_SELECTOR = [
     '#prks-playlist-add-search',
+    '#prks-playlist-add-clear',
     '#prks-playlist-add-results button',
 ].join(', ');
 
@@ -844,6 +845,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
                 div.className = 'result-item';
                 div.textContent = p.title || prksI18n.t('playlists.index.fallbackTitle');
                 div.onmousedown = (ev) => {
+                    if (ev.button !== 0) return;
                     ev.preventDefault();
                     input.value = p.title || '';
                     hidden.value = p.id;
