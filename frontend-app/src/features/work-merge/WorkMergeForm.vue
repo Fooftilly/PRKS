@@ -30,6 +30,7 @@ import {
 } from '../../api/work-merge'
 import { setFieldValue, fieldValue } from '../create-forms/dom'
 import { useInlineCombobox } from '../create-forms/new-file/combobox'
+import { nameFilterKey } from '../name-filter'
 import {
   mergeAnswers,
   mergeDecisions,
@@ -111,7 +112,9 @@ interface TargetOption {
 const targetRows = ref<TargetOption[]>([])
 
 function renderTargets(): void {
-  const query = fieldValue(SEARCH_ID).trim().toLowerCase()
+  const query = fieldValue(SEARCH_ID)
+  const needle = nameFilterKey(query)
+  const idQuery = query.trim().toLowerCase()
   const exact: WorkRow[] = []
   const prefixes: WorkRow[] = []
   const titles: WorkRow[] = []
@@ -120,20 +123,20 @@ function renderTargets(): void {
   const repeated = new Set<string>()
   for (const work of works.value) {
     if (String(work.id) === source.value?.id) continue
-    const title = (work.title || '').trim().toLowerCase()
+    const title = nameFilterKey(work.title || '')
     const id = String(work.id).toLowerCase()
     if (seen.has(title)) repeated.add(title)
     seen.add(title)
-    if (!query || id === query || title === query) exact.push(work)
-    else if (title.startsWith(query)) prefixes.push(work)
-    else if (title.includes(query) || id.includes(query)) titles.push(work)
-    else if (workAuthor(work).toLowerCase().includes(query) || String(work.year ?? '').includes(query)) metadata.push(work)
+    if (!needle || id === idQuery || title === needle) exact.push(work)
+    else if (title.startsWith(needle)) prefixes.push(work)
+    else if (title.includes(needle) || id.includes(idQuery)) titles.push(work)
+    else if (nameFilterKey(workAuthor(work)).includes(needle) || String(work.year ?? '').includes(idQuery)) metadata.push(work)
   }
   // Keep the identifier visible for ambiguous titles, even if a twin falls outside the limit.
   targetRows.value = exact.concat(prefixes, titles, metadata).slice(0, 50).map((work) => {
     const key = String(work.id)
     const label = work.title || key
-    const showId = repeated.has(label.trim().toLowerCase()) || (!!query && key.toLowerCase().includes(query))
+    const showId = repeated.has(nameFilterKey(work.title || '')) || (!!needle && key.toLowerCase().includes(idQuery))
     return { key, label, detail: workDetail(work, showId) }
   })
   targets.shown()

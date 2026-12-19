@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -128,7 +129,8 @@ describe('Merge dialog', () => {
     const partials = Array.from({ length: 52 }, (_, i) => ({ id: 'partial-' + i, title: 'Applied ethics ' + i }))
     const kept = { ...TARGET, linked_authors: 'Spinoza', year: '1677' }
     const prefix = { id: 'prefix', title: 'Ethics revisited', author_text: 'Jan Smith' }
-    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, ...partials, prefix, kept] })
+    const folded = { id: 'folded', title: 'Die Straße', author_text: 'Café Müller' }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, ...partials, prefix, kept, folded] })
     await open()
     const input = document.getElementById('work-merge-target-search') as HTMLInputElement
     const search = async (value: string) => {
@@ -144,6 +146,8 @@ describe('Merge dialog', () => {
     expect(await search('smith')).toEqual([prefix.id])
     expect(await search('spinoza')).toEqual([TARGET.id])
     expect(await search('1677')).toEqual([TARGET.id])
+    expect(await search('DIE STRASSE')).toEqual([folded.id])
+    expect(await search('CAFÉ  MÜLLER')).toEqual([folded.id])
     expect(await search(SOURCE.id)).toEqual([])
     expect(await search(TARGET.id)).toEqual([TARGET.id])
     expect(document.querySelector('.prks-work-merge__detail')?.textContent).toContain(TARGET.id)
