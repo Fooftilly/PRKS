@@ -397,7 +397,8 @@ useDialogLifecycle({
     </ul>
     <p v-if="!needle && activeItems.length > 1" class="prks-workspaces__hint">{{ t('workspaces.cycleHint', { keys: cycleKeys }) }}</p>
 
-    <details v-if="archivedItems.length" :open="!!needle" class="prks-workspaces__archived">
+    <!-- Keyed by the search, so each new search opens Archived again after the user collapsed it. -->
+    <details v-if="archivedItems.length" :key="needle" :open="!!needle" class="prks-workspaces__archived">
       <summary>{{ t('workspaces.archived', { count: archivedItems.length }) }}</summary>
       <ul class="prks-workspaces__list" :aria-label="t('workspaces.archivedList')">
         <li v-for="item in archivedItems" :key="item.id" class="prks-workspaces__row" :data-workspace-id="item.id">

@@ -257,6 +257,28 @@ describe('Workspaces dialog', () => {
     expect(readNamed).toHaveBeenCalledWith('ws-test3')
   })
 
+  it('opens Archived again for a new search after the user collapsed it', async () => {
+    await saveAs('Alpha notes')
+    await saveAs('Alpha')
+    await saveAs('Algebra')
+    button('Archive Alpha notes').click()
+    await flush()
+    const input = document.getElementById('prks-workspace-filter') as HTMLInputElement
+    const search = async (text: string) => {
+      input.value = text
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+    }
+    await search('al')
+    const collapsed = document.querySelector('details')!
+    expect(collapsed.open).toBe(true)
+    collapsed.open = false
+    collapsed.dispatchEvent(new Event('toggle'))
+    await search('alpha')
+    expect(names()).toEqual(['Alpha'])
+    expect(document.querySelector('details')?.open).toBe(true)
+  })
+
   it('folds case and spacing the same way as other name filters', async () => {
     await saveAs('Straße notes')
     await saveAs('Sources')
