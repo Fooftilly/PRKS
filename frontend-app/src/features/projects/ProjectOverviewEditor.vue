@@ -285,7 +285,7 @@ async function save(): Promise<void> {
   outline-offset: -2px;
 }
 [data-field="description"] { min-height: 7rem; }
-@media (pointer: coarse), (max-width: 900px) {
+@media (any-pointer: coarse), (max-width: 900px) {
   .prks-project-form :is(input, textarea) { font-size: max(1rem, 16px); }
   [data-field="title"] { min-height: 44px; }
 }

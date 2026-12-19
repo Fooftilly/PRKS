@@ -1653,8 +1653,12 @@ export interface MessageParams {
   'playlists.detail.cancelRename': never
   'playlists.detail.delete': never
   'playlists.detail.description': never
+  'playlists.detail.earlierPosition': never
   'playlists.detail.empty': never
+  'playlists.detail.laterPosition': never
+  'playlists.detail.move': never
   'playlists.detail.moveDown': never
+  'playlists.detail.moveTo': never
   'playlists.detail.moveUp': never
   'playlists.detail.noVideos': never
   'playlists.detail.notFound': never
@@ -1795,6 +1799,7 @@ export interface MessageParams {
   'processing.saveAndImport': never
   'progress.empty': never
   'progress.files': { count: number }
+  'progress.filter': never
   'progress.pageTitle': { status: string | number }
   'projects.addPassage.pick': never
   'projects.choosePassage': never
@@ -1874,6 +1879,7 @@ export interface MessageParams {
   'projects.question.contrary': never
   'projects.question.deleteConfirm.message': never
   'projects.question.deleteConfirm.title': never
+  'projects.question.finishOrdering': never
   'projects.question.kind': never
   'projects.question.moveDown': never
   'projects.question.moveUp': never
@@ -1881,6 +1887,8 @@ export interface MessageParams {
   'projects.question.notes': never
   'projects.question.openProblemPrompt': never
   'projects.question.related': never
+  'projects.question.reorder': never
+  'projects.question.reorderProblems': never
   'projects.question.resolution': never
   'projects.question.resolutionHelp': never
   'projects.question.state': never
@@ -3266,11 +3274,13 @@ export interface MessageParams {
   'work.surface.noFile': never
   'work.surface.noPdf': never
   'work.surface.notFound': never
+  'work.surface.notesOnly': never
   'work.surface.openLink': never
   'work.surface.reminders': never
   'work.surface.remindersPlaceholder': never
   'work.surface.researchNotes': never
   'work.surface.resize': never
+  'work.surface.restorePdf': never
   'work.surface.untitled': never
   'work.surface.videoPlayer': never
   'workMerge.blocked': never

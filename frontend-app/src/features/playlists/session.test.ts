@@ -84,6 +84,101 @@ const playlist = {
 }
 
 describe('Playlists route surface', () => {
+  it('moves straight to a chosen position without swapping the intervening titles', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = [...playlist.items, { ...playlist.items[0], id: 'W3', title: 'Third' }]
+    window.reorderPlaylist = vi.fn(async () => null)
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    expect(el.querySelector<HTMLButtonElement>('[data-pl-destination="1"]')!.disabled).toBe(true)
+    expect(el.querySelector('[data-pl-position]')).toBeNull()
+    const destination = el.querySelector<HTMLButtonElement>('[data-pl-destination="3"]')!
+    destination.focus()
+    destination.click()
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', ['W2', 'W3', 'W1'])
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-move="W1"]'))
+  })
+
+  it('keeps focus on the moved video after the disabled arrow drops it', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = [...playlist.items, { ...playlist.items[0], id: 'W3', title: 'Third' }]
+    // A busy button is disabled, and a browser then moves focus to the page.
+    window.reorderPlaylist = vi.fn(async () => { (document.activeElement as HTMLElement | null)?.blur(); return null })
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.focus()
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.click()
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenLastCalledWith('PL-1', ['W1', 'W3', 'W2'])
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: [items[0]!, items[2]!, items[1]!] }, editing: true, generation: 1 })
+    await flushView()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-up="W3"]'))
+    el.querySelector<HTMLButtonElement>('[data-pl-up="W3"]')!.click()
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenLastCalledWith('PL-1', ['W3', 'W1', 'W2'])
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: [items[2]!, items[0]!, items[1]!] }, editing: true, generation: 1 })
+    await flushView()
+    expect(document.activeElement).toBe(el.querySelector('[data-pl-down="W3"]'))
+  })
+
+  it('steps or types a destination in a long playlist and commits only on submit', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = Array.from({ length: 11 }, (_, i) => ({ ...playlist.items[0], id: 'W' + (i + 1) }))
+    window.reorderPlaylist = vi.fn(async () => null)
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    const field = el.querySelector<HTMLInputElement>('[data-pl-position]')!
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    const plus = field.nextElementSibling as HTMLButtonElement
+    plus.click()
+    await nextTick()
+    expect(field.value).toBe('2')
+    field.value = '11'
+    field.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(plus.disabled).toBe(true)
+    expect(window.reorderPlaylist).not.toHaveBeenCalled()
+    field.form!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushView()
+    expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', [...items.slice(1).map(item => item.id), 'W1'])
+  })
+
+  it('closes the position picker when its video leaves and stays closed when it returns', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = Array.from({ length: 4 }, (_, i) => ({ ...playlist.items[0], id: 'W' + (i + 1) }))
+    window.reorderPlaylist = vi.fn(async () => null)
+    const show = (rows: typeof items) =>
+      presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: rows }, editing: true, generation: 1 })
+    show(items)
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    expect(el.querySelector('[data-pl-destination]')).not.toBeNull()
+    show(items.slice(1))
+    await flushView()
+    show([...items.slice(1), items[0]!])
+    await flushView()
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    expect(el.querySelector<HTMLButtonElement>('[data-pl-destination="4"]')!.disabled).toBe(true)
+    expect(window.reorderPlaylist).not.toHaveBeenCalled()
+  })
+
   it('matches equivalent Unicode titles without changing their display text', async () => {
     const el = host()
     const navigate = vi.fn()
