@@ -3975,6 +3975,61 @@ class FolderPanelFilingTests(_BrowserE2E):
 
 
 class WorkDetailsPolishTests(_BrowserE2E):
+    @staticmethod
+    def _seed_similar_tags(root):
+        from backend.domain.organization import folder_commands, tag_commands
+        from tests.e2e import fixtures
+
+        ids = seed_library(root)
+        db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+        ctx = fixtures.current_context()
+        for name in ("Annual marsh survey", "Marsh", "Marsh birds", "Straße", "Strasse survey"):
+            tag_commands.create(db.database, ctx, name, "#4868a0")
+        tag_id = tag_commands.create(db.database, ctx, "Wetlands", "#408060")["id"]
+        tag_commands.add_alias(db.database, ctx, tag_id, "Marsh habitat")
+        tag_commands.create(db.database, ctx, "Annual marsh habitat survey", "#4868a0")
+        ids["folder"] = folder_commands.create(db.database, ctx, "Fieldwork", "", None)
+        return ids
+
+    def test_folder_tags_enter_prefers_exact_alias(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["folder"])
+        search = page.locator("#folder-tag-search")
+        search.fill("marsh habitat")
+        results = page.locator("#folder-tag-search-results .result-item")
+        results.first.filter(has_text="Marsh habitat → Wetlands").wait_for()
+        self.assertEqual(page.locator("#folder-tag-search-results .result-item--create").count(), 0)
+        search.press("Enter")
+        page.locator("#folder-panel-tags-list .work-tag-chip", has_text="Wetlands").wait_for()
+
+        search.fill("marsh habitat")
+        results.first.and_(page.locator('[aria-disabled="true"]')).wait_for()
+        search.press("Enter")
+        search.press("ArrowDown")
+        page.locator("#folder-tag-search-results .result-item--active", has_text="Annual marsh habitat survey").wait_for()
+        self.assertEqual(page.locator("#folder-panel-tags-list .work-tag-chip").count(), 1)
+
+    def test_work_tags_enter_prefers_exact_name(self):
+        _server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator("#panel-content").get_by_role("button", name="Manage tags", exact=True).click()
+        search = page.locator("#work-tag-search")
+        search.fill("STRASSE")
+        first = page.locator("#work-tag-search-results .result-item").first
+        first.filter(has_text=re.compile("^Straße$")).wait_for()
+        self.assertEqual(page.locator("#work-tag-search-results .result-item--create").count(), 0)
+        search.press("Escape")
+        search.press("ArrowDown")
+        first.and_(page.locator(".result-item--active")).wait_for()
+        page.locator(".prks-panel-tag-picker .tag-add-shell__clear").click()
+        self.assertTrue(search.evaluate("el => document.activeElement === el && !el.value"))
+
+        search.fill("marsh")
+        first.filter(has_text=re.compile("^Marsh$")).wait_for()
+        self.assertIsNone(search.get_attribute("aria-activedescendant"))
+        search.press("Enter")
+        page.locator("#work-tags-list .work-tag-chip__link", has_text=re.compile("^Marsh$")).wait_for()
+
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
         _server, page, _collector = self._start_app(seed_fn=seed_ux_tour_library)
         _open_work_from_home(page, WORK_A_TITLE)

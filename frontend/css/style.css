@@ -13032,6 +13032,84 @@ button.tag-add-shell__icon:focus-visible {
     color: var(--text-tertiary);
 }
 
+.prks-panel-tag-picker .tag-add-shell__field {
+    min-height: var(--control-height-md);
+    padding-inline: var(--space-sm);
+}
+
+#panel-content .prks-panel-tag-picker .tag-add-shell__input {
+    min-height: var(--control-height-md);
+    padding: 0;
+    border: none;
+    background: transparent;
+    scroll-margin-bottom: 7rem;
+}
+
+.prks-panel-tag-picker .tag-add-shell__clear {
+    width: var(--control-height-md);
+    height: var(--control-height-md);
+    margin-inline-end: calc(-1 * var(--space-sm));
+}
+
+.prks-panel-tag-picker .tag-add-shell__input:is(:placeholder-shown, :disabled) + .tag-add-shell__clear {
+    display: none;
+}
+
+.prks-panel-tag-picker .combobox-results.combobox-results--tag-panel.is-open {
+    /* Five single-line rows and the top rule. Longer names still wrap. */
+    max-height: calc(5 * var(--prks-tag-row) + 1px);
+}
+
+.prks-panel-tag-picker {
+    --prks-tag-row: var(--control-height-md);
+}
+
+.prks-panel-tag-picker .combobox-results .result-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-sm);
+    min-height: var(--prks-tag-row);
+    line-height: var(--line-compact);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.prks-panel-tag-picker .combobox-results .result-item[aria-disabled="true"] {
+    cursor: default;
+    color: var(--text-secondary);
+    background: var(--surface-muted);
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-panel-tag-picker {
+        --prks-tag-row: 44px;
+    }
+
+    .prks-panel-tag-picker .tag-add-shell__field,
+    #panel-content .prks-panel-tag-picker .tag-add-shell__input {
+        min-height: 44px;
+    }
+
+    #panel-content .prks-panel-tag-picker .tag-add-shell__input {
+        font-size: max(1rem, 16px);
+    }
+
+    .prks-panel-tag-picker .tag-add-shell__clear {
+        width: 44px;
+        height: 44px;
+    }
+}
+
+.prks-panel-tag-picker .result-item .prks-icon { flex: none; }
+.prks-panel-tag-picker .prks-tag-enter {
+    margin-inline-start: auto;
+    color: var(--text-secondary);
+}
+.prks-panel-tag-picker .combobox-results:has(.result-item--active) .prks-tag-enter {
+    visibility: hidden;
+}
+
 .tag-add-shell__clear[hidden] {
     display: none !important;
 }
