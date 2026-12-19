@@ -1613,6 +1613,7 @@ describe('Research Projects session', () => {
     expect(row?.textContent).toContain('the devil speaks')
     expect(row?.textContent).toContain('Doktor Faustus')
     expect(row?.textContent).toContain('Page 3 (PDF 5)')
+    expect(row?.querySelector('[data-prks-role="copy-quote"]')?.getAttribute('aria-label')).toBe('Copy quote from Coda')
     delete window.prksReadWorkPassages
     delete window.prksEffectiveWorkPassages
   })
