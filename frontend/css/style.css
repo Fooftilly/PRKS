@@ -2591,8 +2591,8 @@ body.prks-workspace-dragging * {
     opacity: 0.85;
 }
 
-/* A missing browser feature stays for the whole visit; on a narrow ribbon only its icon shows. */
-@media (max-width: 600px) {
+/* A missing browser feature stays for the whole visit; in a narrow main column only its icon shows. */
+@container prks-main (max-width: 720px) {
     .prks-feature-notice__label {
         display: none;
     }

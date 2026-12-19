@@ -1344,6 +1344,52 @@ class OfflineFoundationTests(unittest.TestCase):
         self.assertEqual(page.locator('[data-prks-role="work-identity-editor"]').count(), 1,
                          "the editor still renders; only saving is refused")
 
+    def test_feature_notices_keep_the_ribbon_controls_in_a_narrow_main_column(self):
+        """Both notices leave search and New File usable beside the sidebar and Details."""
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        assert _BROWSER is not None
+        context = _BROWSER.new_context(viewport={"width": 920, "height": 900})
+        self.addCleanup(context.close)
+        context.add_init_script(
+            "delete Navigator.prototype.serviceWorker;"
+            "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
+        )
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        page.wait_for_selector("#sidebar")
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator('[data-prks-missing-feature="service-worker"]').wait_for()
+        page.locator('[data-prks-missing-feature="indexeddb"]').wait_for()
+
+        layout = page.evaluate(
+            """() => {
+                const box = (el) => el ? el.getBoundingClientRect() : null;
+                const shown = (el) => !!el && getComputedStyle(el).display !== 'none' && box(el).width > 0;
+                const center = box(document.querySelector('#prks-top-ribbon .top-ribbon__center'));
+                const inCenter = (el) => {
+                    const r = box(el);
+                    return !!r && r.width > 0 && r.left >= center.left - 0.5 && r.right <= center.right + 0.5;
+                };
+                return {
+                    sidebar: shown(document.getElementById('sidebar')),
+                    details: shown(document.getElementById('right-panel')),
+                    main: box(document.getElementById('main-content')).width,
+                    labels: Array.from(document.querySelectorAll('.prks-feature-notice__label')).map(shown),
+                    search: inCenter(document.getElementById('prks-command-palette-launch')),
+                    newFile: inCenter(document.getElementById('prks-ribbon-new-file')),
+                };
+            }"""
+        )
+        self.assertTrue(layout["sidebar"] and layout["details"], layout)
+        self.assertLessEqual(layout["main"], 720, layout)
+        self.assertEqual(layout["labels"], [False, False], layout)
+        self.assertTrue(layout["search"], layout)
+        self.assertTrue(layout["newFile"], layout)
+
     def test_research_notes_stay_editable_immediately_when_offline(self):
         """Reopening a cached Work offline must leave Research Notes editable
         -- they are durable, not a connectivity-gated PATCH."""
