@@ -15,7 +15,7 @@ and it claims no "Level 2+" and no Level 3. §2.4 gives the counts.
 | Item | Value |
 | --- | --- |
 | Standard | OWASP ASVS 5.0.0 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`, release `v5.0.0_release`). Cite a row as `v5.0.0-<id>`, for example `v5.0.0-6.2.1`. |
-| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. The exceptions E1 to E20 in §4 are proposals until the maintainer accepts each one. |
+| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. An exception in §4 without a recorded acceptance is a proposal until the maintainer accepts it. |
 | Supporting guidance | OWASP Cheat Sheet Series; NIST SP 800-218 (SSDF 1.1); NIST SP 800-63B-4 (identity and sessions); IBM Security and Privacy by Design (lifecycle). Cross-references to OpenCRE, CWE, WSTG and NIST: §8 and `asvs-crosswalk.json` |
 | Assessed commit | Levels 1 and 2: `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master, 2026-12-10, after #1790). Level 3 and the L3 conditions: `1c92d56911cf6abc0c79f0015fbcb3d365df2b9e` (#1825 head, 2026-12-14) |
 | Deployments | D1 to D5 in `threat-model.md` §2. The rows below assume D4 (behind an HTTPS reverse proxy) unless a row says otherwise. |
@@ -625,7 +625,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E17 | 13.3.1 | Backend secrets are files (`*_FILE`, Compose secrets), not a secrets manager. External managers stay optional and write the same files. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only files per service; secrets out of logs, Settings, Git and build artifacts (tested); systemd credentials integration tested in CI; documented lifecycle per secret; rotation tooling for database passwords |
 | E18 | 16.4.2 | The security event file in the data root stays changeable by the PRKS user; a copy it cannot change exists only when the operator forwards the events. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only regular file, opened without links; one retention and budget policy per root; tested TLS forwarding reference for Compose (16.4.3); operator duties for the log server in `docs/security-events.md` "Forwarding" |
 | E19 | 16.4.3 | Forwarding to a separate log server is optional: a deployment without it keeps security events on the host only. **Accepted 2026-12-17 by the maintainer** (§4.1) | Tested TLS forwarding reference for Compose (`migrate`, `web`, `worker`, `admin` lines); events on stderr for Docker or journald; owner-only local file (E18); operator duties in `docs/security-events.md` "Forwarding" |
-| E20 | 3.4.1, 3.4.4, 3.4.6 (D4) | Go's HTTP server inside Caddy answers a request it cannot parse (a malformed head, two `Content-Length` values, an unknown `Transfer-Encoding`, a CR in a field) with a fixed plain-text `400` or `501` before any Caddy configuration runs, so it carries no security header and no HSTS. **Accepted 2026-12-19 by the maintainer** (§4.1) | `text/plain; charset=utf-8` with a fixed message and no request data, so a browser has nothing to render or run; `Connection: close`; a browser that holds HSTS keeps it; PRKS's own parser refusals carry every header (`asgi._own_answer_headers`); `scripts/ci/proxy_check.py` fails if such an answer has any other status, body or header |
+| E20 | 3.4.1, 3.4.4, 3.4.6 (D4) | Go's HTTP server inside Caddy answers a request it cannot parse (a malformed head, two `Content-Length` values, an unknown `Transfer-Encoding`, a CR in a field) with a fixed plain-text `400` or `501` before any Caddy configuration runs, so it carries no security header and no HSTS. **Accepted 2026-12-19 by the maintainer** (§4.1) | `text/plain; charset=utf-8` with a fixed message and no request data: no attacker-controlled or active content; `Connection: close`; a browser that holds HSTS keeps it; PRKS's own parser refusals carry every header (`asgi._own_answer_headers`); `scripts/ci/proxy_check.py` fails if such an answer has any other status, body or header |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -901,13 +901,14 @@ security headers and without HSTS.
 - Scope: the `400` and `501` that Go's HTTP server writes before any Caddy
   configuration runs (a malformed head, two `Content-Length` values, an
   unknown `Transfer-Encoding`, a CR in a field). Every other answer, from
-  PRKS or from Caddy's configuration, carries the headers and HSTS.
+  PRKS or from Caddy's configuration, carries the security headers, and
+  every HTTPS answer also carries HSTS.
 - Justification: no Caddy directive reaches these answers. A fix needs a
   patched Caddy build or another proxy in front of it, which PRKS would then
   have to maintain.
 - Compensating controls: the answer is `text/plain; charset=utf-8` with a
-  fixed message and no request data, so a browser has nothing to render,
-  run or frame; the connection closes after it; a browser that already holds
+  fixed message and no request data: it holds no attacker-controlled or
+  active content; the connection closes after it; a browser that already holds
   HSTS for the host keeps it; a browser sends no such request itself; PRKS's
   own parser refusals carry every header (`asgi._own_answer_headers`);
   `scripts/ci/proxy_check.py` fails deployment validation if such an answer
