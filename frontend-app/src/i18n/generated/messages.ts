@@ -2225,7 +2225,6 @@ export interface MessageParams {
   'settings.export.imported.confirmLabel': never
   'settings.export.imported.confirmMessage': { title: string | number }
   'settings.export.imported.confirmTitle': never
-  'settings.export.imported.delete': never
   'settings.export.imported.deleteNamed': { name: string | number }
   'settings.export.imported.deleting': never
   'settings.export.imported.done': { title: string | number }
@@ -2249,7 +2248,6 @@ export interface MessageParams {
   'settings.export.lookup.isbn': { host: string | number; name: string | number }
   'settings.export.style.heading': never
   'settings.export.style.hint': never
-  'settings.export.style.imported': never
   'settings.export.style.label': never
   'settings.export.style.saveFailed': never
   'settings.export.title': never
