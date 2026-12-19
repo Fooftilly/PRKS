@@ -443,6 +443,33 @@ class StorageTests(unittest.TestCase):
         self.assertGreater(gaps["unread"], 0)
         self.assertFalse(ci_stats.is_complete(gaps))
 
+    def test_collection_stops_when_the_reading_time_is_over(self):
+        runs = [_run(run_id, "e2e-gate.yml", f"2026-12-16T{run_id % 24:02d}:{run_id % 60:02d}:00Z",
+                     head_sha=f"{run_id:040d}", conclusion="failure")
+                for run_id in range(1, 50)]
+        fake = FakeGitHub(runs, {run["id"]: [_job("E2E (1/8)", "failure", "Run tests")] for run in runs})
+        now = {"seconds": 0.0}
+
+        class Slow:
+            usage = types.SimpleNamespace(total=0)
+            reader = types.SimpleNamespace(low=lambda floor: False)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                now["seconds"] += 1
+                self.usage.total += 1
+                return fake.request(method, path, body)
+
+        sent_before_deadline = 30
+        reserved = ci_stats._Reserved(Slow(), 100, deadline=sent_before_deadline,  # type: ignore[arg-type]
+                                      clock=lambda: now["seconds"])
+        records, gaps = collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC),
+                                    ci_stats.JOB_READS["app"], ci_stats.CLASS_READS["app"])
+        self.assertEqual(reserved.reached, "reading time over")
+        self.assertEqual(reserved.usage.total, sent_before_deadline)
+        self.assertEqual(len(records), len(runs))
+        self.assertTrue(any(record["jobs"] for record in records))
+        self.assertGreater(gaps["unread"], 0)
+
     def test_a_run_listing_cut_short_by_the_reserve_stores_no_day(self):
         class Low:
             usage = types.SimpleNamespace(total=0)
@@ -451,14 +478,14 @@ class StorageTests(unittest.TestCase):
             def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
                 raise AssertionError(path)
 
-        with self.assertRaises(ci_stats.QuotaReserve):
+        with self.assertRaises(ci_stats.Stopped):
             collect_day(ci_stats._Reserved(Low(), 100), REPO, DAY,  # type: ignore[arg-type]
                         datetime(2026, 12, 18, 6, tzinfo=UTC), 10, 10)
 
     def test_a_quota_reserve_keeps_the_days_already_collected(self):
         # (call that meets the reserve, whether it was still listing runs, days stored)
-        for stop_at, listing, kept in ((2, True, ["2026-12-08.json"]), (1, True, []),
-                                       (2, False, ["2026-12-08.json", "2026-12-09.json"])):
+        for stop_at, listing, kept in ((2, True, ["2026-12-10.json"]), (1, True, []),
+                                       (2, False, ["2026-12-09.json", "2026-12-10.json"])):
             calls: list[date] = []
 
             def collect(client, repo, day, now, reads, class_reads, calls=calls, stop_at=stop_at,
@@ -466,8 +493,8 @@ class StorageTests(unittest.TestCase):
                 calls.append(day)
                 if len(calls) == stop_at:
                     if listing:
-                        raise ci_stats.QuotaReserve("GET", "actions/runs", 100)
-                    client.reached = True
+                        raise ci_stats.Stopped("GET", "actions/runs", "API quota at its reserve")
+                    client.reached = "API quota at its reserve"
                 return [], NO_GAPS
 
             with self.subTest(stop_at=stop_at, listing=listing), tempfile.TemporaryDirectory() as out, \
@@ -497,13 +524,13 @@ class StorageTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "x"}), \
                 redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(ci_stats.main(["collect", "--out", out, "--day", "2026-12-10", "--days", "3"]), 0)
-            self.assertEqual(sorted(path.name for path in Path(out).rglob("*.json")), ["2026-12-08.json"])
-        self.assertEqual(calls, [date(2026, 12, 8), date(2026, 12, 9)])
+            self.assertEqual(sorted(path.name for path in Path(out).rglob("*.json")), ["2026-12-10.json"])
+        self.assertEqual(calls, [date(2026, 12, 10), date(2026, 12, 9)])
         self.assertIn("API quota spent at 2026-12-09", printed.getvalue())
 
     def test_stored_days_are_skipped(self):
         stored = {day_paths(date(2026, 12, 15))[0]}
-        self.assertEqual(days_to_collect(DAY, 3, stored), [date(2026, 12, 14), DAY])
+        self.assertEqual(days_to_collect(DAY, 3, stored), [DAY, date(2026, 12, 14)])
 
 
 class WorkflowTests(unittest.TestCase):

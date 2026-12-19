@@ -36,9 +36,10 @@ import os
 import statistics
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import Any
 from urllib.parse import quote
 
@@ -81,6 +82,9 @@ CLASS_READS = {"app": 1000, "job": 150}
 # Requests left in the read token's hourly quota when collection stops: the
 # weekly report and the Review-aware CI resume read with the same quota.
 QUOTA_RESERVE = {"app": 1000, "job": 400}
+# Seconds of reading per run. The App token and the collect job both end after one hour,
+# and a job that times out uploads no day.
+COLLECT_SECONDS = 40 * 60
 # A newer run that decides a class (the run that superseded a cancelled run, or
 # a later pass of a failed SHA) starts within this time.
 CONTEXT_SPAN = timedelta(days=3)
@@ -186,31 +190,40 @@ class _Metered:
             self.left -= max(1, after - before) if before is not None and after is not None else 1
 
 
-class QuotaReserve(ApiError):
-    """The shared quota is down to the reserve that other workflows need."""
+class Stopped(ApiError):
+    """Collection stops: the shared quota is down to its reserve, or the run's reading time is over."""
 
-    def __init__(self, method: str, path: str, reserve: int) -> None:
-        super().__init__(0, method, path, f"fewer than {reserve} requests left", kind="budget")
+    def __init__(self, method: str, path: str, reason: str) -> None:
+        super().__init__(0, method, path, reason, kind="budget")
+        self.reason = reason
 
 
 class _Reserved:
-    """A client that sends nothing more once the read token's last answer left fewer than ``reserve``.
+    """A client that sends nothing more once the read token's last answer left fewer than ``reserve``,
+    or once ``deadline`` (a ``clock`` value) passed.
 
     The day being read keeps what it has: its other runs stay unread. A day
     whose run listing is cut short is not stored.
     """
 
-    def __init__(self, client: GitHubClient, reserve: int) -> None:
+    def __init__(self, client: GitHubClient, reserve: int, deadline: float | None = None,
+                 clock: Callable[[], float] = monotonic) -> None:
         self._client = client
         self._reserve = reserve
+        self._deadline = deadline
+        self._clock = clock
         self.reader = client.reader
         self.usage = client.usage
-        self.reached = False
+        self.reached: str | None = None
 
     def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        if self.reached or self._client.reader.low(self._reserve):
-            self.reached = True
-            raise QuotaReserve(method, path, self._reserve)
+        if self.reached is None:
+            if self._client.reader.low(self._reserve):
+                self.reached = "API quota at its reserve"
+            elif self._deadline is not None and self._clock() >= self._deadline:
+                self.reached = "reading time over"
+        if self.reached is not None:
+            raise Stopped(method, path, self.reached)
         return self._client.request(method, path, body)
 
 
@@ -440,7 +453,8 @@ def write_day(out: Path, day: date, records: list[dict[str, Any]], gaps: Mapping
 
 
 def days_to_collect(last: date, count: int, stored: set[str]) -> list[date]:
-    return [day for day in (last - timedelta(days=offset) for offset in range(count - 1, -1, -1))
+    """Missing days, newest first: a run reads about one day, so the newest must not wait behind a backlog."""
+    return [day for day in (last - timedelta(days=offset) for offset in range(count))
             if day_paths(day)[0] not in stored]
 
 
@@ -461,15 +475,15 @@ def main(argv: list[str] | None = None) -> int:
     repo = os.environ["GITHUB_REPOSITORY"]
     client = GitHubClient.from_env(user_agent="prks-ci-stats")
     _, _, credential = github_api.tokens_from_env()
-    reserved = _Reserved(client, QUOTA_RESERVE[credential])
+    reserved = _Reserved(client, QUOTA_RESERVE[credential], monotonic() + COLLECT_SECONDS)
     written = 0
     try:
         for day in days_to_collect(last, args.days, stored):
             try:
                 records, gaps = collect_day(reserved, repo, day, now, JOB_READS[credential],
                                             CLASS_READS[credential])
-            except QuotaReserve:
-                print(f"::warning title=CI statistics::API quota at its reserve while listing {day}; "
+            except Stopped as stop:
+                print(f"::warning title=CI statistics::{stop.reason} while listing {day}; "
                       f"{written} days collected, later days wait for the next run")
                 break
             except ApiError as error:
@@ -482,8 +496,8 @@ def main(argv: list[str] | None = None) -> int:
             write_day(args.out, day, records, gaps)
             written += 1
             print(f"{day}: {len(records)} runs, {'complete' if is_complete(gaps) else f'incomplete {gaps}'}")
-            if reserved.reached:
-                print(f"::warning title=CI statistics::API quota at its reserve at {day}; its unread runs "
+            if reserved.reached is not None:
+                print(f"::warning title=CI statistics::{reserved.reached} at {day}; its unread runs "
                       f"are counted as gaps, later days wait for the next run")
                 break
     finally:

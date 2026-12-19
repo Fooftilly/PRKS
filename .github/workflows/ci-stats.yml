@@ -93,7 +93,7 @@ jobs:
           # Stored days are skipped, so a missed night is collected on the next one.
           DAYS: ${{ inputs.days || '7' }}
         run: |
-          python3 scripts/ci/ci_stats.py collect --out "$RUNNER_TEMP/ci-stats" --days "$DAYS" --stored "$RUNNER_TEMP/stored.txt"
+          python3 -u scripts/ci/ci_stats.py collect --out "$RUNNER_TEMP/ci-stats" --days "$DAYS" --stored "$RUNNER_TEMP/stored.txt"
           if [ -d "$RUNNER_TEMP/ci-stats" ]; then echo "new=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Upload the new days
