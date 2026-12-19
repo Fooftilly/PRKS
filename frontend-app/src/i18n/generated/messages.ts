@@ -743,8 +743,8 @@ export interface MessageParams {
   'editorRecovery.reason.restorable': never
   'editorRecovery.reason.saved': never
   'editorRecovery.reason.tailMissing': never
+  'editorRecovery.review.appendCurrent': never
   'editorRecovery.review.compare': never
-  'editorRecovery.review.completeness': never
   'editorRecovery.review.copyCurrent': never
   'editorRecovery.review.copyEdited': never
   'editorRecovery.review.copyText': never
@@ -763,14 +763,11 @@ export interface MessageParams {
   'editorRecovery.review.dropConfirm': never
   'editorRecovery.review.dropTitle': never
   'editorRecovery.review.empty': never
-  'editorRecovery.review.from': never
   'editorRecovery.review.keepColumn': never
   'editorRecovery.review.keepCurrent': never
   'editorRecovery.review.lastTyped': never
   'editorRecovery.review.leftover': never
-  'editorRecovery.review.length': never
   'editorRecovery.review.recoveredText': never
-  'editorRecovery.review.replace': never
   'editorRecovery.review.replaceBody': never
   'editorRecovery.review.replaceBodyAt': { revision: string | number }
   'editorRecovery.review.replaceConfirm': never

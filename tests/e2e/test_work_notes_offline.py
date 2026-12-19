@@ -930,6 +930,7 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         self.assertIn('Unsaved Research Notes from an earlier session are available.', self.notice(tab).inner_text())
         self.assertEqual(self.editor_text(tab), 'Another device wrote this.')
         self.assertEqual(self.note_rows(tab), [])
+        tab.set_viewport_size({'width': 390, 'height': 844})
         dialog = self.open_review(tab)
         dialog.locator('[data-prks-role="editor-recovery-reason"]', has_text='The note changed after this text was typed').wait_for()
         self.assertEqual(dialog.locator('[data-prks-role="editor-recovery-origin"]').inner_text(), 'A browser tab that was closed')
@@ -937,8 +938,18 @@ class ResearchNotesTabCloseAndReviewTests(_RecoveryPage, unittest.TestCase):
         dialog.locator('[data-prks-role="editor-recovery-compare-btn"]').click()
         self.assertEqual(dialog.locator('[data-prks-role="editor-recovery-current-text"]').input_value(), 'Another device wrote this.')
         self.assertEqual(dialog.locator('[data-prks-role="editor-recovery-chosen-text"]').input_value(), mine)
-        chosen = 'Another device wrote this. ' + mine
-        dialog.locator('[data-prks-role="editor-recovery-chosen-text"]').fill(chosen)
+        dialog.locator('[data-prks-role="editor-recovery-append"]').click()
+        chosen = mine + '\n\nAnother device wrote this.'
+        field = dialog.locator('[data-prks-role="editor-recovery-chosen-text"]')
+        self.assertEqual(field.input_value(), chosen)
+        self.assertTrue(dialog.locator('[data-prks-role="editor-recovery-append"]').is_disabled())
+        field.focus()
+        tab.set_viewport_size({'width': 390, 'height': 432})
+        tab.wait_for_function('''() => {
+            const field = document.querySelector('#recovery-chosen').getBoundingClientRect();
+            const footer = document.querySelector('.editor-recovery-review__actions').getBoundingClientRect();
+            return field.top >= 0 && field.bottom <= footer.top + 1 && footer.bottom <= innerHeight;
+        }''')
         # Nothing is written before the explicit, confirmed choice.
         self.assertEqual(self.note_rows(tab), [])
         # Escape asks before the combined text is dropped; Keep editing keeps it.
