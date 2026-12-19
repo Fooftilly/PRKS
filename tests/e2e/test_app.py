@@ -4456,12 +4456,16 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertAlmostEqual(preview.evaluate(line_top), before, delta=1)
 
     def test_leaving_notes_only_keeps_the_opening_of_a_long_table_cell(self):
-        self._keep_table_cell_opening(24, one_line=False)
+        self._keep_table_note_line(24, line=0, lines=lambda count: count > 1)
+
+    def test_leaving_notes_only_keeps_a_middle_line_of_a_long_table_cell(self):
+        # Three lines centre the page number on the second, so both start at the top edge.
+        self._keep_table_note_line(15, line=1, lines=lambda count: count == 3, gap=0)
 
     def test_leaving_notes_only_keeps_the_opening_of_a_table_row_that_fits_one_line(self):
-        self._keep_table_cell_opening(5, one_line=True)
+        self._keep_table_note_line(5, line=0, lines=lambda count: count == 1)
 
-    def _keep_table_cell_opening(self, repeat, one_line):
+    def _keep_table_note_line(self, repeat, line, lines, gap=4):
         page = self._open_notes()
         page.evaluate(
             """(repeat) => {
@@ -4476,32 +4480,34 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
         preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
         preview.wait_for()
-        opening = """(el) => {
+        self.assertEqual(preview.evaluate("el => el.querySelectorAll('td').length"), 240, "a two-column table")
+        note = """(el) => {
           const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (!node.data.startsWith('Opening ')) continue;
-            const range = document.createRange();
-            range.setStart(node, 0);
-            range.setEnd(node, 1);
-            return range.getClientRects()[0].top - el.getBoundingClientRect().top - el.clientTop;
+            if (node.data.startsWith('Opening ')) return node;
           }
           return null;
         }"""
-        self.assertEqual(preview.evaluate("el => el.querySelectorAll('td').length"), 240, "a two-column table")
-        preview.evaluate("el => { el.scrollTop += (" + opening + ")(el) - 4; }")
-        lines = preview.evaluate(
-            """el => {
-              const cell = [...el.querySelectorAll('td')].find((td) => td.textContent.startsWith('Opening '));
-              const range = document.createRange();
-              range.selectNodeContents(cell);
-              return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
-            }"""
+        char_top = """((el, offset) => {
+          const range = document.createRange();
+          range.setStart(NOTE, offset);
+          range.setEnd(NOTE, offset + 1);
+          return range.getClientRects()[0].top - el.getBoundingClientRect().top - el.clientTop;
+        })""".replace("NOTE", "(" + note + ")(el)")
+        starts = preview.evaluate(
+            "el => { const node = (" + note + ")(el); const top = " + char_top + "; const starts = [0];"
+            " for (let i = 1; i < node.length; i += 1) {"
+            "   if (top(el, i) > top(el, starts[starts.length - 1]) + 1) starts.push(i);"
+            " }"
+            " return starts; }"
         )
-        self.assertEqual(lines == 1, one_line, f"the note spans {lines} lines in Notes only")
-        before = preview.evaluate(opening)
+        self.assertTrue(lines(len(starts)), f"the note spans {len(starts)} lines in Notes only")
+        offset = starts[line]
+        preview.evaluate("(el, offset) => { el.scrollTop += " + char_top + "(el, offset) - " + str(gap) + "; }", offset)
+        before = preview.evaluate("(el, offset) => " + char_top + "(el, offset)", offset)
         page.locator("[data-prks-role='work-notes-focus']").click()
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
-        self.assertAlmostEqual(preview.evaluate(opening), before, delta=1)
+        self.assertAlmostEqual(preview.evaluate("(el, offset) => " + char_top + "(el, offset)", offset), before, delta=1)
 
     def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
         page = self._open_notes()
