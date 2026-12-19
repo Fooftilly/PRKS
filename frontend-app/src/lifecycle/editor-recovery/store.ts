@@ -233,12 +233,6 @@ export interface RecoveryDatabaseProbeOptions {
   name: string
 }
 
-/**
- * Whether the recovery database `name` exists, read only from the browser's
- * database list: `null` (unknown) without a factory, where the browser cannot
- * list databases, or when the listing fails. It never opens, creates or
- * upgrades a database, so a reader can ask without building the runtime.
- */
 /** Reading indexedDB throws SecurityError where the browser denies storage; that is no factory. */
 function defaultIndexedDB(): IDBFactory | null {
   try {
@@ -248,6 +242,12 @@ function defaultIndexedDB(): IDBFactory | null {
   }
 }
 
+/**
+ * Whether the recovery database `name` exists, read only from the browser's
+ * database list: `null` (unknown) without a factory, where the browser cannot
+ * list databases, or when the listing fails. It never opens, creates or
+ * upgrades a database, so a reader can ask without building the runtime.
+ */
 export async function recoveryDatabaseExists(options: RecoveryDatabaseProbeOptions): Promise<boolean | null> {
   const factory = options.indexedDB === undefined ? defaultIndexedDB() : options.indexedDB
   if (!factory || typeof factory.databases !== 'function') return null
