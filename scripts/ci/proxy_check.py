@@ -111,7 +111,7 @@ class Checks:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
             ctx.minimum_version = ctx.maximum_version = version
-        ctx.set_ciphers(f"{ciphers}:@SECLEVEL=0")
+        ctx.set_ciphers(f"{ciphers}:@SECLEVEL=0")  # NOSONAR python:S5547 -- offers weak suites to prove the proxy refuses them
         try:
             with socket.create_connection((self.address, self.https_port), timeout=TIMEOUT) as sock:
                 with ctx.wrap_socket(sock, server_hostname=self.name) as tls:
@@ -253,7 +253,7 @@ def client_offers(ciphers: str) -> bool:
     """Whether this client's OpenSSL can offer a TLS 1.2 suite of CIPHERS."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     try:
-        ctx.set_ciphers(f"{ciphers}:@SECLEVEL=0")
+        ctx.set_ciphers(f"{ciphers}:@SECLEVEL=0")  # NOSONAR python:S5547 -- only lists suites; no connection
     except ssl.SSLError:
         return False
     return any(suite["protocol"] != "TLSv1.3" for suite in ctx.get_ciphers())
@@ -304,7 +304,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--http-port", type=int, default=80)
     args = parser.parse_args(argv)
     checks = Checks(args)
-    getattr(checks, args.phase)()
+    if args.phase == "up":
+        checks.up()
+    else:
+        checks.down()
     if checks.failures:
         print(f"{len(checks.failures)} proxy checks failed", file=sys.stderr)
         return 1
