@@ -16,7 +16,8 @@ const importedId = useId()
 const expanded = ref<'queued' | 'imported' | null>(null)
 const loaded = computed(() => new Set(props.state.items.map(item => item.id)))
 const imported = computed(() => new Map(props.state.imported.map(done => [done.itemId, done.workId])))
-const queued = computed(() => props.state.uploads.filter(note => note.itemId && loaded.value.has(note.itemId)))
+const queued = computed(() => props.state.uploads.filter(note =>
+  note.batch === props.state.uploadBatch && note.itemId && loaded.value.has(note.itemId)))
 const sending = computed(() => props.state.uploads.filter(note => note.state === 'sending'))
 const failed = computed(() => props.state.uploads.filter(note => note.state === 'failed'))
 const errors = computed(() => props.state.items.filter(item => props.state.errors[item.id]))
@@ -31,7 +32,7 @@ const attention = computed(() => failed.value.length + errors.value.length + dup
 const groupUploads = computed(() => queued.value.length > 1)
 const groupImports = computed(() => props.state.imported.length > 3)
 
-watch(() => props.state.uploads, () => {
+watch(() => props.state.uploadBatch, () => {
   if (expanded.value === 'queued') expanded.value = null
 })
 watch(groupUploads, grouped => {

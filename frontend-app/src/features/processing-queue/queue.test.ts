@@ -325,6 +325,7 @@ describe('Processing queue', () => {
       pending.get('b.pdf')!()
       await second
       expect(queue.state.uploads.map((one) => one.state)).toEqual(['done', 'done'])
+      expect(queue.state.uploads.filter(note => note.batch === queue.state.uploadBatch).map(note => note.filename)).toEqual(['b.pdf'])
     })
 
     it('marks the offline caches changed for every import sent, even a failed one', async () => {
