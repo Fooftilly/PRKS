@@ -151,10 +151,25 @@ describe('shared combobox keys', () => {
     const last = box.results.querySelectorAll('.result-item')[2]
     last.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
-    last.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    const move = (x: number) => last.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: 5 }))
+    move(10)
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
+    move(10)
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
+    move(12)
     expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpine')
+    box.results.classList.remove('is-open')
+    box.results.classList.add('hidden')
+    await flush()
+    box.results.classList.remove('hidden')
+    box.results.classList.add('is-open')
+    await flush()
+    key(box.input, 'ArrowDown')
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
+    move(40)
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Alpha')
     key(box.input, 'Enter')
-    expect(box.picked).toEqual(['Alpine'])
+    expect(box.picked).toEqual(['Alpha'])
 
     box.render([{ text: 'Alpha' }])
     await flush()
@@ -165,7 +180,7 @@ describe('shared combobox keys', () => {
     expect(box.input.getAttribute('aria-expanded')).toBe('false')
     expect(box.input.hasAttribute('aria-activedescendant')).toBe(false)
     key(box.input, 'Enter')
-    expect(box.picked).toEqual(['Alpine'])
+    expect(box.picked).toEqual(['Alpha'])
   })
 
   it('ArrowDown opens a closed list and lands on the first real row', async () => {
@@ -229,6 +244,64 @@ describe('shared combobox keys', () => {
     keys.prksComboboxRendered(box.input, keys.prksComboboxRenderEpoch(box.input))
     key(box.input, 'Enter')
     expect(box.picked).toEqual(['Archive'])
+  })
+
+  it('keeps an ArrowDown pressed on a loading list until fresh rows render', async () => {
+    const keys = await loadKeys()
+    const box = harness({ enterCreates: true })
+    keys.prksBindComboboxKeys(box.input, box.results, box.options)
+    box.render([{ text: 'Archive', disabled: true }, { text: 'Atlas', disabled: true }])
+    await flush()
+    key(box.input, 'ArrowDown')
+    expect(box.results.querySelector('.result-item--active')).toBeNull()
+
+    // The fresh render keeps the same row nodes; only the render mark reports it.
+    box.results.querySelectorAll('.result-item').forEach((el) => {
+      el.removeAttribute('aria-disabled')
+      el.addEventListener('mousedown', () => box.picked.push(el.textContent || ''))
+    })
+    keys.prksComboboxRendered(box.input, keys.prksComboboxRenderEpoch(box.input))
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Archive')
+    key(box.input, 'Enter')
+    expect(box.picked).toEqual(['Archive'])
+
+    box.render([{ text: 'Archive', disabled: true }])
+    await flush()
+    key(box.input, 'ArrowDown')
+    box.input.value = 'b'
+    box.input.dispatchEvent(new Event('input', { bubbles: true }))
+    box.render([{ text: 'Bay' }])
+    await flush()
+    expect(box.results.querySelector('.result-item--active')).toBeNull()
+  })
+
+  it('keeps option IDs unique when a new row renders ahead of a kept row', async () => {
+    const keys = await loadKeys()
+    const box = harness()
+    keys.prksBindComboboxKeys(box.input, box.results, box.options)
+    const row = (text: string) => {
+      const el = document.createElement('div')
+      el.className = 'result-item'
+      el.textContent = text
+      el.addEventListener('mousedown', () => box.picked.push(text))
+      return el
+    }
+    const kept = row('Advanced Compilers')
+    box.results.append(kept)
+    box.results.classList.remove('hidden')
+    box.results.classList.add('is-open')
+    await flush()
+    box.results.insertBefore(row('Compilers'), kept)
+    await flush()
+
+    const ids = Array.from(box.results.children, (el) => el.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    key(box.input, 'ArrowDown')
+    key(box.input, 'ArrowDown')
+    const active = box.input.getAttribute('aria-activedescendant') ?? ''
+    expect(document.getElementById(active)?.textContent).toBe('Advanced Compilers')
+    key(box.input, 'Enter')
+    expect(box.picked).toEqual(['Advanced Compilers'])
   })
 
   it('stops observing and listening after unbind', async () => {
