@@ -17,7 +17,10 @@ through session admission:
   they typed.
 - ``POST /api/setup`` ``{"token", "login", "display_name"?, "password",
   "library_name"?}``: runs setup. 200 ``{"state": "ready", "created",
-  "signed_in"}``, with the owner's ``prks_session`` cookie when ``signed_in``.
+  "setup_code"}``: ``setup_code`` is the owner's one-time code, or ``null``
+  (no account was created, or the process has no sign-in). The page hands it
+  to the sign-in page, where the owner registers a passkey; no session
+  exists before that.
   The CSRF rule of every mutation applies (``backend.api.session``).
 - Every other ``/api/`` route: 503 ``setup_pending``.
 
@@ -37,7 +40,8 @@ Once the process serves normally, :func:`handle_after_setup` answers the
 same routes: ``GET`` is ``{"state": "ready", "storage": "fixed"}`` and a
 ``POST`` is 409 ``already_ready``, for any visitor, signed in or not.
 
-Nothing here logs. No reply carries a token, a password or a hash, and only
+Nothing here logs. No reply carries a password or a hash, the only token in
+a reply is the owner's setup code, to the bootstrap token holder, and only
 the storage choice's replies, to the token holder, name a path.
 """
 
@@ -49,8 +53,9 @@ from backend.api.session import (
     ANSWERED,
     HttpRequest,
     Reply,
+    database_unavailable,
     origin_matches,
-    session_cookie,
+    refused_request,
     transport_allowed,
 )
 from backend.domain.identity.errors import RootPairingRefused
@@ -84,8 +89,8 @@ def _error(status: int, error: str, **extra: Any) -> Reply:
 def _state(phase: SetupPhase) -> Reply:
     try:
         return Reply(200, {"state": phase.state(), "storage": phase.storage_choice()})
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc)
 
 
 def _refusal(exc: RootPairingRefused) -> Reply:
@@ -101,8 +106,8 @@ def _refusal(exc: RootPairingRefused) -> Reply:
 
 def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     if not origin_matches(request, phase.settings.public_origin):
-        return _error(403, "origin_not_allowed")
-    data = request.read_json()
+        return refused_request("origin_not_allowed")
+    data = request.read_json(None)
     if data is ANSWERED:
         return None  # the body reader already answered
     try:
@@ -120,20 +125,18 @@ def _complete(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         return _error(409, "setup_busy")
     except RootPairingRefused as exc:
         return _refusal(exc)
-    headers: tuple[tuple[str, str], ...] = ()
-    if done.session is not None:
-        headers = (session_cookie(phase.settings, request, done.session.token.reveal()),)
     return Reply(
         200,
-        {"state": STATE_READY, "created": done.created, "signed_in": done.session is not None},
-        headers,
+        {"state": STATE_READY, "created": done.created,
+         "setup_code": None if done.code is None else done.code.code.reveal(),
+         "setup_code_unavailable": done.code_unavailable},
     )
 
 
 def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     if not origin_matches(request, phase.settings.public_origin):
-        return _error(403, "origin_not_allowed")
-    data = request.read_json()
+        return refused_request("origin_not_allowed")
+    data = request.read_json(None)
     if data is ANSWERED:
         return None
     if not isinstance(data, dict):
@@ -161,15 +164,15 @@ def _choose(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
         return _refusal(exc)
     except StorageRootError as exc:
         return _error(409, "storage_refused", reason=exc.reason, message=exc.message)
-    except DatabaseError:
-        return _UNAVAILABLE
+    except DatabaseError as exc:
+        return database_unavailable(exc)
     return Reply(200, {"folder": chosen.root, "created": chosen.created, "restart_required": True})
 
 
 def handle_setup_phase(phase: SetupPhase, request: HttpRequest) -> Optional[Reply]:
     """Answer an ``/api/`` request of the setup phase; ``None`` when the body reader already answered."""
     if request.method == "POST" and not transport_allowed(phase.settings, request):
-        return _error(403, "https_required")
+        return refused_request("https_required")
     if request.path == SETUP_PATH:
         if request.method in ("GET", "HEAD"):
             return _state(phase)

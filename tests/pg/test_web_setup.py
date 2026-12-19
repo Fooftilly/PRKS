@@ -25,7 +25,9 @@ from typing import Any, Optional
 from unittest import mock
 
 import prks_app
-from backend.domain.identity import bootstrap_tokens, root_pairing, sessions
+from backend.db.errors import DatabaseError
+from backend.domain.identity import bootstrap_tokens, root_pairing, sessions, setup_codes
+from backend.domain.identity.setup_codes import SetupCode
 from backend.domain.identity.web_setup import (
     STATE_BOOTSTRAPPING,
     STATE_READY,
@@ -46,7 +48,9 @@ from backend.storage import root_marker
 from backend.storage.bootstrap_config import BootstrapConfigStore, expect_absent, read_bootstrap_config
 from tests.contract_check import ContractCheck
 from tests.pg.harness import fixture_rows
+from tests.pg.identity_fixtures import ORIGIN, RP
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
+from tests.software_authenticator import SoftwareAuthenticator
 from tests.tls_certificate import rsa_self_signed
 
 
@@ -119,7 +123,7 @@ class AfterSetupTests(unittest.TestCase):
         from backend.api.setup import handle_after_setup
         from backend.web.http import Headers
 
-        def unread() -> object:
+        def unread(_session: object) -> object:
             raise AssertionError("the body is never read after setup")
 
         return handle_after_setup(HttpRequest(
@@ -166,7 +170,7 @@ class SetupTestCase(RootPairingTestCase):
 
 
 class SetupPhaseTests(SetupTestCase):
-    def test_setup_creates_the_owner_library_and_a_session(self) -> None:
+    def test_setup_creates_the_owner_and_a_code_that_registers_the_first_passkey(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name)
         phase = self.phase(name, root)
@@ -179,12 +183,27 @@ class SetupPhaseTests(SetupTestCase):
             "SELECT u.login_name, u.display_name, l.name, m.role FROM prks.library_memberships m "
             "JOIN prks.users u ON u.id = m.user_id JOIN prks.libraries l ON l.id = m.library_id")
         self.assertEqual([tuple(r.values()) for r in owner], [("alice", "alice", "Research", "owner")])
-        assert done.session is not None
-        valid = sessions.resolve_session(self.db(name), done.session.token.reveal())
-        assert valid is not None
-        self.assertEqual(valid.library_id, done.session.library_id)
+        # No session before a passkey: the code is the only way in.
+        self.assertEqual(fixture_rows(self.db(name), "SELECT count(*) AS n FROM prks.sessions"), [{"n": 0}])
+        assert done.code is not None
+        options = setup_codes.passkey_options(self.db(name), done.code.code.reveal(), PASSWORD, RP)
+        assert options.options is not None
+        answer = SoftwareAuthenticator(ORIGIN).create(options.options)
+        spent = setup_codes.set_password(self.db(name), done.code.code.reveal(), PASSWORD, rp=RP,
+                                         passkey=answer)
+        self.assertIs(spent.outcome, setup_codes.SetOutcome.SET)
+        self.assertEqual(fixture_rows(self.db(name), "SELECT count(*) AS n FROM prks.passkeys"), [{"n": 1}])
         # The web process then starts as after a CLI setup.
         self.assertIs(self.start(name, root).status, root_pairing.StartStatus.READY)
+
+    def test_a_loopback_owner_setup_issues_no_code(self) -> None:
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+        phase = self.phase(name, root, settings=self.settings({"PRKS_AUTH": "loopback-owner"}))
+        done = phase.complete(parse_request(body(token.reveal())))
+        self.assertEqual((done.created, done.code, done.code_unavailable), (True, None, False))
+        self.assertEqual(fixture_rows(self.db(name), "SELECT count(*) AS n FROM prks.account_setup_codes"),
+                         [{"n": 0}])
 
     def test_a_wrong_token_writes_nothing_and_is_rate_limited(self) -> None:
         name, root = self.database(), self.new_root()
@@ -233,6 +252,28 @@ class SetupPhaseTests(SetupTestCase):
         lines = [json.loads(record.getMessage()) for record in logs.records]
         self.assertEqual([(line["event"], line["outcome"], line["reason"]) for line in lines],
                          [("setup.complete", "failure", "unavailable")])
+
+    def test_a_token_check_postgresql_refuses_for_privilege_is_also_a_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.db.errors import map_database_error
+        from backend.domain.identity.errors import RootPairingRefused
+
+        cause = psycopg.errors.InsufficientPrivilege()
+        refused = map_database_error(cause)
+        refused.__cause__ = cause
+        name, root = self.database(), self.new_root()
+        token = self.issue(name)
+        phase = self.phase(name, root)
+        with mock.patch.object(self.db(name), "query", side_effect=refused), \
+                self.assertLogs("prks.security", level="INFO") as logs, \
+                self.assertRaises(RootPairingRefused) as caught:
+            phase.complete(parse_request(body(token.reveal())))
+        self.assertEqual(caught.exception.reason, "database_unavailable")
+        lines = [json.loads(record.getMessage()) for record in logs.records]
+        self.assertEqual([(line["event"], line["outcome"], line["reason"]) for line in lines],
+                         [("setup.complete", "failure", "unavailable"),
+                          ("control.refused", "refused", "database_privilege")])
 
     def test_an_expired_token_is_refused(self) -> None:
         name, root = self.database(), self.new_root()
@@ -301,6 +342,37 @@ class SetupPhaseTests(SetupTestCase):
         self.assertFalse(os.path.exists(path))
 
 
+    def test_a_refused_ownership_check_in_the_token_file_sweep_is_one_control_refusal(self) -> None:
+        import psycopg
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        name, root = self.database(), self.new_root()
+        token = bootstrap_tokens.new_token()
+        path = bootstrap_tokens.default_token_file(self.environ)
+        os.makedirs(os.path.dirname(path), mode=0o700)
+        bootstrap_tokens.issue_token(self.db(name), token=token)
+        stray = os.path.join(os.path.dirname(path), f".{bootstrap_tokens.TOKEN_FILE_NAME}.own.tmp")
+        with open(stray, "w", encoding="ascii") as handle:
+            handle.write(token.reveal() + "\n")
+        os.chmod(stray, 0o600)
+        real = bootstrap_tokens.issued_here
+
+        def refused(db: Any, held: Any) -> bool:
+            with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as conn:
+                conn.execute(b"REVOKE SELECT ON prks.bootstrap_tokens FROM prks_runtime")
+            return real(db, held)
+
+        with mock.patch.object(bootstrap_tokens, "issued_here", side_effect=refused), \
+                mock.patch.object(security_events, "record") as record:
+            self.assertTrue(self.phase(name, root).complete(parse_request(body(token.reveal()))).created)
+        refusals = [call for call in record.call_args_list if call.args[0] is Event.CONTROL_REFUSED]
+        self.assertEqual(refusals, [mock.call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                              actor=None, library=None)])
+        self.assertTrue(os.path.exists(stray))
+
+
 class SetupHttpTests(SetupTestCase):
     def serve(self, phase: SetupPhase) -> int:
         # Port 0: the listener itself takes a free port, so nothing can take it first.
@@ -331,6 +403,7 @@ class SetupHttpTests(SetupTestCase):
             response = conn.getresponse()
             raw = response.read()
             self.contract.check_admission(method, path, response.status, response.getheaders(), raw, data)
+            self.contract.check_private_sent(method, path, response.status, response.getheaders())
             got = {k.lower(): v for k, v in response.getheaders()}
             got["set-cookie"] = "\n".join(response.headers.get_all("Set-Cookie") or [])
             return response.status, got, raw
@@ -363,7 +436,7 @@ class SetupHttpTests(SetupTestCase):
         # An untrusted Host is refused before anything else.
         self.assertEqual(self.request(port, "GET", "/api/setup", headers={"Host": "evil.example"})[0], 421)
 
-    def test_browser_setup_signs_the_owner_in(self) -> None:
+    def test_browser_setup_hands_the_owner_a_setup_code(self) -> None:
         name, root = self.database(), self.new_root()
         token = self.issue(name).reveal()
         phase = self.phase(name, root)
@@ -380,11 +453,13 @@ class SetupHttpTests(SetupTestCase):
         self.assertIsNone(self.instance(name))
 
         status, got, headers = self.post(port, body(token))
-        self.assertEqual((status, got), (200, {"state": "ready", "created": True, "signed_in": True}))
-        cookie = headers["set-cookie"]
-        self.assertIn("prks_session=", cookie)
-        self.assertIn("HttpOnly", cookie)
-        self.assertIn("SameSite=Strict", cookie)
+        self.assertEqual((status, sorted(got)), (200, ["created", "setup_code", "setup_code_unavailable", "state"]))
+        self.assertEqual((got["state"], got["created"], got["setup_code_unavailable"]), ("ready", True, False))
+        # The owner's code, for the sign-in page; no session before a passkey.
+        stored = fixture_rows(self.db(name), "SELECT token_sha256 FROM prks.account_setup_codes")
+        self.assertEqual([bytes(r["token_sha256"]) for r in stored], [SetupCode(got["setup_code"]).digest])
+        self.assertEqual(headers.get("set-cookie", ""), "")
+        self.assertEqual(headers.get("cache-control"), "no-store")
         self.assertNotIn(token, json.dumps(got) + json.dumps(headers))
         self.assertTrue(phase.done.is_set())
         status, _, raw = self.request(port, "GET", "/api/setup")
@@ -392,6 +467,18 @@ class SetupHttpTests(SetupTestCase):
         # Nothing opens it again, not even the token that set it up.
         status, got, _ = self.post(port, body(token))
         self.assertEqual((status, got), (409, {"error": "already_ready"}))
+
+    def test_a_failed_code_issue_after_setup_tells_the_owner_to_ask_the_operator(self) -> None:
+        name, root = self.database(), self.new_root()
+        token = self.issue(name).reveal()
+        port = self.serve(self.phase(name, root))
+        with mock.patch.object(setup_codes, "issue_for_new_owner", side_effect=DatabaseError("unavailable", "down", http_status=503)):
+            status, got, headers = self.post(port, body(token))
+        self.assertEqual((status, got), (200, {"state": "ready", "created": True, "setup_code": None,
+                                               "setup_code_unavailable": True}))
+        self.assertEqual(headers.get("set-cookie", ""), "")
+        self.assertEqual(fixture_rows(self.db(name), "SELECT 1 FROM prks.account_setup_codes"), [])
+        self.assertEqual(self.post(port, body(token))[:2], (409, {"error": "already_ready"}))
 
     def test_too_many_wrong_tokens_answer_429(self) -> None:
         name, root = self.database(), self.new_root()
@@ -664,11 +751,14 @@ class WaitingProcessTests(SetupTestCase):
             pass
 
     def test_setup_url(self) -> None:
-        self.assertEqual(prks_app.setup_url("127.0.0.1", 8080, tls=False), "http://127.0.0.1:8080/")
-        self.assertEqual(prks_app.setup_url("127.0.0.1", 8443, tls=True), "https://127.0.0.1:8443/")
+        self.assertEqual(prks_app.setup_url("127.0.0.1", 8080, tls=False), "http://localhost:8080/")
+        self.assertEqual(prks_app.setup_url("127.0.0.1", 8443, tls=True), "https://localhost:8443/")
         self.assertEqual(prks_app.setup_url("0.0.0.0", 8080, tls=False), "http://this computer's address:8080/")  # nosec B104
         self.assertEqual(prks_app.setup_url("::", 8080, tls=False), "http://this computer's address:8080/")
-        self.assertEqual(prks_app.setup_url("::1", 8080, tls=False), "http://[::1]:8080/")
+        self.assertEqual(prks_app.setup_url("::1", 8080, tls=False), "http://localhost:8080/")
+        self.assertEqual(prks_app.setup_url("127.0.0.2", 8080, tls=False), "http://<a host name for 127.0.0.2>:8080/")
+        self.assertEqual(prks_app.setup_url("192.0.2.7", 8080, tls=False), "http://<a host name for 192.0.2.7>:8080/")
+        self.assertEqual(prks_app.setup_url("prks.lan", 8080, tls=False), "http://prks.lan:8080/")
         self.assertEqual(
             prks_app.setup_url("::1", 8080, tls=False, public_origin=("http", "::1", 8080)), "http://[::1]:8080/"
         )

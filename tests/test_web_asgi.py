@@ -8,11 +8,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import http.client
+import json
 import logging
 import os
 import shutil
 import socket
 import ssl
+import subprocess
 import sys
 import tempfile
 import threading
@@ -52,6 +54,23 @@ from tests.tls_certificate import (  # noqa: E402
 def _app(**fields):
     """An App with no Library and no identity: every ``/api/`` request answers 503."""
     return App(bind_host="127.0.0.1", trusted_hosts=frozenset(), **fields)
+
+
+def parse_raw_head(received):
+    head, _, body = received.partition(b"\r\n\r\n")
+    fields = {}
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        fields[name.strip().lower().decode("latin-1")] = value.strip().decode("latin-1")
+    return fields, body
+
+
+def assert_own_answer_headers(case, headers):
+    case.assertEqual(headers.get("cache-control"), "no-store")
+    case.assertEqual(headers.get("connection"), "close")
+    for name, value in dispatch_module.security_headers(sandbox=True):
+        case.assertEqual(headers.get(name.lower()), value)
+    case.assertNotIn("cross-origin-opener-policy", headers)
 
 
 class _Collect(logging.Handler):
@@ -276,16 +295,94 @@ class UvicornTransportTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<html", body.lower())
         self.assertEqual(headers.get("cache-control"), "no-store, max-age=0")
-        status, fallback, _ = self.request("GET", "/no/such/route")
-        self.assertEqual(status, 200)
-        self.assertEqual(fallback, body)
+        self.assertEqual(headers.get("content-type"), "text/html; charset=utf-8")
+        for path in ("/no/such/route", "/works/W-1", "/notes.v2/view"):
+            with self.subTest(path=path):
+                status, fallback, _ = self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertEqual(fallback, body)
+
+    def test_every_alias_of_the_shell_is_sent_no_store(self):
+        for path in ("/index.html", "/%69ndex.html", "/./index.html", "/css/../index.html", "/no/such/route"):
+            with self.subTest(path=path):
+                status, body, headers = self.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertIn(b"<html", body.lower())
+                self.assertEqual(headers.get("cache-control"), "no-store, max-age=0")
+        status, _, headers = self.request("GET", "/css/%73tyle.css")
+        self.assertEqual((status, headers.get("cache-control")), (200, "public, max-age=0, must-revalidate"))
+
+    def test_an_unknown_path_named_like_a_file_is_404_not_the_shell(self):
+        for path in ("/no/such.css", "/api-like/x.js", "/account/settings.png", "/missing.html", "/x.JSON",
+                     "/vendor/missing.pdf", "/vendor/missing.txt", "/vendor/missing.gz", "/js/%6Dissing.md",
+                     "/vendor/missing.js/"):
+            with self.subTest(path=path):
+                status, body, headers = self.request("GET", path)
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"<html", body.lower())
+                self.assertEqual(headers.get("cache-control"), "no-store")
+                self.assertEqual(headers.get("content-security-policy"), dispatch_module.SANDBOXED_POLICY)
+
+    def test_the_service_worker_never_caches_the_shell_under_a_missing_file_name(self):
+        node = shutil.which("node")
+        assert node is not None, "node is required for service worker tests"
+        script = """
+const sw = require(process.argv[1]);
+const puts = [];
+const cache = {
+    put: async function (request) { puts.push(new URL(request.url).pathname); },
+    match: async function () { return undefined; },
+};
+const handlers = sw.createHandlers({
+    pdfCacheName: 'prks-pdf-test',
+    caches: { open: async function () { return cache; } },
+    fetchImpl: function (request) { return fetch(request.url); },
+});
+(async function () {
+    const statuses = {};
+    for (const path of JSON.parse(process.argv[3])) {
+        const res = await handlers.handleStatic(new Request(process.argv[2] + path));
+        statuses[path] = res.status;
+    }
+    process.stdout.write(JSON.stringify({ statuses, puts }));
+})();
+"""
+        paths = ["/vendor/missing.pdf", "/vendor/missing.txt", "/vendor/missing.gz", "/js/missing.js",
+                 "/css/style.css"]
+        proc = subprocess.run(
+            [node, "-e", script, os.path.join(FRONTEND_DIR, "sw.source.js"), f"http://127.0.0.1:{self.port}",
+             json.dumps(paths)],
+            capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        got = json.loads(proc.stdout)
+        self.assertEqual(got["statuses"], {path: 404 for path in paths[:-1]} | {"/css/style.css": 200})
+        self.assertEqual(got["puts"], ["/css/style.css"])
+
+    def test_only_the_file_types_the_frontend_ships_are_served(self):
+        with tempfile.TemporaryDirectory() as frontend:
+            for name, text in (("index.html", "<html>shell"), ("AGENTS.md", "notes"), ("LICENSE", "licence"),
+                               ("tool.py", "import os"), ("archive.gz", "gz"), ("engine.wasm", "wasm")):
+                with open(os.path.join(frontend, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            with mock.patch.object(self.httpd.prks_app, "frontend_dir", frontend):
+                for path in ("/AGENTS.md", "/LICENSE", "/tool.py", "/archive.gz"):
+                    with self.subTest(path=path):
+                        status, body, headers = self.request("GET", path)
+                        self.assertEqual(status, 404)
+                        for forbidden in (b"notes", b"licence", b"import os", b"gz"):
+                            self.assertNotIn(forbidden, body)
+                        self.assertEqual(headers.get("cache-control"), "no-store")
+                status, body, headers = self.request("GET", "/engine.wasm")
+                self.assertEqual((status, body, headers.get("content-type")), (200, b"wasm", "application/wasm"))
+                self.assertEqual(headers.get("cache-control"), "public, max-age=0, must-revalidate")
 
     def test_static_files_carry_type_length_cache_and_last_modified(self):
         for path, content_type, cache in (
             ("/css/", None, None),  # a directory without index.html: 404, never a listing
-            ("/manifest.webmanifest", "application/manifest+json", "public, max-age=3600"),
-            ("/favicon.svg", "image/svg+xml", "public, max-age=604800, immutable"),
-            ("/sw.js", "text/javascript", "no-cache"),
+            ("/manifest.webmanifest", "application/manifest+json; charset=utf-8", "public, max-age=3600"),
+            ("/favicon.svg", "image/svg+xml; charset=utf-8", "public, max-age=604800, immutable"),
+            ("/sw.js", "text/javascript; charset=utf-8", "no-cache"),
+            ("/css/style.css", "text/css; charset=utf-8", "public, max-age=0, must-revalidate"),
         ):
             with self.subTest(path=path):
                 status, body, headers = self.request("GET", path)
@@ -293,6 +390,7 @@ class UvicornTransportTests(unittest.TestCase):
                     self.assertEqual(status, 404)
                     self.assertEqual(headers.get("content-type"), "text/plain; charset=utf-8")
                     self.assertEqual(headers.get("connection"), "close")
+                    self.assertEqual(headers.get("cache-control"), "no-store")
                     continue
                 self.assertEqual(status, 200)
                 self.assertEqual(headers.get("content-type"), content_type)
@@ -388,6 +486,47 @@ class UvicornTransportTests(unittest.TestCase):
                 received += chunk
             sock.close()
             self.assertTrue(ended.wait(3), "the stream kept writing after the client left")
+
+    def test_a_failed_stream_is_logged_with_its_request_account_and_the_next_request_starts_clean(self):
+        from backend.runtime import log_config, security_events
+
+        port = self._start_server(threads=1)
+        lines: list[str] = []
+
+        class Lines(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                lines.append(self.format(record))
+
+        handler = Lines()
+        handler.setFormatter(log_config.OperationalFormatter())
+        logging.getLogger().addHandler(handler)
+        self.addCleanup(logging.getLogger().removeHandler, handler)
+
+        def failing(request):
+            security_events.note_request_actor("U-1A2B", "LIB-3C4D")
+
+            def send(write):
+                raise OSError("PRIVATE_X9Q7")
+
+            return Response(200, [("Content-Type", "application/pdf")], stream=send)
+
+        def probe(request):
+            logging.getLogger("prks.server").error("probe_after_failure")
+            return Response(204, [])
+
+        with mock.patch.object(asgi, "dispatch", failing):
+            with contextlib.suppress(http.client.HTTPException, OSError):
+                self.request("GET", "/stream", port=port)
+        with mock.patch.object(asgi, "dispatch", probe):
+            self.assertEqual(self.request("GET", "/probe", port=port)[0], 204)
+        logged = {json.loads(line)["message"].split(" ", 1)[0]: json.loads(line) for line in lines}
+        failed = logged["http_request_failed"]
+        self.assertEqual((failed["actor"], failed["library"]), ("U-1A2B", "LIB-3C4D"))
+        self.assertRegex(failed["request_id"], r"^[0-9a-f]{12}$")
+        self.assertNotIn("PRIVATE_X9Q7", "\n".join(lines))
+        after = logged["probe_after_failure"]
+        self.assertNotIn("actor", after)
+        self.assertNotEqual(after["request_id"], failed["request_id"])
 
     def test_disconnect_ends_a_stream_whose_request_body_is_unread(self):
         # A GET route never reads its body. Body chunks it leaves unread must
@@ -817,6 +956,33 @@ class UvicornTransportTests(unittest.TestCase):
                 _, _, headers = self.request("GET", path)
                 self.assertNotIn("strict-transport-security", headers)
 
+    def test_a_request_the_parser_refuses_gets_the_security_headers(self):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
+            sock.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\n\r\n")
+            received = b""
+            with contextlib.suppress(OSError):
+                while chunk := sock.recv(4096):
+                    received += chunk
+        head, body = parse_raw_head(received)
+        self.assertTrue(received.startswith(b"HTTP/1.1 400"), received[:40])
+        self.assertEqual(body, b"Invalid HTTP request received.")
+        self.assertNotIn("strict-transport-security", head)
+        assert_own_answer_headers(self, head)
+
+    def test_a_request_that_fails_before_its_answer_gets_a_500_with_the_security_headers(self):
+        with mock.patch.object(asgi, "finalize", side_effect=RuntimeError("synthetic")):
+            status, body, headers = self.request("GET", "/healthz")
+        self.assertEqual(status, 500)
+        self.assertEqual(json.loads(body), {"error": "internal_error"})
+        assert_own_answer_headers(self, headers)
+
+    def test_a_request_whose_thread_cannot_start_gets_a_500_with_the_security_headers(self):
+        with mock.patch.object(asgi._Workers, "submit", side_effect=RuntimeError("can't start new thread")):
+            status, body, headers = self.request("GET", "/healthz")
+        self.assertEqual(status, 500)
+        self.assertEqual(json.loads(body), {"error": "internal_error"})
+        assert_own_answer_headers(self, headers)
+
     def test_a_long_request_target_is_414_not_431(self):
         # The request line counts toward the head as well; it is checked first.
         path = "/healthz?" + "a" * 66000
@@ -937,9 +1103,7 @@ class TlsTransportTests(unittest.TestCase):
                 self.assertEqual(got, status)
                 self.assertEqual(headers.get("strict-transport-security"), dispatch_module.HSTS_VALUE)
 
-    def test_uvicorns_own_parser_400_carries_no_hsts(self):
-        # The documented boundary (docs/https.md): Uvicorn answers a request it
-        # cannot parse before PRKS runs, so that 400 has no HSTS header.
+    def test_a_request_the_parser_refuses_gets_the_security_headers_and_hsts(self):
         raw = socket.create_connection(("127.0.0.1", self.port), timeout=10)
         with client_context(self.cert).wrap_socket(raw, server_hostname="127.0.0.1") as sock:
             sock.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\n\r\n")
@@ -947,9 +1111,10 @@ class TlsTransportTests(unittest.TestCase):
             with contextlib.suppress(OSError):
                 while chunk := sock.recv(4096):
                     received += chunk
-        head = received.split(b"\r\n\r\n", 1)[0].lower()
-        self.assertTrue(head.startswith(b"http/1.1 400"), received[:40])
-        self.assertNotIn(b"strict-transport-security", head)
+        head, _ = parse_raw_head(received)
+        self.assertTrue(received.startswith(b"HTTP/1.1 400"), received[:40])
+        self.assertEqual(head.get("strict-transport-security"), dispatch_module.HSTS_VALUE)
+        assert_own_answer_headers(self, head)
 
     def test_the_busy_answer_carries_the_security_headers_and_hsts_over_tls(self):
         for https, expected in ((True, dispatch_module.HSTS_VALUE.encode("ascii")), (False, None)):
@@ -963,7 +1128,7 @@ class TlsTransportTests(unittest.TestCase):
             with self.subTest(https=https):
                 self.assertEqual(sent[0]["status"], 503)
                 self.assertEqual(headers.get(b"strict-transport-security"), expected)
-                for name, value in dispatch_module.SECURITY_HEADERS:
+                for name, value in dispatch_module.security_headers(sandbox=True):
                     self.assertEqual(headers.get(name.lower().encode("ascii")), value.encode("ascii"))
 
     def test_the_client_sees_the_configured_certificate(self):
@@ -1066,8 +1231,8 @@ class ShutdownTests(unittest.TestCase):
             socket.create_connection(("127.0.0.1", port), timeout=1)
 
 
-    def _serving(self):
-        httpd = server_module.make_server(("127.0.0.1", 0), _app(), HttpServerSettings(2))
+    def _serving(self, threads=2):
+        httpd = server_module.make_server(("127.0.0.1", 0), _app(), HttpServerSettings(threads))
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(httpd.server_close)
@@ -1092,7 +1257,7 @@ class ShutdownTests(unittest.TestCase):
             try:
                 conn.request("GET", "/slow")
                 response = conn.getresponse()
-                result.append((response.status, response.read()))
+                result.append((response.status, response.read(), {k.lower(): v for k, v in response.getheaders()}))
                 return
             except ConnectionRefusedError:
                 time.sleep(0.05)
@@ -1114,7 +1279,7 @@ class ShutdownTests(unittest.TestCase):
             httpd.shutdown()  # waits for serving to end
             took = time.monotonic() - began
             client.join(10)
-        self.assertEqual(result, [(200, b"slow")])
+        self.assertEqual([answer[:2] for answer in result], [(200, b"slow")])
         self.assertGreater(took, 0.5, "the stop did not wait for the request in flight")
         self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
 
@@ -1131,7 +1296,39 @@ class ShutdownTests(unittest.TestCase):
             took = time.monotonic() - began
             client.join(10)
         self.assertLess(took, 4, "the stop waited past its grace for a request")
-        self.assertNotEqual(result, [(200, b"slow")])
+        self.assertEqual(len(result), 1)
+        self.assertIsInstance(result[0], tuple, result[0])
+        status, body, headers = result[0]
+        self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
+        assert_own_answer_headers(self, headers)
+        self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
+
+    def test_a_request_still_queued_when_a_stop_ends_its_grace_gets_the_security_headers(self):
+        started = threading.Event()
+        running: list = []
+        queued: list = []
+        with mock.patch.object(asgi, "GRACEFUL_SHUTDOWN_SECONDS", 1), self._slow_get(started, 5.0):
+            httpd, thread = self._serving(threads=1)
+            port = httpd.server_address[1]
+            first = threading.Thread(target=self._get_slow, args=(port, running))
+            first.start()
+            self.assertTrue(started.wait(5), "the slow request never started")
+            second = threading.Thread(target=self._get_slow, args=(port, queued))
+            second.start()  # waits for the only thread
+            app = httpd.app
+            assert app is not None
+            deadline = time.monotonic() + 5
+            while app.admitted < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(app.admitted, 2, "the second request was not queued")
+            httpd.shutdown()
+            first.join(10)
+            second.join(10)
+        self.assertEqual(len(queued), 1)
+        self.assertIsInstance(queued[0], tuple, queued[0])
+        status, body, headers = queued[0]
+        self.assertEqual((status, json.loads(body)), (500, {"error": "internal_error"}))
+        assert_own_answer_headers(self, headers)
         self.assertFalse(thread.is_alive() and (thread.join(5) or thread.is_alive()))
 
     def test_repeated_servers_leave_no_request_threads_behind(self):

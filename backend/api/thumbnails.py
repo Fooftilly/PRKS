@@ -17,7 +17,7 @@ import logging
 import os
 from typing import Any, Optional
 
-from backend.api_contract.operation import BINARY, Header, Operation, Param, ok, plain
+from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, ok, plain
 from backend.media.derived_cache_publish import publish_derived_cache_bytes
 from backend.media.derived_caches import (
     prks_delete_pdf_thumbnails_for_work_id,
@@ -34,7 +34,7 @@ from backend.storage.objects import (
     StorageObjectError,
     readable_path,
 )
-from backend.web.http import Request, Response, bytes_response, error_response
+from backend.web.http import Request, Response, attachment, bytes_response, error_response
 from backend.web.routing import route
 
 LOGGER = logging.getLogger("prks.server")
@@ -169,15 +169,14 @@ def thumbnail(req: Request) -> Response:
 
 
 def _image(body: bytes, mime: str) -> Response:
-    return bytes_response(200, body, mime, [("Cache-Control", "public, max-age=86400")])
+    return bytes_response(200, body, mime, [attachment("thumbnail." + mime.removeprefix("image/"))])
 
 
 ROUTES = (
     route("GET", "/api/works/{work_id}/thumbnail", thumbnail, contract=Operation(
         "getWorkThumbnail", "A card-sized render of a page of the Work's PDF", "works",
         {200: ok(BINARY, "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
-                 media_type=("image/webp", "image/jpeg", "image/png"),
-                 headers={"Cache-Control": Header("public, max-age=86400")}),
+                 media_type=("image/webp", "image/jpeg", "image/png"), headers=ATTACHMENT),
          404: plain("No such Work, no managed PDF, or the page cannot be rendered.")},
         params=(Param("page", schema={"type": "string"},
                       description="1-based page; else the Work's thumbnail page, else 1. "
