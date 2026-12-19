@@ -45,6 +45,7 @@ from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.db.testing_guard import TestingDatabaseRefused, prove_testing_database
 from backend.domain.identity import bootstrap_tokens, passwords, root_pairing, sessions
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.login import warm_dummy_hash
 from backend.domain.identity.login_limiter import LoginLimits, TrustedProxies
@@ -279,6 +280,7 @@ def bootstrap_testing_instance(
     try:
         prove_testing_database(db.config.conninfo)
     except TestingDatabaseRefused as exc:
+        record_privilege_refusal(exc, None, None)
         raise RootPairingRefused(exc.reason, exc.message) from None
     owner = root_pairing.OwnerSpec(
         login_name=TESTING_OWNER_LOGIN,
@@ -351,7 +353,8 @@ def start_web_identity(
         return auth
     try:
         owner = auth.loopback_session()
-    except DatabaseError:
+    except DatabaseError as exc:
+        record_privilege_refusal(exc, None, libraries[0]["id"])
         owner = None
     if owner is None:
         raise RootPairingRefused(

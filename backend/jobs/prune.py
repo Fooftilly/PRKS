@@ -1,7 +1,7 @@
 """The ``jobs.prune`` maintenance job (``docs/postgresql-architecture.md`` §12.1; L-J-1 #627).
 
 Deletes ``succeeded`` and ``cancelled`` jobs that finished more than
-:data:`RETENTION` ago. ``failed`` jobs stay until dismissed, and ``queued``
+:data:`RETENTION` ago. ``failed`` jobs stay (no command dismisses them), and ``queued``
 or ``running`` ones are never touched. Cancelled rows are history like
 succeeded ones (a queued twin did the work, or a restore superseded it), so
 they are pruned too rather than kept forever.

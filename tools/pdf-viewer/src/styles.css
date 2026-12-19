@@ -560,7 +560,7 @@
     color: var(--text-tertiary, #64748b);
 }
 
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
     .prks-pdf-outline__row {
         min-height: 40px;
     }

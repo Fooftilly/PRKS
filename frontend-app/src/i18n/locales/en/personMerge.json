@@ -1,5 +1,6 @@
 {
   "title": "Merge into another person",
+  "pickSource": "Merge {{person}} into…",
   "intro": "Merge {{person}} into another person. Their credits, groups and names move there, and this person goes away. Links to them open the person you keep.",
   "thisPerson": "this person",
   "keep": "Person to keep",
