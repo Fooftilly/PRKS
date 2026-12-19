@@ -1303,7 +1303,18 @@ class OfflineFoundationTests(unittest.TestCase):
             " get() { throw new DOMException('storage denied', 'SecurityError'); } }); }"
         )
 
-    def _check_online_without_indexeddb(self, init_script, signed_out=False):
+    def test_signed_out_page_signs_in_when_storage_and_the_service_worker_are_denied(self):
+        """Reading navigator.serviceWorker can throw too; sign-in still opens and both notices show."""
+        self._check_online_without_indexeddb(
+            "Object.defineProperty(window, 'indexedDB', { configurable: true,"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } });"
+            "Object.defineProperty(Navigator.prototype, 'serviceWorker', { configurable: true,"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } });",
+            signed_out=True,
+            worker_denied=True,
+        )
+
+    def _check_online_without_indexeddb(self, init_script, signed_out=False, worker_denied=False):
         server = AppServer(seed_fn=seed_library, auth="session" if signed_out else None)
         self.addCleanup(server.stop_later)
         server.start()
@@ -1342,9 +1353,12 @@ class OfflineFoundationTests(unittest.TestCase):
         notice.wait_for()
         self.assertEqual(notice.locator(".prks-feature-notice__label").inner_text(), "Edits cannot be saved")
         self.assertIn("You can read your Library", notice.get_attribute("title") or "")
-        page.evaluate("() => { navigator.serviceWorker.ready.then(() => { window.__prksTestWorkerReady = true; }); }")
-        page.wait_for_function("() => window.__prksTestWorkerReady === true", timeout=20000)
-        self.assertEqual(page.locator('[data-prks-missing-feature="service-worker"]').count(), 0)
+        if worker_denied:
+            page.locator('[data-prks-missing-feature="service-worker"]').wait_for()
+        else:
+            page.evaluate("() => { navigator.serviceWorker.ready.then(() => { window.__prksTestWorkerReady = true; }); }")
+            page.wait_for_function("() => window.__prksTestWorkerReady === true", timeout=20000)
+            self.assertEqual(page.locator('[data-prks-missing-feature="service-worker"]').count(), 0)
         available = page.evaluate(
             """() => (typeof prksOfflineDiagnostics === 'function'
                 ? prksOfflineDiagnostics().then(d => d.available)
