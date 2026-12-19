@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -141,7 +142,8 @@ describe('Person merge dialog', () => {
       id: 'partial-' + i, first_name: 'Immanuel', last_name: 'Kant ' + i,
     }))
     const alias = { id: 'alias', first_name: 'Emmanuel', last_name: 'K.', aliases: 'E. K., Immanuel Kant' }
-    stubs().prksOfflinePeopleFetch = async () => ({ value: [SOURCE, ...partials, alias, TARGET] })
+    const folded = { id: 'folded', first_name: 'Anna', last_name: 'Weg', aliases: 'Straße' }
+    stubs().prksOfflinePeopleFetch = async () => ({ value: [SOURCE, ...partials, alias, TARGET, folded] })
     await open()
     const input = document.getElementById('person-merge-target-search') as HTMLInputElement
     const search = async (text: string) => {
@@ -156,6 +158,8 @@ describe('Person merge dialog', () => {
     expect(await search(SOURCE.id)).toEqual([])
     expect(await search(TARGET.id)).toEqual([TARGET.id])
     expect((await search(''))[0]).toBe('partial-0')
+    expect(await search('STRASSE')).toEqual(['folded'])
+    expect(await search('E. K.')).toEqual(['alias'])
     expect(confirm().disabled).toBe(true)
   })
 

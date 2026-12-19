@@ -27,6 +27,7 @@ import {
 } from '../../api/person-merge'
 import { setFieldValue, fieldValue } from '../create-forms/dom'
 import { useInlineCombobox } from '../create-forms/new-file/combobox'
+import { nameFilterKey } from '../name-filter'
 import {
   mergeRefusalMessage,
   mergeSummary,
@@ -94,7 +95,9 @@ const targetRows = ref<TargetOption[]>([])
 
 function renderTargets(): void {
   if (busy.value) return
-  const query = fieldValue(SEARCH_ID).trim().toLowerCase()
+  const query = fieldValue(SEARCH_ID)
+  const needle = nameFilterKey(query)
+  const idQuery = query.trim().toLowerCase()
   // Rank before limiting, preserving directory order within each group.
   const exact: PersonMergeRow[] = []
   const aliases: PersonMergeRow[] = []
@@ -102,13 +105,13 @@ function renderTargets(): void {
   const others: PersonMergeRow[] = []
   for (const row of people.value) {
     if (row.id === source.value?.id) continue
-    const name = personName(row).toLowerCase()
+    const name = nameFilterKey(personName(row))
     const id = row.id.toLowerCase()
-    const alternate = (row.aliases || '').toLowerCase()
-    if (!query || id === query || name === query) exact.push(row)
-    else if (alternate.split(',').some(alias => alias.trim() === query)) aliases.push(row)
-    else if (name.startsWith(query)) prefixes.push(row)
-    else if ((name + ' ' + alternate).includes(query) || id.includes(query)) others.push(row)
+    const alternates = (row.aliases || '').split(',').map(nameFilterKey).filter(Boolean)
+    if (!needle || id === idQuery || name === needle) exact.push(row)
+    else if (alternates.includes(needle)) aliases.push(row)
+    else if (name.startsWith(needle)) prefixes.push(row)
+    else if (name.includes(needle) || alternates.some(alias => alias.includes(needle)) || id.includes(idQuery)) others.push(row)
   }
   targetRows.value = exact.concat(aliases, prefixes, others).slice(0, 50)
     .map((row) => ({ key: row.id, label: personName(row) || row.id, detail: personDetail(row) }))
@@ -412,9 +415,14 @@ defineExpose({ openFor, prepare, loadPreview })
   flex-direction: column;
   justify-content: center;
   align-items: stretch;
-  min-height: 44px;
   gap: 2px;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+  .prks-work-merge .person-merge-option {
+    min-height: 44px;
+  }
 }
 
 .person-merge-option .prks-work-merge__label {
