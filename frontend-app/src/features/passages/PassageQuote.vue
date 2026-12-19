@@ -22,24 +22,24 @@ const hit = computed(() => {
 })
 const truncatedHit = computed(() => hit.value && hit.value.before + hit.value.text + hit.value.after !== props.quote)
 const expanded = ref(false)
-const feedback = ref('')
+const copied = ref<boolean | null>(null)
 let timer: number | undefined
 let attempt = 0
 
 async function copyQuote(): Promise<void> {
   const current = ++attempt
   window.clearTimeout(timer)
-  feedback.value = ''
+  copied.value = null
   try {
     if (!window.prksCopyTextToClipboard) throw new Error('clipboard unavailable')
     await window.prksCopyTextToClipboard(props.quote)
     if (current !== attempt) return
-    feedback.value = t('common.status.copied')
+    copied.value = true
   } catch {
     if (current !== attempt) return
-    feedback.value = t('common.status.copyFailed')
+    copied.value = false
   }
-  timer = window.setTimeout(() => { feedback.value = '' }, 3000)
+  timer = window.setTimeout(() => { copied.value = null }, 3000)
 }
 
 onBeforeUnmount(() => {
@@ -68,7 +68,9 @@ onBeforeUnmount(() => {
       <template v-if="hit">{{ hit.before }}<mark>{{ hit.text }}</mark>{{ hit.after }}</template>
       <template v-else>{{ preview }}</template>
     </blockquote>
-    <span aria-live="polite" class="meta-row">{{ feedback }}</span>
+    <span aria-live="polite" class="meta-row">{{
+      copied === null ? '' : copied ? t('common.status.copied') : t('common.status.copyFailed')
+    }}</span>
   </div>
 </template>
 
