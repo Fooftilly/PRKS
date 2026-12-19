@@ -7,7 +7,7 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
-import { filterNames, indexName } from '../name-filter'
+import { filterNames, indexName, nameRank } from '../name-filter'
 import { playlistItemCountLabel, playlistTitleText } from './format'
 import { playlistIntentsKey } from './intents'
 import type { PlaylistIndexProjection } from './projection'
@@ -29,10 +29,7 @@ const rows = computed(() => items.value.map(item => {
 const results = computed(() => {
   const { matches, needle } = filterNames(rows.value, query.value)
   if (!needle) return { matches, needle }
-  // Preserve the directory order within exact, partial and description hits.
-  const rank = ({ row, matchedAlias }: (typeof matches)[number]) =>
-    matchedAlias ? 2 : row.nameKey === needle ? 0 : 1
-  return { needle, matches: matches.sort((a, b) => rank(a) - rank(b)) }
+  return { needle, matches: matches.sort((a, b) => nameRank(a.row.nameKey, needle) - nameRank(b.row.nameKey, needle)) }
 })
 
 function openMatch(): void {

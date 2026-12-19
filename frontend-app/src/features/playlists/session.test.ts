@@ -212,16 +212,17 @@ describe('Playlists route surface', () => {
         { id: 'PL-1', title: 'Methods', description: 'Notes '.repeat(50) + 'Tides at the pier' },
         { id: 'PL-2', title: 'Rising tides' },
         { id: 'PL-3', title: 'Tides' },
+        { id: 'PL-4', title: 'Tides at dawn' },
       ],
     })
     const search = el.querySelector<HTMLInputElement>('#prks-playlists-search')!
     const titles = () => [...el.querySelectorAll('.playlists-page__name')].map(row => row.textContent)
-    expect(titles()).toEqual(['Methods', 'Rising tides', 'Tides'])
+    expect(titles()).toEqual(['Methods', 'Rising tides', 'Tides', 'Tides at dawn'])
     for (const term of ['TIDES', 'pier']) {
       search.value = term
       search.dispatchEvent(new Event('input'))
       await nextTick()
-      if (term === 'TIDES') expect(titles()).toEqual(['Tides', 'Rising tides', 'Methods'])
+      if (term === 'TIDES') expect(titles()).toEqual(['Tides', 'Tides at dawn', 'Rising tides', 'Methods'])
       expect(el.querySelector('.playlist-summary .meta-row')?.textContent).toContain('Tides at the pier')
       search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
     }
