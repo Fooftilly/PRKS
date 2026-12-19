@@ -119,6 +119,10 @@ function caretAt(preview: HTMLElement, x: number, y: number): { node: Node; offs
   const offset = caret ? caret.offset : range?.startOffset ?? 0
   return node && preview.contains(node) ? { node, offset } : null
 }
+function positionElement(node: Node, offset: number): Element | null {
+  const target = node.childNodes[offset] ?? node
+  return target instanceof Element ? target : target.parentElement
+}
 function lineTop(node: Node, offset: number): number | null {
   if (node instanceof Text) {
     const range = document.createRange()
@@ -126,8 +130,7 @@ function lineTop(node: Node, offset: number): number | null {
     range.setEnd(node, Math.min(offset + 1, node.length))
     return range.getClientRects()[0]?.top ?? null
   }
-  const target = node.childNodes[offset] ?? node
-  return (target instanceof Element ? target : target.parentElement)?.getBoundingClientRect().top ?? null
+  return positionElement(node, offset)?.getBoundingClientRect().top ?? null
 }
 // Probe across the width: table cells side by side put different lines under the left edge.
 const PROBES = 8
@@ -140,11 +143,27 @@ function topPosition(preview: HTMLElement): PreviewAnchor | null {
   let best: PreviewAnchor | null = null
   for (let probe = 0; probe < PROBES; probe += 1) {
     const at = caretAt(preview, left + 1 + (width - 2) * probe / PROBES, top + 1)
-    const line = at && lineTop(at.node, at.offset)
+    // A probe between blocks lands on the preview itself, whose top is no line.
+    const line = at && !(at.node instanceof Text) && positionElement(at.node, at.offset) === preview ? null
+      : at && lineTop(at.node, at.offset)
     if (!at || line == null) continue
     if (!best || Math.abs(line - top) < Math.abs(best.delta)) best = { ...at, delta: line - top }
   }
-  return best
+  return best && (rowOpening(best, top) ?? best)
+}
+// Cells rewrap to different heights and centre their content, so a row whose cells all start
+// on the top line keeps the row's own top instead of the line of one cell.
+function rowOpening(at: PreviewAnchor, top: number): PreviewAnchor | null {
+  const row = positionElement(at.node, at.offset)?.closest('tr')
+  if (!row?.parentNode) return null
+  const line = top + at.delta
+  for (const cell of Array.from(row.cells)) {
+    const range = document.createRange()
+    range.selectNodeContents(cell)
+    if (range.getClientRects().length && range.getBoundingClientRect().top < line - 1) return null
+  }
+  const offset = Array.prototype.indexOf.call(row.parentNode.childNodes, row)
+  return { node: row.parentNode, offset, delta: row.getBoundingClientRect().top - top }
 }
 watch(writing, () => {
   previewAnchor = null
