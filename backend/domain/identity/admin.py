@@ -17,7 +17,14 @@ replaces any earlier one (:func:`members.operator_issue_code`). The operator
 hands it over; only its holder chooses the new password, on the sign-in
 page. The current password, sessions and login devices stay valid until
 the code is spent; ``end-sessions`` signs the account out at once. An
-unknown or disabled login is refused.
+unknown or disabled login is refused. An account that has a passkey keeps
+it: the code changes only the password.
+
+``reset-passkeys LOGIN --root ROOT`` is the recovery for a holder who lost
+every passkey and every recovery code: it deletes them, signs the account
+out everywhere, forgets its login devices and prints a one-time code with
+which the holder registers a new passkey and chooses a password
+(:func:`members.operator_reset_passkeys`). A Library owner cannot do this.
 
 ``end-sessions (LOGIN | --all) --root ROOT`` signs out every browser of one
 account, or of every account, at once: a lost or shared device, or a
@@ -95,7 +102,7 @@ from typing import Optional, TextIO
 
 from backend.db.config import load_database_config
 from backend.db.database import Database
-from backend.db.errors import DatabaseConfigError, DatabaseError
+from backend.db.errors import DatabaseConfigError, DatabaseError, failure_reason
 from backend.db.migrate import MigrationError, verify_schema
 from backend.domain.identity import (
     bootstrap_tokens,
@@ -105,6 +112,7 @@ from backend.domain.identity import (
     root_pairing,
     sessions,
 )
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.bootstrap_tokens import BootstrapToken
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.identity.setup_codes import IssuedCode
@@ -146,7 +154,11 @@ def _open_database(environ: Mapping[str, str]) -> Database:
     # connection of their own.
     config = load_database_config(environ, role="worker")
     # Refuses the schema owner as web and worker do (a runtime role only).
-    verify_schema(config.conninfo)
+    try:
+        verify_schema(config.conninfo)
+    except MigrationError as exc:
+        record_privilege_refusal(exc, None, None)
+        raise
     return Database(dataclasses.replace(config, pool_min=0, pool_max=2))
 
 
@@ -181,6 +193,14 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument("login", help="the account's login name")
     reset.add_argument("--root", required=True, help="the bound PRKS data root")
     reset.add_argument("--testing", action="store_true", help="a disposable testing instance")
+
+    passkeys_reset = commands.add_parser(
+        "reset-passkeys",
+        help="forget every passkey and recovery code of one account and print a one-time code to register a new one",
+    )
+    passkeys_reset.add_argument("login", help="the account's login name")
+    passkeys_reset.add_argument("--root", required=True, help="the bound PRKS data root")
+    passkeys_reset.add_argument("--testing", action="store_true", help="a disposable testing instance")
 
     end = commands.add_parser("end-sessions", help="sign out every browser of one account, or of all")
     who = end.add_mutually_exclusive_group(required=True)
@@ -551,10 +571,12 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
         bootstrap_tokens.sweep_temporary_token_files(
             os.path.dirname(default_file), lambda held: bootstrap_tokens.issued_here(db, held)
         )
-    except RootPairingRefused:
-        pass  # best effort; a later ready refusal sweeps again
+    except RootPairingRefused as exc:
+        record_privilege_refusal(exc, None, None)  # best effort; a later ready refusal sweeps again
     if result.created:
         io.say(f"Setup complete: owner {args.login!r}, Library {args.library_name!r}.")
+        if not args.testing:
+            _say_owner_code(db, result.user_id, io)
     else:
         io.say("Setup was already completed by this token; nothing changed.")
     io.say("The bootstrap token is used up and bootstrap is now closed.")
@@ -563,6 +585,20 @@ def _complete(args: argparse.Namespace, environ: Mapping[str, str], db: Database
     if environ.get(TOKEN_FILE_ENV, "").strip():
         io.say(f"The token in {TOKEN_FILE_ENV} is used up; delete that file.")
     return EXIT_OK
+
+
+def _say_owner_code(db: Database, user_id: str, io: _Io) -> None:
+    from backend.domain.identity import setup_codes
+
+    try:
+        issued = setup_codes.issue_for_new_owner(db, user_id)
+    except DatabaseError:
+        io.say("No passkey code could be issued: run admin reset-passkeys for the owner before signing in.")
+        return
+    io.say(f"One-time code: {issued.code.reveal()}")
+    io.say(f"It works once, until {issued.expires_at.isoformat(timespec='minutes')}. On the sign-in page, choose "
+           "Set up with a code: enter it with the owner's password and register a passkey. Every account signs "
+           "in with a passkey.")
 
 
 def _remove_dead_token_file(environ: Mapping[str, str], db: Database, io: _Io) -> None:
@@ -589,9 +625,9 @@ def _remove_dead_token_file(environ: Mapping[str, str], db: Database, io: _Io) -
         # Whoever owns the canonical file, this database's own temporary
         # leftovers are dead secrets too.
         bootstrap_tokens.sweep_temporary_token_files(os.path.dirname(path), ours)
-    except RootPairingRefused:
+    except RootPairingRefused as exc:
         # Cleanup is best effort; the caller still refuses with already_ready.
-        return
+        record_privilege_refusal(exc, None, None)
 
 
 def _started_root(args: argparse.Namespace, db: Database, fn: Callable[[], int], *, bump: bool = True,
@@ -635,8 +671,9 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     def unlock() -> int:
         try:
             result = login_limiter.unlock_account(db, args.login)
-        except DatabaseError:
+        except DatabaseError as exc:
             security_events.record(Event.LOGIN_UNLOCK, Outcome.FAILURE, reason="unavailable")
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         # Recorded while the root lease still holds the log's root.
@@ -668,19 +705,27 @@ def _unlock_login(args: argparse.Namespace, db: Database, io: _Io) -> int:
     return EXIT_OK
 
 
+_RESET_REFUSALS = {
+    "account_disabled": "The account is disabled; enable it first.",
+    "membership_changed": "The account signed in again while it was being reset; nothing was changed. Run the command again.",
+}
+
+
 def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
     from backend.domain.identity import members
 
     issued: list[IssuedCode] = []
+    passkeys = args.command == "reset-passkeys"
+    issue = members.operator_reset_passkeys if passkeys else members.operator_issue_code
 
     def reset() -> int:
         try:
-            issued.append(members.operator_issue_code(db, args.login))
+            issued.append(issue(db, args.login))
         except members.MemberRefused as exc:
-            io.refuse("The account is disabled; enable it first." if exc.code == members.ACCOUNT_DISABLED
-                      else "No account has that login.")
+            io.refuse(_RESET_REFUSALS.get(exc.code, "No account has that login."))
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         return EXIT_OK
@@ -697,9 +742,15 @@ def _reset_password(args: argparse.Namespace, db: Database, io: _Io) -> int:
         return code
     done = issued[0]
     io.say(f"One-time code: {done.code.reveal()}")
-    io.say(f"It works once, until {done.expires_at.isoformat(timespec='minutes')}. Give it to the account's holder: "
-           "they choose the new password on the sign-in page (Set a password with a code). Until then the "
-           "current password and sessions stay valid; end-sessions signs the account out now.")
+    until = done.expires_at.isoformat(timespec='minutes')
+    if passkeys:
+        io.say(f"It works once, until {until}. The account's passkeys and recovery codes are gone and it is signed "
+               "out everywhere. Give the code to the account's holder: on the sign-in page (Set up with a code) "
+               "they register a new passkey and choose a password.")
+    else:
+        io.say(f"It works once, until {until}. Give it to the account's holder: they choose the new password on "
+               "the sign-in page (Set up with a code). Until then the current password and sessions stay valid; "
+               "end-sessions signs the account out now.")
     return EXIT_OK
 
 
@@ -716,8 +767,9 @@ def _end_sessions(args: argparse.Namespace, db: Database, io: _Io) -> int:
     def end() -> int:
         try:
             result = sessions.end_sessions(db, login_name)
-        except DatabaseError:
+        except DatabaseError as exc:
             security_events.record(Event.SESSIONS_END, Outcome.FAILURE, reason="unavailable")
+            record_privilege_refusal(exc, None, None)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         # Recorded while the root lease still holds the log's root.
@@ -786,7 +838,8 @@ def _membership(args: argparse.Namespace, db: Database, io: _Io) -> int:
         except members.MemberRefused as exc:
             io.refuse(_MEMBER_REFUSALS.get(exc.code, f"Refused ({exc.code}); nothing was changed."))
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, _library_id(getattr(args, "library", None)))
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         return EXIT_OK
@@ -800,6 +853,13 @@ def _membership(args: argparse.Namespace, db: Database, io: _Io) -> int:
     for line in said:
         io.say(line)
     return code
+
+
+def _library_id(value: Optional[str]) -> Optional[str]:
+    """``value`` when it is a Library id: an event never names operator text that is not one."""
+    from backend.domain.maintenance.format import is_library_id
+
+    return value if value is not None and is_library_id(value) else None
 
 
 def _sessions(n: int) -> str:
@@ -820,7 +880,8 @@ def _rebuild_derived(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             libraries = [library_id for library_id in rebuild.library_ids(db)
                          if args.library is None or library_id == args.library]
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, _library_id(args.library))
             io.refuse("The database could not be reached; nothing was queued.")
             return EXIT_REFUSED
         if not libraries:
@@ -830,7 +891,8 @@ def _rebuild_derived(args: argparse.Namespace, db: Database, io: _Io) -> int:
         for library_id in libraries:  # one transaction each: a failure does not stop the others
             try:
                 outcome: Optional[rebuild.Requested] = rebuild.request_rebuild(db, library_id, scopes)
-            except DatabaseError:
+            except DatabaseError as exc:
+                record_privilege_refusal(exc, None, library_id)
                 outcome = None
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
         what = ", ".join(scopes)
@@ -866,7 +928,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         try:
             libraries = [library_id for library_id in rebuild.library_ids(db)
                          if args.library is None or library_id == args.library]
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, _library_id(args.library))
             io.refuse("The database could not be reached; nothing was checked.")
             return EXIT_REFUSED
         if not libraries:
@@ -876,7 +939,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         for library_id in libraries:
             try:
                 found = consistency.check(db, library_id)
-            except DatabaseError:
+            except DatabaseError as exc:
+                record_privilege_refusal(exc, None, library_id)
                 io.say(f"{library_id}: not checked, the database could not be reached.")
                 unavailable += 1
                 continue
@@ -893,7 +957,8 @@ def _check_consistency(args: argparse.Namespace, db: Database, io: _Io) -> int:
         else:
             try:
                 objects = object_status.object_counts(db, _maintenance_storage(root))
-            except (DatabaseError, OSError, RootPairingRefused):
+            except (DatabaseError, OSError, RootPairingRefused) as exc:
+                record_privilege_refusal(exc, None, None)
                 io.say("Stored files: not checked, the data root or the database could not be read.")
                 unavailable += 1
             else:
@@ -919,9 +984,27 @@ def _maintenance_storage(root: str) -> StorageBackend:
     return storage
 
 
+def _within(path: str, directory: str) -> bool:
+    """Whether ``path`` is ``directory`` or inside it, by file identity: a name check misses aliases such as case."""
+    try:
+        target = os.stat(directory)
+    except FileNotFoundError:
+        return False
+    current = path
+    while True:
+        found = os.stat(current)
+        if (found.st_dev, found.st_ino) == (target.st_dev, target.st_ino):
+            return True
+        parent = os.path.dirname(current)
+        if parent == current:
+            return False
+        current = parent
+
+
 def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
     """Write a verified backup of ``--library`` into ``--out`` (§11.4)."""
     from backend.domain.maintenance import backup
+    from backend.domain.maintenance import jobs as backup_jobs
     from backend.version import PRKS_VERSION
 
     out = os.path.realpath(args.out)
@@ -929,17 +1012,37 @@ def _backup(args: argparse.Namespace, db: Database, io: _Io) -> int:
         io.refuse("The --out directory does not exist.")
         return EXIT_USAGE
 
+    library = _library_id(args.library)
+
     def run() -> int:
-        storage = _maintenance_storage(_real_root(args.root))
+        root = _real_root(args.root)
+        if _within(out, os.path.join(root, backup_jobs.MAINTENANCE_DIRNAME)):
+            # The worker deletes what it finds there: Settings archives after a day, staged uploads after an hour.
+            io.refuse("Choose an --out directory outside the data root's .prks-maintenance directory.")
+            return EXIT_USAGE
+        try:
+            storage = _maintenance_storage(root)
+        except RootPairingRefused as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.REFUSED, reason=exc.reason, library=library)
+            raise
         try:
             result = backup.write_backup(db.config.conninfo, storage, args.library, out, prks_version=PRKS_VERSION,
                                          originator=None)
         except ValueError:
+            security_events.record(Event.BACKUP_CREATE, Outcome.REFUSED, reason="invalid_library")
             io.refuse("That is not a Library id.")
             return EXIT_REFUSED
         except backup.BackupFailed as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=exc.reason, library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse(exc.message)
             return EXIT_REFUSED
+        except Exception as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc),
+                                   library=library)
+            record_privilege_refusal(exc, None, library)
+            raise
+        security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, library=library)
         io.say(f"Wrote {os.path.basename(result.path)} ({result.size} bytes, sha256 {result.sha256}).")
         return EXIT_OK
 
@@ -958,18 +1061,28 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
         io.refuse("The --archive file does not exist.")
         return EXIT_USAGE
 
+    # Text that is not a Library id stays out of the security log.
+    library = _library_id(args.library)
+
     def run() -> int:
         root = _real_root(args.root)
-        storage = _maintenance_storage(root)
+        try:
+            storage = _maintenance_storage(root)
+        except RootPairingRefused as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.REFUSED, reason=exc.reason, library=library)
+            raise
         try:
             identity_key(args.owner)
             rows = db.query(lambda tx: tx.execute(_OWNER_ID_SQL, (args.owner,)).fetchall())
         except UnsupportedTextError:
             rows = []
-        except DatabaseError:
+        except DatabaseError as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=failure_reason(exc), library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse("The database could not be reached; nothing was changed.")
             return EXIT_REFUSED
         if not rows:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.REFUSED, reason="no_account", library=library)
             io.refuse("No account has that login.")
             return EXIT_REFUSED
         try:
@@ -978,11 +1091,20 @@ def _restore(args: argparse.Namespace, db: Database, io: _Io) -> int:
                                                  owner_user_id=rows[0]["id"],
                                                  staging_dir=backup_jobs.restore_dir(root))
         except restore.RestoreFailed as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=library)
+            record_privilege_refusal(exc, None, library)
             io.refuse(f"The restore failed ({exc.reason}): {exc.message}")
             return EXIT_REFUSED
         except backup_jobs.CopyFailed as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=exc.reason, library=library)
             io.refuse(f"The archive could not be copied into the data root ({exc.reason}); nothing was changed.")
             return EXIT_REFUSED
+        except Exception as exc:
+            security_events.record(Event.BACKUP_RESTORE, Outcome.FAILURE, reason=failure_reason(exc),
+                                   library=library)
+            record_privilege_refusal(exc, None, library)
+            raise
+        security_events.record(Event.BACKUP_RESTORE, Outcome.SUCCESS, library=library)
         io.say(f"Restored the Library (epoch {result.epoch}); {result.objects_held} replaced file(s) are held. "
                "The worker rebuilds search.")
         return EXIT_OK
@@ -1023,9 +1145,10 @@ def main(
         io.refuse(exc.message)
         return EXIT_REFUSED
     membership = ("add-member", "set-role", "remove-member", "disable-account", "enable-account")
-    if args.command in ("unlock-login", "reset-password", "end-sessions", "rebuild-derived", "check-consistency",
+    if args.command in ("unlock-login", "reset-password", "reset-passkeys", "end-sessions", "rebuild-derived", "check-consistency",
                         "backup", "restore", *membership):
-        run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "end-sessions": _end_sessions,
+        run = {"unlock-login": _unlock_login, "reset-password": _reset_password, "reset-passkeys": _reset_password,
+               "end-sessions": _end_sessions,
                "rebuild-derived": _rebuild_derived, **{name: _membership for name in membership},
                "check-consistency": _check_consistency, "backup": _backup, "restore": _restore}[args.command]
         try:
@@ -1055,4 +1178,7 @@ def main(
 
 
 if __name__ == "__main__":
+    from backend.runtime.log_config import configure_stderr_logging
+
+    configure_stderr_logging()
     raise SystemExit(main())

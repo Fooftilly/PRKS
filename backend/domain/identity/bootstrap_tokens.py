@@ -38,6 +38,7 @@ except ImportError:  # pragma: no cover - Windows has no token files
 
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
@@ -190,6 +191,7 @@ def record_setup_refusal(event: Event, exc: RootPairingRefused) -> None:
     """Record a setup step that ``exc`` stopped: a failed database call is ``failure``/``unavailable``, not a refusal."""
     if exc.reason == "database_unavailable":
         security_events.record(event, Outcome.FAILURE, reason="unavailable")
+        record_privilege_refusal(exc, None, None)
     else:
         security_events.record(event, Outcome.REFUSED, reason=exc.reason)
 

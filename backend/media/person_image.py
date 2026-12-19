@@ -24,7 +24,15 @@ from urllib.parse import urlsplit
 
 from backend.runtime import restricted_process
 from backend.runtime.performance import span as perf_span
-from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, close_socket, remaining
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
+from backend.runtime.socket_deadline import (
+    SocketDeadlineWatchdog,
+    certificate_refused,
+    client_tls_context,
+    close_socket,
+    remaining,
+)
 
 PRKS_PORTRAIT_FETCH_TIMEOUT_SECONDS = 6
 PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
@@ -491,7 +499,9 @@ def _wrap_tls(watchdog: SocketDeadlineWatchdog, sock, server_hostname: str):
         context = client_tls_context()
         context.set_alpn_protocols(["http/1.1"])
         return watchdog.start_tls(context, sock, server_hostname)
-    except (ssl.SSLError, OSError, ValueError):
+    except (ssl.SSLError, OSError, ValueError) as exc:
+        if certificate_refused(exc):
+            security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="image_tls")
         return None
 
 
