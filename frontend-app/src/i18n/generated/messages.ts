@@ -1770,6 +1770,7 @@ export interface MessageParams {
   'processing.queue.andMore': never
   'processing.queue.drop': never
   'processing.queue.empty': never
+  'processing.queue.find': never
   'processing.queue.importFailed': never
   'processing.queue.importSelected': { count: string | number }
   'processing.queue.imported': { work: string | number }
@@ -1779,9 +1780,12 @@ export interface MessageParams {
   'processing.queue.loadFailed': never
   'processing.queue.mergeInto': { work: string | number }
   'processing.queue.mergeIntoButton': never
+  'processing.queue.more': never
   'processing.queue.next': never
+  'processing.queue.noMatches': never
   'processing.queue.onlyPdf': never
   'processing.queue.pickerLabel': never
+  'processing.queue.placeholder': never
   'processing.queue.position': { current: string | number; total: string | number }
   'processing.queue.previous': never
   'processing.queue.removeConfirm': never
@@ -1789,12 +1793,16 @@ export interface MessageParams {
   'processing.queue.removeFailed': never
   'processing.queue.removeMessage': never
   'processing.queue.removeTitle': { file: string | number }
+  'processing.queue.review': { count: string | number }
   'processing.queue.sameFileAs': never
   'processing.queue.saveFailed': never
+  'processing.queue.search': never
   'processing.queue.selectAll': never
+  'processing.queue.selected': never
   'processing.queue.theWork': never
   'processing.queue.thisWork': never
   'processing.queue.title': never
+  'processing.queue.unsaved': never
   'processing.queue.unsavedSelected': never
   'processing.queue.untitledFolder': never
   'processing.queue.upload': never

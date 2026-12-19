@@ -119,6 +119,13 @@ function fromItem(item: ProcessingItem): Required<ProcessingItemEdit> {
 }
 
 const draft = reactive(fromItem(props.item))
+const fileHeading = ref<HTMLElement | null>(null)
+const searchInfo = computed(() => ({
+  id: props.item.id, title: draft.title.trim(), author: draft.author_text.trim(), year: draft.year.trim(),
+}))
+defineExpose({ searchInfo, focusFile: () => fileHeading.value?.focus() })
+
+
 /** The draft as it was when Save was pressed, until the next revision arrives. */
 let submitted: Required<ProcessingItemEdit> | null = null
 // A new revision (saved here, or refused with the item as it now is) repaints
@@ -235,7 +242,7 @@ watch(draft, () => {
           @change="emit('select', ($event.target as HTMLInputElement).checked)"
         >
       </label>
-      <div class="card-title prks-processing-card__title">{{ item.original_filename }}</div>
+      <div ref="fileHeading" tabindex="-1" class="card-title prks-processing-card__title">{{ item.original_filename }}</div>
       <p class="meta-row prks-processing-card__meta">{{ t('processing.card.meta', { size, date: uploaded }) }}</p>
     </header>
     <form class="form-pane form-pane--tight prks-processing-card__core" @submit.prevent="save()">
