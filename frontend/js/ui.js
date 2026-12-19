@@ -5712,6 +5712,7 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
             const active = l === sel ? ' prks-segmented__btn--active' : '';
             // role=radio requires aria-checked (not aria-pressed).
             const checked = l === sel ? 'true' : 'false';
+            const tab = l === sel ? '0' : '-1';
             if (withRoleIcons) {
                 const iconFn = typeof prksRoleTypeIconHtml === 'function' ? prksRoleTypeIconHtml : null;
                 const shortFn = typeof prksRoleTypeShortLabel === 'function' ? prksRoleTypeShortLabel : null;
@@ -5719,7 +5720,7 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
                 const iconHtml = iconFn
                     ? `<span class="prks-segmented__btn-icon">${iconFn(l, { size: 'sm' })}</span>`
                     : '';
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}">${iconHtml}<span class="prks-segmented__btn-label">${escapeHtml(label)}</span></button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" tabindex="${tab}" role="radio" aria-label="${prksEscapeAttr(l)}">${iconHtml}<span class="prks-segmented__btn-label">${escapeHtml(label)}</span></button>`;
             }
             const titleAttr = variant === 'status' ? ` title="${prksEscapeAttr(l)}"` : '';
             if (variant === 'status') {
@@ -5730,12 +5731,12 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
                 const iconWrap = statusIcon
                     ? `<span class="prks-segmented__btn-icon">${statusIcon}</span>`
                     : '';
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}"${titleAttr}>${iconWrap}<span class="prks-segmented__btn-label">${escapeHtml(l)}</span></button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" tabindex="${tab}" role="radio" aria-label="${prksEscapeAttr(l)}"${titleAttr}>${iconWrap}<span class="prks-segmented__btn-label">${escapeHtml(l)}</span></button>`;
             }
             if (icons && icons[l] && typeof prksIcon === 'function') {
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span>${opts.showLabels ? '<span class="prks-segmented__btn-label">' + escapeHtml(shown(l)) + '</span>' : ''}</button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" tabindex="${tab}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span>${opts.showLabels ? '<span class="prks-segmented__btn-label">' + escapeHtml(shown(l)) + '</span>' : ''}</button>`;
             }
-            return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio"${titleAttr}>${escapeHtml(shown(l))}</button>`;
+            return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" tabindex="${tab}" role="radio"${titleAttr}>${escapeHtml(shown(l))}</button>`;
         })
         .join('');
     let wrapMod = variant === 'status' ? ' prks-segmented-wrap--status-row' : '';
@@ -5754,6 +5755,38 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
   </div>`;
 }
 
+function prksSegmentedSelect(seg, btn) {
+    seg.querySelectorAll('.prks-segmented__btn').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('prks-segmented__btn--active', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+    });
+}
+
+/* Radio group keys: one Tab stop, arrows move focus and choose, as a click does. */
+function prksSegmentedKeydown(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const btn = event.target instanceof Element ? event.target.closest('.prks-segmented__btn') : null;
+    if (!btn || btn.disabled) return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll('.prks-segmented__btn'));
+    const index = buttons.indexOf(btn);
+    const count = buttons.length;
+    let next;
+    switch (event.key) {
+        case 'ArrowLeft':
+        case 'ArrowUp': next = (index + count - 1) % count; break;
+        case 'ArrowRight':
+        case 'ArrowDown': next = (index + 1) % count; break;
+        case 'Home': next = 0; break;
+        case 'End': next = count - 1; break;
+        default: return;
+    }
+    event.preventDefault();
+    buttons[next].focus();
+    buttons[next].click();
+}
+
 function prksBindSegmentedHidden(hiddenId) {
     const hidden = document.getElementById(hiddenId);
     if (!hidden || hidden.dataset.prksSegBound === '1') return;
@@ -5761,15 +5794,11 @@ function prksBindSegmentedHidden(hiddenId) {
     const seg = wrap && wrap.querySelector('.prks-segmented');
     if (!seg) return;
     hidden.dataset.prksSegBound = '1';
+    seg.addEventListener('keydown', prksSegmentedKeydown);
     seg.querySelectorAll('.prks-segmented__btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-            const v = btn.getAttribute('data-value') || '';
-            hidden.value = v;
-            seg.querySelectorAll('.prks-segmented__btn').forEach((b) => {
-                const on = b === btn;
-                b.classList.toggle('prks-segmented__btn--active', on);
-                b.setAttribute('aria-checked', on ? 'true' : 'false');
-            });
+            hidden.value = btn.getAttribute('data-value') || '';
+            prksSegmentedSelect(seg, btn);
         });
     });
 }

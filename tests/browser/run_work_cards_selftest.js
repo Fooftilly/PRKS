@@ -449,6 +449,8 @@ const iconToggle = sandbox.prksWorkBrowseModeToggleHtml('prks-work-browse-mode-t
     ['icon toggle names Cards', /data-value="Cards"[^>]*aria-label="Cards" title="Cards"><span[^>]*><i data-lucide="layout-grid">/.test(iconToggle)],
     ['icon toggle names List', /data-value="List"[^>]*aria-label="List" title="List"><span[^>]*><i data-lucide="list">/.test(iconToggle)],
     ['icon toggle checks Cards', iconToggle.indexOf('data-value="Cards" aria-checked="true"') !== -1],
+    ['icon toggle is one Tab stop on the checked choice',
+        /data-value="Cards"[^>]*tabindex="0"/.test(iconToggle) && /data-value="List"[^>]*tabindex="-1"/.test(iconToggle)],
 ].forEach(([name, ok]) => {
     result.rows.push({ name, ok });
     if (ok) result.passed += 1;

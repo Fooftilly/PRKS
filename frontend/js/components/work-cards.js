@@ -178,7 +178,7 @@ function prksWorkBrowseModeToggleHtml(hiddenId) {
                 const on = l === selected;
                 return (
                     `<button type="button" class="prks-segmented__btn${on ? ' prks-segmented__btn--active' : ''}"` +
-                    ` data-value="${prksWorkCardsEscapeHtml(l)}" aria-checked="${on ? 'true' : 'false'}" role="radio">${prksWorkCardsEscapeHtml(labelOf(l))}</button>`
+                    ` data-value="${prksWorkCardsEscapeHtml(l)}" aria-checked="${on ? 'true' : 'false'}" tabindex="${on ? '0' : '-1'}" role="radio">${prksWorkCardsEscapeHtml(labelOf(l))}</button>`
                 );
             })
             .join('') +
@@ -207,6 +207,7 @@ function prksApplyWorkBrowseModeToDom(root, mode) {
             const on = (btn.getAttribute('data-value') || '') === label;
             btn.classList.toggle('prks-segmented__btn--active', on);
             btn.setAttribute('aria-checked', on ? 'true' : 'false');
+            btn.tabIndex = on ? 0 : -1;
         });
     });
 }
