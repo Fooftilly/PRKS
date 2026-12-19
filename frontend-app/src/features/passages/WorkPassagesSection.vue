@@ -229,9 +229,11 @@ const shownRows = computed(() => !pattern.value ? rows.value : rows.value.filter
   row.id === moving.value?.id || row.id === busy.value || row.id === failure.value?.id,
 ))
 
-function dismissKeyboard(): void {
-  const input = document.getElementById(headingId.value + '-filter')
-  if (input === document.activeElement) input?.blur()
+/** Enter shows the page of the one matching Passage, as other finders open their one match. */
+function openOnlyMatch(): void {
+  if (matches.value.size !== 1) return
+  const row = rows.value.find(item => matches.value.has(item.id))
+  if (row && row.asset_id === props.pdfAssetId && row.source_state === 'current') goTo(row)
 }
 
 function meta(row: PassageRow): string {
@@ -567,7 +569,7 @@ async function remove(row: PassageRow): Promise<void> {
         :label="t('passages.find')"
         :placeholder="t('passages.filterPlaceholder')"
         :maxlength="240"
-        @submit="dismissKeyboard"
+        @submit="openOnlyMatch"
       />
       <div aria-live="polite">
         <PrksScopeLine v-if="query" :shown="matches.size" :total="rows.length" :filter="query" />

@@ -4,7 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import { t } from '../../i18n'
 import { excerpt } from './model'
 
-const props = defineProps<{ quote: string; name: string; pattern: RegExp | null }>()
+const props = defineProps<{ quote: string; name: string; pattern?: RegExp | null }>()
 const preview = computed(() => excerpt(props.quote, 280))
 // Use the original text for expansion and copying, even on a hit past the preview.
 const hit = computed(() => {
