@@ -67,7 +67,11 @@ onBeforeUnmount(() => {
       :compact-label="t('passages.copyQuote')"
       @click="copyQuote"
     />
-    <details v-if="preview !== quote || truncatedHit" @toggle="expanded = ($event.target as HTMLDetailsElement).open">
+    <details
+      v-if="preview !== quote || truncatedHit"
+      :open="expanded"
+      @toggle="expanded = ($event.target as HTMLDetailsElement).open"
+    >
       <summary class="meta-row">{{ expanded ? t('passages.less') : t('passages.wholeQuote') }}</summary>
       <blockquote class="passage-quote__full" data-prks-role="whole-quote"><template v-if="fullHit">{{ fullHit.before }}<mark>{{ fullHit.text }}</mark>{{ fullHit.after }}</template><template v-else>{{ quote }}</template></blockquote>
     </details>
