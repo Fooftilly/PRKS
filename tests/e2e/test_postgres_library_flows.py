@@ -83,6 +83,23 @@ def seed_queue_library(storage_root: str) -> dict:
     return ids
 
 
+def seed_marsh_folders(storage_root: str) -> dict:
+    """seed_queue_library plus seven folders, two of them a "Marsh" under different parents."""
+    from backend.domain.organization import folder_commands
+    ids = seed_queue_library(storage_root)
+    db = open_library(StorageConfig.for_testing(storage_root))
+
+    def create(title, parent=None):
+        return folder_commands.create(db.database, current_context(), title, "", parent)
+
+    north, south = create("North"), create("South")
+    ids["north_marsh"] = create("Marsh", north)
+    ids["south_marsh"] = create("Marsh", south)
+    for title in ("Archive", "Drafts", "Letters"):
+        create(title)
+    return ids
+
+
 def _start(test, seed_fn, service_workers="block", extra_env=None):
     server = AppServer(seed_fn=seed_fn, extra_env=extra_env)
     test.addCleanup(server.stop_later)
@@ -439,6 +456,46 @@ class ProcessingQueueTests(unittest.TestCase):
         with page.expect_event("close", timeout=10000):
             page.close(run_before_unload=True)
         self.assertEqual(dialogs, [])
+
+    def test_folder_find_names_equal_titles_apart_and_keeps_save_in_place(self):
+        server, page, _context = _start(self, seed_marsh_folders)
+        page.set_viewport_size({"width": 390, "height": 1600})
+        self.open_queue(page)
+        pdf = MINIMAL_PDF.read_bytes()
+        page.locator("[data-processing-picker]").set_input_files([
+            {"name": "marsh-one.pdf", "mimeType": "application/pdf", "buffer": pdf},
+            {"name": "marsh-two.pdf", "mimeType": "application/pdf", "buffer": pdf + b"\n% two\n"},
+        ])
+        one = self.review(page, "marsh-one.pdf")
+        folder = one.locator('[data-field="target_folder_id"]')
+        find = one.locator("[data-processing-folder-query]")
+        matches = one.locator(".processing-folder-matches .result-item:not(.no-results)")
+
+        find.fill("south")
+        self.assertEqual(matches.all_inner_texts(), ["Marsh (South → Marsh)", "South"])
+        matches.first.click(button="right")
+        self.assertEqual(folder.input_value(), "", "a secondary click picked a folder")
+        page.keyboard.press("Escape")
+
+        find.fill("marsh")
+        self.assertEqual(matches.all_inner_texts(), ["Marsh (North → Marsh)", "Marsh (South → Marsh)"])
+        matches.nth(1).click()
+        self.assertEqual(folder.input_value(), server.ids["south_marsh"])
+
+        # One real click on Save while the matches are open saves the draft. The
+        # tall window keeps the page unscrolled, so scroll anchoring cannot hide a shift.
+        find.fill("ar")
+        matches.first.wait_for()
+        status = one.locator("[data-processing-save-status]")
+        self.assertIn("Unsaved changes", status.inner_text())
+        with page.expect_response(lambda r: r.request.method == "PATCH" and "/api/processing-items/" in r.url) as saved:
+            one.locator("[data-processing-save]").click()
+        status.filter(has_text="Draft saved.").wait_for()
+        self.assertEqual(saved.value.json()["draft"]["target_folder_id"], server.ids["south_marsh"])
+
+        two = self.review(page, "marsh-two.pdf")
+        two.get_by_role("button", name="Use Marsh (South → Marsh) again").click()
+        self.assertEqual(two.locator('[data-field="target_folder_id"]').input_value(), server.ids["south_marsh"])
 
     def test_ctrl_f_opens_find_in_the_preview(self):
         server, page, context = _start(self, seed_queue_library)
