@@ -115,8 +115,13 @@
     }
 
     function defaultIndexedDB() {
-        if (typeof indexedDB !== 'undefined') return indexedDB;
-        if (root && root.indexedDB) return root.indexedDB;
+        // Reading indexedDB throws SecurityError where the browser denies storage.
+        try {
+            if (typeof indexedDB !== 'undefined') return indexedDB;
+            if (root && root.indexedDB) return root.indexedDB;
+        } catch (_e) {
+            /* denied: the same as no factory */
+        }
         return null;
     }
 

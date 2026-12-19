@@ -1282,6 +1282,18 @@ class OfflineFoundationTests(unittest.TestCase):
 
     def test_online_prks_works_with_indexeddb_disabled(self):
         """Scenario 6: IndexedDB unavailable never blocks ordinary online PRKS use."""
+        self._check_online_without_indexeddb(
+            "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
+        )
+
+    def test_online_prks_works_with_indexeddb_denied(self):
+        """A browser that denies storage throws on reading indexedDB; sign-in and reading still work."""
+        self._check_online_without_indexeddb(
+            "Object.defineProperty(window, 'indexedDB', { configurable: true,"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } });"
+        )
+
+    def _check_online_without_indexeddb(self, init_script):
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
@@ -1291,9 +1303,7 @@ class OfflineFoundationTests(unittest.TestCase):
             service_workers="allow",
         )
         self.addCleanup(context.close)
-        context.add_init_script(
-            "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
-        )
+        context.add_init_script(init_script)
         page = context.new_page()
         collector = PageCollector(page, server.origin)
         self.addCleanup(collector.assert_clean)
@@ -1303,7 +1313,9 @@ class OfflineFoundationTests(unittest.TestCase):
         page.locator('#sidebar a.nav-link[href="#/folders"]').click()
         page.wait_for_function("() => location.hash === '#/folders'")
 
-        self.assertEqual(page.evaluate("() => typeof window.indexedDB"), "undefined")
+        self.assertTrue(page.evaluate(
+            "() => { try { return !window.indexedDB; } catch (e) { return e.name === 'SecurityError'; } }"
+        ))
         notice = page.locator('[data-prks-missing-feature="indexeddb"]')
         notice.wait_for()
         self.assertEqual(notice.locator(".prks-feature-notice__label").inner_text(), "Edits cannot be saved")

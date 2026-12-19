@@ -132,8 +132,8 @@ the Compose acceptance run checks the deployed roles,
 | Planned | 0 | 1 | 0 | 1 |
 | **Total** | **70** | **183** | **92** | **345** |
 
-Verified includes 30 rows verified by review only, with no test (6 at
-L1, 13 at L2, 11 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
+Verified includes 29 rows verified by review only, with no test (6 at
+L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
 137 are verified (77%). Of the 74
 applicable Level 3 rows, 37 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
@@ -220,7 +220,7 @@ conditions start Remaining with their disposition (§1.3).
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 3.1.1 | 3 | Verified (review) | `docs/https.md` ("Browser features") lists each browser security feature PRKS relies on (secure context, HSTS, CSP, `SameSite`, `__Host-`, `Origin` and Fetch Metadata, COOP and CORP, WebAuthn, service worker, IndexedDB), what PRKS uses it for, and the behaviour without it | | #1786 |
+| 3.1.1 | 3 | Verified | `docs/https.md` ("Browser features") lists each browser security feature PRKS relies on (secure context, HSTS, CSP, `SameSite`, `__Host-`, `Origin`, Fetch Metadata, COOP and CORP, WebAuthn, service worker, IndexedDB), what PRKS uses it for, and the behaviour without it. `tests/test_browser_features_doc.py` fails when a feature row, its use or its behaviour without it is missing, or when the storage rows stop naming the notice text the page shows | | #1786 |
 | 3.2.1 | 1 | Verified | `nosniff` and a declared type on every response. Every answer except an HTML page or a frontend file (JSON, errors, PDFs, images, backups) carries the CSP `sandbox` directive, so opened directly it runs no script, form or plugin and has no same-origin access; file bytes are sent `Content-Disposition: attachment` (5.4.1). `dispatch.finalize`; `tests/test_web_routing.py` (`test_every_private_answer_is_sent_no_store_whatever_its_handler_set`), `tests/pg/test_server_api_freshness.py` (`ShellTests`), and the live contract check on every answer seen through the PostgreSQL HTTP test clients, refusals and unmatched `/api/` paths included (`tests/contract_check.py` `check_private_sent`, run by `tests/pg/http_fixtures.py` and `tests/pg/test_web_setup.py`) | | #1786 |
 | 3.2.2 | 1 | Partial | Vue text interpolation; `sign-in.js` builds nodes with text | Legacy `innerHTML` writes not inventoried (see 1.1.2) | #1780 |
 | 3.2.3 | 3 | Partial | Vue components and ES modules; DOMPurify with `SANITIZE_DOM` for Markdown (`markdown-sanitize.js`); no global stored on `document` | **Adopt:** Legacy classic scripts share `window.prks*` globals and read DOM nodes by id; ESLint has no `no-implicit-globals` rule for them | #1780 |
@@ -250,7 +250,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.7.2 | 2 | Verified (review) | The server sends no `Location` to another host | | |
 | 3.7.3 | 3 | Missing | The server sends no off-site redirect (3.7.2). Links in Library content open the target directly, with `rel=noopener noreferrer` | **Deferred:** members are invited and see the link target. Reassess for Web ingestion (#42) or any public sharing, which bring third-party links | #42 |
 | 3.7.4 | 3 | Not verified | Preload is a property of the operator's domain (D4, D5). PRKS sends HSTS under HTTPS (3.4.1) but cannot submit a domain | **Optional:** `docs/https.md` MAY describe HSTS preload for an Internet-facing deployment with a dedicated domain | #1786 |
-| 3.7.5 | 3 | Verified | As `docs/https.md` ("Browser features") documents, and as the maintainer chose on 2026-12-19 (warn, never block): on load the page checks for a service worker (a refused registration counts as none) and for an IndexedDB that opens a database (`prksIndexedDBUsable` in `local-store.js`). Each missing one shows a lasting top-bar notice with its effect: "No offline copies", or "Edits cannot be saved" while reading still works. `tests/browser/run_sw_selftest.js` (probe outcomes), `frontend-app/src/app-shell/chrome.test.ts` (notices), `tests/e2e/test_offline.py` (`test_online_prks_works_with_indexeddb_disabled`: the notice in Chromium without IndexedDB) | | #1786 |
+| 3.7.5 | 3 | Verified | As `docs/https.md` ("Browser features") documents, and as the maintainer chose on 2026-12-19 (warn, never block): on load the page checks for a service worker (a refused registration counts as none) and for an IndexedDB that opens a database (`prksIndexedDBUsable` in `local-store.js`). Each missing one shows a lasting top-bar notice with its effect: "No offline copies", or "Edits cannot be saved" while reading still works. `tests/browser/run_sw_selftest.js` (probe outcomes), `frontend-app/src/app-shell/chrome.test.ts` (notices), `tests/e2e/test_offline.py` (`test_online_prks_works_with_indexeddb_disabled` and `..._denied`: in Chromium with no IndexedDB, or one whose access throws `SecurityError`, the page signs in, reads the Library and shows the notice) | | #1786 |
 
 ### V4 API and Web Service
 
@@ -1060,7 +1060,7 @@ personal.
   the missing service worker checks run against fake browser APIs (Node
   and jsdom). Only the missing IndexedDB case also runs in real Chromium
   (`tests/e2e/test_offline.py`,
-  `test_online_prks_works_with_indexeddb_disabled`).
+  `test_online_prks_works_with_indexeddb_disabled` and `..._denied`).
 - Full E2E was not run for this documentation change.
 
 ## 7. Keeping the matrix current

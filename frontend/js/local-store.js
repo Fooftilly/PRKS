@@ -732,8 +732,13 @@
 
     /** @returns {IDBFactory | null} */
     function defaultIndexedDB() {
-        if (typeof indexedDB !== 'undefined') return indexedDB;
-        if (root && root.indexedDB) return root.indexedDB;
+        // Reading indexedDB throws SecurityError where the browser denies storage.
+        try {
+            if (typeof indexedDB !== 'undefined') return indexedDB;
+            if (root && root.indexedDB) return root.indexedDB;
+        } catch (_e) {
+            /* denied: the same as no factory */
+        }
         return null;
     }
 
@@ -744,16 +749,9 @@
      * @param {IDBFactory | null} [factory]
      * @returns {Promise<boolean>}
      */
-    function indexedDBUsable(factory) {
-        /** @type {IDBFactory | null} */
-        let idb;
-        try {
-            idb = factory === undefined ? defaultIndexedDB() : factory;
-        } catch (_e) {
-            // Reading window.indexedDB throws SecurityError where storage is denied.
-            return Promise.resolve(false);
-        }
-        if (!idb) return Promise.resolve(false);
+    function indexedDBUsable(factory = defaultIndexedDB()) {
+        if (!factory) return Promise.resolve(false);
+        const idb = factory;
         return new Promise(function (resolve) {
             const name = 'prks-feature-probe';
             /** @type {IDBOpenDBRequest} */

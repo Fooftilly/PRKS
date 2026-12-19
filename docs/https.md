@@ -309,10 +309,11 @@ setting, a policy or a private mode, gets the behaviour in the last column.
 | `Content-Security-Policy` with `frame-ancestors` and `sandbox` | Blocks injected scripts, framing and active content in served files | PRKS works, without this protection. `X-Frame-Options: DENY` still blocks framing |
 | `SameSite=Strict` cookies | No session cookie on a request from another site | PRKS still refuses every change whose `Origin` or `Sec-Fetch-Site` is not PRKS's own |
 | `__Host-` cookie prefix | The browser keeps the cookie to this host, `Secure`, path `/` | The cookie stays `Secure`, path `/` and without `Domain`; only the browser's own guarantee is lost |
-| `Origin` header, or Fetch Metadata (`Sec-Fetch-Site`) | Proves that a change comes from the PRKS page | Every change is refused. A remote image or a portrait that is not saved yet is not fetched (`404`); saved copies still show |
+| `Origin` header | Proves that a change comes from the PRKS page | A change is still accepted with `Sec-Fetch-Site: same-origin`. Without both headers every change is refused |
+| Fetch Metadata (`Sec-Fetch-Site`) | Refuses a change from another site even with a matching `Origin`. A remote image or a portrait that is not saved yet is fetched only for the PRKS page or a typed address (`same-origin` or `none`) | A change is still accepted with a matching `Origin`. A remote image or a portrait that is not saved yet is not fetched (`404`), even with a matching `Origin`; saved copies still show |
 | `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` | Isolates the PRKS window and keeps other sites from loading its answers | PRKS works, without this isolation |
 | WebAuthn (passkeys) | Second sign-in step of every account | A passkey cannot be added or used. Sign in with a recovery code; an account without a passkey cannot sign in |
-| Service worker | Offline copies of the app, PDFs and figures | A lasting **No offline copies** notice shows in the top bar. Everything else works while the browser is connected |
+| Service worker | Offline copies of the app, PDFs and figures | A lasting **No offline copies** notice shows in the top bar. The service worker adds nothing else, so with IndexedDB PRKS works as usual while the browser is connected |
 | IndexedDB | Changes kept on this device before they reach the server, the offline cache, editor recovery drafts | A lasting **Edits cannot be saved** notice shows in the top bar. The Library can be read, but every edit that PRKS keeps on this device first (`docs/local-first-sync.md`) fails |
 
 PRKS checks the last two when the page loads. A browser that has the

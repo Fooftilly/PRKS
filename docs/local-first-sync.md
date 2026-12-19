@@ -100,10 +100,14 @@ The coordinator names no family: adding one is a registration.
   goes through the request coordinator, never deduplicated, and is bounded
   (10 s): past the deadline it counts as unreachable and its late answer is
   dropped without touching the record. Without a scope the queue refuses
-  every write and the cache is unavailable; no data store has an unscoped
-  name. The one unscoped database holds no data: at page load, before
-  sign-in, the feature probe (`prksIndexedDBUsable`) opens an empty
-  `prks-feature-probe` and deletes it at once. Nothing reads it.
+  every write and the cache is unavailable. Every Library store (queue,
+  cache, PDFs, recovery) has a per-scope name. Two databases have fixed
+  names and hold no Library data: the scope pointer
+  `prks-browser-scope-v1` (above: scope ids, epoch, sign-out state and the
+  service worker's page bindings, shared by every account in this browser),
+  and the feature probe. At page load, before sign-in, the probe
+  (`prksIndexedDBUsable`) opens an empty `prks-feature-probe` and deletes
+  it at once; nothing reads it.
 - **Managed PDFs per tab.** Each page tells the service worker which scope
   it is bound to (`prks-scope-bind`); the worker keeps one binding per
   client in `prks-browser-scope-v1` and serves or stores a page's PDFs only

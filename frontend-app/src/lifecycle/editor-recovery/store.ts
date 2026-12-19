@@ -239,8 +239,17 @@ export interface RecoveryDatabaseProbeOptions {
  * list databases, or when the listing fails. It never opens, creates or
  * upgrades a database, so a reader can ask without building the runtime.
  */
+/** Reading indexedDB throws SecurityError where the browser denies storage; that is no factory. */
+function defaultIndexedDB(): IDBFactory | null {
+  try {
+    return globalThis.indexedDB ?? null
+  } catch {
+    return null
+  }
+}
+
 export async function recoveryDatabaseExists(options: RecoveryDatabaseProbeOptions): Promise<boolean | null> {
-  const factory = options.indexedDB === undefined ? globalThis.indexedDB : options.indexedDB
+  const factory = options.indexedDB === undefined ? defaultIndexedDB() : options.indexedDB
   if (!factory || typeof factory.databases !== 'function') return null
   try {
     const listed = await factory.databases()
@@ -251,7 +260,7 @@ export async function recoveryDatabaseExists(options: RecoveryDatabaseProbeOptio
 }
 
 export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStore {
-  const factory = options.indexedDB === undefined ? globalThis.indexedDB : options.indexedDB
+  const factory = options.indexedDB === undefined ? defaultIndexedDB() : options.indexedDB
   const name = options.name
   if (!name) throw new Error('recovery storage needs a signed-in scope')
   const now = options.now || Date.now
