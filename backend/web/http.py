@@ -115,6 +115,16 @@ class EmptyBody:
         return True
 
 
+def same_origin_fetch(sites: list[str]) -> bool:
+    """Exactly one ``Sec-Fetch-Site`` line, and it is ``same-origin``."""
+    return len(sites) == 1 and sites[0].strip().lower() == "same-origin"
+
+
+def page_or_user_fetch(sites: list[str]) -> bool:
+    """Exactly one ``Sec-Fetch-Site`` line, and it is ``same-origin`` or ``none`` (the user's own navigation)."""
+    return len(sites) == 1 and sites[0].strip().lower() in ("same-origin", "none")
+
+
 @dataclass
 class Request:
     """One HTTP request, as the routes see it.
@@ -200,6 +210,14 @@ class Request:
             "route": safe_route(self.path or "/"),
             "request_id": safe_log_id(self.request_id),
         }
+
+    def same_origin_fetch(self) -> bool:
+        """The browser names the PRKS page itself as the sender."""
+        return same_origin_fetch(self.headers.get_all("Sec-Fetch-Site") or [])
+
+    def page_or_user_fetch(self) -> bool:
+        """The browser names the PRKS page or the user as the sender."""
+        return page_or_user_fetch(self.headers.get_all("Sec-Fetch-Site") or [])
 
     def if_none_match(self, etag: str) -> bool:
         """Whether ``If-None-Match`` names ``etag`` (or ``*``)."""

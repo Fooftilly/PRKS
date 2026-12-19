@@ -47,14 +47,11 @@ connection has forward secrecy. The server picks the suite in its own order.
 With TLS on, PRKS treats the site as HTTPS:
 
 - the session and sign-in device cookies are `Secure`;
-- every response PRKS itself writes sends
-  `Strict-Transport-Security: max-age=31536000` (browsers then refuse plain
-  HTTP to that host name for a year; it does not cover other subdomains). The
-  exception is the `400 Bad Request` Uvicorn sends on its own for a request it
-  cannot parse (a malformed request line or headers, duplicate `Host`), before
-  PRKS sees the request: that answer carries no HSTS. Browsers that already hold
-  the header keep it, so this only matters if you need every response to carry
-  it; put a proxy such as Caddy in front for that;
+- every response sends
+  `Strict-Transport-Security: max-age=31536000; includeSubDomains`, the `400`
+  for a request the server cannot parse included: browsers then refuse plain
+  HTTP to that host name and every name below it for a year ("Host name and
+  HSTS" below);
 - the cross-site check expects the request's own `https` origin. Set
   `PRKS_PUBLIC_ORIGIN` only when browsers use a different name or port than
   the one PRKS serves.
@@ -169,10 +166,32 @@ volumes:
 
 ```caddyfile
 # Caddyfile
+{
+	# Plain HTTP is redirected for pages only (see "Redirects").
+	auto_https disable_redirects
+}
+
 prks.example.org {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	reverse_proxy web:8080
 }
+
+http://prks.example.org {
+	@page {
+		not path /api /api/*
+		method GET HEAD
+	}
+	# handle blocks are exclusive; bare redir would run before respond.
+	handle @page {
+		redir https://{host}{uri} 308
+	}
+	handle {
+		respond 403
+	}
+}
 ```
+
+Caddy does not send HSTS by itself, so the `header` line is required.
 
 `ports: !reset []` needs Docker Compose 2.24 or later. Keep the `caddy_data`
 volume: it holds Caddy's certificates and account key. The `edge` subnet is an
@@ -199,3 +218,51 @@ use this only on a machine you alone control.
 
 Do not combine the two: with Caddy in front, set `PRKS_TLS_CERT_FILE` and
 `PRKS_TLS_KEY_FILE` to empty (Compose) or leave them unset (direct run).
+
+## Host name and HSTS
+
+PRKS MUST have a host name of its own, such as `prks.example.org`. It serves
+from the root of that name and has no sub-path mode. Do not route other
+paths of the same name to another application: a page there runs as PRKS's
+origin and can use the signed-in session.
+
+PRKS sends `includeSubDomains`, and the Caddy example does too. A browser
+that has seen it refuses plain HTTP for every name below the PRKS host name
+for a year, so every such name MUST serve HTTPS. A name that only serves
+plain HTTP must not sit below the PRKS host name.
+
+## Redirects
+
+Only a page load (`GET` or `HEAD` outside `/api/`) is redirected from plain
+HTTP to HTTPS. Every other request over plain HTTP, an API request or a
+`POST` such as a CSP report, is refused (`403`), not redirected: a redirect
+would hide a client that sends its session or its data in the clear. The
+Caddy example turns off Caddy's automatic redirect of every path
+(`auto_https disable_redirects`) and adds the `http://` site that redirects
+page loads and refuses the rest. PRKS's own TLS does not listen on plain HTTP, so
+it redirects nothing.
+
+## Access logs
+
+Search terms and the address of a remote image travel in the query string
+(`GET /api/search?q=`, `GET /api/remote-images?url=`). PRKS logs routes as
+templates without the query string. A proxy access log MUST NOT keep the
+query string or a raw path: a path holds record ids, and an unknown path is
+whatever the client sent. The Caddy example writes no access log, because it
+has no `log` directive. Caddy cannot map a path to a PRKS route template, so
+to keep one, drop the logged URI and headers (a `Referer` from another page
+can carry a query too). PRKS's own log keeps the route template.
+
+```caddyfile
+prks.example.org {
+	log {
+		format filter {
+			request>uri delete
+			request>headers delete
+			resp_headers delete
+		}
+	}
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	reverse_proxy web:8080
+}
+```

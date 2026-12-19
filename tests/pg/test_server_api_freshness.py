@@ -350,6 +350,8 @@ class ShellTests(FreshnessTestCase):
                 self.assertEqual(res.status, status, label)
                 for name, value in dispatch.security_headers(sandbox=sandbox):
                     self.assertEqual(res.header(name), [value], f"{label}: {name}")
+                self.assertEqual(res.header("Cross-Origin-Resource-Policy"), ["same-origin"], label)
+                self.assertEqual(res.header("Cross-Origin-Opener-Policy"), [] if sandbox else ["same-origin"], label)
                 if sandbox:
                     self.assertEqual(res.header("Cache-Control"), ["no-store"], label)
                 if label in ("file", "range"):
