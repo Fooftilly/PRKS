@@ -106,13 +106,30 @@ function prksNudgeWaitingServiceWorker(registration, schedule = setTimeout) {
     if (registration.waiting) watch();
 }
 
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
+/** Browser features from docs/https.md ("Browser features") that this browser lacks, for the shell's notices. */
+const __prksMissingBrowserFeatures = new Set();
+
+function prksNoteMissingBrowserFeature(feature) {
+    if (__prksMissingBrowserFeatures.has(feature)) return;
+    __prksMissingBrowserFeatures.add(feature);
+    if (typeof prksNoteShellChrome === 'function') {
+        prksNoteShellChrome({ missingFeatures: Array.from(__prksMissingBrowserFeatures).sort() });
+    }
+}
+
+window.addEventListener('load', () => {
+    if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/sw.js').then(prksNudgeWaitingServiceWorker).catch((err) => {
             console.warn('PRKS service worker registration failed:', err);
+            prksNoteMissingBrowserFeature('service-worker');
         });
+    } else {
+        prksNoteMissingBrowserFeature('service-worker');
+    }
+    prksIndexedDBUsable().then((usable) => {
+        if (!usable) prksNoteMissingBrowserFeature('indexeddb');
     });
-}
+});
 
 function initPrksGlobalErrorReporting() {
     if (window.__prksGlobalErrorReportingBound) return;

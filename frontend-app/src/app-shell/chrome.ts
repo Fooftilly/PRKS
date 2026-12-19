@@ -29,6 +29,8 @@ export interface ShellChromeSnapshot {
   connectivity: string
   processingCount: number | null
   syncQueue: ShellSyncQueue | null
+  /** Browser features PRKS needs and this browser lacks ('service-worker', 'indexeddb'). */
+  missingFeatures: string[]
   sidebarOpen: boolean
   detailsOpen: boolean
   disclosureRevision: number
@@ -73,6 +75,7 @@ export function emptyShellChrome(): ShellChromeSnapshot {
     connectivity: 'online',
     processingCount: null,
     syncQueue: null,
+    missingFeatures: [],
     sidebarOpen: false,
     detailsOpen: false,
     disclosureRevision: 0,

@@ -124,9 +124,9 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 46 | 91 | 35 | 172 |
+| Verified | 46 | 91 | 37 | 174 |
 | Partial | 9 | 27 | 26 | 62 |
-| Missing | 1 | 1 | 10 | 12 |
+| Missing | 1 | 1 | 8 | 10 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 1 | 1 | 3 | 5 |
 | Planned | 0 | 1 | 0 | 1 |
@@ -135,7 +135,7 @@ the Compose acceptance run checks the deployed roles,
 Verified includes 29 rows verified by review only, with no test (6 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
 137 are verified (77%). Of the 74
-applicable Level 3 rows, 35 are verified. N/A means only that the
+applicable Level 3 rows, 37 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -144,7 +144,7 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 26 | 0 |
+| Adopt | 24 | 0 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
 | holds | | 3 |
@@ -220,7 +220,7 @@ conditions start Remaining with their disposition (§1.3).
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 3.1.1 | 3 | Missing | Features in use: HTTPS, HSTS, CSP, `SameSite`, `__Host-`, service worker, IndexedDB. No document lists them or says what happens without one | **Adopt:** list the required browser security features in `docs/https.md` and the behavior without each | #1786 |
+| 3.1.1 | 3 | Verified | `docs/https.md` ("Browser features") lists each browser security feature PRKS relies on (secure context, HSTS, CSP, `SameSite`, `__Host-`, `Origin` and Fetch Metadata, COOP and CORP, WebAuthn, service worker, IndexedDB), what PRKS uses it for, and the behaviour without it | | #1786 |
 | 3.2.1 | 1 | Verified | `nosniff` and a declared type on every response. Every answer except an HTML page or a frontend file (JSON, errors, PDFs, images, backups) carries the CSP `sandbox` directive, so opened directly it runs no script, form or plugin and has no same-origin access; file bytes are sent `Content-Disposition: attachment` (5.4.1). `dispatch.finalize`; `tests/test_web_routing.py` (`test_every_private_answer_is_sent_no_store_whatever_its_handler_set`), `tests/pg/test_server_api_freshness.py` (`ShellTests`), and the live contract check on every answer seen through the PostgreSQL HTTP test clients, refusals and unmatched `/api/` paths included (`tests/contract_check.py` `check_private_sent`, run by `tests/pg/http_fixtures.py` and `tests/pg/test_web_setup.py`) | | #1786 |
 | 3.2.2 | 1 | Partial | Vue text interpolation; `sign-in.js` builds nodes with text | Legacy `innerHTML` writes not inventoried (see 1.1.2) | #1780 |
 | 3.2.3 | 3 | Partial | Vue components and ES modules; DOMPurify with `SANITIZE_DOM` for Markdown (`markdown-sanitize.js`); no global stored on `document` | **Adopt:** Legacy classic scripts share `window.prks*` globals and read DOM nodes by id; ESLint has no `no-implicit-globals` rule for them | #1780 |
@@ -250,7 +250,7 @@ conditions start Remaining with their disposition (§1.3).
 | 3.7.2 | 2 | Verified (review) | The server sends no `Location` to another host | | |
 | 3.7.3 | 3 | Missing | The server sends no off-site redirect (3.7.2). Links in Library content open the target directly, with `rel=noopener noreferrer` | **Deferred:** members are invited and see the link target. Reassess for Web ingestion (#42) or any public sharing, which bring third-party links | #42 |
 | 3.7.4 | 3 | Not verified | Preload is a property of the operator's domain (D4, D5). PRKS sends HSTS under HTTPS (3.4.1) but cannot submit a domain | **Optional:** `docs/https.md` MAY describe HSTS preload for an Internet-facing deployment with a dedicated domain | #1786 |
-| 3.7.5 | 3 | Missing | No check: a browser without a service worker or IndexedDB degrades without a message (`app.js`) | **Adopt:** behave as 3.1.1 documents (warn or refuse) | #1786 |
+| 3.7.5 | 3 | Verified | As `docs/https.md` ("Browser features") documents, and as the maintainer chose on 2026-12-19 (warn, never block): on load the page checks for a service worker (a refused registration counts as none) and for an IndexedDB that opens a database (`prksIndexedDBUsable` in `local-store.js`). Each missing one shows a lasting top-bar notice with its effect: "No offline copies", or "Edits cannot be saved" while reading still works. `tests/browser/run_sw_selftest.js` (probe outcomes), `frontend-app/src/app-shell/chrome.test.ts` (notices) | | #1786 |
 
 ### V4 API and Web Service
 
@@ -937,7 +937,7 @@ implementation work.
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1), database password expiry with start reports and warnings (13.3.4), long-lived database passwords (E16 accepted 2026-12-16, 13.2.1), secret files with optional external managers (E17 accepted 2026-12-16, 13.3.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.1, 13.3.2, 13.3.4, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-DB-5, T-SEC-1, T-SUP-3 | #1789 | P1 |
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
-| 7 | Response cache and file delivery policy. Done: `no-store` on every private answer (14.2.2, 14.3.2), `sandbox` and `attachment` for data and raw files (3.2.1, 5.4.1), `charset` (4.1.1), served file types and 404 for unknown file paths (13.4.7, 14.2.5), HSTS `includeSubDomains` (3.4.1), COOP and CORP (3.4.8, 3.5.8), image cache filled only by same-origin requests (3.5.3), host name, redirect and access log guidance for the proxy, security headers and HSTS on the answers the server writes before or without dispatch (3.4.1, 3.4.4, 3.4.6), a disposable D4 check of the documented Caddy proxy in deployment validation (3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2). Caddy's own parser refusals without headers (E20 accepted 2026-12-19, 3.4.1, 3.4.4, 3.4.6). Open: the browser feature list with the behaviour without each (3.1.1, 3.7.5) | 3.1.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 3.7.5, 4.1.2, 4.2.1, 12.2.1 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 7 | Response cache and file delivery policy. Done: `no-store` on every private answer (14.2.2, 14.3.2), `sandbox` and `attachment` for data and raw files (3.2.1, 5.4.1), `charset` (4.1.1), served file types and 404 for unknown file paths (13.4.7, 14.2.5), HSTS `includeSubDomains` (3.4.1), COOP and CORP (3.4.8, 3.5.8), image cache filled only by same-origin requests (3.5.3), host name, redirect and access log guidance for the proxy, security headers and HSTS on the answers the server writes before or without dispatch (3.4.1, 3.4.4, 3.4.6), a disposable D4 check of the documented Caddy proxy in deployment validation (3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2). Caddy's own parser refusals without headers (E20 accepted 2026-12-19, 3.4.1, 3.4.4, 3.4.6), the browser feature list with the behaviour without each and a lasting notice without a service worker or IndexedDB (3.1.1, 3.7.5) | 3.1.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 3.7.5, 4.1.2, 4.2.1, 12.2.1 | T-WEB-3, T-WEB-4, T-OFF-5 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7), in-app security notices to the account holder (6.3.5, 6.3.7). field validation refusals (`invalid_input`, 16.3.3), PostgreSQL TLS failures (`database_tls`, 16.3.4), a deployment without forwarding (E19 accepted 2026-12-17, 16.4.3), operational lines as JSON with the request or job account and Library (16.2.1, 16.2.4) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
@@ -1003,7 +1003,7 @@ criteria with negative tests. Where an owner is already in the order of
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
 | #1784 | 8.3.2, 14.2.7 |
-| #1786 | 3.1.1, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4) |
+| #1786 | 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |
@@ -1056,8 +1056,9 @@ personal.
 - Planned features (OCR, LaTeX, Web ingestion, automation, MCP) have
   requirements only.
 - Level 3: rows marked "review" were read, not tested. The TLS probe
-  (§2.2) ran on the development host, not the release image. No browser
-  feature test exists for 3.1.1 and 3.7.5.
+  (§2.2) ran on the development host, not the release image. The 3.7.5
+  feature checks run against fake browser APIs (Node and jsdom), not a
+  browser that lacks the feature.
 - Full E2E was not run for this documentation change.
 
 ## 7. Keeping the matrix current

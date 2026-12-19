@@ -939,6 +939,7 @@ Application operational states:
 | warning | used | warning + text |
 | offline | used | calm, not destructive; icon + “Offline” (`.prks-connectivity-indicator`) |
 | stale | used | visible but calm; cached data remains readable (`.prks-offline-banner`, “Offline · cached 18:42”) |
+| feature missing | used | the offline pill's look, one per feature, in the top bar for the whole visit: “No offline copies” (no service worker), “Edits cannot be saved” (no IndexedDB); the full sentence is the title and screen-reader text; under 600px only the icon shows (`.prks-feature-notice`, `docs/https.md` “Browser features”) |
 | queued | used | not styled like error; “N changes queued” / “Waiting to sync” |
 | syncing | used | “Checking…” / “Syncing…” |
 | conflict | used | warning/danger with icon + “Conflict” |

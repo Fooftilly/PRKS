@@ -25,6 +25,13 @@ const online = computed(() => {
 const connectivityLabel = computed(() =>
   chrome.value.connectivity === 'reconnecting' ? t('shell.ribbon.reconnecting') : t('shell.ribbon.offline'),
 )
+const FEATURE_NOTICES = [
+  { feature: 'indexeddb', icon: 'hard-drive', labelKey: 'shell.ribbon.noIndexedDB', detailKey: 'shell.ribbon.noIndexedDBDetail' },
+  { feature: 'service-worker', icon: 'cloud-off', labelKey: 'shell.ribbon.noServiceWorker', detailKey: 'shell.ribbon.noServiceWorkerDetail' },
+] as const
+const featureNotices = computed(() =>
+  FEATURE_NOTICES.filter((notice) => (chrome.value.missingFeatures || []).includes(notice.feature)),
+)
 const syncQueue = computed(() => chrome.value.syncQueue)
 const syncVisible = computed(() => {
   const queue = syncQueue.value
@@ -245,6 +252,20 @@ function openSyncDiagnostics(): void {
         <ShellIcon name="wifi-off" size="sm" />
       </span>
       <span class="prks-connectivity-indicator__label" id="prks-connectivity-indicator-label">{{ connectivityLabel }}</span>
+    </div>
+    <div
+      v-for="notice in featureNotices"
+      :key="notice.feature"
+      class="prks-connectivity-indicator prks-feature-notice"
+      :data-prks-missing-feature="notice.feature"
+      role="status"
+      :title="t(notice.detailKey)"
+    >
+      <span class="prks-connectivity-indicator__icon" aria-hidden="true">
+        <ShellIcon :name="notice.icon" size="sm" />
+      </span>
+      <span class="prks-feature-notice__label">{{ t(notice.labelKey) }}</span>
+      <span class="prks-sr-only">{{ t(notice.detailKey) }}</span>
     </div>
     <button
       type="button"

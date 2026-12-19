@@ -1295,6 +1295,84 @@ async function run() {
     assert('sw.js never writes the scope record', !/objectStore\(SCOPE_POINTER_STORE\)\.(put|add|delete|clear)/.test(src));
     assert('sw.js fetch handler comments out generic /api passthrough', src.indexOf("notably /api/... JSON -- passes straight through") !== -1);
 
+    /* ---- app.js names the browser features it lacks to the shell ---- */
+    {
+        const vm = require('vm');
+        const localStore = require(path.join(rootDir, 'frontend/js/local-store.js'));
+        const appSrc = require('fs').readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
+        const start = appSrc.indexOf('const __prksMissingBrowserFeatures');
+        const load = appSrc.indexOf("window.addEventListener('load', () => {", start);
+        assert('app.js probes the features once, on load', start >= 0 && load > start &&
+            appSrc.indexOf("window.addEventListener('load'", load + 1) < 0);
+        const code = appSrc.slice(start, appSrc.indexOf('\n});\n', load) + 4);
+
+        function probeFactory(outcome) {
+            const opened = [];
+            const deleted = [];
+            return {
+                opened: opened,
+                deleted: deleted,
+                open: function (name) {
+                    if (outcome === 'throws') throw new Error('SecurityError');
+                    opened.push(name);
+                    const request = {};
+                    setTimeout(function () {
+                        if (outcome === 'ok') {
+                            request.result = { close: function () {} };
+                            request.onsuccess();
+                        } else {
+                            request.onerror();
+                        }
+                    }, 0);
+                    return request;
+                },
+                deleteDatabase: function (name) { deleted.push(name); },
+            };
+        }
+
+        async function missing(options) {
+            const notes = [];
+            let onLoad = null;
+            const navigator = options.worker === 'absent' ? {} : {
+                serviceWorker: {
+                    register: function () {
+                        return options.worker === 'refused' ? Promise.reject(new Error('refused')) : Promise.resolve({});
+                    },
+                },
+            };
+            const ctx = {
+                navigator: navigator,
+                console: { warn: function () {} },
+                prksNudgeWaitingServiceWorker: function () {},
+                prksIndexedDBUsable: function () { return localStore.prksIndexedDBUsable(options.factory || null); },
+                prksNoteShellChrome: function (patch) { notes.push(patch.missingFeatures); },
+                window: { addEventListener: function (type, fn) { if (type === 'load') onLoad = fn; } },
+                setTimeout: setTimeout,
+                Promise: Promise,
+            };
+            vm.createContext(ctx);
+            vm.runInContext(code, ctx);
+            onLoad();
+            await new Promise(function (resolve) { setTimeout(resolve, 10); });
+            return notes.length ? notes[notes.length - 1].join(',') : '';
+        }
+
+        const usable = probeFactory('ok');
+        assertEq('a full browser names nothing', await missing({ worker: 'ok', factory: usable }), '');
+        assertEq('the probe deletes its own database', usable.deleted.join(), usable.opened.join());
+        assertEq('no service worker API', await missing({ worker: 'absent', factory: probeFactory('ok') }),
+            'service-worker');
+        assertEq('a refused registration', await missing({ worker: 'refused', factory: probeFactory('ok') }),
+            'service-worker');
+        assertEq('no IndexedDB factory', await missing({ worker: 'ok' }), 'indexeddb');
+        assertEq('IndexedDB that refuses to open', await missing({ worker: 'ok', factory: probeFactory('error') }),
+            'indexeddb');
+        assertEq('IndexedDB that throws on open', await missing({ worker: 'ok', factory: probeFactory('throws') }),
+            'indexeddb');
+        assertEq('both missing', await missing({ worker: 'absent', factory: probeFactory('error') }),
+            'indexeddb,service-worker');
+    }
+
     if (failed) {
         console.log(failed + ' failed, ' + passed + ' passed');
         process.exit(1);

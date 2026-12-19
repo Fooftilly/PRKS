@@ -1304,6 +1304,11 @@ class OfflineFoundationTests(unittest.TestCase):
         page.wait_for_function("() => location.hash === '#/folders'")
 
         self.assertEqual(page.evaluate("() => typeof window.indexedDB"), "undefined")
+        notice = page.locator('[data-prks-missing-feature="indexeddb"]')
+        notice.wait_for()
+        self.assertEqual(notice.locator(".prks-feature-notice__label").inner_text(), "Edits cannot be saved")
+        self.assertIn("You can read your Library", notice.get_attribute("title") or "")
+        self.assertEqual(page.locator('[data-prks-missing-feature="service-worker"]').count(), 0)
         available = page.evaluate(
             """() => (typeof prksOfflineDiagnostics === 'function'
                 ? prksOfflineDiagnostics().then(d => d.available)

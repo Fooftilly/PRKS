@@ -2591,6 +2591,13 @@ body.prks-workspace-dragging * {
     opacity: 0.85;
 }
 
+/* A missing browser feature stays for the whole visit; on a narrow ribbon only its icon shows. */
+@media (max-width: 600px) {
+    .prks-feature-notice__label {
+        display: none;
+    }
+}
+
 /* Creates and deletes the server refused, on the page where the item belongs. */
 .prks-refused-changes {
     flex: 0 0 auto;
