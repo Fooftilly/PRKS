@@ -287,6 +287,8 @@ def parse(data: bytes, *, head_only: bool = False) -> list[Answer]:
             length = int(lengths[0])
         else:  # framed by the end of the connection
             length = len(rest)
+        if len(rest) < length:
+            raise AssertionError(f"body cut at {len(rest)} of {length} bytes: {head[:80]!r}")
         answers.append(Answer(status, fields, rest[:length]))
         data = rest[length:]
     return answers

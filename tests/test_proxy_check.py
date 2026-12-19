@@ -107,6 +107,7 @@ class ParseTests(unittest.TestCase):
 
     def test_a_cut_answer_or_a_chunked_answer_fails(self):
         for data in (b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n",
+                     b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n<html",
                      b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"):
             with self.subTest(data=data), self.assertRaises(AssertionError):
                 parse(data)
