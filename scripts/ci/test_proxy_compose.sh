@@ -40,6 +40,17 @@ pass() {
   echo "ok: $*"
 }
 
+lacks() {
+  # lacks VALUE FILE WHAT: fail with WHAT when FILE holds VALUE, and also when FILE cannot be searched.
+  local found=0
+  grep -qF -e "$1" -- "$2" || found=$?
+  case $found in
+    0) fail "$3" ;;
+    1) ;;
+    *) fail "cannot search $2 (grep exit $found)" ;;
+  esac
+}
+
 block() {
   # block MARKER: the fenced block that follows <!-- MARKER: ... --> in the document.
   awk -v marker="<!-- $1:" 'index($0, marker) == 1 { found = 1; next }
@@ -123,9 +134,7 @@ python3 -I "$root/scripts/ci/proxy_check.py" down --ca "$ca" --name "$name"
 "${compose[@]}" logs --no-color caddy > "$temp/caddy.log" 2>&1
 grep -q '"msg":"handled request"' "$temp/caddy.log" || fail "Caddy wrote no access log"
 for value in proxy-check /api/ /healthz; do
-  if grep -qF -e "$value" "$temp/caddy.log"; then
-    fail "Caddy's log keeps a request path or query ($value)"
-  fi
+  lacks "$value" "$temp/caddy.log" "Caddy's log keeps a request path or query ($value)"
 done
 pass "Caddy's access and error log keep no request path or query string"
 

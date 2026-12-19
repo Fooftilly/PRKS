@@ -292,6 +292,13 @@ case "$1" in
 esac
 """,
     "python3": "#!/bin/sh\n",
+    # Fails the search for FAKE_GREP_ERROR as a read error would; every other search is real.
+    "grep": """#!/bin/sh
+for arg; do
+  if [ -n "$FAKE_GREP_ERROR" ] && [ "$arg" = "$FAKE_GREP_ERROR" ]; then exit 2; fi
+done
+PATH="$FAKE_REAL_PATH" exec grep "$@"
+""",
 }
 
 
@@ -299,14 +306,15 @@ esac
 class TeardownTests(unittest.TestCase):
     """The Compose stack must go away, or the next run finds its ports taken."""
 
-    def run_script(self, *, up: int, down: int) -> subprocess.CompletedProcess[str]:
+    def run_script(self, *, up: int, down: int, grep_error: str = "") -> subprocess.CompletedProcess[str]:
         tools = Path(self.enterContext(tempfile.TemporaryDirectory()))
         for name, text in FAKE_TOOLS.items():
             (tools / name).write_text(text, encoding="utf-8")
             (tools / name).chmod(0o755)
         env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "PRKS_COMPOSE_SKIP_BUILD": "1",
                "FAKE_UP_STATUS": str(up), "FAKE_DOWN_STATUS": str(down), "GITHUB_RUN_ID": "teardown",
-               "GITHUB_RUN_ATTEMPT": "1", "TMPDIR": str(tools)}
+               "GITHUB_RUN_ATTEMPT": "1", "TMPDIR": str(tools), "FAKE_GREP_ERROR": grep_error,
+               "FAKE_REAL_PATH": os.environ["PATH"]}
         result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60,
                                 check=False)
         self.assertEqual([path.name for path in tools.iterdir() if path.is_dir()], [], "temporary directory left")
@@ -316,6 +324,14 @@ class TeardownTests(unittest.TestCase):
         result = self.run_script(up=0, down=0)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.endswith("Proxy check PASS\n"))
+
+    def test_a_log_search_that_fails_fails_the_check(self):
+        for value in ("proxy-check", "/api/", "/healthz"):
+            with self.subTest(value=value):
+                result = self.run_script(up=0, down=0, grep_error=value)
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("PASS", result.stdout)
+                self.assertRegex(result.stderr, r"FAIL: cannot search \S+/caddy\.log \(grep exit 2\)")
 
     def test_a_failed_teardown_fails_a_passing_run(self):
         result = self.run_script(up=0, down=1)
