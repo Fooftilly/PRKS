@@ -328,14 +328,19 @@ def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int,
             raise error
         unread.add(int(run["id"]))
 
-    # Gates first: a spent budget leaves the advisory runs unread, never a gate's.
-    order = sorted((run for run in runs if did_work(run)),
-                   key=lambda run: (workflow_file(run) not in CI_WORKFLOWS, str(run.get("created_at", ""))))
-    for run in order:
-        try:
-            jobs(run)
-        except ApiError as error:
-            failed(run, error)
+    worked = sorted((run for run in runs if did_work(run)), key=lambda run: str(run.get("created_at", "")))
+    gate_runs = [run for run in worked if workflow_file(run) in CI_WORKFLOWS]
+    advisory = [run for run in worked if workflow_file(run) not in CI_WORKFLOWS]
+
+    def read_jobs(batch: list[dict[str, Any]]) -> None:
+        for run in batch:
+            try:
+                jobs(run)
+            except ApiError as error:
+                failed(run, error)
+
+    # Gate jobs and classes first: a spent budget or the time limit leaves advisory runs unread, never a gate's.
+    read_jobs(gate_runs)
 
     def deferral(run: dict[str, Any], attempt: int) -> bool | None:
         return deferred_attempt(jobs(run), attempt) if jobs.read(run) else None
@@ -375,8 +380,9 @@ def collect_day(client: Client, repo: str, day: date, now: datetime, reads: int,
                     metered, workflow, repo, run, context, readable, jobs, deferral)
             except ApiError as error:
                 failed(run, error)
+    read_jobs(advisory)
     # Jobs are stored from the final reads: classification may have read more.
-    for run in order:
+    for run in gate_runs + advisory:
         if jobs.read(run):
             records[int(run["id"])]["jobs"] = [job_record(job) for job in own_jobs(jobs(run), int(run.get("run_attempt") or 1))
                                                if ci_timing.ran(job)]

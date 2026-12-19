@@ -470,6 +470,36 @@ class StorageTests(unittest.TestCase):
         self.assertTrue(any(record["jobs"] for record in records))
         self.assertGreater(gaps["unread"], 0)
 
+    def test_the_time_limit_during_advisory_reads_keeps_every_gate_class(self):
+        gates = [_run(run_id, "e2e-gate.yml", f"2026-12-16T10:{run_id:02d}:00Z", head_sha=f"{run_id:040d}",
+                      conclusion="failure" if run_id % 2 else "cancelled") for run_id in range(1, 9)]
+        advisory = [_run(run_id, "codeql.yml", f"2026-12-16T09:{run_id - 100:02d}:00Z")
+                    for run_id in range(100, 110)]
+        fake = FakeGitHub(gates + advisory, {run["id"]: [_job("E2E (1/8)", "failure", "Run tests")]
+                                             for run in gates + advisory})
+        advisory_ids = {str(run["id"]) for run in advisory}
+        now = {"seconds": 0.0}
+
+        class Clock:
+            usage = types.SimpleNamespace(total=0)
+            reader = types.SimpleNamespace(low=lambda floor: False)
+
+            def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+                parts = path.split("?")[0].split("/")
+                if "jobs" in parts and advisory_ids & set(parts):
+                    now["seconds"] = 60.0
+                self.usage.total += 1
+                return fake.request(method, path, body)
+
+        reserved = ci_stats._Reserved(Clock(), 100, deadline=30, clock=lambda: now["seconds"])  # type: ignore[arg-type]
+        records, gaps = collect_day(reserved, REPO, DAY, datetime(2026, 12, 18, 6, tzinfo=UTC),
+                                    ci_stats.JOB_READS["app"], ci_stats.CLASS_READS["app"])
+        self.assertEqual(reserved.reached, "reading time over")
+        by_id = {record["id"]: record for record in records}
+        self.assertTrue(all(by_id[run["id"]].get("class") for run in gates))
+        self.assertTrue(all(by_id[run["id"]].get("jobs") for run in gates))
+        self.assertEqual(gaps["unread"], len(advisory) - 1)
+
     def test_a_run_listing_cut_short_by_the_reserve_stores_no_day(self):
         class Low:
             usage = types.SimpleNamespace(total=0)
