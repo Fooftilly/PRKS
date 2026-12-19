@@ -5,6 +5,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { useFocusHold } from '../../components/focusHold'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
@@ -142,6 +143,7 @@ watch(
 
 const filterId = useId()
 const videoQuery = ref('')
+const filterFocus = useFocusHold()
 watch(() => props.projection.playlistId, () => { videoQuery.value = '' })
 
 // Edits always address the complete ordered list, including its original positions.
@@ -564,7 +566,7 @@ function onAddFocusOut(event: FocusEvent): void {
 </style>
 
 <template>
-  <div ref="rootEl" data-prks-playlist-detail-view>
+  <div ref="rootEl" data-prks-playlist-detail-view v-on="filterFocus.section">
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
         <h2 class="prks-page-title">{{ t('playlists.detail.unavailable') }}</h2>
@@ -610,8 +612,12 @@ function onAddFocusOut(event: FocusEvent): void {
         </div>
       </div>
       <p v-if="!editing && playlist.description" class="meta-row prks-playlist-detail__desc">{{ playlist.description }}</p>
-      <div v-if="!editing && playlist.items.length && (playlist.items.length > 2 || videoQuery)" class="playlist-filter">
+      <div
+        v-if="!editing && playlist.items.length && (playlist.items.length > 2 || videoQuery || filterFocus.held.value)"
+        class="playlist-filter"
+      >
         <PrksNameFilter
+          v-on="filterFocus.filter"
           v-model="videoQuery"
           :input-id="filterId"
           :label="t('playlists.detail.search')"
