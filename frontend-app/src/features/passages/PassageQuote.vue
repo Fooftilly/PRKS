@@ -20,6 +20,13 @@ const hit = computed(() => {
     after: after.slice(0, 112).join('') + (after.length > 112 ? '…' : ''),
   }
 })
+// The whole quote keeps its own line breaks, so a space in the search matches any whitespace there.
+const fullHit = computed(() => {
+  if (!props.pattern) return null
+  const match = new RegExp(props.pattern.source.replace(/ /g, '\\s+'), props.pattern.flags).exec(props.quote)
+  if (!match) return null
+  return { before: props.quote.slice(0, match.index), text: match[0], after: props.quote.slice(match.index + match[0].length) }
+})
 const truncatedHit = computed(() => hit.value && hit.value.before + hit.value.text + hit.value.after !== props.quote)
 const expanded = ref(false)
 const copied = ref<boolean | null>(null)
@@ -62,7 +69,7 @@ onBeforeUnmount(() => {
     />
     <details v-if="preview !== quote || truncatedHit" @toggle="expanded = ($event.target as HTMLDetailsElement).open">
       <summary class="meta-row">{{ expanded ? t('passages.less') : t('passages.wholeQuote') }}</summary>
-      <blockquote class="passage-quote__full" data-prks-role="whole-quote">{{ quote }}</blockquote>
+      <blockquote class="passage-quote__full" data-prks-role="whole-quote"><template v-if="fullHit">{{ fullHit.before }}<mark>{{ fullHit.text }}</mark>{{ fullHit.after }}</template><template v-else>{{ quote }}</template></blockquote>
     </details>
     <blockquote class="passage-quote__preview">
       <template v-if="hit">{{ hit.before }}<mark>{{ hit.text }}</mark>{{ hit.after }}</template>

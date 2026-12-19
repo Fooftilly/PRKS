@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PassageQuote from './PassageQuote.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import { useFocusHold } from '../../components/focusHold'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -216,6 +217,12 @@ const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
 // Search only the rows already read for this Work. Keep open edits and decisions
 // mounted even if a new query (or a refreshed title) stops matching them.
 const query = computed(() => filter.value.trim().replace(/\s+/g, ' '))
+const findFocus = useFocusHold()
+// An outcome shown under one search stays until the next one; a lookup that ends later still shows its outcome.
+watch(query, () => {
+  moved.value = null
+  failure.value = null
+})
 const pattern = computed(() => query.value
   ? new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
   : null)
@@ -489,7 +496,7 @@ async function remove(row: PassageRow): Promise<void> {
 </script>
 
 <template>
-  <div v-if="visible" class="doc-meta-card" data-prks-work-passages>
+  <div v-if="visible" class="doc-meta-card" data-prks-work-passages v-on="findFocus.section">
     <div class="card-heading-row card-heading-row--wrap">
       <h3 :id="headingId">{{ t('passages.title') }}</h3>
       <PrksButton
@@ -564,9 +571,10 @@ async function remove(row: PassageRow): Promise<void> {
       </div>
     </div>
     <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
-    <div v-if="rows.length >= 3 || filter" class="prks-work-passages__find">
+    <div v-if="rows.length >= 3 || filter || findFocus.held.value" class="prks-work-passages__find">
       <PrksNameFilter
         v-model="filter"
+        v-on="findFocus.filter"
         :input-id="headingId + '-filter'"
         :label="t('passages.find')"
         :placeholder="t('passages.filterPlaceholder')"
