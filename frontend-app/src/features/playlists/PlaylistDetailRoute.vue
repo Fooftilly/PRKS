@@ -9,7 +9,6 @@ import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
-import { nameFilterKey as videoSearchKey } from '../name-filter'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { playlistTitleText, playlistVideoSubtitle, workTitleText } from './format'
@@ -65,11 +64,11 @@ const availableChoices = computed(() => {
 })
 
 const indexedChoices = computed(() => availableChoices.value.map(choice => ({
-  choice, title: videoSearchKey(workTitleText(choice.title)), channel: videoSearchKey(choice.channel),
+  choice, title: nameFilterKey(workTitleText(choice.title)), channel: nameFilterKey(choice.channel),
 })))
 
 const matchingChoices = computed(() => {
-  const query = addQuery.value && videoSearchKey(addQuery.value)
+  const query = addQuery.value && nameFilterKey(addQuery.value)
   if (!query) return availableChoices.value.slice(0, 30)
   // Rank the entire catalogue before limiting the panel, retaining title order within each group.
   const exact: PlaylistVideoChoice[] = []
