@@ -10845,10 +10845,32 @@ textarea[data-prks-autosize="1"] {
     color: var(--accent-text);
 }
 
-/* Right panel edit card: status control is icon-only to fit narrow panel width */
+.work-meta-editor__progress {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-xs) var(--space-sm);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+}
+
+.work-meta-editor__progress span {
+    margin-inline-start: auto;
+    color: var(--text-secondary);
+}
+
+.doc-meta-card--editing .prks-work-upload-status-field { margin-top: 0; }
+
 .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn {
+    min-height: var(--control-height-md);
     gap: 0;
     padding-inline: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn {
+        min-height: 44px;
+    }
 }
 
 .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-label {
@@ -10857,7 +10879,7 @@ textarea[data-prks-autosize="1"] {
 
 .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-icon .prks-icon,
 .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-icon .prks-icon svg {
-    --prks-icon-size: 14px;
+    --prks-icon-size: var(--icon-lg);
 }
 
 .work-details-metadata summary,

@@ -18530,6 +18530,36 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             sorted([(author_id, "Author", ""), (ada_id, "Translator", "A. A. Lovelace")]),
         )
 
+    def test_new_file_status_is_one_tab_stop_that_arrow_keys_move(self):
+        server, page, _collector = self._start_app()
+        self._open_new_file_ready(page)
+        self._open_disclosure(page, "work-upload-more-details")
+        buttons = page.locator("#work-upload-more-details .prks-segmented--status .prks-segmented__btn")
+
+        def stops():
+            return buttons.evaluate_all("els => els.map(el => el.getAttribute('tabindex'))")
+
+        def focused():
+            return page.evaluate("() => document.activeElement && document.activeElement.dataset.value")
+
+        self.assertEqual(stops(), ["0", "-1", "-1", "-1", "-1"])
+        buttons.first.focus()
+        page.keyboard.press("ArrowRight")
+        self.assertEqual(focused(), "Planned")
+        self.assertEqual(page.locator("#work-status").input_value(), "Planned")
+        self.assertEqual(stops(), ["-1", "0", "-1", "-1", "-1"])
+        page.keyboard.press("End")
+        self.assertEqual(focused(), "Paused")
+        page.keyboard.press("ArrowDown")
+        self.assertEqual(focused(), "Not Started")
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(focused(), "Paused")
+        self.assertEqual(page.locator("#work-status").input_value(), "Paused")
+        page.keyboard.press("Tab")
+        self.assertIsNone(focused())
+        page.keyboard.press("Shift+Tab")
+        self.assertEqual(focused(), "Paused")
+
     def test_state_survives_disclosures_validation_and_opens_hidden_errors(self):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
