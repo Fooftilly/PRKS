@@ -64,8 +64,13 @@ cleanup() {
     printf '%s\n' "PostgreSQL Compose acceptance failed; recent logs:"
     "${compose[@]}" logs --tail 40 2>&1 || true
   fi
-  "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  # A stack left running keeps its ports and subnet, so the next run cannot start.
+  if ! down=$("${compose[@]}" down --volumes --remove-orphans 2>&1); then
+    printf 'FAIL: cannot remove Compose project %s:\n%s\n' "$project" "$down" >&2
+    (( status != 0 )) || status=1
+  fi
   rm -rf "$temp"
+  (( status != 0 )) || echo "PostgreSQL Compose acceptance PASS"
   exit "$status"
 }
 trap cleanup EXIT
@@ -694,4 +699,3 @@ holds=$("${compose[@]}" exec -T web python -c \
 [[ "$(readyz)" != 200 ]] || fail "web is ready against an empty database"
 pass "a recreated database volume: bootstrap refuses the used root and leaves it untouched"
 
-echo "PostgreSQL Compose acceptance PASS"

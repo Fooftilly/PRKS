@@ -83,8 +83,13 @@ cleanup() {
     printf '%s\n' "Proxy check failed; recent logs:"
     "${compose[@]}" logs --tail 40 2>&1 || true
   fi
-  "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  # A stack left running keeps its ports and subnet, so the next run cannot start.
+  if ! down=$("${compose[@]}" down --volumes --remove-orphans 2>&1); then
+    printf 'FAIL: cannot remove Compose project %s:\n%s\n' "$project" "$down" >&2
+    (( status != 0 )) || status=1
+  fi
   rm -rf "$temp"
+  (( status != 0 )) || echo "Proxy check PASS"
   exit "$status"
 }
 trap cleanup EXIT
@@ -124,4 +129,3 @@ for value in proxy-check /api/ /healthz; do
 done
 pass "Caddy's access and error log keep no request path or query string"
 
-echo "Proxy check PASS"

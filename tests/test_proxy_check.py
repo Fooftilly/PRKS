@@ -5,9 +5,13 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import os
 import re
+import shutil
 import socket
 import ssl
+import subprocess
+import tempfile
 import threading
 import time
 import unittest
@@ -268,6 +272,63 @@ class GuideBlockTests(unittest.TestCase):
             self.assertIn(f'proxy_check.py" {phase} --ca "$ca" --name "$name"', script)
         self.assertIn("Caddy's log keeps a request path or query", script)
         self.assertTrue(proxy_check.__doc__)
+
+
+FAKE_TOOLS = {
+    "docker": """#!/bin/sh
+case " $* " in
+  *" down "*) echo "network prks-edge has active endpoints" >&2; exit "$FAKE_DOWN_STATUS" ;;
+  *" up "*) exit "$FAKE_UP_STATUS" ;;
+  *" exec "*) echo root-certificate ;;
+  *" logs "*) echo '{"msg":"handled request"}' ;;
+esac
+""",
+    "curl": "#!/bin/sh\necho 200\n",
+    "openssl": """#!/bin/sh
+case "$1" in
+  rand) echo 00 ;;
+  s_client) echo certificate ;;
+  x509) printf 'Public Key Algorithm: id-ecPublicKey\\nNIST CURVE: P-256\\n' ;;
+esac
+""",
+    "python3": "#!/bin/sh\n",
+}
+
+
+@unittest.skipUnless(shutil.which("bash"), "needs bash")
+class TeardownTests(unittest.TestCase):
+    """The Compose stack must go away, or the next run finds its ports taken."""
+
+    def run_script(self, *, up: int, down: int) -> subprocess.CompletedProcess[str]:
+        tools = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name, text in FAKE_TOOLS.items():
+            (tools / name).write_text(text, encoding="utf-8")
+            (tools / name).chmod(0o755)
+        env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "PRKS_COMPOSE_SKIP_BUILD": "1",
+               "FAKE_UP_STATUS": str(up), "FAKE_DOWN_STATUS": str(down), "GITHUB_RUN_ID": "teardown",
+               "GITHUB_RUN_ATTEMPT": "1", "TMPDIR": str(tools)}
+        result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60,
+                                check=False)
+        self.assertEqual([path.name for path in tools.iterdir() if path.is_dir()], [], "temporary directory left")
+        return result
+
+    def test_a_clean_run_passes(self):
+        result = self.run_script(up=0, down=0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.endswith("Proxy check PASS\n"))
+
+    def test_a_failed_teardown_fails_a_passing_run(self):
+        result = self.run_script(up=0, down=1)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("PASS", result.stdout)
+        self.assertIn("cannot remove Compose project prksproxyteardown1:\nnetwork prks-edge has active endpoints",
+                      result.stderr)
+
+    def test_a_failed_teardown_keeps_the_earlier_failure(self):
+        result = self.run_script(up=3, down=1)
+        self.assertEqual(result.returncode, 3)
+        self.assertNotIn("PASS", result.stdout)
+        self.assertIn("cannot remove Compose project prksproxyteardown1", result.stderr)
 
 
 if __name__ == "__main__":
