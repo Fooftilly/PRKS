@@ -2535,12 +2535,12 @@ window.prksBeginPdfPassageRegion = async function (tabId, generation, workId, as
     const runtime = prksPdfRuntimeShowing(tabId, generation, workId, assetId || '');
     const viewer = runtime && runtime.viewer;
     if (!viewer || typeof viewer.pickPassageRegion !== 'function') return 'unavailable';
+    const correction = runtime.passageCorrection;
     // The pick focuses the viewport and hears Escape there, so the PDF must show first.
     await prksRevealWorkPdf(prksGetTabContext(tabId));
     if (prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime || runtime.viewer !== viewer) {
         return 'unavailable';
     }
-    const correction = runtime.passageCorrection;
     const region = await viewer.pickPassageRegion();
     if (!region) return 'cancelled';
     if (typeof picked === 'function') picked();
