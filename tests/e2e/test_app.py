@@ -4456,14 +4456,21 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertAlmostEqual(preview.evaluate(line_top), before, delta=1)
 
     def test_leaving_notes_only_keeps_the_opening_of_a_long_table_cell(self):
+        self._keep_table_cell_opening(24, one_line=False)
+
+    def test_leaving_notes_only_keeps_the_opening_of_a_table_row_that_fits_one_line(self):
+        self._keep_table_cell_opening(5, one_line=True)
+
+    def _keep_table_cell_opening(self, repeat, one_line):
         page = self._open_notes()
         page.evaluate(
-            """() => {
+            """(repeat) => {
               const cm = document.querySelector('.CodeMirror').CodeMirror;
               const rows = Array.from({ length: 120 }, (_, i) => '| ' + (i + 1) + ' | ' +
-                (i === 33 ? 'Opening ' + 'of a longer research note '.repeat(24) : 'short') + ' |');
+                (i === 33 ? 'Opening ' + 'of a longer research note '.repeat(repeat) : 'short') + ' |');
               cm.setValue(['| Page | Note |', '| --- | --- |', ...rows].join('\\n'));
-            }"""
+            }""",
+            repeat,
         )
         self._notes_only(page)
         page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
@@ -4482,6 +4489,15 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         }"""
         self.assertEqual(preview.evaluate("el => el.querySelectorAll('td').length"), 240, "a two-column table")
         preview.evaluate("el => { el.scrollTop += (" + opening + ")(el) - 4; }")
+        lines = preview.evaluate(
+            """el => {
+              const cell = [...el.querySelectorAll('td')].find((td) => td.textContent.startsWith('Opening '));
+              const range = document.createRange();
+              range.selectNodeContents(cell);
+              return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+            }"""
+        )
+        self.assertEqual(lines == 1, one_line, f"the note spans {lines} lines in Notes only")
         before = preview.evaluate(opening)
         page.locator("[data-prks-role='work-notes-focus']").click()
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
