@@ -3979,6 +3979,12 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-secondary);
 }
 
+/* Both directories scroll flush to the pane edges. Keep keyboard focus
+   visible on the full-width filter, Add and the last row action. */
+.tags-page :is(.page-header, .tags-page__row, .publishers-page__list-item) :focus-visible {
+    outline-offset: -2px;
+}
+
 /* Shared local directory filter. */
 .publishers-page__header {
     align-items: flex-start;
