@@ -140,30 +140,32 @@ function topPosition(preview: HTMLElement): PreviewAnchor | null {
   const left = box.left + preview.clientLeft + parseFloat(style.paddingLeft)
   const width = preview.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
   const top = viewTop(preview)
-  let best: PreviewAnchor | null = null
+  const found: PreviewAnchor[] = []
   for (let probe = 0; probe < PROBES; probe += 1) {
     const at = caretAt(preview, left + 1 + (width - 2) * probe / PROBES, top + 1)
     // A probe between blocks lands on the preview itself, whose top is no line.
     const line = at && !(at.node instanceof Text) && positionElement(at.node, at.offset) === preview ? null
       : at && lineTop(at.node, at.offset)
-    if (!at || line == null) continue
-    if (!best || Math.abs(line - top) < Math.abs(best.delta)) best = { ...at, delta: line - top }
+    if (at && line != null) found.push({ ...at, delta: line - top })
   }
-  return best && (rowOpening(best, top) ?? best)
-}
-// Cells rewrap to different heights and centre their content, so a row whose cells all start
-// on the top line keeps the row's own top instead of the line of one cell.
-function rowOpening(at: PreviewAnchor, top: number): PreviewAnchor | null {
-  const row = positionElement(at.node, at.offset)?.closest('tr')
-  if (!row?.parentNode) return null
-  const line = top + at.delta
-  for (const cell of Array.from(row.cells)) {
+  const nearest = (list: PreviewAnchor[]): PreviewAnchor | null =>
+    list.reduce<PreviewAnchor | null>((best, at) => (!best || Math.abs(at.delta) < Math.abs(best.delta) ? at : best), null)
+  const best = nearest(found)
+  const row = best && positionElement(best.node, best.offset)?.closest('tr')
+  if (!best || !row?.parentNode) return best
+  // Cells rewrap to different heights and centre their content. A row read from its opening
+  // keeps the row's top; a row read midway keeps the text of a cell that crosses the top edge.
+  const line = top + best.delta
+  const crossing = Array.from(row.cells).filter((cell) => {
     const range = document.createRange()
     range.selectNodeContents(cell)
-    if (range.getClientRects().length && range.getBoundingClientRect().top < line - 1) return null
+    return range.getClientRects().length > 0 && range.getBoundingClientRect().top < line - 1
+  })
+  if (!crossing.length) {
+    const offset = Array.prototype.indexOf.call(row.parentNode.childNodes, row)
+    return { node: row.parentNode, offset, delta: row.getBoundingClientRect().top - top }
   }
-  const offset = Array.prototype.indexOf.call(row.parentNode.childNodes, row)
-  return { node: row.parentNode, offset, delta: row.getBoundingClientRect().top - top }
+  return nearest(found.filter((at) => crossing.some((cell) => cell.contains(at.node)))) ?? best
 }
 watch(writing, () => {
   previewAnchor = null
