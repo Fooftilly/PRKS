@@ -7,24 +7,24 @@ import { excerpt } from './model'
 const props = defineProps<{ quote: string; name: string }>()
 const preview = computed(() => excerpt(props.quote, 280))
 const expanded = ref(false)
-const feedback = ref('')
+const copied = ref<boolean | null>(null)
 let timer: number | undefined
 let attempt = 0
 
 async function copyQuote(): Promise<void> {
   const current = ++attempt
   window.clearTimeout(timer)
-  feedback.value = ''
+  copied.value = null
   try {
     if (!window.prksCopyTextToClipboard) throw new Error('clipboard unavailable')
     await window.prksCopyTextToClipboard(props.quote)
     if (current !== attempt) return
-    feedback.value = t('common.status.copied')
+    copied.value = true
   } catch {
     if (current !== attempt) return
-    feedback.value = t('common.status.copyFailed')
+    copied.value = false
   }
-  timer = window.setTimeout(() => { feedback.value = '' }, 3000)
+  timer = window.setTimeout(() => { copied.value = null }, 3000)
 }
 
 onBeforeUnmount(() => {
@@ -50,7 +50,9 @@ onBeforeUnmount(() => {
       <blockquote class="passage-quote__full" data-prks-role="whole-quote">{{ quote }}</blockquote>
     </details>
     <blockquote class="passage-quote__preview">{{ preview }}</blockquote>
-    <span aria-live="polite" class="meta-row">{{ feedback }}</span>
+    <span aria-live="polite" class="meta-row">{{
+      copied === null ? '' : copied ? t('common.status.copied') : t('common.status.copyFailed')
+    }}</span>
   </div>
 </template>
 
