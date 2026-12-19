@@ -1169,7 +1169,7 @@ window.jumpToPdfAnnotation = async (id, pageIndex, _annItem, ctx) => {
         const viewer = prksPdfViewer(owner);
         const pi = pageIndex !== undefined && pageIndex !== null ? Number(pageIndex) : NaN;
         if (typeof viewer.jumpToAnnotation === 'function') {
-            prksRevealWorkPdf(owner);
+            void prksRevealWorkPdf(owner);
             viewer.jumpToAnnotation(annId, Number.isFinite(pi) ? pi : undefined);
         }
     } catch (err) {
@@ -2622,7 +2622,7 @@ function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
     if (typeof named !== 'string' || !named ||
         named !== (recorded ? shown.source_sha256 : shown.document_version)) return false;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
-    prksRevealWorkPdf(ctx);
+    void prksRevealWorkPdf(ctx);
     viewer.goToPage(pageIndex + 1);
     return true;
 }
