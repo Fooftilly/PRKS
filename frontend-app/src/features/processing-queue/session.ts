@@ -91,18 +91,34 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
 }
 
-/** Folder rows as the coordinator's folder read returns them. */
+// Keep the title and its ancestors separate even when a title contains punctuation.
 export function folderOptions(value: unknown): ProcessingQueueOption[] {
   if (!Array.isArray(value)) return []
-  const options: ProcessingQueueOption[] = []
+  const rows = new Map<string, { label: string; parent: string }>()
   for (const row of value) {
     if (!row || typeof row !== 'object') continue
     const record = row as Record<string, unknown>
     const id = text(record.id)
     if (!id) continue
-    options.push({ value: id, label: text(record.title) || text(record.name) || t('processing.queue.untitledFolder') })
+    const label = text(record.title) || text(record.name) || t('processing.queue.untitledFolder')
+    rows.set(id, { label, parent: text(record.parent_id) })
   }
-  return options.sort((a, b) => a.label.localeCompare(b.label))
+  const options: ProcessingQueueOption[] = []
+  for (const [id, row] of rows) {
+    const names: string[] = []
+    const seen = new Set([id])
+    let parent = row.parent
+    while (parent && !seen.has(parent)) {
+      const ancestor = rows.get(parent)
+      if (!ancestor) break
+      seen.add(parent)
+      names.push(ancestor.label)
+      parent = ancestor.parent
+    }
+    const path = names.reverse().join(' → ')
+    options.push({ value: id, label: row.label, ...(path && { path }) })
+  }
+  return options.sort((a, b) => a.label.localeCompare(b.label) || (a.path ?? '').localeCompare(b.path ?? ''))
 }
 
 /** `PRKS_DOC_TYPES` rows (`{ value, label }`). */

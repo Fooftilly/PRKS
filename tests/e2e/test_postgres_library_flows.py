@@ -358,7 +358,8 @@ class ProcessingQueueTests(unittest.TestCase):
                        if item["original_filename"] == "queue-one.pdf")
         one.locator('[data-field="title"]').fill("Queue One Title")
         one.locator('[data-field="year"]').fill("2001")
-        one.locator('[data-field="target_folder_id"]').select_option(server.ids["folder"])
+        one.locator('[data-field="target_folder_id"]').click()
+        one.locator(f'[data-folder-option="{server.ids["folder"]}"]').click()
         status = one.locator("[data-processing-save-status]")
         self.assertIn("Unsaved changes", status.inner_text())
         with page.expect_response(lambda r: r.request.method == "PATCH" and "/api/processing-items/" in r.url) as saved:

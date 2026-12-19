@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { processingItemRow } from '../../api/processing-items.fixtures'
@@ -59,9 +60,9 @@ describe('Processing queue page', () => {
     const title = card!.querySelector<HTMLInputElement>('[data-field="title"]')!
     title.value = 'A Paper'
     title.dispatchEvent(new Event('input'))
-    const folder = card!.querySelector<HTMLSelectElement>('[data-field="target_folder_id"]')!
-    folder.value = 'F-1'
-    folder.dispatchEvent(new Event('change'))
+    card!.querySelector<HTMLButtonElement>('[data-field="target_folder_id"]')!.click()
+    await nextTick()
+    card!.querySelector<HTMLButtonElement>('[data-folder-option="F-1"]')!.click()
     await nextTick()
     expect(card!.querySelector('[data-processing-import]')?.textContent?.trim()).toBe('Save and import')
     expect(fake.importOne).not.toHaveBeenCalled()
@@ -138,6 +139,22 @@ describe('Processing queue page', () => {
     expect(folderOptions([{ id: 'b', title: 'Beta' }, { id: 'a', title: 'Alpha' }, { title: 'no id' }, null]))
       .toEqual([{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }])
     expect(docTypeOptions([{ value: 'book', label: 'Book' }, { label: 'x' }])).toEqual([{ value: 'book', label: 'Book' }])
+  })
+  it('keeps full ancestry separate from equal titles and stops at a cycle', () => {
+    const rows = [
+      { id: 'n', title: 'North' },
+      { id: 's', title: 'South', parent_id: 'n' },
+      { id: 'n-marsh', title: 'Marsh', parent_id: 'n' },
+      { id: 's-marsh', title: 'Marsh', parent_id: 's' },
+      { id: 'w', title: 'West', parent_id: 'w' },
+    ]
+    expect(folderOptions(rows)).toEqual([
+      { value: 'n-marsh', label: 'Marsh', path: 'North' },
+      { value: 's-marsh', label: 'Marsh', path: 'North → South' },
+      { value: 'n', label: 'North' },
+      { value: 's', label: 'South', path: 'North' },
+      { value: 'w', label: 'West' },
+    ])
   })
 })
 

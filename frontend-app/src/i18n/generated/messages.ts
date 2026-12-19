@@ -1717,6 +1717,7 @@ export interface MessageParams {
   'positions.index.title': never
   'positions.index.unavailable': never
   'processing.card.author': never
+  'processing.card.clearFolder': never
   'processing.card.findFolder': never
   'processing.card.folder': never
   'processing.card.hidePreview': never

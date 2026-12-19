@@ -42,6 +42,7 @@
   },
   "card": {
     "moreTypes": "More types",
+    "clearFolder": "Clear folder",
     "findFolder": "Find a folder",
     "reuseFolder": "Use {{name}} again",
     "select": "Select {{file}} for import",

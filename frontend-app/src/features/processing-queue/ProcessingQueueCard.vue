@@ -8,6 +8,7 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { LookupField } from '../../api/metadata-lookup'
 import { processingItemPdfUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
+import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
 import MetadataLookup from '../work/MetadataLookup.vue'
 import { repaintDraft, type ProcessingQueueOption, type QueueAction } from './queue'
 
@@ -152,45 +153,10 @@ const size = computed(() => {
 
 const uploaded = computed(() => formatters().date(parseServerInstant(props.item.created_at)) || props.item.created_at)
 
-const folderQuery = ref('')
-const folderInput = ref<HTMLInputElement | null>(null)
-const folderResults = ref<HTMLElement | null>(null)
-const folderOpen = ref(false)
-
-function showFolders(): void {
-  const input = folderInput.value
-  folderOpen.value = !!folderQuery.value.trim()
-  if (!input) return
-  const epoch = window.prksComboboxRenderEpoch?.(input)
-  if (epoch != null) void nextTick(() => window.prksComboboxRendered?.(input, epoch))
-}
-
-watch(folderInput, (input, _, onCleanup) => {
-  if (!input || !folderResults.value || !window.prksBindComboboxKeys) return
-  onCleanup(window.prksBindComboboxKeys(input, folderResults.value, {
-    onOpen: showFolders,
-    onEscape: () => { folderOpen.value = false },
-  }))
-}, { flush: 'post' })
-
-const matches = computed(() => {
-  const query = folderQuery.value.trim().toLowerCase()
-  return query ? props.folders.filter((choice) => choice.label.toLowerCase().includes(query)) : []
-})
-const lastFolder = computed(() => props.folders.find((choice) => choice.value === props.recentFolder))
-
 function chooseFolder(id: string): void {
   draft.target_folder_id = id
-  folderQuery.value = ''
-  folderOpen.value = false
   if (id) emit('folderPicked', id)
 }
-
-const folderChoices = computed(() => {
-  const id = draft.target_folder_id
-  if (!id || props.folders.some((one) => one.value === id)) return props.folders
-  return [...props.folders, { value: id, label: t('processing.card.unknownFolder') }]
-})
 
 const docTypeChoices = computed(() => {
   const value = draft.doc_type
@@ -278,35 +244,10 @@ watch(draft, () => {
           </select>
         </div>
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.folder')" :for-id="`${domId}-folder`">
-        <select :id="`${domId}-folder`" :value="draft.target_folder_id" @change="chooseFolder(($event.target as HTMLSelectElement).value)" :disabled="locked" data-field="target_folder_id" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
-          <option value="">{{ t('processing.card.noFolder') }}</option>
-          <option v-for="option in folderChoices" :key="option.value" :value="option.value">{{ option.label }}</option>
-        </select>
-        <input
-          v-if="folders.length > 6"
-          ref="folderInput" v-model="folderQuery" type="search" autocomplete="off" data-processing-folder-query
-          :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
-          :disabled="locked" @input="showFolders" @focus="showFolders" @blur="folderOpen = false"
-          @keydown.enter.prevent
-        >
-        <div
-          v-if="folders.length > 6"
-          ref="folderResults" class="processing-folder-matches"
-          :class="{ hidden: !folderOpen }"
-        >
-          <div
-            v-for="choice in matches" :key="choice.value" class="result-item"
-            @mousedown.prevent="!locked && chooseFolder(choice.value)"
-          >{{ choice.label }}</div>
-          <span v-if="!matches.length" role="status" class="meta-row">{{ t('common.noResults') }}</span>
-        </div>
-        <PrksButton
-          v-if="!folderOpen && lastFolder && lastFolder.value !== draft.target_folder_id"
-          size="sm" variant="ghost" icon="folder" :disabled="locked" class="processing-recent-folder"
-          @click="chooseFolder(lastFolder.value)"
-        >{{ t('processing.card.reuseFolder', { name: lastFolder.label }) }}</PrksButton>
-      </PrksField>
+      <ProcessingFolderPicker
+        :id="`${domId}-folder`" :folders="folders" :value="draft.target_folder_id"
+        :recent="recentFolder" :disabled="locked" @choose="chooseFolder"
+      />
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.doi')" :for-id="`${domId}-doi`">
         <input :id="`${domId}-doi`" v-model="draft.doi" type="text" autocomplete="off" :disabled="locked" data-field="doi" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
@@ -391,14 +332,7 @@ watch(draft, () => {
   gap: var(--space-xs);
   flex-wrap: wrap;
 }
-[data-processing-folder-query] { margin-top: var(--space-xs); }
-.processing-folder-matches:not(.hidden) {
-  max-height: 12rem;
-  overflow: auto;
-  padding: var(--space-xs);
-  display: grid;
-}
-.processing-folder-matches .result-item, .processing-recent-folder, .processing-types .prks-btn {
+.processing-types .prks-btn {
   justify-content: flex-start;
   text-align: start;
   white-space: normal;

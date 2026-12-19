@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from '../../api/http'
@@ -191,7 +192,7 @@ describe('Processing queue page', () => {
     it(`locks a draft's fields while its ${mode} import is in flight`, async () => {
       const { api, finish } = deferredImports()
       const wrapper = mount(ProcessingQueueRoute, {
-        props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] },
+        props: { queue: new ProcessingQueue(api), folders: [{ value: 'n', label: 'North' }], docTypes: [] },
         attachTo: document.body,
       })
       await flushPromises()
@@ -204,10 +205,14 @@ describe('Processing queue page', () => {
       // Each draft control is a shared PrksField, named by its label.
       for (const field of fields(wrapper)) {
         expect(field.element.closest('.prks-field')).not.toBeNull()
-        const label = document.getElementById(field.attributes('aria-labelledby') ?? '')
+        const [labelId, valueId] = (field.attributes('aria-labelledby') ?? '').split(' ')
+        const label = document.getElementById(labelId!)
+        if (field.attributes('data-field') === 'target_folder_id') {
+          expect(document.getElementById(valueId!)?.textContent?.trim()).toBe('No folder')
+        }
         expect(label?.tagName).toBe('LABEL')
       }
-      expect(fields(wrapper).every((field) => !field.attributes('disabled'))).toBe(true)
+      expect(fields(wrapper).every((field) => field.attributes('disabled') === undefined)).toBe(true)
 
       if (mode === 'single') {
         await wrapper.find('[data-processing-item-id="a"] [data-processing-import]').trigger('click')
