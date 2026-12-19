@@ -86,7 +86,7 @@ const errorText = computed(() => (query.error.value ? deploymentSettingsErrorMes
   </section>
   <section
     v-if="query.data.value"
-    class="prks-settings-section prks-settings-section--sep"
+    class="prks-settings-section"
     aria-labelledby="prks-settings-api-docs-heading"
   >
     <PrksSectionHeader id="prks-settings-api-docs-heading">{{ t('settings.deployment.apiHeading') }}</PrksSectionHeader>

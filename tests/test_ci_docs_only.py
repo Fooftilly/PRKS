@@ -761,7 +761,7 @@ class DocsOnlyWorkflowTests(unittest.TestCase):
                     " ".join(line.strip() for line in guard.group(1).splitlines()),
                     expected_guard,
                 )
-                self.assertIn("services:\n      postgres:", block)
+                self.assertIn("uses: ./.github/actions/postgres", block)
 
         required = job("postgres-helpers")
         self.assertIn("name: PostgreSQL helper tests", required)

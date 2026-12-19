@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import hashlib
 import json
 from typing import Any
@@ -68,3 +70,10 @@ def object_references(schema: str = "prks") -> sql.Composed:
         "FROM {remote_images} WHERE library_id = %(library_id)s"
     ).format(assets=sql.Identifier(schema, "assets"), items=sql.Identifier(schema, "processing_items"),
              persons=sql.Identifier(schema, "persons"), remote_images=sql.Identifier(schema, "remote_images"))
+
+
+_LIBRARY_ID_RE = re.compile(r"^LIB-[0-9A-F]{32}$")
+
+
+def is_library_id(value: str) -> bool:
+    return _LIBRARY_ID_RE.fullmatch(value) is not None

@@ -495,13 +495,16 @@ describe('work research notes session', () => {
     const editor = ctx.root.querySelector<HTMLTextAreaElement>('[data-prks-role="research-notes-editor"]')!
     const focus = ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-focus"]')!
     const refresh = vi.fn()
-    const cm = Object.assign(document.createElement('div'), { className: 'CodeMirror', CodeMirror: { refresh } })
+    const scrollTo = vi.fn()
+    const lines = { getScrollInfo: () => ({ top: 25, clientHeight: 100 }), cursorCoords: () => ({ top: 30, bottom: 50 }), scrollIntoView: vi.fn(), lineAtHeight: () => 1, heightAtLine: (line: number) => line * 20, scrollTo, changeGeneration: () => 1, getCursor: () => ({ line: 0, ch: 0 }) }
+    const cm = Object.assign(document.createElement('div'), { className: 'CodeMirror', CodeMirror: { refresh, ...lines } })
     editor.after(cm)
     editor.value = 'Updated draft'
     focus.click()
     await nextTick()
     expect(focus.dataset.writing).toBe('true')
     expect(refresh).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenLastCalledWith(null, 25)
     ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-collapse-btn"]')!.click()
     await nextTick()
     expect(focus.dataset.writing).toBe('false')

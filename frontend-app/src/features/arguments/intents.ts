@@ -1,3 +1,4 @@
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import { argumentIndexHash } from './match'
@@ -367,7 +368,7 @@ export function browserArgumentIntents(
       const open = window.prksOpenResearchPicker
       if (typeof open !== 'function') return
       if (!editorStillCurrent(owner, generation, argumentId)) return
-      const works = typeof window.fetchWorks === 'function' ? await window.fetchWorks() : []
+      const works = await effectiveWorkBrowseRows(typeof window.fetchWorks === 'function' ? (await window.fetchWorks()) || [] : [])
       if (!editorStillCurrent(owner, generation, argumentId)) return
       const items = argumentSourcePickerItems(works || [])
       open({

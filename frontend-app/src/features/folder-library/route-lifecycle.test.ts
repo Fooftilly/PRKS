@@ -102,6 +102,38 @@ describe('Folder Library route lifecycle hardening', () => {
       'not available offline',
     )
     expect(window.__prksFolderDashboardState?.recentlyAddedLoading).toBe(false)
+    const retry = wrapper.get('[data-prks-role="added-retry"]')
+    const attempts = load.mock.calls.length
+    await retry.trigger('click')
+    await flushPromises()
+    expect(load).toHaveBeenCalledTimes(attempts + 1)
+    expect(load).toHaveBeenLastCalledWith(true, expect.anything())
+    expect(wrapper.get('[data-prks-role="added-retry"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('keeps keyboard focus in Recently Added after Retry', async () => {
+    sessionStorage.setItem('prks-folder-library-tab', 'recently-added')
+    let fail = true
+    const load = vi.fn(async () => {
+      if (fail) throw new Error('offline boom')
+      return { works: [], offlineCached: false, unavailable: false, generation: 1, pendingGeneration: null }
+    })
+    const contentRoot = document.createElement('div')
+    document.body.appendChild(contentRoot)
+    const wrapper = mountRoute({ contentRoot, intents: { ...baseIntents, loadRecentlyAdded: load } })
+    await flushPromises()
+    const retry = () => wrapper.get<HTMLButtonElement>('[data-prks-role="added-retry"]').element
+    retry().focus()
+    retry().click()
+    await flushPromises()
+    expect(document.activeElement).toBe(retry())
+
+    fail = false
+    retry().click()
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="added-retry"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('#prks-folder-library-recently-added').element)
     wrapper.unmount()
   })
 
@@ -130,6 +162,30 @@ describe('Folder Library route lifecycle hardening', () => {
     expect(sessionStorage.getItem(FOLDER_LIBRARY_FILTER_KEY)).toBe('')
     await vi.advanceTimersByTimeAsync(200)
     expect(sessionStorage.getItem(FOLDER_LIBRARY_FILTER_KEY)).toBe('')
+    wrapper.unmount()
+  })
+
+  it('clears a folder filter that hides every folder and returns to the search field', async () => {
+    vi.useFakeTimers()
+    sessionStorage.setItem('prks-folder-library-tab', 'folders')
+    const contentRoot = document.createElement('div')
+    document.body.appendChild(contentRoot)
+    const wrapper = mountRoute({
+      contentRoot,
+      intents: { ...baseIntents, loadRecentlyAdded: async () => null },
+      folders: [{ id: 'F1', title: 'Alpha', parent_id: null, work_count: 0, child_count: 0 }],
+    })
+    await nextTick()
+    const input = wrapper.get<HTMLInputElement>('#prks-folder-library-search')
+    await input.setValue('zzz')
+    await vi.advanceTimersByTimeAsync(400)
+    const clear = wrapper.get<HTMLButtonElement>('[data-prks-role="folder-tree-clear"]')
+    clear.element.focus()
+    await clear.trigger('click')
+    await nextTick()
+    expect(input.element.value).toBe('')
+    expect(document.activeElement).toBe(input.element)
+    expect(wrapper.find('[data-prks-role="folder-tree-clear"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
