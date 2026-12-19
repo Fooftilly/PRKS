@@ -24,6 +24,20 @@ describe('PassageQuote', () => {
     expect(written).toBe(quote)
   })
 
+  it('names the state of a disclosure that a new search shows again', async () => {
+    const quote = 'word '.repeat(36) + 'closing words'
+    const view = mount(PassageQuote, { props: { quote, name: 'Coda', pattern: /closing words/iu } })
+    const details = view.get('details')
+    ;(details.element as HTMLDetailsElement).open = true
+    await details.trigger('toggle')
+    await view.setProps({ pattern: null })
+    expect(view.find('details').exists()).toBe(false)
+    await view.setProps({ pattern: /closing words/iu })
+    const again = view.get('details').element as HTMLDetailsElement
+    expect(again.open).toBe(true)
+    expect(view.get('summary').text()).toBe('Show less')
+  })
+
   it('says the copy outcome in the language shown now', async () => {
     window.prksCopyTextToClipboard = async () => undefined
     const view = mount(PassageQuote, { props: { quote: 'the devil speaks', name: 'Coda' } })
