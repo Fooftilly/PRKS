@@ -9,6 +9,8 @@ function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
   const clear = vi.fn()
   const cm = {
     getValue: () => text,
+    getCursor: () => ({ line: 0, ch: 0 }),
+    getTokenAt: vi.fn(() => ({ type: 'formatting header header-2' })),
     getScrollInfo: () => ({ top: 80, left: 0, clientHeight: 120 }),
     posFromIndex: (ch: number) => ({ line: 0, ch }),
     charCoords: () => ({ top: 240, bottom: 260 }),
@@ -35,6 +37,47 @@ describe('Find in Research Notes', () => {
     expect(noteMatches('x\\y', '\\')).toEqual([1])
     expect(noteMatches('aaa', 'aa')).toEqual([0])
     expect(noteMatches('text', '')).toEqual([])
+  })
+
+  it('navigates real headings by line and preserves duplicate titles as text', async () => {
+    const { pane, cm } = note('# Banks\n## <b>Shore</b>\n```\n# Example\n```\n## <b>Shore</b> ##')
+    cm.getTokenAt.mockReturnValueOnce({ type: 'header header-1' })
+      .mockReturnValueOnce({ type: 'header header-2' }).mockReturnValueOnce({ type: 'comment' })
+    await pane.get('[data-notes-find-open]').trigger('click')
+    const rows = pane.findAll('[data-note-outline] button')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].attributes('aria-current')).toBe('location')
+    expect(rows[2].get('span').text()).toBe('<b>Shore</b>')
+    expect(rows[2].find('b').exists()).toBe(false)
+    expect(rows[2].text()).toContain('Line 6')
+    await pane.get('input').trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(rows[0].element)
+    await rows[0].trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(pane.get('input').element)
+    await rows[2].trigger('click')
+    await nextTick()
+    expect(cm.setCursor).toHaveBeenCalledWith({ line: 5, ch: 0 })
+    expect(cm.focus).toHaveBeenCalledOnce()
+    pane.unmount()
+  })
+
+  it('switches between outline and search and returns focus on cancel', async () => {
+    const { pane, cm, clear } = note('## Shore\nLow tide')
+    const trigger = pane.get('[data-notes-find-open]')
+    await trigger.trigger('click')
+    const input = pane.get('input')
+    await input.setValue('TIDE')
+    expect(pane.find('[data-note-outline]').exists()).toBe(false)
+    expect(cm.markText).toHaveBeenCalledOnce()
+    await input.setValue('')
+    expect(clear).toHaveBeenCalledOnce()
+    const row = pane.get('[data-note-outline] button')
+    ;(row.element as HTMLButtonElement).focus()
+    await row.trigger('keydown', { key: 'Escape' })
+    await nextTick()
+    expect(document.activeElement).toBe(trigger.element)
+    expect(cm.setCursor).not.toHaveBeenCalled()
+    pane.unmount()
   })
 
   it('steps in both directions and restores the reading position without moving the caret', async () => {
@@ -78,6 +121,9 @@ describe('Find in Research Notes', () => {
   it('moves only the owning caret on request and closes when the note changes', async () => {
     const { cm, pane, change } = note()
     const other = note()
+    await other.pane.get('[data-notes-find-open]').trigger('click')
+    await other.pane.get('input').setValue('Tide')
+    expect(other.cm.markText).toHaveBeenCalledOnce()
     const trigger = pane.get('[data-notes-find-open]')
     await trigger.trigger('click')
     await pane.get('input').setValue('absent')
@@ -85,8 +131,12 @@ describe('Find in Research Notes', () => {
     await pane.get('input').setValue('tide')
     await pane.get('[data-next]').trigger('click')
     await pane.get('[data-go-to-match]').trigger('click')
+    await nextTick()
     expect(cm.setCursor).toHaveBeenCalledWith({ line: 0, ch: 22 })
-    expect(other.cm.markText).not.toHaveBeenCalled()
+    expect(other.cm.setCursor).not.toHaveBeenCalled()
+    expect(other.cm.focus).not.toHaveBeenCalled()
+    expect(other.clear).not.toHaveBeenCalled()
+    expect(other.pane.get('input').element.value).toBe('Tide')
     await trigger.trigger('click')
     await pane.get('input').setValue('at')
     change()

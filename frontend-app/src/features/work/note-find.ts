@@ -6,6 +6,8 @@ export interface NoteEditor {
   togglePreview(): void
   codemirror: {
     getValue(): string
+    getCursor(): Position
+    getTokenAt(position: Position, precise: boolean): { type: string | null }
     getScrollInfo(): { top: number; left: number; clientHeight: number }
     posFromIndex(offset: number): Position
     charCoords(position: Position, mode: 'local'): { top: number; bottom: number }
@@ -28,4 +30,20 @@ export function noteMatches(text: string, query: string): number[] {
   const offsets: number[] = []
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) offsets.push(match.index)
   return offsets
+}
+
+/** The same hash headings EasyMDE inserts. Let the editor distinguish
+ * Markdown from fenced samples, including fences above the viewport. */
+export function noteHeadings(text: string, cm: NoteEditor['codemirror']) {
+  const rows: { line: number; level: number; title: string }[] = []
+  for (const [line, source] of text.split('\n').entries()) {
+    const match = /^( {0,3})(#{1,6})[ \t]+(.+)/.exec(source)
+    if (!match) continue
+    const token = cm.getTokenAt({ line, ch: match[1].length + 1 }, true)
+    if (!token.type?.split(' ').includes('header')) continue
+    const raw = match[3].trimEnd()
+    const title = raw.replace(/(?<=[ \t])#+$/, '').trim()
+    if (title) rows.push({ line, level: match[2].length, title })
+  }
+  return rows
 }

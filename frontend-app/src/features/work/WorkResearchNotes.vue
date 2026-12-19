@@ -23,6 +23,12 @@ const emit = defineEmits<{
 const recoveryView = computed(() => (props.recovery ? props.recovery.value : null))
 
 const finding = shallowRef<NoteEditor | null>(null)
+const browseFirst = ref(false)
+function toggleFind(event: MouseEvent) {
+  // Leave room for the outline when the user taps Find on a touch screen.
+  browseFirst.value = event.detail > 0 && !!window.matchMedia?.('(any-pointer: coarse)').matches
+  finding.value = finding.value ? null : props.currentEditor()
+}
 const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
 
 const field = ref<HTMLTextAreaElement | null>(null)
@@ -46,7 +52,7 @@ onMounted(() => {
           :label="findLabel"
           :title="findLabel"
           :aria-expanded="!!finding"
-          @click="finding = finding ? null : currentEditor()"
+          @click="toggleFind"
         >
           <PrksIcon :name="finding ? 'x' : 'search'" size="nav" />
         </PrksIconButton>
@@ -76,7 +82,7 @@ onMounted(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
-    <WorkNotesFind v-if="finding" :editor="finding" @close="finding = null" />
+    <WorkNotesFind v-if="finding" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
     <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <textarea
         ref="field"
@@ -111,6 +117,7 @@ onMounted(() => {
 }
 .work-notes-pane-header :deep(.work-annotation-sync-status__label) { white-space: normal; }
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }
+.document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
 :global(.prks-tile:has([data-find-keyboard])) { position: relative; z-index: var(--z-overlay); }
 .document-view--work .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane[data-find-keyboard] {

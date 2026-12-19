@@ -187,7 +187,9 @@
   },
   "notes": {
     "find": "Find in Research Notes",
-    "findPlaceholder": "Find…",
+    "findPlaceholder": "Find in notes…",
+    "headings": "Jump to heading",
+    "line": "Line {{number}}",
     "closeFind": "Close note search",
     "findPosition": "{{index}} / {{count}}",
     "previousMatch": "Previous match",
