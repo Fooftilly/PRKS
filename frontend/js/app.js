@@ -1342,6 +1342,57 @@ async function prksReadDurableOperations() {
     return null;
 }
 
+/* A server read cannot say whether it saw a write that settled during it. */
+class PrksQueueSettledDuringRead extends Error {
+    constructor() {
+        super('Pending changes settled during the read.');
+        this.name = 'PrksQueueSettledDuringRead';
+    }
+}
+
+/* Reads that keep meeting settling changes give up rather than show a guess. */
+const PRKS_QUEUE_READ_ATTEMPTS = 3;
+
+/** True for an operation that can change a Folder, its contents or its catalogue. */
+function prksChangesFolderProjection(op) {
+    return !!op && (op.entity_type === 'folder' || op.operation === 'SET_WORK_FOLDER');
+}
+
+function prksOperationOpen(op) {
+    return op.status !== 'acknowledged' && op.status !== 'conflict' && op.status !== 'discarded';
+}
+
+/** True when a Folder operation still open in `before` is settled or gone in `after`. A server read
+ *  between the two may predate that commit or refusal, and a gone row may be a commit or a local cancellation. */
+function prksQueueSettledDuring(before, after) {
+    const now = new Map((after || []).map(op => [op && op.op_id, op]));
+    return (before || []).some(op => prksChangesFolderProjection(op) && prksOperationOpen(op) &&
+        (!now.has(op.op_id) || !prksOperationOpen(now.get(op.op_id))));
+}
+
+/** The queue after a server read that began after `before` was read. Throws PrksQueueSettledDuringRead
+ *  when the server read may be stale. null when `strict` and the queue cannot be read; a lenient
+ *  caller keeps `before` then. */
+async function prksQueueAfterRead(before, strict) {
+    const after = await prksReadDurableOperations();
+    if (!after) return strict ? null : before;
+    if (prksQueueSettledDuring(before, after)) throw new PrksQueueSettledDuringRead();
+    return after;
+}
+
+/** Run `attempt(before)` with a fresh queue snapshot until no change settles during its server reads. */
+async function prksReadAcrossQueue(strict, attempt) {
+    for (let tries = 1; ; tries++) {
+        const before = strict ? await prksReadDurableOperations() : await prksDurableOperationsOrNone();
+        if (!before) throw new Error('Pending changes are unavailable.');
+        try {
+            return await attempt(before);
+        } catch (error) {
+            if (!(error instanceof PrksQueueSettledDuringRead) || tries >= PRKS_QUEUE_READ_ATTEMPTS) throw error;
+        }
+    }
+}
+
 /** Publish a successful operation list into the in-memory maps.
  *  A failed read must not call this: setPending([]) marks hydration ready and drops unsynced values. */
 /* Keep the read time of `from` on a Work copied from it (the shared
@@ -1365,30 +1416,101 @@ async function prksEffectiveFolderRows(rows, ops) {
     return prksEffectiveFolders(rows, ops || await prksDurableOperationsOrNone());
 }
 
+/** A server Folder detail as this device shows it: pending filings, moves and edits applied.
+ *  `before` is the queue read before the detail. Throws PrksQueueSettledDuringRead when the detail may be stale. */
+async function prksProjectFolderDetail(serverFolder, before, options) {
+    const opts = options || {};
+    const stale = opts.stale || (() => false);
+    /* The browse catalogue is read only when a filing is pending: it is the
+     * one place a row for a file moved in can come from, and a device with
+     * nothing pending must not pay for it. */
+    let filedWorks = null;
+    async function readFiledWorks() {
+        const browse = await prksOfflineWorksBrowseFetch(opts.signal, { routeDisplay: opts.routeDisplay === true });
+        filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
+    }
+    if (prksPendingWorkFolders(before).size) await readFiledWorks();
+    if (stale()) return null;
+    let ops = await prksQueueAfterRead(before, opts.requireIncoming === true);
+    if (stale()) return null;
+    if (!ops) throw new Error('Pending changes are unavailable.');
+    if (prksPendingWorkFolders(ops).size && !filedWorks) {
+        // A filing that arrived during the reads needs the browse rows, and may settle during that read too.
+        await readFiledWorks();
+        if (stale()) return null;
+        ops = await prksQueueAfterRead(ops, opts.requireIncoming === true);
+        if (stale()) return null;
+        if (!ops) throw new Error('Pending changes are unavailable.');
+    }
+    const filings = prksPendingWorkFolders(ops);
+    filedWorks = filedWorks || [];
+    if (opts.requireIncoming) {
+        const shown = new Set([...(serverFolder.works || []), ...filedWorks].map(work => String(work && work.id)));
+        for (const [workId, folderId] of filings) {
+            if (folderId === serverFolder.id && !shown.has(workId)) {
+                throw new Error('The works catalogue cannot show a Work filed here.');
+            }
+        }
+    }
+    let folder = prksEffectiveFolderDetail(serverFolder, ops, filedWorks);
+    // A queued move changes parent_id before the server's nested parent link
+    // catches up. Project both from the same snapshot.
+    if (folder && folder.parent_id !== serverFolder.parent_id) {
+        const parentId = folder.parent_id;
+        const catalogue = parentId ? await prksEffectiveFolderCatalogue(ops) : [];
+        if (stale()) return null;
+        if (parentId) {
+            // The catalogue is one more server read: a Folder change that settles or arrives during it is projected again.
+            const latest = await prksQueueAfterRead(ops, opts.requireIncoming === true);
+            if (stale()) return null;
+            if (!latest) throw new Error('Pending changes are unavailable.');
+            const was = new Map(ops.filter(prksChangesFolderProjection).map(op => [op.op_id, op.status]));
+            if (latest.some(op => prksChangesFolderProjection(op) && was.get(op.op_id) !== op.status)) {
+                throw new PrksQueueSettledDuringRead();
+            }
+        }
+        const parent = catalogue.find(row => row.id === parentId);
+        folder = { ...folder, parent: parentId ? { id: parentId, title: parent?.title || parentId } : null };
+    }
+    return folder;
+}
+
 /** The same overlay, reading the hierarchy from cache for a caller that has none. */
 async function prksEffectiveFolderCatalogue(ops, options) {
     const opts = options || {};
-    let rows = [];
-    let source = 'unavailable';
-    try {
-        const result = await prksOfflineReadList(PRKS_FOLDERS_LIST_KEY, '/api/folders', {
-            domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape,
-        });
-        /* A malformed catalogue must never be mistaken for an empty one:
-         * bulk 'No folder' would unfile selected Works without showing the
-         * real choices. */
-        if (!result || result.source === 'unavailable' ||
-            !prksIsFoldersIndexShape(result.value)) {
-            if (opts.requireAvailable) throw new Error('Folder catalogue is unavailable.');
-        } else {
-            rows = result.value;
-            source = result.source || 'network';
+    const strict = opts.requireAvailable === true;
+    async function readList() {
+        try {
+            const result = await prksOfflineReadList(PRKS_FOLDERS_LIST_KEY, '/api/folders', {
+                domain: PRKS_FOLDERS_DOMAIN, validate: prksIsFoldersIndexShape,
+            });
+            /* A malformed catalogue must never be mistaken for an empty one:
+             * bulk 'No folder' would unfile selected Works without showing the
+             * real choices. */
+            if (result && result.source !== 'unavailable' && prksIsFoldersIndexShape(result.value)) {
+                return { rows: result.value, source: result.source || 'network' };
+            }
+            if (strict) throw new Error('Folder catalogue is unavailable.');
+        } catch (error) {
+            if (strict) throw error;
         }
-    } catch (error) {
-        if (opts.requireAvailable) throw error;
+        return { rows: [], source: 'unavailable' };
     }
-    const effective = await prksEffectiveFolderRows(rows, ops);
-    return opts.withSource ? { rows: effective, source: source } : effective;
+    let read;
+    let pending = ops;
+    if (pending) {
+        read = await readList();
+    } else {
+        // The queue on both sides of the list: a create that commits or is refused during the list read is seen.
+        pending = await prksReadAcrossQueue(strict, async (before) => {
+            read = await readList();
+            const after = await prksQueueAfterRead(before, strict);
+            if (!after) throw new Error('Pending changes are unavailable.');
+            return after;
+        });
+    }
+    const effective = await prksEffectiveFolderRows(read.rows, pending);
+    return opts.withSource ? { rows: effective, source: read.source } : effective;
 }
 
 /** The Position list this device holds, with pending intent applied. */
@@ -1498,10 +1620,9 @@ function prksPendingCreatedPlaylist(playlistId, ops) {
     return op ? prksPlaylistRowFromOp(op) : null;
 }
 
-/** A Folder that exists only because of an unsynchronized creation. */
-async function prksPendingCreatedFolder(folderId) {
+/** A Folder that exists only because of an unsynchronized creation in `ops`. */
+async function prksPendingCreatedFolder(folderId, ops) {
     if (typeof prksPendingFolderCreates !== 'function') return null;
-    const ops = await prksDurableOperationsOrNone();
     const op = prksPendingFolderCreates(ops).find(row => row.entity_id === folderId);
     if (!op) return null;
     const row = prksFolderRowFromOp(op);
@@ -3132,11 +3253,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (stale()) return;
                 /* A device that created a folder here and holds no hierarchy at
                  * all still has folders: its own. */
-                const folders = cachedFolders === null &&
+                const effective = cachedFolders === null &&
                     prksPendingFolderCreates(folderOps).length
                     ? await prksEffectiveFolderRows([], folderOps)
                     : await prksEffectiveFolderRows(cachedFolders, folderOps);
                 if (stale()) return;
+                const folders = prksLibraryFolders(effective, null);
                 if (!folders) {
                     // A cached [] is a real empty library; only a MISSING
                     // snapshot is an unavailable state.
@@ -3299,29 +3421,40 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 /* The durable queue first: a folder this device created and has
                  * not sent cannot exist on the server, and a real 404 is a
                  * domain answer ("no such folder") rather than unavailability. */
-                const detailOps = await prksDurableOperationsOrNone();
-                if (stale()) return;
-                const folderDeleted = prksPendingFolderDeletions(detailOps).has(folderId);
-                const folderUnsent = !folderDeleted &&
-                    prksPendingFolderCreates(detailOps).some(op => op.entity_id === folderId);
-                const offlineFolder = folderUnsent
-                    ? { value: null, source: 'unavailable', cachedAt: null }
-                    : await prksOfflineDetailFetch(
-                        'folder', folderId, '/api/folders/' + encodeURIComponent(folderId), routeSignal,
-                        { routeDisplay: true, domain: PRKS_FOLDERS_DOMAIN, validate: (value) => prksIsFolderShape(value, folderId) }
-                    );
-                if (stale()) return;
-                const resolvedFolder = prksResolveOfflineFolder(offlineFolder, folderId);
-                if (folderDeleted) {
-                    resolvedFolder.unavailable = true;
-                    resolvedFolder.folder = null;
-                }
-                if (folderUnsent) {
-                    const pendingFolder = await prksPendingCreatedFolder(folderId);
-                    if (stale()) return;
-                    resolvedFolder.folder = pendingFolder;
-                    resolvedFolder.unavailable = !pendingFolder;
-                }
+                const read = await prksReadAcrossQueue(false, async (detailOps) => {
+                    if (stale()) return null;
+                    const folderDeleted = prksPendingFolderDeletions(detailOps).has(folderId);
+                    const folderUnsent = !folderDeleted &&
+                        prksPendingFolderCreates(detailOps).some(op => op.entity_id === folderId);
+                    const offlineFolder = folderUnsent
+                        ? { value: null, source: 'unavailable', cachedAt: null }
+                        : await prksOfflineDetailFetch(
+                            'folder', folderId, '/api/folders/' + encodeURIComponent(folderId), routeSignal,
+                            { routeDisplay: true, domain: PRKS_FOLDERS_DOMAIN, validate: (value) => prksIsFolderShape(value, folderId) }
+                        );
+                    if (stale()) return null;
+                    const resolvedFolder = prksResolveOfflineFolder(offlineFolder, folderId);
+                    if (folderDeleted) {
+                        resolvedFolder.unavailable = true;
+                        resolvedFolder.folder = null;
+                    }
+                    if (folderUnsent) {
+                        resolvedFolder.folder = await prksPendingCreatedFolder(folderId, detailOps);
+                        if (stale()) return null;
+                        resolvedFolder.unavailable = !resolvedFolder.folder;
+                    }
+                    if (resolvedFolder.unavailable) {
+                        // A deletion refused during the server read leaves that read valid: read again.
+                        if (folderDeleted) await prksQueueAfterRead(detailOps, false);
+                        return { folderUnsent, offlineFolder, resolvedFolder, folder: null };
+                    }
+                    const folder = await prksProjectFolderDetail(resolvedFolder.folder, detailOps, {
+                        signal: routeSignal, stale, routeDisplay: true,
+                    });
+                    return { folderUnsent, offlineFolder, resolvedFolder, folder };
+                });
+                if (stale() || !read) return;
+                const { folderUnsent, offlineFolder, resolvedFolder, folder } = read;
                 if (resolvedFolder.unavailable) {
                     ctx.setEntity('folder', null);
                     prksPresentVueRoute(ctx, contentDiv, 'folder-detail', {
@@ -3334,19 +3467,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     titleOpts = { notFound: true, notFoundTitle: 'Folder not available offline' };
                     break;
                 }
-                /* The browse catalogue is read only when a filing is pending:
-                 * it is the one place a row for a file moved in can come from,
-                 * and a device with nothing pending must not pay for it. */
-                let filedWorks = [];
-                if (typeof prksPendingWorkFolders === 'function' &&
-                    prksPendingWorkFolders(detailOps).size) {
-                    const browse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
-                    if (stale()) return;
-                    filedWorks = prksResolveOfflineWorksBrowse(browse) || [];
-                }
-                const folder = typeof prksEffectiveFolderDetail === 'function'
-                    ? prksEffectiveFolderDetail(resolvedFolder.folder, detailOps, filedWorks)
-                    : resolvedFolder.folder;
+                if (stale()) return;
                 await prksHydratePendingWorkMetadata();
                 if (stale()) return;
                 ctx.setEntity('folder', folder);

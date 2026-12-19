@@ -10,7 +10,7 @@ import time
 
 _IMPORT_STARTED = time.perf_counter()
 
-from backend.runtime.log_config import setup_logging
+from backend.runtime.log_config import configure_stderr_logging, setup_logging
 from backend.server import DEFAULT_HOST, PORT, bind_storage, run_server
 from backend.web.hosts import normalize_listen_host, parse_request_origin
 from backend.storage.config import StorageConfig
@@ -698,11 +698,6 @@ def run_role(role, argv):
             root=root, testing=testing, testing_runtime_conninfo=testing_runtime, open_database=open_database
         )
     configure_malware_scan()
-    import logging
-
-    from backend.runtime.log_config import stderr_handler, stderr_log_level
-
-    logging.basicConfig(level=stderr_log_level(), handlers=[stderr_handler()])
     return process_roles.run_worker(root=root, testing=testing, open_database=open_database,
                                     attach_security_log=security_events.attach_file)
 
@@ -1171,6 +1166,7 @@ if __name__ == "__main__":
     from backend.runtime.startup_profile import phase as startup_phase, record_imports
 
     record_imports(_IMPORT_STARTED)
+    configure_stderr_logging()
     role, role_argv = split_role(sys.argv[1:])
     if role == "config":
         raise SystemExit(run_config(role_argv))

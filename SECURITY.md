@@ -82,7 +82,7 @@ This table shows which check covers each third-party component. "Image SBOM" is 
 | Native libraries inside Python wheels (for example MuPDF in PyMuPDF) | Wheel version | With the wheel | Only advisories filed against the Python package | Only as the Python package |
 | Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (every checkout, CI job and image builds the output from it; the dependency gate checks each build) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
 | Inter font, CSL styles and locales | `VERSION` files with sha256 | None | Not applicable (data) | No |
-| PostgreSQL image (`docker-compose.yml`, CI services, `scripts/test-postgres`) | Tag and digest | None | None | No |
+| PostgreSQL image (`docker-compose.yml`, `scripts/ci/pull_postgres.sh`, `scripts/dev-postgres`) | Tag and digest | None | None | No |
 | GitHub Actions | Commit SHA | Dependabot `github-actions` | Dependency Review, zizmor, CodeQL (`actions`) | Not applicable |
 | Build-only tools (Node.js on CI runners and in the Docker builder stage, npm development packages) | Node.js major in workflows; `Dockerfile` digest; lockfiles | Dependabot `npm` for packages, `docker` for the builder image | Dependabot alerts | Not shipped |
 
@@ -104,7 +104,8 @@ These rules apply to every workflow in `.github/workflows/`. `tests/test_workflo
 - Grype and Dependency Review MUST stay advisory: they MUST NOT fail a pull request (`fail-build: false`, `warn-only: true`), and they are not required checks in branch protection. The maintainer decided this on 2026-11-30 (#861).
 - Only `review-aware-ci-resume.yml` MAY re-run pull request runs (`actions: write`). It runs default-branch code, re-runs only the failed jobs of a run that Review-aware CI deferred, and never resolves threads, approves, merges or publishes a check (`docs/review-aware-ci.md`).
 - Only `integration-freshness.yml` MAY set the `Integration freshness` commit status. It checks out master and reads pull request files as text, never as code.
-- Only the `publish` job of `release.yml` MAY have `id-token: write`, `attestations: write` or `packages: write`. It runs in the `release` environment, which MUST require the maintainer's review, and only after a job has checked that it does. It checks out no code, verifies every file against the checksums the build job recorded, pushes the tested image by digest, and attests the image, the source archive and the SBOM before it creates the release.
+- Only the `publish` job of `release.yml` MAY have `attestations: write` or `packages: write`. Only it and the `deploy` job of `ci-stats.yml` MAY have `id-token: write`. It runs in the `release` environment, which MUST require the maintainer's review, and only after a job has checked that it does. It checks out no code, verifies every file against the checksums the build job recorded, pushes the tested image by digest, and attests the image, the source archive and the SBOM before it creates the release.
+- The `deploy` job of `ci-stats.yml` publishes the CI statistics page. It MAY have `pages: write` and `id-token: write`, because `actions/deploy-pages` needs both. It runs in the `github-pages` environment (default branch only), checks out no code, and has one step: `actions/deploy-pages`.
 - A release publishes the files that its build job made and its test job tested. Nothing is rebuilt after the tests (`docs/releases.md`).
 
 Verify a release with `gh attestation verify oci://ghcr.io/fooftilly/prks@<digest> --repo Fooftilly/PRKS` and `gh attestation verify prks-runtime.spdx.json --repo Fooftilly/PRKS`.

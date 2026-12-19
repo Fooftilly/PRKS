@@ -46,7 +46,7 @@ from backend.runtime.performance import (
 )
 from backend.web.hosts import is_trusted_request_host, json_content_type_allowed, parse_request_host, parse_request_origin
 from backend.web.http import Request, Response, error_response, json_response, reply_response
-from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome, Route
+from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, NoRoute, Outcome, Route, RouteTable
 from backend.web.static import serve_frontend
 from backend.web.upload_body import TimedBody, body_refused
 
@@ -86,13 +86,24 @@ CONTENT_SECURITY_POLICY = "; ".join((
     "report-uri /csp-report",
     "report-to csp",
 ))
-SECURITY_HEADERS = (
-    ("X-Content-Type-Options", "nosniff"),
-    ("X-Frame-Options", "DENY"),
-    ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
-    ("Reporting-Endpoints", 'csp="/csp-report"'),
-    ("Referrer-Policy", "no-referrer"),
-)
+# Data, raw files and errors never run as a page of PRKS's origin when
+# opened directly: no script, form, plugin or same-origin access.
+SANDBOXED_POLICY = CONTENT_SECURITY_POLICY + "; sandbox"
+
+
+def security_headers(*, sandbox: bool) -> tuple[tuple[str, str], ...]:
+    """The headers every answer carries; ``sandbox`` for an answer that is not a page."""
+    return (
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Content-Security-Policy", SANDBOXED_POLICY if sandbox else CONTENT_SECURITY_POLICY),
+        ("Reporting-Endpoints", 'csp="/csp-report"'),
+        ("Referrer-Policy", "no-referrer"),
+    )
+
+
+def _is_page(response: Response) -> bool:
+    return (response.header("Content-Type") or "").split(";")[0].strip().lower() == "text/html"
 
 #: The largest JSON request body a route reads.
 MAX_JSON_BODY_BYTES = 50 * 1024 * 1024
@@ -333,17 +344,25 @@ def _public(request: Request) -> Response:
     recognize ``/%72eadyz``, so ``/%61pi/...`` decodes to an API path that
     never went through admission and must not reach its handler.
     """
-    normalized = unquote(request.path).rstrip("/") or "/"
-    found = request.app.routes.resolve(request.method, normalized)
-    if isinstance(found, Match) and not _is_api_pattern(found.route.pattern):
+    found = resolve_public(request.app.routes, request.method, request.path)
+    if isinstance(found, Match):
         return found.route.handler(request)
-    if not isinstance(found, Match) and found.allowed and not _is_api_pattern(normalized):
+    if found.allowed:
         answer = error_response(405, "Method Not Allowed")
         answer.headers.append(("Allow", ", ".join(found.allowed)))
         return answer
     if request.method in ("GET", "HEAD"):
         return serve_frontend(request)
     return error_response(405, "Method Not Allowed")
+
+
+def resolve_public(routes: RouteTable, method: str, path: str) -> Union[Match, NoRoute]:
+    """The public route (a probe) that owns ``path`` outside ``/api/``: decoded, without a trailing slash."""
+    normalized = unquote(path).rstrip("/") or "/"
+    found = routes.resolve(method, normalized)
+    if isinstance(found, Match):
+        return NoRoute() if _is_api_pattern(found.route.pattern) else found
+    return NoRoute() if _is_api_pattern(normalized) else found
 
 
 def _is_api_pattern(pattern: str) -> bool:
@@ -550,6 +569,8 @@ def _declares_body(request: Request) -> bool:
 
 def finalize(request: Request, response: Response) -> Response:
     """Add the headers every answer carries, and log it (metadata only)."""
+    if response.status == 400:
+        security_events.record_input_refusal()
     try:
         set_status(int(response.status))
         length = response.header("Content-Length")
@@ -570,10 +591,14 @@ def finalize(request: Request, response: Response) -> Response:
         from backend.api.session import EPOCH_HEADER
 
         headers.append((EPOCH_HEADER, str(request.library_epoch)))
+    if not response.public:
+        # Private answers never enter a browser or shared cache, whatever a handler set.
+        headers[:] = [(name, value) for name, value in headers if name.lower() != "cache-control"]
+        headers.append(("Cache-Control", "no-store"))
     # Every response declares its own Content-Type; no response may be
     # re-interpreted as HTML by MIME sniffing. Framing, CSP and Referer
     # limits ride on every answer too (#1305).
-    headers.extend(SECURITY_HEADERS)
+    headers.extend(security_headers(sandbox=not response.public and not _is_page(response)))
     if request.scheme == "https":
         # Served over PRKS's own TLS (#1339): browsers keep to https for a
         # year. Not includeSubDomains: other hosts under the name are not ours.

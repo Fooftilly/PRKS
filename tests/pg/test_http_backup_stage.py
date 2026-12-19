@@ -19,6 +19,7 @@ from unittest import mock
 
 import psycopg
 
+from backend.db import tls_check
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.maintenance import staged
 from backend.web import upload_body
@@ -124,7 +125,7 @@ class BackupStageHttpTests(ProcessingHttpTestCase):
 
     def test_a_maintenance_connection_failure_is_unavailable(self) -> None:
         refused = psycopg.OperationalError("connection refused")
-        with mock.patch("backend.domain.maintenance.connection.psycopg.connect", side_effect=refused):
+        with mock.patch.object(tls_check.CheckedConnection, "connect", side_effect=refused):
             self.assertEqual(self.stage(b"PK\x03\x04").status, 500)
             with mock.patch.object(staged, "find_staged", return_value="staged"), \
                     mock.patch.object(backup_jobs, "held_staged", self.held):

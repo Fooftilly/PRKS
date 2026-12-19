@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import shutil
@@ -20,6 +21,7 @@ from unittest.mock import patch
 import psycopg
 from psycopg import sql
 
+from backend.db import tls_check
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseUnavailableError
@@ -314,6 +316,94 @@ class PruneTests(WorkerTestCase):
                                  [(Event.CONTROL_REFUSED,
                                    {"reason": "database_privilege", "actor": "U-OWNER", "library": "LIB-ONE"})])
 
+    def test_a_job_run_names_its_account_and_library_on_every_operational_line(self) -> None:
+        import dataclasses
+        import json
+        import logging
+
+        from backend.runtime import log_config, security_events
+
+        lines: list[str] = []
+
+        class Lines(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                lines.append(self.format(record))
+
+        handler = Lines()
+        handler.setFormatter(log_config.OperationalFormatter())
+        logger = logging.getLogger("prks.jobs")
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+        self.addCleanup(logger.setLevel, logger.level)
+        logger.setLevel(logging.INFO)
+        beat = threading.Event()
+
+        def handler_fn(run: JobRun) -> None:
+            logging.getLogger("prks.jobs").warning("probe_in_handler")
+            self.assertTrue(beat.wait(WAIT))
+
+        def failed_beat(run: JobRun, progress: Any = None) -> None:
+            beat.set()
+            raise RuntimeError("beat")
+
+        registry = HandlerRegistry()
+        registry.register("test.instance", handler_fn)
+        self.enqueue_instance(kind="test.instance")
+        claimed = self.claim()
+        assert claimed is not None
+        job = dataclasses.replace(claimed, created_by="U-OWNER", library_id="LIB-ONE")
+        with patch.object(JobRun, "heartbeat", failed_beat):
+            outcome = run_job(self.db, job, registry=registry, lease=LEASE, heartbeat_every=timedelta(milliseconds=10))
+        self.assertIs(outcome.value, "succeeded")
+        messages = {json.loads(line)["message"].split(" ", 1)[0]: json.loads(line) for line in lines}
+        for message in ("probe_in_handler", "job_heartbeat_failed", "job_succeeded"):
+            with self.subTest(message=message):
+                self.assertEqual((messages[message]["actor"], messages[message]["library"]), ("U-OWNER", "LIB-ONE"))
+        self.assertNotIn("actor", security_events.log_context())
+
+    def test_a_worker_names_the_job_account_and_library_when_it_cannot_record_or_releases_it(self) -> None:
+        import dataclasses
+        import json
+        import logging
+
+        from backend.runtime import log_config, security_events
+
+        lines: list[str] = []
+
+        class Lines(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                lines.append(self.format(record))
+
+        handler = Lines()
+        handler.setFormatter(log_config.OperationalFormatter())
+        logger = logging.getLogger("prks.jobs")
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+
+        def unavailable(*args: Any, **kwargs: Any) -> Any:
+            raise DatabaseUnavailableError()
+
+        self.enqueue_instance(kind="test.instance")
+        claimed = self.claim()
+        assert claimed is not None
+        job = dataclasses.replace(claimed, created_by="U-OWNER", library_id="LIB-ONE")
+        worker = Worker(self.db, name="worker", registry=self.registry, settings=WorkerSettings(lease=LEASE))
+        cases = (("record", "worker_error step=record", lambda: worker._run(job),
+                  patch.multiple(queue, complete=unavailable, fail=unavailable)),
+                 ("release", "worker_error step=release", lambda: worker._release(job),
+                  patch.object(queue, "release", unavailable)),
+                 ("released", "job_released", lambda: worker._release(job), contextlib.nullcontext()))
+        for name, message, act, patched in cases:
+            with self.subTest(case=name):
+                lines.clear()
+                with patched:
+                    act()
+                logged = [json.loads(line) for line in lines if json.loads(line)["message"].startswith(message)]
+                self.assertEqual(len(logged), 1, lines)
+                self.assertEqual((logged[0]["actor"], logged[0]["library"]), ("U-OWNER", "LIB-ONE"))
+                self.assertIn(f"job_id={job.id}", logged[0]["message"])
+        self.assertNotIn("actor", security_events.log_context())
+
     def test_a_start_wait_records_a_privilege_refusal_once_per_wait_not_per_poll(self) -> None:
         from backend.domain.identity.authorization import record_privilege_refusal
         from backend.runtime import security_events
@@ -432,7 +522,7 @@ class GracefulStopTests(WorkerTestCase):
     def test_a_stop_is_not_held_by_a_listener_stuck_connecting(self) -> None:
         unblock = threading.Event()
         self.addCleanup(unblock.set)
-        real_connect = psycopg.connect
+        real_connect = tls_check.CheckedConnection.connect
 
         def connect(*args: Any, **kwargs: Any) -> Any:
             if kwargs.get("application_name") == worker_module.LISTEN_APPLICATION_NAME:
@@ -440,7 +530,7 @@ class GracefulStopTests(WorkerTestCase):
                 raise psycopg.OperationalError("gave up")
             return real_connect(*args, **kwargs)
 
-        with patch.object(psycopg, "connect", connect):
+        with patch.object(tls_check.CheckedConnection, "connect", connect):
             worker = self.start_worker()
             began = time.monotonic()
             worker.stop()
@@ -470,7 +560,7 @@ class GracefulStopTests(WorkerTestCase):
 
     def test_the_listener_connect_has_a_timeout(self) -> None:
         listener = worker_module._Listener("dbname=x", threading.Event(), retry=1)
-        with patch.object(worker_module.psycopg, "connect") as connect:
+        with patch.object(tls_check.CheckedConnection, "connect") as connect:
             listener._connect()
         self.assertEqual(connect.call_args.kwargs["connect_timeout"], worker_module.LISTEN_CONNECT_TIMEOUT)
 
@@ -677,7 +767,8 @@ class WorkerStartTests(RootPairingTestCase):
 
             wait_until(lambda: waited("worker_waiting reason=pending") == 1, "the worker to wait for the schema")
             self.assertIn("credential_expiry The password of the database role PRKS signs in as", "\n".join(credentials.output))
-            with patch.object(psycopg, "connect", side_effect=refused) as expired:  # VALID UNTIL passed
+            with patch.object(psycopg, "connect", side_effect=refused) as expired, \
+                    patch.object(tls_check.CheckedConnection, "connect", expired):  # VALID UNTIL passed
                 wait_until(lambda: waited(LOGIN_REFUSED) == 1, "the worker to name a possible expiry")
                 wait_until(lambda: expired.call_count >= 4, "more polls of the refused login")
                 self.assertEqual(waited("worker_waiting reason=database_unavailable"), 1)

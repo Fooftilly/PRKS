@@ -219,6 +219,8 @@ class Response:
 
     ``close`` ends the connection after the answer. ``cleanup`` runs once the
     answer is sent or abandoned (an open file a stream reads, for one).
+    ``public``: a frontend file that keeps its own ``Cache-Control``; every
+    other answer is sent ``no-store`` (``backend.web.dispatch.finalize``).
     """
 
     status: int
@@ -227,6 +229,7 @@ class Response:
     stream: Optional[Streamer] = None
     close: bool = False
     cleanup: Optional[Callable[[], None]] = None
+    public: bool = False
 
     def header(self, name: str) -> Optional[str]:
         wanted = name.lower()
@@ -281,9 +284,9 @@ def phrase(code: int) -> str:
 # -- answers ------------------------------------------------------------------------
 
 
-def not_modified(etag: str, cache_control: str = "private, no-cache", *, vary: bool = True) -> Response:
+def not_modified(etag: str, *, vary: bool = True) -> Response:
     """304 for a representation the client already holds."""
-    headers = [("ETag", etag), ("Cache-Control", cache_control)]
+    headers = [("ETag", etag)]
     if vary:
         headers.append(("Vary", "Accept-Encoding"))
     return Response(304, headers)
@@ -295,16 +298,14 @@ def json_response(
     payload: Any,
     *,
     etag: Optional[str] = None,
-    cache_control: Optional[str] = None,
     headers: Iterable[tuple[str, str]] = (),
 ) -> Response:
     """JSON ``payload``, gzipped for a client that accepts it.
 
-    With ``etag`` a 200 carries it (and ``private, no-cache`` unless
-    ``cache_control`` says otherwise), and a client that holds it gets 304.
+    With ``etag`` a 200 carries it, and a client that holds it gets 304.
     """
     if etag and status == 200 and request.if_none_match(etag):
-        return not_modified(etag, cache_control or "private, no-cache")
+        return not_modified(etag)
     t0 = clock_ns()
     body = json.dumps(payload).encode("utf-8")
     try:
@@ -322,9 +323,6 @@ def json_response(
     out = [("Content-Type", JSON_CONTENT_TYPE)]
     if etag and status == 200:
         out.append(("ETag", etag))
-        out.append(("Cache-Control", cache_control or "private, no-cache"))
-    elif cache_control:
-        out.append(("Cache-Control", cache_control))
     out.append(("Vary", "Accept-Encoding"))
     out.extend(headers)
     out.append(("Content-Length", str(len(body))))
@@ -334,9 +332,9 @@ def json_response(
 
 
 def reply_response(status: int, payload: dict[str, Any], headers: Iterable[tuple[str, str]] = ()) -> Response:
-    """An admission answer (``backend.api.session.Reply``): JSON, never stored."""
+    """An admission answer (``backend.api.session.Reply``): JSON."""
     body = json.dumps(payload).encode("utf-8")
-    out = [("Content-Type", JSON_CONTENT_TYPE), ("Cache-Control", "no-store"), *headers]
+    out = [("Content-Type", JSON_CONTENT_TYPE), *headers]
     out.append(("Content-Length", str(len(body))))
     return Response(status, out, body)
 
@@ -356,6 +354,14 @@ def error_response(status: int, message: Optional[str] = None) -> Response:
 
 def not_found(message: str = "API endpoint not found") -> Response:
     return error_response(404, message)
+
+
+def attachment(filename: str) -> tuple[str, str]:
+    """``Content-Disposition`` for file bytes: a direct visit saves them, never renders them here.
+
+    ``filename`` is a name the server makes, never one a client sent.
+    """
+    return ("Content-Disposition", f'attachment; filename="{filename}"')
 
 
 def bytes_response(

@@ -63,8 +63,8 @@ GATE_WORKFLOWS = tuple(f".github/workflows/{name}" for name in (
     "actionlint.yml", "codeql.yml", "deployment-validation.yml", "e2e-gate.yml", "static-analysis.yml",
     "test-gate.yml")) + (".github/actions/",)
 # The runners, selectors and fixtures that the required gates execute.
-TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "scripts/ci/docs_only.py",
-                "scripts/ci/install_pinned_python.py") + tuple(f"tests/e2e/{name}.py" for name in (
+TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "scripts/ci/pull_postgres.sh",
+                "scripts/ci/docs_only.py", "scripts/ci/install_pinned_python.py") + tuple(f"tests/e2e/{name}.py" for name in (
                     "run", "policy", "harness", "sharding", "fixtures", "inventory", "postgres_identity",
                     "library_store", "pdf_readiness", "install_browser"))
 
