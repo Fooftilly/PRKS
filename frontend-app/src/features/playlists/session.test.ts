@@ -155,6 +155,30 @@ describe('Playlists route surface', () => {
     expect(window.reorderPlaylist).toHaveBeenCalledExactlyOnceWith('PL-1', [...items.slice(1).map(item => item.id), 'W1'])
   })
 
+  it('closes the position picker when its video leaves and stays closed when it returns', async () => {
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const items = Array.from({ length: 4 }, (_, i) => ({ ...playlist.items[0], id: 'W' + (i + 1) }))
+    window.reorderPlaylist = vi.fn(async () => null)
+    const show = (rows: typeof items) =>
+      presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items: rows }, editing: true, generation: 1 })
+    show(items)
+    await flushView()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    expect(el.querySelector('[data-pl-destination]')).not.toBeNull()
+    show(items.slice(1))
+    await flushView()
+    show([...items.slice(1), items[0]!])
+    await flushView()
+    expect(el.querySelector('[data-pl-destination]')).toBeNull()
+    el.querySelector<HTMLButtonElement>('[data-pl-move="W1"]')!.click()
+    await nextTick()
+    expect(el.querySelector<HTMLButtonElement>('[data-pl-destination="4"]')!.disabled).toBe(true)
+    expect(window.reorderPlaylist).not.toHaveBeenCalled()
+  })
+
   it('matches equivalent Unicode titles without changing their display text', async () => {
     const el = host()
     const navigate = vi.fn()
