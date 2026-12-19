@@ -75,6 +75,16 @@ function jump(position: ReturnType<typeof cm.posFromIndex>) {
   emit('close')
 }
 
+// Scroll only the outline. scrollIntoView would also move the Work or page.
+watch(outline, list => {
+  const row = list?.querySelector<HTMLElement>('[aria-current]')
+  if (!list || !row) return
+  const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top
+  if (top + row.offsetHeight > list.clientHeight) {
+    list.scrollTop = top - Math.max(0, (list.clientHeight - row.offsetHeight) / 2)
+  }
+}, { flush: 'post' })
+
 function moveInOutline(event: KeyboardEvent) {
   if (!outline.value || !['ArrowDown', 'ArrowUp'].includes(event.key)) return
   const rows = Array.from(outline.value.querySelectorAll('button'))
@@ -231,7 +241,10 @@ input { width: 100%; min-width: 0; }
   background: var(--accent-soft);
   box-shadow: inset 3px 0 var(--accent-text);
 }
-[data-note-outline]:focus-visible, button:focus-visible { outline-offset: -2px; }
+[data-note-outline]:focus-visible, button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 @media (max-width: 900px), (any-pointer: coarse) {
   input { min-height: 44px; font-size: max(1rem, 16px); }
   [data-note-outline] button { min-height: 44px; }
