@@ -4402,6 +4402,27 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
         self.assertEqual(preview.evaluate(top_item), "Item 15")
 
+    def test_leaving_notes_only_keeps_the_opening_words_of_a_bullet_with_a_sublist(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const short = Array.from({ length: 40 }, (_, i) => '- Sibling ' + (i + 1));
+              cm.setValue(['- Opening ' + 'wrapped research note text '.repeat(17), '  - Child bullet', ...short].join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        hidden = preview.evaluate(
+            "el => el.getBoundingClientRect().top - el.querySelector('li').getBoundingClientRect().top"
+        )
+        self.assertLessEqual(hidden, 0, "the opening words of the first bullet stay in view")
+
     def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
         page = self._open_notes()
         page.evaluate(

@@ -113,6 +113,14 @@ function notesPreview(): HTMLElement | null {
 function blockTop(preview: HTMLElement, block: Element): number {
   return block.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop
 }
+// Text of the block itself, such as a bullet's words before its sublist.
+function contentBefore(block: Element, child: Element): boolean {
+  for (const node of Array.from(block.childNodes)) {
+    if (node === child) return false
+    if (node.nodeType === Node.TEXT_NODE ? node.textContent?.trim() : node instanceof Element && getComputedStyle(node).display === 'inline') return true
+  }
+  return false
+}
 function topBlock(preview: HTMLElement, top: number): { path: number[]; block: Element } | null {
   const path: number[] = []
   let block: Element = preview
@@ -120,8 +128,10 @@ function topBlock(preview: HTMLElement, top: number): { path: number[]; block: E
     const index = Array.from(block.children).findIndex((el) =>
       getComputedStyle(el).display !== 'inline' && blockTop(preview, el) + el.getBoundingClientRect().height > top)
     if (index < 0) break
+    const child = block.children[index]
+    if (blockTop(preview, child) > top && contentBefore(block, child)) break
     path.push(index)
-    block = block.children[index]
+    block = child
   }
   return path.length ? { path, block } : null
 }
