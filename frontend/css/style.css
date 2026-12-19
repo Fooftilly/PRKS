@@ -4024,8 +4024,46 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     width: min(440px, 92vw);
 }
 
-.tags-page-merge-modal__body {
+.tags-page-merge-modal .modal-header {
+    padding: var(--space-xs) var(--space-md);
+}
+
+.tags-page-merge-modal .tags-page-merge-modal__body {
+    padding: var(--space-md);
     overflow-wrap: anywhere;
+}
+
+.tags-page-merge-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.tags-page-merge-usage {
+    max-width: 42%;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-normal);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+
+.tags-page-merge-summary {
+    border-inline-start: 3px solid var(--tag-accent);
+    padding-inline-start: var(--space-sm);
+    margin-block-end: var(--space-md);
+}
+
+.tags-page-merge-summary dt,
+.tags-page-merge-confirm-text p {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.tags-page-merge-summary dd {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-sm);
+    margin: 0;
 }
 
 .tags-page-merge-source-label {
@@ -4067,9 +4105,9 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     width: 100%;
     height: auto;
     min-height: 44px;
-    padding-block: var(--space-xs);
+    padding: var(--space-xs) var(--space-sm);
     justify-content: space-between;
-    text-align: left;
+    text-align: start;
     border-left-width: 3px;
     border-left-style: solid;
     border-left-color: var(--tag-accent, var(--accent));
