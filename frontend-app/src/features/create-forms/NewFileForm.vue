@@ -380,7 +380,7 @@ useDialogLifecycle({
 
       <NewFileFolder ref="folder" />
 
-      <div class="form-grid-2 prks-create-grid">
+      <div class="form-grid-2 prks-create-grid new-file-classification">
         <div class="prks-field">
           <label for="work-doc-type-trigger">{{ t('createForms.newFile.docType') }}</label>
           <div class="prks-doc-type-menu combobox-container">

@@ -36,8 +36,10 @@ const props = defineProps<{
 }>()
 
 const MODAL_ID = 'workspaces-modal'
+const pane = ref<HTMLElement | null>(null)
 const NAME_ID = 'prks-workspace-name'
 const OPEN_BUTTON_ID = 'prks-workspaces-btn'
+const FILTER_ID = 'prks-workspace-filter'
 
 const store = props.store ?? browserNamedWorkspaceStore()
 const items = ref<NamedWorkspaceSummary[]>([])
@@ -155,10 +157,11 @@ async function duplicateItem(item: NamedWorkspaceSummary): Promise<void> {
 }
 
 async function setArchived(item: NamedWorkspaceSummary, archived: boolean): Promise<void> {
+  const at = activeIndex(item)
   listError.value = failed(await store.setArchived(item.id, archived))
   // The row and its focused button moved to the other list.
   await nextTick()
-  focusField(filter.value ? 'prks-workspace-filter' : NAME_ID)
+  focusAfterListChange(at)
 }
 
 async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
@@ -168,10 +171,34 @@ async function deleteItem(item: NamedWorkspaceSummary): Promise<void> {
     confirmLabel: t('workspaces.deleteConfirmLabel'),
   })
   if (!confirmed) return
+  const at = activeIndex(item)
   listError.value = failed(await store.remove(item.id))
   // The row and its focused button are gone.
   await nextTick()
-  focusField(filter.value ? 'prks-workspace-filter' : NAME_ID)
+  focusAfterListChange(at)
+}
+
+function activeIndex(item: NamedWorkspaceSummary): number {
+  return activeItems.value.findIndex((other) => other.id === item.id)
+}
+
+/**
+ * On a touch screen the name field would summon the keyboard over the list,
+ * so focus goes to the open row that took the changed row's place (`at`), or
+ * to the archived list after a change there.
+ */
+function focusAfterListChange(at = 0): void {
+  if (window.matchMedia?.('(pointer: coarse)').matches) {
+    const rows = [...(pane.value?.querySelectorAll<HTMLElement>('button.prks-workspaces__open') ?? [])]
+    const archived = pane.value?.querySelector<HTMLElement>('.prks-workspaces__archived summary') ?? undefined
+    const target = (at < 0 ? archived : rows[Math.min(at, rows.length - 1)]) ?? rows[0] ?? archived
+    if (target) {
+      target.focus({ preventScroll: true })
+      target.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+      return
+    }
+  }
+  focusField(filter.value ? FILTER_ID : NAME_ID)
 }
 
 let unsubscribe = (): void => {}
@@ -232,7 +259,7 @@ useDialogLifecycle({
   dismissInnerLayer: () => {
     if (!filter.value) return false
     filter.value = ''
-    focusField('prks-workspace-filter')
+    focusField(FILTER_ID)
     return true
   },
   opened: () => {
@@ -242,12 +269,16 @@ useDialogLifecycle({
     listError.value = ''
     refresh()
   },
-  focusInitial: () => focusField(NAME_ID),
+  focusInitial: () => {
+    const body = document.getElementById(MODAL_ID)?.querySelector('.modal-body')
+    if (body) body.scrollTop = 0
+    focusAfterListChange()
+  },
 })
 </script>
 
 <template>
-  <div class="form-pane prks-workspaces">
+  <div ref="pane" class="form-pane prks-workspaces">
     <div class="prks-workspaces__save">
       <PrksField
         v-slot="{ labelledBy, describedBy }"
@@ -276,7 +307,7 @@ useDialogLifecycle({
     <PrksNameFilter
       v-if="showFilter"
       v-model="filter"
-      input-id="prks-workspace-filter"
+      :input-id="FILTER_ID"
       :label="t('workspaces.find')"
       :placeholder="t('workspaces.find')"
       @submit="openMatch"

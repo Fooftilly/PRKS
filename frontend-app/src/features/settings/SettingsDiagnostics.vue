@@ -44,7 +44,7 @@ async function clearCache(): Promise<void> {
       <PerformanceDiagnostics />
     </div>
   </section>
-  <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-offline-heading">
+  <section class="prks-settings-section" aria-labelledby="prks-settings-offline-heading">
     <PrksSectionHeader id="prks-settings-offline-heading">
       {{ t('settings.diagnostics.offline.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
     </PrksSectionHeader>
@@ -61,7 +61,7 @@ async function clearCache(): Promise<void> {
     </div>
     <p id="prks-offline-cache-status" class="prks-settings-hint" aria-live="polite">{{ clearStatus() }}</p>
   </section>
-  <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-recovery-heading">
+  <section class="prks-settings-section" aria-labelledby="prks-settings-recovery-heading">
     <PrksSectionHeader id="prks-settings-recovery-heading">
       {{ t('settings.diagnostics.recovery.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
     </PrksSectionHeader>
@@ -70,7 +70,7 @@ async function clearCache(): Promise<void> {
       <EditorRecoveryDiagnostics />
     </div>
   </section>
-  <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-about-heading">
+  <section class="prks-settings-section" aria-labelledby="prks-settings-about-heading">
     <PrksSectionHeader id="prks-settings-about-heading">{{ t('settings.diagnostics.about.heading') }}</PrksSectionHeader>
     <p id="prks-copyright-notice" class="prks-settings-hint">{{ t('settings.diagnostics.about.copyright') }}</p>
     <p class="prks-settings-hint">{{ t('settings.diagnostics.about.license') }}</p>
