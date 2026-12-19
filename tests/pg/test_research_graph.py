@@ -80,11 +80,12 @@ class FenceTests(GraphReadTestCase):
         self.research_note(work, "An unrelated opening sentence, then [[concept:Ethics]].")
         # The indexed offsets are the old note's: no snippet is cut from the new one.
         [row] = self.index.concept_backlinks(ethics, None)
-        self.assertEqual(row["occurrences"], [{"start": 0, "end": 18, "snippet": ""}])
+        self.assertEqual(row["occurrences"], [{"start": 0, "end": 18, "snippet": "", "snippet_start": 0}])
         self.run_jobs()
         [row] = self.index.concept_backlinks(ethics, None)
         self.assertEqual(row["occurrences"][0]["start"], 36)
-        self.assertIn("[[concept:Ethics]]", row["occurrences"][0]["snippet"])
+        occurrence = row["occurrences"][0]
+        self.assertEqual(occurrence["snippet"][occurrence["snippet_start"]:][:18], "[[concept:Ethics]]")
 
     def test_a_work_that_does_not_exist_has_no_references(self) -> None:
         self.assertEqual(self.index.work_research_refs("W-" + "0" * 32, None),
@@ -422,17 +423,17 @@ class AnswerTests(AnswerAssertions, GraphReadTestCase):
         self.answer(backlinks(self.index.concept_backlinks(ids["Ethics"], None)), [
             {"title": "Commentary", "work_id": "<W Commentary>", "occurrences": [{"start": 6, "end": 24}]},
             {"title": "Source", "work_id": "<W Source>", "occurrences": [
-                {"start": 23, "end": 41, "snippet": "On [[concept:Theory]], [[concept:morals]] and"
+                {"start": 23, "end": 41, "snippet_start": 23, "snippet": "On [[concept:Theory]], [[concept:morals]] and"
                                                      " [[concept:ETHICS]]; see [[argument:<A Claim>|the c…"},
                 {"start": 46, "end": 64}]}])
         commentary_note = ("Again [[concept:Ethics]], against [[argument:<A Reply>]] and [[argument:<A Claim>]]"
                            " and [[argument:A-gone]].")
         self.answer(backlinks(self.index.argument_backlinks(ids["Claim"], None)), [
-            {"title": "Commentary", "occurrences": [{"start": 86, "end": 133, "snippet": "…" + commentary_note[6:]}]},
-            {"title": "Source", "occurrences": [{"start": 70, "end": 127, "snippet": source_note}]}])
+            {"title": "Commentary", "occurrences": [{"start": 86, "end": 133, "snippet_start": 81, "snippet": "…" + commentary_note[6:]}]},
+            {"title": "Source", "occurrences": [{"start": 70, "end": 127, "snippet_start": 70, "snippet": source_note}]}])
         self.answer(backlinks(self.index.argument_backlinks(ids["Reply"], None)), [
             {"title": "Commentary", "work_id": "<W Commentary>",
-             "occurrences": [{"start": 34, "end": 81, "snippet": commentary_note}]}])
+             "occurrences": [{"start": 34, "end": 81, "snippet_start": 34, "snippet": commentary_note}]}])
         ethics = {"aliases": ["Morals"], "id": "<C Ethics>", "name": "Ethics"}
         self.assertEqual(show(self.index.work_research_refs(ids["Source"], None)), {
             "arguments": [{"id": "<A Claim>", "name": "Claim"}], "pending": False,

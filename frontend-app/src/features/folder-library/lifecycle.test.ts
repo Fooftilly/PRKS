@@ -157,7 +157,7 @@ describe('Folder Library preview lifecycle (#170)', () => {
     expect(initLazy).toHaveBeenCalled()
   })
 
-  it('keeps the pane empty while the first Recently Added fetch is in flight', async () => {
+  it('announces loading without flashing a false empty state during the first fetch', async () => {
     window.prksReleaseWorkThumbPreview = () => {}
     window.prksReleaseLazyWorkThumbs = () => {}
     window.prksInitLazyWorkThumbs = () => {}
@@ -182,8 +182,8 @@ describe('Folder Library preview lifecycle (#170)', () => {
     })
     await nextTick()
     const pane = wrapper.find('#prks-folder-library-recently-added')
-    expect(pane.element.children.length).toBe(0)
-    expect(pane.text()).toBe('')
+    expect(pane.get('[role="status"]').text()).toContain('Loading')
+    expect(pane.find('button').exists()).toBe(false)
   })
 
   it('repaints when overlayRevision bumps after metadata edits', async () => {

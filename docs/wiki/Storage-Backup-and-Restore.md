@@ -16,6 +16,10 @@ For the full path/environment-variable reference, see [Configuration and Operati
 
 Use **Settings → Backup → Download backup**. That is the supported way to preserve a PRKS library.
 
+PRKS refuses the download of an archive it made 24 hours after it made it. The worker deletes the file at its next maintenance pass after that time: at most once a minute, after the job it runs ends. So the data root does not keep full copies of the Library for longer than that. Download the archive in that time, or make a new backup.
+
+`admin backup --out` refuses a directory inside the data root's `.prks-maintenance` directory, because the worker deletes the files there. Keep operator backups outside the data root.
+
 A verified `.prks-backup` archive (format 2) holds one Library:
 
 - a consistent snapshot of the Library's rows in the database (works, people, roles, tags, folders, playlists, annotations, relationships, research, Files for Processing items, and the Library's settings), one CSV file per table

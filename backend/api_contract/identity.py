@@ -54,11 +54,90 @@ class SessionState(BaseModel):
     expires_at: str = Field(description="ISO 8601, UTC.")
 
 
+class AccountNotice(BaseModel):
+    """What happened to the account, counted per kind since the holder last dismissed it."""
+
+    model_config = _FORBID
+    kind: Literal["sign_in_failed", "second_step_missed", "new_device", "password_changed", "password_reset",
+                  "passkey_added", "passkey_removed", "passkeys_reset", "recovery_codes_replaced"]
+    count: int
+    first_at: str = Field(description="ISO 8601, UTC.")
+    last_at: str = Field(description="ISO 8601, UTC.")
+    version: int = Field(description="Changes on every repeat. POST /api/account/notices/dismiss names it.")
+
+
+class AccountNotices(BaseModel):
+    """The account's security notices, newest first."""
+
+    model_config = _FORBID
+    notices: list[AccountNotice]
+
+
+class DismissNoticesRequest(BaseModel):
+    model_config = _IGNORE
+    versions: list[int] = Field(
+        max_length=9, description="The versions of the notices shown. A notice repeated since has a new version.")
+
+
+class NoticesDismissed(BaseModel):
+    model_config = _FORBID
+    dismissed: int
+
+
 class SignedIn(BaseModel):
     model_config = _FORBID
 
     signed_in: Literal[True]
     session: SessionState
+    notices: AccountNotices = Field(description="The account's notices before this sign-in.")
+    recovery_codes_left: int = omittable("After a recovery code: how many unused codes the account has left.")
+
+
+# WebAuthn options and answers are the browser's own JSON (PublicKeyCredential*OptionsJSON,
+# PublicKeyCredential.toJSON()); the domain checks them, not the wire contract.
+_WEBAUTHN = ConfigDict(extra="allow")
+
+
+class PasskeyRequestOptions(BaseModel):
+    """``PublicKeyCredentialRequestOptionsJSON`` for ``navigator.credentials.get``."""
+
+    model_config = _WEBAUTHN
+    challenge: str
+    rpId: str
+    userVerification: Literal["required"]
+
+
+class PasskeyCreationOptions(BaseModel):
+    """``PublicKeyCredentialCreationOptionsJSON`` for ``navigator.credentials.create``."""
+
+    model_config = _WEBAUTHN
+    challenge: str
+
+
+class PasskeyCredential(BaseModel):
+    """A ``PublicKeyCredential`` as ``toJSON()`` gives it."""
+
+    model_config = _WEBAUTHN
+    id: str
+    rawId: str
+    type: Literal["public-key"]
+
+
+class PasskeyStep(BaseModel):
+    model_config = _FORBID
+
+    signed_in: Literal[False]
+    passkey: PasskeyRequestOptions
+
+
+class PasskeySignInRequest(BaseModel):
+    model_config = _IGNORE
+    credential: PasskeyCredential
+
+
+class RecoverySignInRequest(BaseModel):
+    model_config = _IGNORE
+    code: str = Field(description="One unused recovery code; spaces and hyphens are ignored.")
 
 
 class SignedOut(BaseModel):
@@ -77,11 +156,28 @@ class PasswordSetupRequest(BaseModel):
     model_config = _IGNORE
     code: str = Field(description="The one-time setup code the Library owner handed over.")
     new_password: str = Field(description="At least 15 characters; checked against the password policy.")
+    passkey: Optional[PasskeyCredential] = Field(
+        default=None, description="The answer to the setup passkey options; needed when the account has no passkey.")
+    passkey_name: Optional[str] = Field(default=None, description="A name for the new passkey, up to 100 characters.")
 
 
 class PasswordSet(BaseModel):
     model_config = _FORBID
     password_set: Literal[True]
+    recovery_codes: Optional[list[str]] = Field(
+        description="When the spend registered the account's first passkey: its recovery codes, shown once.")
+
+
+class SetupPasskeyRequest(BaseModel):
+    model_config = _IGNORE
+    code: str = Field(description="The one-time setup code.")
+    new_password: str = Field(description="The password the spend will set; the policy checks it first.")
+
+
+class SetupPasskeyOptions(BaseModel):
+    model_config = _FORBID
+    passkey: Optional[PasskeyCreationOptions] = Field(
+        description="Registration options, or null when the account has a passkey already.")
 
 
 class PasswordChanged(BaseModel):
@@ -105,6 +201,84 @@ class AccountSessions(BaseModel):
 
     model_config = _FORBID
     sessions: list[AccountSession]
+
+
+class AccountPasskey(BaseModel):
+    """One passkey of the signed-in user."""
+
+    model_config = _FORBID
+    id: str
+    name: str
+    created_at: str
+    last_used_at: Optional[str] = Field(description="The last sign-in or step-up with it; null when never used.")
+
+
+class AccountFactors(BaseModel):
+    """``GET /api/account/passkeys``: the signed-in user's passkeys and recovery codes."""
+
+    model_config = _FORBID
+    passkeys: list[AccountPasskey] = Field(description="Oldest first.")
+    recovery_codes_left: int
+    recovery_codes_set: Optional[str] = Field(
+        description="The id of the current set of recovery codes; null when no code is left. "
+                    "POST /api/account/recovery-codes names it.")
+    step_up_seconds_left: int = Field(
+        description="How long this session's last passkey or recovery code still admits a step-up route; 0 when none.")
+
+
+class PasskeyOptions(BaseModel):
+    model_config = _FORBID
+    passkey: PasskeyRequestOptions
+
+
+class NewPasskeyOptions(BaseModel):
+    model_config = _FORBID
+    passkey: PasskeyCreationOptions
+
+
+class StepUpRequest(BaseModel):
+    model_config = _IGNORE
+    credential: PasskeyCredential
+
+
+class SteppedUp(BaseModel):
+    model_config = _FORBID
+    step_up_seconds_left: int
+
+
+class NewPasskeyOptionsRequest(BaseModel):
+    model_config = _IGNORE
+    name: Optional[str] = Field(default=None, description="The name the registration will send, checked now.")
+
+
+class AddPasskeyRequest(BaseModel):
+    model_config = _IGNORE
+    credential: PasskeyCredential
+    name: Optional[str] = Field(default=None, description="Up to 100 characters; empty or left out: Passkey.")
+
+
+class RenamePasskeyRequest(BaseModel):
+    model_config = _IGNORE
+    name: str = Field(description="1 to 100 printable characters after trimming.")
+
+
+class PasskeyRemoved(BaseModel):
+    model_config = _FORBID
+    removed: Literal[True]
+
+
+class NewRecoveryCodesRequest(BaseModel):
+    model_config = _IGNORE
+    replaces: Optional[str] = Field(
+        description="The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.")
+
+
+class RecoveryCodes(BaseModel):
+    model_config = _FORBID
+    recovery_codes: list[str] = Field(description="The new codes, shown once; every earlier code no longer works.")
+    recovery_codes_set: str = Field(
+        description="The id of the new set. A later GET /api/account/passkeys that names another set means "
+                    "these codes were replaced.")
 
 
 class MemberSession(BaseModel):
@@ -187,7 +361,12 @@ class SetupDone(BaseModel):
 
     state: Literal["ready"]
     created: bool = Field(description="False when an earlier attempt had already completed setup.")
-    signed_in: bool = Field(description="Whether the answer sets a session cookie for the owner.")
+    setup_code: Optional[str] = Field(
+        description="The owner's one-time setup code, to register a passkey on the sign-in page; null when no "
+                    "account was created, the server has no sign-in, or no code could be issued.")
+    setup_code_unavailable: bool = Field(
+        description="True when setup created the owner but could not issue the code: the host operator "
+                    "issues one with admin reset-passkeys before the owner can sign in.")
 
 
 class StorageChoiceRequest(BaseModel):

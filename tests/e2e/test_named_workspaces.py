@@ -150,6 +150,32 @@ class NamedWorkspacesTests(unittest.TestCase):
                     button.scrollWidth <= button.clientWidth);
         }"""))
 
+    def test_touch_focus_stays_on_a_visible_row(self):
+        _server, page = self.start()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.context.new_cdp_session(page).send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        self.assertTrue(page.evaluate("() => matchMedia('(pointer: coarse)').matches"))
+        self.open_dialog(page)
+        for n in range(1, 16):
+            self.save_as(page, "Workspace %02d" % n)
+        visible = """el => {
+            const body = el.closest('.modal-body').getBoundingClientRect();
+            const box = el.getBoundingClientRect();
+            return el === document.activeElement && box.top >= body.top && box.bottom <= body.bottom;
+        }"""
+        rows = page.locator("#workspaces-modal button.prks-workspaces__open")
+        target = rows.nth(13)
+        name = target.locator(".prks-workspaces__name").inner_text()
+        target.scroll_into_view_if_needed()
+        page.get_by_role("button", name="Archive " + name).click()
+        page.locator(".prks-workspaces__archived summary").wait_for()
+        self.assertTrue(rows.nth(13).evaluate(visible))
+
+        self.close_dialog(page)
+        page.set_viewport_size({"width": 320, "height": 200})
+        self.open_dialog(page)
+        self.assertTrue(rows.first.evaluate(visible))
+
     def test_save_switch_reload_rename_delete_and_skip_deleted_work(self):
         server, page = self.start()
         work_a = "#/works/" + server.ids["work_a"]
