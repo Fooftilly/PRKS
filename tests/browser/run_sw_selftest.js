@@ -1344,7 +1344,8 @@ async function run() {
     assert('sw.js has no localStorage', src.indexOf('localStorage') === -1);
     // IndexedDB only for the scope database: read the page's record, keep each
     // page's binding. No domain data.
-    assertEq('sw.js reads its IndexedDB factory in one place', src.split('scope.indexedDB').length - 1, 1);
+    assertEq('sw.js names the global IndexedDB factory once', src.split('indexedDB').length - 1, 1);
+    assert('that one name is the guarded scope read', src.indexOf('scope.indexedDB') !== -1);
     assertEq('sw.js reaches IndexedDB twice, select and bind', src.split('scopeIndexedDB()').length - 1, 3);
     assertEq('sw.js opens only the scope database', src.split('idbFactory.open(').length - 1, 1);
     assert('the one open names the scope database at the page version',

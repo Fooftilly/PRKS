@@ -1173,7 +1173,7 @@
     function attachServiceWorkerListeners(scope) {
         if (!scope || typeof scope.addEventListener !== 'function') return;
 
-        // Reading indexedDB throws SecurityError where the browser denies storage; that is no factory.
+        // Reading the IndexedDB factory throws SecurityError where the browser denies storage; that is no factory.
         function scopeIndexedDB() {
             try {
                 return scope.indexedDB || null;
