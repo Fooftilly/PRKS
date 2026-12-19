@@ -487,6 +487,52 @@ class AdminBootstrapTests(RootPairingTestCase):
         self.assertEqual(retry.code, 1)
         self.assertEqual(os.listdir(directory), [])
 
+    def refuse_token_reads_on_first_check(self) -> Any:
+        """Patch ``issued_here`` so the first ownership check runs after SELECT on the tokens is revoked."""
+        real = bootstrap_tokens.issued_here
+
+        def refused(db: Database, token: BootstrapToken) -> bool:
+            with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:
+                conn.execute(b"REVOKE SELECT ON prks.bootstrap_tokens FROM prks_runtime")
+            return real(db, token)
+
+        return mock.patch.object(bootstrap_tokens, "issued_here", side_effect=refused)
+
+    def write_own_stray(self, value: str) -> None:
+        directory = os.path.dirname(self.token_file)
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        stray = os.path.join(directory, f".{bootstrap_tokens.TOKEN_FILE_NAME}.own.tmp")
+        fd = os.open(stray, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as handle:
+            handle.write(value + "\n")
+
+    def test_a_refused_ownership_check_after_completion_is_one_control_refusal(self) -> None:
+        self.capture_events()
+        issued = self.run_cli("issue-token", "--root", self.root, tty=True)
+        value = next(line.strip() for line in issued.out.splitlines() if len(line.strip()) == 43)
+        self.secrets.append(value)
+        self.write_own_stray(value)
+        self.events()
+        with self.refuse_token_reads_on_first_check():
+            self.assertEqual(self.complete(prompts=[value, PASSWORD, PASSWORD]).code, 0)
+        self.assertEqual(self.events(), [("setup.complete", "success", None),
+                                         ("control.refused", "refused", "database_privilege")])
+
+    def test_a_refused_ownership_check_while_ready_is_one_control_refusal(self) -> None:
+        self.capture_events()
+        issued = self.run_cli("issue-token", "--root", self.root, tty=True)
+        value = next(line.strip() for line in issued.out.splitlines() if len(line.strip()) == 43)
+        self.secrets.append(value)
+        self.assertEqual(self.complete(prompts=[value, PASSWORD, PASSWORD]).code, 0)
+        bootstrap_tokens.write_token_file(BootstrapToken(value), self.token_file, data_root=self.root)
+        self.events()
+        with self.refuse_token_reads_on_first_check():
+            run = self.run_cli("issue-token", "--root", self.root)
+        self.assertEqual(run.code, 1)
+        self.assertTrue(os.path.lexists(self.token_file))
+        self.assertEqual(self.events(), [("setup.token_issue", "refused", "already_ready"),
+                                         ("control.refused", "refused", "database_privilege")])
+
     def test_a_ready_instance_keeps_another_deployments_token_files(self) -> None:
         # One OS account, one configuration directory, two deployments: this
         # database is ready, the files belong to another, unconfigured one.

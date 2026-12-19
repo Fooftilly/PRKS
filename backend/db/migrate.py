@@ -39,12 +39,13 @@ import hashlib
 import os
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import psycopg
 from psycopg import sql
 
+from backend.db import tls_check
 from backend.db.library_isolation import (
     RUNTIME_GROUP,
     PrivilegedRoleError,
@@ -52,6 +53,7 @@ from backend.db.library_isolation import (
     refuse_schema_owner,
     require_schema_owner,
 )
+from backend.db.role_expiry import RoleExpiry, read_role_expiries, refusal
 
 SCHEMA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema")
 
@@ -76,10 +78,12 @@ _RECREATE_HINT = (
 class MigrationError(Exception):
     """The runner refused or failed; ``reason`` is stable, ``message`` fixed text."""
 
-    def __init__(self, reason: str, message: str) -> None:
+    def __init__(self, reason: str, message: str, *, sqlstate: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
         self.message = message
+        # The driver error is dropped; its SQLSTATE stays for the caller's control event.
+        self.sqlstate = sqlstate
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,7 @@ class AppliedFile:
 class MigrationResult:
     applied: tuple[str, ...]  # filenames this run applied, in order
     current: int  # number of files already applied before this run
+    credentials: tuple[RoleExpiry, ...] = field(default=(), compare=False)
 
 
 def load_schema_files(directory: str = SCHEMA_DIR) -> list[SchemaFile]:
@@ -212,9 +217,13 @@ def plan(files: Sequence[SchemaFile], applied: Sequence[AppliedFile]) -> list[Sc
 
 def _connect(conninfo: str, lock_timeout_ms: int, *, runner: bool) -> psycopg.Connection[Any]:
     try:
-        conn = psycopg.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
-    except psycopg.Error:
-        raise MigrationError("database_unavailable", "Cannot connect to the database.") from None
+        conn = tls_check.connect(conninfo, autocommit=True, application_name=APPLICATION_NAME)
+    except psycopg.OperationalError as exc:
+        message = refusal(exc, conninfo) or "Cannot connect to the database."
+        raise MigrationError("database_unavailable", message, sqlstate=exc.sqlstate) from None
+    except psycopg.Error as exc:
+        raise MigrationError("database_unavailable", "Cannot connect to the database.",
+                             sqlstate=exc.sqlstate) from None
     try:
         # An empty search_path makes every unqualified name in a schema file an
         # error instead of a silent write to whatever schema comes first.
@@ -233,9 +242,10 @@ def _connect(conninfo: str, lock_timeout_ms: int, *, runner: bool) -> psycopg.Co
     except PrivilegedRoleError as exc:
         conn.close()
         raise MigrationError("privileged_role", str(exc)) from None
-    except psycopg.Error:
+    except psycopg.Error as exc:
         conn.close()
-        raise MigrationError("database_unavailable", "Cannot configure the database session.") from None
+        raise MigrationError("database_unavailable", "Cannot configure the database session.",
+                             sqlstate=exc.sqlstate) from None
     return conn
 
 
@@ -246,10 +256,11 @@ def _lock(conn: psycopg.Connection[Any]) -> None:
         raise MigrationError(
             "lock_timeout", "Another schema migration holds the lock; try again later."
         ) from None
-    except psycopg.Error:
+    except psycopg.Error as exc:
         # The server restarted or the waiting session was terminated.
         raise MigrationError(
-            "database_unavailable", "Lost the database connection while waiting for the lock."
+            "database_unavailable", "Lost the database connection while waiting for the lock.",
+            sqlstate=exc.sqlstate,
         ) from None
 
 
@@ -369,6 +380,7 @@ def _apply(conn: psycopg.Connection[Any], schema_file: SchemaFile) -> None:
             "schema_file_failed",
             f"Schema file {schema_file.filename} failed (SQLSTATE {sqlstate}); "
             "nothing from it was applied.",
+            sqlstate=exc.sqlstate,
         ) from None
 
 
@@ -393,16 +405,18 @@ def migrate(
         if prove_target is not None:
             try:
                 prove_target(conn)
-            except psycopg.Error:
+            except psycopg.Error as exc:
                 raise MigrationError(
-                    "database_unavailable", "Could not check that the migration targets the right database."
+                    "database_unavailable", "Could not check that the migration targets the right database.",
+                    sqlstate=exc.sqlstate,
                 ) from None
         try:
             applied = _ensure_ledger(conn)
-        except psycopg.Error:
+        except psycopg.Error as exc:
             raise MigrationError(
-                "schema_file_failed", "Creating prks.schema_migrations failed."
+                "schema_file_failed", "Creating prks.schema_migrations failed.", sqlstate=exc.sqlstate
             ) from None
+        credentials = _credentials(conn)
         pending = plan(files, applied)
         done: list[str] = []
         for schema_file in pending:
@@ -410,26 +424,37 @@ def migrate(
                 before_apply(schema_file)
             _apply(conn, schema_file)
             done.append(schema_file.filename)
-        return MigrationResult(applied=tuple(done), current=len(applied))
+        return MigrationResult(applied=tuple(done), current=len(applied), credentials=credentials)
     finally:
         # Closing the session releases the advisory lock on every path.
         conn.close()
 
 
-def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> None:
+def _credentials(conn: psycopg.Connection[Any]) -> tuple[RoleExpiry, ...]:
+    try:
+        return read_role_expiries(conn)
+    except psycopg.Error as exc:
+        raise MigrationError("database_unavailable", "Cannot read the password expiry of the database role.",
+                             sqlstate=exc.sqlstate) from None
+
+
+def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> tuple[RoleExpiry, ...]:
     """Startup validation (§4.4): the database applied exactly the files on disk.
 
     Raises ``MigrationError`` with ``not_migrated`` (empty database) or
     ``pending`` (files not applied yet), or any refusal of :func:`plan`.
-    Reads only ``prks.schema_migrations``.
+    Reads only ``prks.schema_migrations`` and the password expiries of the session
+    role and the database owner, which it returns.
     """
     files = load_schema_files(directory)
     conn = _connect(conninfo, DEFAULT_LOCK_TIMEOUT_MS, runner=False)
     try:
         try:
             applied = _applied(conn)
-        except psycopg.Error:
-            raise MigrationError("database_unavailable", "Cannot read the schema version.") from None
+        except psycopg.Error as exc:
+            raise MigrationError("database_unavailable", "Cannot read the schema version.",
+                                 sqlstate=exc.sqlstate) from None
+        credentials = _credentials(conn)
     finally:
         conn.close()
     if applied is None or not applied:
@@ -439,3 +464,4 @@ def verify_schema(conninfo: str, *, directory: str = SCHEMA_DIR) -> None:
         raise MigrationError(
             "pending", f"Schema file {pending[0].filename} is not applied yet; run migrate."
         )
+    return credentials
