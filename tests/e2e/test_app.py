@@ -4374,6 +4374,34 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertEqual(preview.evaluate("el => el.scrollTop"), start)
         self.assertEqual(preview.evaluate(top_block), before)
 
+    def test_leaving_notes_only_keeps_the_visible_list_item_in_preview(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const long = 'wrapped research note text '.repeat(10);
+              cm.setValue(Array.from({ length: 64 }, (_, i) => '- Item ' + (i + 1) + ' ' + (i < 12 ? long : 'short')).join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        preview.evaluate(
+            """el => {
+              const item = el.querySelectorAll('li')[14];
+              el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top;
+            }"""
+        )
+        top_item = """el => {
+          const top = el.getBoundingClientRect().top;
+          return [...el.querySelectorAll('li')].find(li => li.getBoundingClientRect().bottom > top + 1).textContent.split(' ').slice(0, 2).join(' ');
+        }"""
+        self.assertEqual(preview.evaluate(top_item), "Item 15")
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate(top_item), "Item 15")
+
     def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
         page = self._open_notes()
         page.evaluate(

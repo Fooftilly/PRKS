@@ -100,15 +100,30 @@ watch(writing, () => {
 }, { flush: 'post' })
 
 // Markdown Preview scrolls on its own, so it keeps its top visible block the same way.
-interface PreviewAnchor { block: number; fraction: number }
+// Lists, quotes and tables rewrap item by item, so the anchor is the innermost block
+// at the top, named by its child index at each level.
+// `gap` keeps a top that sits in the margin above the block.
+interface PreviewAnchor { path: number[]; fraction: number; gap: number }
 let previewAnchor: PreviewAnchor | null = null
 let previewPlaced: { anchor: PreviewAnchor; top: number; generation: number | undefined } | null = null
 function notesPreview(): HTMLElement | null {
   const wrap = field.value?.closest('.work-notes-editor-wrap')
   return wrap?.querySelector<HTMLElement>('.editor-preview-active, .editor-preview-active-side') ?? null
 }
-function blockTop(preview: HTMLElement, block: HTMLElement): number {
+function blockTop(preview: HTMLElement, block: Element): number {
   return block.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop
+}
+function topBlock(preview: HTMLElement, top: number): { path: number[]; block: Element } | null {
+  const path: number[] = []
+  let block: Element = preview
+  for (;;) {
+    const index = Array.from(block.children).findIndex((el) =>
+      getComputedStyle(el).display !== 'inline' && blockTop(preview, el) + el.getBoundingClientRect().height > top)
+    if (index < 0) break
+    path.push(index)
+    block = block.children[index]
+  }
+  return path.length ? { path, block } : null
 }
 watch(writing, () => {
   previewAnchor = null
@@ -119,19 +134,21 @@ watch(writing, () => {
     previewAnchor = previewPlaced.anchor
     return
   }
-  const blocks = Array.from(preview.children) as HTMLElement[]
-  const block = blocks.findIndex((el) => blockTop(preview, el) + el.offsetHeight > top)
-  if (block < 0) return
-  const height = blocks[block].offsetHeight
-  previewAnchor = { block, fraction: height > 0 ? (top - blockTop(preview, blocks[block])) / height : 0 }
+  const found = topBlock(preview, top)
+  if (!found) return
+  const height = found.block.getBoundingClientRect().height
+  const into = top - blockTop(preview, found.block)
+  previewAnchor = { path: found.path, fraction: height > 0 && into > 0 ? into / height : 0, gap: Math.min(0, into) }
 }, { flush: 'pre' })
 watch(writing, () => {
   const kept = previewAnchor
   previewAnchor = null
   const preview = notesPreview()
-  const block = kept && preview ? (preview.children[kept.block] as HTMLElement | undefined) : undefined
-  if (!kept || !preview || !block) return
-  preview.scrollTop = Math.ceil(blockTop(preview, block) + kept.fraction * block.offsetHeight)
+  if (!kept || !preview) return
+  let block: Element | undefined = preview
+  for (const index of kept.path) block = block?.children[index]
+  if (!block) return
+  preview.scrollTop = Math.ceil(blockTop(preview, block) + kept.fraction * block.getBoundingClientRect().height + kept.gap)
   previewPlaced = { anchor: kept, top: preview.scrollTop, generation: notesCodeMirror()?.changeGeneration() }
 }, { flush: 'post' })
 
