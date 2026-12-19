@@ -267,6 +267,42 @@ describe('Workspaces dialog', () => {
     expect(names()).toEqual(['Straße notes'])
   })
 
+  it('keeps focus in the dialog when the filter or the focused row goes away', async () => {
+    await saveAs('Thesis')
+    await saveAs('Sources')
+    const draft = document.getElementById('prks-workspace-name') as HTMLInputElement
+    draft.value = 'Draft'
+    draft.dispatchEvent(new Event('input'))
+    const filterInput = () => document.getElementById('prks-workspace-filter') as HTMLInputElement | null
+    filterInput()!.value = 'thesis'
+    filterInput()!.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    window.prksPromptTextDialog = vi.fn(async () => {
+      button('Rename Thesis').focus()
+      return 'Chapter'
+    })
+    button('Rename Thesis').click()
+    await flush()
+    expect(names()).toEqual([])
+    expect(document.activeElement).toBe(filterInput())
+    filterInput()!.value = 'chapter'
+    filterInput()!.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    window.prksConfirmDestructive = vi.fn(async () => {
+      button('Delete Chapter').focus()
+      return true
+    })
+    button('Delete Chapter').click()
+    await flush()
+    expect(document.activeElement).toBe(filterInput())
+    document.getElementById('prks-workspace-filter-clear')!.click()
+    await flush()
+    expect(names()).toEqual(['Sources'])
+    expect(filterInput()).toBeNull()
+    expect(document.activeElement?.id).toBe('prks-workspace-name')
+    expect(draft.value).toBe('Draft')
+  })
+
   it('archives into a separate list and restores', async () => {
     await saveAs('Thesis')
     await saveAs('Reading')
