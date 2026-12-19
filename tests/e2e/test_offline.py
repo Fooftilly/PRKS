@@ -1456,7 +1456,9 @@ class OfflineFoundationTests(unittest.TestCase):
         page.goto(server.origin + "/", wait_until="domcontentloaded")
         page.locator('[data-prks-missing-feature="service-worker"]').wait_for()
         page.locator('[data-prks-missing-feature="indexeddb"]').wait_for()
-        # A connectivity event starts a probe and shows Reconnecting until it settles.
+        # A connectivity event starts a probe and shows Reconnecting until it settles. The startup
+        # probe settles first, so its online answer cannot replace this state.
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
         page.evaluate("() => prksNoteShellChrome({ connectivity: 'reconnecting' })")
         page.locator("#prks-connectivity-indicator.prks-connectivity-indicator--reconnecting").wait_for()
 
