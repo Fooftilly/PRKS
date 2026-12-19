@@ -1,6 +1,6 @@
 // Run immediately to prevent theme flashing
 (function() {
-    const savedTheme = localStorage.getItem('prks-theme') || 'system';
+    const savedTheme = prksReadStoredTheme();
     if (savedTheme !== 'system') {
         document.documentElement.setAttribute('data-theme', savedTheme);
     }
@@ -795,7 +795,7 @@ function prksSyncThemeColor() {
 if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onScheme = () => {
-        if ((localStorage.getItem('prks-theme') || 'system') === 'system') prksSyncThemeColor();
+        if (prksReadStoredTheme() === 'system') prksSyncThemeColor();
     };
     if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onScheme);
     else if (typeof mq.addListener === 'function') mq.addListener(onScheme);

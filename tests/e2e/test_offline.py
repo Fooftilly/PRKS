@@ -1295,6 +1295,14 @@ class OfflineFoundationTests(unittest.TestCase):
             signed_out=True,
         )
 
+    def test_online_prks_works_with_all_site_storage_denied(self):
+        """A browser that denies site storage throws on reading localStorage too; the page still reads."""
+        self._check_online_without_indexeddb(
+            "for (const name of ['indexedDB', 'localStorage']) {"
+            " Object.defineProperty(window, name, { configurable: true,"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } }); }"
+        )
+
     def _check_online_without_indexeddb(self, init_script, signed_out=False):
         server = AppServer(seed_fn=seed_library, auth="session" if signed_out else None)
         self.addCleanup(server.stop_later)
