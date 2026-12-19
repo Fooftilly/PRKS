@@ -45,9 +45,11 @@ const FILTER_ID = 'prks-workspace-filter'
 const store = props.store ?? browserNamedWorkspaceStore()
 const items = ref<NamedWorkspaceSummary[]>([])
 const filter = ref('')
-const needle = computed(() => nameFilterKey(filter.value))
+const needle = computed(() => filter.value && nameFilterKey(filter.value))
 const showFilter = computed(() => items.value.length > 1 || !!filter.value)
-const matches = computed(() => items.value.filter(item => nameFilterKey(item.name).includes(needle.value)))
+const matches = computed(() => needle.value
+  ? items.value.filter(item => nameFilterKey(item.name).includes(needle.value))
+  : items.value)
 const activeItems = computed(() => matches.value.filter(item => !item.archived))
 const archivedItems = computed(() => matches.value.filter(item => item.archived))
 
