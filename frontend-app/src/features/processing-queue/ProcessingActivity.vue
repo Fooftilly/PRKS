@@ -118,8 +118,10 @@ function toggle(group: 'imported' | 'queued'): void {
             variant="ghost" :data-activity-file="note.itemId" :aria-label="t('processing.queue.reviewFile', { file: note.filename })"
             @click="review(note.itemId!)"
           >
-            <span>{{ note.filename }}</span>
-            <small :class="{ 'prks-sr-only': groupUploads && !note.alreadyQueued }">{{ note.message() }}</small>
+            <span>
+              {{ note.filename }}
+              <small :class="{ 'prks-sr-only': groupUploads && !note.alreadyQueued }">{{ note.message() }}</small>
+            </span>
             <PrksIcon name="chevronRight" size="nav" />
           </PrksButton>
         </li>
@@ -197,8 +199,7 @@ function toggle(group: 'imported' | 'queued'): void {
   padding: var(--space-xs) var(--space-sm);
   gap: 0 var(--space-sm);
 }
-.activity-results :deep(.prks-btn small) { font-size: var(--text-sm); color: var(--text-secondary); }
-.activity-results :deep(.prks-btn > :last-child) { grid-row: 1 / 3; grid-column: 2; }
+.activity-results :deep(.prks-btn small) { display: block; font-size: var(--text-sm); color: var(--text-secondary); }
 @media (max-width: 900px), (pointer: coarse) {
   .processing-activity a, .processing-activity :deep(.prks-btn) { min-height: 44px; }
 }
