@@ -113,7 +113,7 @@ function prksNoteMissingBrowserFeature(feature) {
     if (__prksMissingBrowserFeatures.has(feature)) return;
     __prksMissingBrowserFeatures.add(feature);
     if (typeof prksNoteShellChrome === 'function') {
-        prksNoteShellChrome({ missingFeatures: Array.from(__prksMissingBrowserFeatures).sort() });
+        prksNoteShellChrome({ missingFeatures: Array.from(__prksMissingBrowserFeatures).sort((a, b) => a.localeCompare(b)) });
     }
 }
 
