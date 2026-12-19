@@ -278,7 +278,12 @@ FAKE_TOOLS = {
     "docker": """#!/bin/sh
 case " $* " in
   *" down "*) echo "network prks-edge has active endpoints" >&2; exit "$FAKE_DOWN_STATUS" ;;
-  *" up "*) exit "$FAKE_UP_STATUS" ;;
+  *" up "*)
+    # The override names the Caddyfile through Compose interpolation, and the file exists.
+    for arg; do case "$arg" in *proxy.yml) override=$arg ;; esac; done
+    grep -qF '${PRKS_PROXY_CADDYFILE}:/etc/caddy/Caddyfile:ro' "$override" || exit 9
+    [ -f "$PRKS_PROXY_CADDYFILE" ] || exit 9
+    exit "$FAKE_UP_STATUS" ;;
   *" exec "*) echo root-certificate ;;
   *" logs "*) echo '{"msg":"handled request"}' ;;
 esac
@@ -306,9 +311,10 @@ PATH="$FAKE_REAL_PATH" exec grep "$@"
 class TeardownTests(unittest.TestCase):
     """The Compose stack must go away, or the next run finds its ports taken."""
 
-    def run_script(self, *, up: int, down: int, grep_error: str = "") -> subprocess.CompletedProcess[str]:
-        # sed, awk -v and grep would each read these characters as syntax.
-        tools = Path(self.enterContext(tempfile.TemporaryDirectory())) / "R&D [1] \\n"
+    def run_script(self, *, up: int, down: int, grep_error: str = "",
+                   folder: str = "R&D [1] \\n\nline $x") -> subprocess.CompletedProcess[str]:
+        # sed, awk -v, grep, YAML and Compose would each read some of these characters as syntax.
+        tools = Path(self.enterContext(tempfile.TemporaryDirectory())) / folder
         tools.mkdir()
         for name, text in FAKE_TOOLS.items():
             (tools / name).write_text(text, encoding="utf-8")
@@ -333,7 +339,13 @@ class TeardownTests(unittest.TestCase):
                 result = self.run_script(up=0, down=0, grep_error=value)
                 self.assertEqual(result.returncode, 1)
                 self.assertNotIn("PASS", result.stdout)
-                self.assertRegex(result.stderr, r"FAIL: cannot search .+/caddy\.log \(grep exit 2\)\n")
+                self.assertRegex(result.stderr, r"(?s)FAIL: cannot search .+/caddy\.log \(grep exit 2\)\n")
+
+    def test_a_temporary_path_with_a_colon_is_refused_before_compose(self):
+        result = self.run_script(up=0, down=0, folder="a:b")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the temporary path holds ':'", result.stderr)
+        self.assertNotIn("ok:", result.stdout)
 
     def test_a_failed_teardown_fails_a_passing_run(self):
         result = self.run_script(up=0, down=1)

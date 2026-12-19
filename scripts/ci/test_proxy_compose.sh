@@ -69,11 +69,14 @@ wait_for() {
   done
 }
 
-# The temporary path is data, never a pattern or a replacement.
-block proxy-compose | MOUNT="$temp/Caddyfile:" awk '
-  { at = index($0, "./Caddyfile:"); if (at) $0 = substr($0, 1, at - 1) ENVIRON["MOUNT"] substr($0, at + 12); print }
+# Compose substitutes the path after it parses the YAML, so no character of it is YAML syntax.
+# A volume entry splits at ':', so the path itself cannot hold one.
+[[ "$temp" != *:* ]] || fail "the temporary path holds ':', which a Compose volume cannot carry: $temp"
+export PRKS_PROXY_CADDYFILE="$temp/Caddyfile"
+block proxy-compose | awk '
+  { at = index($0, "./Caddyfile:"); if (at) $0 = substr($0, 1, at - 1) "${PRKS_PROXY_CADDYFILE}:" substr($0, at + 12); print }
 ' > "$temp/proxy.yml"
-grep -qF -e "$temp/Caddyfile:/etc/caddy/Caddyfile:ro" -- "$temp/proxy.yml" \
+grep -qF -e '${PRKS_PROXY_CADDYFILE}:/etc/caddy/Caddyfile:ro' -- "$temp/proxy.yml" \
   || fail "no Compose override with a Caddyfile mount"
 # Caddy's local CA instead of a public certificate; the access log directive in the HTTPS site.
 block proxy-access-log > "$temp/access-log"
