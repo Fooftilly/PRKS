@@ -45,7 +45,7 @@ Keeping these mechanisms conceptually separate prevents a common architecture er
 PRKS checks both features when a page loads. A missing feature shows a notice in the top bar:
 
 - **Opens online only**: PRKS could not start its service worker. The browser lacks one, refused the registration, failed the first install, or the page is not in a secure context (HTTPS or `localhost`). PRKS cannot open while the server is unreachable. A page that is already open still keeps the PDFs it saves itself for offline annotation. Nothing else depends on the service worker.
-- **Edits cannot be saved**: the browser cannot use IndexedDB. You can read your Library. Edits that PRKS keeps on this device first cannot be saved.
+- **Edits cannot be saved**: the browser cannot use IndexedDB. You can read your Library. Edits that PRKS keeps on this device first cannot be saved. Named workspaces do not show and cannot be saved; they come back when the browser allows IndexedDB again. The current layout still saves itself.
 
 The [HTTPS guide](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md#browser-features) lists every browser feature PRKS uses.
 
