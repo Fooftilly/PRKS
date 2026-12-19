@@ -6,7 +6,7 @@
  * the adapter judged safe for that draft now: Restore for editing when it
  * overwrites nothing, Compare when the current note must be weighed first,
  * and Discard (after confirmation). Compare shows the current note beside an
- * editable copy of the recovered text; only "Replace note with this text"
+ * editable copy of the recovered text; only confirmed "Replace note"
  * writes, and only through the editor's ordinary save path. Close changes
  * nothing; once the text to keep was edited, Close, Back, Escape and the
  * backdrop confirm before that text is dropped. A refused action (the draft or note changed meanwhile) reloads
@@ -57,6 +57,10 @@ const emit = defineEmits<{
 const COPY_FEEDBACK_MS = 1500
 
 const dialog = ref<HTMLElement | null>(null)
+const body = ref<HTMLElement | null>(null)
+const compareButton = ref<InstanceType<typeof PrksButton> | null>(null)
+const chosenField = ref<HTMLTextAreaElement | null>(null)
+let observer: ResizeObserver | undefined
 const details = ref<RecoveryDetails | null>(null)
 const loading = ref(true)
 const unavailable = ref(false)
@@ -77,6 +81,11 @@ let disposed = false
 const selected = computed<RecoveryCandidateView | null>(() => {
   const list = details.value ? details.value.candidates : []
   return list.find((c) => c.draftId === selectedId.value) || null
+})
+const showList = computed(() => !comparing.value && (details.value?.candidates.length ?? 0) > 1)
+const canAppend = computed(() => {
+  const current = details.value?.current.text
+  return !!current?.trim() && !chosenText.value.includes(current)
 })
 const headingId = 'editor-recovery-review-heading'
 
@@ -153,6 +162,22 @@ async function startCompare(): Promise<void> {
   leftover.value = null
   comparing.value = true
   message.value = ''
+  await nextTick()
+  // Start at the comparison without opening the phone keyboard.
+  if (body.value) body.value.scrollTop = 0
+  dialog.value?.focus()
+}
+
+async function appendCurrent(): Promise<void> {
+  if (busy.value || loading.value || !details.value || !canAppend.value) return
+  const separator = chosenText.value.length ? '\n\n' : ''
+  chosenText.value += separator + details.value.current.text
+  await nextTick()
+  const field = chosenField.value
+  if (field) {
+    field.scrollTop = field.scrollHeight
+    field.scrollIntoView?.({ block: 'nearest' })
+  }
 }
 
 /** True when nothing composed would be lost, or the user chose to drop it. */
@@ -179,6 +204,8 @@ async function back(): Promise<void> {
   if (ok && !disposed) {
     comparing.value = false
     leftover.value = null
+    await nextTick()
+    compareButton.value?.focus()
   }
 }
 
@@ -272,11 +299,19 @@ function detach(): boolean {
 props.bindDetach?.(detach)
 
 onMounted(() => {
+  if (body.value && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(() => {
+      const field = chosenField.value
+      if (field && document.activeElement === field) field.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    })
+    observer.observe(body.value)
+  }
   void load().then(() => nextTick(() => dialog.value?.focus()))
 })
 
 onBeforeUnmount(() => {
   disposed = true
+  observer?.disconnect()
   for (const timer of copyTimers) clearTimeout(timer)
   copyTimers = []
 })
@@ -287,7 +322,7 @@ onBeforeUnmount(() => {
     <div
       id="editor-recovery-review-modal"
       ref="dialog"
-      class="modal editor-recovery-review"
+      class="modal modal--fit-viewport editor-recovery-review"
       role="dialog"
       aria-modal="true"
       :aria-labelledby="headingId"
@@ -295,12 +330,13 @@ onBeforeUnmount(() => {
       data-prks-role="editor-recovery-review"
     >
       <div class="modal-header">
+        <PrksButton v-if="comparing" icon="arrow-left" variant="ghost" :compact-label="t('common.action.back')" :disabled="!!busy" data-prks-role="editor-recovery-back" @click="back" />
         <h3 :id="headingId">{{ subject === 'reminders' ? t('editorRecovery.review.titleReminders') : t('editorRecovery.review.titleResearchNotes') }}</h3>
-        <PrksIconButton class="close-btn" :label="t('common.action.close')" data-prks-role="editor-recovery-close" @click="close()">
+        <PrksIconButton class="close-btn" :label="t('common.action.close')" :disabled="!!busy" data-prks-role="editor-recovery-cancel" @click="close()">
           ×
         </PrksIconButton>
       </div>
-      <div class="modal-body editor-recovery-review__body">
+      <div ref="body" class="modal-body modal-body--scroll editor-recovery-review__body">
         <p class="modal-helper editor-recovery-review__identity">
           <strong data-prks-role="editor-recovery-entity">{{ entityTitle }}</strong>
           <template v-if="details">
@@ -320,8 +356,8 @@ onBeforeUnmount(() => {
         <PrksInlineMessage v-else-if="details && !details.candidates.length" status data-prks-role="editor-recovery-empty">
           {{ t('editorRecovery.review.empty') }}
         </PrksInlineMessage>
-        <div v-else-if="details" class="editor-recovery-review__layout">
-          <fieldset class="editor-recovery-review__list" :disabled="!!busy || comparing">
+        <div v-else-if="details" class="editor-recovery-review__layout" :class="{ 'editor-recovery-review__layout--multiple': showList }">
+          <fieldset v-if="showList" class="editor-recovery-review__list" :disabled="!!busy">
             <legend class="editor-recovery-review__legend">{{ t('editorRecovery.review.drafts', { count: details.candidates.length }) }}</legend>
             <label
               v-for="c in details.candidates"
@@ -334,67 +370,66 @@ onBeforeUnmount(() => {
               <input v-model="selectedId" type="radio" name="editor-recovery-draft" :value="c.draftId">
               <span class="editor-recovery-review__item-text">
                 <span class="editor-recovery-review__item-title">{{ typedAtText(c.updatedAt) }} · {{ lengthText(c.length) }}</span>
-                <span class="editor-recovery-review__item-meta">{{ originText(c) }} · {{ completenessText(c) }}</span>
+                <span class="editor-recovery-review__item-meta">
+                  <span :data-prks-role="c.draftId === selectedId ? 'editor-recovery-origin' : undefined">{{ originText(c) }}</span> ·
+                  <span :data-prks-role="c.draftId === selectedId ? 'editor-recovery-completeness' : undefined">{{ completenessText(c) }}</span>
+                </span>
               </span>
             </label>
           </fieldset>
           <section v-if="selected" class="editor-recovery-review__detail" data-prks-role="editor-recovery-detail">
-            <dl class="editor-recovery-review__facts">
-              <dt>{{ t('editorRecovery.review.lastTyped') }}</dt>
-              <dd>{{ typedAtText(selected.updatedAt) }}</dd>
-              <dt>{{ t('editorRecovery.review.from') }}</dt>
-              <dd data-prks-role="editor-recovery-origin">{{ originText(selected) }}</dd>
-              <dt>{{ t('editorRecovery.review.completeness') }}</dt>
-              <dd data-prks-role="editor-recovery-completeness">{{ completenessText(selected) }}</dd>
-              <dt>{{ t('editorRecovery.review.length') }}</dt>
-              <dd>{{ lengthText(selected.length) }}</dd>
+            <div v-if="!showList" class="editor-recovery-review__summary" :data-draft-id="selected.draftId" data-prks-role="editor-recovery-candidate">
+              <strong>{{ t('editorRecovery.review.lastTyped') }}</strong> {{ typedAtText(selected.updatedAt) }} · {{ lengthText(selected.length) }}
+              <div class="editor-recovery-review__item-meta">
+                <span data-prks-role="editor-recovery-origin">{{ originText(selected) }}</span> ·
+                <span data-prks-role="editor-recovery-completeness">{{ completenessText(selected) }}</span>
+              </div>
+            </div>
+            <dl v-if="!comparing" class="editor-recovery-review__facts">
               <dt>{{ t('editorRecovery.review.whenLeft') }}</dt>
               <dd>{{ selected.typedOnRevision === null ? pipelineText(selected.pipelineState) : t('editorRecovery.review.whenLeftAt', { state: pipelineText(selected.pipelineState), revision: String(selected.typedOnRevision) }) }}</dd>
               <dt>{{ t('editorRecovery.review.why') }}</dt>
               <dd data-prks-role="editor-recovery-reason">{{ reasonText(selected, entity) }}</dd>
             </dl>
-            <div v-if="comparing && details" class="editor-recovery-review__compare" data-prks-role="editor-recovery-compare">
-              <label class="editor-recovery-review__column">
-                <span class="editor-recovery-review__column-label">{{ t('editorRecovery.review.currentNoteColumn') }}</span>
-                <textarea class="prks-input editor-recovery-review__text" readonly :value="details.current.text" data-prks-role="editor-recovery-current-text"></textarea>
-              </label>
-              <label class="editor-recovery-review__column">
-                <span class="editor-recovery-review__column-label">{{ t('editorRecovery.review.keepColumn') }}</span>
-                <textarea v-model="chosenText" class="prks-input editor-recovery-review__text" data-prks-role="editor-recovery-chosen-text"></textarea>
-              </label>
+            <div v-if="comparing" class="editor-recovery-review__compare" data-prks-role="editor-recovery-compare">
+              <div class="editor-recovery-review__column">
+                <div class="editor-recovery-review__toolbar">
+                  <label for="recovery-current">{{ t('editorRecovery.review.currentNoteColumn') }}</label>
+                  <PrksButton variant="ghost" size="sm" icon="copy" data-prks-role="editor-recovery-copy-current" @click="copy('current', details.current.text)">{{ copyLabel.current?.() || t('editorRecovery.review.copyCurrent') }}</PrksButton>
+                </div>
+                <textarea id="recovery-current" class="prks-input editor-recovery-review__text" readonly :value="details.current.text" data-prks-role="editor-recovery-current-text"></textarea>
+              </div>
+              <div class="editor-recovery-review__column">
+                <div class="editor-recovery-review__toolbar">
+                  <label for="recovery-chosen">{{ t('editorRecovery.review.keepColumn') }}</label>
+                  <PrksButton size="sm" icon="plus" :disabled="!!busy || loading || !canAppend" data-prks-role="editor-recovery-append" @click="appendCurrent">{{ t('editorRecovery.review.appendCurrent') }}</PrksButton>
+                </div>
+                <textarea id="recovery-chosen" ref="chosenField" v-model="chosenText" class="prks-input editor-recovery-review__text" :readonly="!!busy" data-prks-role="editor-recovery-chosen-text"></textarea>
+              </div>
             </div>
-            <label v-else-if="selected.body !== null" class="editor-recovery-review__column">
-              <span class="editor-recovery-review__column-label">{{ t('editorRecovery.review.recoveredText') }}</span>
-              <textarea class="prks-input editor-recovery-review__text" readonly :value="selected.body" data-prks-role="editor-recovery-text"></textarea>
-            </label>
+            <div v-else-if="selected.body !== null" class="editor-recovery-review__column">
+              <div class="editor-recovery-review__toolbar">
+                <label for="recovery-draft">{{ t('editorRecovery.review.recoveredText') }}</label>
+                <PrksButton variant="ghost" size="sm" icon="copy" :disabled="!!busy" data-prks-role="editor-recovery-copy" @click="copy('draft', selected.body)">{{ copyLabel.draft?.() || t('editorRecovery.review.copyText') }}</PrksButton>
+              </div>
+              <textarea id="recovery-draft" class="prks-input editor-recovery-review__text" readonly :value="selected.body" data-prks-role="editor-recovery-text"></textarea>
+            </div>
           </section>
         </div>
       </div>
-      <div class="modal-footer editor-recovery-review__actions">
-        <template v-if="selected && comparing">
-          <PrksButton variant="ghost" :disabled="!!busy" data-prks-role="editor-recovery-back" @click="back">{{ t('common.action.back') }}</PrksButton>
-          <PrksButton :disabled="!!busy" data-prks-role="editor-recovery-copy-current" @click="copy('current', details ? details.current.text : null)">{{ copyLabel.current?.() || t('editorRecovery.review.copyCurrent') }}</PrksButton>
-          <div class="editor-recovery-review__destructive">
-            <PrksButton variant="danger" :busy="busy === 'replace'" :busy-label="t('editorRecovery.review.replacing')" :disabled="!!busy" data-prks-role="editor-recovery-replace" @click="replace">{{ t('editorRecovery.review.replace') }}</PrksButton>
-            <PrksButton variant="quiet-danger" :disabled="!!busy" data-prks-role="editor-recovery-discard" @click="discard">{{ t('editorRecovery.review.keepCurrent') }}</PrksButton>
-          </div>
-        </template>
-        <template v-else-if="selected">
-          <PrksButton v-if="selected.action === 'restore'" variant="primary" :busy="busy === 'restore'" :busy-label="t('editorRecovery.review.restoring')" :disabled="!!busy" data-prks-role="editor-recovery-restore" @click="restore">{{ t('editorRecovery.review.restore') }}</PrksButton>
-          <PrksButton v-if="selected.action === 'reconcile'" variant="primary" :disabled="!!busy" data-prks-role="editor-recovery-compare-btn" @click="startCompare">{{ t('editorRecovery.review.compare') }}</PrksButton>
-          <PrksButton :disabled="!!busy || selected.body === null" data-prks-role="editor-recovery-copy" @click="copy('draft', selected.body)">{{ copyLabel.draft?.() || t('editorRecovery.review.copyText') }}</PrksButton>
-          <PrksButton
-            class="editor-recovery-review__discard"
-            v-if="selected.lineage !== 'self-live' && selected.lineage !== 'other-live'"
-            variant="quiet-danger"
-            :busy="busy === 'discard'"
-            :busy-label="t('editorRecovery.review.discarding')"
-            :disabled="!!busy"
-            data-prks-role="editor-recovery-discard"
-            @click="discard"
-          >{{ t('editorRecovery.review.discard') }}</PrksButton>
-        </template>
-        <PrksButton variant="ghost" class="editor-recovery-review__close" :disabled="!!busy" data-prks-role="editor-recovery-cancel" @click="close()">{{ t('common.action.close') }}</PrksButton>
+      <div v-if="selected && selected.lineage !== 'self-live' && selected.lineage !== 'other-live'" class="modal-footer modal-footer--sticky editor-recovery-review__actions">
+        <PrksButton
+          variant="quiet-danger"
+          :title="comparing ? t('editorRecovery.review.keepCurrent') : undefined"
+          :busy="busy === 'discard'"
+          :busy-label="t('editorRecovery.review.discarding')"
+          :disabled="!!busy || loading"
+          data-prks-role="editor-recovery-discard"
+          @click="discard"
+        >{{ t('editorRecovery.review.discard') }}</PrksButton>
+        <PrksButton v-if="comparing" variant="danger" :busy="busy === 'replace'" :busy-label="t('editorRecovery.review.replacing')" :disabled="!!busy || loading" data-prks-role="editor-recovery-replace" @click="replace">{{ t('editorRecovery.review.replaceConfirm') }}</PrksButton>
+        <PrksButton v-else-if="selected.action === 'restore'" variant="primary" :busy="busy === 'restore'" :busy-label="t('editorRecovery.review.restoring')" :disabled="!!busy || loading" data-prks-role="editor-recovery-restore" @click="restore">{{ t('editorRecovery.review.restore') }}</PrksButton>
+        <PrksButton v-else-if="selected.action === 'reconcile'" ref="compareButton" icon="columns-2" variant="primary" :disabled="!!busy || loading" data-prks-role="editor-recovery-compare-btn" @click="startCompare">{{ t('editorRecovery.review.compare') }}</PrksButton>
       </div>
     </div>
   </div>
