@@ -172,3 +172,20 @@ class PgErrorMappingProperties(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FailureReasonTests(unittest.TestCase):
+    def test_only_transient_errors_are_unavailable(self):
+        from psycopg_pool import PoolTimeout
+
+        from backend.db.errors import DatabaseUnavailableError, failure_reason
+
+        self.assertEqual(failure_reason(DatabaseUnavailableError()), "unavailable")
+        self.assertEqual(failure_reason(PoolTimeout()), "unavailable")
+        self.assertEqual(failure_reason(map_database_error(SyntheticPgError(SERIALIZATION_FAILURE))), "unavailable")
+        self.assertEqual(failure_reason(SyntheticPgError(SERIALIZATION_FAILURE)), "unavailable")
+        read_only = map_database_error(SyntheticPgError(READ_ONLY_SQL_TRANSACTION))
+        self.assertIsInstance(read_only, UnmappedDatabaseError)
+        self.assertEqual(failure_reason(read_only), "internal_error")
+        self.assertEqual(failure_reason(SyntheticPgError(READ_ONLY_SQL_TRANSACTION)), "internal_error")
+        self.assertEqual(failure_reason(OSError()), "internal_error")
