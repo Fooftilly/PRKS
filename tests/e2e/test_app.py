@@ -4460,12 +4460,13 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
     def test_leaving_notes_only_keeps_a_middle_line_of_a_long_table_cell(self):
         # Three lines centre the page number on the second, so both start at the top edge.
-        self._keep_table_note_line(15, line=1, lines=lambda count: count == 3, gap=0)
+        # Each notes width wraps the cell differently; the line start must hold at every one.
+        self._keep_table_note_line(15, line=1, lines=lambda count: count == 3, gap=0, widths=8)
 
     def test_leaving_notes_only_keeps_the_opening_of_a_table_row_that_fits_one_line(self):
         self._keep_table_note_line(5, line=0, lines=lambda count: count == 1)
 
-    def _keep_table_note_line(self, repeat, line, lines, gap=4):
+    def _keep_table_note_line(self, repeat, line, lines, gap=4, widths=1):
         page = self._open_notes()
         page.evaluate(
             """(repeat) => {
@@ -4503,11 +4504,17 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         )
         self.assertTrue(lines(len(starts)), f"the note spans {len(starts)} lines in Notes only")
         offset = starts[line]
-        preview.evaluate("(el, offset) => { el.scrollTop += " + char_top + "(el, offset) - " + str(gap) + "; }", offset)
-        before = preview.evaluate("(el, offset) => " + char_top + "(el, offset)", offset)
-        page.locator("[data-prks-role='work-notes-focus']").click()
-        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
-        self.assertAlmostEqual(preview.evaluate("(el, offset) => " + char_top + "(el, offset)", offset), before, delta=1)
+        top = "(el, offset) => " + char_top + "(el, offset)"
+        for width in range(widths):
+            if width:
+                page.locator(".work-split-handle").focus()
+                page.keyboard.press("Shift+ArrowLeft")
+                self._notes_only(page)
+            preview.evaluate("(el, offset) => { el.scrollTop += " + char_top + "(el, offset) - " + str(gap) + "; }", offset)
+            before = preview.evaluate(top, offset)
+            page.locator("[data-prks-role='work-notes-focus']").click()
+            page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+            self.assertAlmostEqual(preview.evaluate(top, offset), before, delta=1, msg=f"notes width step {width}")
 
     def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
         page = self._open_notes()
