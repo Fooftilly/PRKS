@@ -77,6 +77,10 @@ class JudgeTests(unittest.TestCase):
             ("frontend/sw.source.js", "frontend-app/src/main.ts"),
             ("docs/security-events.md", "backend/runtime/security_events.py"),
             ("docs/https.md", "backend/web/dispatch.py"),
+            ("scripts/ci/proxy_check.py", "backend/web/dispatch.py"),
+            ("scripts/ci/proxy_check.py", "backend/api/setup.py"),
+            ("scripts/ci/test_proxy_compose.sh", "backend/web/dispatch.py"),
+            ("scripts/ci/test_postgres_compose.sh", "backend/runtime/security_events.py"),
         ):
             for theirs, ours in (([shared], [other]), ([other], [shared])):
                 with self.subTest(theirs=theirs, ours=ours):
