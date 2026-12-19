@@ -9,9 +9,10 @@ import re
 import socket
 import ssl
 import threading
+import time
 import unittest
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 from unittest import mock
 
 from scripts.ci import proxy_check
@@ -20,6 +21,7 @@ from scripts.ci.proxy_check import HSTS, PROXY_POLICY, Answer, Checks, client_of
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "https.md"
 SCRIPT = ROOT / "scripts/ci/test_proxy_compose.sh"
+FIXTURE_SECONDS = 5
 
 
 def checks() -> Checks:
@@ -45,25 +47,39 @@ REFUSAL = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\
 
 
 class RawReadTests(unittest.TestCase):
-    def serve_once(self, *, close: bool) -> Checks:
+    def serve(self, answer: Callable[[socket.socket], None]) -> Checks:
+        """A one-connection server that gives up on its own, whatever the client does."""
         server = socket.create_server(("127.0.0.1", 0))
+        server.settimeout(FIXTURE_SECONDS)
         self.addCleanup(server.close)
-        release = threading.Event()
 
-        def answer_once() -> None:
-            conn, _ = server.accept()
-            with conn:
-                conn.recv(65536)
-                conn.sendall(REFUSAL)
-                if not close:
-                    release.wait(5)
+        def run() -> None:
+            try:
+                conn, _ = server.accept()
+                with conn:
+                    conn.settimeout(FIXTURE_SECONDS)
+                    conn.recv(65536)
+                    answer(conn)
+            except OSError:
+                pass
 
-        thread = threading.Thread(target=answer_once)
+        thread = threading.Thread(target=run, daemon=True)
         thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(release.set)
+        self.addCleanup(thread.join, FIXTURE_SECONDS * 2)
         probe = checks()
         probe.http_port = server.getsockname()[1]
+        return probe
+
+    def serve_once(self, *, close: bool) -> Checks:
+        release = threading.Event()
+
+        def answer(conn: socket.socket) -> None:
+            conn.sendall(REFUSAL)
+            if not close:
+                release.wait(FIXTURE_SECONDS)
+
+        probe = self.serve(answer)
+        self.addCleanup(release.set)  # runs before the join that serve registered
         return probe
 
     def read_from(self, *, close: bool) -> tuple[bytes, bool]:
@@ -85,26 +101,13 @@ class RawReadTests(unittest.TestCase):
             probe.raw(b"GET / HTTP/1.1\r\n\r\n", tls=False)
 
     def test_an_answer_that_trickles_past_the_read_deadline_fails(self):
-        server = socket.create_server(("127.0.0.1", 0))
-        self.addCleanup(server.close)
-        stop = threading.Event()
+        def trickle(conn: socket.socket) -> None:
+            # Ends on its own well after the patched deadline.
+            for _ in range(20):
+                conn.sendall(b"x")
+                time.sleep(0.05)
 
-        def trickle() -> None:
-            conn, _ = server.accept()
-            with conn:
-                conn.recv(65536)
-                while not stop.wait(0.05):
-                    try:
-                        conn.sendall(b"x")
-                    except OSError:
-                        return
-
-        thread = threading.Thread(target=trickle)
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(stop.set)
-        probe = checks()
-        probe.http_port = server.getsockname()[1]
+        probe = self.serve(trickle)
         with mock.patch.object(proxy_check, "TIMEOUT", 0.5), \
                 mock.patch.object(proxy_check, "READ_SECONDS", 0.3), \
                 self.assertRaisesRegex(AssertionError, "still arriving"):
