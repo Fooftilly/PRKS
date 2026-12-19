@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -223,6 +224,47 @@ describe('Workspaces dialog', () => {
       'Saved workspaces (open: Reading)',
     )
     expect(document.querySelector('.prks-workspaces__hint')?.textContent).toContain('switch between saved workspaces')
+  })
+
+  it('finds archived layouts without opening them and opens only one unambiguous match', async () => {
+    await saveAs('Thesis notes')
+    await saveAs('Thesis')
+    await saveAs('Sources')
+    button('Archive Thesis notes').click()
+    await flush()
+    const input = document.getElementById('prks-workspace-filter') as HTMLInputElement
+    const find = async (text: string) => {
+      input.value = text
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await flush()
+    }
+    await find('  THESIS ')
+    expect(names()).toEqual(['Thesis'])
+    expect(document.querySelector('details')?.open).toBe(true)
+    await find('notes')
+    expect(names()).toEqual([])
+    expect(document.querySelector('.prks-workspaces__archived-name')?.textContent).toBe('Thesis notes')
+    await find('missing')
+    expect(document.querySelector('.prks-state--empty')?.textContent).toContain('No results')
+    expect(readNamed).not.toHaveBeenCalled()
+    document.getElementById('prks-workspace-filter-clear')!.click()
+    await flush()
+    expect(names()).toEqual(['Sources', 'Thesis'])
+    expect(document.activeElement).toBe(input)
+    await find('sources')
+    expect(readNamed).toHaveBeenCalledWith('ws-test3')
+  })
+
+  it('folds case and spacing the same way as other name filters', async () => {
+    await saveAs('Straße notes')
+    await saveAs('Sources')
+    const input = document.getElementById('prks-workspace-filter') as HTMLInputElement
+    input.value = '  STRASSE   NOTES '
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(names()).toEqual(['Straße notes'])
   })
 
   it('archives into a separate list and restores', async () => {

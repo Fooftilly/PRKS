@@ -2008,6 +2008,10 @@ body.prks-workspace-dragging * {
     display: none;
 }
 
+.prks-workspaces .prks-name-filter :is(input, button):focus-visible {
+    outline-offset: -2px;
+}
+
 .prks-workspaces__heading {
     margin: var(--space-lg) 0 var(--space-sm);
     font-size: var(--text-sm);
@@ -2133,6 +2137,12 @@ body.prks-workspace-dragging * {
         min-height: 44px;
     }
 
+    .prks-workspaces .prks-name-filter .prks-icon-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .prks-workspaces .prks-name-filter input,
     .prks-workspaces__save input,
     .prks-workspaces__archived > summary {
         min-height: 44px;
