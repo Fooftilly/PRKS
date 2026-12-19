@@ -202,6 +202,34 @@ describe('Playlists route surface', () => {
     }
   })
 
+  it('ranks titles above descriptions and exposes the matching passage', async () => {
+    const el = host()
+    const navigate = vi.fn()
+    vi.stubGlobal('prksNavigate', navigate)
+    presentPlaylistsIndex({
+      owner: owner('side'), host: el, generation: 1,
+      items: [
+        { id: 'PL-1', title: 'Methods', description: 'Notes '.repeat(50) + 'Tides at the pier' },
+        { id: 'PL-2', title: 'Rising tides' },
+        { id: 'PL-3', title: 'Tides' },
+        { id: 'PL-4', title: 'Tides at dawn' },
+      ],
+    })
+    const search = el.querySelector<HTMLInputElement>('#prks-playlists-search')!
+    const titles = () => [...el.querySelectorAll('.playlists-page__name')].map(row => row.textContent)
+    expect(titles()).toEqual(['Methods', 'Rising tides', 'Tides', 'Tides at dawn'])
+    for (const term of ['TIDES', 'pier']) {
+      search.value = term
+      search.dispatchEvent(new Event('input'))
+      await nextTick()
+      if (term === 'TIDES') expect(titles()).toEqual(['Tides', 'Tides at dawn', 'Rising tides', 'Methods'])
+      expect(el.querySelector('.playlist-summary .meta-row')?.textContent).toContain('Tides at the pier')
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    }
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(navigate).toHaveBeenCalledWith('#/playlists/PL-1', { tabId: 'side' })
+  })
+
   it('opens the single matching playlist in the originating pane and ignores stale Edit clicks', async () => {
     const pane = owner('side')
     const el = host()
@@ -308,6 +336,60 @@ describe('Playlists route surface', () => {
     expect(el.textContent).not.toContain('Deleted playlist')
     const link = el.querySelector('[data-prks-route="#/playlists/local-1"]')
     expect(link).not.toBeNull()
+  })
+
+  it('finds videos by title or channel without renumbering or narrowing the editor', async () => {
+    const pane = owner()
+    const el = host()
+    const list = { ...playlist, items: [...playlist.items, { id: 'W3', title: 'Second take' }] }
+    const render = (editing: boolean, generation: number) =>
+      presentPlaylistDetail({ owner: pane, host: el, playlist: list, editing, generation })
+    render(false, 1)
+    const input = el.querySelector<HTMLInputElement>('.playlist-filter input')!
+    const positions = () => [...el.querySelectorAll('.prks-playlist-item__number')].map(row => row.textContent)
+    const search = async (text: string) => {
+      input.value = text
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+    await search('SECOND')
+    expect(positions()).toEqual(['2', '3'])
+    await search('nothing here')
+    expect(el.textContent).toContain('No videos found')
+    await search('other')
+    expect(positions()).toEqual(['2'])
+    const open = vi.fn()
+    el.querySelector('[data-pl-nav="W2"]')!.addEventListener('click', open)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(open).toHaveBeenCalledOnce()
+    render(true, 2)
+    await flushView()
+    expect(el.querySelector('.playlist-filter')).toBeNull()
+    expect(positions()).toEqual(['1', '2', '3'])
+    render(false, 3)
+    await flushView()
+    expect(positions()).toEqual(['2'])
+    el.querySelector<HTMLButtonElement>('.playlist-filter button')!.click()
+    await nextTick()
+    expect(positions()).toEqual(['1', '2', '3'])
+  })
+
+  it('keeps the focused video search when the playlist drops below three videos', async () => {
+    const pane = owner()
+    const el = host()
+    const list = { ...playlist, items: [...playlist.items, { id: 'W3', title: 'Second take' }] }
+    presentPlaylistDetail({ owner: pane, host: el, playlist: list, editing: false, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('.playlist-filter input')!
+    input.focus()
+    input.value = 'second'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    presentPlaylistDetail({ owner: pane, host: el, playlist: { ...list, items: list.items.slice(1) }, editing: false, generation: 2 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('.playlist-filter button')!.click()
+    await nextTick()
+    expect(el.querySelectorAll('.prks-playlist-item__number')).toHaveLength(2)
+    expect(document.activeElement).toBe(el.querySelector('.playlist-filter input'))
   })
 
   it('renders detail states from the projection', () => {

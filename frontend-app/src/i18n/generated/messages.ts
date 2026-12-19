@@ -1285,6 +1285,8 @@ export interface MessageParams {
   'passages.capture.projectsUnavailable': never
   'passages.capture.refused': never
   'passages.capture.toProject': never
+  'passages.copyNamed': { name: string | number }
+  'passages.copyQuote': never
   'passages.correct': never
   'passages.correctNamed': { name: string | number }
   'passages.corrected': never
@@ -1299,11 +1301,15 @@ export interface MessageParams {
   'passages.deleteNamed': { name: string | number }
   'passages.discardBody': never
   'passages.discardTitle': never
+  'passages.filterPlaceholder': never
+  'passages.find': never
   'passages.goTo': never
   'passages.goToNamed': { name: string | number }
   'passages.hint': never
+  'passages.less': never
   'passages.moveLinks.action': never
   'passages.moveLinks.actionNamed': { name: string | number }
+  'passages.moveLinks.clearAll': never
   'passages.moveLinks.confirm': never
   'passages.moveLinks.done': { count: number }
   'passages.moveLinks.failed': never
@@ -1312,6 +1318,7 @@ export interface MessageParams {
   'passages.moveLinks.none': never
   'passages.moveLinks.reading': never
   'passages.moveLinks.refused': { reason: string | number }
+  'passages.moveLinks.selectAll': never
   'passages.moveLinks.to': never
   'passages.moveLinks.unread': never
   'passages.notDeleted': never
@@ -3362,6 +3369,7 @@ export interface MessageParams {
   'workspaces.error.notPersistable': never
   'workspaces.error.unavailable': never
   'workspaces.error.writeFailed': never
+  'workspaces.find': never
   'workspaces.namePlaceholder': never
   'workspaces.none': never
   'workspaces.open': { name: string | number }
