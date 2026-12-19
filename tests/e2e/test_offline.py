@@ -1328,8 +1328,38 @@ class OfflineFoundationTests(unittest.TestCase):
         page = context.new_page()
         collector = PageCollector(page, server.origin)
         self.addCleanup(collector.assert_clean)
-        unauthorized = []
-        page.on("response", lambda response: unauthorized.append(response.url) if response.status == 401 else None)
+        # A 401 is expected only for an API read started by the signed-out document.
+        documents = {"count": 0}
+        signed_out_reads = set()
+        expected_401, unexpected_401 = [], []
+
+        def on_request(request):
+            if request.is_navigation_request() and request.frame == page.main_frame:
+                documents["count"] += 1
+            elif (signed_out and documents["count"] == 1
+                  and request.url.startswith(server.origin + "/api/")):
+                signed_out_reads.add(request)
+
+        def on_response(response):
+            if response.status == 401:
+                (expected_401 if response.request in signed_out_reads else unexpected_401).append(response.url)
+
+        def excuse_expected_401():
+            self.assertEqual(unexpected_401, [])
+            excused = ["Failed to load resource: the server responded with a status of 401 (Unauthorized) (%s)" % url
+                       for url in expected_401]
+            kept = []
+            for error in collector.console_errors:
+                if error in excused:
+                    excused.remove(error)
+                else:
+                    kept.append(error)
+            collector.console_errors[:] = kept
+
+        page.on("request", on_request)
+        page.on("response", on_response)
+        # Runs before collector.assert_clean: cleanups run last-in, first-out.
+        self.addCleanup(excuse_expected_401)
         page.goto(server.origin + "/", wait_until="domcontentloaded")
         if signed_out:
             page.locator("#prks-sign-in").wait_for(state="visible")
@@ -1340,13 +1370,7 @@ class OfflineFoundationTests(unittest.TestCase):
             page.fill("#prks-sign-in-password", PASSWORD)
             with page.expect_navigation(wait_until="domcontentloaded"):
                 page.click("#prks-sign-in button[type=submit]")
-            # Only the signed-out page's recorded 401 answers are expected.
-            self.assertTrue(unauthorized)
-            collector.console_errors[:] = [
-                error for error in collector.console_errors
-                if not ("401 (Unauthorized)" in error and any(url in error for url in unauthorized))
-            ]
-        self.assertTrue(signed_out or not unauthorized, unauthorized)
+            self.assertTrue(expected_401)
         page.wait_for_selector("#sidebar")
         page.wait_for_selector("#page-content")
         page.locator('#sidebar a.nav-link[href="#/folders"]').click()
