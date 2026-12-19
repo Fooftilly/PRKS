@@ -849,6 +849,7 @@ describe('Passages in the Work panel', () => {
       row({ title: 'Creeks', quote: 'word '.repeat(75) + 'Oyster\nbeds (A)' }),
       row({ id: 'PS-2', title: 'Fieldwork', current_page_label_start: 'B-22', current_page_label_end: 'B-22' }),
       row({ id: 'PS-3', title: 'Notes' }),
+      row({ id: 'PS-4', title: 'Spread', page_index_start: 1, page_index_end: 2, page_label_start: '', page_label_end: 'C-7' }),
     ])
     const view = open()
     await flushPromises()
@@ -866,10 +867,13 @@ describe('Passages in the Work panel', () => {
     await search.setValue('o')
     await search.trigger('keydown', { key: 'Enter' })
     expect(window.prksShowWorkPdfPage).toHaveBeenCalledOnce()
+    await search.setValue('c-7')
+    expect(results()).toHaveLength(1)
+    expect(results()[0].text()).toContain('Spread')
     await search.setValue('.*')
     expect(results()).toHaveLength(0)
     await search.trigger('keydown', { key: 'Escape' })
-    expect(results()).toHaveLength(3)
+    expect(results()).toHaveLength(4)
     await search.setValue('creeks')
     await view.get('button[aria-label="Edit the title of Creeks"]').trigger('click')
     await flushPromises()
@@ -1187,6 +1191,30 @@ describe('Passages in the Work panel', () => {
       await flushPromises()
       expect(view.text()).toContain(
         'None of the chosen links moved. This Research Project is being deleted, so it cannot be moved.')
+    })
+
+    it('keeps the outcome of a move on screen while a search hides its Passage', async () => {
+      world([...corrected(), row({ id: 'PS-3', title: 'Other', quote: 'another text' })])
+      const view = open()
+      await flushPromises()
+      const search = view.get('input[type="search"]')
+      const action = view.get('[data-prks-role="work-passage-move-links"]')
+      let read: (links: ProjectReference[]) => void = () => undefined
+      vi.mocked(passageLinks).mockImplementationOnce(() => new Promise((resolve) => { read = resolve }))
+      await action.trigger('click')
+      await search.setValue('other')
+      read([])
+      await flushPromises()
+      expect(view.text()).toContain('No Research Project links to this Passage.')
+      await search.setValue('')
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin')])
+      await action.trigger('click')
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-choice"] input').setValue(true)
+      await search.setValue('other')
+      await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('1 Research Project link moves to the correction.')
     })
 
     it('asks which correction takes the links when the Passage has several', async () => {

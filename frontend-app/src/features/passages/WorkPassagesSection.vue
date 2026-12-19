@@ -221,12 +221,14 @@ const pattern = computed(() => query.value
   : null)
 const matches = computed(() => {
   const find = pattern.value
-  return new Set(rows.value.filter(row => !find || [row.title, row.quote, pageReference(row), currentReference(row)]
-    .some(value => find.test(value.replace(/\s+/g, ' ')))).map(row => row.id))
+  // pageReference names no label when one end of the capture has none, so the raw labels are searched too.
+  return new Set(rows.value.filter(row => !find || [
+    row.title, row.quote, row.page_label_start, row.page_label_end, pageReference(row), currentReference(row),
+  ].some(value => find.test(value.replace(/\s+/g, ' ')))).map(row => row.id))
 })
 const shownRows = computed(() => !pattern.value ? rows.value : rows.value.filter(row =>
   matches.value.has(row.id) || row.id === editing.value || row.id === correcting.value ||
-  row.id === moving.value?.id || row.id === busy.value || row.id === failure.value?.id,
+  row.id === moving.value?.id || row.id === busy.value || row.id === failure.value?.id || row.id === moved.value?.id,
 ))
 
 /** Enter shows the page of the one matching Passage, as other finders open their one match. */
