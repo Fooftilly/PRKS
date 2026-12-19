@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, watch, type ShallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ShallowRef } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
@@ -102,7 +102,7 @@ watch(writing, () => {
 // Markdown Preview scrolls on its own, so it keeps its top visible block the same way.
 interface PreviewAnchor { block: number; fraction: number }
 let previewAnchor: PreviewAnchor | null = null
-let previewPlaced: { anchor: PreviewAnchor; top: number } | null = null
+let previewPlaced: { anchor: PreviewAnchor; top: number; generation: number | undefined } | null = null
 function notesPreview(): HTMLElement | null {
   const wrap = field.value?.closest('.work-notes-editor-wrap')
   return wrap?.querySelector<HTMLElement>('.editor-preview-active, .editor-preview-active-side') ?? null
@@ -115,7 +115,7 @@ watch(writing, () => {
   const preview = notesPreview()
   if (!preview) return
   const top = preview.scrollTop
-  if (previewPlaced && previewPlaced.top === top) {
+  if (previewPlaced && previewPlaced.top === top && previewPlaced.generation === notesCodeMirror()?.changeGeneration()) {
     previewAnchor = previewPlaced.anchor
     return
   }
@@ -132,12 +132,13 @@ watch(writing, () => {
   const block = kept && preview ? (preview.children[kept.block] as HTMLElement | undefined) : undefined
   if (!kept || !preview || !block) return
   preview.scrollTop = Math.ceil(blockTop(preview, block) + kept.fraction * block.offsetHeight)
-  previewPlaced = { anchor: kept, top: preview.scrollTop }
+  previewPlaced = { anchor: kept, top: preview.scrollTop, generation: notesCodeMirror()?.changeGeneration() }
 }, { flush: 'post' })
 
 // A jump into the PDF of this pane, such as a Passage or a [[pdf:…]] link, shows the PDF.
-function revealPdf(): void {
+function revealPdf(event: Event): void {
   writing.value = false
+  ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
 }
 let workspace: HTMLElement | null = null
 

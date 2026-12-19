@@ -4374,6 +4374,41 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertEqual(preview.evaluate("el => el.scrollTop"), start)
         self.assertEqual(preview.evaluate(top_block), before)
 
+    def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+            }"""
+        )
+        button = page.locator(".work-notes-editor-wrap .editor-toolbar .preview")
+        button.click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        preview.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+        self._notes_only(page)
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the wide preview fits the note")
+        button.click()
+        preview.wait_for(state="detached")
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'inserted research note text '.repeat(14);
+              const added = Array.from({ length: 40 }, (_, i) => 'Inserted ' + (i + 1) + ' ' + words).join('\\n\\n');
+              cm.replaceRange(added + '\\n\\n', { line: 0, ch: 0 });
+              cm.setCursor({ line: 0, ch: 0 });
+              cm.scrollTo(null, 0);
+            }"""
+        )
+        button.click()
+        preview.wait_for()
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the reader stays at the start of the edited note")
+
     def _notes_only(self, page):
         toggle = page.locator("[data-prks-role='work-notes-focus']")
         toggle.click()

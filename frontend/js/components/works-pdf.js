@@ -38,10 +38,13 @@ function prksPdfOwnerOrFocused(ctx) {
     return typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
 }
 
-/* A jump to a place in the PDF must not land behind Notes only. */
+/* A jump to a place in the PDF must not land behind Notes only. Resolves once the PDF shows. */
 function prksRevealWorkPdf(ctx) {
     const workspace = ctx && typeof ctx.query === 'function' ? ctx.query('.work-workspace') : null;
-    if (workspace) workspace.dispatchEvent(new CustomEvent('prks:work-pdf-reveal'));
+    if (!workspace) return Promise.resolve();
+    const reveal = new CustomEvent('prks:work-pdf-reveal', { detail: { shown: null } });
+    workspace.dispatchEvent(reveal);
+    return reveal.detail.shown || Promise.resolve();
 }
 
 function prksAnnotationTypeStr(obj) {
@@ -2532,6 +2535,11 @@ window.prksBeginPdfPassageRegion = async function (tabId, generation, workId, as
     const runtime = prksPdfRuntimeShowing(tabId, generation, workId, assetId || '');
     const viewer = runtime && runtime.viewer;
     if (!viewer || typeof viewer.pickPassageRegion !== 'function') return 'unavailable';
+    // The pick focuses the viewport and hears Escape there, so the PDF must show first.
+    await prksRevealWorkPdf(prksGetTabContext(tabId));
+    if (prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime || runtime.viewer !== viewer) {
+        return 'unavailable';
+    }
     const correction = runtime.passageCorrection;
     const region = await viewer.pickPassageRegion();
     if (!region) return 'cancelled';
