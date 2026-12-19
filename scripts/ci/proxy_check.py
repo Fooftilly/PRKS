@@ -60,6 +60,7 @@ class Checks:
 
     def context(self, *, alpn: Optional[list[str]] = None) -> ssl.SSLContext:
         ctx = ssl.create_default_context(cafile=self.ca)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         if alpn:
             ctx.set_alpn_protocols(alpn)
         return ctx
