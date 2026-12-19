@@ -57,9 +57,10 @@ class RuntimePrivilegeTests(PostgresTestCase):
             self.assertEqual(conn.execute(
                 "SELECT has_table_privilege('prks.passkeys', 'INSERT'), has_table_privilege('prks.passkeys', 'DELETE'),"
                 " has_column_privilege('prks.passkeys', 'sign_count', 'UPDATE'),"
-                " has_column_privilege('prks.passkeys', 'last_used_at', 'UPDATE')").fetchone(),
-                (True, True, True, True))
-        for column in ("public_key", "credential_id", "user_id", "name", "created_at", "id"):
+                " has_column_privilege('prks.passkeys', 'last_used_at', 'UPDATE'),"
+                " has_column_privilege('prks.passkeys', 'name', 'UPDATE')").fetchone(),
+                (True, True, True, True, True))
+        for column in ("public_key", "credential_id", "user_id", "created_at", "id"):
             self.refused(sql.SQL("UPDATE prks.passkeys SET {} = {}").format(
                 sql.Identifier(column), sql.Identifier(column)))
 

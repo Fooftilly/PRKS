@@ -8,6 +8,7 @@ import {
   clashedFields,
   linkTargetHref,
   matchesProject,
+  matchesProjectLink,
   movedOrder,
   projectLinkGroups,
   targetTypeLabel,
@@ -48,6 +49,28 @@ function link(id: string, extra: Partial<ProjectLink> = {}): ProjectLink {
 }
 
 describe('Research Project view helpers', () => {
+  it('searches linked titles, types, locations and notes without exposing internal IDs', () => {
+    const record = link('RL-secret', { locator: 'p. 108', note: 'Été in Berlin' })
+    for (const query of ['moralia', 'WORK', '108', ' BERLIN ', '']) expect(matchesProjectLink(record, query)).toBe(true)
+    expect(matchesProjectLink(record, 'RL-secret')).toBe(false)
+  })
+
+  it('searches the PDF page a linked Passage shows', () => {
+    const passage = (labels: [string, string], end = 107) => link('RL-p', {
+      target: {
+        type: 'passage', id: 'PA-1', label: 'Quote', kind: null, project_id: null, project_title: null,
+        passage: {
+          work_id: 'W-1', work_title: 'Work', quote: 'Quote', page_index_start: 107, page_index_end: end,
+          page_label_start: labels[0], page_label_end: labels[1],
+        },
+      },
+    } as Partial<ProjectLink>)
+    expect(matchesProjectLink(passage(['ix', 'ix']), '108')).toBe(true)
+    expect(matchesProjectLink(passage(['', '']), '108')).toBe(true)
+    expect(matchesProjectLink(passage(['', ''], 109), '110')).toBe(true)
+    expect(matchesProjectLink(passage(['ix', 'ix']), '109')).toBe(false)
+  })
+
   it('nests subquestions under their parent and splits root kinds', () => {
     const forest = questionForest({
       questions: [

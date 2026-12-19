@@ -5,9 +5,11 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
 import PrksField from '../../components/PrksField.vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
+import { nameFilterKey as videoSearchKey } from '../name-filter'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { playlistTitleText, workTitleText } from './format'
+import { playlistTitleText, playlistVideoSubtitle, workTitleText } from './format'
 import { playlistIntentsKey, type PlaylistSaveResult, type PlaylistVideoChoice } from './intents'
 import { usePlaylistPendingAction } from './pending-action'
 import type { PlaylistDetailProjection } from './projection'
@@ -36,6 +38,13 @@ const renaming = ref<Record<string, string>>({})
 const submitted = shallowRef<PlaylistFieldDraft | null>(null)
 
 const playlist = computed(() => props.projection.playlist)
+const moving = ref<{ id: string; position: number } | null>(null)
+// The busy button is disabled and the rows move when the new order lands; both drop
+// focus to the page. Restore it after each, unless focus went elsewhere.
+let refocus: { id: string; order: string; direction?: -1 | 1 } | null = null
+const itemOrder = computed(() => (playlist.value?.items ?? []).map((item) => item.id).join('\n'))
+// Keep direct destinations to at most two rows of five on a narrow phone.
+const directPositions = computed(() => (playlist.value?.items.length ?? 0) <= 10)
 const editing = computed(() => props.projection.editing && !!playlist.value)
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const notFound = computed(() => props.projection.availability === 'not-found' || !playlist.value)
@@ -45,13 +54,36 @@ const shown = computed<PlaylistFieldDraft>(() => ({
   original_url: playlist.value?.originalUrl || '',
 }))
 
-const filteredChoices = computed(() => {
-  const query = addQuery.value.trim().toLowerCase()
-  const rows = !query
-    ? choices.value
-    : choices.value.filter((row) => workTitleText(row.title).toLowerCase().includes(query))
-  return rows.slice(0, 30)
+// A catalogue read can predate the latest add, so live membership filters it.
+const justAdded = ref<ReadonlySet<string>>(new Set())
+const availableChoices = computed(() => {
+  const members = new Set(playlist.value?.items.map((item) => item.id) ?? [])
+  return choices.value.filter((choice) => !members.has(choice.id) && !justAdded.value.has(choice.id))
 })
+
+const indexedChoices = computed(() => availableChoices.value.map(choice => ({
+  choice, title: videoSearchKey(workTitleText(choice.title)), channel: videoSearchKey(choice.channel),
+})))
+
+const matchingChoices = computed(() => {
+  const query = addQuery.value && videoSearchKey(addQuery.value)
+  if (!query) return availableChoices.value.slice(0, 30)
+  // Rank the entire catalogue before limiting the panel, retaining title order within each group.
+  const exact: PlaylistVideoChoice[] = []
+  const titles: PlaylistVideoChoice[] = []
+  const details: PlaylistVideoChoice[] = []
+  for (const { choice, title, channel } of indexedChoices.value) {
+    if (title === query) exact.push(choice)
+    else if (title.includes(query)) titles.push(choice)
+    else if (channel.includes(query)) details.push(choice)
+  }
+  return [...exact, ...titles, ...details].slice(0, 30)
+})
+
+const filteredChoices = computed(() => matchingChoices.value.map(choice => ({
+  ...choice,
+  subtitle: playlistVideoSubtitle(choice.channel, choice.publishedDate),
+})))
 
 function alertMessage(message: string, title: string): void {
   if (!message) return
@@ -84,6 +116,8 @@ watch(
   () => `${playlist.value?.id || ''}:${props.projection.editing ? '1' : '0'}`,
   (key, previous) => {
     if (key === previous) return
+    moving.value = null
+    refocus = null
     intents?.invalidateEditSession()
     resetPending()
     submitted.value = null
@@ -168,6 +202,7 @@ watch(
     return `${current.id}|${current.items.map((item) => item.id).join(',')}`
   },
   () => {
+    justAdded.value = new Set()
     void refreshChoices()
   },
   { immediate: true },
@@ -239,27 +274,80 @@ async function onSave(): Promise<void> {
   })
 }
 
-async function onReorder(workId: string, direction: -1 | 1): Promise<void> {
+async function showPosition(id: string, index: number): Promise<void> {
+  moving.value = { id, position: index + 1 }
+  await nextTick()
+  const input = rootEl.value?.querySelector<HTMLInputElement>('[data-pl-position]')
+  if (input) {
+    input.focus()
+    input.select()
+  } else {
+    rootEl.value?.querySelector<HTMLButtonElement>('[data-pl-destination]:enabled')?.focus()
+  }
+}
+
+function stepPosition(step: -1 | 1): void {
+  if (!moving.value || !playlist.value) return
+  const value = Number(moving.value.position)
+  const limit = playlist.value.items.length
+  moving.value.position = Math.max(1, Math.min(limit, Math.trunc(value) + step))
+}
+
+function itemButton(kind: 'move' | 'up' | 'down', id: string): HTMLButtonElement | undefined {
+  const buttons = rootEl.value?.querySelectorAll<HTMLButtonElement>(`[data-pl-${kind}]`)
+  return Array.from(buttons ?? []).find((el) => el.getAttribute(`data-pl-${kind}`) === id && !el.disabled)
+}
+
+function focusMoveButton(id: string): void {
+  itemButton('move', id)?.focus()
+}
+
+function closePosition(): void {
+  const id = moving.value?.id
+  moving.value = null
+  if (id) void nextTick(() => focusMoveButton(id))
+}
+
+async function onReorder(workId: string, direction?: -1 | 1, destination?: number): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity) return
-  const ids = current.items.map((item) => item.id)
-  const index = ids.indexOf(workId)
-  const target = index + direction
-  if (index < 0 || target < 0 || target >= ids.length) return
-  const next = ids.slice()
-  const swapped = next[target]
-  const currentId = next[index]
-  if (!swapped || !currentId) return
-  next[target] = currentId
-  next[index] = swapped
-  const key = reorderKey(workId, direction)
+  const next = current.items.map((item) => item.id)
+  const index = next.indexOf(workId)
+  const target = direction ? index + direction : (destination ?? Number(moving.value?.position)) - 1
+  if (index < 0 || !Number.isInteger(target) || target < 0 || target >= next.length) return
+  if (target === index) return closePosition()
+  moving.value = null
+  next.splice(index, 1)
+  next.splice(target, 0, workId)
+  const key = direction ? reorderKey(workId, direction) : `move:${workId}`
+  refocus = { id: workId, order: next.join('\n'), direction }
   await withBusy(key, async () => {
     const result = await intents?.reorder(current.id, next)
     if (!viewStill(identity)) return
     report(result, 'Reorder')
   })
+  await nextTick()
+  focusMoved()
 }
+
+function focusMoved(): void {
+  const pending = refocus
+  if (!pending) return
+  const { id, direction } = pending
+  if (actionBusy(direction ? reorderKey(id, direction) : `move:${id}`)) return
+  if (pending.order === itemOrder.value) refocus = null
+  if (!editing.value || (document.activeElement && document.activeElement !== document.body)) return
+  if (!direction) return focusMoveButton(id)
+  ;(itemButton(direction < 0 ? 'up' : 'down', id) ?? itemButton(direction < 0 ? 'down' : 'up', id))?.focus()
+}
+
+watch(itemOrder, (order) => {
+  const items = playlist.value?.items ?? []
+  if (moving.value && (items.length <= 2 || !items.some((item) => item.id === moving.value?.id))) moving.value = null
+  if (refocus && refocus.order !== order) refocus = null
+  focusMoved()
+}, { flush: 'post' })
 
 function reorderKey(workId: string, direction: -1 | 1): string {
   return `reorder:${workId}:${direction < 0 ? 'up' : 'down'}`
@@ -280,16 +368,25 @@ async function onAdd(workId: string): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity || !workId) return
+  const results = rootEl.value?.querySelector('#prks-playlist-add-results')
+  const fromResults = !!results?.contains(document.activeElement)
   await withBusy(`add:${workId}`, async () => {
     const result = await intents?.addWork(current.id, workId)
     if (!viewStill(identity) || !result) return
     if (!result.ok) addStatus.value = result.message
     else {
       addStatus.value = () => t('playlists.detail.added')
+      justAdded.value = new Set([...justAdded.value, workId])
       addQuery.value = ''
       addOpen.value = false
     }
   })
+  if (!fromResults || !viewStill(identity)) return
+  await nextTick()
+  const active = document.activeElement
+  const inResults = !!results?.contains(active)
+  // The busy button was disabled and a success hides the results, so focus would drop to the page.
+  if ((!active || active === document.body) || (inResults && !addOpen.value)) addSearch.value?.focus()
 }
 
 async function onBeginRename(item: PlaylistWorkItem): Promise<void> {
@@ -363,6 +460,42 @@ function openAddResults(): void {
 function onAddFocus(): void {
   openAddResults()
   void refreshChoices()
+}
+
+const addSearch = ref<HTMLInputElement | null>(null)
+
+function clearAddSearch(): void {
+  if (addSearch.value?.disabled) return
+  addQuery.value = ''
+  addSearch.value?.focus()
+  openAddResults()
+}
+
+function onAddKeys(event: KeyboardEvent): void {
+  if (event.isComposing || event.defaultPrevented || !(event.currentTarget instanceof HTMLElement)) return
+  const input = addSearch.value
+  if (!input || input.disabled) return
+  if (event.key === 'Escape' && addOpen.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    input.focus()
+    addOpen.value = false
+    return
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  if (event.target === input && event.key === 'ArrowDown' && !addOpen.value) {
+    event.preventDefault()
+    openAddResults()
+    return
+  }
+  if (!addOpen.value) return
+  const targets = [input, ...event.currentTarget.querySelectorAll<HTMLButtonElement>('.prks-playlist-add-result button:enabled')]
+  const index = targets.findIndex(target => target === event.target)
+  if (index < 0) return
+  const next = targets[index + (event.key === 'ArrowDown' ? 1 : -1)]
+  if (!next) return
+  event.preventDefault()
+  next.focus()
 }
 
 function onAddInput(): void {
@@ -471,9 +604,11 @@ function onAddFocusOut(event: FocusEvent): void {
       </div>
       <div v-if="editing" class="doc-meta-card prks-playlist-detail__add">
         <h3>{{ t('playlists.detail.addVideo') }}</h3>
-        <div class="tag-add-shell combobox-container tag-add-shell--flush" @focusout="onAddFocusOut">
+        <div class="tag-add-shell combobox-container tag-add-shell--flush" @focusout="onAddFocusOut" @keydown="onAddKeys">
           <div class="tag-add-shell__field">
+            <span class="tag-add-shell__icon"><PrksIcon name="search" size="sm" /></span>
             <input
+              ref="addSearch"
               id="prks-playlist-add-search"
               v-model="addQuery"
               type="text"
@@ -484,7 +619,19 @@ function onAddFocusOut(event: FocusEvent): void {
               :aria-label="t('playlists.detail.searchLabel')"
               @focus="onAddFocus"
               @input="onAddInput"
+              @click="!addOpen && openAddResults()"
             >
+            <PrksIconButton
+              v-if="addQuery"
+              id="prks-playlist-add-clear"
+              variant="ghost"
+              :label="t('common.clearSearch')"
+              :title="t('common.clearSearch')"
+              @mousedown.prevent
+              @click="clearAddSearch"
+            >
+              <PrksIcon name="x" size="sm" />
+            </PrksIconButton>
           </div>
           <div
             id="prks-playlist-add-results"
@@ -500,10 +647,14 @@ function onAddFocusOut(event: FocusEvent): void {
               :key="choice.id"
               class="result-item prks-playlist-add-result"
             >
-              <div class="prks-playlist-add-result__label">{{ workTitleText(choice.title) }}</div>
+              <div class="prks-playlist-add-result__label">
+                {{ workTitleText(choice.title) }}
+                <div v-if="choice.subtitle" class="meta-row">{{ choice.subtitle }}</div>
+              </div>
               <PrksButton
                 icon="plus"
                 :compact-label="t('playlists.detail.add')"
+                :aria-label="actionBusy(`add:${choice.id}`) ? t('common.status.adding') : choice.subtitle ? t('playlists.detail.addNamedDetails', { title: workTitleText(choice.title), details: choice.subtitle }) : t('playlists.detail.addNamed', { title: workTitleText(choice.title) })"
                 :busy="actionBusy(`add:${choice.id}`)"
                 :disabled="actionBlocked(`add:${choice.id}`)"
                 :busy-label="t('common.status.adding')"
@@ -580,6 +731,18 @@ function onAddFocusOut(event: FocusEvent): void {
                 >
                   <PrksIcon name="arrowDown" size="nav" />
                 </PrksButton>
+                <PrksButton
+                  v-if="playlist.items.length > 2"
+                  size="sm"
+                  icon="list-ordered"
+                  :data-pl-move="item.id"
+                  :busy="actionBusy(`move:${item.id}`)"
+                  :disabled="actionBlocked(`move:${item.id}`)"
+                  :busy-label="t('playlists.detail.reordering')"
+                  :compact-label="t('playlists.detail.moveTo')"
+                  :aria-expanded="moving?.id === item.id"
+                  @click="moving?.id === item.id ? closePosition() : showPosition(item.id, index)"
+                />
                 <template v-if="isRenaming(item.id)">
                   <PrksButton
                     size="sm"
@@ -632,6 +795,43 @@ function onAddFocusOut(event: FocusEvent): void {
                 </PrksButton>
               </div>
             </div>
+            <form
+              v-if="editing && moving && moving.id === item.id && playlist.items.length > 2"
+              class="playlist-position"
+              @submit.prevent="onReorder(item.id)"
+              @keydown.esc.stop.prevent="closePosition"
+            >
+              <div class="playlist-position__heading">
+                <span>{{ t('playlists.detail.moveTo') }}</span>
+                <PrksButton variant="ghost" icon="x" :compact-label="t('common.action.cancel')" @click="closePosition" />
+              </div>
+              <div v-if="directPositions" class="playlist-position__choices" role="group" :aria-label="t('playlists.detail.moveTo')">
+                <PrksButton
+                  v-for="position in playlist.items.length"
+                  :key="position"
+                  :data-pl-destination="position"
+                  :aria-current="position === index + 1 ? 'step' : undefined"
+                  :disabled="position === index + 1 || actionBlocked('position')"
+                  @click="onReorder(item.id, undefined, position)"
+                >{{ position }}</PrksButton>
+              </div>
+              <div v-else class="playlist-position__stepper">
+                <PrksButton icon="minus" :compact-label="t('playlists.detail.earlierPosition')" :disabled="moving.position <= 1" @click="stepPosition(-1)" />
+                <input
+                  v-model.number="moving.position"
+                  data-pl-position
+                  class="prks-input"
+                  type="number"
+                  inputmode="numeric"
+                  :aria-label="t('playlists.detail.moveTo')"
+                  min="1"
+                  :max="playlist.items.length"
+                  required
+                >
+                <PrksButton icon="plus" :compact-label="t('playlists.detail.laterPosition')" :disabled="moving.position >= playlist.items.length" @click="stepPosition(1)" />
+                <PrksButton type="submit" icon="check" variant="primary" :disabled="actionBlocked('position')">{{ t('playlists.detail.move') }}</PrksButton>
+              </div>
+            </form>
           </div>
         </template>
         <p v-else class="meta-row prks-playlist-detail__empty">{{ t('playlists.detail.empty') }}</p>
@@ -639,3 +839,49 @@ function onAddFocusOut(event: FocusEvent): void {
     </div>
   </div>
 </template>
+
+<style scoped>
+.playlist-position {
+  max-width: 21rem;
+  padding-block: var(--space-xs) var(--space-sm);
+}
+.playlist-position__heading, .playlist-position__choices, .playlist-position__stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.playlist-position__heading {
+  justify-content: space-between;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.playlist-position__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  max-width: calc(220px + 4 * var(--space-xs));
+}
+.playlist-position__choices .prks-btn[aria-current] {
+  background: var(--surface-selected);
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.playlist-position__stepper .prks-input {
+  width: 5rem;
+  text-align: center;
+  appearance: textfield;
+  font-size: 1rem;
+}
+.playlist-position__stepper input::-webkit-inner-spin-button,
+.playlist-position__stepper input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .playlist-position :is(.prks-input, .prks-btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.playlist-position__choices .prks-btn { padding-inline: var(--space-xs); }
+</style>
