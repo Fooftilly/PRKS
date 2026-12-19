@@ -57,6 +57,7 @@ export const browserProcessingQueueApi: ProcessingQueueApi = {
 export interface ProcessingQueueOption {
   value: string
   label: string
+  path?: string
 }
 
 /** One finished import, for the page to link to the Work. */
