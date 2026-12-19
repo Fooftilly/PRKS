@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { t } from '../../i18n'
@@ -47,9 +48,18 @@ onMounted(() => {
   target?.focus()
 })
 
-function alignSearch(event: FocusEvent): void {
-  if (event.target === field()) panel.value?.scrollIntoView?.({ block: 'start', inline: 'nearest' })
+// A phone keyboard can resize the viewport after focus has already moved.
+// Leave other panes and pinch zoom alone.
+function alignSearch(): void {
+  if (window.visualViewport && Math.abs(window.visualViewport.scale - 1) > 0.02) return
+  if (document.activeElement === field()) panel.value?.scrollIntoView?.({ block: 'start', inline: 'nearest' })
 }
+
+function resized(): void {
+  if (document.activeElement === field()) requestAnimationFrame(alignSearch)
+}
+useEventListener(window, 'resize', resized)
+if (window.visualViewport) useEventListener(window.visualViewport, 'resize', resized)
 
 function submit(): void {
   if (results.value.length === 1) emit('choose', results.value[0]!.id)
@@ -117,6 +127,7 @@ function escape(event: KeyboardEvent): void {
   align-content: start;
   /* Keep the field in place as matches narrow or a phone keyboard opens. */
   min-height: calc(100dvh - 9rem);
+  scroll-margin-block-start: var(--space-3xl);
   gap: var(--space-sm);
   padding-block: var(--space-sm);
   border-top: 1px solid var(--border);
