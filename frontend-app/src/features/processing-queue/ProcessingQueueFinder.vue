@@ -127,7 +127,8 @@ function escape(event: KeyboardEvent): void {
   align-content: start;
   /* Keep the field in place as matches narrow or a phone keyboard opens. */
   min-height: calc(100dvh - 9rem);
-  scroll-margin-block-start: var(--space-3xl);
+  /* Clear the sticky ribbon and tab bar above the stacked workspace. */
+  scroll-margin-block-start: 6rem;
   gap: var(--space-sm);
   padding-block: var(--space-sm);
   border-top: 1px solid var(--border);
