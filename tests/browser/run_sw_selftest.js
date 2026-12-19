@@ -1336,6 +1336,7 @@ async function run() {
             const navigator = options.worker === 'absent' ? {} : {
                 serviceWorker: {
                     register: function () {
+                        if (options.worker === 'throws') throw new TypeError('register throws');
                         return options.worker === 'refused' ? Promise.reject(new Error('refused')) : Promise.resolve({});
                     },
                 },
@@ -1364,6 +1365,8 @@ async function run() {
             'service-worker');
         assertEq('a refused registration', await missing({ worker: 'refused', factory: probeFactory('ok') }),
             'service-worker');
+        assertEq('a registration that throws at once', await missing({ worker: 'throws', factory: probeFactory('error') }),
+            'indexeddb,service-worker');
         assertEq('no IndexedDB factory', await missing({ worker: 'ok' }), 'indexeddb');
         assertEq('IndexedDB that refuses to open', await missing({ worker: 'ok', factory: probeFactory('error') }),
             'indexeddb');

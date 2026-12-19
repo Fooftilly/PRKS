@@ -119,7 +119,7 @@ function prksNoteMissingBrowserFeature(feature) {
 
 window.addEventListener('load', () => {
     if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').then(prksNudgeWaitingServiceWorker).catch((err) => {
+        Promise.resolve().then(() => navigator.serviceWorker.register('/sw.js')).then(prksNudgeWaitingServiceWorker).catch((err) => {
             console.warn('PRKS service worker registration failed:', err);
             prksNoteMissingBrowserFeature('service-worker');
         });

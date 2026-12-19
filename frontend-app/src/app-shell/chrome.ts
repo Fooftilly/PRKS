@@ -22,6 +22,8 @@ export interface ShellSyncQueue {
   conflicts: number
 }
 
+export type MissingBrowserFeature = 'service-worker' | 'indexeddb'
+
 export interface ShellChromeSnapshot {
   route: ShellChromeRoute | null
   activeHref: string | null
@@ -29,8 +31,8 @@ export interface ShellChromeSnapshot {
   connectivity: string
   processingCount: number | null
   syncQueue: ShellSyncQueue | null
-  /** Browser features PRKS needs and this browser lacks ('service-worker', 'indexeddb'). */
-  missingFeatures: string[]
+  /** Browser features PRKS needs and this browser lacks. */
+  missingFeatures: MissingBrowserFeature[]
   sidebarOpen: boolean
   detailsOpen: boolean
   disclosureRevision: number

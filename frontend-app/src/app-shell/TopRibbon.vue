@@ -7,7 +7,7 @@ import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } fro
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
 import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, RESEARCH_LINKS, ORGANIZE_LINKS, navLinkLabel } from './catalog'
-import type { CreateAction } from './chrome'
+import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
 
 const chrome = useAppChrome()
@@ -28,7 +28,7 @@ const connectivityLabel = computed(() =>
 const FEATURE_NOTICES = [
   { feature: 'indexeddb', icon: 'hard-drive', labelKey: 'shell.ribbon.noIndexedDB', detailKey: 'shell.ribbon.noIndexedDBDetail' },
   { feature: 'service-worker', icon: 'cloud-off', labelKey: 'shell.ribbon.noServiceWorker', detailKey: 'shell.ribbon.noServiceWorkerDetail' },
-] as const
+] as const satisfies readonly { feature: MissingBrowserFeature; icon: string; labelKey: string; detailKey: string }[]
 const featureNotices = computed(() =>
   FEATURE_NOTICES.filter((notice) => (chrome.value.missingFeatures || []).includes(notice.feature)),
 )

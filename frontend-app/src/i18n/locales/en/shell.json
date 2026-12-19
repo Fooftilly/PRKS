@@ -60,7 +60,7 @@
     "offline": "Offline",
     "reconnecting": "Reconnecting…",
     "noServiceWorker": "No offline copies",
-    "noServiceWorkerDetail": "This browser has no service worker, so PRKS keeps no offline copies. Everything else works while you are connected.",
+    "noServiceWorkerDetail": "PRKS could not start its service worker in this browser, so it keeps no offline copies of the app, PDFs and figures. Everything else works while you are connected.",
     "noIndexedDB": "Edits cannot be saved",
     "noIndexedDBDetail": "This browser cannot use IndexedDB, so PRKS cannot keep changes on this device. You can read your Library, but edits that PRKS keeps on this device first cannot be saved.",
     "queuedChanges": "Queued changes",
