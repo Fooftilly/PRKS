@@ -163,6 +163,12 @@ function escape(event: KeyboardEvent): void {
   overflow-wrap: anywhere;
   gap: var(--space-md);
   padding: var(--space-sm);
+}
+/* The pane clips outlines that extend past the first or last column. */
+.queue-finder:focus-visible,
+.queue-finder :deep(.prks-btn:focus-visible),
+.queue-finder :deep(.prks-icon-btn:focus-visible),
+.queue-finder :deep(.prks-input:focus-visible) {
   outline-offset: -2px;
 }
 .queue-finder__list :deep(.prks-btn + .prks-btn) { border-top: 1px solid var(--border); }

@@ -437,6 +437,7 @@ onMounted(() => {
   accent-color: var(--accent);
 }
 
+.prks-processing-batch :deep(.prks-btn:focus-visible),
 .processing-review__row :deep(.prks-btn:focus-visible) {
   outline-offset: -2px;
 }
