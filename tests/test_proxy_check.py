@@ -12,11 +12,11 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Union
 from unittest import mock
 
 from scripts.ci import proxy_check
-from scripts.ci.proxy_check import HSTS, PROXY_POLICY, Answer, Checks, client_offers, parse, proxy_refusal
+from scripts.ci.proxy_check import HSTS, PROXY_POLICY, Alert, Answer, Checks, client_offers, parse, proxy_refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "https.md"
@@ -194,14 +194,16 @@ class HeaderRuleTests(unittest.TestCase):
     def test_a_suite_family_the_client_cannot_offer_is_skipped_not_counted_as_refused(self):
         probed: list[str] = []
 
-        def handshake(*, version: ssl.TLSVersion, ciphers: str = "DEFAULT") -> Optional[str]:
+        def handshake(*, version: ssl.TLSVersion, ciphers: str = "DEFAULT") -> Union[str, Alert]:
+            if version in (ssl.TLSVersion.TLSv1, ssl.TLSVersion.TLSv1_1):
+                return Alert("TLSV1_ALERT_PROTOCOL_VERSION")
             if version == ssl.TLSVersion.TLSv1_3:
                 return "TLS_AES_128_GCM_SHA256"
             if version == ssl.TLSVersion.TLSv1_2 and ciphers == "DEFAULT":
                 return "ECDHE-ECDSA-AES128-GCM-SHA256"
             if version == ssl.TLSVersion.TLSv1_2:
                 probed.append(ciphers)
-            return None
+            return Alert("SSLV3_ALERT_HANDSHAKE_FAILURE")
 
         run = checks()
         out = io.StringIO()
@@ -215,6 +217,20 @@ class HeaderRuleTests(unittest.TestCase):
         self.assertIn("kRSA", probed)
         self.assertIn("skip: TLS 1.2: this client cannot offer 3DES", out.getvalue())
         self.assertNotIn("3DES refused", out.getvalue())
+
+    def test_an_old_version_refused_only_by_a_handshake_failure_fails(self):
+        def handshake(*, version: ssl.TLSVersion, ciphers: str = "DEFAULT") -> Union[str, Alert]:
+            if version == ssl.TLSVersion.TLSv1_3:
+                return "TLS_AES_128_GCM_SHA256"
+            if version == ssl.TLSVersion.TLSv1_2 and ciphers == "DEFAULT":
+                return "ECDHE-ECDSA-AES128-GCM-SHA256"
+            return Alert("SSLV3_ALERT_HANDSHAKE_FAILURE")
+
+        run = checks()
+        with mock.patch.object(run, "handshake", side_effect=handshake), contextlib.redirect_stdout(io.StringIO()):
+            run.tls()
+        self.assertEqual(len(run.failures), 2)
+        self.assertTrue(all("protocol version alert" in failure for failure in run.failures))
 
 
 class GuideBlockTests(unittest.TestCase):

@@ -18,7 +18,7 @@ import sys
 import time
 import warnings
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Union
 
 HSTS = "max-age=31536000; includeSubDomains"
 #: The headers every answer carries, from PRKS or from the proxy.
@@ -33,6 +33,13 @@ PROXY_POLICY = "default-src 'none'; frame-ancestors 'none'; sandbox"
 TIMEOUT = 10
 READ_SECONDS = 30
 MAX_ANSWER_BYTES = 1 << 20
+
+
+@dataclass(frozen=True)
+class Alert:
+    """A TLS alert the proxy sent, by OpenSSL's reason name."""
+
+    reason: str
 
 
 @dataclass
@@ -109,8 +116,8 @@ class Checks:
             raise AssertionError(f"{method} {path}: {len(answers)} answers")
         return answers[0]
 
-    def handshake(self, *, version: ssl.TLSVersion, ciphers: str = "DEFAULT") -> Optional[str]:
-        """The negotiated suite, or None when the proxy refuses the offer with an alert.
+    def handshake(self, *, version: ssl.TLSVersion, ciphers: str = "DEFAULT") -> Union[str, Alert]:
+        """The negotiated suite, or the alert with which the proxy refuses the offer.
 
         The client offers old versions and weak suites too (security level 0),
         so a refusal is the proxy's, never the client's own.
@@ -127,7 +134,7 @@ class Checks:
                     return suite[0] if suite else ""
         except ssl.SSLError as exc:
             if str(exc.reason).startswith(("TLSV1_ALERT_", "SSLV3_ALERT_")):
-                return None
+                return Alert(str(exc.reason))
             raise
 
     # -- checks ----------------------------------------------------------------------
@@ -195,7 +202,9 @@ class Checks:
         smuggled = (f"GET /proxy-check-smuggled.js HTTP/1.1\r\nHost: {self.name}\r\n"
                     "Connection: close\r\n\r\n").encode("latin-1")
         chunked = b"0\r\n\r\n" + smuggled
-        head = f"POST /csp-report HTTP/1.1\r\nHost: {self.name}\r\n".encode("latin-1")
+        # PRKS answers 411 only when no Content-Length reaches it.
+        head = (f"POST /csp-report HTTP/1.1\r\nHost: {self.name}\r\n"
+                "Content-Type: application/csp-report\r\n").encode("latin-1")
         by_chunks: Optional[tuple[int, bytes]] = None
         bad_request = (400, b"400 Bad Request")
         cases: dict[str, tuple[bytes, Optional[tuple[int, bytes]]]] = {
@@ -223,8 +232,8 @@ class Checks:
             statuses = [answer.status for answer in answers]
             self.check(closed, f"framing, {what}: the proxy closes the connection")
             if expected is None:
-                # The empty report, then PRKS's 404 for the missing file.
-                self.check(len(statuses) == 2 and statuses[1] == 404,
+                # The report without its length, then PRKS's 404 for the missing file.
+                self.check(statuses == [411, 404],
                            f"framing, {what}: framed by Transfer-Encoding (got {statuses})")
             else:
                 self.check(len(answers) == 1 and proxy_refusal(answers[0], *expected),
@@ -234,11 +243,14 @@ class Checks:
 
     def tls(self) -> None:
         for version in (ssl.TLSVersion.TLSv1, ssl.TLSVersion.TLSv1_1):
-            self.check(self.handshake(version=version) is None, f"TLS: {version.name} refused")
+            # A handshake failure would only show that no offered suite matched.
+            answer = self.handshake(version=version)
+            self.check(answer == Alert("TLSV1_ALERT_PROTOCOL_VERSION"),
+                       f"TLS: {version.name} refused with a protocol version alert ({answer})")
         suite = self.handshake(version=ssl.TLSVersion.TLSv1_3)
-        self.check(suite is not None, f"TLS: TLS 1.3 accepted ({suite})")
+        self.check(isinstance(suite, str), f"TLS: TLS 1.3 accepted ({suite})")
         suite = self.handshake(version=ssl.TLSVersion.TLSv1_2)
-        self.check(suite is not None and suite.startswith("ECDHE-") and ("GCM" in suite or "CHACHA20" in suite),
+        self.check(isinstance(suite, str) and suite.startswith("ECDHE-") and ("GCM" in suite or "CHACHA20" in suite),
                    f"TLS: TLS 1.2 negotiates an ECDHE AEAD suite ({suite})")
         for ciphers, what in (
             ("ECDHE+AES+SHA1:ECDHE+AES+SHA256:ECDHE+AES+SHA384:!AESGCM", "ECDHE with CBC"),
@@ -253,8 +265,8 @@ class Checks:
                 # No evidence either way: this client's OpenSSL cannot send such a suite.
                 print(f"skip: TLS 1.2: this client cannot offer {what}")
                 continue
-            self.check(self.handshake(version=ssl.TLSVersion.TLSv1_2, ciphers=ciphers) is None,
-                       f"TLS 1.2: {what} refused")
+            answer = self.handshake(version=ssl.TLSVersion.TLSv1_2, ciphers=ciphers)
+            self.check(isinstance(answer, Alert), f"TLS 1.2: {what} refused ({answer})")
 
 
 def client_offers(ciphers: str) -> bool:
