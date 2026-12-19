@@ -1478,7 +1478,7 @@ class OfflineFoundationTests(unittest.TestCase):
         self.assertGreaterEqual(layout["visible"], layout["width"] - 0.5, layout)
         self.assertTrue(layout["tappable"], layout)
         # Only the icon shows, but the live status still reads out its text.
-        self.assertEqual(page.locator("#prks-connectivity-indicator-label").text_content(), "Reconnecting…")
+        self.assertIn("Reconnecting…", page.locator("#prks-connectivity-indicator").aria_snapshot())
 
     def test_research_notes_stay_editable_immediately_when_offline(self):
         """Reopening a cached Work offline must leave Research Notes editable
