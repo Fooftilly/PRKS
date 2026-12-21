@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { defineComponent, h, nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -136,11 +137,39 @@ describe('Person merge dialog', () => {
     expect(rows[0]!.textContent).toContain('Aliases: Kant · Roles: Author')
   })
 
+  it('puts exact names and individual aliases ahead of partial names before limiting', async () => {
+    const partials = Array.from({ length: 55 }, (_, i) => ({
+      id: 'partial-' + i, first_name: 'Immanuel', last_name: 'Kant ' + i,
+    }))
+    const alias = { id: 'alias', first_name: 'Emmanuel', last_name: 'K.', aliases: 'E. K., Immanuel Kant' }
+    const folded = { id: 'folded', first_name: 'Anna', last_name: 'Weg', aliases: 'Straße' }
+    stubs().prksOfflinePeopleFetch = async () => ({ value: [SOURCE, ...partials, alias, TARGET, folded] })
+    await open()
+    const input = document.getElementById('person-merge-target-search') as HTMLInputElement
+    const search = async (text: string) => {
+      input.value = text
+      input.dispatchEvent(new Event('input'))
+      await flush()
+      return Array.from(document.querySelectorAll('[data-person-id]'), row => row.getAttribute('data-person-id'))
+    }
+    const ids = await search('  IMMANUEL kant ')
+    expect(ids).toHaveLength(50)
+    expect(ids.slice(0, 4)).toEqual([TARGET.id, alias.id, 'partial-0', 'partial-1'])
+    expect(await search(SOURCE.id)).toEqual([])
+    expect(await search(TARGET.id)).toEqual([TARGET.id])
+    expect((await search(''))[0]).toBe('partial-0')
+    expect(await search('STRASSE')).toEqual(['folded'])
+    expect(await search('E. K.')).toEqual(['alias'])
+    expect(confirm().disabled).toBe(true)
+  })
+
   it('previews, merges with the token, then opens the Person kept', async () => {
     await open({ tabId: 'tab-2', owns: () => true })
+    expect(confirm().style.display).toBe('none')
     expect(confirm().disabled).toBe(true)
     answers.push({ status: 200, body: previewPayload() })
     await pick(TARGET.id)
+    expect(confirm().style.display).not.toBe('none')
     const summary = document.querySelector('[data-prks-role="person-merge-summary"]')?.textContent || ''
     expect(summary).toContain('Credits on 3 files change.')
     expect(summary).toContain('2 credits move to “Immanuel Kant”.')

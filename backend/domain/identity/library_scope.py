@@ -168,6 +168,7 @@ class LibraryScope:
     epoch: int  # the Library's current epoch (equal to ctx.epoch in a command)
     _updates_library: bool = False
     _lifetime: _Lifetime = field(default_factory=_Lifetime, repr=False, compare=False)
+    actor: Optional[str] = None  # the account the operation acts for; None for host work
 
     def execute(
         self, query: LiteralString, params: Mapping[str, Any] | None = None
@@ -210,10 +211,10 @@ class LibraryScope:
 
 
 def _within(tx: Transaction, library_id: str, epoch: int, updates_library: bool,
-            fn: Callable[[LibraryScope], T]) -> T:
+            fn: Callable[[LibraryScope], T], actor: Optional[str]) -> T:
     lifetime = _Lifetime()
     try:
-        return fn(LibraryScope(tx, library_id, epoch, updates_library, lifetime))
+        return fn(LibraryScope(tx, library_id, epoch, updates_library, lifetime, actor))
     finally:
         lifetime.open = False
 
@@ -278,7 +279,7 @@ def library_command(
             raise AccessRefused(Refusal.MAINTENANCE)
         if epoch != acted_on:
             raise AccessRefused(Refusal.LIBRARY_EPOCH_CHANGED)
-        return _within(tx, library_id, epoch, updates_library, fn)
+        return _within(tx, library_id, epoch, updates_library, fn, ctx.user_id)
 
     return db.command(run, isolation=isolation)
 
@@ -303,7 +304,7 @@ def library_query(
         current = _current_epoch(tx, library_id, lock=_EPOCH_SQL)
         if current is None:  # authorize() found the membership; only a trusted context gets here
             raise AccessRefused(Refusal.FORBIDDEN)
-        return _within(tx, library_id, current[0], False, fn)
+        return _within(tx, library_id, current[0], False, fn, ctx.user_id)
 
     return db.query(run)
 

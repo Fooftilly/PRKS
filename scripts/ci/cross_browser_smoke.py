@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Advisory Firefox/WebKit smoke on PRKS's existing isolated Playwright AppServer.
 
-It runs the shell, first-run setup, password sign-in and sign-out, and one
-offline Research Notes edit on disposable --testing servers only. It is not a
+It runs the shell, first-run setup with the first passkey, two-step sign-in
+and sign-out, and one offline Research Notes edit on disposable --testing
+servers only. Neither engine has a Playwright virtual authenticator, so a
+software authenticator answers the page's WebAuthn calls
+(tests/e2e/software_webauthn.py). It is not a
 PostgreSQL performance probe and is not part of the required Chromium full-E2E
 gate. No arbitrary origins or storage.
 """
@@ -25,7 +28,9 @@ from tests.e2e.harness import AppServer, PageCollector, open_app_page, wait_for_
 from tests.e2e.install_browser import apply_playwright_browser_env  # noqa: E402
 from tests.e2e.pdf_readiness import _wait_pdf_tab, _wait_pdf_viewer  # noqa: E402
 from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD, issue_setup_token  # noqa: E402
+from tests.e2e.software_webauthn import install_software_webauthn  # noqa: E402
 from tests.e2e.test_offline import _wait_entity_cached, _wait_sw_active  # noqa: E402
+from tests.software_authenticator import SoftwareAuthenticator  # noqa: E402
 
 ENGINES = ("firefox", "webkit")
 SHELL_CHECKS = ("folders", "work_detail", "notes_editor", "notes_save_reload", "settings_focus", "pdf_render", "split_panes", "split_reload")
@@ -337,11 +342,12 @@ def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: s
             )
 
 
-def _signed_out_page(browser, origin: str, engine: str):
-    """A fresh browser without a session: open_app_page needs a signed-in Library."""
+def _signed_out_page(browser, origin: str, engine: str, passkey):
+    """A fresh browser without a session whose passkey is ``passkey``: open_app_page needs a signed-in Library."""
     context = browser.new_context(
         viewport={"width": 1400, "height": 900}, service_workers="block"
     )
+    install_software_webauthn(context, passkey, origin)
     page = context.new_page()
     collector = PageCollector(
         page, origin, allow_webkit_resize_notices=(engine == "webkit"),
@@ -359,19 +365,20 @@ def _assert_no_page_errors(collector) -> None:
 
 
 def first_run_setup(browser, server, *, engine: str) -> None:
-    """Browser setup on a database with no instance; it signs the new owner in."""
+    """Browser setup on a database with no instance, the owner's first passkey, then the owner's sign-in."""
     stage = "first_run_setup"
     context = None
     failed = False
     try:
-        page, context, collector = _signed_out_page(browser, server.origin, engine)
+        passkey = SoftwareAuthenticator(server.origin)
+        page, context, collector = _signed_out_page(browser, server.origin, engine, passkey)
         page.goto(server.origin + "/", wait_until="domcontentloaded")
         page.locator("#prks-setup-heading").wait_for(state="visible", timeout=20000)
         page.fill("#prks-setup-token", issue_setup_token(server.library))
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Owner and Library").wait_for(timeout=15000)
         page.fill("#prks-setup-login", SETUP_LOGIN)
-        # A fresh owner password per run; nothing signs in with it later.
+        # A fresh owner password per run.
         password = secrets.token_urlsafe(24)
         page.fill("#prks-setup-password", password)
         page.fill("#prks-setup-password-again", password)
@@ -379,11 +386,22 @@ def first_run_setup(browser, server, *, engine: str) -> None:
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Review").wait_for(timeout=15000)
         page.get_by_role("button", name="Finish setup").click()
-        page.locator(".prks-folder-library").wait_for(state="visible", timeout=30000)
+        # Setup hands the owner's one-time code to the sign-in page; the code adds the first passkey.
+        page.locator("#prks-sign-in-code-form").wait_for(state="visible", timeout=30000)
         response = context.request.get(server.origin + "/api/setup")
         if response.status != 200 or response.json().get("state") != "ready":
             raise AssertionError("setup did not finish on the server")
-        # Setup signed this browser in: a reload opens the Library, not setup.
+        if not page.input_value("#prks-sign-in-code"):
+            raise AssertionError("setup handed over no code")
+        page.fill("#prks-sign-in-new-password", password)
+        page.fill("#prks-sign-in-new-again", password)
+        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.locator("#prks-sign-in-recovery-code-list li").first.wait_for(timeout=30000)
+        if page.locator("#prks-sign-in-recovery-code-list li").count() != 10:
+            raise AssertionError("first passkey gave no recovery codes")
+        page.click("#prks-sign-in-recovery-codes-done")
+        _sign_in(page, SETUP_LOGIN, password)
+        # A reload keeps the session: it opens the Library, not setup.
         page.reload(wait_until="domcontentloaded")
         page.locator(".prks-folder-library").wait_for(state="visible", timeout=30000)
         if page.locator("#prks-setup-heading").count() or page.locator("#prks-sign-in").count():
@@ -405,22 +423,27 @@ _SERVER_SESSION = """async () => {
 }"""
 
 
-def password_session(browser, origin: str, *, engine: str) -> None:
-    """Password sign-in in the page's dialog, then an explicit sign-out."""
+def _sign_in(page, login: str, password: str) -> None:
+    """Both steps in the page's dialog: the password (Enter), then the passkey the page asks for at once."""
+    page.fill("#prks-sign-in-login", login)
+    page.fill("#prks-sign-in-password", password)
+    with page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
+        page.keyboard.press("Enter")
+    page.locator(".prks-folder-library").wait_for(state="visible", timeout=30000)
+    if page.locator("#prks-sign-in").count():
+        raise AssertionError("sign-in dialog still shown")
+
+
+def password_session(browser, origin: str, passkey, *, engine: str) -> None:
+    """Password and passkey sign-in in the page's dialog, then an explicit sign-out."""
     stage = "password_sign_in"
     context = None
     failed = False
     try:
-        page, context, collector = _signed_out_page(browser, origin, engine)
+        page, context, collector = _signed_out_page(browser, origin, engine, passkey)
         page.goto(origin + "/#/folders", wait_until="domcontentloaded")
         page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
-        page.fill("#prks-sign-in-login", OWNER_LOGIN)
-        page.fill("#prks-sign-in-password", PASSWORD)
-        with page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
-            page.keyboard.press("Enter")
-        page.locator(".prks-folder-library").wait_for(state="visible", timeout=30000)
-        if page.locator("#prks-sign-in").count():
-            raise AssertionError("sign-in dialog still shown")
+        _sign_in(page, OWNER_LOGIN, PASSWORD)
         if page.evaluate(_SERVER_SESSION) != 200:
             raise AssertionError("server did not accept the session")
         if not page.evaluate(
@@ -625,7 +648,12 @@ def run(engines: tuple[str, ...], output: Path | None = None) -> dict:
                         server.ids["work_b"], engine=engine,
                     )
                     first_run_setup(browser, setup_server, engine=engine)
-                    password_session(browser, session_server.origin, engine=engine)
+                    if session_server.library is None:
+                        raise RuntimeError("session server has no Library")
+                    password_session(
+                        browser, session_server.origin,
+                        session_server.library.passkeys[OWNER_LOGIN], engine=engine,
+                    )
                     offline_round_trip(
                         browser, server, server.ids["work_a"], engine=engine,
                     )
