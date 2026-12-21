@@ -40,7 +40,12 @@ class Header:
     required: bool = False
 
 
-NO_STORE = Header("Always no-store.", {"type": "string", "const": "no-store"}, required=True)
+#: The ``Content-Disposition`` of a file answer (``backend.web.http.attachment``).
+ATTACHMENT: Mapping[str, Header] = {
+    "Content-Disposition": Header(
+        "`attachment` with a file name the server makes.",
+        {"type": "string", "pattern": r'^attachment; filename="[^"\\/\x00-\x1f\x7f]+"$'},
+        required=True)}
 
 
 @dataclass(frozen=True)
@@ -76,6 +81,8 @@ class RequestBody:
     description: str = ""
     media_type: str = JSON
     required: bool = True
+    #: Further media types, each with its own schema.
+    alternatives: tuple[tuple[str, Schema], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,9 +94,10 @@ class Operation:
     request: Optional[RequestBody] = None
     params: tuple[Param, ...] = ()
     description: str = ""
-    #: The session cookie an ``/api/`` operation needs: ``none`` for sign-in
-    #: and setup, ``optional`` where admission answers without one too.
-    session: Literal["required", "optional", "none"] = "required"
+    #: The cookie an ``/api/`` operation needs: ``none`` for the password step
+    #: and setup, ``optional`` where admission answers without a session too,
+    #: ``sign_in`` for the waiting sign-in cookie of the second step.
+    session: Literal["required", "optional", "none", "sign_in"] = "required"
 
     def head(self) -> Operation:
         """The same operation answered to ``HEAD``: no bodies, the same headers."""

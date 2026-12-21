@@ -1,0 +1,152 @@
+"use strict";
+/* A Folder detail as this device shows it, read across the durable queue.
+ *
+ * The production readers run against a scripted queue and scripted server
+ * reads: a Folder change that settles or arrives during a server read must
+ * read again rather than project a stale or partial view. */
+const strict = require("assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+let checks = 0;
+const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
+    { get: (_t, k) => (...args) => { checks += 1; return strict[k](...args); } });
+
+globalThis.window = globalThis;
+require("../../frontend/js/folder-state.js");
+const { loadFrontendFunctions } = require("./lib/top_level_function.js");
+const appSource = fs.readFileSync(path.join(__dirname, "../../frontend/js/app.js"), "utf8");
+{
+    // Class and const declarations stay local to an indirect eval: publish them as globals.
+    const begin = appSource.indexOf("class PrksQueueSettledDuringRead ");
+    const end = appSource.indexOf("\n}", begin) + 2;
+    globalThis.PrksQueueSettledDuringRead = (0, eval)("(" + appSource.slice(begin, end) + ")");
+    globalThis.PRKS_QUEUE_READ_ATTEMPTS = Number(appSource.match(/^const PRKS_QUEUE_READ_ATTEMPTS = (\d+);$/m)[1]);
+}
+loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone", "prksReadDurableOperations",
+    "prksChangesFolderProjection", "prksOperationOpen", "prksQueueSettledDuring", "prksQueueAfterRead",
+    "prksReadAcrossQueue", "prksEffectiveFolderRows", "prksProjectFolderDetail", "prksEffectiveFolderCatalogue"]);
+
+const FOLDER = "F-SOURCE";
+const DESTINATION = "F-DEST";
+const WORK_A = "W-A";
+const WORK_B = "W-B";
+const serverFolder = () => ({
+    id: FOLDER, title: "Source", description: "", private_notes: "", parent_id: null, parent: null,
+    work_count: 1, child_count: 0, tags: [], children: [], works: [{ id: WORK_A, title: "A" }],
+});
+const catalogue = [
+    { id: FOLDER, title: "Source", parent_id: null, work_count: 1, child_count: 0 },
+    { id: DESTINATION, title: "Destination", parent_id: null, work_count: 0, child_count: 0 },
+];
+
+/* Scripted reads: `queue()` answers every queue read; `afterBrowse` and `afterCatalogue` run when those reads end. */
+function script({ queue, afterBrowse, afterCatalogue }) {
+    const reads = { browse: 0, catalogue: 0 };
+    globalThis.prksSync = { store: { listOperations: async () => queue() } };
+    globalThis.PRKS_FOLDERS_LIST_KEY = "folders:index";
+    globalThis.PRKS_FOLDERS_DOMAIN = "folders";
+    globalThis.prksIsFoldersIndexShape = Array.isArray;
+    globalThis.prksOfflineWorksBrowseFetch = async () => {
+        reads.browse += 1;
+        const rows = [{ id: WORK_A, title: "A" }, { id: WORK_B, title: "B" }];
+        if (afterBrowse) afterBrowse();
+        return { value: rows, source: "server" };
+    };
+    globalThis.prksResolveOfflineWorksBrowse = result => result.value;
+    globalThis.prksOfflineReadList = async () => {
+        reads.catalogue += 1;
+        if (afterCatalogue) afterCatalogue();
+        return { value: catalogue.map(row => ({ ...row })), source: "network" };
+    };
+    return reads;
+}
+
+const filing = (status, sequence) => ({
+    op_id: "late-filing", operation: "SET_WORK_FOLDER", entity_type: "work", entity_id: WORK_B,
+    status, sequence: sequence || 1, payload: { folder_id: FOLDER },
+});
+const move = status => ({
+    op_id: "held-move", operation: "SET_FOLDER_FIELD", entity_type: "folder", entity_id: FOLDER,
+    status, sequence: 1, payload: { field: "parent_id", value: DESTINATION },
+});
+
+(async () => {
+    {
+        // A filing arrives during the detail read, so the browse rows are read after it; sync refuses it during that read.
+        let queueReads = 0;
+        let refused = false;
+        const reads = script({
+            queue: () => (queueReads += 1) === 1 ? [] : [filing(refused ? "conflict" : "pending")],
+            afterBrowse: () => { refused = true; },
+        });
+        let attempts = 0;
+        const folder = await prksReadAcrossQueue(false, async before => {
+            attempts += 1;
+            return prksProjectFolderDetail(serverFolder(), before, {});
+        });
+        assert.equal(reads.browse, 1, "the arriving filing reads the browse rows");
+        assert.equal(attempts, 2, "a filing refused during the browse read projects again");
+        assert.deepEqual(folder.works.map(work => work.id), [WORK_A], "a refused filing is not shown");
+    }
+    {
+        // A filing that arrives during the detail read and stays pending is shown.
+        let queueReads = 0;
+        const reads = script({ queue: () => (queueReads += 1) === 1 ? [] : [filing("pending")] });
+        const folder = await prksReadAcrossQueue(true, async before =>
+            prksProjectFolderDetail(serverFolder(), before, { requireIncoming: true }));
+        assert.equal(reads.browse, 1, "the arriving filing reads the browse rows once");
+        assert.deepEqual(folder.works.map(work => work.id).sort(), [WORK_A, WORK_B], "the arriving filing is shown");
+    }
+    {
+        // A filing that settles during every read gives up after the last attempt.
+        let queueReads = 0;
+        script({ queue: () => (queueReads += 1) % 2 ? [filing("pending")] : [] });
+        let attempts = 0;
+        await assert.rejects(
+            prksReadAcrossQueue(false, async before => {
+                attempts += 1;
+                return prksProjectFolderDetail(serverFolder(), before, {});
+            }),
+            error => error instanceof PrksQueueSettledDuringRead,
+            "the read fails rather than show a guess");
+        assert.equal(attempts, PRKS_QUEUE_READ_ATTEMPTS, "every attempt is used");
+    }
+    {
+        // Sync refuses a pending parent move while the parent catalogue is read.
+        let refused = false;
+        const reads = script({ queue: () => [move(refused ? "conflict" : "pending")], afterCatalogue: () => { refused = true; } });
+        const folder = await prksReadAcrossQueue(false, async before => prksProjectFolderDetail(serverFolder(), before, {}));
+        assert.equal(reads.catalogue, 1, "the retry finds no move and reads no catalogue");
+        assert.notEqual(folder.parent_id, DESTINATION, "a refused move does not set the parent");
+        assert.equal(folder.parent, null, "a refused move does not name the parent");
+    }
+    {
+        // Another editor files a Work here while the parent catalogue is read.
+        let arrived = false;
+        const reads = script({
+            queue: () => arrived ? [move("pending"), filing("pending", 2)] : [move("pending")],
+            afterCatalogue: () => { arrived = true; },
+        });
+        const folder = await prksReadAcrossQueue(true, async before =>
+            prksProjectFolderDetail(serverFolder(), before, { requireIncoming: true }));
+        assert.equal(reads.catalogue, 2, "a filing that arrives during the parent read projects again");
+        assert.equal(folder.parent && folder.parent.id, DESTINATION, "the pending move keeps its parent");
+        assert.ok(folder.works.some(work => work.id === WORK_B), "the incoming Work is shown");
+    }
+    {
+        // Recent history settling during every read is not a Folder change.
+        let reads = 0;
+        globalThis.prksSync = { store: { listOperations: async () => {
+            reads += 1;
+            return [{ op_id: "R" + Math.ceil(reads / 2), operation: "MARK_WORK_OPENED", entity_type: "work",
+                entity_id: WORK_A, status: reads % 2 ? "pending" : "acknowledged" }];
+        } } };
+        let attempts = 0;
+        await prksReadAcrossQueue(true, async before => { attempts += 1; return prksQueueAfterRead(before, true); });
+        assert.equal(attempts, 1, "unrelated settling changes do not repeat a Folder read");
+    }
+    console.log(checks + " checks passed");
+})().catch(error => {
+    console.error(error);
+    process.exit(1);
+});

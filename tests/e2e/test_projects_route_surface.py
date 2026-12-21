@@ -136,6 +136,35 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         page.wait_for_function("() => location.hash === '#/projects'")
         page.wait_for_selector(f"{MAIN} #prks-project-new-empty", timeout=15000)
 
+    def test_overview_fields_stay_clear_of_the_pinned_save_bar(self):
+        server, page = self.start()
+        page.set_viewport_size({"width": 390, "height": 535})
+        page.goto(server.origin + "/#/projects")
+        page.wait_for_selector(f"{MAIN} #prks-project-new-empty", timeout=15000)
+        page.locator(f"{MAIN} #prks-project-new").click()
+        self.answer_prompt(page, "Late style")
+        page.wait_for_selector(f"{MAIN} [data-prks-project-detail-view] .prks-page-title", timeout=15000)
+        page.locator(f"{MAIN} #prks-project-overview-edit").click()
+        title = page.locator(f"{MAIN} [data-project-editor=overview] [data-field=title]")
+        title.wait_for(state="visible")
+        title.focus()
+        overlaps = []
+        for _ in range(8):
+            page.keyboard.press("Tab")
+            overlap = page.evaluate(
+                """() => {
+                  const field = document.activeElement;
+                  const bar = document.querySelector('.prks-tile--main [data-prks-sticky-actions]');
+                  if (!field || !bar || bar.contains(field) || !field.matches('input, textarea')) return null;
+                  const f = field.getBoundingClientRect();
+                  const b = bar.getBoundingClientRect();
+                  return { field: field.getAttribute('data-field') || field.type, bottom: f.bottom, barTop: b.top };
+                }"""
+            )
+            if overlap and overlap["bottom"] > overlap["barTop"]:
+                overlaps.append(overlap)
+        self.assertEqual(overlaps, [])
+
     def test_a_project_shows_in_the_research_graph_with_its_linked_records(self):
         server, page = self.start()
         page.evaluate("() => prksNavigate('#/projects')")
@@ -212,6 +241,59 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
             }""",
             arg=person_id, timeout=30000)
         self.assertTrue(page.locator(f"{MAIN} [data-graph-filter='projects']").is_checked())
+
+
+    def test_a_cleared_link_search_keeps_the_first_click_on_a_result(self):
+        server, page = self.start()
+        page.evaluate("() => prksNavigate('#/projects')")
+        page.wait_for_selector(f"{MAIN} #prks-project-new", timeout=15000)
+        page.locator(f"{MAIN} #prks-project-new").click()
+        self.answer_prompt(page, "Late style")
+        page.wait_for_function("() => /^#\\/projects\\/RP-[0-9A-F]{32}$/.test(location.hash)")
+        project_id = page.evaluate("() => location.hash.slice('#/projects/'.length)")
+        wait_for_async(
+            page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message="the Project create never retired")
+        statuses = page.evaluate(
+            """async ([project, work]) => {
+                const statuses = [];
+                for (let page = 1; page <= 6; page += 1) {
+                    const headers = Object.assign({ 'Content-Type': 'application/json' },
+                        await prksLibraryEpochHeaders(), { 'PRKS-Request-Key': crypto.randomUUID() });
+                    const body = JSON.stringify({ target: { type: 'work', id: work }, locator: 'p. ' + page });
+                    const res = await fetch('/api/projects/' + project + '/links', { method: 'POST', headers, body });
+                    statuses.push(res.status);
+                }
+                return statuses;
+            }""",
+            [project_id, server.ids["work_a"]],
+        )
+        self.assertEqual(statuses, [201] * 6)
+        page.reload()
+        links = page.locator(f"{MAIN} [data-prks-project-link]")
+        page.wait_for_function(
+            "sel => document.querySelectorAll(sel).length === 6",
+            arg=f"{MAIN} [data-prks-project-link]", timeout=15000)
+
+        search = page.locator(f"{MAIN} .project-link-filter input")
+        search.fill("p.")
+        for left in (5, 4):
+            links.first.locator("[data-prks-role='project-link-remove']").click()
+            page.wait_for_function(
+                "([sel, n]) => document.querySelectorAll(sel).length === n",
+                arg=[f"{MAIN} [data-prks-project-link]", left], timeout=15000)
+        self.assertEqual(links.count(), 4)
+        wait_for_async(
+            page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=40000, message="the link removals never retired")
+
+        search.focus()
+        page.keyboard.press("Escape")
+        self.assertEqual(search.input_value(), "")
+        links.first.locator(".prks-project-link__title").click()
+        page.wait_for_function(
+            "id => location.hash === '#/works/' + encodeURIComponent(id)",
+            arg=server.ids["work_a"], timeout=10000)
 
 
 if __name__ == "__main__":

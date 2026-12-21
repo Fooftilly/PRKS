@@ -369,7 +369,7 @@ class RunnableArchiveTests(unittest.TestCase):
 
 
 def _role_split(text: str) -> str:
-    start = text.index("BEGIN;\nCREATE ROLE prks_owner")
+    start = text.index("BEGIN;\nSELECT (pg_catalog.now()")
     return text[start:text.index("COMMIT;", start) + len("COMMIT;")]
 
 
@@ -379,6 +379,8 @@ class RoleSplitTests(unittest.TestCase):
         rehearsed = _role_split((ROOT / "scripts/release/upgrade_check.sh").read_text(encoding="utf-8"))
         self.assertEqual(documented, rehearsed)
         self.assertIn("REASSIGN OWNED BY prks TO prks_owner;", documented)
+        self.assertIn("PASSWORD :'owner_password' VALID UNTIL :'valid_until';", documented)
+        self.assertIn("ALTER ROLE prks VALID UNTIL :'valid_until';", documented)
 
 
 class NotesTests(unittest.TestCase):

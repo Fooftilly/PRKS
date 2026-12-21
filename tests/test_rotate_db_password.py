@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import datetime
 import contextlib
 import hashlib
 import hmac
@@ -430,15 +431,49 @@ class RotateRunTests(unittest.TestCase):
         self.assert_nothing_changed(done)
         self.assertIn("database that prks cannot connect to", done.stderr)
 
-    def test_an_expired_role_needs_a_new_validity_and_gets_it_in_the_same_transaction(self) -> None:
+    def test_an_expired_role_gets_the_default_validity_in_the_same_transaction(self) -> None:
         self.env["FAKE_EXPIRED"] = "t"
-        done = self.rotate()
-        self.assert_nothing_changed(done)
-        self.assertIn("--valid-until", done.stderr)
         self.env["FAKE_CHECK"] = "auth prks"  # the stored password matches, and the role has expired
-        done = self.rotate("prks", "--valid-until", "infinity")
+        self.rotate()
+        self.assertIn("ALTER ROLE prks PASSWORD :'verifier' VALID UNTIL :'valid_until';", self.transactions())
+        self.assert_valid_for_days(365)
+
+    def test_a_rotation_gives_the_password_the_validity_of_the_db_service(self) -> None:
+        self.env["FAKE_ALTER_EXIT"] = "0"
+        config = json.loads(self.env["FAKE_CONFIG"])
+        config["services"]["db"]["environment"]["PRKS_DB_ROLE_VALID_DAYS"] = "30"
+        self.env["FAKE_CONFIG"] = json.dumps(config)
+        self.env["FAKE_CHECK"] = "prks_owner"
+        done = self.rotate("prks_owner")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ALTER ROLE prks_owner PASSWORD :'verifier' VALID UNTIL :'valid_until';", self.transactions())
+        self.assert_valid_for_days(30)
+
+    def test_an_invalid_validity_setting_changes_nothing(self) -> None:
+        config = json.loads(self.env["FAKE_CONFIG"])
+        before = {name: (self.dir / name).read_bytes() for name in self.secrets()}
+        # Every value docker/postgres/entrypoint.sh refuses before initdb.
+        for days in ("0", "3651", "x", "-1", "01", " 30 ", "30 ", "+30", "1e2", "٣٠"):
+            with self.subTest(days=days):
+                config["services"]["db"]["environment"]["PRKS_DB_ROLE_VALID_DAYS"] = days
+                self.env["FAKE_CONFIG"] = json.dumps(config)
+                done = self.rotate()
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("PRKS_DB_ROLE_VALID_DAYS", done.stderr)
+                self.assertEqual({name: (self.dir / name).read_bytes() for name in self.secrets()}, before)
+                self.assertEqual(self.transactions(), "")
+
+    def test_an_explicit_validity_replaces_the_default(self) -> None:
+        self.rotate("prks", "--valid-until", "infinity")
         self.assertIn("ALTER ROLE prks PASSWORD :'verifier' VALID UNTIL :'valid_until';", self.transactions())
         self.assertIn("valid_until=infinity", self.log.read_text(encoding="utf-8"))
+
+    def assert_valid_for_days(self, days: int) -> None:
+        sent = re.findall(r"valid_until=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\+00", self.log.read_text(encoding="utf-8"))
+        self.assertTrue(sent, "no VALID UNTIL time was sent")
+        until = datetime.datetime.strptime(sent[-1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+        expected = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=days)
+        self.assertLess(abs((until - expected).total_seconds()), 300)
 
     def test_postgres_never_gets_a_validity(self) -> None:
         done = self.rotate("postgres", "--valid-until", "2030-01-01")
@@ -460,7 +495,7 @@ class RotateRunTests(unittest.TestCase):
         self.assertNotIn("Nothing was changed.", done.stderr)
         self.assertIn("database_url.new", self.secrets())
         self.assertIn("db_password.new", self.secrets())
-        self.assertIn("ALTER ROLE prks PASSWORD :'verifier';", self.transactions())
+        self.assertIn("ALTER ROLE prks PASSWORD :'verifier' VALID UNTIL :'valid_until';", self.transactions())
         self.assertEqual(self.password.read_text(encoding="utf-8"), "old\n")
 
 
@@ -712,10 +747,7 @@ class RotateRunTests(unittest.TestCase):
         self.env["FAKE_CHECK"] = "auth prks"
         self.url.write_text("postgresql://prks:p%C3%A4ss@db:5432/prks\n", encoding="utf-8")
         done = self.rotate()
-        self.assert_nothing_changed(done)
-        self.assertIn("--valid-until", done.stderr)
         self.assertNotIn("Cannot compare", done.stderr)
-        self.rotate("prks", "--valid-until", "2030-01-01")
         self.assertIn("VALID UNTIL :'valid_until';", self.transactions())
 
     def test_an_owner_url_without_a_database_renews_an_expired_role(self) -> None:
