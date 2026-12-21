@@ -5,7 +5,7 @@
   "thisFile": "this file",
   "theTarget": "the target",
   "keep": "File to keep",
-  "search": "Search file…",
+  "search": "Title, author, year or ID…",
   "listFailed": "Could not load files.",
   "noResults": "No results found",
   "reading": "Reading what the merge would change…",

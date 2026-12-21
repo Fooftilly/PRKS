@@ -43,13 +43,13 @@ from backend.api_contract.maintenance import (
     Restored,
     RestoreRequest,
 )
-from backend.api_contract.operation import BINARY, EPOCH_SCHEMA, NO_STORE, Header, Operation, Param, body, error, ok
+from backend.api_contract.operation import ATTACHMENT, BINARY, EPOCH_SCHEMA, Header, Operation, Param, body, error, ok
 from backend.domain.maintenance.upload import RestoreError, backup_max_upload_bytes, stream_upload_to_file
 from backend.runtime import security_events
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.runtime.security_events import Event, Outcome as EventOutcome
 from backend.web.hosts import octet_stream_content_type_allowed
-from backend.web.http import Request, Response, Write, json_response
+from backend.web.http import Request, Response, Write, attachment, json_response
 from backend.web.upload_body import body_refused
 from backend.web.routing import Body, Outcome, route
 
@@ -179,11 +179,12 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
 
     backup_jobs.authorize_admin(library.database, ctx)
     token = data.get("token")
+    token = token.strip() if isinstance(token, str) else ""
     if data.get("confirm") != CONFIRM:
         _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "confirmation_required")
         return 400, {"error": "Type RESTORE to confirm.", "reason": "confirmation_required"}, None
     try:
-        archive = staged.find_staged(root, token.strip(), ctx.user_id) if isinstance(token, str) else None
+        archive = staged.find_staged(root, token, ctx.user_id)
     except Exception as exc:
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, _lookup_reason(exc))
         raise
@@ -208,6 +209,10 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
         return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
                      "reason": exc.reason}, None
     except backup_jobs.CopyFailed as exc:
+        if not _still_staged(root, token, ctx.user_id):
+            # The upload passed its hour after the lookup, and the sweep holds or removed it.
+            _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
+            return 400, {"error": "Backup is not available.", "reason": "unknown_token"}, None
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
         return 507, {"error": "The backup could not be prepared for the restore; nothing was changed.",
                      "reason": exc.reason}, None
@@ -235,6 +240,15 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     _record(Event.BACKUP_RESTORE, EventOutcome.SUCCESS, ctx)
     return 200, {"status": "restored", "epoch": result.epoch, "objects_held": result.objects_held,
                  "warnings": []}, result.epoch
+
+
+def _still_staged(root: str, token: str, user_id: Any) -> bool:
+    from backend.domain.maintenance import staged
+
+    try:
+        return staged.find_staged(root, token, user_id) is not None
+    except OSError:
+        return True  # the first failure decides the answer
 
 
 def ndjson(payload: dict[str, Any]) -> bytes:
@@ -272,8 +286,7 @@ def progress(req: Request) -> Response:
                          safe_error_type(exc), safe_log_id(req.request_id))
             write_line({"phase": "failed", "percent": 0, "error": "Backup could not be created."})
 
-    return Response(200, [("Content-Type", "application/x-ndjson; charset=utf-8"),
-                          ("Cache-Control", "no-store")], stream=stream)
+    return Response(200, [("Content-Type", "application/x-ndjson; charset=utf-8")], stream=stream)
 
 
 def _stage_length(req: Request) -> "int | Response":
@@ -355,15 +368,18 @@ def download(req: Request) -> Response:
     except Exception as exc:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, _lookup_reason(exc))
         raise
-    if path is None:
-        _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "unknown_token")
-        return json_response(req, 404, {"error": "Backup is not available.", "reason": "unknown_token",
-                                        "request_id": req.request_id})
     try:
-        handle = open(path, "rb")
+        handle = None if path is None else open(path, "rb")
+    except FileNotFoundError:
+        # The sweep removed the expired archive after the lookup.
+        handle = None
     except OSError:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "file_unavailable")
         raise
+    if path is None or handle is None:
+        _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "unknown_token")
+        return json_response(req, 404, {"error": "Backup is not available.", "reason": "unknown_token",
+                                        "request_id": req.request_id})
     try:
         size = os.fstat(handle.fileno()).st_size
     except BaseException:
@@ -390,14 +406,12 @@ def download(req: Request) -> Response:
 
     return Response(200, [
         ("Content-Type", "application/octet-stream"),
-        ("Content-Disposition", f'attachment; filename="{os.path.basename(path)}"'),
-        ("Cache-Control", "no-store"),
+        attachment(os.path.basename(path)),
         ("Content-Length", str(size)),
     ], stream=stream, cleanup=handle.close)
 
 
 _TAG = "backups"
-_NO_STORE = {"Cache-Control": NO_STORE}
 
 ROUTES = (
     route("POST", "/api/backups/progress", progress, outcome=Outcome.UNPROTECTED, contract=Operation(
@@ -405,7 +419,7 @@ ROUTES = (
         {200: ok({"type": "string", "description": "Newline-delimited JSON: each line is one "
                                                    "BackupProgressLine object."},
                  "One JSON object per line until `ready` (with the download token) or `failed`.",
-                 media_type="application/x-ndjson", headers=_NO_STORE, line_schema=BackupProgressLine)},
+                 media_type="application/x-ndjson", line_schema=BackupProgressLine)},
         request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False),
         description="Queues the Library's backup job, or follows the one already queued or running.")),
     route("POST", "/api/backups/stage", stage, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
@@ -415,7 +429,8 @@ ROUTES = (
                     "(`reason`).", BackupRefusal),
          408: error("The upload stalled (upload_timeout).", BackupRefusal),
          413: error("Larger than the upload limit (request_too_large).", BackupRefusal),
-         415: error("Not sent as application/octet-stream (unsupported_media_type).", BackupRefusal)},
+         415: error("Not sent as application/octet-stream (unsupported_media_type).", BackupRefusal),
+         507: error("The upload could not be stored durably (staged_not_durable); send it again.", BackupRefusal)},
         request=body(BINARY, media_type="application/octet-stream"),
         params=(Param("Content-Length", "header", {"type": "integer", "minimum": 0}, required=True),))),
     route("POST", "/api/backups/restore", restore, outcome=Outcome.UNPROTECTED, step_up=True, contract=Operation(
@@ -431,7 +446,7 @@ ROUTES = (
     route("GET", "/api/backups/download", download, step_up=True, contract=Operation(
         "downloadBackup", "Download a published backup archive", _TAG,
         {200: ok(BINARY, "The archive.", media_type="application/octet-stream",
-                 headers={**_NO_STORE, "Content-Disposition": Header("attachment; filename=...")}),
+                 headers=ATTACHMENT),
          404: error("No published archive with that token (unknown_token).", BackupRefusal)},
         params=(Param("token", required=True, description="The `ready` line's token."),))),
 )

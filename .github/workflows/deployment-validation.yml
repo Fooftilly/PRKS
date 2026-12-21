@@ -196,6 +196,14 @@ jobs:
         shell: bash
         run: bash scripts/ci/test_postgres_compose.sh
 
+      # The documented Caddy proxy (D4) in front of the image built above:
+      # headers, plain-HTTP redirects, request framing, TLS and its log.
+      - name: Check PRKS behind the documented Caddy proxy
+        shell: bash
+        env:
+          PRKS_COMPOSE_SKIP_BUILD: "1"
+        run: bash scripts/ci/test_proxy_compose.sh
+
   gate:
     name: Deployment validation gate
     needs: [scope, review-gate, runtime, compose]

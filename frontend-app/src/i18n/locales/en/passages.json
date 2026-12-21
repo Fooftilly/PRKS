@@ -1,5 +1,7 @@
 {
   "title": "Passages",
+  "find": "Find by title, quote or page",
+  "filterPlaceholder": "Find passages",
   "hint": "Select text in the PDF and choose Save as Passage.",
   "unread": "PRKS could not read the saved Passages.",
   "discardTitle": "Discard the title?",
@@ -17,6 +19,9 @@
   "unlabeledPage": "PDF {{page}}",
   "pdfPage": "PDF page {{page}}",
   "pdfPages": "PDF pages {{page}}–{{lastPage}}",
+  "copyQuote": "Copy quote",
+  "copyNamed": "Copy quote from {{name}}",
+  "less": "Show less",
   "wholeQuote": "Show the whole quote",
   "goTo": "Go to page",
   "goToNamed": "Go to the page of {{name}}",
@@ -52,6 +57,8 @@
     "invalid": "PRKS cannot save this as it is."
   },
   "moveLinks": {
+    "selectAll": "Select all links",
+    "clearAll": "Clear all links",
     "action": "Move links",
     "actionNamed": "Move Research Project links of {{name}} to its correction",
     "intro": "Choose the Research Project links that move to the correction “{{name}}”.",

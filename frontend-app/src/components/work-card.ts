@@ -98,6 +98,12 @@ export function workCardSearchFields(work: PrksWorkCardWork): unknown[] {
   ]
 }
 
+/** Whether a file filter key (`nameFilterKey(query)`) matches a card's fields or `extra` labels. */
+export function workCardMatchesFilter(work: PrksWorkCardWork, needle: string, extra: readonly unknown[] = []): boolean {
+  if (!needle) return true
+  return [...workCardSearchFields(work), ...extra].some((value) => value != null && window.prksNameFilterKey(String(value)).includes(needle))
+}
+
 export function workCardFileSizeLabel(work: PrksWorkCardWork | null | undefined): string {
   const raw = work && work.file_size_bytes
   const n = raw != null && raw !== '' ? Number(raw) : NaN

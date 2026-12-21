@@ -16,6 +16,7 @@ import tempfile
 import threading
 import uuid
 from dataclasses import dataclass, field
+from collections.abc import Sequence
 from typing import Any, Optional
 from urllib.parse import quote
 
@@ -63,6 +64,11 @@ def _parse_set_cookie(value: str) -> tuple[str, dict[str, str]]:
 
 
 _SENTINEL: Any = object()
+# Sec-Fetch-Site header lists for a GET. A value of None sends no header line.
+NOT_PAGE_OR_USER_FETCHES: tuple[list[tuple[str, Optional[str]]], ...] = (
+    *([("Sec-Fetch-Site", value)] for value in ("cross-site", "same-site", "", None)),
+    [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Site", "same-origin")],
+)
 
 
 class HttpAuthTestCase(IdentityTestCase):
@@ -186,7 +192,7 @@ class HttpAuthTestCase(IdentityTestCase):
         *,
         body: Any = None,
         cookies: Optional[dict[str, str]] = None,
-        headers: Optional[list[tuple[str, str]]] = None,
+        headers: Optional[Sequence[tuple[str, Optional[str]]]] = None,
         origin: Optional[str] = _SENTINEL,
         epoch: Any = None,
         host: Optional[str] = None,
@@ -222,6 +228,7 @@ class HttpAuthTestCase(IdentityTestCase):
             # Sign-in, session and setup never reach a route.
             self._contract_check.check_admission(method, path, response.status, response.headers, raw, body)
             self._contract_check.check_sent(method, path, response.status, response.headers)
+            self._contract_check.check_private_sent(method, path, response.status, response.headers)
         for name, value in response.headers:
             if name.lower() == "set-cookie":
                 cookie_name, parsed = _parse_set_cookie(value)
@@ -232,7 +239,7 @@ class HttpAuthTestCase(IdentityTestCase):
         self,
         method: str,
         cookies: Optional[dict[str, str]],
-        headers: Optional[list[tuple[str, str]]],
+        headers: Optional[Sequence[tuple[str, Optional[str]]]],
         origin: Optional[str],
         epoch: Any,
     ) -> list[tuple[str, str]]:
@@ -244,10 +251,15 @@ class HttpAuthTestCase(IdentityTestCase):
         if epoch is not None:
             out.append(("PRKS-Library-Epoch", str(epoch)))
         extra = list(headers or [])
-        if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in extra):
+        if method in ("GET", "HEAD") and not any(name.lower() == "sec-fetch-site" for name, _ in extra):
+            # A read from the PRKS page, as a browser marks it; a test that names its own value keeps it.
+            out.append(("Sec-Fetch-Site", "same-origin"))
+        # A header named with the value None is not sent: it only suppresses the default above.
+        sent = [(name, value) for name, value in extra if value is not None]
+        if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in sent):
             # A fresh key per request, as a client sends; a test that names its own key keeps it.
             out.append(("PRKS-Request-Key", str(uuid.uuid4())))
-        return out + extra
+        return out + sent
 
     def sign_in_password(self, login: str = "Owner", password: str = PASSWORD, **kwargs: Any) -> Response:
         """The password step alone."""
@@ -324,6 +336,8 @@ class HttpAuthTestCase(IdentityTestCase):
             answer = Response(res.status, list(res.getheaders()), res.read())
         finally:
             conn.close()
+        if self._contract_check is not None:
+            self._contract_check.check_private_sent("POST", "/api/processing-items", answer.status, answer.headers)
         self.assertEqual(answer.status, 201, answer.raw[:2000])
         return answer.body["item"]
 
