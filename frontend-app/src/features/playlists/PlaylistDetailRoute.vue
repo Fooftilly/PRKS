@@ -308,6 +308,14 @@ function videoProgress(id: string): string {
   return ''
 }
 
+const progress = computed(() => {
+  for (const item of playlist.value?.items ?? []) {
+    const text = videoProgress(item.id)
+    if (text) return text
+  }
+  return ''
+})
+
 function videoRow(id: string): HTMLElement | undefined {
   const rows = rootEl.value?.querySelectorAll<HTMLElement>('[data-playlist-video]')
   return Array.from(rows ?? []).find((row) => row.dataset.playlistVideo === id)
@@ -785,6 +793,7 @@ function onAddFocusOut(event: FocusEvent): void {
         <p id="prks-playlist-add-status" class="meta-row meta-row--spaced" aria-live="polite">{{ typeof addStatus === 'function' ? addStatus() : addStatus }}</p>
       </div>
       <div class="list-view prks-playlist-detail__list">
+        <p class="prks-sr-only" role="status">{{ editing ? progress : '' }}</p>
         <p v-if="playlist.items.length && !visibleItems.length" class="meta-row prks-playlist-detail__empty">{{ t('playlists.detail.noVideos') }}</p>
         <template v-else-if="playlist.items.length">
           <div
@@ -917,7 +926,7 @@ function onAddFocusOut(event: FocusEvent): void {
                   <PrksIcon :name="actionBusy(`remove:${item.id}`) ? 'clock' : 'list-minus'" size="nav" />
                 </PrksButton>
               </div>
-              <div v-if="editing && videoProgress(item.id)" class="prks-playlist-item__progress meta-row" role="status">
+              <div v-if="editing && videoProgress(item.id)" class="prks-playlist-item__progress meta-row" aria-hidden="true">
                 {{ videoProgress(item.id) }}
               </div>
             </div>
