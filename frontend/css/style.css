@@ -10290,9 +10290,15 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     display: none;
 }
 .modal--create-record .prks-parent-clear:has(svg) {
-    width: 44px;
-    min-height: 44px;
+    width: var(--control-height-md);
+    min-height: var(--control-height-md);
     margin-inline-end: calc(-1 * var(--space-sm));
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .modal--create-record .prks-parent-clear:has(svg) {
+        width: 44px;
+        min-height: 44px;
+    }
 }
 .modal--create-record .prks-field:has(.prks-parent-clear) .prks-field__help {
     overflow-wrap: anywhere;
