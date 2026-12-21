@@ -13323,7 +13323,7 @@ button.tag-add-shell__icon:focus-visible {
 
 .prks-picker-context {
     flex: 0 1 auto;
-    max-height: min(6em, calc(var(--picker-height, 100dvh) * 0.2));
+    max-height: min(6em, calc(var(--prks-dialog-height, 100dvh) * 0.2));
     min-height: 2.5em;
     overflow: auto;
     overflow-wrap: anywhere;
