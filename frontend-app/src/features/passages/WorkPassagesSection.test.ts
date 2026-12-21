@@ -1260,7 +1260,10 @@ describe('Passages in the Work panel', () => {
       vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin'), reference('RL-2', 'Hannah')])
       vi.mocked(moveLinksToCorrection).mockRejectedValueOnce(Object.assign(
         new Error('This Research Project is being deleted, so it cannot be moved.'), { prksLocalStoreCode: 'entity_deleted' }))
-      await action.trigger('click')
+      // The open chooser replaces the row's tools until it is cancelled.
+      expect(view.find('[data-prks-role="work-passage-move-links"]').exists()).toBe(false)
+      await view.get('[data-prks-role="work-passage-move-cancel"]').trigger('click')
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
       await flushPromises()
       for (const input of view.findAll('[data-prks-role="work-passage-move-choice"] input')) await input.setValue(true)
       await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
