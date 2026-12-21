@@ -34,7 +34,14 @@ from typing import Any, Callable, Optional, cast
 
 from backend.domain.works import metadata_rules
 from backend.domain.works.identifiers import DOI_RE, doi_name, isbn13s, isbn_keys
-from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
+from backend.runtime.socket_deadline import (
+    SocketDeadlineWatchdog,
+    certificate_refused,
+    client_tls_context,
+    remaining,
+)
 
 TIMEOUT_SECONDS = 8
 MAX_ANSWER_BYTES = 2 * 1024 * 1024
@@ -173,7 +180,9 @@ def lookup(kind: str, value: str, fetch_url: Optional[Fetch] = None) -> dict[str
     unavailable = LookupRefused(f"{service.name} could not be reached. Try again later.", "LOOKUP_UNAVAILABLE", 502)
     try:
         body = (fetch_url or fetch)(url)
-    except OSError:
+    except OSError as exc:
+        if certificate_refused(exc):
+            security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="lookup_tls")
         raise unavailable from None
     not_found = LookupRefused(f"{service.name} has no record for that {kind.upper()}.", "LOOKUP_NOT_FOUND", 404)
     if body is None:

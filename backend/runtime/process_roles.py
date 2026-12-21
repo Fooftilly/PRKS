@@ -32,6 +32,7 @@ from backend.db.migrate import SCHEMA_DIR, MigrationError, migrate
 from backend.runtime.credential_expiry import Certificates, print_notices, start_notices
 from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session, prove_testing_connection
 from backend.domain.identity import root_pairing
+from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.storage.errors import StorageRootError
 from backend.storage.root_binding import acquire_shared_root_lease
@@ -144,6 +145,7 @@ def run_migrate(
         try:
             result = migrate(db.config.conninfo, directory=schema_dir, prove_target=prove_target)
         except (MigrationError, TestingDatabaseRefused) as exc:
+            record_privilege_refusal(exc, None, None)
             print(f"migrate: {exc.message}", file=err)
             return EXIT_REFUSED
         for filename in result.applied:
@@ -156,7 +158,8 @@ def run_migrate(
         except RootPairingRefused as exc:
             print(f"migrate: refused to start: {exc.message}", file=err)
             return EXIT_REFUSED
-        except DatabaseError:
+        except DatabaseError as exc:
+            record_privilege_refusal(exc, None, None)
             print("migrate: the database cannot be reached.", file=err)
             return EXIT_REFUSED
     if started.status is root_pairing.StartStatus.SETUP_PENDING:
