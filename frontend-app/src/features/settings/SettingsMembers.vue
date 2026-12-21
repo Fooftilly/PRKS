@@ -20,6 +20,7 @@ import {
   type MemberRole,
 } from '../../api/members'
 import { getAuthMode } from '../../api/account'
+import { stepUpFailure, withStepUp } from '../../api/passkeys'
 import { newRequestId } from '../../api/request-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -103,10 +104,10 @@ async function act(key: string, run: () => Promise<string | void>): Promise<void
   formError.value = ''
   status.value = ''
   try {
-    const done = await run()
+    const done = await withStepUp(run)
     if (done) status.value = done
   } catch (error) {
-    formError.value = memberErrorMessage(error)
+    formError.value = stepUpFailure(error) ?? memberErrorMessage(error)
   } finally {
     busy.value = null
     confirming.value = null
@@ -156,9 +157,11 @@ function changeRole(member: Member, event: Event): void {
 
 function issueCode(member: Member): void {
   const at = opening
+  // One key for the step-up retry too: the server answers a repeat without issuing a second code.
+  const key = newRequestId()
   void act(`code:${member.userId}`, async () => {
     forgetCode()
-    const issued = await issueMemberCode(member.userId)
+    const issued = await issueMemberCode(member.userId, key)
     if (!issued || at !== opening) return t('settings.members.codeNotShown', { name: nameOf(member) })
     shownCode.value = { userId: member.userId, name: nameOf(member), issued }
   })
@@ -389,7 +392,7 @@ async function end(target: string | 'all'): Promise<void> {
         </div>
         <div v-if="shownCode?.userId === member.userId" class="prks-members__code" role="group"
           :aria-label="t('settings.members.codeLabel')">
-          <p>{{ t('settings.members.codeHint', { name: shownCode.name, time: when(shownCode.issued.expiresAt) }) }}</p>
+          <p>{{ t('settings.members.codeHint', { name: shownCode.name, time: when(shownCode.issued.expiresAt), action: t('signIn.useCode') }) }}</p>
           <code id="prks-member-code" class="prks-members__code-value" translate="no">{{ shownCode.issued.code }}</code>
           <PrksButton variant="ghost" @click="forgetCode">{{ t('settings.members.hideCode') }}</PrksButton>
         </div>

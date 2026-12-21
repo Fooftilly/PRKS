@@ -16,6 +16,8 @@ membership change would land.
 
 from __future__ import annotations
 
+import json
+import logging
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -29,6 +31,7 @@ from backend.db.errors import (
 )
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.research import argument_commands, concept_commands, position_commands
+from backend.runtime import log_config
 from tests.pg.test_http_research import ResearchHttpTestCase
 
 
@@ -101,6 +104,30 @@ class RouteFailureTests(ResearchHttpTestCase):
         self.assertEqual(res.body["error"], "internal_error")
         self.assertIn("request_id", res.body)
         self.assertIn("unhandled_api_error", self.logs.getvalue())
+
+    def test_a_logged_500_names_the_request_account_and_library(self) -> None:
+        def fail() -> None:
+            raise UnmappedDatabaseError(sqlstate="XX000")
+
+        lines: list[str] = []
+
+        class Lines(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                lines.append(self.format(record))
+
+        handler = Lines()
+        handler.setFormatter(log_config.OperationalFormatter())
+        logging.getLogger().addHandler(handler)
+        self.addCleanup(logging.getLogger().removeHandler, handler)
+        owner = self.run_sql("SELECT user_id FROM prks.library_memberships WHERE library_id = %s AND role = 'owner'",
+                             (self.lib,))[0]["user_id"]
+        self.interfere_command(position_commands, "catalog", fail)
+        res = self.get("/api/positions")
+        self.assertEqual(res.status, 500, res.raw)
+        logged = [json.loads(line) for line in lines if '"message":"unhandled_api_error ' in line]
+        self.assertEqual(len(logged), 1, lines)
+        self.assertEqual((logged[0]["actor"], logged[0]["library"], logged[0]["request_id"]),
+                         (str(owner), self.lib, res.body["request_id"]))
 
 class RouteFailureMappingTests(ResearchHttpTestCase):
     """``route_failure`` itself: what is answered and what is left to the 500 path."""
