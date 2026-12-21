@@ -851,8 +851,15 @@ class MetadataImportTests(unittest.TestCase):
         self.assertEqual(lookups, [{"kind": "doi", "value": "10.1038/nphys1170"}])
         # Nothing changes before Copy, and a filled field is not chosen.
         self.assertEqual(page.locator("#meta-journal").input_value(), "")
-        self.assertFalse(review.locator('[data-metadata-lookup-field="title"] input').is_checked())
+        title = review.locator('[data-metadata-lookup-field="title"]')
+        check = title.get_by_role("checkbox", name="Title Measured measurement", exact=True)
+        self.assertFalse(check.is_checked())
+        title.locator(".prks-metadata-lookup__found").click()
+        self.assertTrue(check.is_checked())
+        title.locator(".prks-metadata-lookup__current").click()
+        self.assertFalse(check.is_checked())
         review.locator("[data-metadata-lookup-apply]").click()
+        page.locator('[data-metadata-lookup-run="doi"]:focus').wait_for()
         self.assertEqual(page.locator("#meta-journal").input_value(), "Nature Physics")
         self.assertEqual(page.locator("#meta-title").input_value(), WORK_A_TITLE)
 

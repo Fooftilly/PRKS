@@ -276,7 +276,7 @@ watch(() => props.draft.doc_type, () => {
       >
       </PrksField>
 
-      <label for="meta-doc-type-trigger">{{ t('work.meta.docType') }}</label>
+      <label id="meta-doc-type-label" for="meta-doc-type-trigger">{{ t('work.meta.docType') }}</label>
       <div class="prks-doc-type-menu combobox-container">
         <input id="meta-doc-type" type="hidden" name="meta-doc-type" data-prks-work-field="doc_type" :value="draft.doc_type">
         <button
@@ -286,13 +286,13 @@ watch(() => props.draft.doc_type, () => {
           aria-haspopup="listbox"
           aria-expanded="false"
           aria-controls="meta-doc-type-listbox"
-          :aria-label="t('work.meta.docTypeMenu')"
+          aria-labelledby="meta-doc-type-label meta-doc-type-value"
           :disabled="docTypeDisabled()"
         >
-          <span class="prks-doc-type-menu__label">{{ t('work.meta.docTypeDefault') }}</span>
+          <span id="meta-doc-type-value" class="prks-doc-type-menu__label">{{ t('work.meta.docTypeDefault') }}</span>
           <span class="prks-doc-type-menu__caret"></span>
         </button>
-        <div id="meta-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox"></div>
+        <div id="meta-doc-type-listbox" class="prks-doc-type-menu__panel hidden" role="listbox" :aria-label="t('work.meta.docTypeMenu')"></div>
       </div>
       <div class="meta-row" data-prks-role="work-identity-sync" aria-live="polite">
         <span>{{ statusLine('identity') }}</span>
