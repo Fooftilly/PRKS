@@ -578,7 +578,6 @@ watch(
   grid-template-columns: minmax(0, 1fr) auto minmax(7rem, 10rem) auto;
 }
 .argument-sources .form-field-label { margin: 0; }
-.argument-relations [data-remove] { min-width: 44px; }
 .argument-sources [data-field="pages"] { width: 100%; }
 @container argument-detail (max-width: 34rem) {
   .argument-sources .prks-arg-row {
@@ -591,7 +590,8 @@ watch(
   }
   .argument-sources [data-field="pages"] { grid-column: 2 / -1; }
 }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
+  .argument-sources [data-remove] { min-width: 44px; }
   .argument-sources [data-field="pages"] { font-size: max(1rem, 16px); }
 }
 </style>
