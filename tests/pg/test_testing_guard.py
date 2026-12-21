@@ -107,6 +107,65 @@ class GuardTests(unittest.TestCase):
             )
         self.refused("testing_mismatch")
 
+    def test_a_refused_check_statement_is_one_control_refusal_on_the_web_start_path(self) -> None:
+        import contextlib
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        migrate(self.conninfo)
+        runtime = self.harness.conninfo(self.name)
+        with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:
+            conn.execute("REVOKE SELECT ON prks.instance FROM prks_runtime")
+            conn.execute(sql.SQL("REVOKE SELECT ON prks.instance FROM {}").format(
+                sql.Identifier(str(conninfo_to_dict(self.conninfo)["user"]))))
+        starts = (("database", lambda: prks_app.refuse_untested_database(runtime)),
+                  ("pair", lambda: prks_app.refuse_untested_pair(runtime, self.conninfo)))
+        for label, start in starts:
+            with self.subTest(label), mock.patch.object(security_events, "record") as record, \
+                    contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
+                start()
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("Could not check that the database is a testing database.", err.getvalue())
+            record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                           reason="database_privilege", actor=None, library=None)
+        with mock.patch.object(security_events, "record") as record, self.marked(None), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            prks_app.refuse_untested_database(self.conninfo)
+        record.assert_not_called()
+
+    def test_a_refused_check_on_the_migration_connection_is_one_control_refusal(self) -> None:
+        import contextlib
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        migrate(self.conninfo)
+        runtime = self.harness.conninfo(self.name)
+        db = SimpleNamespace(config=SimpleNamespace(conninfo=runtime), close=lambda: None)
+        owner = str(conninfo_to_dict(self.conninfo)["user"])
+        prove = testing_guard.prove_owner_session
+
+        def revoked_then_prove(conn: psycopg.Connection[Any], runtime_conninfo: str) -> str:
+            with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as admin:
+                admin.execute(sql.SQL("REVOKE SELECT ON prks.instance FROM {}").format(sql.Identifier(owner)))
+            return prove(conn, runtime_conninfo)
+
+        with mock.patch.object(testing_guard, "prove_owner_session", revoked_then_prove), \
+                mock.patch.object(security_events, "record") as record, \
+                contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
+            prks_app.schema_on_start(db, self.conninfo, testing=True)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("Could not check that the database is a testing database.", err.getvalue())
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                       reason="database_privilege", actor=None, library=None)
+        with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as admin:
+            admin.execute(sql.SQL("GRANT SELECT ON prks.instance TO {}").format(sql.Identifier(owner)))
+        with mock.patch.object(security_events, "record") as record, self.marked(None), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            prks_app.schema_on_start(db, self.conninfo, testing=True)
+        record.assert_not_called()
+
     def test_an_unreachable_server_is_refused(self) -> None:
         with self.assertRaises(TestingDatabaseRefused) as caught:
             prove_testing_database("postgresql://nobody@127.0.0.1:1/none?connect_timeout=2")
