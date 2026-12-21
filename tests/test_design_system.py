@@ -485,6 +485,10 @@ class DesignSystemContractTests(unittest.TestCase):
             with self.subTest(selector=selector):
                 rule = re.escape(selector) + r"\s*\{[^}]*?\scolor:\s*var\(" + re.escape(token) + r"\)"
                 self.assertRegex(css + "\n" + graph, rule)
+        works = _read(os.path.join(_PROJECT_DIR, "frontend", "js", "components", "works.js"))
+        self.assertIn("btn.style.color = 'var(--text-success)'", works)
+        self.assertIn("btn.style.color = 'var(--text-danger)'", works)
+        self.assertNotRegex(works, r"style\.color = '#")
 
     def test_accent_colors_only_icons_and_never_text(self):
         css = _read(_CSS)

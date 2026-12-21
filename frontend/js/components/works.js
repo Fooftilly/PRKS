@@ -2517,8 +2517,8 @@ async function copyBibTeX(workId, btn) {
             (typeof prksIcon === 'function' ? prksIcon('check', { size: 'sm' }) : '') + ' ' +
             prksEscapeHtmlLite(prksI18n.t('work.bibtex.copied'));
         if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
-        btn.style.color = '#16a34a';
-        btn.style.borderColor = '#16a34a';
+        btn.style.color = 'var(--text-success)';
+        btn.style.borderColor = 'var(--success)';
         const resetTimer = setTimeout(() => {
             restore();
             copyBibTeXResetTimers.delete(btn);
@@ -2531,8 +2531,8 @@ async function copyBibTeX(workId, btn) {
             ' ' + prksEscapeHtmlLite(prksI18n.t(e && e.code === 'bibtex_empty' ? 'work.bibtex.empty'
                 : e && e.code === 'bibtex_profile_unsaved' ? 'work.bibtex.profileUnsaved' : 'common.status.copyFailed'));
         if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
-        btn.style.color = '#ef4444';
-        btn.style.borderColor = '#ef4444';
+        btn.style.color = 'var(--text-danger)';
+        btn.style.borderColor = 'var(--danger)';
         const resetTimer = setTimeout(() => {
             restore();
             copyBibTeXResetTimers.delete(btn);
