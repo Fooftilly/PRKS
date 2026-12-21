@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCopyFeedback } from '../copy-feedback'
 import { computed, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -23,7 +24,7 @@ const changes = computed<RefusedProjectChange[]>(() =>
 )
 const busy = ref<string | null>(null)
 const failed = ref<{ id: string; message: string } | null>(null)
-const copied = ref<{ id: string; ok: boolean } | null>(null)
+const { copyText, result: copied, message: copyMessage } = useCopyFeedback()
 
 async function resolve(op: ProjectOperation, apply: boolean): Promise<void> {
   if (busy.value) return
@@ -52,13 +53,7 @@ async function discard(change: RefusedProjectChange): Promise<void> {
 
 async function copy(change: RefusedProjectChange): Promise<void> {
   const text = change.fields.map((field) => `${field.label}:\n${field.value}`).join('\n\n')
-  try {
-    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
-    await navigator.clipboard.writeText(text)
-    copied.value = { id: change.op.op_id, ok: true }
-  } catch {
-    copied.value = { id: change.op.op_id, ok: false }
-  }
+  await copyText(change.op.op_id, text)
 }
 </script>
 
@@ -74,7 +69,7 @@ async function copy(change: RefusedProjectChange): Promise<void> {
       <li
         v-for="change in changes"
         :key="change.op.op_id"
-        class="prks-project-link"
+        class="prks-project-link prks-project-draft"
         :data-prks-refused-change="change.op.operation"
       >
         <p class="prks-project-link__title">{{ change.what }}</p>
@@ -100,6 +95,7 @@ async function copy(change: RefusedProjectChange): Promise<void> {
             v-if="change.fields.length"
             variant="secondary"
             size="sm"
+            icon="copy"
             data-prks-role="project-refused-copy"
             @click="copy(change)"
           >
@@ -114,12 +110,11 @@ async function copy(change: RefusedProjectChange): Promise<void> {
           >
             {{ t('projects.stranded.discard') }}
           </PrksButton>
-          <span v-if="copied?.id === change.op.op_id" class="meta-row" role="status">
-            {{ copied.ok ? t('common.status.copied') : t('common.status.copyFailed') }}
-          </span>
+          <span v-if="copied?.id === change.op.op_id" class="meta-row">{{ copyMessage }}</span>
         </div>
         <PrksInlineMessage v-if="failed?.id === change.op.op_id" tone="error" status>{{ failed.message }}</PrksInlineMessage>
       </li>
     </ul>
+    <p class="prks-sr-only" role="status">{{ copyMessage }}</p>
   </section>
 </template>

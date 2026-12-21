@@ -95,7 +95,6 @@ afterEach(() => {
   delete window.prksOfflineRuntimeSubscribe
   delete window.prksGetTabContext
   delete window.prksConfirmUnsavedRouteLeave
-  Reflect.deleteProperty(navigator, 'clipboard')
   resetPageLeaveGuardForTests()
 })
 
@@ -226,7 +225,7 @@ describe('Passages in the Work panel', () => {
     const pane = { generation: 3, ui: {} as Record<string, unknown> }
     window.prksGetTabContext = () => pane
     const writeText = vi.fn(async () => undefined)
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    window.prksCopyTextToClipboard = writeText
     const first = open()
     await flushPromises()
     await first.get('button[aria-label="Edit the title of Old"]').trigger('click')
@@ -508,10 +507,13 @@ describe('Passages in the Work panel', () => {
     window.prksCopyTextToClipboard = copy
     const view = open('')
     await flushPromises()
+    const status = view.findAll('[role="status"]').at(-1)!.element
+    expect(status.textContent).toBe('')
     await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
     await flushPromises()
     expect(copy).toHaveBeenCalledWith(quote)
     expect(view.text()).toContain('Text copied.')
+    expect(status.isConnected && status.textContent).toBe('Text copied.')
     copy.mockRejectedValueOnce(new Error('refused'))
     await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
     await flushPromises()
@@ -647,7 +649,7 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     await view.get('button[aria-label^="Go to the page of the Passage “the quoted text”"]').trigger('click')
     expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 5, expect.any(Object))
-    expect(view.find('[role="status"]').exists()).toBe(false)
+    expect(view.findAll('[role="status"]').map((status) => status.text()).filter(Boolean)).toEqual([])
   })
 
   it('offers the page only for a Passage of the file the reader shows', async () => {
