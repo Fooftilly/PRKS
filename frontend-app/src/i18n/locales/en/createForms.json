@@ -203,8 +203,7 @@
     "creating": "Creating…",
     "folder": "Folder",
     "uncategorized": "Uncategorized",
-    "folderTitleFirst": "Please enter a folder title first",
-    "newFolder": "Create New Folder",
+    "createFolderNamed": "Create folder “{{title}}”",
     "folderNotPicked": "Choose a folder from the list, create this folder, or select Uncategorized.",
     "folderGone": "This folder no longer exists. Choose another folder.",
     "error": {

@@ -386,6 +386,7 @@ export interface MessageParams {
   'createForms.newFile.channel': never
   'createForms.newFile.channelPlaceholder': never
   'createForms.newFile.createFailed': never
+  'createForms.newFile.createFolderNamed': { title: string | number }
   'createForms.newFile.creating': never
   'createForms.newFile.datePlaceholder': never
   'createForms.newFile.docType': never
@@ -413,7 +414,6 @@ export interface MessageParams {
   'createForms.newFile.folder': never
   'createForms.newFile.folderGone': never
   'createForms.newFile.folderNotPicked': never
-  'createForms.newFile.folderTitleFirst': never
   'createForms.newFile.isbn': never
   'createForms.newFile.issue': never
   'createForms.newFile.journal': never
@@ -421,7 +421,6 @@ export interface MessageParams {
   'createForms.newFile.locationPlaceholder': never
   'createForms.newFile.more': never
   'createForms.newFile.moreVideo': never
-  'createForms.newFile.newFolder': never
   'createForms.newFile.optional': never
   'createForms.newFile.pages': never
   'createForms.newFile.privateNotes': never
