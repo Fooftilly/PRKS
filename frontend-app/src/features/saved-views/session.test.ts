@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SavedView } from '../../api/saved-views'
@@ -181,7 +182,6 @@ describe('saved views projections', () => {
 describe('Saved Views index route', () => {
   it('matches names and criteria in just this pane and opens only a unique result', async () => {
     chrome()
-    vi.stubGlobal('prksNormalizeConceptKey', (text: string) => text.toLowerCase())
     const server = fakeServer([VIEW, { ...LATER, search: { ...VIEW.search, q: 'Archive' } }])
     const main = host()
     const other = host()
