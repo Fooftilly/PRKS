@@ -1367,6 +1367,13 @@ async function scenarioATranscribedRegionKeepsTheCorrectionHeldWhenItStarted() {
     h.pdf.viewerFilePath = '/api/assets/AS-q/content';
     let picked = null;
     h.pdf.viewer.pickPassageRegion = function () { return new Promise(function (resolve) { picked = resolve; }); };
+    // The pick starts once the PDF shows, a few microtasks after the call.
+    const pick = async function (region) {
+        for (let tick = 0; tick < 10 && !picked; tick += 1) await Promise.resolve();
+        const answer = picked;
+        picked = null;
+        answer(region);
+    };
     global.prksGetTabContext = function () { return h.owner; };
     global.prksPromptTextDialog = function () { return Promise.resolve('typed words'); };
     const choose = function (passageId) {
@@ -1376,7 +1383,7 @@ async function scenarioATranscribedRegionKeepsTheCorrectionHeldWhenItStarted() {
 
     choose('PS-a');
     const held = window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q');
-    picked(region);
+    await pick(region);
     assertEq('a region transcribed with a correction held is saved', await answered(held), 'saved');
     await settle();
     assertEq('the region corrects the Passage held when the pick started', captures[0].corrects_passage_id, 'PS-a');
@@ -1385,7 +1392,7 @@ async function scenarioATranscribedRegionKeepsTheCorrectionHeldWhenItStarted() {
 
     const plain = window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q');
     choose('PS-b');
-    picked(region);
+    await pick(region);
     assertEq('a region transcribed after a later choice is saved', await answered(plain), 'saved');
     await settle();
     assertEq('a region started before the choice corrects nothing', captures[1].corrects_passage_id, undefined);

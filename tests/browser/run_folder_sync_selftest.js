@@ -322,8 +322,8 @@ async function aRefusedParentCreationDoesNotHideExistingSubfolders() {
         baseAt({ parent_id: 2 }, { parent_id: "F-old" }));
     assert.deepEqual(move.depends_on, [created.op_id]);
     const originals = [
-        { id: "F-old", title: "Original parent", parent_id: null },
-        { id: "F-existing", title: "Existing subtree", parent_id: "F-old" },
+        { id: "F-old", title: "Original parent", parent_id: null, child_count: 1 },
+        { id: "F-existing", title: "Existing subtree", parent_id: "F-old", child_count: 0 },
     ];
     const optimistic = globalThis.prksEffectiveFolders(originals, await store.listOperations());
     assert.equal(optimistic.find(row => row.id === "F-existing").parent_id,
