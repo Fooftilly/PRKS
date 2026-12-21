@@ -306,7 +306,7 @@ describe('create form keyboard completion', () => {
     await flush()
     expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
     expect(dismissDialogInnerLayer('group-modal')).toBe(true)
-    finish([{ id: 'coast', name: 'Field surveys' }, { id: 's', name: 'Survey', parent_id: 'coast' }])
+    finish([{ id: 'coast', name: 'Field surveys' }, { id: 's', name: 'Survey', parent_id: 'coast' }, { id: 'st', name: 'Straße' }])
     await flush()
     expect(dismissDialogInnerLayer('group-modal')).toBe(false)
     type(search, 'Survey')
@@ -315,6 +315,9 @@ describe('create form keyboard completion', () => {
     expect(document.querySelector('#group-parent-results .prks-parent-option__path')?.textContent).toBe('Field surveys')
     key(search, 'Enter')
     expect(input('group-parent-id').value).toBe('s')
+    type(search, 'STRASSE')
+    await flush()
+    expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
   })
 
   it('offers an explicit Create group row and refuses an unpicked parent query (#467)', async () => {
