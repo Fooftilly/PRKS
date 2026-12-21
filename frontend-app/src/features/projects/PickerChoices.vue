@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { nameFilterKey } from '../name-filter'
 import { projectEditorDomId } from './view'
 import { t } from '../../i18n'
 
@@ -26,9 +27,19 @@ const failed = ref(false)
 const term = ref('')
 const limit = ref(40)
 const rows = shallowRef<Choice[]>([])
-const results = computed(() => rows.value.filter((row) =>
-  (row.label + ' ' + (row.detail ?? '')).toLocaleLowerCase().includes(term.value.trim().toLocaleLowerCase()),
-))
+const results = computed(() => {
+  if (!term.value.trim()) return rows.value
+  const needle = nameFilterKey(term.value)
+  return rows.value.filter((row) => nameFilterKey(row.label + ' ' + (row.detail ?? '')).includes(needle))
+})
+// One live region stays mounted while the list is open: a region inserted
+// together with its text is not announced by every screen reader.
+const status = computed(() => {
+  if (loading.value) return t('common.status.loading')
+  if (failed.value) return ''
+  const empty = results.value.length ? '' : rows.value.length ? t('common.noResults') : t('projects.noChoices')
+  return [notice.value, empty].filter(Boolean).join(' ')
+})
 
 function toggle(): void {
   expanded.value = !expanded.value
@@ -76,13 +87,12 @@ async function loadChoices(): Promise<void> {
   </PrksButton>
   <strong v-if="expanded" class="choice-parent">{{ parent }}</strong>
   <div v-if="expanded" class="picker-choices" @keydown.esc="escape">
-    <p v-if="loading" role="status">{{ t('common.status.loading') }}</p>
-    <div v-else-if="failed" class="choice-retry">
+    <p class="choice-status" role="status">{{ status }}</p>
+    <div v-if="failed" class="choice-retry">
       <span role="alert">{{ t('projects.readFailed') }}</span>
       <PrksButton icon="refresh-cw" @click="loadChoices">{{ t('common.action.retry') }}</PrksButton>
     </div>
-    <template v-else>
-      <p v-if="notice" role="status">{{ notice }}</p>
+    <template v-else-if="!loading">
       <PrksNameFilter
         v-if="rows.length > 4"
         v-model="term"
@@ -90,7 +100,6 @@ async function loadChoices(): Promise<void> {
         :label="label"
         :placeholder="t('work.notes.pickerSearch')"
       />
-      <p v-if="!results.length" role="status">{{ rows.length ? t('common.noResults') : t('projects.noChoices') }}</p>
       <div v-for="(row, i) in results.slice(0, limit)" :key="i" class="choice-row">
         <strong>{{ row.label }}</strong>
         <p v-if="row.detail">{{ row.detail }}</p>
@@ -107,7 +116,6 @@ async function loadChoices(): Promise<void> {
 
 <style scoped>
 .choice-toggle {
-  min-height: 44px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -120,16 +128,9 @@ async function loadChoices(): Promise<void> {
   justify-content: space-between;
   gap: var(--space-sm);
 }
-.choice-retry .prks-btn { min-height: 44px; }
 .picker-choices :deep(.prks-input) {
   width: 100%;
-  min-height: 44px;
-  font-size: max(1rem, 16px);
   background: var(--surface);
-}
-.picker-choices :deep(.prks-icon-btn) {
-  width: 44px;
-  height: 44px;
 }
 .picker-choices {
   grid-column: 1 / -1;
@@ -142,6 +143,7 @@ async function loadChoices(): Promise<void> {
   overflow-wrap: anywhere;
 }
 .picker-choices > p { margin-block: var(--space-sm); }
+.picker-choices > .choice-status:empty { margin: 0; }
 .choice-row {
   display: grid;
   gap: var(--space-sm);
@@ -165,7 +167,17 @@ async function loadChoices(): Promise<void> {
 }
 .choice-actions .prks-btn:hover { background: var(--hover-overlay); }
 @media (max-width: 900px), (any-pointer: coarse) {
+  .choice-toggle,
+  .choice-retry .prks-btn,
   .choice-actions .prks-btn { min-height: 44px; }
+  .picker-choices :deep(.prks-input) {
+    min-height: 44px;
+    font-size: max(1rem, 16px);
+  }
+  .picker-choices :deep(.prks-icon-btn) {
+    width: 44px;
+    height: 44px;
+  }
 }
 @container picker-choices (max-width: 27rem) {
   .choice-actions--grid .prks-btn {

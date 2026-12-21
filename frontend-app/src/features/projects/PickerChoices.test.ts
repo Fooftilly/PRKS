@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { createApp, nextTick } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import PickerChoices from './PickerChoices.vue'
@@ -64,4 +65,23 @@ it('retries a failed read in place and drops the old filter when reopening a sho
   await flush()
   expect(host.querySelector('input')).toBeNull()
   expect(host.textContent).toContain('Site 0')
+})
+
+it('filters by name key and announces through one status that stays mounted', async () => {
+  const named = [...rows, { label: 'Straße', actions: [{ label: 'Related', select: vi.fn() }] }]
+  mount(async () => ({ rows: named }))
+  host.querySelector('button')!.click()
+  await flush()
+  const status = host.querySelector('[role="status"]')!
+  expect(status.textContent).toBe('')
+  const field = host.querySelector('input')!
+  field.value = 'STRASSE'
+  field.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect([...host.querySelectorAll('.choice-row strong')].map((row) => row.textContent)).toEqual(['Straße'])
+  field.value = 'unknown'
+  field.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect(host.querySelector('[role="status"]')).toBe(status)
+  expect(status.textContent).toBe('No results found')
 })
