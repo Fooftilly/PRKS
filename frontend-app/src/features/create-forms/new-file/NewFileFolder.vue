@@ -221,7 +221,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
           :key="row.item.id"
           class="result-item"
           :aria-current="row.item.id === currentRow ? 'true' : undefined"
-          @mousedown.prevent="pick(row)"
+          @mousedown.left.prevent="pick(row)"
         >
           <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
           <PrksIcon v-if="row.item.id === currentRow" name="check" size="nav" />

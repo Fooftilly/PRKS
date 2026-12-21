@@ -10,9 +10,13 @@ from its declared length.
 from __future__ import annotations
 
 import time
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
+from backend.runtime import security_events
 from backend.web.http import Request, RequestBody
+
+if TYPE_CHECKING:
+    from backend.domain.identity.sessions import ValidSession
 
 # How long one read of an upload's body may wait for a byte.
 UPLOAD_IDLE_SECONDS = 30.0
@@ -64,8 +68,30 @@ class PdfHeadRefused(Exception):
         self.reason = reason
 
 
+def body_refused(request: Request, reason: str, session: Optional[ValidSession] = None) -> None:
+    """A body no PRKS client sends (wrong media type or length, not JSON): a ``request.refused`` event.
+
+    ``session``: the one an identity route resolved itself, before admission set ``request.context``.
+    """
+    who = request.context or session
+    security_events.record(security_events.Event.REQUEST_REFUSED, security_events.Outcome.REFUSED, reason=reason,
+                           actor=None if who is None else who.user_id, library=None if who is None else who.library_id)
+
+
+_PDF_HEAD_EVENTS = {"length_required": "length_required", "invalid_length": "invalid_content_length",
+                    "not_pdf_media": "unsupported_media_type"}
+
+
 def pdf_content_length(req: Request) -> int:
     """The declared length of a PDF body sent as ``application/pdf`` with ``Content-Length``."""
+    try:
+        return _pdf_content_length(req)
+    except PdfHeadRefused as refused:
+        body_refused(req, _PDF_HEAD_EVENTS[refused.reason])
+        raise
+
+
+def _pdf_content_length(req: Request) -> int:
     from email.message import Message
 
     if req.headers.get_all("Transfer-Encoding"):

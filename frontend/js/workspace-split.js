@@ -200,6 +200,11 @@
         let dragging = true;
         const pointerId = e.pointerId;
         const el = cfg.el;
+        // Ratios use the leading edge of the track. Keep that edge the
+        // same distance from the pointer even when the grip extends past it.
+        const track = el.getBoundingClientRect();
+        const offsetX = e.clientX - track.left;
+        const offsetY = e.clientY - track.top;
         if (el.classList) el.classList.add('is-dragging');
         beginDragCursor(cfg.axis);
         try {
@@ -209,7 +214,7 @@
         function onMove(ev) {
             if (!dragging) return;
             ev.preventDefault();
-            cfg.commit(cfg.ratioFromClientPoint(container, ev.clientX, ev.clientY));
+            cfg.commit(cfg.ratioFromClientPoint(container, ev.clientX - offsetX, ev.clientY - offsetY));
         }
 
         /* Idempotent: safe to invoke more than once (pointerup+lostpointercapture can both fire,
@@ -503,13 +508,12 @@
 
     function ratioFromClientPointNested(container, axis, clientX, clientY) {
         const rect = container.getBoundingClientRect();
-        const usable =
-            axis === 'top-bottom'
-                ? Math.max(0, rect.height - PRKS_SPLIT_SEPARATOR_TRACK_PX)
-                : Math.max(0, rect.width - PRKS_SPLIT_SEPARATOR_TRACK_PX);
-        if (usable <= 0) return DEFAULT_NESTED_RATIO_FALLBACK;
+        // Nested grid percentages resolve against the entire container.
+        // Only the root writes a pixel width based on the space left after the separator.
+        const size = axis === 'top-bottom' ? rect.height : rect.width;
+        if (size <= 0) return DEFAULT_NESTED_RATIO_FALLBACK;
         const firstSize = axis === 'top-bottom' ? clientY - rect.top : clientX - rect.left;
-        return firstSize / usable;
+        return firstSize / size;
     }
 
     function onNestedPointerDown(splitId, axis, el, e) {

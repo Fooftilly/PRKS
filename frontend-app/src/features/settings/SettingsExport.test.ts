@@ -207,6 +207,36 @@ describe('SettingsExport BibTeX toggles', () => {
     wrapper.unmount()
   })
 
+  it('shows Saving while toggle patches are queued and clears it after the last one, failed or not', async () => {
+    const held = holdPatches()
+    const wrapper = mount(SettingsExport)
+    await flushPromises()
+    const saving = () => wrapper.get('.prks-export-actions [role="status"]').text()
+    expect(saving()).toBe('')
+    await wrapper.get('[data-bibtex-field="url"]').trigger('click')
+    vi.advanceTimersByTime(450)
+    await flushPromises()
+    expect(saving()).toBe('Saving…')
+    await wrapper.get('[data-bibtex-field="doi"]').trigger('click')
+    vi.advanceTimersByTime(450)
+    await flushPromises()
+    held[0]()
+    await flushPromises()
+    expect(saving()).toBe('Saving…')
+    held[1]()
+    await flushPromises()
+    expect(saving()).toBe('')
+
+    win.prksPatchAppSettings = vi.fn(async () => { throw new Error('offline') }) as StyleWindow['prksPatchAppSettings']
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await wrapper.get('[data-bibtex-field="url"]').trigger('click')
+    vi.advanceTimersByTime(450)
+    await flushPromises()
+    expect(saving()).toBe('')
+    warn.mockRestore()
+    wrapper.unmount()
+  })
+
   it('keeps Copy BibTeX on the toggles shown while an older patch answers', async () => {
     const held = holdPatches()
     const wrapper = mount(SettingsExport)

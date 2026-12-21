@@ -1,3 +1,4 @@
+import '../../../../../frontend/js/research-links.js'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createNewFileState, NEW_FILE_STATE } from './state'
