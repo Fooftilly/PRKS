@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { useCopyFeedback } from '../copy-feedback'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PassageQuote from './PassageQuote.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import { useFocusHold } from '../../components/focusHold'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import type { ProjectReference } from '../../api/projects'
@@ -52,6 +56,7 @@ const props = defineProps<{
 }>()
 
 const rows = ref<PassageRow[]>([])
+const filter = ref('')
 const unread = ref(false)
 const refused = ref<RefusedCapture[]>([])
 /** The Passage that the reader's next capture corrects. The reader owns it. */
@@ -185,6 +190,7 @@ watch(
     held = null
     waiting = []
     rows.value = []
+    filter.value = ''
     refused.value = []
     correcting.value = ''
     clearQuote()
@@ -208,8 +214,38 @@ onBeforeUnmount(() => {
 const visible = computed(
   () => rows.value.length > 0 || refused.value.length > 0 || stranded.value.length > 0 || props.pdfAssetId !== '',
 )
-const QUOTE_PREVIEW = 280
 const headingId = computed(() => `prks-work-passages-h-${props.ownerTabId}`)
+
+// Search only the rows already read for this Work. Keep open edits and decisions
+// mounted even if a new query (or a refreshed title) stops matching them.
+const query = computed(() => filter.value.trim().replace(/\s+/g, ' '))
+const findFocus = useFocusHold()
+// An outcome shown under one search stays until the next one; a lookup that ends later still shows its outcome.
+watch(query, () => {
+  moved.value = null
+  failure.value = null
+})
+const pattern = computed(() => query.value
+  ? new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
+  : null)
+const matches = computed(() => {
+  const find = pattern.value
+  // pageReference names no label when one end of the capture has none, so the raw labels are searched too.
+  return new Set(rows.value.filter(row => !find || [
+    row.title, row.quote, row.page_label_start, row.page_label_end, pageReference(row), currentReference(row),
+  ].some(value => find.test(value.replace(/\s+/g, ' ')))).map(row => row.id))
+})
+const shownRows = computed(() => !pattern.value ? rows.value : rows.value.filter(row =>
+  matches.value.has(row.id) || row.id === editing.value || row.id === correcting.value ||
+  row.id === moving.value?.id || row.id === busy.value || row.id === failure.value?.id || row.id === moved.value?.id,
+))
+
+/** Enter shows the page of the one matching Passage, as other finders open their one match. */
+function openOnlyMatch(): void {
+  if (matches.value.size !== 1) return
+  const row = rows.value.find(item => matches.value.has(item.id))
+  if (row && row.asset_id === props.pdfAssetId && row.source_state === 'current') goTo(row)
+}
 
 function meta(row: PassageRow): string {
   const parts: string[] = []
@@ -393,8 +429,14 @@ async function moveLinks(row: PassageRow): Promise<void> {
   }
 }
 
-function linkName(link: ProjectReference): string {
-  return [link.project_title, link.question_statement, linkRoleLabel(link.role)].filter(Boolean).join(' · ')
+function toggleLinks(): void {
+  const choice = moving.value
+  if (!choice || busy.value) return
+  choice.chosen = choice.chosen.length === choice.links.length ? [] : choice.links.map(link => link.link_id)
+}
+
+function linkDetail(link: ProjectReference): string {
+  return [link.question_statement, linkRoleLabel(link.role)].filter(Boolean).join(' · ')
 }
 
 /** The delete confirmation names how many Research Projects lose a link; without a server answer it says that links go too. */
@@ -450,7 +492,7 @@ async function remove(row: PassageRow): Promise<void> {
 </script>
 
 <template>
-  <div v-if="visible" class="doc-meta-card" data-prks-work-passages>
+  <div v-if="visible" class="doc-meta-card" data-prks-work-passages v-on="findFocus.section">
     <div class="card-heading-row card-heading-row--wrap">
       <h3 :id="headingId">{{ t('passages.title') }}</h3>
       <PrksButton
@@ -525,14 +567,24 @@ async function remove(row: PassageRow): Promise<void> {
       </div>
     </div>
     <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
-    <ul v-if="rows.length" class="prks-work-passages" :aria-labelledby="headingId">
-      <li v-for="row in rows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
+    <div v-if="rows.length >= 3 || filter || findFocus.held.value" class="prks-work-passages__find">
+      <PrksNameFilter
+        v-model="filter"
+        v-on="findFocus.filter"
+        :input-id="headingId + '-filter'"
+        :label="t('passages.find')"
+        :placeholder="t('passages.filterPlaceholder')"
+        :maxlength="240"
+        @submit="openOnlyMatch"
+      />
+      <div aria-live="polite">
+        <PrksScopeLine v-if="query" :shown="matches.size" :total="rows.length" :filter="query" />
+      </div>
+    </div>
+    <ul v-if="shownRows.length" class="prks-work-passages" :aria-labelledby="headingId">
+      <li v-for="row in shownRows" :key="row.id" class="prks-work-passages__row" data-prks-role="work-passage">
         <p v-if="row.title && editing !== row.id" class="prks-work-passages__title">{{ row.title }}</p>
-        <blockquote class="prks-work-passages__quote">{{ excerpt(row.quote, QUOTE_PREVIEW) }}</blockquote>
-        <details v-if="excerpt(row.quote, QUOTE_PREVIEW) !== row.quote" class="prks-work-passages__whole">
-          <summary class="meta-row">{{ t('passages.wholeQuote') }}</summary>
-          <blockquote class="prks-work-passages__quote prks-work-passages__quote--whole" data-prks-role="whole-quote">{{ row.quote }}</blockquote>
-        </details>
+        <PassageQuote :pattern="pattern" :quote="row.quote" :name="passageName(row)" />
         <p class="meta-row prks-work-passages__meta">
           <button
             v-if="editing !== row.id && row.asset_id === pdfAssetId && row.source_state === 'current'"
@@ -634,9 +686,21 @@ async function remove(row: PassageRow): Promise<void> {
               <option v-for="to in moveTargets" :key="to.id" :value="to.id">{{ passageLabel(to) }}</option>
             </select>
           </template>
+          <div v-if="moving.links.length > 1" class="prks-work-passages__selection">
+            <span class="meta-row" role="status">{{ t('bulk.selected', { count: moving.chosen.length }) }}</span>
+            <PrksButton
+              variant="ghost"
+              size="sm"
+              data-prks-role="toggle-links"
+              :disabled="busy !== null"
+              @click="toggleLinks"
+            >
+              {{ moving.chosen.length === moving.links.length ? t('passages.moveLinks.clearAll') : t('passages.moveLinks.selectAll') }}
+            </PrksButton>
+          </div>
           <label v-for="link in moving.links" :key="link.link_id" class="prks-work-passages__choice" data-prks-role="work-passage-move-choice">
-            <input v-model="moving.chosen" type="checkbox" :value="link.link_id" />
-            <span>{{ linkName(link) }}</span>
+            <input v-model="moving.chosen" type="checkbox" :value="link.link_id" :disabled="busy !== null" />
+            <span><strong>{{ link.project_title }}</strong> · {{ linkDetail(link) }}</span>
           </label>
           <div class="prks-work-passages__actions">
             <PrksButton
@@ -675,6 +739,31 @@ async function remove(row: PassageRow): Promise<void> {
 </template>
 
 <style scoped>
+.prks-work-passages__find {
+  margin: var(--space-xs) 0 var(--space-sm);
+}
+
+.prks-work-passages__find :deep(.prks-scope-line) {
+  margin-top: var(--space-sm);
+}
+
+.prks-work-passages__find :deep(.prks-name-filter) {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+  .prks-work-passages__find :deep(input) {
+    min-height: 44px;
+    font-size: max(16px, var(--text-md));
+  }
+
+  .prks-work-passages__find :deep(button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .prks-work-passages {
   list-style: none;
   margin: 0;
@@ -697,15 +786,6 @@ async function remove(row: PassageRow): Promise<void> {
   padding-left: var(--space-sm);
   border-left: 2px solid var(--border);
   overflow-wrap: anywhere;
-}
-
-.prks-work-passages__quote--whole {
-  margin-top: var(--space-xs);
-  white-space: pre-wrap;
-}
-
-.prks-work-passages__whole summary {
-  cursor: pointer;
 }
 
 .prks-work-passages__meta {
@@ -739,6 +819,7 @@ async function remove(row: PassageRow): Promise<void> {
 @media (max-width: 900px), (any-pointer: coarse) {
   .prks-work-passages__page,
   .prks-work-passages__actions .prks-btn,
+  .prks-work-passages__selection .prks-btn,
   .prks-work-passages__choice,
   [data-prks-role="work-passage-region"] { min-height: 44px; }
 }
@@ -749,12 +830,34 @@ async function remove(row: PassageRow): Promise<void> {
   margin-top: var(--space-xs);
 }
 
+.prks-work-passages__selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
 .prks-work-passages__choice {
   display: flex;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
   align-items: center;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.prks-work-passages__choice input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.prks-work-passages__choice:has(:checked) {
+  background: var(--surface-selected);
 }
 
 .prks-work-passages__correction {

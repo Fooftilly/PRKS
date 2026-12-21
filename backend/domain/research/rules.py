@@ -124,15 +124,17 @@ def research_note_refusal(text_content) -> ResearchError:
     return ResearchError("invalid_text", "Research notes are too long.")
 
 
-def note_snippet(text: str, start: int, end: int) -> str:
-    """The text around a mention, as a backlink shows it (both Library backends)."""
+def note_snippet(text: str, start: int, end: int) -> tuple[str, int]:
+    """The text around a mention, as a backlink shows it, and where the mention starts in it."""
     if not text:
-        return ""
+        return "", 0
     a = max(0, start - _SNIPPET_RADIUS)
     b = min(len(text), end + _SNIPPET_RADIUS)
     chunk = text[a:b].replace("\n", " ")
+    offset = start - a
     if a > 0:
         chunk = "…" + chunk
+        offset += 1
     if b < len(text):
         chunk = chunk + "…"
-    return chunk
+    return chunk, offset
