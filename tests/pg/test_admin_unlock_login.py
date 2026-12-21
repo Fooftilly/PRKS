@@ -241,6 +241,65 @@ class UnlockLoginTests(RootPairingTestCase):
         code, _out, err = self.run_cli("x", open_database=unconfigured)
         self.assertEqual((code, err), (admin.EXIT_USAGE, "unlock-login: PRKS_DATABASE_URL is not set.\n"))
 
+    def test_a_privilege_refusal_in_an_operator_command_is_one_control_refusal(self) -> None:
+        from backend.db.errors import map_database_error
+        from backend.runtime.security_events import Event
+
+        with psycopg.connect(self.harness.conninfo(self.name)) as conn:
+            library = str(fetch_one(conn.execute("SELECT id FROM prks.libraries"))[0])
+
+        def privilege() -> Exception:
+            cause = psycopg.errors.InsufficientPrivilege()
+            try:
+                raise map_database_error(cause) from cause
+            except Exception as exc:  # the cause chain is what the check walks
+                return exc
+
+        commands = [
+            (["unlock-login", "Straße Owner"], "backend.domain.identity.login_limiter.unlock_account", None),
+            (["end-sessions", "Straße Owner"], "backend.domain.identity.sessions.end_sessions", None),
+            (["reset-password", "Straße Owner"], "backend.domain.identity.members.operator_issue_code", None),
+            (["rebuild-derived"], "backend.domain.search.rebuild.library_ids", None),
+            (["check-consistency"], "backend.domain.search.rebuild.library_ids", None),
+        ]
+        for given, named in ((library, library), ("SampleLibrary", None)):  # operator text is not an id
+            commands += [
+                (["set-role", "Straße Owner", "--library", given, "--role", "editor"],
+                 "backend.domain.identity.members.operator_set_role", named),
+                (["rebuild-derived", "--library", given], "backend.domain.search.rebuild.library_ids", named),
+                (["check-consistency", "--library", given], "backend.domain.search.rebuild.library_ids", named),
+            ]
+        for argv, target, named in commands:
+            for failure, control in ((privilege, 1), (DatabaseUnavailableError, 0)):
+                with self.subTest(argv=argv, control=control):
+                    with mock.patch(target, side_effect=failure()), \
+                            mock.patch.object(security_events, "record", wraps=security_events.record) as record:
+                        code = admin.main([*argv, "--root", self.root, "--testing"], environ={},
+                                          stdout=io.StringIO(), stderr=io.StringIO(),
+                                          open_database=lambda _env: self.open_db(self.name))
+                    self.assertEqual(code, admin.EXIT_REFUSED)
+                    controls = [call for call in record.call_args_list if call.args[0] == Event.CONTROL_REFUSED]
+                    self.assertEqual(len(controls), control, record.call_args_list)
+                    for call in controls:
+                        self.assertEqual(call.kwargs["reason"], "database_privilege")
+                        self.assertIsNone(call.kwargs["actor"])
+                        self.assertEqual(call.kwargs["library"], named)
+
+    def test_a_start_postgresql_refuses_for_privilege_is_one_control_refusal(self) -> None:
+        from backend.runtime.security_events import Event
+
+        with psycopg.connect(self.harness.fixture_conninfo(self.name), autocommit=True) as conn:
+            conn.execute("REVOKE UPDATE ON prks.instance FROM prks_runtime")
+        before = self.generation(self.name)
+        with mock.patch.object(security_events, "record", wraps=security_events.record) as record:
+            code, _out, err = self.run_cli("Straße Owner")
+        self.assertEqual(code, admin.EXIT_REFUSED, err)
+        self.assertIn("Cannot record the start generation", err)
+        self.assertEqual([(call.args[0], call.kwargs) for call in record.call_args_list],
+                         [(Event.CONTROL_REFUSED, {"reason": "database_privilege", "actor": None, "library": None})])
+        self.assertEqual(self.generation(self.name), before)
+        self.assertEqual(self.attempts(self.name)[ACCT], 6)
+
     def test_usage_errors(self) -> None:
         for argv in (["unlock-login"], ["unlock-login", "Straße Owner"]):  # login, then --root missing
             with self.subTest(argv=argv):

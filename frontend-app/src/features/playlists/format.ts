@@ -1,23 +1,5 @@
-/** Display helpers copied from the legacy playlist renderer. No durable reads. */
-import { t } from '../../i18n'
-
-export function formatPlaylistPublishedDate(raw: unknown): string {
-  const s = String(raw || '').trim()
-  if (!s) return ''
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
-  if (!iso) return s
-  return `${iso[3]}/${iso[2]}/${iso[1]}`
-}
-
-export function playlistWorkSubtitle(work: {
-  author_text?: unknown
-  published_date?: unknown
-}): string {
-  const channel = String(work.author_text || '').trim()
-  const published = formatPlaylistPublishedDate(work.published_date)
-  if (channel && published) return `${channel} · ${published}`
-  return channel || published || ''
-}
+/** Shared playlist display helpers. No durable reads. */
+import { formatters, t } from '../../i18n'
 
 export function playlistItemCountLabel(count: number): string {
   const n = Number.isFinite(count) ? count : 0
@@ -31,4 +13,14 @@ export function playlistTitleText(title: string): string {
 
 export function workTitleText(title: string): string {
   return title || t('common.untitled')
+}
+
+// Publication dates are calendar days. A bare ISO date would parse as UTC
+// midnight and show the previous day in time zones west of Greenwich.
+export function playlistVideoSubtitle(channel: string, raw: string): string {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + 'T12:00:00') : null
+  // Keep partial or invalid catalogue values intact, including dates JS rolls into the next month.
+  const valid = day && day.getDate() === Number(raw.slice(-2))
+  const date = valid ? formatters().date(day) : raw
+  return [channel, date].filter(Boolean).join(' · ')
 }

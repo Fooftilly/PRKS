@@ -21,9 +21,11 @@ class AdminMembersTests(RootPairingTestCase):
         self.name, self.root = self.database(), self.new_root("lib")
         self.bootstrap(self.name, self.root, owner=OwnerSpec("Owner", "Owner", "Library", OWNER.password_hash))
         self.lib = self.sql("SELECT library_id FROM prks.library_memberships")[0]
-        # Ed has set a password: an owner who can sign in keeps a Library.
+        # Ed has set a password and registered a passkey: an owner who can sign in keeps a Library.
         self.sql("INSERT INTO prks.users (id, login_name, display_name, password_hash) "
                  "VALUES ('U-' || repeat('A', 32), 'Ed', 'Ed', 'not a real hash') RETURNING id")
+        self.sql("INSERT INTO prks.passkeys (user_id, credential_id, public_key, name) "
+                 "VALUES ('U-' || repeat('A', 32), decode(repeat('ab', 32), 'hex'), '\\xa0', 'Key') RETURNING id")
 
     def sql(self, query: str, *params: object) -> tuple:
         with psycopg.connect(self.harness.conninfo(self.name)) as conn:

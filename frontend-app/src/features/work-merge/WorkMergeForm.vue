@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { refreshProjects } from '../projects/records'
 import { projectHref } from '../projects/view'
 /**
@@ -29,12 +30,14 @@ import {
 } from '../../api/work-merge'
 import { setFieldValue, fieldValue } from '../create-forms/dom'
 import { useInlineCombobox } from '../create-forms/new-file/combobox'
+import { nameFilterKey } from '../name-filter'
 import {
   mergeAnswers,
   mergeDecisions,
   mergeRefusalMessage,
   mergeSummary,
   mergeVersionChoices,
+  workAuthor,
   workDetail,
   type MergeOpener,
   type MergeOpening,
@@ -109,13 +112,33 @@ interface TargetOption {
 const targetRows = ref<TargetOption[]>([])
 
 function renderTargets(): void {
-  const query = fieldValue(SEARCH_ID).toLowerCase()
-  const own = source.value?.id
-  targetRows.value = works.value
-    .filter((work) => String(work.id) !== own && (String(work.title || '').toLowerCase().includes(query)
-      || String(work.id).toLowerCase().includes(query)))
-    .slice(0, 50)
-    .map((work) => ({ key: String(work.id), label: String(work.title || '') || String(work.id), detail: workDetail(work) }))
+  const query = fieldValue(SEARCH_ID)
+  const needle = nameFilterKey(query)
+  const idQuery = query.trim().toLowerCase()
+  const exact: WorkRow[] = []
+  const prefixes: WorkRow[] = []
+  const titles: WorkRow[] = []
+  const metadata: WorkRow[] = []
+  const seen = new Set<string>()
+  const repeated = new Set<string>()
+  for (const work of works.value) {
+    if (String(work.id) === source.value?.id) continue
+    const title = nameFilterKey(work.title || '')
+    const id = String(work.id).toLowerCase()
+    if (seen.has(title)) repeated.add(title)
+    seen.add(title)
+    if (!needle || id === idQuery || title === needle) exact.push(work)
+    else if (title.startsWith(needle)) prefixes.push(work)
+    else if (title.includes(needle) || id.includes(idQuery)) titles.push(work)
+    else if (nameFilterKey(workAuthor(work)).includes(needle) || String(work.year ?? '').includes(idQuery)) metadata.push(work)
+  }
+  // Keep the identifier visible for ambiguous titles, even if a twin falls outside the limit.
+  targetRows.value = exact.concat(prefixes, titles, metadata).slice(0, 50).map((work) => {
+    const key = String(work.id)
+    const label = work.title || key
+    const showId = repeated.has(nameFilterKey(work.title || '')) || (!!needle && key.toLowerCase().includes(idQuery))
+    return { key, label, detail: workDetail(work, showId) }
+  })
   targets.shown()
 }
 
@@ -263,6 +286,10 @@ async function onMerge(): Promise<void> {
 }
 
 async function listWorks(): Promise<WorkRow[]> {
+  return effectiveWorkBrowseRows(await acknowledgedWorks())
+}
+
+async function acknowledgedWorks(): Promise<WorkRow[]> {
   const w = runtime()
   try {
     const result = typeof w.prksOfflineWorksBrowseFetch === 'function' ? await w.prksOfflineWorksBrowseFetch() : null
@@ -358,7 +385,7 @@ defineExpose({ openFor, prepare, loadPreview })
 
 <template>
   <div class="form-pane prks-work-merge">
-    <I18nText tag="p" class="modal-helper" keypath="workMerge.intro">
+    <I18nText tag="p" class="modal-helper" :keypath="preview ? 'workMerge.intro' : 'workMerge.pickSource'">
       <template #file><strong>{{ source?.title || preview?.source.title || t('workMerge.thisFile') }}</strong></template>
     </I18nText>
     <label for="work-merge-target-search">{{ t('workMerge.keep') }}</label>
@@ -369,7 +396,7 @@ defineExpose({ openFor, prepare, loadPreview })
           id="work-merge-target-search"
           type="text"
           class="tag-add-shell__input"
-:placeholder="t('workMerge.search')"
+          :placeholder="t('workMerge.search')"
           autocomplete="off"
           :readonly="busy"
           @focus="onSearchFocus"
@@ -387,8 +414,9 @@ defineExpose({ openFor, prepare, loadPreview })
           v-for="row in targetRows"
           :key="row.key"
           class="result-item"
+          :title="row.key"
           :data-work-id="row.key"
-          @mousedown.prevent="pickTarget(row)"
+          @mousedown.left.prevent="pickTarget(row)"
         >
           <span class="prks-work-merge__label">{{ row.label }}</span>
           <span class="prks-work-merge__detail">{{ row.detail }}</span>
@@ -437,10 +465,12 @@ defineExpose({ openFor, prepare, loadPreview })
         </label>
         <details v-if="decision.compare" class="prks-work-merge__compare" data-merge-compare>
           <summary>{{ t('workMerge.compare') }}</summary>
-          <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
-          <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
-          <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
-          <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
+          <div class="prks-work-merge__notes">
+            <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
+            <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
+            <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
+            <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
+          </div>
         </details>
       </fieldset>
       <fieldset
@@ -472,6 +502,7 @@ defineExpose({ openFor, prepare, loadPreview })
       @click="openBlockingProject"
     >{{ t('workMerge.openProject') }}</PrksButton>
     <PrksButton
+      v-show="preview"
       id="work-merge-confirm-btn"
       variant="danger"
       :busy="busy"
