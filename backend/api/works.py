@@ -76,6 +76,9 @@ from backend.api_contract.works import (
 from backend.domain.people.errors import MissingPersonError
 from backend.domain.works.rules import effective_source_kind
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome as SecurityOutcome
+from backend.runtime.socket_deadline import certificate_refused
 from backend.web.dispatch import not_ported
 from backend.web.http import Request, Response, bytes_response, error_response, json_response
 from backend.web.routing import Outcome, route
@@ -172,7 +175,7 @@ def bibtex(req: Request) -> Response:
     from backend.domain.works import work_commands
 
     entry = work_commands.bibtex(*req.actor, req.params["work_id"])
-    return bytes_response(200, entry.encode(), "text/plain")
+    return bytes_response(200, entry.encode(), "text/plain; charset=utf-8")
 
 
 # -- create -------------------------------------------------------------------------
@@ -206,7 +209,9 @@ def fetch_youtube_oembed(url: str) -> Optional[dict[str, Any]]:
         if not isinstance(data, dict):
             return None
         return data
-    except Exception:
+    except Exception as exc:
+        if certificate_refused(exc):
+            security_events.record(Event.CONTROL_REFUSED, SecurityOutcome.REFUSED, reason="oembed_tls")
         return None
 
 

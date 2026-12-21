@@ -46,6 +46,7 @@ SOURCES = (
     Source("sonarcloud.yml", ("SonarCloud scan",), event="workflow_dispatch"),
     Source("scheduled-report.yml", ("Weekly CI report", "Report scheduled result")),
     Source("mutation-testing.yml", ("Update the mutation report issue",)),
+    Source("ci-stats.yml", ("Collect CI statistics",)),
 )
 # Requests no usage record counts, by who sends them.
 UNMEASURED = (

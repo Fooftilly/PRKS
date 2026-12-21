@@ -131,8 +131,10 @@ _OPTIONAL_JSON = "Left out, the request still sends Content-Type: application/js
 
 
 def _request(components: _Components, request: RequestBody) -> dict[str, Any]:
-    out: dict[str, Any] = {"required": request.required,
-                           "content": _content(components, request.media_type, request.schema)}
+    content = _content(components, request.media_type, request.schema)
+    for media_type, schema in request.alternatives:
+        content.update(_content(components, media_type, schema))
+    out: dict[str, Any] = {"required": request.required, "content": content}
     description = request.description
     if not request.required and request.media_type == JSON:
         # The dispatcher reads an optional JSON body only under the JSON Content-Type (#1424).
@@ -290,7 +292,9 @@ def build_document(routes: Iterable[Any], admission: Iterable[Any] = ()) -> dict
                 "/api/login checks the password and sets a short-lived waiting cookie; POST "
                 "/api/login/passkey or /api/login/recovery then creates the session. A "
                 "Library mutation also sends the PRKS-Library-Epoch header. Each operation's "
-                "security and parameters say what it needs."
+                "security and parameters say what it needs. Every answer is sent Cache-Control: "
+                "no-store, and every answer that is not an HTML page carries the CSP sandbox "
+                "directive."
             ),
         },
         "tags": [{"name": tag} for tag in sorted(tags)],

@@ -1,3 +1,4 @@
+import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { h, render } from 'vue'
 import PickerChoices, { type ChoiceList } from './PickerChoices.vue'
 import { t } from '../../i18n'
@@ -125,7 +126,7 @@ function held(read: unknown): (() => Promise<unknown>) | undefined {
 export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
   const w = window
   const [works, persons, concepts, positions, args] = await Promise.all([
-    settled(held(w.prksOfflineWorksBrowseFetch)),
+    settled(held(w.prksOfflineWorksBrowseFetch)).then((rows) => (Array.isArray(rows) ? effectiveWorkBrowseRows(rows) : rows)),
     settled(held(w.prksOfflinePeopleFetch)),
     settled(typeof w.fetchConcepts === 'function' ? (w.fetchConcepts as () => Promise<unknown>) : undefined),
     settled(w.fetchPositions ? () => w.fetchPositions!() : undefined),
