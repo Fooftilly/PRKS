@@ -33,8 +33,8 @@ from typing import Any, LiteralString, Optional
 
 import backend.domain.people.constraints  # noqa: F401  (registers the lane's constraints)
 from backend.domain.people import group_rules as rules
-from backend.domain.works import metadata_rules as meta
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.people import lifecycle
 from backend.domain.people.group_rules import GroupRuleError
@@ -410,14 +410,10 @@ def apply_field_operation(scope: LibraryScope, group_id: str, field: str, value:
         return 404, result
     revision = revisions.lock(scope, FIELD_SCOPE_TYPE, field_scope(group_id, field))
     current = _current_field(scope, group_id, field) or ""
-    if base_revision > revision:
-        result.update(code="FUTURE_REVISION", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 400, meta.fit_terminal_result(result, current, desired)
-    if base_revision < revision and current != desired:
-        result.update(code="REVISION_CONFLICT", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 409, meta.fit_terminal_result(result, current, desired)
+    refused = field_revisions.refusal(result, base_revision=base_revision, revision=revision,
+                                      current=current, desired=desired)
+    if refused is not None:
+        return refused
     try:
         changed, after = set_field(scope, group_id, field, desired)
     except GroupRuleError as error:
