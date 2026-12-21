@@ -128,6 +128,7 @@ export interface MessageParams {
   'bulk.cite.unavailable': never
   'bulk.citeMenu': never
   'bulk.clear': never
+  'bulk.clearSelection': never
   'bulk.confirm.addTags': { files: string | number; tags: string | number }
   'bulk.confirm.chooseFolder': never
   'bulk.confirm.chooseStatus': never
@@ -143,8 +144,11 @@ export interface MessageParams {
   'bulk.exit': never
   'bulk.fileStatus': never
   'bulk.files': { count: number }
+  'bulk.findFiles': never
   'bulk.folder': never
   'bulk.folderCount': { count: number }
+  'bulk.hiddenFile': never
+  'bulk.keepFiles': { files: string | number }
   'bulk.load.cachedFolders': never
   'bulk.load.cachedTags': never
   'bulk.load.folders': never
@@ -158,10 +162,12 @@ export interface MessageParams {
   'bulk.noFolder': never
   'bulk.noTagMatches': never
   'bulk.removeTags': never
+  'bulk.review': { files: string | number }
   'bulk.select': never
   'bulk.selectAll': never
   'bulk.selectCard': { title: string | number }
   'bulk.selected': { count: number }
+  'bulk.selectedFiles': never
   'bulk.setProgress': never
   'bulk.setStatusFor': { files: string | number }
   'bulk.showAll': never
@@ -172,6 +178,7 @@ export interface MessageParams {
   'bulk.tagOperation': never
   'bulk.tags': never
   'bulk.toolbar': never
+  'bulk.unavailableFile': never
   'bulk.updateFailed': never
   'citations.copy': never
   'citations.failed': never
