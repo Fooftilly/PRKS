@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, useId, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { useFocusHold } from '../../components/focusHold'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
-import { nameFilterKey as videoSearchKey } from '../name-filter'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { playlistTitleText, playlistVideoSubtitle, workTitleText } from './format'
@@ -38,6 +41,13 @@ const renaming = ref<Record<string, string>>({})
 const submitted = shallowRef<PlaylistFieldDraft | null>(null)
 
 const playlist = computed(() => props.projection.playlist)
+const moving = ref<{ id: string; position: number } | null>(null)
+// The busy button is disabled and the rows move when the new order lands; both drop
+// focus to the page. Restore it after each, unless focus went elsewhere.
+let refocus: { id: string; order: string; direction?: -1 | 1 } | null = null
+const itemOrder = computed(() => (playlist.value?.items ?? []).map((item) => item.id).join('\n'))
+// Keep direct destinations to at most two rows of five on a narrow phone.
+const directPositions = computed(() => (playlist.value?.items.length ?? 0) <= 10)
 const editing = computed(() => props.projection.editing && !!playlist.value)
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const notFound = computed(() => props.projection.availability === 'not-found' || !playlist.value)
@@ -55,11 +65,11 @@ const availableChoices = computed(() => {
 })
 
 const indexedChoices = computed(() => availableChoices.value.map(choice => ({
-  choice, title: videoSearchKey(workTitleText(choice.title)), channel: videoSearchKey(choice.channel),
+  choice, title: nameFilterKey(workTitleText(choice.title)), channel: nameFilterKey(choice.channel),
 })))
 
 const matchingChoices = computed(() => {
-  const query = addQuery.value && videoSearchKey(addQuery.value)
+  const query = addQuery.value && nameFilterKey(addQuery.value)
   if (!query) return availableChoices.value.slice(0, 30)
   // Rank the entire catalogue before limiting the panel, retaining title order within each group.
   const exact: PlaylistVideoChoice[] = []
@@ -109,6 +119,8 @@ watch(
   () => `${playlist.value?.id || ''}:${props.projection.editing ? '1' : '0'}`,
   (key, previous) => {
     if (key === previous) return
+    moving.value = null
+    refocus = null
     intents?.invalidateEditSession()
     resetPending()
     submitted.value = null
@@ -128,6 +140,26 @@ watch(
   },
   { immediate: true },
 )
+
+const filterId = useId()
+const videoQuery = ref('')
+const filterFocus = useFocusHold()
+watch(() => props.projection.playlistId, () => { videoQuery.value = '' })
+
+// Edits always address the complete ordered list, including its original positions.
+const videoNeedle = computed(() => editing.value ? '' : nameFilterKey(videoQuery.value))
+const visibleItems = computed(() => {
+  const needle = videoNeedle.value
+  const rows = (playlist.value?.items ?? []).map((item, index) => ({ item, index }))
+  return needle ? rows.filter(({ item }) =>
+    nameFilterKey(workTitleText(item.title)).includes(needle) || nameFilterKey(item.subtitle).includes(needle),
+  ) : rows
+})
+
+function openOnlyVideo(): void {
+  if (!videoNeedle.value || visibleItems.value.length !== 1) return
+  rootEl.value?.querySelector<HTMLElement>('[data-pl-nav]')?.click()
+}
 
 const FORM_FIELDS = ['title', 'description', 'original_url'] as const
 
@@ -265,27 +297,80 @@ async function onSave(): Promise<void> {
   })
 }
 
-async function onReorder(workId: string, direction: -1 | 1): Promise<void> {
+async function showPosition(id: string, index: number): Promise<void> {
+  moving.value = { id, position: index + 1 }
+  await nextTick()
+  const input = rootEl.value?.querySelector<HTMLInputElement>('[data-pl-position]')
+  if (input) {
+    input.focus()
+    input.select()
+  } else {
+    rootEl.value?.querySelector<HTMLButtonElement>('[data-pl-destination]:enabled')?.focus()
+  }
+}
+
+function stepPosition(step: -1 | 1): void {
+  if (!moving.value || !playlist.value) return
+  const value = Number(moving.value.position)
+  const limit = playlist.value.items.length
+  moving.value.position = Math.max(1, Math.min(limit, Math.trunc(value) + step))
+}
+
+function itemButton(kind: 'move' | 'up' | 'down', id: string): HTMLButtonElement | undefined {
+  const buttons = rootEl.value?.querySelectorAll<HTMLButtonElement>(`[data-pl-${kind}]`)
+  return Array.from(buttons ?? []).find((el) => el.getAttribute(`data-pl-${kind}`) === id && !el.disabled)
+}
+
+function focusMoveButton(id: string): void {
+  itemButton('move', id)?.focus()
+}
+
+function closePosition(): void {
+  const id = moving.value?.id
+  moving.value = null
+  if (id) void nextTick(() => focusMoveButton(id))
+}
+
+async function onReorder(workId: string, direction?: -1 | 1, destination?: number): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity) return
-  const ids = current.items.map((item) => item.id)
-  const index = ids.indexOf(workId)
-  const target = index + direction
-  if (index < 0 || target < 0 || target >= ids.length) return
-  const next = ids.slice()
-  const swapped = next[target]
-  const currentId = next[index]
-  if (!swapped || !currentId) return
-  next[target] = currentId
-  next[index] = swapped
-  const key = reorderKey(workId, direction)
+  const next = current.items.map((item) => item.id)
+  const index = next.indexOf(workId)
+  const target = direction ? index + direction : (destination ?? Number(moving.value?.position)) - 1
+  if (index < 0 || !Number.isInteger(target) || target < 0 || target >= next.length) return
+  if (target === index) return closePosition()
+  moving.value = null
+  next.splice(index, 1)
+  next.splice(target, 0, workId)
+  const key = direction ? reorderKey(workId, direction) : `move:${workId}`
+  refocus = { id: workId, order: next.join('\n'), direction }
   await withBusy(key, async () => {
     const result = await intents?.reorder(current.id, next)
     if (!viewStill(identity)) return
     report(result, 'Reorder')
   })
+  await nextTick()
+  focusMoved()
 }
+
+function focusMoved(): void {
+  const pending = refocus
+  if (!pending) return
+  const { id, direction } = pending
+  if (actionBusy(direction ? reorderKey(id, direction) : `move:${id}`)) return
+  if (pending.order === itemOrder.value) refocus = null
+  if (!editing.value || (document.activeElement && document.activeElement !== document.body)) return
+  if (!direction) return focusMoveButton(id)
+  ;(itemButton(direction < 0 ? 'up' : 'down', id) ?? itemButton(direction < 0 ? 'down' : 'up', id))?.focus()
+}
+
+watch(itemOrder, (order) => {
+  const items = playlist.value?.items ?? []
+  if (moving.value && (items.length <= 2 || !items.some((item) => item.id === moving.value?.id))) moving.value = null
+  if (refocus && refocus.order !== order) refocus = null
+  focusMoved()
+}, { flush: 'post' })
 
 function reorderKey(workId: string, direction: -1 | 1): string {
   return `reorder:${workId}:${direction < 0 ? 'up' : 'down'}`
@@ -452,8 +537,36 @@ function onAddFocusOut(event: FocusEvent): void {
 }
 </script>
 
+<style scoped>
+.playlist-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-block: var(--space-sm);
+}
+.playlist-filter .prks-name-filter {
+  flex: 1 1 11rem;
+  max-width: 28rem;
+  min-width: 0;
+}
+.playlist-filter .prks-scope-line {
+  margin: 0;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .playlist-filter :deep(input) {
+    min-height: 44px;
+    font-size: max(1rem, 16px);
+  }
+  .playlist-filter :deep(button) {
+    width: 44px;
+    height: 44px;
+  }
+}
+</style>
+
 <template>
-  <div ref="rootEl" data-prks-playlist-detail-view>
+  <div ref="rootEl" data-prks-playlist-detail-view v-on="filterFocus.section">
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
         <h2 class="prks-page-title">{{ t('playlists.detail.unavailable') }}</h2>
@@ -499,6 +612,21 @@ function onAddFocusOut(event: FocusEvent): void {
         </div>
       </div>
       <p v-if="!editing && playlist.description" class="meta-row prks-playlist-detail__desc">{{ playlist.description }}</p>
+      <div
+        v-if="!editing && playlist.items.length && (playlist.items.length > 2 || videoQuery || filterFocus.held.value)"
+        class="playlist-filter"
+      >
+        <PrksNameFilter
+          v-on="filterFocus.filter"
+          v-model="videoQuery"
+          :input-id="filterId"
+          :label="t('playlists.detail.search')"
+          :placeholder="t('playlists.detail.search')"
+          :maxlength="300"
+          @submit="openOnlyVideo"
+        />
+        <PrksScopeLine :shown="visibleItems.length" :total="playlist.items.length" :filter="videoNeedle" />
+      </div>
       <div v-if="editing" class="doc-meta-card form-pane doc-meta-card--editing prks-playlist-detail__editor">
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="prks-playlist-edit-title">
         <input
@@ -605,9 +733,10 @@ function onAddFocusOut(event: FocusEvent): void {
         <p id="prks-playlist-add-status" class="meta-row meta-row--spaced" aria-live="polite">{{ typeof addStatus === 'function' ? addStatus() : addStatus }}</p>
       </div>
       <div class="list-view prks-playlist-detail__list">
-        <template v-if="playlist.items.length">
+        <p v-if="playlist.items.length && !visibleItems.length" class="meta-row prks-playlist-detail__empty">{{ t('playlists.detail.noVideos') }}</p>
+        <template v-else-if="playlist.items.length">
           <div
-            v-for="(item, index) in playlist.items"
+            v-for="{ item, index } in visibleItems"
             :key="item.id"
             class="prks-playlist-item"
           >
@@ -669,6 +798,18 @@ function onAddFocusOut(event: FocusEvent): void {
                 >
                   <PrksIcon name="arrowDown" size="nav" />
                 </PrksButton>
+                <PrksButton
+                  v-if="playlist.items.length > 2"
+                  size="sm"
+                  icon="list-ordered"
+                  :data-pl-move="item.id"
+                  :busy="actionBusy(`move:${item.id}`)"
+                  :disabled="actionBlocked(`move:${item.id}`)"
+                  :busy-label="t('playlists.detail.reordering')"
+                  :compact-label="t('playlists.detail.moveTo')"
+                  :aria-expanded="moving?.id === item.id"
+                  @click="moving?.id === item.id ? closePosition() : showPosition(item.id, index)"
+                />
                 <template v-if="isRenaming(item.id)">
                   <PrksButton
                     size="sm"
@@ -721,6 +862,43 @@ function onAddFocusOut(event: FocusEvent): void {
                 </PrksButton>
               </div>
             </div>
+            <form
+              v-if="editing && moving && moving.id === item.id && playlist.items.length > 2"
+              class="playlist-position"
+              @submit.prevent="onReorder(item.id)"
+              @keydown.esc.stop.prevent="closePosition"
+            >
+              <div class="playlist-position__heading">
+                <span>{{ t('playlists.detail.moveTo') }}</span>
+                <PrksButton variant="ghost" icon="x" :compact-label="t('common.action.cancel')" @click="closePosition" />
+              </div>
+              <div v-if="directPositions" class="playlist-position__choices" role="group" :aria-label="t('playlists.detail.moveTo')">
+                <PrksButton
+                  v-for="position in playlist.items.length"
+                  :key="position"
+                  :data-pl-destination="position"
+                  :aria-current="position === index + 1 ? 'step' : undefined"
+                  :disabled="position === index + 1 || actionBlocked('position')"
+                  @click="onReorder(item.id, undefined, position)"
+                >{{ position }}</PrksButton>
+              </div>
+              <div v-else class="playlist-position__stepper">
+                <PrksButton icon="minus" :compact-label="t('playlists.detail.earlierPosition')" :disabled="moving.position <= 1" @click="stepPosition(-1)" />
+                <input
+                  v-model.number="moving.position"
+                  data-pl-position
+                  class="prks-input"
+                  type="number"
+                  inputmode="numeric"
+                  :aria-label="t('playlists.detail.moveTo')"
+                  min="1"
+                  :max="playlist.items.length"
+                  required
+                >
+                <PrksButton icon="plus" :compact-label="t('playlists.detail.laterPosition')" :disabled="moving.position >= playlist.items.length" @click="stepPosition(1)" />
+                <PrksButton type="submit" icon="check" variant="primary" :disabled="actionBlocked('position')">{{ t('playlists.detail.move') }}</PrksButton>
+              </div>
+            </form>
           </div>
         </template>
         <p v-else class="meta-row prks-playlist-detail__empty">{{ t('playlists.detail.empty') }}</p>
@@ -728,3 +906,49 @@ function onAddFocusOut(event: FocusEvent): void {
     </div>
   </div>
 </template>
+
+<style scoped>
+.playlist-position {
+  max-width: 21rem;
+  padding-block: var(--space-xs) var(--space-sm);
+}
+.playlist-position__heading, .playlist-position__choices, .playlist-position__stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.playlist-position__heading {
+  justify-content: space-between;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.playlist-position__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  max-width: calc(220px + 4 * var(--space-xs));
+}
+.playlist-position__choices .prks-btn[aria-current] {
+  background: var(--surface-selected);
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.playlist-position__stepper .prks-input {
+  width: 5rem;
+  text-align: center;
+  appearance: textfield;
+  font-size: 1rem;
+}
+.playlist-position__stepper input::-webkit-inner-spin-button,
+.playlist-position__stepper input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .playlist-position :is(.prks-input, .prks-btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.playlist-position__choices .prks-btn { padding-inline: var(--space-xs); }
+</style>

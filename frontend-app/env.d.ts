@@ -51,7 +51,7 @@ interface PrksClassicGlobals {
     conceptRefs: { start: number; end: number; name: string }[]
   }
   prksCanonicalConceptName: (text: string) => string
-  prksNormalizeConceptKey: (text: string) => string
+  prksNameFilterKey: (text: string) => string
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean

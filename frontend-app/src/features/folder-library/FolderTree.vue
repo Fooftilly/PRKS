@@ -29,6 +29,7 @@ const emit = defineEmits<{
   toggle: [folderId: string]
   create: [query: string, opener: HTMLElement]
   newFile: [opener: HTMLElement]
+  clear: []
 }>()
 
 const iconRoot = ref<HTMLElement | null>(null)
@@ -86,6 +87,7 @@ function onCreate(event: MouseEvent): void {
     >
       {{ t('folders.tree.create', { name: createQuery }) }}
     </PrksButton>
+    <PrksButton icon="x" data-prks-role="folder-tree-clear" @click="emit('clear')">{{ t('common.clearSearch') }}</PrksButton>
   </div>
   <PrksInlineMessage v-else-if="tree.emptySearch" class="prks-folder-tree__empty">
     {{ t('folders.tree.noMatch') }}

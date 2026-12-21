@@ -25,6 +25,130 @@ function prksFolderRowLabel(folder, allList) {
     return prksFolderRowLabeler(allList)(folder);
 }
 
+/** Resolve parent paths once per catalogue, then rank before the display cap.
+ * Keep the visible name separate so it never repeats at the end of the path. */
+function prksFolderChoices(rows, excluded) {
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const paths = new Map();
+    const choices = [];
+    for (const row of rows) {
+        if (excluded.has(row.id)) continue;
+        const title = row.title || prksI18n.t('folders.tree.fallbackTitle');
+        const parent = row.parent_id;
+        if (parent && !paths.has(parent)) paths.set(parent, prksFolderPathLabel(parent, byId));
+        const path = paths.get(parent) || '';
+        choices.push({ id: row.id, title, path, name: prksNameFilterKey(title), ancestor: prksNameFilterKey(path) });
+    }
+    return function matches(query, limit, selected) {
+        if (!query) {
+            const current = selected && choices.find(item => item.id === selected);
+            return current
+                ? [current, ...choices.filter(item => item !== current).slice(0, limit - 1)]
+                : choices.slice(0, limit);
+        }
+        const groups = [[], [], [], []];
+        for (const item of choices) {
+            if (item.name === query) groups[0].push(item);
+            else if (item.name.startsWith(query)) groups[1].push(item);
+            else if (item.name.includes(query)) groups[2].push(item);
+            else if (item.ancestor.includes(query) || (item.ancestor + ' → ' + item.name).includes(query)) groups[3].push(item);
+        }
+        return groups.flat().slice(0, limit);
+    };
+}
+
+function prksFolderChoiceLabel(title, path) {
+    const label = document.createElement('span');
+    label.className = 'folder-choice__label';
+    const name = document.createElement('strong');
+    name.textContent = title;
+    label.appendChild(name);
+    if (path) {
+        const detail = document.createElement('span');
+        detail.className = 'meta-row';
+        detail.textContent = path;
+        label.appendChild(detail);
+    }
+    return label;
+}
+
+function prksBindFolderDestination(input, hidden, results, choices, options) {
+    const clear = input.closest?.('.folder-picker')?.querySelector('.folder-picker__clear');
+    const selection = document.getElementById(input.id + '-selection');
+    let blurTimer;
+    function close() {
+        clearTimeout(blurTimer);
+        prksHideInlineComboboxResults(results);
+    }
+    function render() {
+        clearTimeout(blurTimer);
+        if (input.disabled || !input.isConnected) return;
+        // The chosen destination is a draft, not a filter on the next open.
+        const raw = hidden.value ? '' : input.value.trim();
+        const key = prksNameFilterKey(raw);
+        const matches = choices(key, options.limit, hidden.value);
+        results.replaceChildren();
+        for (const item of matches) {
+            const row = document.createElement('div');
+            row.className = 'result-item folder-choice';
+            row.innerHTML = prksIcon(item.id === hidden.value ? 'check' : 'folder');
+            row.appendChild(prksFolderChoiceLabel(item.title, item.path));
+            row.onmousedown = event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                if (!input.isConnected || input.disabled) return;
+                hidden.value = item.id;
+                input.value = item.title;
+                if (selection) selection.textContent = item.path;
+                options.changed();
+                close();
+            };
+            results.appendChild(row);
+        }
+        if (options.create && key && !matches.some(item => item.name === key)) options.create(raw);
+        if (!results.childElementCount && options.unavailable?.()) {
+            close();
+            return;
+        }
+        if (!results.childElementCount) {
+            const empty = document.createElement('div');
+            empty.className = 'result-item no-results';
+            empty.textContent = prksI18n.t('folders.panel.noMatchingFolders');
+            results.appendChild(empty);
+        }
+        prksRefreshIcons(results);
+        prksShowInlineComboboxResults(input, results);
+    }
+    input.onfocus = render;
+    input.onmousedown = () => {
+        if (document.activeElement === input && !results.classList.contains('is-open')) render();
+    };
+    input.oninput = () => {
+        hidden.value = '';
+        if (selection) selection.textContent = '';
+        options.changed();
+        render();
+    };
+    input.onblur = () => { blurTimer = setTimeout(close, 200); };
+    if (clear) {
+        clear.onmousedown = event => event.preventDefault();
+        clear.onclick = () => {
+            if (input.disabled) return;
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.focus();
+        };
+    }
+    window.prksBindComboboxKeys?.(input, results, {
+        enterCreates: !!options.create,
+        onEscape: close,
+        onOpen: render,
+    });
+    // A catalogue that lands after the user left keeps the text for the next focus.
+    if (document.activeElement === input) render();
+    return render;
+}
+
 function prksCollectFolderDescendantIds(folderId, allList) {
     const out = new Set();
     const list = Array.isArray(allList) ? allList : [];
@@ -116,8 +240,11 @@ function prksApplyWorkFolderOfflineState(ctx) {
     const online = prksFolderRuntimeOnline();
     const editing = !!(ctx && ctx.ui && ctx.ui.workFolderEditing);
     panel.querySelectorAll(PRKS_WORK_FOLDER_MUTATION_SELECTOR).forEach(function (el) {
-        el.disabled = !online;
-        if (online) el.removeAttribute('aria-disabled');
+        // A new folder files the Work itself: Set waits for that filing.
+        const unavailable = el.id === 'prks-work-folder-set-btn' &&
+            (!panel.querySelector('#prks-work-folder-id')?.value || el.dataset.prksFiling === 'true');
+        el.disabled = !online || unavailable;
+        if (!el.disabled) el.removeAttribute('aria-disabled');
         else el.setAttribute('aria-disabled', 'true');
     });
     const editBtn = panel.querySelector('#prks-work-folder-edit-btn');
@@ -544,9 +671,12 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
         });
         return;
     }
+    // The tree lists what the Library lists, and the open Folder.
+    const shown = typeof prksLibraryFolders === 'function' ? prksLibraryFolders(rows, commitFolder.id) : rows;
     // Same-workspace Folder→Folder: keep the published rows; only move selection.
     const previous = prksReadFolderDetailTreeSnapshot(liveHost);
-    if (selectionOnly && prksSnapshotHasFolder(previous, commitFolder.id)) {
+    if (selectionOnly && prksSnapshotHasFolder(previous, commitFolder.id) &&
+        prksSameFolderIds(previous.rows, shown)) {
         prksPublishFolderDetailTree(liveHost, {
             status: 'ready',
             rows: previous.rows,
@@ -567,7 +697,7 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     }
     prksPublishFolderDetailTree(liveHost, {
         status: 'ready',
-        rows: rows,
+        rows: shown,
         selectedId: String(commitFolder.id),
         selectionOnly: false,
     });
@@ -575,6 +705,11 @@ async function prksFillFolderDetailTree(ctx, folder, container, options) {
     if (opts.force && typeof prksPaintFolderHierarchyNav === 'function') {
         prksPaintFolderHierarchyNav(container, commitFolder, rows);
     }
+}
+
+function prksSameFolderIds(a, b) {
+    const ids = new Set(a.map(row => String(row && row.id)));
+    return a.length === b.length && b.every(row => ids.has(String(row && row.id)));
 }
 
 /**
@@ -791,12 +926,6 @@ async function deleteFolder(f_id, still) {
     }
 }
 
-function prksNormFolderTitleKey(s) {
-    return String(s || '')
-        .trim()
-        .toLowerCase();
-}
-
 function prksWorkFolderEsc(s) {
     if (s == null || s === '') return '';
     return String(s)
@@ -853,16 +982,18 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
                 <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-folder-edit-btn" aria-expanded="true">${prksWorkFolderEsc(prksI18n.t('common.action.done'))}</button>
             </div>
             <p class="meta-row meta-row--spaced">${currentLineExpanded}</p>
-            <div class="tag-add-shell combobox-container">
+            <div class="tag-add-shell combobox-container folder-picker">
                 <div class="tag-add-shell__field">
-                    ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : ''}
+                    ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : ''}
                     <input type="text" id="prks-work-folder-search" class="tag-add-shell__input" placeholder="${prksWorkFolderEsc(prksI18n.t('folders.attach.searchPlaceholder'))}" maxlength="300" autocomplete="off" aria-label="${prksWorkFolderEsc(prksI18n.t('folders.attach.search'))}">
-                    <input type="hidden" id="prks-work-folder-id" value="${prksWorkFolderEsc(current)}">
+                    <button type="button" class="tag-add-shell__clear folder-picker__clear" aria-label="${prksWorkFolderEsc(prksI18n.t('common.clearSearch'))}">&times;</button>
+                    <input type="hidden" id="prks-work-folder-id" value="">
                 </div>
                 <div id="prks-work-folder-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>
+            <div id="prks-work-folder-search-selection" class="meta-row folder-picker__selection"></div>
             <div class="prks-work-folder-controls">
-                <button type="button" class="prks-btn prks-btn--primary" id="prks-work-folder-set-btn">${prksWorkFolderEsc(prksI18n.t('folders.attach.set'))}</button>
+                <button type="button" class="prks-btn prks-btn--primary" id="prks-work-folder-set-btn" disabled>${prksWorkFolderEsc(prksI18n.t('folders.attach.set'))}</button>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-clear-btn">${prksWorkFolderEsc(prksI18n.t('bulk.clear'))}</button>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-work-folder-new-btn">${prksWorkFolderEsc(prksI18n.t('folders.attach.new'))}</button>
             </div>
@@ -887,6 +1018,12 @@ function prksRefreshOwnedWorkFolder(ctx, work) {
         prksWorkDetailsMode(ctx, work) === 'view') {
         prksPublishWorkPanelRead(ctx, work);
     }
+}
+
+// The panel holds one Work folder editor; replacing the panel releases its sync subscription.
+let prksWorkFolderEditorRelease = null;
+function prksReleaseWorkFolderEditor() {
+    if (prksWorkFolderEditorRelease) prksWorkFolderEditorRelease();
 }
 
 async function mountFolderAttachControlsForWork(work, ownerCtx) {
@@ -963,27 +1100,43 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     };
 
     const currentPath = document.getElementById('prks-work-folder-path');
-    let folderRows = await fetchFolders();
+    let folderRows = [];
+    // Inline creation needs a confirmed miss: an unavailable catalogue may still hold the typed name.
+    let catalogued = false;
+    // A failed read keeps the rows already shown.
+    async function readCatalogue() {
+        let rows;
+        try {
+            rows = await fetchFolders({ requireAvailable: true });
+        } catch {
+            rows = null;
+        }
+        if (!Array.isArray(rows)) return false;
+        folderRows = rows;
+        catalogued = true;
+        return true;
+    }
+    await readCatalogue();
     if (typeof prksApplyOwnedWorkEntity === 'function' && !prksApplyOwnedWorkEntity(ctx, wid)) return;
-    if (!Array.isArray(folderRows)) folderRows = [];
     if (folderStill()) prksShowWorkFolderPath(currentPath, work, folderRows);
     // The catalog read can straddle a disconnect; settle again on the result.
     prksApplyWorkFolderOfflineState(ctx);
 
-    if (work && work.folder_id && work.folder_title && !String(input.value || '').trim()) {
-        input.value = String(work.folder_title);
-        hidden.value = String(work.folder_id);
-    }
+    if (document.getElementById('prks-work-folder-search') !== input || !folderStill()) return;
 
+    // A create that outlives this editor leaves its Folder unfiled: a reopened editor holds its own draft.
+    const editorStill = () => folderStill() && document.getElementById('prks-work-folder-search') === input;
     async function assignToNewFolderAndRefresh(newFolderId, message) {
-        if (!folderStill() || typeof patchWorkFolder !== 'function') return;
-        const coherenceToken = await patchWorkFolder(wid, newFolderId, folderStill);
-        if (!folderStill()) return;
+        if (!editorStill() || typeof patchWorkFolder !== 'function') return;
+        const coherenceToken = await patchWorkFolder(wid, newFolderId, editorStill);
+        if (!editorStill()) return;
         folderRows = await fetchFolders();
         if (!Array.isArray(folderRows)) folderRows = [];
         if (status) status.textContent = message || prksI18n.t('folders.attach.setDone');
         if (typeof fetchWorkDetails === 'function') {
             const _fw = await fetchWorkDetails(wid, { coherenceToken });
+            // A reopened editor holds a newer Work than this read.
+            if (!editorStill()) return;
             if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _fw)) {
                 if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                 const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -994,89 +1147,199 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         }
     }
 
-    function renderDropdown() {
-        const rawQ = String(input.value || '').trim();
-        const q = rawQ.toLowerCase();
-        const rowLabel = prksFolderRowLabeler(folderRows);
-        const filtered = !q
-            ? folderRows.slice(0, 40)
-            : folderRows
-                  .filter((f) => {
-                      const label = rowLabel(f).toLowerCase();
-                      return label.includes(q) || String(f.title || '').toLowerCase().includes(q);
-                  })
-                  .slice(0, 40);
-        const keyQ = prksNormFolderTitleKey(rawQ);
-        const exactExists =
-            keyQ &&
-            folderRows.some((f) => prksNormFolderTitleKey(f.title) === keyQ);
-        results.innerHTML = '';
-        if (keyQ && !exactExists) {
-            const c = document.createElement('div');
-            c.className = 'result-item result-item--create';
-            c.textContent = prksI18n.t('folders.attach.createNamed', { name: rawQ });
-            c.onmousedown = (ev) => {
-                if (ev.button !== 0) return;
-                ev.preventDefault();
-                void (async () => {
-                    try {
-                        if (typeof createFolder !== 'function') return;
-                        const newId = await createFolder(rawQ, '');
-                        await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));
-                    } catch (e) {
-                        if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
-                    }
-                })();
-            };
-            results.appendChild(c);
-        }
-        if (filtered.length === 0) {
-            if (!keyQ || exactExists) {
-                const empty = document.createElement('div');
-                empty.className = 'result-item no-results';
-                empty.textContent = prksI18n.t('createForms.folder.noResults');
-                results.appendChild(empty);
-            }
-        } else {
-            for (const f of filtered) {
-                const div = document.createElement('div');
-                div.className = 'result-item';
-                div.textContent = rowLabel(f);
-                div.onmousedown = (ev) => {
-                    if (ev.button !== 0) return;
-                    ev.preventDefault();
-                    input.value = rowLabel(f);
-                    hidden.value = f.id;
-                    prksHideInlineComboboxResults(results);
-                };
-                results.appendChild(div);
-            }
-        }
-        if (typeof prksShowInlineComboboxResults === 'function') {
-            prksShowInlineComboboxResults(input, results);
-        } else {
-            results.classList.remove('hidden');
-        }
+    // Folders this editor created. Sync may still refuse one after it became a choice.
+    const created = new Set();
+    function createOperation(ops, folderId) {
+        return (ops || []).find(row => row && row.operation === 'CREATE_FOLDER' && row.entity_id === folderId) || null;
+    }
+    function createRefused(op) {
+        return !!op && (op.status === 'conflict' || op.status === 'discarded' ||
+            (op.status === 'acknowledged' && !!op.server_result));
+    }
+    /* The durable refusal decides alone. A fresh catalogue without the Folder also
+     * confirms one; rows is null when no fresh catalogue could be read. */
+    async function refusedCreate(folderId) {
+        const op = createOperation(await prksDurableOperationsOrNone(), folderId);
+        let rows = null;
+        try {
+            const fresh = await fetchFolders({ requireAvailable: true });
+            if (Array.isArray(fresh)) rows = fresh;
+        } catch { /* the durable state below still decides */ }
+        const absent = !!rows && !rows.some(row => row && row.id === folderId);
+        if (!createRefused(op) && !absent) return null;
+        const why = op && typeof prksRefusedChange === 'function' ? prksRefusedChange(op).why : '';
+        return {
+            rows: rows && rows.filter(row => row && row.id !== folderId),
+            text: [prksI18n.t('folders.attach.createFailed'), why].filter(Boolean).join(' '),
+        };
     }
 
-    input.onfocus = () => renderDropdown();
-    input.oninput = () => {
-        hidden.value = '';
-        renderDropdown();
-    };
-    input.onblur = () => setTimeout(() => prksHideInlineComboboxResults(results), 200);
+    let creating = false;
+    let choices = prksFolderChoices(folderRows, new Set());
+    const loadFailed = prksI18n.t('folders.detail.loadFailed');
+    // Only the refused choice leaves; without fresh choices the editor offers to read them again.
+    function dropRefusedCreate(folderId, refusal) {
+        created.delete(folderId);
+        folderRows = refusal.rows || folderRows.filter(row => row && row.id !== folderId);
+        // Kept rows predate the refusal, so they cannot show that a typed title is free.
+        catalogued = !!refusal.rows;
+        choices = prksFolderChoices(folderRows, new Set());
+        if (hidden.value === folderId) {
+            hidden.value = '';
+            prksApplyWorkFolderOfflineState(ctx);
+        }
+        if (results.classList.contains('is-open')) render();
+        if (status) status.textContent = refusal.text;
+        if (!refusal.rows) offerRetry(refusal.text);
+    }
+    // Sync events are frequent: only a durable refusal costs a catalogue read.
+    async function recheckRefusedCreates() {
+        const ops = await prksDurableOperationsOrNone();
+        if (!editorStill() || ![...created].some(id => createRefused(createOperation(ops, id)))) return;
+        await recheckCreated();
+    }
+    async function recheckCreated() {
+        for (const folderId of [...created]) {
+            const refusal = await refusedCreate(folderId);
+            if (!editorStill()) return;
+            if (refusal && created.has(folderId)) dropRefusedCreate(folderId, refusal);
+        }
+    }
+    const render = prksBindFolderDestination(input, hidden, results, (...args) => choices(...args), {
+        limit: 40,
+        // Without a catalogue an empty list is no miss: the load error stays instead of "No matching folders".
+        unavailable: () => !catalogued,
+        changed() {
+            prksApplyWorkFolderOfflineState(ctx);
+            if (status) status.textContent = catalogued ? '' : loadFailed;
+        },
+        create(rawQ) {
+            if (!catalogued) return;
+            const row = document.createElement('div');
+            row.className = 'result-item folder-choice result-item--create';
+            row.innerHTML = prksIcon('plus');
+            row.appendChild(prksFolderChoiceLabel(prksI18n.t('folders.attach.createNamed', { name: rawQ })));
+            row.onmousedown = async event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                if (creating || !folderStill() || !input.isConnected || input.disabled) return;
+                creating = true;
+                setBtn.dataset.prksFiling = 'true';
+                prksApplyWorkFolderOfflineState(ctx);
+                prksHideInlineComboboxResults(results);
+                try {
+                    const newId = await createFolder(rawQ, '');
+                    created.add(newId);
+                    // The folder exists now: a failed filing retries against it with Set folder.
+                    folderRows = [...folderRows, { id: newId, title: rawQ, parent_id: null }];
+                    choices = prksFolderChoices(folderRows, new Set());
+                    // A list reopened during the save still offers to create rawQ.
+                    if (input.value.trim() === rawQ && !hidden.value) {
+                        hidden.value = newId;
+                        prksApplyWorkFolderOfflineState(ctx);
+                        prksHideInlineComboboxResults(results);
+                    } else if (results.classList.contains('is-open')) {
+                        render();
+                    }
+                    try {
+                        await assignToNewFolderAndRefresh(newId, prksI18n.t('folders.attach.createdAndSet'));
+                    } catch {
+                        const refusal = await refusedCreate(newId);
+                        if (!editorStill()) return;
+                        if (!refusal) {
+                            if (status) status.textContent = prksI18n.t('folders.attach.createdNotSet');
+                            return;
+                        }
+                        if (created.has(newId)) dropRefusedCreate(newId, refusal);
+                    }
+                } catch (e) {
+                    if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.createFailed'));
+                } finally {
+                    creating = false;
+                    delete setBtn.dataset.prksFiling;
+                    prksApplyWorkFolderOfflineState(ctx);
+                }
+            };
+            results.appendChild(row);
+        },
+    });
+    let retryAction = null;
+    // A failed read keeps `kept`, the status it was offered beside.
+    function offerRetry(kept) {
+        if (!status || retryAction) return;
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+        retry.textContent = prksI18n.t('common.action.retry');
+        retry.onclick = async () => {
+            // A disabled button drops focus to the page, so the search keeps a keyboard user's place.
+            if (document.activeElement === retry) input.focus();
+            retry.disabled = true;
+            status.textContent = prksI18n.t('folders.detail.loading');
+            const read = await readCatalogue();
+            if (!editorStill()) return;
+            if (!read) {
+                retry.disabled = false;
+                status.textContent = kept;
+                return;
+            }
+            retry.remove();
+            retryAction = null;
+            status.textContent = kept === loadFailed ? '' : kept;
+            choices = prksFolderChoices(folderRows, new Set());
+            prksShowWorkFolderPath(currentPath, work, folderRows);
+            if (document.activeElement === input) render();
+            void recheckCreated();
+        };
+        status.after(retry);
+        retryAction = retry;
+    }
+    if (!catalogued && status) {
+        status.textContent = loadFailed;
+        offerRetry(loadFailed);
+    }
+    // A create that sync refuses later leaves the choices once the queue settles.
+    if (typeof prksSync !== 'undefined' && prksSync && typeof prksSync.subscribe === 'function') {
+        prksReleaseWorkFolderEditor();
+        const stop = prksSync.subscribe(() => {
+            if (!editorStill()) {
+                release();
+                return;
+            }
+            if (created.size) void recheckRefusedCreates();
+        });
+        let unregister = () => {};
+        function release() {
+            if (prksWorkFolderEditorRelease === release) prksWorkFolderEditorRelease = null;
+            unregister();
+            stop();
+        }
+        prksWorkFolderEditorRelease = release;
+        if (ctx && typeof ctx.registerCleanup === 'function') unregister = ctx.registerCleanup(release) || (() => {});
+    }
 
     setBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
-        if (!pid || !folderStill()) return;
+        // A new folder files the Work itself; a Set meanwhile would file it twice.
+        if (!pid || creating || !editorStill()) return;
+        if (created.has(pid)) {
+            // Sync may have refused this Folder since it became the choice.
+            const refusal = await refusedCreate(pid);
+            if (!editorStill() || hidden.value !== pid) return;
+            if (refusal) {
+                dropRefusedCreate(pid, refusal);
+                return;
+            }
+        }
         try {
             if (typeof patchWorkFolder !== 'function') return;
-            if (!folderStill()) return;
-            const coherenceToken = await patchWorkFolder(wid, pid, folderStill);
-            if (!folderStill()) return;
+            if (!editorStill()) return;
+            const coherenceToken = await patchWorkFolder(wid, pid, editorStill);
+            if (!editorStill()) return;
             if (status) status.textContent = prksI18n.t('folders.attach.updated');
             if (typeof fetchWorkDetails === 'function') {
                 const _uw = await fetchWorkDetails(wid, { coherenceToken });
+                if (!editorStill()) return;
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _uw)) {
                     if (ctx && ctx.ui) ctx.ui.workFolderEditing = false;
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -1092,14 +1355,15 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
     clearBtn.onclick = async () => {
         try {
-            if (!folderStill() || typeof patchWorkFolder !== 'function') return;
-            const coherenceToken = await patchWorkFolder(wid, null, folderStill);
-            if (!folderStill()) return;
+            if (!editorStill() || typeof patchWorkFolder !== 'function') return;
+            const coherenceToken = await patchWorkFolder(wid, null, editorStill);
+            if (!editorStill()) return;
             input.value = '';
             hidden.value = '';
             if (status) status.textContent = prksI18n.t('folders.attach.removed');
             if (typeof fetchWorkDetails === 'function') {
                 const _rw = await fetchWorkDetails(wid, { coherenceToken });
+                if (!editorStill()) return;
                 if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rw)) {
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                     if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
@@ -1115,6 +1379,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
 window.renderFolderAttachControlsHtml = renderFolderAttachControlsHtml;
 window.mountFolderAttachControlsForWork = mountFolderAttachControlsForWork;
+window.prksReleaseWorkFolderEditor = prksReleaseWorkFolderEditor;
 window.prksRefreshOwnedWorkFolder = prksRefreshOwnedWorkFolder;
 window.prksFolderRowLabel = prksFolderRowLabel;
 window.prksFolderRowLabeler = prksFolderRowLabeler;

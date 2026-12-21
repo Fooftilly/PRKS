@@ -334,8 +334,12 @@ class ObjectSafetyTests(BackupTestCase):
         with mock.patch.object(security_events, "record") as record:
             self.backup(originator=self.actor.user_id)
         self.assertEqual([run["state"] for run in self.runs()], ["published"])
-        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
-                                       actor=self.actor.user_id, library=self.actor.library_id)
+        user, library = self.actor.user_id, self.actor.library_id
+        self.assertEqual(record.call_args_list, [
+            mock.call(Event.ACCESS_GRANTED, Outcome.SUCCESS, reason="admin_library", actor=user, library=library),
+            mock.call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege", actor=user,
+                      library=library),
+        ])
 
     def test_verification_needs_no_free_space_for_the_archives_objects(self) -> None:
         self.create(self.put(b"x" * 4096))
