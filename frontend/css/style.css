@@ -15947,7 +15947,7 @@ body.prks-bulk-selection-active #main-content {
     }
 }
 
-@media (pointer: coarse), (max-width: 640px) {
+@media (max-width: 900px), (any-pointer: coarse) {
     .prks-bulk-tag-op .prks-segmented__btn {
         min-height: 44px;
     }
