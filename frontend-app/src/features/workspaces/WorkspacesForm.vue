@@ -8,8 +8,10 @@
  * owns the global next/previous workspace shortcut.
  */
 import { t } from '../../i18n'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
@@ -38,11 +40,25 @@ const MODAL_ID = 'workspaces-modal'
 const pane = ref<HTMLElement | null>(null)
 const NAME_ID = 'prks-workspace-name'
 const OPEN_BUTTON_ID = 'prks-workspaces-btn'
+const FILTER_ID = 'prks-workspace-filter'
 
 const store = props.store ?? browserNamedWorkspaceStore()
 const items = ref<NamedWorkspaceSummary[]>([])
-const activeItems = computed(() => items.value.filter((item) => !item.archived))
-const archivedItems = computed(() => items.value.filter((item) => item.archived))
+const filter = ref('')
+const needle = computed(() => filter.value && nameFilterKey(filter.value))
+const showFilter = computed(() => items.value.length > 1 || !!filter.value)
+const matches = computed(() => needle.value
+  ? items.value.filter(item => nameFilterKey(item.name).includes(needle.value))
+  : items.value)
+const activeItems = computed(() => matches.value.filter(item => !item.archived))
+const archivedItems = computed(() => matches.value.filter(item => item.archived))
+
+function openMatch(): void {
+  if (needle.value && activeItems.value.length === 1 && !archivedItems.value.length) {
+    void openItem(activeItems.value[0])
+  }
+}
+
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const cycleKeys = isMac ? '⌘⌥] and ⌘⌥[' : 'Ctrl+Alt+] and Ctrl+Alt+['
 const name = ref('')
@@ -95,7 +111,10 @@ async function saveNew(): Promise<void> {
       if (current) focusField(NAME_ID)
       return
     }
-    if (current) name.value = ''
+    if (current) {
+      name.value = ''
+      filter.value = ''
+    }
     listError.value = ''
   } finally {
     saving.value = false
@@ -182,8 +201,25 @@ function focusAfterListChange(at = 0): void {
       return
     }
   }
-  focusField(NAME_ID)
+  focusField(filter.value ? FILTER_ID : NAME_ID)
 }
+
+// A list change can remove the focused control (a filtered-out row, the filter itself).
+let held: HTMLElement | null = null
+
+function onFocusIn(event: FocusEvent): void {
+  held = event.target instanceof HTMLElement ? event.target : null
+}
+
+function onFocusOut(event: FocusEvent): void {
+  if (event.relatedTarget instanceof Node && !pane.value?.contains(event.relatedTarget)) held = null
+}
+
+onUpdated(() => {
+  if (!held || held.isConnected) return
+  held = null
+  if (!document.activeElement || document.activeElement === document.body) focusAfterListChange()
+})
 
 let unsubscribe = (): void => {}
 let boundButton: HTMLElement | null = null
@@ -240,7 +276,17 @@ onBeforeUnmount(() => {
 })
 
 useDialogLifecycle({
+  dismissInnerLayer: () => {
+    if (!filter.value) return false
+    filter.value = ''
+    focusField(FILTER_ID)
+    return true
+  },
+  closed: () => {
+    held = null
+  },
   opened: () => {
+    filter.value = ''
     name.value = ''
     nameError.value = ''
     listError.value = ''
@@ -255,7 +301,7 @@ useDialogLifecycle({
 </script>
 
 <template>
-  <div ref="pane" class="form-pane prks-workspaces">
+  <div ref="pane" class="form-pane prks-workspaces" @focusin="onFocusIn" @focusout="onFocusOut">
     <div class="prks-workspaces__save">
       <PrksField
         v-slot="{ labelledBy, describedBy }"
@@ -278,18 +324,24 @@ useDialogLifecycle({
       <PrksButton id="prks-workspace-save" icon="save" variant="primary" :compact-label="t('workspaces.save')" :busy="saving" :busy-label="t('common.status.saving')" @click="saveNew" />
     </div>
 
-    <h4 id="prks-workspaces-list-heading" class="prks-workspaces__heading">{{ t('workspaces.saved') }}</h4>
+    <h4 id="prks-workspaces-list-heading" :class="showFilter ? 'prks-sr-only' : 'prks-workspaces__heading'">
+      {{ t('workspaces.saved') }}
+    </h4>
+    <PrksNameFilter
+      v-if="showFilter"
+      v-model="filter"
+      :input-id="FILTER_ID"
+      :label="t('workspaces.find')"
+      :placeholder="t('workspaces.find')"
+      @submit="openMatch"
+    />
     <PrksInlineMessage v-if="listError" tone="error" status>{{ listError }}</PrksInlineMessage>
     <PrksState
-      v-if="!activeItems.length"
+      v-if="!matches.length || (!needle && !activeItems.length)"
       kind="empty"
-      :message="
-        archivedItems.length
-          ? t('workspaces.allArchived')
-          : t('workspaces.none')
-      "
+      :message="needle ? t('common.noResults') : archivedItems.length ? t('workspaces.allArchived') : t('workspaces.none')"
     />
-    <ul v-else class="prks-workspaces__list" aria-labelledby="prks-workspaces-list-heading">
+    <ul v-else-if="activeItems.length" class="prks-workspaces__list" aria-labelledby="prks-workspaces-list-heading">
       <li v-for="item in activeItems" :key="item.id" class="prks-workspaces__row" :data-workspace-id="item.id">
         <button
           type="button"
@@ -343,9 +395,10 @@ useDialogLifecycle({
         </div>
       </li>
     </ul>
-    <p v-if="activeItems.length > 1" class="prks-workspaces__hint">{{ t('workspaces.cycleHint', { keys: cycleKeys }) }}</p>
+    <p v-if="!needle && activeItems.length > 1" class="prks-workspaces__hint">{{ t('workspaces.cycleHint', { keys: cycleKeys }) }}</p>
 
-    <details v-if="archivedItems.length" class="prks-workspaces__archived">
+    <!-- Keyed by the search, so each new search opens Archived again after the user collapsed it. -->
+    <details v-if="archivedItems.length" :key="needle" :open="!!needle" class="prks-workspaces__archived">
       <summary>{{ t('workspaces.archived', { count: archivedItems.length }) }}</summary>
       <ul class="prks-workspaces__list" :aria-label="t('workspaces.archivedList')">
         <li v-for="item in archivedItems" :key="item.id" class="prks-workspaces__row" :data-workspace-id="item.id">

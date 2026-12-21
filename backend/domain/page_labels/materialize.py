@@ -103,15 +103,16 @@ ORDER BY l.asset_id COLLATE "C"
 """
 
 
-def enqueue_for_host(tx: Transaction, library_id: str, epoch: int) -> None:
+def enqueue_for_host(tx: Transaction, library_id: str, epoch: int, *, actor: Optional[str] = None) -> None:
     """From a restore's commit: one job per restored Asset whose bytes lag its row.
 
     The restore cancelled the jobs of the replaced Library, and a backup
-    taken before a job ran carries the row ahead of the bytes.
+    taken before a job ran carries the row ahead of the bytes. ``actor`` is
+    the account whose restore queued them.
     """
     for row in tx.execute(_STALE_ASSETS, {"library_id": library_id}).fetchall():
         asset_id = str(row["asset_id"])
-        queue.enqueue_library_job_for_host(tx, library_id, epoch, KIND, {"asset_id": asset_id})
+        queue.enqueue_library_job_for_host(tx, library_id, epoch, KIND, {"asset_id": asset_id}, actor=actor)
 
 
 def bytes_rewritten(scope: LibraryScope, asset_id: str) -> None:

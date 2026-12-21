@@ -403,6 +403,7 @@ class SetupHttpTests(SetupTestCase):
             response = conn.getresponse()
             raw = response.read()
             self.contract.check_admission(method, path, response.status, response.getheaders(), raw, data)
+            self.contract.check_private_sent(method, path, response.status, response.getheaders())
             got = {k.lower(): v for k, v in response.getheaders()}
             got["set-cookie"] = "\n".join(response.headers.get_all("Set-Cookie") or [])
             return response.status, got, raw

@@ -233,6 +233,64 @@ class FailureTests(_Isolated):
             self.assertTrue(os.path.isfile(blocker))
 
 
+
+class InputRefusalTests(_Isolated):
+    def setUp(self) -> None:
+        super().setUp()
+        self.collected = _Collect()
+        logger = logging.getLogger(security_events.LOGGER_NAME)
+        logger.addHandler(self.collected)
+        previous = logger.level
+        logger.setLevel(logging.INFO)
+        self.addCleanup(logger.setLevel, previous)
+        self.addCleanup(logger.removeHandler, self.collected)
+
+    def refusals(self) -> list[dict[str, object]]:
+        found = [json.loads(text) for text in self.collected.messages]
+        self.collected.messages.clear()
+        return [line for line in found if line["event"] == "request.refused"]
+
+    def test_an_input_refusal_names_the_actor_of_its_request_only(self) -> None:
+        security_events.begin_request("a" * 12)
+        security_events.note_request_actor("U-1", "L-1")
+        security_events.record_input_refusal()
+        [line] = self.refusals()
+        self.assertEqual((line["reason"], line["actor"], line["library"]), ("invalid_input", "U-1", "L-1"))
+        security_events.end_request()
+        # The pool thread runs the next request in the same context.
+        security_events.begin_request("b" * 12)
+        security_events.record_input_refusal()
+        [line] = self.refusals()
+        self.assertNotIn("actor", line)
+
+    def test_a_request_with_a_refusal_event_records_no_second_one(self) -> None:
+        security_events.begin_request("c" * 12)
+        security_events.record(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="url_nul")
+        security_events.record_input_refusal()
+        self.assertEqual([line["reason"] for line in self.refusals()], ["url_nul"])
+        security_events.begin_request("d" * 12)
+        security_events.record_input_refusal()
+        self.assertEqual([line["reason"] for line in self.refusals()], ["invalid_input"])
+
+    def test_a_control_refusal_the_request_recovered_from_keeps_the_input_refusal(self) -> None:
+        security_events.begin_request("g" * 12)
+        security_events.note_request_actor("U-1", "L-1")
+        security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_tls",
+                               actor="U-1", library="L-1")
+        security_events.record_input_refusal()
+        self.assertEqual([(line["reason"], line["actor"]) for line in self.refusals()], [("invalid_input", "U-1")])
+
+    def test_a_request_that_recorded_its_own_refusal_records_no_input_refusal(self) -> None:
+        security_events.begin_request("e" * 12)
+        security_events.record(Event.SETUP_COMPLETE, Outcome.REFUSED, reason="bootstrap_token_malformed")
+        security_events.record_input_refusal()
+        self.assertEqual(self.refusals(), [])
+        security_events.begin_request("f" * 12)
+        security_events.record(Event.ACCESS_GRANTED, Outcome.SUCCESS, reason="read_library", actor="U-1")
+        security_events.record_input_refusal()
+        self.assertEqual([line["reason"] for line in self.refusals()], ["invalid_input"])
+
+
 class InventoryTests(unittest.TestCase):
     def test_every_event_is_documented(self) -> None:
         doc = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "security-events.md")
@@ -1059,6 +1117,18 @@ class RepeatTests(_Isolated):
         self.assertEqual(sum(1 for line in self.lines() if line["outcome"] == "success"
                              and line["event"] == "auth.sign_in"), burst + 5)
 
+    def test_csp_reports_collapse_per_hour(self) -> None:
+        burst = security_events.ANONYMOUS_REPEAT_BURST
+        for _ in range(burst + 5):
+            security_events.record(Event.CSP_VIOLATION, Outcome.REFUSED, reason="script-src-elem")
+        self.now += security_events.REPEAT_WINDOW_SECONDS
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        self.assertEqual([line["event"] for line in self.lines()].count("csp.violation"), burst)
+        self.now += security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
+        security_events.record(Event.SIGN_OUT, Outcome.SUCCESS, actor="U-2")
+        repeat = [line for line in self.lines() if line["event"] == "csp.violation"][-1]
+        self.assertEqual((repeat["reason"], repeat["repeated"]), ("script-src-elem", 5))
+
     def day_of(self, groups: "list[tuple[Event, Outcome, str, str | None]]") -> float:
         """The bytes a day of ``groups`` writes at the hourly limit, with request ids and ``repeated`` lines."""
         moment = datetime(2026, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
@@ -1074,13 +1144,13 @@ class RepeatTests(_Isolated):
             security_events.end_request()
         return per_window * 24 * 3600 / security_events.ANONYMOUS_REPEAT_WINDOW_SECONDS
 
-    def test_a_day_of_events_without_sign_in_fits_half_of_the_smallest_share(self) -> None:
+    def unsigned_groups(self) -> "list[tuple[Event, Outcome, str, str | None]]":
         from backend.domain.identity.login import LoginOutcome
 
         # Every request.refused reason a request without a session can cause (docs/security-events.md).
         refusals = ("url_nul", "invalid_host", "untrusted_host", "origin_not_allowed", "https_required",
                     "unsupported_media_type", "length_required", "invalid_content_length", "request_too_large",
-                    "invalid_json")
+                    "invalid_json", "invalid_input")
         failures = [outcome.value for outcome in LoginOutcome
                     if outcome not in (LoginOutcome.SUCCEEDED, LoginOutcome.PASSKEY_REQUIRED, LoginOutcome.THROTTLED)]
         groups: "list[tuple[Event, Outcome, str, str | None]]" = [
@@ -1088,7 +1158,34 @@ class RepeatTests(_Isolated):
         groups += [(Event.SIGN_IN, Outcome.FAILURE, reason, None) for reason in failures]
         groups += [(Event.SIGN_IN, Outcome.REFUSED, f"throttled_{kind}", None)
                    for kind in ("account", "address", "device")]
-        self.assertLessEqual(self.day_of(groups), security_events.MIN_DAILY_BYTES / 2)
+        return groups
+
+    def csp_day(self) -> float:
+        """The bytes one web process writes in a day of CSP reports at its 60 per hour budget."""
+        from backend.api import csp_reports
+
+        moment = datetime(2026, 12, 31, 23, 59, 59, 999000, tzinfo=timezone.utc)
+        security_events.begin_request("f" * 12)
+        try:
+            # A repeat line is longer than the event it counts, so the bound takes every line as a repeat line.
+            longest = max(len(security_events._render(
+                security_events._key(Event.CSP_VIOLATION, Outcome.REFUSED, name, None, None, None),
+                moment, repeated=(10**9, moment))) + 1 for name in (*csp_reports._DIRECTIVES, "other"))
+        finally:
+            security_events.end_request()
+        return csp_reports.REPORTS_PER_WINDOW * longest * 24 * 3600 / csp_reports.WINDOW_SECONDS
+
+    def test_a_day_of_events_without_sign_in_fits_half_of_the_smallest_share(self) -> None:
+        self.assertLessEqual(self.day_of(self.unsigned_groups()), security_events.MIN_DAILY_BYTES / 2)
+
+    def test_one_web_process_without_sign_in_fits_three_quarters_of_the_smallest_share(self) -> None:
+        # Each process counts its own repeats and CSP budget; the daily share is shared by every process.
+        per_process = self.day_of(self.unsigned_groups()) + self.csp_day()
+        self.assertLessEqual(per_process, security_events.MIN_DAILY_BYTES * 3 / 4)
+        # N web processes need a daily share of N x 1.6 MB to keep half for other events; the default covers 7.
+        self.assertLessEqual(2 * per_process, 1_600_000)
+        default_share = security_events.DEFAULT_MAX_BYTES / (security_events.DEFAULT_RETENTION_DAYS + 1)
+        self.assertEqual(int(default_share // 1_600_000), 7)
 
     def test_a_day_of_failed_sign_ins_for_one_known_login_is_about_120_kb(self) -> None:
         # A login name without its password: a wrong password, then each limiter's refusal.
@@ -1479,7 +1576,6 @@ class PolicyTests(_Isolated):
                         mock.patch.object(prks_app, "refuse_source_checkout"), \
                         mock.patch.object(prks_app, "refuse_untested_database", return_value=None), \
                         mock.patch.object(prks_app, "configure_malware_scan"), \
-                        mock.patch("logging.basicConfig"), \
                         mock.patch("backend.db.config.testing_owner_conninfo", return_value=None), \
                         mock.patch("backend.runtime.process_roles.run_worker", side_effect=run_worker), \
                         mock.patch("sys.stderr", io.StringIO()):

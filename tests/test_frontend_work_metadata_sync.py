@@ -517,8 +517,10 @@ class WorkMetadataSyncFrontendTests(unittest.TestCase):
         helper = (app / 'recently-added.ts').read_text()
         haystack = helper[helper.index('export function recentlyAddedMatchesQuery('):]
         haystack = haystack[: haystack.index('\n}')]
-        self.assertIn('workCardSearchFields(work)', haystack)
+        self.assertIn('workCardMatchesFilter(work,', haystack)
         card = (app.parents[1] / 'components' / 'work-card.ts').read_text()
+        matcher = card[card.index('export function workCardMatchesFilter('):]
+        self.assertIn('workCardSearchFields(work)', matcher[: matcher.index('\n}')])
         fields = card[card.index('export function workCardSearchFields('):]
         fields = fields[: fields.index('\n}')]
         for field in ('year', 'published_date', 'publisher'):
