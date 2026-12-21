@@ -36,6 +36,7 @@ on:
       - "scripts/perf/**"
       - "scripts/b5_browser_baselines.py"
       - "scripts/test-postgres"
+      - "scripts/ci/pull_postgres.sh"
       - "tests/test_perf_bench.py"
 
 permissions:

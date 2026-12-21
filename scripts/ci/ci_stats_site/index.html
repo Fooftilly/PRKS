@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'">
+<title>PRKS CI statistics</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+<main>
+  <h1>PRKS CI statistics</h1>
+  <p class="sub" id="range">Loading…</p>
+  <div class="tiles" id="tiles"></div>
+  <div id="views"></div>
+  <p class="note">Data: the <code>ci-stats</code> branch, written nightly by <code>scripts/ci/ci_stats.py</code>. Times are UTC. Dashed lines mark CI changes from <code>scripts/ci/ci_changes.json</code>.</p>
+</main>
+<div class="tooltip" id="tooltip" role="status"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

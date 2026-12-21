@@ -62,15 +62,24 @@
         input.setAttribute('aria-expanded', prksComboboxPanelIsOpen(results) ? 'true' : 'false');
         results.setAttribute('role', 'listbox');
         let active = -1;
-        // Set when ArrowDown reopens a closed list: highlight once rows exist
-        // (some lists render asynchronously), so one press still lands on a match.
+        // Set when ArrowDown reopens a closed list or meets a list still loading:
+        // highlight once fresh rows exist, so one press still lands on a match.
         let highlightOnRender = false;
         // Typing invalidates the open rows until the list re-renders (the tag and
         // playlist lists render after a fetch): Enter must not pick a stale row.
         let stale = false;
         const session = {
             epoch: 0,
-            clearStale: function () { stale = false; },
+            clearStale: function () {
+                stale = false;
+                // A re-render can keep the same row nodes, so no row mutation
+                // delivers a pending ArrowDown.
+                const list = items();
+                if (!highlightOnRender || !list.length) return;
+                active = firstRealIndex(list);
+                highlightOnRender = false;
+                paint();
+            },
         };
         sessions.set(input, session);
         const optionRows = () => Array.from(results.querySelectorAll('.result-item:not(.no-results)'));
@@ -132,6 +141,7 @@
             const open = prksComboboxPanelIsOpen(results);
             input.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (!open) {
+                highlightOnRender = false;
                 pointer = '';
                 if (active !== -1) {
                     active = -1;
@@ -196,7 +206,10 @@
                     return;
                 }
                 const list = items();
-                if (!list.length) return;
+                if (!list.length) {
+                    highlightOnRender = e.key === 'ArrowDown';
+                    return;
+                }
                 if (e.key === 'ArrowDown' && active < 0) {
                     // A "Quick-create …" / "Create …" row is listed first; land on a real match.
                     active = firstRealIndex(list);
