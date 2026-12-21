@@ -82,6 +82,14 @@ const status = ref<string | LiveText>('')
 const lastNameRequired = () => t('people.detail.lastNameRequired')
 const missingName = computed(() => status.value === lastNameRequired)
 const statusText = computed(() => (typeof status.value === 'function' ? status.value() : status.value))
+const invalidBirth = ref(false)
+const invalidDeath = ref(false)
+
+/** Same rule as the save: only a changed date must parse. */
+function dateInvalid(field: 'birth_date' | 'death_date'): boolean {
+  const value = draft.value[field]
+  return value !== fieldBaseline.value[field] && window.parsePersonBirthDeathField?.(value) === null
+}
 
 const person = computed(() => props.projection.person)
 const editing = computed(() => props.projection.editing && !!person.value)
@@ -135,6 +143,8 @@ watch(
     intents?.invalidateEditSession()
     resetPending()
     status.value = ''
+    invalidBirth.value = false
+    invalidDeath.value = false
     if (!props.projection.editing || !person.value) return
     const session = fieldsOf(person.value.fields)
     const groups = person.value.groups
@@ -151,6 +161,8 @@ watch(
   (fields) => {
     if (!editing.value || !person.value) return
     if (missingName.value && fields.last_name.trim()) status.value = ''
+    if (invalidBirth.value) invalidBirth.value = dateInvalid('birth_date')
+    if (invalidDeath.value) invalidDeath.value = dateInvalid('death_date')
     syncShared(fields, person.value.groups, false)
   },
   { deep: true },
@@ -216,6 +228,16 @@ async function onSave(): Promise<void> {
     const last = editorEl.value?.querySelector<HTMLInputElement>('#pd-last-name')
     last?.focus({ preventScroll: true })
     last?.scrollIntoView?.({ block: 'center' })
+    return
+  }
+  invalidBirth.value = dateInvalid('birth_date')
+  invalidDeath.value = dateInvalid('death_date')
+  if (invalidBirth.value || invalidDeath.value) {
+    await nextTick()
+    if (!viewStill(identity)) return
+    const date = editorEl.value?.querySelector<HTMLInputElement>(invalidBirth.value ? '#pd-birth-date' : '#pd-death-date')
+    date?.focus({ preventScroll: true })
+    date?.closest('.prks-field')?.scrollIntoView?.({ block: 'center' })
     return
   }
   const draftSnapshot = { ...draft.value }
@@ -371,11 +393,13 @@ useWorkCardCollection(worksHost, {
           <section class="person-edit-section" aria-labelledby="person-edit-dates-heading">
             <h4 id="person-edit-dates-heading">{{ t('people.detail.dates') }}</h4>
             <div class="form-grid-2 form-grid-2--compact">
-              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.birthDate')" for-id="pd-birth-date">
-                <input id="pd-birth-date" v-model="draft.birth_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.birthDate')" for-id="pd-birth-date"
+                :error="invalidBirth ? t('people.detail.birthInvalid') : null">
+                <input id="pd-birth-date" v-model="draft.birth_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off" :aria-invalid="invalidBirth || undefined" :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
               </PrksField>
-              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.deathDate')" for-id="pd-death-date">
-                <input id="pd-death-date" v-model="draft.death_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.deathDate')" for-id="pd-death-date"
+                :error="invalidDeath ? t('people.detail.deathInvalid') : null">
+                <input id="pd-death-date" v-model="draft.death_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off" :aria-invalid="invalidDeath || undefined" :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
               </PrksField>
             </div>
           </section>

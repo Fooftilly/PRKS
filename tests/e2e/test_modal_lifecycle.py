@@ -453,11 +453,11 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator("#person-lname").fill("Ada")
         page.locator("#person-birth-date").fill("not-a-date")
         page.locator("#save-person-btn").click()
-        page.locator("#prks-modal-confirm:not(.hidden)").wait_for()
-        self.assertEqual(page.locator("#prks-modal-confirm-title").inner_text(), "Validation")
-        self.assertTrue(_modal_open(page, "person-modal"))
-        page.keyboard.press("Escape")
-        page.locator("#prks-modal-confirm").wait_for(state="hidden")
+        page.locator("#person-birth-date-error").wait_for()
+        self.assertTrue(page.locator("#person-birth-date").evaluate(
+            "field => field === document.activeElement && field.getAttribute('aria-invalid') === 'true'"
+        ))
+        self.assertFalse(page.locator("#prks-modal-confirm").is_visible())
         self.assertTrue(_modal_open(page, "person-modal"))
         self.assertEqual(page.locator("#person-lname").input_value(), "Ada")
         page.keyboard.press("Escape")
@@ -476,6 +476,7 @@ class ModalLifecycleTests(unittest.TestCase):
         self.assertEqual(page.locator("#person-fname").input_value(), "")
         self.assertEqual(page.locator("#person-lname").input_value(), "")
         self.assertEqual(page.locator("#person-birth-date").input_value(), "")
+        self.assertEqual(page.locator("#person-birth-date-error").count(), 0)
         page.keyboard.press("Escape")
         page.locator("#person-modal").wait_for(state="hidden")
 

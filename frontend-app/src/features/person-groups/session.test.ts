@@ -514,6 +514,35 @@ describe('Person Groups session', () => {
     expect(toggled).toEqual(['origin'])
   })
 
+  it('shows a missing name beside the field without saving', async () => {
+    const save = vi.fn()
+    vi.stubGlobal('savePersonGroupEditor', save)
+    const pane = owner('main')
+    pane.ui.personGroupEditing = true
+    pane.ui.personGroupEditSession = 1
+    pane.ui.personGroupFieldBaseline = { groupId: 'G1', name: 'Branch', description: '', parent_id: '', parent_name: '' }
+    pane.getEntity = () => ({ id: 'G1', name: 'Branch' })
+    const paneHost = host()
+    const detail = { id: 'G1', name: 'Branch', description: '', parent: null, children: [], members: [] }
+    presentPersonGroupDetail({ owner: pane, host: paneHost, group: detail, editing: true, generation: 4 })
+    await flushView()
+    const name = paneHost.querySelector<HTMLInputElement>('#gd-name')!
+    name.value = '   '
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    ;(paneHost.querySelector('#gd-save-btn') as HTMLButtonElement).click()
+    await flushView()
+    expect(save).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(name)
+    expect(name.getAttribute('aria-invalid')).toBe('true')
+    expect(paneHost.querySelector('#gd-name-error')?.textContent).toBe('Name is required.')
+    expect(name.getAttribute('aria-describedby')).toContain('gd-name-error')
+    expect(paneHost.querySelector('[data-prks-edit-status]')).toBeNull()
+    name.value = 'Branch'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushView()
+    expect(name.hasAttribute('aria-invalid')).toBe(false)
+  })
+
   it('shows a refused Save inline and keeps the editor open', async () => {
     const alerts: string[] = []
     vi.stubGlobal('prksAlertMessage', (message: string) => { alerts.push(message) })

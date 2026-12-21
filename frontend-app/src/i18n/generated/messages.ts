@@ -379,6 +379,7 @@ export interface MessageParams {
   'createForms.group.createFailed': never
   'createForms.group.createRow': { name: string | number }
   'createForms.group.creating': never
+  'createForms.group.name': never
   'createForms.group.namePlaceholder': never
   'createForms.group.nameRequired': never
   'createForms.group.noResults': never
@@ -476,11 +477,11 @@ export interface MessageParams {
   'createForms.person.anotherMore': { count: string | number }
   'createForms.person.anotherTitle': never
   'createForms.person.birthDate': never
-  'createForms.person.birthInvalid': { help: string | number }
+  'createForms.person.birthInvalid': never
   'createForms.person.createFailed': never
   'createForms.person.dateHelp': never
   'createForms.person.deathDate': never
-  'createForms.person.deathInvalid': { help: string | number }
+  'createForms.person.deathInvalid': never
   'createForms.person.firstName': never
   'createForms.person.iep': never
   'createForms.person.lastName': never
@@ -1396,12 +1397,14 @@ export interface MessageParams {
   'people.detail.alsoKnownAs': never
   'people.detail.biography': never
   'people.detail.birthDate': never
+  'people.detail.birthInvalid': never
   'people.detail.born': { date: string | number }
   'people.detail.browseGroups': never
   'people.detail.couldNotSave': never
   'people.detail.datePlaceholder': never
   'people.detail.dates': never
   'people.detail.deathDate': never
+  'people.detail.deathInvalid': never
   'people.detail.died': { date: string | number }
   'people.detail.editProfile': never
   'people.detail.editRelationships': never

@@ -40,10 +40,16 @@ const unavailable = computed(() => props.projection.availability === 'unavailabl
 const notFound = computed(() => !unavailable.value && (props.projection.availability === 'not-found' || !group.value))
 const description = computed(() => group.value?.description.trim() || '')
 
+const nameMissing = ref(false)
 watch([() => group.value?.id || '', editing], () => {
   resetPending()
   status.value = null
+  nameMissing.value = false
 })
+
+function onNameInput(event: Event): void {
+  if (nameMissing.value) nameMissing.value = !(event.target as HTMLInputElement).value.trim()
+}
 const parentHint = computed(() =>
   typeof window.prksHintBtnHtml === 'function'
     ? window.prksHintBtnHtml('group-edit-parent', t('personGroups.detail.parentHint'), 'group-sidebar__hint-btn')
@@ -133,6 +139,16 @@ async function onSave(): Promise<void> {
   if (!root || !current || !baseline || !intents) return
   const session = intents.editSession()
   const draft = readDraft(root)
+  nameMissing.value = !draft.name
+  if (nameMissing.value) {
+    status.value = null
+    await nextTick()
+    if (!viewStill(current.id, session)) return
+    const name = root.querySelector<HTMLInputElement>('#gd-name')
+    name?.focus({ preventScroll: true })
+    name?.closest('.prks-field')?.scrollIntoView?.({ block: 'center' })
+    return
+  }
   await withBusy('save', async () => {
     status.value = null
     const result = await intents.save(current.id, draft, baseline, session)
@@ -288,8 +304,9 @@ onUpdated(stampEditor)
             <div class="form-pane group-sidebar-form">
               <section class="group-sidebar-form__section">
                 <h4>{{ t('personGroups.detail.identity') }}</h4>
-                <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="gd-name">
-                  <input id="gd-name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+                <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="gd-name"
+                  :error="nameMissing ? t('personGroups.save.nameRequired') : null">
+                  <input id="gd-name" type="text" aria-required="true" :aria-invalid="nameMissing || undefined" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @input="onNameInput" />
                 </PrksField>
               </section>
               <section class="group-sidebar-form__section">

@@ -12,7 +12,7 @@ import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
 import { createGroupSaveGate } from './group-save'
 import { serverRuleRefusal } from './server-rules'
-import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInitialField, markComboboxRendered } from './keyboard'
+import { bindComboboxKeys, createSubmitKeyHandler, focusInvalidField, focusInitialField, markComboboxRendered } from './keyboard'
 import {
   createGroupDurably,
   finishGroupCreate,
@@ -163,7 +163,8 @@ function pickParent(row: ParentRow): void {
 }
 
 function checkName(): void {
-  nameError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { name: fieldValue('group-name').trim() })
+  const name = fieldValue('group-name').trim()
+  nameError.value = name ? serverRuleRefusal('CREATE_PERSON_GROUP', { name }) : t('createForms.group.nameRequired')
 }
 
 function checkDescription(): void {
@@ -172,30 +173,26 @@ function checkDescription(): void {
 
 async function onSave(): Promise<void> {
   const name = fieldValue('group-name')
-  if (!name.trim()) {
-    await runtime().prksAlertMessage?.(t('createForms.group.nameRequired'), t('common.dialogTitle.validation'))
-    return
-  }
   checkName()
   checkDescription()
   if (nameError.value) {
-    focusField('group-name')
+    await focusInvalidField('group-name')
     return
   }
   if (parentNotPicked()) {
     parentError.value = t('createForms.group.parentNotPicked')
-    focusField('group-parent-search')
+    await focusInvalidField('group-parent-search')
     return
   }
   if (parentCreateName) {
     parentError.value = serverRuleRefusal('CREATE_PERSON_GROUP', { name: parentCreateName.trim() })
     if (parentError.value) {
-      focusField('group-parent-search')
+      await focusInvalidField('group-parent-search')
       return
     }
   }
   if (descriptionError.value) {
-    focusField('group-description')
+    await focusInvalidField('group-description')
     return
   }
   const w = runtime()
@@ -266,10 +263,11 @@ useDialogLifecycle({
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="group-name" :error="nameError">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.group.name')" for-id="group-name" :error="nameError">
       <input
         id="group-name"
         type="text"
+        aria-required="true"
         :placeholder="t('createForms.group.namePlaceholder')"
         autocomplete="off"
         :aria-labelledby="labelledBy"
