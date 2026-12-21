@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "dev-postgres"
 CONTAINER = "prks-dev-postgres"
@@ -33,7 +35,7 @@ remove() {
     echo "Error response from daemon: no such ${1%s}: $2" >&2
     return 1
   fi
-  sed -i "/^$2\$/d" "$STUB/$1"
+  sed -i.bak "/^$2\$/d" "$STUB/$1"
   echo "$2"
 }
 case "$*" in
@@ -51,7 +53,14 @@ class DevPostgresResetTests(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.stub = Path(scratch.name)
-        docker = self.stub / "docker"
+        # The whole PATH of the script, so an unusable stub can never leave a real docker to run.
+        self.bin = self.stub / "bin"
+        self.bin.mkdir()
+        for tool in ("bash", "cat", "dirname", "grep", "sed"):
+            found = shutil.which(tool)
+            assert found is not None, tool
+            (self.bin / tool).symlink_to(found)
+        docker = self.bin / "docker"
         docker.write_text(STUB, encoding="utf-8")
         docker.chmod(0o755)
 
@@ -64,7 +73,7 @@ class DevPostgresResetTests(unittest.TestCase):
             (self.stub / name).write_text(f"{own}\n{neighbour}\n" if present else f"{neighbour}\n", encoding="utf-8")
         (self.stub / "fail").write_text(fail, encoding="utf-8")
         (self.stub / "reason").write_text(f"{reason}\n", encoding="utf-8")
-        env = {**os.environ, "PATH": f"{self.stub}{os.pathsep}{os.environ['PATH']}", "STUB": str(self.stub)}
+        env = {**os.environ, "PATH": str(self.bin), "STUB": str(self.stub)}
         return subprocess.run([str(SCRIPT), "reset"], env=env, capture_output=True, text=True, timeout=60)
 
     def lines(self, name: str) -> list[str]:
@@ -82,6 +91,15 @@ class DevPostgresResetTests(unittest.TestCase):
         self.assertEqual(done.stderr, f"{reason}\ndev-postgres: reset failed: could not {step}.\n")
         self.assertEqual(self.lines("commands"), commands)
         self.assertIn(VOLUME, self.lines("volumes"))
+
+    def test_an_unusable_stub_never_reaches_a_real_docker(self) -> None:
+        real = self.stub / "real"
+        real.mkdir()
+        (self.bin / "docker").rename(real / "docker")
+        with mock.patch.dict(os.environ, {"PATH": f"{real}{os.pathsep}{os.environ['PATH']}"}):
+            done = self.reset()
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertFalse((self.stub / "commands").exists())
 
     def test_both_removals_succeed(self) -> None:
         self.assert_deleted(self.reset(), [LIST_CONTAINER, REMOVE_CONTAINER, LIST_VOLUMES, REMOVE_VOLUME])
