@@ -475,7 +475,7 @@ class PlainHttpBoundaryTests(AdmissionTestCase):
         return session_api.HttpRequest(
             method="GET", path="/api/session", headers=Headers(headers or []), peer=peer,
             request_host=("127.0.0.1", self.port), scheme=scheme, parse_origin=parse_request_origin,
-            read_json=lambda: {},
+            read_json=lambda _session: {},
         )
 
     def test_a_non_loopback_plain_http_peer_is_refused(self) -> None:
@@ -541,7 +541,7 @@ class LoopbackOwnerTests(AdmissionTestCase):
         request = session_api.HttpRequest(
             method="GET", path="/api/tags", headers=headers, peer="192.0.2.7",
             request_host=("127.0.0.1", self.port), scheme="http", parse_origin=parse_request_origin,
-            read_json=lambda: {},
+            read_json=lambda _session: {},
         )
         outcome = session_api.handle(self.auth, request)
         assert isinstance(outcome, session_api.Reply)
@@ -549,7 +549,7 @@ class LoopbackOwnerTests(AdmissionTestCase):
         mapped = session_api.handle(self.auth, session_api.HttpRequest(
             method="GET", path="/api/tags", headers=headers, peer="::ffff:127.0.0.1",
             request_host=("127.0.0.1", self.port), scheme="http", parse_origin=parse_request_origin,
-            read_json=lambda: {},
+            read_json=lambda _session: {},
         ))
         self.assertIsInstance(mapped, session_api.Admitted)
 
@@ -562,7 +562,7 @@ class LoopbackOwnerTests(AdmissionTestCase):
             outcome = session_api.handle(self.auth, session_api.HttpRequest(
                 method=method, path=path, headers=Headers(), peer="127.0.0.1",
                 request_host=("127.0.0.1", self.port), scheme="http", parse_origin=parse_request_origin,
-                read_json=lambda: {},
+                read_json=lambda _session: {},
             ))
             assert isinstance(outcome, session_api.Admitted), outcome
             return outcome
@@ -583,7 +583,7 @@ class LoopbackOwnerTests(AdmissionTestCase):
             return session_api.handle(self.auth, session_api.HttpRequest(
                 method="POST", path=path, headers=headers, peer="127.0.0.1",
                 request_host=("127.0.0.1", self.port), scheme="http", parse_origin=parse_request_origin,
-                read_json=lambda: {}, route_fences_epoch=route_fences_epoch,
+                read_json=lambda _session: {}, route_fences_epoch=route_fences_epoch,
             ))
 
         # The sync protocol looks up its ledger, then fences: the stale claim travels.

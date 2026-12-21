@@ -65,7 +65,7 @@ async function linearize(): Promise<void> {
     </PrksButton>
     <p id="prks-reindex-pdf-text-status" class="prks-settings-hint" aria-live="polite">{{ reindexStatus() }}</p>
   </section>
-  <section class="prks-settings-section prks-settings-section--sep" aria-labelledby="prks-settings-pdf-linearize-heading">
+  <section class="prks-settings-section" aria-labelledby="prks-settings-pdf-linearize-heading">
     <PrksSectionHeader id="prks-settings-pdf-linearize-heading">{{ t('settings.maintenance.linearize.heading') }}</PrksSectionHeader>
     <p class="prks-settings-hint">{{ t('settings.maintenance.linearize.hint') }}</p>
     <PrksButton

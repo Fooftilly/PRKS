@@ -139,6 +139,32 @@ describe('Processing queue page', () => {
       .toEqual([{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }])
     expect(docTypeOptions([{ value: 'book', label: 'Book' }, { label: 'x' }])).toEqual([{ value: 'book', label: 'Book' }])
   })
+
+  it('names a nested folder by its path, so equal titles stay apart', async () => {
+    const nodeModule = 'node:module'
+    const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
+      createRequire: (url: string) => (id: string) => unknown
+    }
+    createRequire(import.meta.url)('../../../../frontend/js/components/folders.js')
+    const rows = [
+      { id: 'n', title: 'North' },
+      { id: 's', title: 'South' },
+      { id: 'n-marsh', title: 'Marsh', parent_id: 'n' },
+      { id: 's-marsh', title: 'Marsh', parent_id: 's' },
+    ]
+    expect(folderOptions(rows)).toEqual([
+      { value: 'n-marsh', label: 'Marsh (North → Marsh)' },
+      { value: 's-marsh', label: 'Marsh (South → Marsh)' },
+      { value: 'n', label: 'North' },
+      { value: 's', label: 'South' },
+    ])
+    const labeler = vi.spyOn(window as unknown as { prksFolderRowLabeler: (all: unknown[]) => unknown }, 'prksFolderRowLabeler')
+    folderOptions(rows)
+    expect(labeler).toHaveBeenCalledTimes(1)
+    labeler.mockRestore()
+    delete (window as { prksFolderRowLabel?: unknown }).prksFolderRowLabel
+    delete (window as { prksFolderRowLabeler?: unknown }).prksFolderRowLabeler
+  })
 })
 
 describe('Processing queue leave probe', () => {
