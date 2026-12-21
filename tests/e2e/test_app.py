@@ -18066,7 +18066,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         row.wait_for()
         action = page.locator("#work-modal .prks-file-create-folder")
         action.wait_for()
-        # A permanent action column cost every result 36 px on small phones.
+        # The create action must not take a column from the results.
         right = action.evaluate("el => el.getBoundingClientRect().right")
         self.assertGreaterEqual(row.evaluate("el => el.getBoundingClientRect().right"), right - 1)
         search.press("Enter")

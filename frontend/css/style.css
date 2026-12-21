@@ -9740,8 +9740,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     grid-column: 1 / -1;
 }
 #work-modal .prks-file-create-folder.prks-btn--compact {
-    width: 44px;
-    min-height: 44px;
+    width: var(--control-height-md);
+    min-height: var(--control-height-md);
     padding: 0;
     color: var(--accent-text);
     background: var(--surface-muted);
@@ -9752,13 +9752,20 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 #work-modal .prks-file-create-folder:not(.prks-btn--compact) {
     justify-content: flex-start;
     width: 100%;
-    min-height: 44px;
     padding: var(--space-sm) var(--space-md);
     border-top: 1px solid var(--border);
     color: var(--accent-text);
     text-align: start;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    #work-modal .prks-file-create-folder {
+        min-height: 44px;
+    }
+    #work-modal .prks-file-create-folder.prks-btn--compact {
+        width: 44px;
+    }
 }
 #work-modal #work-folder-search:focus {
     scroll-margin-bottom: 7rem;

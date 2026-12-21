@@ -3,6 +3,7 @@ import { t } from '../../../i18n'
 import { computed, ref } from 'vue'
 import PrksButton from '../../../components/PrksButton.vue'
 import { folderTitleConflicts } from '../folder-rules'
+import { nameFilterKey } from '../../name-filter'
 import PrksIcon from '../../../components/PrksIcon.vue'
 import ParentOptionLabel from '../ParentOptionLabel.vue'
 import { ancestorPath, parentOptions, type ParentOption } from '../parent-options'
@@ -20,7 +21,7 @@ const selectedPath = ref('')
 const typedTitle = ref('')
 const canCreate = computed(() => {
   const title = typedTitle.value
-  return !!title && title.toLowerCase() !== t('createForms.newFile.uncategorized').toLowerCase()
+  return !!title && nameFilterKey(title) !== nameFilterKey(t('createForms.newFile.uncategorized'))
     && !folderTitleConflicts(title, state.folders.value, '')
 })
 const currentRow = ref<string | null>(null)
