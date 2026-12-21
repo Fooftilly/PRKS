@@ -24,8 +24,8 @@ from cryptography.x509.oid import NameOID
 
 from backend import server as server_module
 from backend.db import database as database_module
-from backend.db import migrate as migrate_module
 from backend.db import role_expiry as role_expiry_module
+from backend.db import tls_check
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.db.errors import DatabaseLoginRefusedError, DatabaseUnavailableError, unreachable_reason
@@ -423,7 +423,7 @@ class WatchTests(unittest.TestCase):
 class RefusedLoginTests(unittest.TestCase):
     def refuse(self, used_password: bool) -> MigrationError:
         error = psycopg.OperationalError("connection failed", pgconn=SimpleNamespace(used_password=used_password))  # type: ignore[arg-type]
-        with mock.patch.object(migrate_module.psycopg, "connect", side_effect=error):
+        with mock.patch.object(tls_check.CheckedConnection, "connect", side_effect=error):
             with self.assertRaises(MigrationError) as caught:
                 verify_schema("host=127.0.0.1 user=prks password=x dbname=prks")
         return caught.exception
@@ -439,7 +439,7 @@ class RefusedLoginTests(unittest.TestCase):
     def test_a_worker_waits_out_a_refusal_after_the_password(self) -> None:
         error = psycopg.OperationalError("connection failed", pgconn=SimpleNamespace(used_password=True))  # type: ignore[arg-type]
         db = SimpleNamespace(config=SimpleNamespace(conninfo="host=127.0.0.1 user=prks password=x dbname=prks"))
-        with mock.patch.object(migrate_module.psycopg, "connect", side_effect=error):
+        with mock.patch.object(tls_check.CheckedConnection, "connect", side_effect=error):
             with self.assertRaises(StartRefused) as caught:
                 worker_module._check_schema(db, SCHEMA_DIR)  # type: ignore[arg-type]
         self.assertTrue(caught.exception.retryable)

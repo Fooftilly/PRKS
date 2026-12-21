@@ -47,8 +47,11 @@ interface PrksClassicGlobals {
   /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */
   prksI18n?: import('./src/i18n/runtime').PrksI18nRuntime
   /** Shared NFC, whitespace and case folding from research-links.js, loaded before Vue. */
+  prksParseResearchMarkup: (text: string) => {
+    conceptRefs: { start: number; end: number; name: string }[]
+  }
   prksCanonicalConceptName: (text: string) => string
-  prksNormalizeConceptKey: (text: string) => string
+  prksNameFilterKey: (text: string) => string
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
@@ -273,6 +276,12 @@ interface PrksClassicGlobals {
     rows: unknown,
     options?: { tabId?: string },
   ) => string
+  prksFillFolderDetailTree?: (
+    ctx: unknown,
+    folder: unknown,
+    container: HTMLElement,
+    options?: { selectionOnly?: boolean; force?: boolean },
+  ) => Promise<void>
   prksCommitFolderDetailSurface?: (
     ctx: unknown,
     folder: unknown,

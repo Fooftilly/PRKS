@@ -13,7 +13,7 @@ const props = defineProps<{ intents: ProjectIntents }>()
 
 const editing = inject(projectEditingKey)
 const drafts = computed(() => editing?.recoveredDrafts() ?? [])
-const { copyText, result: copied } = useCopyFeedback()
+const { copyText, result: copied, message: copyMessage } = useCopyFeedback()
 
 function heading(draft: RecoveredDraft): string {
   if (draft.record.kind === 'link') return t('projects.stranded.linkTitle', { record: draft.title })
@@ -89,11 +89,10 @@ async function discard(draft: RecoveredDraft): Promise<void> {
           <PrksButton variant="quiet-danger" size="sm" data-prks-role="project-recovered-discard" @click="discard(draft)">
             {{ t('projects.stranded.discard') }}
           </PrksButton>
-          <span v-if="copied?.id === draft.draftId" class="meta-row" role="status">
-            {{ copied.ok ? t('common.status.copied') : t('common.status.copyFailed') }}
-          </span>
+          <span v-if="copied?.id === draft.draftId" class="meta-row">{{ copyMessage }}</span>
         </div>
       </li>
     </ul>
+    <p class="prks-sr-only" role="status">{{ copyMessage }}</p>
   </section>
 </template>

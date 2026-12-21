@@ -25,7 +25,7 @@ from unittest import mock
 
 import psycopg
 from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 import prks_app
 from backend.db.migrate import is_empty_database, migrate, verify_schema
@@ -158,6 +158,36 @@ class TestingResetTests(unittest.TestCase):
         with self.assertRaises(ResetRefused) as caught:
             run(self.conninfo, self.root, runtime_conninfo=self.runtime, stdin=io.StringIO(CONFIRM_WORD + "\n"), stdout=io.StringIO())
         self.assertEqual(caught.exception.reason, "no_terminal")
+        self.assert_untouched()
+
+    def test_a_refused_plan_read_is_one_control_refusal(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        owner = sql.Identifier(str(conninfo_to_dict(self.conninfo)["user"]))
+        with psycopg.connect(self.harness.admin_conninfo(self.name), autocommit=True) as conn:
+            conn.execute(sql.SQL("REVOKE SELECT ON prks.instance FROM {}").format(owner))
+            conn.execute(sql.SQL("GRANT SELECT (testing) ON prks.instance TO {}").format(owner))
+
+        def main_reset() -> None:
+            testing_reset.main_reset(self.conninfo, self.root, runtime_conninfo=self.runtime,
+                                     stdin=io.StringIO(), stdout=io.StringIO(), read=lambda: CONFIRM_WORD)
+
+        with mock.patch.object(security_events, "record") as record, \
+                contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
+            main_reset()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("Cannot read the testing database.", err.getvalue())
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED,
+                                       reason="database_privilege", actor=None, library=None)
+        self.comment(None)
+        try:
+            with mock.patch.object(security_events, "record") as record, \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                main_reset()
+            record.assert_not_called()
+        finally:
+            self.comment(self.mark)
         self.assert_untouched()
 
     def test_an_unmarked_database_is_refused(self) -> None:

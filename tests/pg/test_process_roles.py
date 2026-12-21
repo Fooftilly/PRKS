@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -24,6 +25,8 @@ from backend.storage.root_marker import StartState, lease_path
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Security events share stderr with JSON operational lines; an event has "event" as its second field.
+_EVENT_LINE = re.compile(r'\{"time":"[^"]*","event":')
 
 
 class MigrateRoleTests(RootPairingTestCase):
@@ -219,6 +222,82 @@ class CommandLineTests(RootPairingTestCase):
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertIn("refused to start", proc.stderr)
         self.assertNotIn(other, proc.stderr)
+
+    def test_a_refused_statement_of_a_role_start_is_one_control_refusal_on_stderr(self) -> None:
+        import json
+
+        import psycopg
+
+        owner, runtime = f'"{self.harness.owner}"', "prks_runtime"
+        refused = [("control.refused", "refused", "database_privilege")]
+        # (label, role, admin statements, exit status, message, events)
+        cases = (
+            ("ledger read", "migrate", [f"REVOKE SELECT ON prks.schema_migrations FROM {owner}"], 1,
+             "Creating prks.schema_migrations failed.", refused),
+            ("start generation write", "migrate", [f"REVOKE UPDATE ON prks.instance FROM {owner}"], 1,
+             "Cannot record the start generation.", refused),
+            ("setup state read", "migrate", [f"REVOKE SELECT ON prks.instance FROM {owner}",
+                                             f"GRANT SELECT (testing) ON prks.instance TO {owner}"], 1,
+             "the database cannot be reached.", refused),
+            ("migrate testing check", "migrate", [f"REVOKE SELECT ON prks.instance FROM {owner}"], 2,
+             "Could not check that the database is a testing database.", refused),
+            ("worker testing check", "worker", [f"REVOKE SELECT ON prks.instance FROM {runtime}"], 2,
+             "Could not check that the database is a testing database.", refused),
+            ("non-testing instance", "worker", ["UPDATE prks.instance SET testing = false"], 2,
+             "holds a non-testing PRKS instance", []),
+        )
+        for label, role, statements, status, message, expected in cases:
+            with self.subTest(label):
+                name = self.database()
+                root = self.new_root(label.replace(" ", "-"))
+                self.bootstrap(name, root)
+                self.close(name)
+                log = os.path.join(root, "prks-security.log")
+                before = os.path.getsize(log) if os.path.exists(log) else None
+                with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as admin:
+                    for statement in statements:
+                        admin.execute(statement.encode())
+                conninfo = self.harness.owner_conninfo(name) if role == "migrate" else self.harness.conninfo(name)
+                proc = self.prks_app(role, "--testing", "--storage-root", root, conninfo=conninfo)
+                self.assertEqual(proc.returncode, status, proc.stderr)
+                self.assertIn(message, proc.stderr)
+                events = [json.loads(line) for line in proc.stderr.splitlines() if _EVENT_LINE.match(line)]
+                self.assertEqual([(e["event"], e["outcome"], e["reason"]) for e in events], expected)
+                self.assertTrue(all(e["process"] == role for e in events))
+                self.assertEqual(os.path.getsize(log) if os.path.exists(log) else None, before)
+
+    def test_a_refused_setup_check_of_storage_choose_is_one_control_refusal_on_stderr(self) -> None:
+        import json
+
+        import psycopg
+
+        from backend.storage.bootstrap_config import BootstrapConfigStore, expect_absent
+
+        name = self.harness.create_database("choose", empty=False)
+        self.addCleanup(self._drop, name)
+        with psycopg.connect(self.harness.admin_conninfo(name), autocommit=True) as admin:
+            admin.execute(b"REVOKE SELECT ON prks.instance FROM prks_runtime")
+        unreachable = "postgresql://nobody@127.0.0.1:1/none?connect_timeout=2"
+        for label, conninfo, expected in (
+            ("refused", self.harness.conninfo(name), [("control.refused", "refused", "database_privilege")]),
+            ("unreachable", unreachable, []),
+        ):
+            with self.subTest(label):
+                config_file = os.path.join(self.tmp, f"{label}.json")
+                BootstrapConfigStore(config_file).compare_and_set(
+                    expect=expect_absent(), local_root=self.new_root(f"{label}-lib"))
+                target = os.path.join(self.tmp, f"{label}-chosen")
+                env = {**self.environment(conninfo), "HOME": self.tmp, "PRKS_CONFIG_FILE": config_file}
+                proc = subprocess.run(
+                    [sys.executable, "prks_app.py", "storage", "choose", target],
+                    cwd=_PROJECT_DIR, env=env, capture_output=True, text=True, timeout=120,
+                )
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertIn("PRKS could not read its database", proc.stderr)
+                events = [json.loads(line) for line in proc.stderr.splitlines() if _EVENT_LINE.match(line)]
+                self.assertEqual([(e["event"], e["outcome"], e["reason"]) for e in events], expected)
+                self.assertTrue(all(e["process"] == "storage" for e in events))
+                self.assertFalse(os.path.exists(target))
 
     def test_worker_bumps_on_the_selected_root_and_stops_on_sigterm(self) -> None:
         name = self.database()

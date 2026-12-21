@@ -204,7 +204,7 @@ describe('Passages in the Work panel', () => {
     const view = open()
     await flushPromises()
     await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
-    await view.get('input').setValue('Mine')
+    await view.get('.prks-work-passages__edit input').setValue('Mine')
     state.server = null
     state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
     await flushPromises()
@@ -212,7 +212,7 @@ describe('Passages in the Work panel', () => {
     expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(3)
     expect(view.text()).toContain('waiting words')
     expect(view.text()).toContain('PRKS could not read the saved Passages.')
-    expect((view.get('input').element as HTMLInputElement).value).toBe('Mine')
+    expect((view.get('.prks-work-passages__edit input').element as HTMLInputElement).value).toBe('Mine')
     state.server = [row({ title: 'Old' })]
     state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
     await flushPromises()
@@ -268,12 +268,12 @@ describe('Passages in the Work panel', () => {
     const view = open()
     await flushPromises()
     await view.get('button[aria-label="Edit the title of Old"]').trigger('click')
-    await view.get('input').setValue('Mine')
+    await view.get('.prks-work-passages__edit input').setValue('Mine')
     state.server = [row({ id: 'PS-2', title: 'Two' }), row({ id: 'PS-3' })]
     state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
     await flushPromises()
     await view.get('button[aria-label="Edit the title of Two"]').trigger('click')
-    await view.get('input').setValue('Second')
+    await view.get('.prks-work-passages__edit input').setValue('Second')
     state.server = [row({ id: 'PS-3' })]
     state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
     await flushPromises()
@@ -507,10 +507,13 @@ describe('Passages in the Work panel', () => {
     window.prksCopyTextToClipboard = copy
     const view = open('')
     await flushPromises()
+    const status = view.findAll('[role="status"]').at(-1)!.element
+    expect(status.textContent).toBe('')
     await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
     await flushPromises()
     expect(copy).toHaveBeenCalledWith(quote)
     expect(view.text()).toContain('Text copied.')
+    expect(status.isConnected && status.textContent).toBe('Text copied.')
     copy.mockRejectedValueOnce(new Error('refused'))
     await view.get('[data-prks-role="work-passage-refused-copy"]').trigger('click')
     await flushPromises()
@@ -646,7 +649,7 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     await view.get('button[aria-label^="Go to the page of the Passage “the quoted text”"]').trigger('click')
     expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 5, expect.any(Object))
-    expect(view.find('[role="status"]').exists()).toBe(false)
+    expect(view.findAll('[role="status"]').map((status) => status.text()).filter(Boolean)).toEqual([])
   })
 
   it('offers the page only for a Passage of the file the reader shows', async () => {
@@ -836,11 +839,90 @@ describe('Passages in the Work panel', () => {
     const view = open()
     await flushPromises()
     const [long, short] = view.findAll('[data-prks-role="work-passage"]')
-    expect(long.get('blockquote').text().length).toBeLessThan(300)
+    expect(long.get('.passage-quote__preview').text().length).toBeLessThan(300)
     const whole = long.get('details')
     expect(whole.get('summary').text()).toBe('Show the whole quote')
     expect((whole.get('[data-prks-role="whole-quote"]').element as HTMLElement).textContent).toBe(quote)
     expect(short.find('details').exists()).toBe(false)
+  })
+
+  it('finds literal text beyond previews, current page labels and titles in this Work only', async () => {
+    world([
+      row({ title: 'Creeks', quote: 'word '.repeat(75) + 'Oyster\nbeds (A)' }),
+      row({ id: 'PS-2', title: 'Fieldwork', current_page_label_start: 'B-22', current_page_label_end: 'B-22' }),
+      row({ id: 'PS-3', title: 'Notes' }),
+      row({ id: 'PS-4', title: 'Spread', page_index_start: 1, page_index_end: 2, page_label_start: '', page_label_end: 'C-7' }),
+    ])
+    const view = open()
+    await flushPromises()
+    const search = view.get('input[type="search"]')
+    const results = () => view.findAll('[data-prks-role="work-passage"]')
+    await search.setValue(' oyster beds (a) ')
+    expect(results()).toHaveLength(1)
+    expect(view.get('.passage-quote__preview mark').text()).toBe('Oyster beds (A)')
+    expect(view.get('[data-prks-role="whole-quote"] mark').text()).toBe('Oyster\nbeds (A)')
+    await search.setValue('b-22')
+    expect(results()).toHaveLength(1)
+    expect(results()[0].text()).toContain('Fieldwork')
+    window.prksShowWorkPdfPage = vi.fn(() => true)
+    await search.trigger('keydown', { key: 'Enter' })
+    expect(window.prksShowWorkPdfPage).toHaveBeenCalledOnce()
+    await search.setValue('o')
+    await search.trigger('keydown', { key: 'Enter' })
+    expect(window.prksShowWorkPdfPage).toHaveBeenCalledOnce()
+    await search.setValue('c-7')
+    expect(results()).toHaveLength(1)
+    expect(results()[0].text()).toContain('Spread')
+    await search.setValue('.*')
+    expect(results()).toHaveLength(0)
+    await search.trigger('keydown', { key: 'Escape' })
+    expect(results()).toHaveLength(4)
+    await search.setValue('creeks')
+    await view.get('button[aria-label="Edit the title of Creeks"]').trigger('click')
+    await flushPromises()
+    const input = view.get('.prks-work-passages__edit input')
+    await input.setValue('Unsaved')
+    await search.setValue('Notes')
+    expect(results()).toHaveLength(2)
+    expect((input.element as HTMLInputElement).value).toBe('Unsaved')
+    await view.setProps({ workId: 'W-2' })
+    await flushPromises()
+    expect(view.find('input[type="search"]').exists() && (view.get('input[type="search"]').element as HTMLInputElement).value).toBeFalsy()
+  })
+
+  it('keeps the focused search field when a change elsewhere leaves fewer than three Passages', async () => {
+    const state = world([row({ title: 'Creeks' }), row({ id: 'PS-2', title: 'Fieldwork' }), row({ id: 'PS-3', title: 'Notes' })])
+    const view = open()
+    await flushPromises()
+    const search = view.get('input[type="search"]')
+    ;(search.element as HTMLInputElement).focus()
+    await search.setValue('notes')
+    state.server = [row({ title: 'Creeks' }), row({ id: 'PS-3', title: 'Notes' })]
+    state.wake({ relayed: { acknowledged: true, op: { entity_type: 'passage' } } })
+    await flushPromises()
+    await search.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(2)
+    expect(document.activeElement).toBe(view.find('input[type="search"]').element)
+    view.unmount()
+  })
+
+  it('copies the original quote from its preview and reports a failed retry', async () => {
+    const quote = 'Opening line\n' + 'word '.repeat(90) + 'end'
+    world([row({ quote, title: 'Creeks' })])
+    const view = open()
+    await flushPromises()
+    const write = vi.fn(async () => undefined)
+    window.prksCopyTextToClipboard = write
+    const button = view.get('[data-prks-role="copy-quote"]')
+    await button.trigger('click')
+    await flushPromises()
+    expect(write).toHaveBeenCalledWith(quote)
+    expect(view.text()).toContain('Copied')
+    delete window.prksCopyTextToClipboard
+    await button.trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('Copy failed')
   })
 
   it('asks before a changed title gives way to the editor of another Passage', async () => {
@@ -1044,6 +1126,33 @@ describe('Passages in the Work panel', () => {
       row({ id: 'PS-2', title: 'Right', quote: 'the right text', corrects_passage_id: 'PS-1', page_index_start: 6 }),
     ]
 
+    it('selects and clears all links without moving anything until confirmation', async () => {
+      world(corrected())
+      const links = [reference('1', 'Estuary'), reference('2', 'Coast'), reference('3', 'Marsh')]
+      vi.mocked(passageLinks).mockResolvedValue(links)
+      const view = open()
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
+      await flushPromises()
+      const all = view.get('[data-prks-role="toggle-links"]')
+      const confirm = view.get('[data-prks-role="work-passage-move-confirm"]')
+      const choices = view.findAll('[data-prks-role="work-passage-move-choice"] input')
+      await choices[1].setValue(true)
+      expect(view.text()).toContain('1 selected')
+      await all.trigger('click')
+      expect(view.text()).toContain('3 selected')
+      expect(all.text()).toBe('Clear all links')
+      await all.trigger('click')
+      expect(confirm.attributes('disabled')).toBeDefined()
+      expect(view.text()).toContain('0 selected')
+      await all.trigger('click')
+      await choices[1].setValue(false)
+      expect(moveLinksToCorrection).not.toHaveBeenCalled()
+      await confirm.trigger('click')
+      await flushPromises()
+      expect(moveLinksToCorrection).toHaveBeenCalledWith([links[0], links[2]], 'PS-2', expect.anything())
+    })
+
     it('moves only the links the researcher chose, after the confirmation', async () => {
       world(corrected())
       const links = [reference('RL-1', 'Benjamin'), reference('RL-2', 'Kafka', 'Said?')]
@@ -1129,6 +1238,33 @@ describe('Passages in the Work panel', () => {
       await flushPromises()
       expect(view.text()).toContain(
         'None of the chosen links moved. This Research Project is being deleted, so it cannot be moved.')
+    })
+
+    it('keeps the outcome of a move on screen while a search hides its Passage', async () => {
+      world([...corrected(), row({ id: 'PS-3', title: 'Other', quote: 'another text' })])
+      const view = open()
+      await flushPromises()
+      const search = view.get('input[type="search"]')
+      const action = view.get('[data-prks-role="work-passage-move-links"]')
+      let read: (links: ProjectReference[]) => void = () => undefined
+      vi.mocked(passageLinks).mockImplementationOnce(() => new Promise((resolve) => { read = resolve }))
+      await action.trigger('click')
+      await search.setValue('other')
+      read([])
+      await flushPromises()
+      expect(view.text()).toContain('No Research Project links to this Passage.')
+      await search.setValue('another')
+      expect(view.findAll('[data-prks-role="work-passage"]')).toHaveLength(1)
+      expect(view.text()).not.toContain('No Research Project links to this Passage.')
+      await search.setValue('')
+      vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin')])
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
+      await flushPromises()
+      await view.get('[data-prks-role="work-passage-move-choice"] input').setValue(true)
+      await search.setValue('other')
+      await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')
+      await flushPromises()
+      expect(view.text()).toContain('1 Research Project link moves to the correction.')
     })
 
     it('asks which correction takes the links when the Passage has several', async () => {
