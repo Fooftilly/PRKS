@@ -1,3 +1,4 @@
+import '../../../../../frontend/js/research-links.js'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createNewFileState, NEW_FILE_STATE } from './state'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { useEventListener } from '@vueuse/core'
-import { computed, inject, ref } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
@@ -27,6 +27,7 @@ const props = defineProps<{
   overlayRevision: number
 }>()
 
+const emit = defineEmits<{ retry: []; clear: [] }>()
 const intents = inject(folderLibraryIntentsKey)
 const collectionEl = ref<HTMLElement | null>(null)
 
@@ -51,6 +52,25 @@ const collectionClass = computed(() => {
 })
 
 const waitingFirstFetch = computed(() => props.loading && !props.works)
+
+const retryButton = ref<InstanceType<typeof PrksButton> | null>(null)
+let retried = false
+function retry(): void {
+  retried = true
+  emit('retry')
+}
+// Retry hides while it loads; put keyboard focus back on it, or on the list once it loads.
+watch(
+  () => props.loading,
+  (loading) => {
+    if (loading || !retried) return
+    retried = false
+    if (document.activeElement && document.activeElement !== document.body) return
+    if (retryButton.value) retryButton.value.focus()
+    else collectionEl.value?.focus()
+  },
+  { flush: 'post' },
+)
 
 function cardContext(work: RecentlyAddedWork): PrksWorkCardOptions {
   const date = recentlyAddedDateLabel(work.created_at)
@@ -84,18 +104,31 @@ defineExpose({ releaseThumbs: () => release() })
       id="prks-folder-library-recently-added"
       ref="collectionEl"
       :class="collectionClass"
+      tabindex="-1"
     >
-      <PrksInlineMessage v-if="unavailable">{{ t('folders.recent.unavailable') }}</PrksInlineMessage>
-      <template v-else-if="!waitingFirstFetch">
+      <div v-if="unavailable || waitingFirstFetch" class="added-feedback">
+        <PrksInlineMessage status>{{ loading ? t('common.status.loading') : t('folders.recent.unavailable') }}</PrksInlineMessage>
+        <PrksButton
+          v-if="unavailable && !loading"
+          ref="retryButton"
+          icon="rotate-ccw"
+          data-prks-role="added-retry"
+          @click="retry"
+        >{{ t('common.action.retry') }}</PrksButton>
+      </div>
+      <template v-else>
         <PrksWorkCard
           v-for="work in filtered"
           :key="String(work.id ?? '')"
           :work="work"
           :options="workCardThumbOptions(offlineCached, cardContext(work))"
         />
-        <PrksInlineMessage v-if="!filtered.length && filterQuery.trim()">
-          {{ t('folders.recent.noMatch') }}
-        </PrksInlineMessage>
+        <div v-if="!filtered.length && filterQuery.trim()" class="added-feedback">
+          <PrksInlineMessage status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+          <PrksButton icon="x" data-prks-role="added-clear" @click="emit('clear')">
+            {{ t('common.clearSearch') }}
+          </PrksButton>
+        </div>
         <div v-else-if="!filtered.length" class="prks-folder-tree__empty-state">
           <PrksInlineMessage>{{ t('folders.recent.empty') }}</PrksInlineMessage>
           <p class="prks-folder-tree__empty-hint">
@@ -113,3 +146,20 @@ defineExpose({ releaseThumbs: () => release() })
     </div>
   </div>
 </template>
+
+<style scoped>
+.added-feedback {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: var(--space-sm);
+  min-height: 5rem;
+  padding-block: var(--space-sm);
+}
+.added-feedback .prks-inline-message { margin: 0; }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .added-feedback .prks-btn { min-height: 44px; }
+}
+</style>

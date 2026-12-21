@@ -140,7 +140,7 @@ class SessionFlowTests(HttpAuthTestCase):
         self.serve(tls=True)
         res = self.sign_in()
         self.assertEqual(res.status, 200, res.raw)
-        self.assertEqual(res.header("Strict-Transport-Security"), ["max-age=31536000"])
+        self.assertEqual(res.header("Strict-Transport-Security"), ["max-age=31536000; includeSubDomains"])
         session = self.assert_cookie(res, "__Host-prks_session", "/", secure=True)
         self.assert_cookie(res, "__Host-prks_login_device", "/", secure=True)
         cookies = {"__Host-prks_session": session["value"]}
