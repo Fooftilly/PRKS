@@ -13249,8 +13249,8 @@ button.tag-add-shell__icon:focus-visible {
 }
 
 .prks-research-picker__close {
-    flex: 0 0 44px;
-    height: 44px;
+    flex: 0 0 var(--control-height-md);
+    height: var(--control-height-md);
     font-size: 1.25rem;
 }
 
@@ -13267,8 +13267,8 @@ button.tag-add-shell__icon:focus-visible {
 }
 
 .prks-research-picker__clear {
-    width: 44px;
-    height: 44px;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
 }
 
 .prks-research-picker__clear[hidden] {
@@ -13277,13 +13277,10 @@ button.tag-add-shell__icon:focus-visible {
 
 .prks-research-picker__q {
     width: 100%;
-    min-height: 44px;
-    font-size: max(1rem, 16px);
 }
 
 .prks-research-picker__list .prks-research-picker__item {
     flex-shrink: 0;
-    min-height: 44px;
     align-items: center;
     padding-block: var(--space-sm);
     overflow-wrap: anywhere;
@@ -13291,6 +13288,27 @@ button.tag-add-shell__icon:focus-visible {
 
 .prks-research-picker__item:focus-visible {
     outline-offset: -2px;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-research-picker__close {
+        flex-basis: 44px;
+        height: 44px;
+    }
+
+    .prks-research-picker__clear {
+        width: 44px;
+        height: 44px;
+    }
+
+    .prks-research-picker__q {
+        min-height: 44px;
+        font-size: max(1rem, 16px);
+    }
+
+    .prks-research-picker__list .prks-research-picker__item {
+        min-height: 44px;
+    }
 }
 
 .prks-picker-choice {
@@ -13350,7 +13368,7 @@ button.tag-add-shell__icon:focus-visible {
 }
 
 .prks-research-picker__default > .prks-icon {
-    color: var(--accent);
+    color: var(--accent-text);
     flex-shrink: 0;
 }
 

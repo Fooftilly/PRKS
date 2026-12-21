@@ -161,6 +161,13 @@ class PassageViewerTests(unittest.TestCase):
             const search = dialog.querySelector('input[type="search"]').getBoundingClientRect()
             return quote.height > 0 && quote.bottom <= search.top && Math.abs(quote.left - search.left) < 1
         }"""))
+        search = picker.get_by_role("searchbox")
+        status = picker.get_by_role("status")
+        search.fill("zz no such project")
+        self.assertTrue(status.text_content())
+        self.assertEqual(status.text_content(), picker.locator(".prks-research-picker__list").text_content())
+        search.fill("")
+        self.assertEqual(status.text_content(), "")
         picker.locator(".prks-research-picker__item", has_text="Late style").click()
         page.locator(_ROW).wait_for()
         wait_for_async(page, """() => prksSync.store.listOperations()
