@@ -155,7 +155,11 @@ describe('Research Projects session', () => {
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
     await flush()
 
-    expect(el.querySelector('[data-prks-project-link="RL-1"] .prks-project-link__title')?.textContent).toBe('Unnamed person')
+    const row = el.querySelector('[data-prks-project-link="RL-1"]')!
+    expect(row.querySelector('.prks-project-link__title')?.textContent).toBe('Unnamed person')
+    expect(row.querySelector('.prks-project-link__kind')).toBeNull()
+    expect(row.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Unnamed person')
+    expect(row.querySelector('[data-prks-role="project-link-remove"]')?.getAttribute('title')).toBe('Remove link')
   })
 
   it('tells why a title or question of spaces only is not saved', async () => {

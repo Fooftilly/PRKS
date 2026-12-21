@@ -14084,8 +14084,7 @@ button.prks-research-row {
     padding: var(--space-xs) 0;
 }
 
-.prks-project-question__head,
-.prks-project-link__head {
+.prks-project-question__head {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -14139,6 +14138,40 @@ button.prks-research-row {
     gap: var(--space-xs);
 }
 
+.prks-project-link {
+    container: project-link / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-xs);
+}
+
+.prks-project-link + .prks-project-link {
+    border-block-start: 1px solid var(--border);
+    padding-block-start: var(--space-sm);
+}
+
+.prks-project-link__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-sm);
+    align-items: start;
+}
+
+.prks-project-link__identity {
+    display: grid;
+    gap: var(--space-xs);
+    align-self: center;
+    overflow-wrap: anywhere;
+}
+
+.prks-project-link__actions {
+    justify-content: flex-end;
+}
+
+@container project-link (max-width: 15rem) {
+    .prks-project-link__head { grid-template-columns: minmax(0, 1fr); }
+}
+
 .prks-project-link__title {
     color: var(--text-primary);
     font-weight: var(--weight-semibold);
@@ -14154,8 +14187,7 @@ a.prks-project-link__title:focus-visible {
 }
 
 .prks-project-link__kind {
-    flex: 1 1 auto;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
     font-size: var(--text-sm);
 }
 
