@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
+import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import localStoreSource from '../../../../frontend/js/local-store.js?raw'
 import { CREATE_FORM_MODAL_IDS } from './types'

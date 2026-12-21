@@ -354,6 +354,7 @@ export interface MessageParams {
   'concepts.row.subconcepts': { count: number }
   'concepts.row.topLevel': never
   'createForms.folder.assignFailed': never
+  'createForms.folder.clearParent': never
   'createForms.folder.createFailed': never
   'createForms.folder.creating': never
   'createForms.folder.fallbackName': never
@@ -366,6 +367,7 @@ export interface MessageParams {
   'createForms.folder.save': never
   'createForms.folder.titleConflict': never
   'createForms.folder.titlePlaceholder': never
+  'createForms.group.clearParent': never
   'createForms.group.createFailed': never
   'createForms.group.createRow': { name: string | number }
   'createForms.group.creating': never

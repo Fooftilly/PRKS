@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import { CREATE_FORM_MODAL_IDS } from './types'
 import {
@@ -221,6 +222,29 @@ describe('create form keyboard completion', () => {
     expect(input('group-name').value).toBe('')
   })
 
+  it('puts exact folder names before other title and path hits even after the row limit', async () => {
+    install()
+    const w = stubs()
+    w.fetchFolders = async () => [
+      { id: 'west', title: 'West' },
+      { id: 'nested', title: 'Water', parent_id: 'survey' },
+      ...Array.from({ length: 85 }, (_, i) => ({ id: String(i), title: `Field survey ${i}` })),
+      { id: 'methods', title: 'Survey methods' },
+      { id: 'survey', title: 'Survey', parent_id: 'west' },
+    ]
+    show('folder-modal')
+    const search = input('folder-parent-search')
+    type(search, ' SURVEY ')
+    await flush()
+    const rows = document.querySelectorAll('#folder-parent-results .result-item')
+    expect(rows).toHaveLength(80)
+    expect(rows[0].querySelector('strong')?.textContent).toBe('Survey')
+    expect(rows[0].querySelector('.prks-parent-option__path')?.textContent).toBe('West')
+    expect(rows[1].textContent).toBe('Survey methods')
+    key(search, 'Enter')
+    expect(input('folder-parent-id').value).toBe('survey')
+  })
+
   it('picks a parent folder with ArrowDown and Enter, and refuses an unpicked query (#467)', async () => {
     install()
     const w = stubs()
@@ -267,6 +291,83 @@ describe('create form keyboard completion', () => {
     document.getElementById('save-folder-btn')?.click()
     await flush()
     expect(parents).toEqual(['F-S'])
+  })
+
+  it('keeps a dismissed group list closed on load and ranks exact names ahead of partial hits', async () => {
+    install()
+    const w = stubs()
+    type Group = { id: string; name: string; parent_id?: string }
+    let finish!: (rows: Group[]) => void
+    const pending = new Promise<Group[]>(resolve => { finish = resolve })
+    w.prksEnsureAllGroupsCache = () => pending
+    show('group-modal')
+    const search = input('group-parent-search')
+    type(search, 'survey')
+    await flush()
+    expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
+    expect(dismissDialogInnerLayer('group-modal')).toBe(true)
+    finish([{ id: 'coast', name: 'Field surveys' }, { id: 's', name: 'Survey', parent_id: 'coast' }, { id: 'st', name: 'Straße' }])
+    await flush()
+    expect(dismissDialogInnerLayer('group-modal')).toBe(false)
+    type(search, 'Survey')
+    await flush()
+    expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
+    expect(document.querySelector('#group-parent-results .prks-parent-option__path')?.textContent).toBe('Field surveys')
+    key(search, 'Enter')
+    expect(input('group-parent-id').value).toBe('s')
+    type(search, 'STRASSE')
+    await flush()
+    expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
+  })
+
+  it('clears a nested folder, rechecks top-level duplicates and keeps the draft', async () => {
+    install()
+    const w = stubs()
+    w.fetchFolders = async () => [
+      { id: 'west', title: 'West' },
+      { id: 's', title: 'Survey', parent_id: 'west' },
+    ]
+    show('folder-modal')
+    await flush()
+    type(input('folder-title'), 'West')
+    const search = input('folder-parent-search')
+    type(search, 'sur')
+    await flush()
+    key(search, 'Enter')
+    await flush()
+    expect(search.value).toBe('Survey')
+    expect(document.getElementById('folder-parent-search-help')?.textContent).toBe('West')
+    const save = document.getElementById('save-folder-btn') as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    document.querySelector<HTMLButtonElement>('#folder-modal .prks-parent-clear')?.click()
+    await flush()
+    expect(search.value).toBe('')
+    expect(input('folder-parent-id').value).toBe('')
+    expect(input('folder-title').value).toBe('West')
+    expect(save.disabled).toBe(true)
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('forgets an explicit new parent group when cleared, even if the same query is retyped', async () => {
+    install()
+    const w = stubs()
+    w.prksEnsureAllGroupsCache = async () => []
+    show('group-modal')
+    await flush()
+    type(input('group-name'), 'Team')
+    const search = input('group-parent-search')
+    type(search, 'Survey')
+    await flush()
+    key(search, 'Enter')
+    await flush()
+    document.querySelector<HTMLButtonElement>('#group-modal .prks-parent-clear')?.click()
+    await flush()
+    expect(search.value).toBe('')
+    expect(document.activeElement).toBe(search)
+    type(search, 'Survey')
+    document.getElementById('save-group-btn')?.click()
+    await flush()
+    expect(document.getElementById('group-parent-search-error')?.textContent).toContain('Pick a parent group')
   })
 
   it('offers an explicit Create group row and refuses an unpicked parent query (#467)', async () => {

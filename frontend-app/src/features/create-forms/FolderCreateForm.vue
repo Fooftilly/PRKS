@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import ParentOptionLabel from './ParentOptionLabel.vue'
+import { parentOptions, type ParentOption } from './parent-options'
+import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import { t } from '../../i18n'
 import { useDialogLifecycle, type DialogOpening } from '../../modal/dialogs'
@@ -13,7 +16,6 @@ import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInitialField
 
 interface FolderWindow {
   fetchFolders?: () => Promise<FolderTitleRow[] | null>
-  prksFolderRowLabeler?: (all: FolderTitleRow[]) => (folder: FolderTitleRow) => string
   createFolder?: (title: string, description: string, options: { parent_id: string | null }) => Promise<string>
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
@@ -22,11 +24,12 @@ interface FolderWindow {
 
 const folderError = ref<string | null>(null)
 const descriptionError = ref<string | null>(null)
+const parentPath = ref('')
 const parentError = ref<string | null>(null)
 const folderBusy = ref(false)
 const folderBlocked = ref(false)
 const folderLabel = computed(() => (folderBusy.value ? t('createForms.folder.creating') : t('createForms.folder.save')))
-const parentRows = ref<Array<{ id: string; label: string }>>([])
+const parentRows = ref<ParentOption<FolderTitleRow>[]>([])
 const { hidden: parentHidden, open: parentOpen, show: showParent, hide: hideParent, hideNow: hideParentNow } =
   useComboboxPanel()
 
@@ -48,12 +51,6 @@ function readDraft(): FolderDraft {
     description: fieldValue('folder-description'),
     parentId: fieldValue('folder-parent-id'),
   }
-}
-
-function rowLabeler(): (folder: FolderTitleRow) => string {
-  const labeler = runtime().prksFolderRowLabeler
-  if (typeof labeler === 'function') return labeler(folders)
-  return (folder) => String(folder.title || t('createForms.folder.fallbackName'))
 }
 
 function applyChrome(): void {
@@ -78,16 +75,9 @@ function applyChrome(): void {
 }
 
 function renderParents(): void {
-  const query = fieldValue('folder-parent-search').trim().toLowerCase()
-  const rowLabel = rowLabeler()
-  const filtered = folders.filter((folder) => {
-    const label = rowLabel(folder)
-    return !query || label.toLowerCase().includes(query) || String(folder.title || '').toLowerCase().includes(query)
-  })
-  parentRows.value = filtered.slice(0, 80).map((folder) => ({
-    id: String(folder.id || ''),
-    label: rowLabel(folder),
-  }))
+  parentRows.value = parentOptions(folders, fieldValue('folder-parent-search'), folder =>
+    String(folder.title || t('createForms.folder.fallbackName')),
+  )
   showParent()
   markComboboxRendered('folder-parent-search', nextTick())
 }
@@ -115,7 +105,15 @@ function onParentFocus(): void {
   renderParents()
 }
 
+function clearParent(): void {
+  cancelBlurCollapse()
+  setFieldValue('folder-parent-search', '')
+  focusField('folder-parent-search')
+  onParentInput()
+}
+
 function onParentInput(): void {
+  parentPath.value = ''
   parentError.value = null
   setFieldValue('folder-parent-id', '')
   renderParents()
@@ -140,21 +138,28 @@ function onParentBlur(): void {
   parentError.value = parentNotPicked() ? t('createForms.folder.parentNotPicked') : null
 }
 
-function pickParent(row: { id: string; label: string }): void {
-  setFieldValue('folder-parent-id', row.id)
-  setFieldValue('folder-parent-search', row.label)
+function pickParent(row: ParentOption<FolderTitleRow>): void {
+  setFieldValue('folder-parent-id', String(row.item.id || ''))
+  setFieldValue('folder-parent-search', row.name)
+  parentPath.value = row.path
   parentError.value = null
   hideParentNow()
   applyChrome()
 }
 
+let validationEpoch = 0
+
 async function refreshValidation(): Promise<void> {
+  const epoch = ++validationEpoch
   try {
     const rows = await runtime().fetchFolders?.()
+    if (epoch !== validationEpoch) return
     folders = Array.isArray(rows) ? rows : []
   } catch {
+    if (epoch !== validationEpoch) return
     folders = []
   }
+  if (parentOpen.value) renderParents()
   applyChrome()
 }
 
@@ -216,6 +221,9 @@ function focusInitial(): void {
 
 /** A closed dialog drops its draft, so the next New Folder starts blank (#373). */
 function resetFields(): void {
+  parentPath.value = ''
+  validationEpoch += 1
+  cancelBlurCollapse()
   setFieldValue('folder-title', '')
   setFieldValue('folder-description', '')
   setFieldValue('folder-parent-search', '')
@@ -265,6 +273,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  validationEpoch += 1
   cancelBlurCollapse()
   if (window.prksRefreshFolderModalValidation === refreshValidation) delete window.prksRefreshFolderModalValidation
 })
@@ -288,7 +297,7 @@ onBeforeUnmount(() => {
       v-slot="{ labelledBy, describedBy }"
       :label="t('createForms.folder.parent')"
       for-id="folder-parent-search"
-      :help="t('createForms.folder.parentHelp')"
+      :help="parentPath || t('createForms.folder.parentHelp')"
       :error="parentError"
     >
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
@@ -305,9 +314,18 @@ onBeforeUnmount(() => {
             :aria-describedby="describedBy"
             :aria-invalid="parentError ? 'true' : undefined"
             @focus="onParentFocus"
+            @click="!parentOpen && onParentFocus()"
             @input="onParentInput"
             @blur="onParentBlur"
           >
+          <PrksButton
+            class="prks-parent-clear"
+            variant="ghost"
+            icon="x"
+            :compact-label="t('createForms.folder.clearParent')"
+            @mousedown.prevent
+            @click="clearParent"
+          />
         </div>
         <input id="folder-parent-id" type="hidden">
         <div
@@ -318,10 +336,12 @@ onBeforeUnmount(() => {
           <div v-if="parentRows.length === 0" class="result-item no-results">{{ t('createForms.folder.noResults') }}</div>
           <div
             v-for="row in parentRows"
-            :key="row.id"
+            :key="row.item.id"
             class="result-item"
             @mousedown.left.prevent="pickParent(row)"
-          >{{ row.label }}</div>
+          >
+            <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
+          </div>
         </div>
       </div>
     </PrksField>
