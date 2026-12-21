@@ -591,7 +591,7 @@ watch(
   .argument-sources [data-field="pages"] { grid-column: 2 / -1; }
 }
 @media (max-width: 900px), (any-pointer: coarse) {
-  .argument-sources [data-remove] { min-width: 44px; }
+  .argument-relations [data-remove] { min-width: 44px; }
   .argument-sources [data-field="pages"] { font-size: max(1rem, 16px); }
 }
 </style>
