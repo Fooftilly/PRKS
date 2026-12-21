@@ -189,7 +189,7 @@ class ReadTests(unittest.TestCase):
 
     def test_every_source_job_exists_and_runs_a_script_that_emits_usage(self):
         emitters = ("review_gate.py", "integration_freshness.py", "master_ci.py", "sonar_coverage_source.py",
-                    "scheduled_report.py")
+                    "scheduled_report.py", "ci_stats.py")
         for source in api_usage.SOURCES:
             flow = yaml.safe_load((ROOT / ".github/workflows" / source.workflow).read_text(encoding="utf-8"))
             jobs = {job.get("name"): job for job in flow["jobs"].values()}

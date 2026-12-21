@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onMounted, ref, type ShallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ShallowRef } from 'vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 
@@ -17,11 +18,204 @@ const emit = defineEmits<{
 
 const recoveryView = computed(() => (props.recovery ? props.recovery.value : null))
 
+const hasPdf = ref(false)
+const writing = ref(false)
+const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
 const field = ref<HTMLTextAreaElement | null>(null)
 const notesEditorId = computed(() => `${props.editorRegionId}-field`)
 
+interface NotesCodeMirror {
+  refresh(): void
+  getScrollInfo(): { top: number; clientHeight: number }
+  cursorCoords(where: null, mode: 'local'): { top: number; bottom: number }
+  scrollIntoView(what: null): void
+  lineAtHeight(height: number, mode: 'local'): number
+  heightAtLine(line: number, mode: 'local'): number
+  scrollTo(x: number | null, y: number): void
+  changeGeneration(): number
+  getCursor(): { line: number; ch: number }
+}
+
+function caretInView(cm: NotesCodeMirror): boolean {
+  const { top, clientHeight } = cm.getScrollInfo()
+  const caret = cm.cursorCoords(null, 'local')
+  return caret.bottom > top && caret.top < top + clientHeight
+}
+
+function notesCodeMirror(): NotesCodeMirror | null {
+  const wrap = field.value?.closest('.work-notes-editor-wrap')
+  return wrap?.querySelector<HTMLElement & { CodeMirror?: NotesCodeMirror }>('.CodeMirror')?.CodeMirror ?? null
+}
+
+// Rewrapping moves every line, so keep the top visible line where it was, at the same
+// fraction of its height. The workspace size does not change when the editor covers
+// the PDF, so its resize observer cannot refresh CodeMirror's line widths.
+interface NotesAnchor { line: number; fraction: number }
+let anchor: NotesAnchor | null = null
+let caretShown = false
+// The browser clamps a scroll the other layout cannot reach, such as the end of a note
+// that fits, and a wider layout can reveal a caret the reader left off screen. Until the
+// reader scrolls, edits or moves the caret, the view they left stays the one to keep.
+interface NotesView { anchor: NotesAnchor; caretShown: boolean; top: number; generation: number; caret: string }
+let placed: NotesView | null = null
+function caretKey(cm: NotesCodeMirror): string {
+  const { line, ch } = cm.getCursor()
+  return `${line}:${ch}`
+}
+watch(writing, () => {
+  const cm = notesCodeMirror()
+  if (!cm) return
+  const top = cm.getScrollInfo().top
+  if (placed && placed.top === top && placed.generation === cm.changeGeneration() && placed.caret === caretKey(cm)) {
+    anchor = placed.anchor
+    caretShown = placed.caretShown
+    return
+  }
+  caretShown = caretInView(cm)
+  const line = cm.lineAtHeight(top, 'local')
+  const start = cm.heightAtLine(line, 'local')
+  const height = cm.heightAtLine(line + 1, 'local') - start
+  anchor = { line, fraction: height > 0 ? (top - start) / height : 0 }
+}, { flush: 'pre' })
+watch(writing, () => {
+  const cm = notesCodeMirror()
+  const kept = anchor
+  anchor = null
+  if (!cm) return
+  cm.refresh()
+  if (!kept) return
+  // A refresh leaves estimated heights. Scrolling measures the lines it renders above
+  // the anchor and moves it, so scroll again until the anchor stays put.
+  for (let pass = 0; pass < 3; pass += 1) {
+    const start = cm.heightAtLine(kept.line, 'local')
+    const height = cm.heightAtLine(kept.line + 1, 'local') - start
+    // scrollTop is whole pixels: rounding down would land on the line above.
+    const target = Math.ceil(start + kept.fraction * height)
+    if (pass > 0 && cm.getScrollInfo().top === target) break
+    cm.scrollTo(null, target)
+  }
+  // The anchor is the top line; the reader editing lower down must keep the caret in view.
+  if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
+  placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
+}, { flush: 'post' })
+
+// Markdown Preview scrolls on its own, so it keeps the text position at its top the same
+// way. Single line breaks, list items and sublists all rewrap differently, so the anchor is
+// the character at the top left, with the distance from the viewport top to its line.
+interface PreviewAnchor { node: Node; offset: number; delta: number }
+let previewAnchor: PreviewAnchor | null = null
+let previewPlaced: { anchor: PreviewAnchor; top: number; generation: number | undefined } | null = null
+function notesPreview(): HTMLElement | null {
+  const wrap = field.value?.closest('.work-notes-editor-wrap')
+  return wrap?.querySelector<HTMLElement>('.editor-preview-active, .editor-preview-active-side') ?? null
+}
+function viewTop(preview: HTMLElement): number {
+  return preview.getBoundingClientRect().top + preview.clientTop
+}
+function caretAt(preview: HTMLElement, x: number, y: number): { node: Node; offset: number } | null {
+  const caret = document.caretPositionFromPoint?.(x, y)
+  const range = caret ? null : document.caretRangeFromPoint?.(x, y)
+  const node = caret ? caret.offsetNode : range?.startContainer
+  const offset = caret ? caret.offset : range?.startOffset ?? 0
+  return node && preview.contains(node) ? { node, offset } : null
+}
+function positionElement(node: Node, offset: number): Element | null {
+  const target = node.childNodes[offset] ?? node
+  return target instanceof Element ? target : target.parentElement
+}
+function lineTop(node: Node, offset: number): number | null {
+  if (node instanceof Text) {
+    const range = document.createRange()
+    range.setStart(node, Math.min(offset, node.length))
+    range.setEnd(node, Math.min(offset + 1, node.length))
+    return range.getClientRects()[0]?.top ?? null
+  }
+  return positionElement(node, offset)?.getBoundingClientRect().top ?? null
+}
+// Probe across the width: table cells side by side put different lines under the left edge.
+const PROBES = 8
+function topPosition(preview: HTMLElement): PreviewAnchor | null {
+  const box = preview.getBoundingClientRect()
+  const style = getComputedStyle(preview)
+  const left = box.left + preview.clientLeft + parseFloat(style.paddingLeft)
+  const width = preview.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  const top = viewTop(preview)
+  const found: PreviewAnchor[] = []
+  for (let probe = 0; probe < PROBES; probe += 1) {
+    const at = caretAt(preview, left + 1 + (width - 2) * probe / PROBES, top + 1)
+    // A probe between blocks lands on the preview itself, whose top is no line.
+    const line = at && !(at.node instanceof Text) && positionElement(at.node, at.offset) === preview ? null
+      : at && lineTop(at.node, at.offset)
+    if (at && line != null) found.push({ ...at, delta: line - top })
+  }
+  const nearest = (list: PreviewAnchor[]): PreviewAnchor | null =>
+    list.reduce<PreviewAnchor | null>((best, at) => (!best || Math.abs(at.delta) < Math.abs(best.delta) ? at : best), null)
+  const best = nearest(found)
+  const row = best && positionElement(best.node, best.offset)?.closest('tr')
+  if (!best || !row?.parentNode) return best
+  // Cells rewrap to different heights and centre their content. A row read from its opening
+  // keeps the row's top; a row read midway keeps the text of a cell that crosses the top edge.
+  const line = top + best.delta
+  const crossing = Array.from(row.cells).filter((cell) => {
+    const range = document.createRange()
+    range.selectNodeContents(cell)
+    return range.getClientRects().length > 0 && range.getBoundingClientRect().top < line - 1
+  })
+  if (!crossing.length) {
+    const offset = Array.prototype.indexOf.call(row.parentNode.childNodes, row)
+    return { node: row.parentNode, offset, delta: row.getBoundingClientRect().top - top }
+  }
+  const inCell = nearest(found.filter((at) => crossing.some((cell) => cell.contains(at.node))))
+  if (!inCell) return best
+  // A probe can land words into the line, and those words can wrap onto a later line.
+  const cell = crossing.find((candidate) => candidate.contains(inCell.node)) as HTMLTableCellElement
+  const cellStyle = getComputedStyle(cell)
+  const cellLeft = cell.getBoundingClientRect().left + cell.clientLeft + parseFloat(cellStyle.paddingLeft)
+  const start = caretAt(preview, cellLeft + 1, top + 1)
+  const startLine = start && cell.contains(start.node) ? lineTop(start.node, start.offset) : null
+  return start && startLine != null && Math.abs(startLine - top - inCell.delta) < 1
+    ? { ...start, delta: startLine - top }
+    : inCell
+}
+watch(writing, () => {
+  previewAnchor = null
+  const preview = notesPreview()
+  if (!preview) return
+  if (previewPlaced && previewPlaced.top === preview.scrollTop && preview.contains(previewPlaced.anchor.node) &&
+    previewPlaced.generation === notesCodeMirror()?.changeGeneration()) {
+    previewAnchor = previewPlaced.anchor
+    return
+  }
+  previewAnchor = topPosition(preview)
+}, { flush: 'pre' })
+watch(writing, () => {
+  const kept = previewAnchor
+  previewAnchor = null
+  const preview = notesPreview()
+  const top = kept && preview?.contains(kept.node) ? lineTop(kept.node, kept.offset) : null
+  if (!kept || !preview || top == null) return
+  preview.scrollTop = Math.ceil(preview.scrollTop + top - viewTop(preview) - kept.delta)
+  previewPlaced = { anchor: kept, top: preview.scrollTop, generation: notesCodeMirror()?.changeGeneration() }
+}, { flush: 'post' })
+
+// A jump into the PDF of this pane, such as a Passage or a [[pdf:…]] link, shows the PDF.
+function revealPdf(event: Event): void {
+  if (!writing.value) return
+  writing.value = false
+  ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
+}
+let workspace: HTMLElement | null = null
+
 onMounted(() => {
+  workspace = field.value?.closest<HTMLElement>('.work-workspace') ?? null
+  hasPdf.value = !!workspace?.querySelector('[data-prks-role="pdf-viewer"]')
+  workspace?.addEventListener('prks:work-pdf-reveal', revealPdf)
+  // Seed once. A reactive value binding would overwrite edits on layout changes.
   if (field.value) field.value.value = props.initialText
+})
+
+onBeforeUnmount(() => {
+  workspace?.removeEventListener('prks:work-pdf-reveal', revealPdf)
 })
 </script>
 
@@ -33,6 +227,19 @@ onMounted(() => {
       </h3>
       <div class="work-notes-pane-header-actions">
         <button
+          v-if="hasPdf"
+          type="button"
+          class="work-notes-toggle-btn work-notes-focus"
+          data-prks-role="work-notes-focus"
+          :aria-label="writingLabel"
+          :title="writingLabel"
+          :data-writing="writing"
+          @click="writing = !writing"
+        >
+          <PrksIcon :name="writing ? 'minimize-2' : 'maximize-2'" size="nav" />
+        </button>
+        <button
+          @click="writing = false"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
@@ -62,7 +269,6 @@ onMounted(() => {
         ref="field"
         :id="notesEditorId"
         data-prks-role="research-notes-editor"
-        :value="initialText"
       ></textarea>
     </div>
   </div>

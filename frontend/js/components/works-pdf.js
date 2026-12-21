@@ -1160,6 +1160,7 @@ window.jumpToPdfAnnotation = async (id, pageIndex, _annItem, ctx) => {
         const viewer = prksPdfViewer(owner);
         const pi = pageIndex !== undefined && pageIndex !== null ? Number(pageIndex) : NaN;
         if (typeof viewer.jumpToAnnotation === 'function') {
+            void prksRevealWorkPdf(owner);
             viewer.jumpToAnnotation(annId, Number.isFinite(pi) ? pi : undefined);
         }
     } catch (err) {
@@ -2526,6 +2527,11 @@ window.prksBeginPdfPassageRegion = async function (tabId, generation, workId, as
     const viewer = runtime && runtime.viewer;
     if (!viewer || typeof viewer.pickPassageRegion !== 'function') return 'unavailable';
     const correction = runtime.passageCorrection;
+    // The pick focuses the viewport and hears Escape there, so the PDF must show first.
+    await prksRevealWorkPdf(prksGetTabContext(tabId));
+    if (prksPdfRuntimeShowing(tabId, generation, workId, assetId || '') !== runtime || runtime.viewer !== viewer) {
+        return 'unavailable';
+    }
     const region = await viewer.pickPassageRegion();
     if (!region) return 'cancelled';
     if (typeof picked === 'function') picked();
@@ -2590,10 +2596,10 @@ window.prksShowWorkPdfPage = function (tabId, generation, workId, assetId, pageI
     const viewer = runtime && !runtime._destroyed ? runtime.viewer : null;
     if (!viewer || String(runtime.workId) !== String(workId) || typeof viewer.goToPage !== 'function') return false;
     if (!assetId || prksPdfAssetId(runtime.viewerFilePath) !== String(assetId)) return false;
-    return prksShowPassagePageIn(runtime, assetId, pageIndex, source);
+    return prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source);
 };
 
-function prksShowPassagePageIn(runtime, assetId, pageIndex, source) {
+function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
     const viewer = runtime.viewer;
     const shown = runtime.passageSource;
     if (!shown) {
@@ -2607,6 +2613,7 @@ function prksShowPassagePageIn(runtime, assetId, pageIndex, source) {
     if (typeof named !== 'string' || !named ||
         named !== (recorded ? shown.source_sha256 : shown.document_version)) return false;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
+    void prksRevealWorkPdf(ctx);
     viewer.goToPage(pageIndex + 1);
     return true;
 }
@@ -2645,7 +2652,7 @@ function prksTakePendingPassagePage(ctx, generation, runtime) {
     ctx.ui.passageJump = null;
     if (expired || !runtime.viewer || typeof runtime.viewer.goToPage !== 'function' ||
         prksPdfAssetId(runtime.viewerFilePath) !== jump.assetId) return;
-    prksShowPassagePageIn(runtime, jump.assetId, jump.pageIndex, jump.source);
+    prksShowPassagePageIn(ctx, runtime, jump.assetId, jump.pageIndex, jump.source);
 }
 
 function prksPdfPageLabelsRequest(work, runtime) {

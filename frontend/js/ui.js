@@ -2163,6 +2163,7 @@ function prksMarkRightPanelOwner(ctx) {
 function prksPrepareRightPanelReplace(ctx) {
     if (typeof window.prksReleaseWorkTagPicker === 'function') window.prksReleaseWorkTagPicker();
     if (typeof window.prksReleaseFolderTagPicker === 'function') window.prksReleaseFolderTagPicker();
+    if (typeof window.prksReleaseWorkFolderEditor === 'function') window.prksReleaseWorkFolderEditor();
     if (typeof prksCaptureWorkMetaDraft === 'function') prksCaptureWorkMetaDraft(ctx);
     if (ctx && typeof ctx.getResource === 'function' && ctx.getResource('privateNotesEditor')) {
         if (typeof prksFlushPendingPrivateNotes === 'function') prksFlushPendingPrivateNotes(ctx);
@@ -5562,14 +5563,14 @@ function renderFolderDetailsPanel(folder) {
     const editLabel = escapeHtml(editing ? prksI18n.t('folders.panel.done') : prksI18n.t('folders.panel.manageFiles'));
     const searchBlock = editing
         ? `
-            <div class="tag-add-shell combobox-container">
+            <div class="tag-add-shell combobox-container folder-picker">
                 <div class="tag-add-shell__field">
-                    ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="prks-folder-library-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchFiles'))}" maxlength="300" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchFilesLabel'))}">
+                    ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
+                    <input type="text" id="prks-folder-library-add-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchFiles'))}" maxlength="300" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchFilesLabel'))}">
+                    <button type="button" class="tag-add-shell__clear folder-picker__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                 </div>
                 <div id="prks-folder-library-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>
-            <p class="meta-row meta-row--spaced">${escapeHtml(prksI18n.t('folders.panel.searchHelp'))}</p>
         `
         : '';
     return `
@@ -5588,16 +5589,18 @@ function renderFolderDetailsPanel(folder) {
             <p class="meta-row">${parentLine}</p>
             ${childrenLine}
             <div id="prks-folder-parent-edit-wrap" class="${parentEditing ? '' : 'hidden'}">
-                <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+                <div class="tag-add-shell combobox-container folder-picker tag-add-shell--flush prks-inline-combobox-shell">
                     <div class="tag-add-shell__field">
                         ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
                         <input type="text" id="prks-folder-parent-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.searchDestination'))}" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('folders.panel.searchDestinationLabel'))}">
+                        <button type="button" class="tag-add-shell__clear folder-picker__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                     </div>
                     <input type="hidden" id="prks-folder-parent-id" value="">
                     <div id="prks-folder-parent-results" class="combobox-results combobox-results--tag-panel hidden"></div>
                 </div>
+                <div id="prks-folder-parent-search-selection" class="meta-row folder-picker__selection"></div>
                 <div class="prks-work-folder-controls">
-                    <button type="button" class="prks-btn prks-btn--primary" id="prks-folder-parent-save-btn">${escapeHtml(prksI18n.t('folders.panel.moveHere'))}</button>
+                    <button type="button" class="prks-btn prks-btn--primary" id="prks-folder-parent-save-btn" disabled>${escapeHtml(prksI18n.t('folders.panel.moveHere'))}</button>
                     ${
                         folder.parent
                             ? `<button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-parent-top-btn">${escapeHtml(prksI18n.t('folders.panel.makeTopLevel'))}</button>`
@@ -5612,9 +5615,10 @@ function renderFolderDetailsPanel(folder) {
                 <h3>${escapeHtml(prksI18n.t('folders.panel.files'))}</h3>
                 <button type="button" class="prks-btn prks-btn--secondary" id="prks-folder-library-edit-btn" aria-expanded="${editing ? 'true' : 'false'}">${editLabel}</button>
             </div>
-            <p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.filesHelp'))}</p>
+            <p class="meta-row">${escapeHtml(prksI18n.t(editing ? 'folders.panel.searchHelp' : 'folders.panel.filesHelp'))}</p>
             ${searchBlock}
             <p id="prks-folder-library-status" class="meta-row meta-row--spaced" aria-live="polite"></p>
+            <p id="prks-folder-library-outcome" class="meta-row" aria-live="polite"></p>
         </div>
         <div class="doc-meta-card">
             <h3>${escapeHtml(prksI18n.t('folders.panel.tags'))}</h3>
@@ -5794,7 +5798,13 @@ function renderWorkTagsChips(work, options = {}) {
         .join('');
 }
 
-async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken) {
+/* The latest Folder reload of each tab: an older read that lands later must not roll back a newer one. */
+const prksFolderReloads = new WeakMap();
+
+/* `options.keepPanel`: when it answers true after the read, the Folder and its route update but the right panel stays, unless the Folder is gone.
+ * `options.requireIncoming`: a pending filing into the Folder that no catalogue can show fails the reload.
+ * A Folder reload resolves to the Folder it committed (null when gone), or undefined when it committed nothing. */
+async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceToken, options) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (entityType === 'work') {
         const fresh = await fetchWorkDetails(entityId, { coherenceToken });
@@ -5803,8 +5813,47 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         }
         prksReplaceFocusedWorkDetailsPanel(ctx, fresh);
     } else {
-        const _tf = await fetchFolderDetails(entityId);
-        if (!ctx || ctx.destroyed) return;
+        const reload = {};
+        if (ctx) prksFolderReloads.set(ctx, reload);
+        const generation = ctx?.generation;
+        // A navigation away and back starts a new route generation: this read belongs to the old one.
+        const newest = () => !ctx || (prksFolderReloads.get(ctx) === reload && ctx.generation === generation);
+        const requireIncoming = options?.requireIncoming === true;
+        let _tf = null;
+        let folder;
+        try {
+            /* The queue before the detail, as the route reads them, and again after: a change that settles
+             * between them reads the detail again. A strict reload cannot take an unread queue for an empty one. */
+            folder = await prksReadAcrossQueue(requireIncoming, async (ops) => {
+                if (!newest()) return null;
+                // As on the route: a Folder this device created and has not sent has no server copy to read.
+                const unsent = !prksPendingFolderDeletions(ops).has(entityId) &&
+                    prksPendingFolderCreates(ops).some(op => op.entity_id === entityId);
+                let base;
+                _tf = null;
+                if (unsent) {
+                    base = await prksPendingCreatedFolder(entityId, ops);
+                    if (!newest()) return null;
+                    if (!base) throw new Error('The pending Folder cannot be read.');
+                } else {
+                    const read = {};
+                    const fresh = await fetchFolderDetails(entityId, { errorOwner: read });
+                    const failed = prksConsumeApiError(read);
+                    if (!newest()) return null;
+                    // Only a 404 means the Folder is gone; any other failed read keeps what is on screen.
+                    if (failed && failed.status !== 404) throw new Error(failed.message);
+                    _tf = fresh;
+                    base = fresh;
+                }
+                if (!ctx || ctx.destroyed) return null;
+                // The route shows pending filings and moves; a raw server read must not undo them on screen.
+                return base ? await prksProjectFolderDetail(base, ops, { requireIncoming }) : base;
+            });
+        } catch (error) {
+            if (!newest()) return;
+            throw error;
+        }
+        if (!ctx || ctx.destroyed || !newest()) return;
         const liveFolder = ctx.getEntity ? ctx.getEntity('folder') : null;
         if (!liveFolder || String(liveFolder.id) !== String(entityId)) return;
         const route = ctx.lastResolvedRoute || ctx.route;
@@ -5816,7 +5865,7 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         ) {
             return;
         }
-        if (typeof ctx.setEntity === 'function') ctx.setEntity('folder', _tf);
+        if (typeof ctx.setEntity === 'function') ctx.setEntity('folder', folder);
         /* A fresh Folder read refreshes the Reminders base (#534). */
         if (_tf && typeof prksRememberFolderNotesCanonical === 'function') {
             prksRememberFolderNotesCanonical(ctx, _tf, 'server');
@@ -5824,23 +5873,31 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         }
         if (ctx.root && ctx.mounted) {
             prksPresentVueRoute(ctx, ctx.root, 'folder-detail', {
-                availability: 'ready',
-                folder: _tf,
-                folderId: _tf && _tf.id,
+                availability: folder ? 'ready' : 'not-found',
+                folder,
+                folderId: entityId,
                 preserveWorkspace: false,
                 generation: ctx.generation,
             });
         }
-        if (!prksOwnerTabIsFocused(ctx)) return;
+        if (!prksOwnerTabIsFocused(ctx)) return folder;
+        // A Folder that is gone keeps none of its editing controls, a newer search included: the panel shows what the route shows.
+        if (!folder) {
+            updatePanelContent((ctx.ui && ctx.ui.rightPanelTab) || 'details');
+            return folder;
+        }
+        if (options?.keepPanel?.()) return folder;
         const panel = prksPrepareRightPanelReplace(ctx);
-        if (panel && ((ctx.ui && ctx.ui.rightPanelTab) || 'details') === 'details' && _tf && _tf.id === entityId) {
-            panel.innerHTML = prksFolderRightPanelStackHtml(_tf);
+        if (panel && ((ctx.ui && ctx.ui.rightPanelTab) || 'details') === 'details' && folder && folder.id === entityId) {
+            panel.innerHTML = prksFolderRightPanelStackHtml(folder);
             initPrksPrivateNotesEditor('folder', entityId, ctx);
             initFolderTagCombobox(entityId);
+            void mountFolderHierarchyControls(folder);
             if (typeof mountFolderLibraryAttachControls === 'function') {
-                void mountFolderLibraryAttachControls(_tf);
+                void mountFolderLibraryAttachControls(folder);
             }
         }
+        return folder;
     }
 }
 
@@ -5913,24 +5970,28 @@ function prksTagAliasesList(tag) {
     return Array.isArray(tag.aliases) ? tag.aliases : [];
 }
 
-function prksTagMatchesQuery(tag, valLower) {
-    if (!valLower) return true;
-    const n = (tag.name || '').toLowerCase();
-    if (n.includes(valLower)) return true;
-    return prksTagAliasesList(tag).some((a) => String(a || '').toLowerCase().includes(valLower));
+/* Tag names and aliases share one identity namespace on the server, so every
+ * tag picker matches them through the same folded key. */
+function prksTagNameKeys(tag) {
+    return [tag.name, ...prksTagAliasesList(tag)].map((value) => prksNameFilterKey(String(value || '')));
 }
 
-function prksTagExactMatch(tag, valLower) {
-    if (!valLower) return false;
-    if ((tag.name || '').trim().toLowerCase() === valLower) return true;
-    return prksTagAliasesList(tag).some((a) => String(a || '').trim().toLowerCase() === valLower);
+function prksTagMatchesQuery(tag, query) {
+    const key = prksNameFilterKey(query || '');
+    return !key || prksTagNameKeys(tag).some((name) => name.includes(key));
+}
+
+function prksTagExactMatch(tag, query) {
+    const key = prksNameFilterKey(query || '');
+    return !!key && prksTagNameKeys(tag).includes(key);
 }
 
 /** Dropdown label: highlight alias → canonical when the query matches an alias. */
-function prksTagComboboxLabel(tag, valLower) {
+function prksTagComboboxLabel(tag, query) {
     const name = tag.name || '';
-    if (!valLower) return name;
-    const hit = prksTagAliasesList(tag).find((a) => String(a || '').toLowerCase().includes(valLower));
+    const key = prksNameFilterKey(query || '');
+    if (!key) return name;
+    const hit = prksTagAliasesList(tag).find((a) => prksNameFilterKey(String(a || '')).includes(key));
     if (hit) return String(hit) + ' → ' + name;
     return name;
 }
@@ -6075,65 +6136,15 @@ async function mountFolderHierarchyControls(folder) {
             : new Set();
     descendants.add(fid);
 
-    if (folder.parent) {
-        hidden.value = String(folder.parent.id || '');
-        const p = folderRows.find((x) => String(x.id) === String(folder.parent.id));
-        const label =
-            p && typeof window.prksFolderRowLabel === 'function'
-                ? window.prksFolderRowLabel(p, folderRows)
-                : String(folder.parent.title || folder.parent.id);
-        input.value = label;
-    } else {
-        hidden.value = '';
-        input.value = '';
-    }
-
-    function rowLabel(row) {
-        if (typeof window.prksFolderRowLabel === 'function') {
-            return window.prksFolderRowLabel(row, folderRows);
-        }
-        return String(row && row.title ? row.title : 'Folder');
-    }
-
-    function renderDropdown() {
-        const q = String(input.value || '').trim().toLowerCase();
-        const filtered = folderRows
-            .filter((row) => !descendants.has(row.id))
-            .filter((row) => {
-                const label = rowLabel(row).toLowerCase();
-                return !q || label.includes(q) || String(row.title || '').toLowerCase().includes(q);
-            })
-            .slice(0, 80);
-        results.innerHTML = '';
-        if (filtered.length === 0) {
-            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.noMatchingFolders'))}</div>`;
-        } else {
-            filtered.forEach((row) => {
-                const div = document.createElement('div');
-                div.className = 'result-item';
-                div.textContent = rowLabel(row);
-                div.onmousedown = (ev) => {
-                    if (ev.button !== 0) return;
-                    ev.preventDefault();
-                    hidden.value = String(row.id || '');
-                    input.value = div.textContent || '';
-                    prksHideInlineComboboxResults(results);
-                };
-                results.appendChild(div);
-            });
-        }
-        prksShowInlineComboboxResults(input, results);
-    }
-
-    input.onfocus = () => renderDropdown();
-    input.oninput = () => {
-        hidden.value = '';
-        renderDropdown();
-    };
-    input.onblur = () =>
-        setTimeout(() => {
-            prksHideInlineComboboxResults(results);
-        }, 200);
+    if (!input.isConnected) return;
+    if (folder.parent) descendants.add(folder.parent.id);
+    prksBindFolderDestination(input, hidden, results, prksFolderChoices(folderRows, descendants), {
+        limit: 80,
+        changed() {
+            saveBtn.disabled = !hidden.value;
+            if (status) status.textContent = '';
+        },
+    });
 
     saveBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
@@ -6183,90 +6194,328 @@ async function mountFolderLibraryAttachControls(folder) {
         window.__prksFolderDetailEditing[fid] === true;
     if (!editing) return;
 
-    const input = document.getElementById('prks-folder-library-search');
+    const input = document.getElementById('prks-folder-library-add-search');
     const results = document.getElementById('prks-folder-library-results');
     const status = document.getElementById('prks-folder-library-status');
+    const outcome = document.getElementById('prks-folder-library-outcome');
     if (!input || !results) return;
 
-    let debounceTimer = null;
-    async function runSearch() {
-        const q = String(input.value || '').trim();
-        results.innerHTML = '';
-        if (!q) {
-            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.typeToSearch'))}</div>`;
-            prksShowInlineComboboxResults(input, results);
+    const picker = input.closest('.folder-picker');
+    const clear = picker.querySelector('.folder-picker__clear');
+    const owns = () => prksRightPanelOwnedBy(ownerCtx, input);
+    let timer;
+    let request;
+    let filing = false;
+
+    let generation = 0;
+    let listed = false;
+    let latestFiling = 0;
+
+    function dismiss() {
+        generation += 1;
+        listed = false;
+        window.clearTimeout(timer);
+        request?.abort();
+        request = null;
+        results.replaceChildren();
+        prksHideInlineComboboxResults(results);
+        if (status) status.textContent = '';
+    }
+    // Only the latest filing speaks on the outcome line.
+    function report(filingId, text) {
+        if (outcome && owns() && filingId === latestFiling) outcome.textContent = text;
+    }
+    // A disabled button drops focus to the page, so a keyboard user's place moves to the search first.
+    function holdFocus() {
+        if (!results.contains(document.activeElement)) return false;
+        input.focus();
+        return true;
+    }
+    // The filing is saved locally; the outcome line names a refusal that sync recorded since.
+    // `committed` is the Folder a successful refresh read: a Work it no longer holds was filed elsewhere or cancelled.
+    async function filingText(workId, moving, refreshed, committed) {
+        const filings = ((await prksReadDurableOperations()) || [])
+            .filter(op => op && op.operation === 'SET_WORK_FOLDER' && op.entity_type === 'work' && op.entity_id === workId);
+        const last = filings.reduce((a, op) => (!a || (op.sequence || 0) >= (a.sequence || 0) ? op : a), null);
+        if (last && (last.status === 'conflict' || last.status === 'discarded') && last.payload?.folder_id === fid) {
+            return prksI18n.t(moving ? 'folders.panel.moveRefused' : 'folders.panel.addRefused');
+        }
+        if (committed !== undefined && !(committed?.works || []).some(work => String(work?.id) === workId)) return '';
+        if (refreshed) return prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added');
+        return prksI18n.t(moving ? 'folders.panel.movedNotRefreshed' : 'folders.panel.addedNotRefreshed');
+    }
+    // The filing is saved before this runs, so a failed refresh offers only another refresh.
+    async function refreshAfterFiling(filingId, workId, moving, keyboard, current) {
+        // A newer search, a newer filing still in flight, or a newer mount of this picker keeps its panel:
+        // replacing it would drop its input and any filing it starts.
+        const superseded = () => current !== generation || (filing && filingId !== latestFiling) || !owns();
+        // Shown or pending search rows predate the filing: read them again. A newer filing still in
+        // flight refreshes the panel itself; re-searching now would mark it superseded.
+        function reread() {
+            if ((!listed && !request) || !owns() || (filing && filingId !== latestFiling)) return;
+            holdFocus();
+            schedule();
+        }
+        const held = picker.contains(document.activeElement);
+        let replaced = false;
+        const keepPanel = () => {
+            replaced = !superseded();
+            return !replaced;
+        };
+        let committed;
+        try {
+            committed = await prksReloadEntityTagsUI('folder', fid, ownerCtx, null, { keepPanel, requireIncoming: true });
+        } catch {
+            committed = undefined;
+        }
+        // undefined: the reload failed, or a newer one superseded it before it published the Folder.
+        if (committed === undefined) {
+            if (!owns()) return;
+            const text = await filingText(workId, moving, false);
+            if (!owns()) return;
+            report(filingId, text);
+            // Focus follows the recovery action only from the search that started this filing.
+            offerRefresh(filingId, workId, moving, keyboard && !superseded());
+            reread();
             return;
         }
-        const rows = typeof fetchSearch === 'function' ? await fetchSearch(q) : [];
-        const list = Array.isArray(rows) ? rows : [];
-        if (list.length === 0) {
-            results.innerHTML = `<div class="result-item no-results">${escapeHtml(prksI18n.t('folders.panel.noFiles'))}</div>`;
-        } else {
-            for (const w of list.slice(0, 40)) {
-                const wid = w && w.id ? String(w.id) : '';
-                const title = w && w.title ? String(w.title) : wid;
-                const wf = w && w.folder_id ? String(w.folder_id) : '';
-                const row = document.createElement('div');
-                row.className = 'result-item';
-                row.style.cssText =
-                    'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;';
-                const label = document.createElement('span');
-                label.textContent = title;
-                label.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;';
-                const actionHost = document.createElement('div');
-                if (!wf) {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                    btn.textContent = prksI18n.t('folders.panel.add');
-                    btn.onclick = async () => {
-                        try {
-                            if (typeof addWorkToFolder !== 'function') return;
-                            await addWorkToFolder(fid, wid);
-                            if (status) status.textContent = prksI18n.t('folders.panel.added');
-                            await prksReloadEntityTagsUI('folder', fid, ownerCtx);
-                        } catch (e) {
-                            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.panel.addFailed'));
-                        }
-                    };
-                    actionHost.appendChild(btn);
-                } else if (wf === fid) {
-                    const s = document.createElement('span');
-                    s.className = 'meta-row';
-                    s.style.cssText = 'font-size:0.75rem;color:var(--text-secondary);';
-                    s.textContent = prksI18n.t('folders.panel.inFolder');
-                    actionHost.appendChild(s);
-                } else {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'prks-btn prks-btn--secondary prks-btn--sm';
-                    btn.textContent = prksI18n.t('folders.panel.moveHere');
-                    btn.onclick = async () => {
-                        try {
-                            if (typeof patchWorkFolder !== 'function') return;
-                            await patchWorkFolder(wid, fid);
-                            if (status) status.textContent = prksI18n.t('folders.panel.moved');
-                            await prksReloadEntityTagsUI('folder', fid, ownerCtx);
-                        } catch (e) {
-                            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.panel.moveFileFailed'));
-                        }
-                    };
-                    actionHost.appendChild(btn);
-                }
-                row.appendChild(label);
-                row.appendChild(actionHost);
-                results.appendChild(row);
+        // The picker this reload mounted. A later render may replace it while the outcome is read.
+        const next = replaced ? document.getElementById('prks-folder-library-add-search') : null;
+        const mount = next && next !== input && prksRightPanelOwnedBy(ownerCtx, next)
+            ? { input: next, outcome: document.getElementById('prks-folder-library-outcome'), generation: ownerCtx.generation }
+            : null;
+        if (mount) mount.filings = mount.outcome?.dataset.prksFilings ?? '';
+        const text = await filingText(workId, moving, true, committed);
+        if (replaced) {
+            handOver(filingId, text, held, mount);
+            return;
+        }
+        // A retry that kept this picker clears its failure; an older filing's retry keeps the newer outcome.
+        if (owns() && filingId === latestFiling) report(filingId, text);
+        if (owns() && (filingId === latestFiling || filingId === refreshFor)) withdrawRefresh();
+        reread();
+    }
+    // The recovery action sits beside the outcome, so a newer search keeps it. It stays until a
+    // folder refresh succeeds: a newer filing whose write fails leaves the folder as stale as before.
+    let refreshAction = null;
+    let refreshFor = 0;
+    function withdrawRefresh() {
+        refreshAction?.remove();
+        refreshAction = null;
+        refreshFor = 0;
+    }
+    function offerRefresh(filingId, workId, moving, keyboard) {
+        if (!outcome || (filingId !== latestFiling && filingId !== refreshFor)) return;
+        withdrawRefresh();
+        refreshFor = filingId;
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.id = 'prks-folder-library-refresh';
+        retry.className = 'prks-btn prks-btn--secondary';
+        retry.textContent = prksI18n.t('folders.panel.refreshFolder');
+        // A press keeps focus where it is: moving it out of the search closes the list and shifts this button before the click lands.
+        retry.onmousedown = event => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+        };
+        retry.onclick = () => {
+            // A disabled button drops focus to the page, so a keyboard user's place moves to the search first.
+            const again = document.activeElement === retry;
+            if (again) input.focus();
+            retry.disabled = true;
+            retry.dataset.prksRefreshing = 'true';
+            void refreshAfterFiling(filingId, workId, moving, again, generation);
+        };
+        outcome.after(retry);
+        refreshAction = retry;
+        if (keyboard && document.activeElement === input) retry.focus();
+    }
+    // The refresh rebuilt the panel: that exact picker carries the outcome and a focus that the rebuild dropped.
+    function handOver(filingId, text, held, mount) {
+        if (!mount || !mount.input.isConnected || ownerCtx.generation !== mount.generation ||
+            !prksRightPanelOwnedBy(ownerCtx, mount.input)) return;
+        // A filing that the rebuilt picker started since owns its outcome line.
+        // An older filing's refresh carries the newer outcome over.
+        const shown = filingId === latestFiling ? text : outcome?.textContent || '';
+        if (mount.outcome?.isConnected && (mount.outcome.dataset.prksFilings ?? '') === mount.filings) {
+            mount.outcome.textContent = shown;
+        }
+        if (held && (!document.activeElement || document.activeElement === document.body)) mount.input.focus();
+    }
+    async function file(workId, moving, title) {
+        if (filing || !owns()) return;
+        filing = true;
+        const filingId = ++latestFiling;
+        if (outcome) outcome.dataset.prksFilings = String(filingId);
+        const keyboard = holdFocus();
+        const current = generation;
+        report(filingId, '');
+        // A refresh during the filing could rebuild the panel under it.
+        if (refreshAction) refreshAction.disabled = true;
+        for (const button of results.querySelectorAll('button')) button.disabled = true;
+        try {
+            try {
+                if (moving) await patchWorkFolder(workId, fid, owns);
+                else await addWorkToFolder(fid, workId, owns);
+            } catch (e) {
+                // Once the search changed, the refusal names its Work.
+                const fallback = prksI18n.t(
+                    current === generation
+                        ? (moving ? 'folders.panel.moveFileFailed' : 'folders.panel.addFailed')
+                        : (moving ? 'folders.panel.moveFileFailedFor' : 'folders.panel.addFailedFor'),
+                    { title },
+                );
+                report(filingId, current === generation ? String(e?.message || fallback) : [fallback, e?.message].filter(Boolean).join(' '));
+                return;
             }
+            // The filing is saved: its Folder refreshes even after the picker closed.
+            report(filingId, prksI18n.t(moving ? 'folders.panel.moved' : 'folders.panel.added'));
+            await refreshAfterFiling(filingId, workId, moving, keyboard, current);
+        } finally {
+            filing = false;
+            if (refreshAction && !refreshAction.dataset.prksRefreshing) refreshAction.disabled = false;
+            // Focus left the picker while filing held the list open: close it, keeping the outcome.
+            if (owns() && !picker.contains(document.activeElement)) dismiss();
+            else for (const button of results.querySelectorAll('button')) button.disabled = false;
+        }
+    }
+
+    function result(work) {
+        const row = document.createElement('div');
+        row.className = 'result-item folder-choice';
+        const title = work.title || work.id;
+        const credit = work.primary_author || work.author_text || work.primary_editor;
+        const detail = [credit, work.year].filter(Boolean).join(' · ');
+        const here = work.folder_id === fid;
+        const state = here ? prksI18n.t('folders.panel.inFolder') : '';
+        row.appendChild(prksFolderChoiceLabel(title, [detail, state].filter(Boolean).join(' · ')));
+        if (here) {
+            row.insertAdjacentHTML('beforeend', prksIcon('check'));
+        } else {
+            const moving = !!work.folder_id;
+            const action = prksI18n.t(moving ? 'folders.panel.moveHere' : 'folders.panel.add');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'prks-btn prks-btn--secondary prks-btn--sm';
+            button.disabled = filing;
+            button.setAttribute('aria-label', [action, title, detail].filter(Boolean).join(' · '));
+            if (moving) button.textContent = action;
+            else {
+                button.title = action;
+                // The text stays when the icon fails to render; the stylesheet hides it beside an SVG.
+                button.innerHTML = `${prksIcon('plus')}<span class="prks-btn__label">${escapeHtml(action)}</span>`;
+            }
+            button.onclick = () => void file(work.id, moving, title);
+            row.appendChild(button);
+        }
+        return row;
+    }
+
+    async function search(query, controller) {
+        const current = () => controller === request && owns() && input.value.trim() === query;
+        if (!owns() || controller !== request) return;
+        let rows = [];
+        let error = null;
+        for (let tries = 1; ; tries++) {
+            // The queue on both sides of the search: a filing that commits during it may be missing from the answer.
+            const before = await prksDurableOperationsOrNone();
+            if (!current()) return;
+            const found = await fetchSearch(query, '', { signal: controller.signal });
+            if (!current()) return;
+            error = prksConsumeApiError(controller.signal);
+            const ops = await prksDurableOperationsOrNone();
+            if (!current()) return;
+            if (!error && before && ops && prksQueueSettledDuring(before, ops)) {
+                if (tries < PRKS_QUEUE_READ_ATTEMPTS) continue;
+                error = new PrksQueueSettledDuringRead();
+            }
+            // Membership as this device shows it: a pending filing decides Add, Move here or In this folder.
+            const shown = Array.isArray(found) ? found.slice(0, 40) : found;
+            rows = prksEffectiveWorkFolderRows(shown, ops) || [];
+            break;
+        }
+        if (status) status.textContent = '';
+        if (error) {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'prks-btn prks-btn--secondary';
+            retry.textContent = prksI18n.t('common.action.retry');
+            retry.onclick = () => { input.focus(); schedule(); };
+            results.appendChild(retry);
+            if (status) status.textContent = prksI18n.t('folders.panel.searchFailed');
+        } else if (!rows.length) {
+            if (status) status.textContent = prksI18n.t('folders.panel.noFiles');
+            return;
+        } else {
+            listed = true;
+            for (const work of rows) results.appendChild(result(work));
+            prksRefreshIcons(results);
         }
         prksShowInlineComboboxResults(input, results);
     }
 
-    input.onfocus = () => void runSearch();
-    input.oninput = () => {
-        window.clearTimeout(debounceTimer);
-        debounceTimer = window.setTimeout(() => void runSearch(), 280);
+    function schedule() {
+        // Invalidate the old rows as soon as the user types, before debouncing.
+        dismiss();
+        const query = input.value.trim();
+        if (!query) return;
+        if (status) status.textContent = prksI18n.t('common.status.loading');
+        const controller = new AbortController();
+        request = controller;
+        timer = window.setTimeout(() => void search(query, controller), 280);
+    }
+    input.oninput = schedule;
+    input.onfocus = () => { if (!request && !prksComboboxPanelIsOpen(results) && input.value.trim()) schedule(); };
+    input.onkeydown = event => {
+        if (event.isComposing) return;
+        // A recovery action stands in for the search rows, with no query behind it.
+        const open = request || prksComboboxPanelIsOpen(results);
+        if (event.key === 'Escape' && open) {
+            event.preventDefault();
+            event.stopPropagation();
+            dismiss();
+        } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            if (open) results.querySelector('button:enabled')?.focus();
+            else schedule();
+        }
     };
-    input.onblur = () => setTimeout(() => prksHideInlineComboboxResults(results), 200);
+    clear.onmousedown = event => event.preventDefault();
+    clear.onclick = () => {
+        input.value = '';
+        dismiss();
+        input.focus();
+    };
+    // A press anywhere in the list keeps focus in the search: browsers that do
+    // not focus a pressed button would otherwise blur the picker before the click.
+    results.onmousedown = event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+    };
+    results.onkeydown = event => {
+        if (event.isComposing) return;
+        const buttons = [...results.querySelectorAll('button:enabled')];
+        const index = buttons.indexOf(document.activeElement);
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            // Focus first: the input's focus handler reopens a dismissed search.
+            input.focus();
+            dismiss();
+        } else if (event.key === 'ArrowDown' && index !== -1) {
+            event.preventDefault();
+            buttons[Math.min(index + 1, buttons.length - 1)].focus();
+        } else if (event.key === 'ArrowUp' && index !== -1) {
+            event.preventDefault();
+            (index > 0 ? buttons[index - 1] : input).focus();
+        }
+    };
+    // Browsers have no onfocusout property; replace this mount's earlier listener.
+    if (picker.__prksFocusOut) picker.removeEventListener('focusout', picker.__prksFocusOut);
+    picker.__prksFocusOut = event => {
+        if (!filing && !picker.contains(event.relatedTarget)) dismiss();
+    };
+    picker.addEventListener('focusout', picker.__prksFocusOut);
 }
 
 async function prksRemoveWorkTag(workId, tagId, btn) {
@@ -6413,19 +6662,16 @@ function formatPersonComboboxSubtitle(p) {
 }
 
 function personMatchesComboboxQuery(p, q) {
-    const val = (q || '').toLowerCase().trim();
-    if (!val) return true;
-    const label = `${p.first_name || ''} ${p.last_name || ''}`.trim().toLowerCase();
-    if (label.includes(val)) return true;
-    if ((p.aliases || '').toLowerCase().includes(val)) return true;
-    if ((p.about || '').toLowerCase().includes(val)) return true;
-    if (Array.isArray(p.assigned_roles) && p.assigned_roles.some((r) => String(r).toLowerCase().includes(val))) {
-        return true;
-    }
-    if (Array.isArray(p.groups) && p.groups.some((g) => (g.name || '').toLowerCase().includes(val))) {
-        return true;
-    }
-    return false;
+    const key = prksNameFilterKey(q || '');
+    if (!key) return true;
+    const has = (value) => prksNameFilterKey(String(value || '')).includes(key);
+    return (
+        has(`${p.first_name || ''} ${p.last_name || ''}`) ||
+        String(p.aliases || '').split(',').some(has) ||
+        has(p.about) ||
+        (Array.isArray(p.assigned_roles) && p.assigned_roles.some(has)) ||
+        (Array.isArray(p.groups) && p.groups.some((g) => has(g.name)))
+    );
 }
 
 const PRKS_INLINE_COMBOBOX_COLLAPSE_MS = 220;

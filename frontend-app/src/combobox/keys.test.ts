@@ -246,6 +246,35 @@ describe('shared combobox keys', () => {
     expect(box.picked).toEqual(['Archive'])
   })
 
+  it('keeps an ArrowDown pressed on a loading list until fresh rows render', async () => {
+    const keys = await loadKeys()
+    const box = harness({ enterCreates: true })
+    keys.prksBindComboboxKeys(box.input, box.results, box.options)
+    box.render([{ text: 'Archive', disabled: true }, { text: 'Atlas', disabled: true }])
+    await flush()
+    key(box.input, 'ArrowDown')
+    expect(box.results.querySelector('.result-item--active')).toBeNull()
+
+    // The fresh render keeps the same row nodes; only the render mark reports it.
+    box.results.querySelectorAll('.result-item').forEach((el) => {
+      el.removeAttribute('aria-disabled')
+      el.addEventListener('mousedown', () => box.picked.push(el.textContent || ''))
+    })
+    keys.prksComboboxRendered(box.input, keys.prksComboboxRenderEpoch(box.input))
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Archive')
+    key(box.input, 'Enter')
+    expect(box.picked).toEqual(['Archive'])
+
+    box.render([{ text: 'Archive', disabled: true }])
+    await flush()
+    key(box.input, 'ArrowDown')
+    box.input.value = 'b'
+    box.input.dispatchEvent(new Event('input', { bubbles: true }))
+    box.render([{ text: 'Bay' }])
+    await flush()
+    expect(box.results.querySelector('.result-item--active')).toBeNull()
+  })
+
   it('keeps option IDs unique when a new row renders ahead of a kept row', async () => {
     const keys = await loadKeys()
     const box = harness()
