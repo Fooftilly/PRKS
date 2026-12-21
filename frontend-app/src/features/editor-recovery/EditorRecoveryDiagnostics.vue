@@ -85,7 +85,8 @@ const loading = ref(false)
 const loadFailed = ref(false)
 const busyKey = ref<string | null>(null)
 const opened = ref<Record<string, { text: string; truncated: boolean }>>({})
-const { result: copied, copyText: copyRow, clear: clearCopy } = useCopyFeedback()
+const { result: copied, message: copyMessage, copyText: copyRow, clear: clearCopy } =
+  useCopyFeedback(() => t('editorRecovery.diagnostics.copied'), () => t('editorRecovery.diagnostics.copyFailed'))
 const rowMessage = shallowRef<Record<string, LiveText>>({})
 const listMessage = shallowRef<LiveText>(NO_TEXT)
 
@@ -366,9 +367,7 @@ async function discard(row: Row): Promise<void> {
             @click="discard(row)"
           >{{ t('editorRecovery.review.discard') }}</PrksButton>
         </div>
-        <PrksInlineMessage v-if="copied?.id === row.key" status data-prks-role="editor-recovery-diag-row-message">
-          {{ copied.ok ? t('editorRecovery.diagnostics.copied') : t('editorRecovery.diagnostics.copyFailed') }}
-        </PrksInlineMessage>
+        <PrksInlineMessage v-if="copied?.id === row.key" data-prks-role="editor-recovery-diag-row-message">{{ copyMessage }}</PrksInlineMessage>
         <PrksInlineMessage v-else-if="rowMessage[row.key]?.()" status data-prks-role="editor-recovery-diag-row-message">{{ rowMessage[row.key]?.() }}</PrksInlineMessage>
         <label v-if="opened[row.key]" class="editor-recovery-diag__text-wrap">
           <span class="prks-sr-only">{{ t('editorRecovery.review.recoveredText') }}</span>
@@ -380,5 +379,6 @@ async function discard(row: Row): Promise<void> {
     <div class="prks-backup-restore-row">
       <PrksButton :busy="loading" :busy-label="t('editorRecovery.diagnostics.refreshing')" data-prks-role="editor-recovery-diag-refresh" @click="refresh">{{ t('editorRecovery.diagnostics.refresh') }}</PrksButton>
     </div>
+    <p class="prks-sr-only" role="status">{{ copyMessage }}</p>
   </div>
 </template>

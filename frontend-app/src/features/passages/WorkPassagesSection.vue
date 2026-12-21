@@ -65,7 +65,8 @@ const picking = ref(false)
 /* The reader waits for the rectangle: once it is picked, the text prompt owns the capture. */
 const selecting = ref(false)
 const regionFailure = ref('')
-const { result: copiedRefused, copyText: copyQuote, clear: clearQuote } = useCopyFeedback()
+const { result: copiedRefused, message: refusedCopyMessage, copyText: copyQuote, clear: clearQuote } =
+  useCopyFeedback(() => t('passages.refused.copied'), () => t('passages.refused.notCopied'))
 const queueUnread = ref(false)
 const editing = ref<string | null>(null)
 const draft = ref('')
@@ -76,7 +77,7 @@ const titleField = ref<HTMLInputElement[]>([])
 const moving = ref<{ id: string; links: ProjectReference[]; chosen: string[]; to: string } | null>(null)
 const moved = ref<{ id: string; message: string } | null>(null)
 const stranded = ref<TitleDraft[]>([])
-const { result: copied, copyText, clear: clearTitle } = useCopyFeedback()
+const { result: copied, message: titleCopyMessage, copyText, clear: clearTitle } = useCopyFeedback()
 
 let held: PassageRow[] | null = null
 let waiting: string[] = []
@@ -538,8 +539,8 @@ async function remove(row: PassageRow): Promise<void> {
             {{ t('passages.refused.discard') }}
           </PrksButton>
         </div>
-        <PrksInlineMessage v-if="copiedRefused && copiedRefused.id === capture.opId" :tone="copiedRefused.ok ? 'neutral' : 'error'" status>
-          {{ copiedRefused.ok ? t('passages.refused.copied') : t('passages.refused.notCopied') }}
+        <PrksInlineMessage v-if="copiedRefused && copiedRefused.id === capture.opId" :tone="copiedRefused.ok ? 'neutral' : 'error'">
+          {{ refusedCopyMessage }}
         </PrksInlineMessage>
         <PrksInlineMessage v-if="failure && failure.id === capture.opId" tone="error" status>{{ failure.message }}</PrksInlineMessage>
       </li>
@@ -561,9 +562,7 @@ async function remove(row: PassageRow): Promise<void> {
         <PrksButton variant="quiet-danger" size="sm" data-prks-role="stranded-title-discard" @click="discardStranded(held)">
           {{ t('passages.stranded.discard') }}
         </PrksButton>
-        <span v-if="copied?.id === held.passageId" class="meta-row" role="status">
-          {{ copied.ok ? t('common.status.copied') : t('common.status.copyFailed') }}
-        </span>
+        <span v-if="copied?.id === held.passageId" class="meta-row">{{ titleCopyMessage }}</span>
       </div>
     </div>
     <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
@@ -735,6 +734,7 @@ async function remove(row: PassageRow): Promise<void> {
         <PrksInlineMessage v-if="failure && failure.id === row.id" tone="error" status>{{ failure.message }}</PrksInlineMessage>
       </li>
     </ul>
+    <p class="prks-sr-only" role="status">{{ refusedCopyMessage || titleCopyMessage }}</p>
   </div>
 </template>
 

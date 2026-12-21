@@ -13618,7 +13618,7 @@ a.prks-project-link__title:focus-visible {
         min-width: 0;
         white-space: normal;
     }
-    .prks-project-draft .prks-project-form__actions [role="status"] {
+    .prks-project-draft .prks-project-form__actions .meta-row {
         flex-basis: 100%;
     }
 }

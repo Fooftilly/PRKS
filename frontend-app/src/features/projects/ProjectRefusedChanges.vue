@@ -24,7 +24,7 @@ const changes = computed<RefusedProjectChange[]>(() =>
 )
 const busy = ref<string | null>(null)
 const failed = ref<{ id: string; message: string } | null>(null)
-const { copyText, result: copied } = useCopyFeedback()
+const { copyText, result: copied, message: copyMessage } = useCopyFeedback()
 
 async function resolve(op: ProjectOperation, apply: boolean): Promise<void> {
   if (busy.value) return
@@ -110,12 +110,11 @@ async function copy(change: RefusedProjectChange): Promise<void> {
           >
             {{ t('projects.stranded.discard') }}
           </PrksButton>
-          <span v-if="copied?.id === change.op.op_id" class="meta-row" role="status">
-            {{ copied.ok ? t('common.status.copied') : t('common.status.copyFailed') }}
-          </span>
+          <span v-if="copied?.id === change.op.op_id" class="meta-row">{{ copyMessage }}</span>
         </div>
         <PrksInlineMessage v-if="failed?.id === change.op.op_id" tone="error" status>{{ failed.message }}</PrksInlineMessage>
       </li>
     </ul>
+    <p class="prks-sr-only" role="status">{{ copyMessage }}</p>
   </section>
 </template>
