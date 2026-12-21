@@ -9725,7 +9725,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     border: 0;
     padding: 0;
     background: transparent;
-    font-size: max(1rem, 16px);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    #work-modal #work-folder-search {
+        font-size: max(1rem, 16px);
+    }
 }
 #work-folder-path {
     margin: 0;
