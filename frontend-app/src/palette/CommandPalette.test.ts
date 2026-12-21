@@ -1,3 +1,4 @@
+import '../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
