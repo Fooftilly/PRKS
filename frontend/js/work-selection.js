@@ -718,7 +718,7 @@
     }
 
     function choiceKey(text) {
-        return root.prksNormalizeConceptKey ? root.prksNormalizeConceptKey(text) : text.trim().toLowerCase();
+        return root.prksNameFilterKey(text);
     }
 
     function nameRank(name, query) {
