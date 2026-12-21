@@ -1259,8 +1259,9 @@
         // before applying the shared cap, keeping source order within each group.
         const exact = [];
         const related = [];
+        const nameKey = root.prksNameFilterKey(state.query);
         for (const row of entities) {
-            if (normalizeQuery(row.label) === q) exact.push(row);
+            if (root.prksNameFilterKey(row.label) === nameKey) exact.push(row);
             else related.push(row);
         }
         take(exact, budget);
