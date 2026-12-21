@@ -647,7 +647,7 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     await view.get('button[aria-label^="Go to the page of the Passage “the quoted text”"]').trigger('click')
     expect(window.prksShowWorkPdfPage).toHaveBeenCalledWith('main', 3, WORK, 'AS-1', 5, expect.any(Object))
-    expect(view.find('[role="status"]').exists()).toBe(false)
+    expect(view.findAll('[role="status"]').map((status) => status.text()).filter(Boolean)).toEqual([])
   })
 
   it('offers the page only for a Passage of the file the reader shows', async () => {
@@ -1060,8 +1060,11 @@ describe('Passages in the Work panel', () => {
     const remove = view.get('button[aria-label="Delete Old"]')
     const other = view.get('button[aria-label="Delete Other"]')
     const links = view.get('[data-prks-role="work-passage-move-links"]')
+    const announced = () => view.findAll('[role="status"]').at(-1)!.text()
+    expect(announced()).toBe('')
     await remove.trigger('click')
     expect(view.text()).toContain('Checking project links')
+    expect(announced()).toBe('Checking project links…')
     expect(remove.attributes('aria-busy')).toBe('true')
     expect(other.attributes('disabled')).toBeDefined()
     expect(links.attributes('aria-busy')).toBeUndefined()
@@ -1073,9 +1076,11 @@ describe('Passages in the Work panel', () => {
     await flushPromises()
     expect(window.prksConfirmDestructive).toHaveBeenCalledTimes(1)
     expect(view.text()).toContain('Deleting passage')
+    expect(announced()).toBe('Deleting passage…')
     expect(other.attributes('disabled')).toBeDefined()
     removed()
     await flushPromises()
+    expect(announced()).toBe('')
     expect(other.attributes('disabled')).toBeUndefined()
   })
 

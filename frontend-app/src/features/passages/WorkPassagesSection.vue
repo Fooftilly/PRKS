@@ -77,6 +77,13 @@ function running(id: string, action: PassageAction): boolean {
   return pending.value?.id === id && pending.value.action === action
 }
 
+function progressOf(id: string): string {
+  if (running(id, 'read')) return t('passages.moveLinks.reading')
+  if (running(id, 'check')) return t('passages.checking')
+  if (running(id, 'delete')) return t('passages.deleting')
+  return ''
+}
+
 const failure = ref<{ id: string; message: string } | null>(null)
 const titleField = ref<HTMLInputElement[]>([])
 /** The links of a corrected Passage that the researcher chooses to move to a correction. */
@@ -717,12 +724,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
             @click="remove(row, $event)"
           />
         </div>
-        <p v-if="running(row.id, 'read')" class="meta-row prks-work-passages__progress" role="status">
-          {{ t('passages.moveLinks.reading') }}
-        </p>
-        <p v-if="running(row.id, 'check') || running(row.id, 'delete')" class="meta-row prks-work-passages__progress" role="status">
-          {{ running(row.id, 'check') ? t('passages.checking') : t('passages.deleting') }}
-        </p>
+        <p v-if="progressOf(row.id)" class="meta-row prks-work-passages__progress" aria-hidden="true">{{ progressOf(row.id) }}</p>
         <form
           v-if="moving && moving.id === row.id"
           class="prks-work-passages__edit"
@@ -797,6 +799,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
         <PrksInlineMessage v-if="failure && failure.id === row.id" tone="error" status>{{ failure.message }}</PrksInlineMessage>
       </li>
     </ul>
+    <p class="prks-sr-only" role="status">{{ pending ? progressOf(pending.id) : '' }}</p>
   </div>
 </template>
 
