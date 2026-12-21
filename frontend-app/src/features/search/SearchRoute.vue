@@ -308,8 +308,8 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 }
 .search-heading > .prks-btn:has(svg) {
   flex: none;
-  min-width: 36px;
-  min-height: 36px;
+  min-width: var(--control-height-md);
+  min-height: var(--control-height-md);
   padding-inline: 0;
 }
 .search-criteria {
