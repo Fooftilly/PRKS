@@ -94,7 +94,7 @@ async function loadChoices(): Promise<void> {
       <div v-for="(row, i) in results.slice(0, limit)" :key="i" class="choice-row">
         <strong>{{ row.label }}</strong>
         <p v-if="row.detail">{{ row.detail }}</p>
-        <div class="choice-actions" :class="{ 'choice-actions--roles': row.actions.length === 4 }" role="group" :aria-label="row.label">
+        <div class="choice-actions" :class="{ 'choice-actions--grid': row.actions.length > 1 }" role="group" :aria-label="row.label">
           <PrksButton v-for="action in row.actions" :key="action.label" :icon="action.icon" @click="action.select">
             {{ action.label }}
           </PrksButton>
@@ -150,22 +150,25 @@ async function loadChoices(): Promise<void> {
 }
 .choice-row:last-child { border-bottom: 0; }
 .choice-actions { display: flex; }
-.choice-actions--roles {
+.choice-actions--grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: var(--space-xs);
 }
 .choice-actions .prks-btn {
   min-width: 0;
-  min-height: 44px;
   padding-inline: var(--space-xs);
   white-space: normal;
   overflow-wrap: anywhere;
   background: var(--surface);
 }
 .choice-actions .prks-btn:hover { background: var(--hover-overlay); }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .choice-actions .prks-btn { min-height: 44px; }
+}
 @container picker-choices (max-width: 27rem) {
-  .choice-actions--roles .prks-btn {
+  .choice-actions--grid .prks-btn {
     flex-direction: column;
     gap: var(--space-xs);
     font-size: var(--text-xs);
@@ -173,7 +176,10 @@ async function loadChoices(): Promise<void> {
   }
 }
 @container picker-choices (max-width: 16rem) {
-  .choice-actions--roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .choice-actions--grid {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .choice-row > p { max-height: 8em; overflow: auto; }
 </style>

@@ -615,19 +615,8 @@ function prksGetWikiLinkAutocompleteContext(cm) {
 }
 
 function prksFilterWorksForWikiHint(rows, query) {
-    const ql = query.trim().toLowerCase();
-    if (!ql) return rows.slice(0, PRKS_WIKI_HINT_MAX);
-    const pref = [];
-    const sub = [];
-    for (const w of rows) {
-        const tl = w.title.toLowerCase();
-        if (tl.startsWith(ql)) pref.push(w);
-        else if (tl.includes(ql)) sub.push(w);
-        if (pref.length >= PRKS_WIKI_HINT_MAX) break;
-    }
-    if (pref.length >= PRKS_WIKI_HINT_MAX) return pref.slice(0, PRKS_WIKI_HINT_MAX);
-    const need = PRKS_WIKI_HINT_MAX - pref.length;
-    return pref.concat(sub.slice(0, need));
+    const key = query.trim() ? prksNameFilterKey(query) : '';
+    return prksRankNameMatches(rows, key, PRKS_WIKI_HINT_MAX, (work) => work.title);
 }
 
 /** CodeMirror hint pick: replace query with title and close wiki link. */
@@ -874,38 +863,12 @@ function prksConceptHintRows(cm) {
 }
 
 function prksFilterConceptsForHint(query, cm) {
-    const ql = query.trim().toLowerCase();
+    const key = query.trim() ? prksNameFilterKey(query) : '';
     const rows = prksConceptHintRows(cm);
-    if (!ql) {
-        const seen = {};
-        const uniq = [];
-        for (let i = 0; i < rows.length; i++) {
-            if (seen[rows[i].name]) continue;
-            seen[rows[i].name] = true;
-            uniq.push(rows[i]);
-            if (uniq.length >= PRKS_WIKI_HINT_MAX) break;
-        }
-        return uniq;
-    }
-    const pref = [];
-    const sub = [];
-    const seen = {};
-    for (let i = 0; i < rows.length; i++) {
-        const w = rows[i];
-        const hl = w.haystack.toLowerCase();
-        const nl = w.name.toLowerCase();
-        if (seen[w.name]) continue;
-        if (hl.startsWith(ql) || nl.startsWith(ql)) {
-            seen[w.name] = true;
-            pref.push(w);
-        } else if (hl.includes(ql) || nl.includes(ql)) {
-            seen[w.name] = true;
-            sub.push(w);
-        }
-        if (pref.length >= PRKS_WIKI_HINT_MAX) break;
-    }
-    if (pref.length >= PRKS_WIKI_HINT_MAX) return pref.slice(0, PRKS_WIKI_HINT_MAX);
-    return pref.concat(sub.slice(0, PRKS_WIKI_HINT_MAX - pref.length));
+    const seen = new Set();
+    return prksRankNameMatches(rows, key, rows.length, (row) => row.haystack)
+        .filter((row) => !seen.has(row.name) && seen.add(row.name))
+        .slice(0, PRKS_WIKI_HINT_MAX);
 }
 
 /**
@@ -1024,23 +987,23 @@ function prksCloseResearchPicker() {
 
 // Enter picks the first row. Check the full source for exact names before
 // applying the display cap. Keep the caller's order within each group.
-function prksResearchPickerMatches(rows, query) {
-    if (!query) return rows.slice(0, 40);
-    const exact = [];
-    const prefixes = [];
-    const other = [];
+function prksRankNameMatches(rows, query, limit, nameOf, haystackOf) {
+    if (!query) return rows.slice(0, limit);
+    const tiers = [[], [], []];
     for (const row of rows) {
-        const label = (row.label || '').trim().toLowerCase();
-        if (label === query) {
-            exact.push(row);
-            if (exact.length === 40) break;
-        } else if (label.startsWith(query)) {
-            if (prefixes.length < 40) prefixes.push(row);
-        } else if (other.length < 40 && (label.includes(query) || (row.haystack || '').toLowerCase().includes(query))) {
-            other.push(row);
-        }
+        const name = prksNameFilterKey(nameOf(row));
+        let tier = 2;
+        if (name === query) tier = 0;
+        else if (name.startsWith(query)) tier = 1;
+        else if (!name.includes(query) && !(haystackOf && haystackOf(row).some((text) => prksNameFilterKey(text).includes(query)))) continue;
+        if (tiers[tier].length < limit) tiers[tier].push(row);
+        if (tiers[0].length === limit) break;
     }
-    return exact.concat(prefixes, other).slice(0, 40);
+    return tiers[0].concat(tiers[1], tiers[2]).slice(0, limit);
+}
+
+function prksResearchPickerMatches(rows, query) {
+    return prksRankNameMatches(rows, query, 40, (row) => row.label || '', (row) => [row.haystack || '']);
 }
 
 function prksOpenResearchPicker(opts) {
@@ -1073,6 +1036,7 @@ function prksOpenResearchPicker(opts) {
         '<button type="button" hidden class="prks-icon-btn prks-research-picker__clear" aria-label="' +
         prksEscapeAttr(prksI18n.t('common.clearSearch')) + '">' + prksIcon('x', { size: 'sm' }) + '</button></div>' +
         '<div class="prks-research-picker__list" role="group" aria-labelledby="prks-research-picker-title"></div>' +
+        '<p class="prks-sr-only prks-research-picker__status" role="status"></p>' +
         '</div>' +
         (extra ? '<div class="prks-dialog__actions prks-research-picker__actions">' + extra + '</div>' : '') +
         '</div>';
@@ -1099,6 +1063,7 @@ function prksOpenResearchPicker(opts) {
     const clear = overlay.querySelector('.prks-research-picker__clear');
     q.setAttribute('aria-label', prksI18n.t('work.notes.pickerSearch'));
     const list = overlay.querySelector('.prks-research-picker__list');
+    const status = overlay.querySelector('.prks-research-picker__status');
     if (opts.context) {
         const context = d.createElement('p');
         context.className = 'prks-picker-context';
@@ -1111,7 +1076,7 @@ function prksOpenResearchPicker(opts) {
     };
     function render() {
         overlay.__prksDisposeChoices();
-        const query = (q.value || '').trim().toLowerCase();
+        const query = (q.value || '').trim() ? prksNameFilterKey(q.value) : '';
         clear.hidden = !q.value;
         const filtered = prksResearchPickerMatches(opts.items() || [], query);
         let html = filtered
@@ -1155,8 +1120,10 @@ function prksOpenResearchPicker(opts) {
                 prksEscapeHtmlLite(opts.createLabel(typed)) +
                 '</button>';
         }
-        if (!html) html = '<p class="meta-row" role="status">' + prksEscapeHtmlLite(prksI18n.t('common.noResults')) + '</p>';
+        const empty = !html;
+        if (empty) html = '<p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('common.noResults')) + '</p>';
         list.innerHTML = html;
+        status.textContent = empty ? prksI18n.t('common.noResults') : '';
         list.scrollTop = 0;
         const first = query && list.querySelector('button[data-id]');
         if (first) {
