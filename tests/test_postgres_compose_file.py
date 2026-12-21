@@ -5,8 +5,11 @@ The running stack is exercised by ``scripts/ci/test_postgres_compose.sh``
 careless edit could drop without that workflow running.
 """
 
+import json
+from typing import Any
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -196,6 +199,139 @@ class PostgresComposeFileTests(unittest.TestCase):
         example = _read(".env.example")
         self.assertNotRegex(example, r"postgresql://prks(_owner)?:[^<]")
         self.assertNotRegex(example, r"(?im)^\w*PASSWORD\s*=")
+
+
+class LogForwardingBlockTests(unittest.TestCase):
+    """The forwarding block in docs/security-events.md is the one the Compose acceptance run starts."""
+
+    def setUp(self) -> None:
+        docs = _read("docs/security-events.md")
+        match = re.search(r"^<!-- compose-log-forwarding:.*?-->\n```yaml\n(.*?)^```$", docs, re.S | re.M)
+        assert match is not None, "docs/security-events.md has no forwarding block"
+        self.block = match.group(1)
+
+    def test_every_variable_it_reads_is_in_the_configuration_reference(self) -> None:
+        from backend.runtime.config_reference import BY_KEY, Scope
+
+        names = set(re.findall(r"\$\{([A-Z0-9_]+)", self.block))
+        self.assertIn("PRKS_LOG_FORWARD_ADDRESS", names)
+        for name in sorted(names):
+            with self.subTest(name=name):
+                self.assertIn(name, BY_KEY)
+                self.assertIs(BY_KEY[name].scope, Scope.COMPOSE)
+
+    def test_it_sends_over_verified_tls_without_blocking(self) -> None:
+        for line in ("driver: syslog", 'syslog-address: "tcp+tls://${PRKS_LOG_FORWARD_ADDRESS:?',
+                     'syslog-tls-ca-cert: "${PRKS_LOG_FORWARD_CA_FILE:?', "syslog-format: rfc5424micro",
+                     "mode: non-blocking"):
+            with self.subTest(line=line):
+                self.assertIn(line, self.block)
+
+    def test_it_covers_every_prks_process(self) -> None:
+        for name in ("migrate", "web", "worker"):
+            with self.subTest(service=name):
+                self.assertIn(f"  {name}:\n    logging: *forward-logs\n", self.block)
+
+    def test_the_absence_check_fails_on_a_match_and_on_a_search_error(self) -> None:
+        script = _read("scripts/ci/test_postgres_compose.sh")
+        found = [re.search(r"^%s\(\) \{\n.*?^\}\n" % name, script, re.S | re.M) for name in ("fail", "lacks")]
+        self.assertNotIn(None, found)
+        functions = "\n".join(match.group(0) for match in found if match)
+        with tempfile.TemporaryDirectory() as work:
+            log = os.path.join(work, "forwarded.log")
+            with open(log, "w", encoding="utf-8") as handle:
+                handle.write("prks-web: -x9Q-code -- in a line\n")
+            cases = (("-x9Q-code", log, 1, "secret seen"), ("absent-value", log, 0, ""),
+                     ("--", log, 1, "secret seen"), ("absent-value", os.path.join(work, "missing.log"), 1,
+                                                     "cannot search"))
+            for value, path, status, message in cases:
+                with self.subTest(value=value, path=path):
+                    done = subprocess.run(["bash", "-c", functions + '\nlacks "$1" "$2" "secret seen"', "bash",
+                                           value, path], capture_output=True, text=True, check=False)
+                    self.assertEqual(done.returncode, status, done.stderr)
+                    self.assertIn(message, done.stderr)
+
+    def test_admin_events_follows_a_local_image_override(self) -> None:
+        if shutil.which("docker") is None or subprocess.run(
+                ["docker", "compose", "version"], capture_output=True, check=False).returncode != 0:
+            self.skipTest("docker compose is not installed")
+        script = _read("scripts/ci/test_postgres_compose.sh")
+        found = [re.search(r"^%s\(\) \{\n.*?^\}\n" % name, script, re.S | re.M) for name in ("fail", "same_image_as_web")]
+        self.assertNotIn(None, found)
+        functions = "\n".join(match.group(0) for match in found if match)
+        tag = "prks:review-local"
+        with tempfile.TemporaryDirectory() as work:
+            files = {"extra.yml": "services:\n" + "".join(f"  {name}:\n    image: {tag}\n"
+                                                           for name in ("migrate", "web", "worker")),
+                     "forwarding.yml": self.block}
+            for name, text in files.items():
+                with open(os.path.join(work, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            args = ["--project-name", "prks-test", "--file", os.path.join(_PROJECT_DIR, "docker-compose.yml"),
+                    "--file", os.path.join(work, "extra.yml"), "--file", os.path.join(work, "forwarding.yml")]
+            sidecar = os.path.join(work, "admin-events-image.yml")
+            env = {**os.environ, "PRKS_LOG_FORWARD_ADDRESS": "127.0.0.1:6514", "PRKS_LOG_FORWARD_CA_FILE": "/ca.pem"}
+            done = subprocess.run(["bash", "-c", functions + '\nsame_image_as_web "$@"', "bash", sidecar, *args],
+                                  capture_output=True, text=True, check=False, env=env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            config = subprocess.run(["docker", "compose", *args, "--file", sidecar, "config", "--format", "json"],
+                                    capture_output=True, text=True, check=True, env=env)
+        services = json.loads(config.stdout)["services"]
+        for name in ("migrate", "web", "worker", "admin-events"):
+            with self.subTest(service=name):
+                self.assertEqual(services[name]["image"], tag)
+
+    def release_config(self, digest: str) -> dict[str, Any]:
+        """``docker compose config`` of a forwarding release installation pinned to ``digest``."""
+        release = re.search(r"^   ```yaml\n(.*?)^   ```$", _read("docs/releases.md"), re.S | re.M)
+        assert release is not None
+        pin = re.sub(r"^   ", "", release.group(1), flags=re.M).replace("ghcr.io/fooftilly/prks@sha256:<digest from "
+                                                                         "image-digest.txt>", digest)
+        with tempfile.TemporaryDirectory() as work:
+            files = {"compose.release.yml": pin, "compose.log-forwarding.yml": self.block.replace(
+                "image: prks:latest", f"image: {digest}")}
+            for name, text in files.items():
+                with open(os.path.join(work, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            done = subprocess.run(
+                ["docker", "compose", "-f", os.path.join(_PROJECT_DIR, "docker-compose.yml"),
+                 "-f", os.path.join(work, "compose.release.yml"), "-f", os.path.join(work, "compose.log-forwarding.yml"),
+                 "config", "--format", "json"],
+                env={**os.environ, "PRKS_LOG_FORWARD_ADDRESS": "logs.example:6514",
+                     "PRKS_LOG_FORWARD_CA_FILE": os.path.join(work, "ca.pem")},
+                capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)["services"]
+
+    def test_a_release_installation_pins_and_pulls_every_prks_service(self) -> None:
+        files = "-f docker-compose.yml -f compose.release.yml -f compose.log-forwarding.yml"
+        for name in ("docs/security-events.md", "docs/releases.md"):
+            with self.subTest(doc=name):
+                text = _read(name)
+                self.assertIn(f"{files} pull migrate web worker admin-events", text)
+                self.assertIn(f"{files} up --detach --no-build", text)
+        upgrade = _read("docs/releases.md").split("## Upgrade", 1)[1].split("## Verify", 1)[0]
+        for step in ("2. ", "3. ", "4. "):
+            with self.subTest(upgrade_step=step):
+                line = next(part for part in upgrade.splitlines() if part.startswith(step))
+                self.assertIn("compose.log-forwarding.yml", line)
+        if shutil.which("docker") is None or subprocess.run(
+                ["docker", "compose", "version"], capture_output=True, check=False).returncode != 0:
+            self.skipTest("docker compose is not installed")
+        for digest in ("ghcr.io/fooftilly/prks@sha256:" + "a" * 64, "ghcr.io/fooftilly/prks@sha256:" + "b" * 64):
+            with self.subTest(digest=digest):
+                services = self.release_config(digest)
+                images = {name: service.get("image") for name, service in services.items()}
+                self.assertEqual({name for name, image in images.items() if image == digest},
+                                 {"migrate", "web", "worker", "admin-events"})
+                self.assertNotIn("prks:latest", images.values())
+                for name in ("migrate", "web", "worker", "admin-events"):
+                    self.assertEqual(services[name]["logging"]["driver"], "syslog", name)
+
+    def test_the_acceptance_run_extracts_it(self) -> None:
+        script = _read("scripts/ci/test_postgres_compose.sh")
+        self.assertIn("/^<!-- compose-log-forwarding:/", script)
+        self.assertIn('--file "$temp/compose.log-forwarding.yml"', script)
 
 
 if __name__ == "__main__":

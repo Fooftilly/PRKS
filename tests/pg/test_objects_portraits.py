@@ -165,7 +165,7 @@ class SuccessTests(PortraitTestCase):
         self.assertEqual(self.names(), {row["portrait_locator"]})
         self.assertEqual(self.read(row["portrait_locator"]), picture.body)
         self.assertIs(self.objects.verify(StorageKey(NAMESPACE_PORTRAITS, row["portrait_locator"]), digest), True)
-        self.assertEqual(person_commands.portrait(self.db, self.ctx, self.objects, person_id), done)
+        self.assertEqual(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached, done)
         # The profile is unchanged: the locator is not a profile field.
         person = person_commands.detail(self.db, self.ctx, person_id)
         assert person is not None
@@ -188,7 +188,7 @@ class SuccessTests(PortraitTestCase):
         person_id = self.person(url="")
         self.assertIsNone(self.cache(person_id))
         self.assertEqual((self.fetched, self.names()), ([], set()))
-        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id))
+        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached)
 
 
 class ReplacementTests(PortraitTestCase):
@@ -206,7 +206,7 @@ class ReplacementTests(PortraitTestCase):
         self.assertEqual(self.claims(), {old})
         self.assertEqual(self.settle_all(), {Settled.REMOVED: 1})
         self.assertEqual(self.names(), {new})
-        self.assertEqual(require(person_commands.portrait(self.db, self.ctx, self.objects, person_id))["body"], second.body)
+        self.assertEqual(require(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached)["body"], second.body)
 
     def test_four_concurrent_replacements_leave_one_key_named(self) -> None:
         person_id = self.person()
@@ -229,7 +229,7 @@ class PersonChangeTests(PortraitTestCase):
         self.assertEqual(self.row(person_id)["image_url"], OTHER_URL)
         self.assertIsNone(self.locator(person_id))
         self.assertEqual(self.claims(), {old})
-        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id))
+        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached)
         self.cache(person_id)
         self.assertEqual(self.fetched, [URL, OTHER_URL])
         self.assertEqual(self.row(person_id)["portrait_source_url"], OTHER_URL)
@@ -340,13 +340,23 @@ class AccessTests(PortraitTestCase):
             self.commit(theirs, obj, ctx=other.context)
         self.assertEqual(self.commit(person_id, self.stored(), ctx=other.context), portraits.NOT_FOUND)
 
+    def test_another_library_reads_no_source_of_an_uncached_person(self) -> None:
+        person_id = self.person()
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            with self.assertRaises(LookupError):
+                person_commands.portrait(self.db, self.ctx, self.objects, person_id)
+        self.assertEqual(person_commands.portrait(self.db, self.ctx, self.objects, person_id),
+                         person_commands.PortraitRead(URL, None))
+        self.assertEqual(self.fetched, [])
+
     def test_a_reader_reads_but_is_refused_before_any_fetch(self) -> None:
         person_id = self.person()
         self.cache(person_id)
         named, names = self.locator(person_id), self.names()
         self.fetched.clear()
         with facade_context.acting_as(self.reader_context()):
-            self.assertIsNotNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id))
+            self.assertIsNotNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached)
             for call in (lambda: self.cache(person_id), lambda: person_commands.clear_portrait(self.db, self.ctx, person_id)):
                 with self.assertRaises(AccessRefused) as caught:
                     call()
@@ -476,11 +486,40 @@ class FailureTests(PortraitTestCase):
         body = self.read(key.name)
         self.objects.replace(key, lambda stream: stream.write(body[:-1] + bytes([body[-1] ^ 1])))
         self.assertEqual(len(self.read(key.name)), size)
-        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id))
+        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached)
         self.objects.replace(key, lambda stream: stream.write(b"RIFF"))
-        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id))
+        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id).cached)
         self.objects.delete(key)
-        self.assertIsNone(person_commands.portrait(self.db, self.ctx, self.objects, person_id))
+        # The reference is unchanged, so its URL may be fetched again.
+        self.assertEqual(person_commands.portrait(self.db, self.ctx, self.objects, person_id),
+                         person_commands.PortraitRead(URL, None))
+
+    def edited_before_the_read(self, person_id: str, image_url: str) -> person_commands.PortraitRead:
+        """``portrait`` with an edit, and the cleanup of the key it releases, between its query and its read."""
+        key = StorageKey(NAMESPACE_PORTRAITS, self.locator(person_id) or "")
+        read = self.objects.open_read
+        edited: list[bool] = []
+
+        def edit_then_read(target: StorageKey) -> Any:
+            if not edited:
+                edited.append(True)
+                person_commands.update_profile(self.db, self.ctx, person_id, {"image_url": image_url})
+                self.assertIs(lifecycle.settle(self.db, self.objects, key), Settled.REMOVED)
+            return read(target)
+
+        with mock.patch.object(self.objects, "open_read", side_effect=edit_then_read):
+            return person_commands.portrait(self.db, self.ctx, self.objects, person_id)
+
+    def test_a_url_cleared_while_the_portrait_is_read_is_not_offered_for_a_fetch(self) -> None:
+        person_id = self.person()
+        self.cache(person_id)
+        self.assertEqual(self.edited_before_the_read(person_id, ""), person_commands.PortraitRead("", None))
+
+    def test_a_url_replaced_while_the_portrait_is_read_offers_only_the_new_url(self) -> None:
+        person_id = self.person()
+        self.cache(person_id)
+        other = "https://example.invalid/other.jpg"
+        self.assertEqual(self.edited_before_the_read(person_id, other), person_commands.PortraitRead(other, None))
 
 
 class ReferenceTests(PortraitTestCase):
@@ -523,7 +562,7 @@ class RestartTests(PortraitTestCase):
         self.cache(person_id, second)
         db = Database(DatabaseConfig(conninfo=self.db.config.conninfo, role="test", pool_min=0, pool_max=2))
         self.addCleanup(db.close)
-        self.assertEqual(require(person_commands.portrait(db, self.ctx, self.objects, person_id))["body"], second.body)
+        self.assertEqual(require(person_commands.portrait(db, self.ctx, self.objects, person_id).cached)["body"], second.body)
         self.assertEqual(self.claims(), {old})
         self.assertEqual(lifecycle.retry_claims(db, self.objects), {Settled.REMOVED: 1})
         self.assertEqual(lifecycle.retry_claims(db, self.objects), {})

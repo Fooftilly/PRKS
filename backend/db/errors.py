@@ -34,6 +34,8 @@ DEADLOCK_DETECTED = "40P01"
 LOCK_NOT_AVAILABLE = "55P03"
 QUERY_CANCELED = "57014"
 READ_ONLY_SQL_TRANSACTION = "25006"
+# A missing grant or a row-level security policy refused the statement.
+INSUFFICIENT_PRIVILEGE = "42501"
 
 RETRYABLE_SQLSTATES = frozenset({SERIALIZATION_FAILURE, DEADLOCK_DETECTED})
 
@@ -322,3 +324,22 @@ def map_database_error(
         # A write inside query(): a programming error, never a client error.
         return UnmappedDatabaseError(sqlstate=sqlstate, code="READ_ONLY_TRANSACTION")
     return UnmappedDatabaseError(sqlstate=sqlstate, constraint=constraint)
+
+
+def failure_reason(exc: BaseException) -> str:
+    """The security event reason for a failed operation: ``unavailable`` or ``internal_error``."""
+    if isinstance(exc, (TransientDatabaseError, PoolTimeout)):
+        return "unavailable"
+    if isinstance(exc, psycopg.Error) and isinstance(map_database_error(exc), TransientDatabaseError):
+        return "unavailable"
+    return "internal_error"
+
+
+def privilege_refused(exc: BaseException) -> bool:
+    """True when PostgreSQL refused a statement for a missing grant or a row-level security policy."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if getattr(seen, "sqlstate", None) == INSUFFICIENT_PRIVILEGE:
+            return True
+        seen = seen.__cause__
+    return False

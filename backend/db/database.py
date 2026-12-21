@@ -39,6 +39,7 @@ from psycopg.abc import Params, QueryNoTemplate
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from backend.db import tls_check
 from backend.db.config import DatabaseConfig
 from backend.db.errors import (
     ConstraintRegistry,
@@ -168,6 +169,7 @@ class Database:
         self._sleep = sleep
         self._pool = ConnectionPool(
             conninfo=config.conninfo,
+            connection_class=tls_check.CheckedConnection,
             kwargs={"autocommit": True, "application_name": config.application_name},
             min_size=config.pool_min,
             max_size=config.pool_max,
@@ -272,17 +274,19 @@ class Database:
                 raise map_database_error(exc, self._registry) from exc
 
     @contextmanager
-    def session_lock(self, name: str) -> Iterator[None]:
+    def session_lock(self, name: str, *, actor: str | None = None,
+                     library: str | None = None) -> Iterator[None]:
         """Hold the session advisory lock ``name`` on a dedicated connection until the block ends.
 
         The lock connection is outside the pool: the block runs its own
         commands on pooled connections, and a pool of one must still serve
         them. Closing the connection releases the lock on every path.
+        ``actor`` and ``library`` name a TLS refusal of the lock connection.
         """
         try:
-            conn = psycopg.connect(self._config.conninfo, autocommit=True,
-                                   application_name=self._config.application_name,
-                                   connect_timeout=max(1, int(self._config.pool_timeout_seconds)))
+            conn = tls_check.connect(self._config.conninfo, actor=actor, library=library, autocommit=True,
+                                     application_name=self._config.application_name,
+                                     connect_timeout=max(1, int(self._config.pool_timeout_seconds)))
         except psycopg.Error as exc:
             raise map_database_error(exc, self._registry) from exc
         try:
