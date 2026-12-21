@@ -37,7 +37,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Optional, Union
+from typing import Any, LiteralString, Optional, Union
 
 from backend.db.database import Database, Transaction
 
@@ -49,6 +49,7 @@ WINDOW_ENV = "PRKS_LOGIN_WINDOW_SECONDS"
 ACCOUNT_LIMIT_ENV = "PRKS_LOGIN_ACCOUNT_LIMIT"
 ADDRESS_LIMIT_ENV = "PRKS_LOGIN_ADDRESS_LIMIT"
 DEVICE_LIMIT_ENV = "PRKS_LOGIN_DEVICE_LIMIT"
+MAX_WINDOW = timedelta(days=1)
 
 ACCOUNT = "acct"
 ADDRESS = "ip"
@@ -73,7 +74,7 @@ class LoginLimits:
     device: int = 5
 
     def __post_init__(self) -> None:
-        if not timedelta(seconds=1) <= self.window <= timedelta(days=1):
+        if not timedelta(seconds=1) <= self.window <= MAX_WINDOW:
             raise LimiterConfigError("The login window must be from 1 second to 1 day.")
         for name in ("account", "address", "device"):
             value = getattr(self, name)
@@ -302,9 +303,27 @@ def unlock_account(db: Database, login_name: str) -> Optional[Unlocked]:
     return db.command(run)
 
 
-def prune_windows(tx: Transaction, limits: LoginLimits) -> int:
-    """Delete limiter rows whose window has ended (the ``sessions.prune`` job)."""
-    cursor = tx.execute(
-        "DELETE FROM prks.login_attempts WHERE window_start <= now() - %s", (limits.window,)
+def prune_counts(tx: Transaction, query: LiteralString, params: Any) -> tuple[int, int]:
+    """Run a ``sessions.prune`` statement that selects ``candidates`` and counts what it ``deleted``."""
+    row = tx.execute(query, params).fetchone()
+    if row is None:  # pragma: no cover - an aggregate SELECT always returns one row
+        raise RuntimeError("prune statement returned no row")
+    return int(row["candidates"]), int(row["deleted"])
+
+
+def prune_windows(tx: Transaction, batch: int) -> tuple[int, int]:
+    """Delete up to ``batch`` limiter rows older than the longest window (the ``sessions.prune`` job).
+
+    The worker does not know the web service's window, so it waits for the
+    longest one any setting allows. Returns the candidates read and the rows deleted.
+    """
+    # The outer predicate is checked again on a row a concurrent count restarted, so its new window stays.
+    return prune_counts(
+        tx,
+        "WITH candidates AS (SELECT key FROM prks.login_attempts WHERE window_start <= now() - %(max)s"
+        " ORDER BY window_start LIMIT %(batch)s),"
+        " gone AS (DELETE FROM prks.login_attempts WHERE key IN (SELECT key FROM candidates)"
+        " AND window_start <= now() - %(max)s RETURNING 1)"
+        " SELECT (SELECT count(*) FROM candidates) AS candidates, (SELECT count(*) FROM gone) AS deleted",
+        {"max": MAX_WINDOW, "batch": batch},
     )
-    return cursor.rowcount
