@@ -271,8 +271,11 @@ body {
     top: calc(env(safe-area-inset-top, 0px) + var(--space-sm));
     inset-inline-start: var(--space-sm);
     max-width: calc(100% - 2 * var(--space-sm));
-    min-height: 44px;
     white-space: normal;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    #prks-skip-content { min-height: 44px; }
 }
 
 #prks-skip-content:not(:focus) {
