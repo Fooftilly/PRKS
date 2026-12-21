@@ -13,6 +13,7 @@ import sys
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -181,14 +182,11 @@ class TestConcurrentRouteCap(unittest.TestCase):
         """Run each call in its own thread; none takes the lock until all have reached it."""
         # The timeout only turns a call that never reaches the lock into a failure.
         barrier = threading.Barrier(len(calls), timeout=30)
-        lock = self.reg._lock
-        self.reg._lock = ScheduledLock(lock, barrier.wait)
-        try:
+        lock = ScheduledLock(self.reg._lock, barrier.wait)
+        with mock.patch.object(self.reg, "_lock", lock):
             with ThreadPoolExecutor(max_workers=len(calls)) as pool:
                 futures = [pool.submit(call) for call in calls]
                 return [future.result() for future in futures]
-        finally:
-            self.reg._lock = lock
 
     def finish_together(self, routes):
         self.run_together(*(lambda route=route: self.finish(route) for route in routes))
@@ -248,14 +246,14 @@ class TestConcurrentRouteCap(unittest.TestCase):
 
     def test_reset_before_a_waiting_request_frees_the_named_buckets(self):
         self.fill(MAX_ROUTES)
-        lock = self.reg._lock
+        resets = [self.reg.reset]
 
-        def reset_first():
-            self.reg._lock = lock
-            self.reg.reset()
+        def reset_once():
+            if resets:
+                resets.pop()()
 
-        self.reg._lock = ScheduledLock(lock, reset_first)
-        self.finish("/new/a")
+        with mock.patch.object(self.reg, "_lock", ScheduledLock(self.reg._lock, reset_once)):
+            self.finish("/new/a")
         self.assertEqual(self.counts(), {("GET", "/new/a"): 1})
 
     def test_cap_applies_again_after_reset(self):
