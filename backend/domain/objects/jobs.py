@@ -20,6 +20,16 @@ claims it) and each bounded:
   :meth:`~backend.storage.objects.StorageBackend.list_keys` returns a
   bounded page in name order after a name, so the next pass resumes after it.
 
+**Unreadable keys.** A key whose ``stat`` fails with an ``OSError`` is not a
+missing one: it is counted, never claimed, and the pass goes on. The payload
+carries up to :data:`REVISIT_LIMIT` such keys to the end of the listing, where
+the cycle waits for a revisit: a pass that lists nothing and examines only
+those keys, at the delays of :data:`REVISIT_AFTER`. A cycle that still has an
+unreadable key after the last revisit, or had more than it could carry, ends
+with ``{"complete": false}``; the next cycle examines every key again. When
+the namespace itself cannot be read (:func:`_check_namespace`), the pass fails
+and the job's retry applies.
+
 **Fencing.** Every transaction of a pass runs through
 :meth:`~backend.jobs.runner.JobRun.command`, which locks the job row with its
 lease first: a run whose lease was reclaimed, reaped, released or cancelled,
@@ -40,9 +50,10 @@ in turn:
 - ``objects.cleanup`` when a claim is due and no cleanup job is queued or
   running (claims left by a restart, claims stamped by an earlier pass);
 - ``objects.sweep`` when no sweep job is queued or running and no sweep
-  cycle completed in the last :data:`SWEEP_EVERY`. A cycle is complete when
-  its last pass succeeds having reached the end of the listing; a cycle cut
-  short by a failed pass starts again from the beginning at the next tick.
+  cycle ended in the last :data:`SWEEP_EVERY`. A cycle ends when its last
+  pass succeeds having reached the end of the listing with no revisit left; a
+  cycle cut short by a failed pass starts again from the beginning at the
+  next tick.
 
 So an idle instance with nothing to settle enqueues nothing, and a missed
 NOTIFY is covered by the worker's poll.
@@ -65,8 +76,9 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, Optional, cast
 
 from backend.db.database import Database, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
@@ -75,6 +87,7 @@ from backend.domain.objects.lifecycle import CLEANUP_KIND, Settled
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun
+from backend.runtime.log_safety import safe_error_type
 from backend.storage.paths import SQLITE_CATALOGUES
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
@@ -85,7 +98,6 @@ from backend.storage.objects import (
     StorageBackend,
     StorageKey,
     StorageObjectError,
-    validate_key_name,
 )
 
 SWEEP_KIND = "objects.sweep"
@@ -95,6 +107,10 @@ RETRY_AFTER = timedelta(minutes=10)
 SWEEP_EVERY = timedelta(days=7)
 SCHEDULE_EVERY = timedelta(minutes=1)
 HEARTBEAT_EVERY = 25
+# The delay before each revisit of a sweep cycle's unreadable keys. Their sum
+# stays below SWEEP_EVERY: a waiting revisit holds back the next cycle.
+REVISIT_AFTER = (timedelta(minutes=10), timedelta(hours=1), timedelta(hours=6), timedelta(hours=24))
+REVISIT_LIMIT = 100
 # The sweep's order; a cursor names one of these.
 SWEEP_NAMESPACES = (NAMESPACE_ASSET_OBJECTS, NAMESPACE_PORTRAITS, NAMESPACE_REMOTE_IMAGES)
 
@@ -111,13 +127,14 @@ SELECT EXISTS (
 _ACTIVE: LiteralString = """
 SELECT EXISTS (SELECT 1 FROM prks.jobs WHERE kind = %(kind)s AND state IN ('queued', 'running')) AS active
 """
-# A sweep cycle completed recently: its last pass succeeded and said so. A
-# failed or partial cycle does not count. ``jobs.prune`` keeps a finished job
-# for ``prune.RETENTION``, which is no shorter than :data:`SWEEP_EVERY`.
+# A sweep cycle ended recently: its last pass succeeded and said whether the
+# cycle is complete. A cycle still running or cut short did not.
+# ``jobs.prune`` keeps a finished job for ``prune.RETENTION``, which is no
+# shorter than :data:`SWEEP_EVERY`.
 _RECENT: LiteralString = """
 SELECT EXISTS (
   SELECT 1 FROM prks.jobs
-  WHERE kind = %(kind)s AND state = 'succeeded' AND progress @> '{"complete": true}'
+  WHERE kind = %(kind)s AND state = 'succeeded' AND progress ? 'complete'
     AND finished_at > now() - make_interval(secs => %(every)s)
 ) AS recent
 """
@@ -146,11 +163,66 @@ def enqueue_cleanup(tx: Transaction) -> Optional[uuid.UUID]:
     return queue.enqueue(tx, CLEANUP_KIND, dedupe_key=CLEANUP_KIND, singleton_key=CLEANUP_KIND)
 
 
-def enqueue_sweep(tx: Transaction, cursor: Optional[tuple[str, str]] = None) -> Optional[uuid.UUID]:
-    """Queue a sweep pass (from the start, or after ``cursor``); ``None`` when one is queued already."""
-    payload = None if cursor is None else {"namespace": cursor[0], "after": cursor[1]}
+@dataclass(frozen=True)
+class SweepStep:
+    """Where a sweep pass resumes and the unreadable keys its cycle still owes (the job payload)."""
+
+    after: Optional[StorageKey] = None
+    # 0 while the cycle lists keys, then the number of the revisit.
+    revisit: int = 0
+    unreadable: tuple[StorageKey, ...] = ()
+    # Unreadable keys beyond the ones carried; only the next cycle examines them again.
+    untracked: int = 0
+
+    def payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if self.after is not None:
+            payload.update(namespace=self.after.namespace, after=self.after.name)
+        if self.revisit:
+            payload["revisit"] = self.revisit
+        if self.unreadable:
+            payload["unreadable"] = [[key.namespace, key.name] for key in self.unreadable]
+        if self.untracked:
+            payload["untracked"] = self.untracked
+        return payload
+
+    @classmethod
+    def parse(cls, payload: Mapping[str, Any]) -> SweepStep:
+        if not payload:
+            return cls()
+        position = {"revisit"} if "revisit" in payload else {"namespace", "after"}
+        revisit, untracked = payload.get("revisit", 0), payload.get("untracked", 0)
+        if (not position <= set(payload) <= position | {"unreadable", "untracked"}
+                or type(revisit) is not int or type(untracked) is not int or untracked < 0):
+            raise ValueError("not a sweep payload")
+        unreadable = _keys(payload.get("unreadable", []))
+        if "revisit" in payload and not (1 <= revisit <= len(REVISIT_AFTER) and unreadable):
+            raise ValueError("a sweep revisit is a known round and its keys")
+        return cls(after=None if revisit else StorageKey(payload["namespace"], payload["after"]), revisit=revisit,
+                   unreadable=unreadable, untracked=untracked)
+
+
+def _keys(listed: Any) -> tuple[StorageKey, ...]:
+    if not isinstance(listed, list) or len(cast(list[Any], listed)) > REVISIT_LIMIT:
+        raise ValueError("not a bounded list of keys")
+    keys: list[StorageKey] = []
+    for item in cast(list[Any], listed):
+        if not isinstance(item, list) or len(cast(list[Any], item)) != 2:
+            raise ValueError("a key is a namespace and a name")
+        keys.append(StorageKey(*cast(list[Any], item)))
+    return tuple(keys)
+
+
+def enqueue_sweep(tx: Transaction, step: SweepStep = SweepStep()) -> Optional[uuid.UUID]:
+    """Queue a sweep pass (from the start, or at ``step``); ``None`` when one is queued already.
+
+    A revisit has its own dedupe key: while it waits, a request for a whole
+    sweep must not coalesce into it.
+    """
     return queue.enqueue(
-        tx, SWEEP_KIND, payload, dedupe_key=SWEEP_KIND, singleton_key=SWEEP_KIND, priority=-5
+        tx, SWEEP_KIND, step.payload(), dedupe_key=f"{SWEEP_KIND}:revisit" if step.revisit else SWEEP_KIND,
+        singleton_key=SWEEP_KIND, priority=-5,
+        delay=REVISIT_AFTER[step.revisit - 1] if step.revisit else timedelta(0),
     )
 
 
@@ -198,13 +270,67 @@ def cleanup_pass(run: JobRun, storage: StorageBackend, *, limit: int = CLEANUP_B
     return outcomes
 
 
-def _cursor(payload: Mapping[str, Any]) -> Optional[tuple[str, str]]:
-    if not payload:
-        return None
-    namespace, after = payload.get("namespace"), payload.get("after")
-    if set(payload) != {"namespace", "after"} or namespace not in SWEEP_NAMESPACES or not isinstance(after, str):
-        raise ValueError("a sweep cursor is a namespace and a key name")
-    return namespace, validate_key_name(after)
+def _check_namespace(storage: StorageBackend, namespace: str) -> None:
+    """Raise when ``namespace`` itself cannot be read: then even a key that was never stored fails its ``stat``."""
+    storage.stat(StorageKey(namespace, f"absent-{uuid.uuid4().hex}"))
+
+
+class _SweepRun:
+    """One sweep pass: what it examined and claimed, and the unreadable keys its cycle owes."""
+
+    def __init__(self, run: JobRun, storage: StorageBackend, cutoff: float, *, carry: int,
+                 unreadable: tuple[StorageKey, ...] = (), untracked: int = 0) -> None:
+        self._run = run
+        self._storage = storage
+        self._cutoff = cutoff
+        self._carry = carry
+        self._unreadable = list(unreadable)
+        self._untracked = untracked
+        self.examined = self.claimed = 0
+
+    def examine(self, key: StorageKey) -> None:
+        self._run.check()
+        self.examined += 1
+        try:
+            info = self._storage.stat(key)
+        except StorageObjectError:
+            info = None
+        except OSError as exc:
+            _check_namespace(self._storage, key.namespace)
+            LOGGER.warning("object_sweep_key_unreadable namespace=%s error=%s", key.namespace, safe_error_type(exc))
+            if len(self._unreadable) < self._carry:
+                self._unreadable.append(key)
+            else:
+                self._untracked += 1
+            info = None
+        if info is not None and info.modified_at is not None and info.modified_at <= self._cutoff:
+            if self._run.command(lambda tx: lifecycle.claim_orphan(tx, key)):
+                self.claimed += 1
+        if self.examined % HEARTBEAT_EVERY == 0:
+            self.report()
+
+    def report(self, **ended: bool) -> None:
+        self._run.heartbeat({"examined": self.examined, "claimed": self.claimed,
+                             "unreadable": len(self._unreadable) + self._untracked, **ended})
+
+    def resume_after(self, key: StorageKey) -> None:
+        """Queue the next listing pass."""
+        self._enqueue(SweepStep(after=key, unreadable=tuple(self._unreadable), untracked=self._untracked))
+        self.report()
+
+    def end_round(self, revisit: int) -> None:
+        """After the listing (0) or a revisit: queue the next revisit, or end the cycle."""
+        if self._unreadable and revisit < len(REVISIT_AFTER) and self._enqueue(SweepStep(
+                revisit=revisit + 1, unreadable=tuple(self._unreadable), untracked=self._untracked)):
+            self.report()
+            return
+        owed = len(self._unreadable) + self._untracked
+        if owed:
+            LOGGER.warning("object_sweep_incomplete unreadable=%d", owed)
+        self.report(complete=not owed)
+
+    def _enqueue(self, step: SweepStep) -> bool:
+        return self._run.command(lambda tx: enqueue_sweep(tx, step)) is not None
 
 
 def sweep_pass(run: JobRun, storage: StorageBackend, *, grace: timedelta = lifecycle.DEFAULT_SWEEP_GRACE,
@@ -221,40 +347,36 @@ def sweep_pass(run: JobRun, storage: StorageBackend, *, grace: timedelta = lifec
     stale write temporaries per namespace outside any transaction
     (``lifecycle.stale_temporaries``), removes them in one fenced command
     (``lifecycle.remove_temporaries``), so no transaction stays open over the
-    directory scan, and records
-    ``{"complete": true}`` in its progress, which ends the sweep cycle.
+    directory scan. It then queues a revisit of the cycle's unreadable keys,
+    or records ``complete`` in its progress, which ends the sweep cycle. A
+    revisit pass examines the payload's keys instead of a listing.
     """
     if grace < timedelta(0):
         raise ValueError("grace must not be negative")
     if batch < 1:
         raise ValueError("batch must be at least 1")
-    cursor = _cursor(run.payload)
+    step = SweepStep.parse(run.payload)
     cutoff = time.time() - grace.total_seconds()
-    start = 0 if cursor is None else SWEEP_NAMESPACES.index(cursor[0])
-    examined = claimed = 0
-    last: Optional[StorageKey] = None
+    carry = min(batch, REVISIT_LIMIT)
+    if step.revisit:
+        sweep = _SweepRun(run, storage, cutoff, carry=carry, untracked=step.untracked)
+        for key in step.unreadable:
+            sweep.examine(key)
+        sweep.end_round(step.revisit)
+        return sweep.claimed
+    sweep = _SweepRun(run, storage, cutoff, carry=carry, unreadable=step.unreadable, untracked=step.untracked)
+    last = step.after
+    start = 0 if last is None else SWEEP_NAMESPACES.index(last.namespace)
     for namespace in SWEEP_NAMESPACES[start:]:
-        after = cursor[1] if cursor is not None and namespace == cursor[0] else None
-        remaining = batch - examined
+        after = last.name if last is not None and namespace == last.namespace else None
+        remaining = batch - sweep.examined
         keys = storage.list_keys(namespace, after=after, limit=remaining + 1)
         for key in keys[:remaining]:
-            run.check()
-            examined += 1
+            sweep.examine(key)
             last = key
-            try:
-                info = storage.stat(key)
-            except StorageObjectError:
-                info = None
-            if info is not None and info.modified_at is not None and info.modified_at <= cutoff:
-                if run.command(lambda tx, key=key: lifecycle.claim_orphan(tx, key)):
-                    claimed += 1
-            if examined % HEARTBEAT_EVERY == 0:
-                run.heartbeat({"examined": examined, "claimed": claimed})
         if len(keys) > remaining and last is not None:
-            position = (last.namespace, last.name)
-            run.command(lambda tx, position=position: enqueue_sweep(tx, position))
-            run.heartbeat({"examined": examined, "claimed": claimed})
-            return claimed
+            sweep.resume_after(last)
+            return sweep.claimed
     for namespace in SWEEP_NAMESPACES:
         # The scan reads only, so it runs outside any transaction; the bounded
         # removal is fenced like a settle: a run that lost its lease removes nothing.
@@ -263,8 +385,8 @@ def sweep_pass(run: JobRun, storage: StorageBackend, *, grace: timedelta = lifec
         if names:
             run.command(lambda tx, namespace=namespace, names=names: lifecycle.remove_temporaries(
                 storage, namespace, names, cutoff))
-    run.heartbeat({"examined": examined, "claimed": claimed, "complete": True})
-    return claimed
+    sweep.end_round(0)
+    return sweep.claimed
 
 
 class ObjectMaintenance:
