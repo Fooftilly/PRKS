@@ -10,6 +10,104 @@
  */
 
 export interface paths {
+    "/api/account/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed-in user's security notices */
+        get: operations["listAccountNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/notices/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss the security notices the user read
+         * @description A notice repeated after the read has a new version and stays.
+         */
+        post: operations["dismissAccountNotices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the signed-in user's passkeys and recovery codes left */
+        get: operations["listAccountPasskeys"];
+        put?: never;
+        /**
+         * Register another passkey
+         * @description The first answer ends the ceremony; a repeat is refused ceremony_expired, so a client that lost the answer lists the passkeys.
+         */
+        post: operations["addPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/passkeys/{passkey_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one of the user's passkeys */
+        delete: operations["removePasskey"];
+        options?: never;
+        head?: never;
+        /** Rename one of the user's passkeys */
+        patch: operations["renamePasskey"];
+        trace?: never;
+    };
+    "/api/account/passkeys/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start registering another passkey
+         * @description The name is checked here and again at registration, so a refused name stops before the browser asks the authenticator.
+         */
+        post: operations["newPasskeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/password": {
         parameters: {
             query?: never;
@@ -21,6 +119,26 @@ export interface paths {
         put?: never;
         /** Change the signed-in user's password */
         post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace the user's recovery codes
+         * @description A repeat of a request that replaced the set changes nothing and answers 409.
+         */
+        post: operations["newRecoveryCodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -92,6 +210,43 @@ export interface paths {
         put?: never;
         /** Start registering the first passkey with a one-time setup code */
         post: operations["setupPasskeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prove a passkey again for the routes that need a step-up
+         * @description The first answer ends the ceremony, right or wrong.
+         */
+        post: operations["stepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/step-up/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a step-up with a passkey */
+        post: operations["stepUpOptions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1234,7 +1389,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A Person's cached portrait, fetched and cached on a miss */
+        /**
+         * A Person's cached portrait, fetched on a miss
+         * @description A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request fills the cache; a reader's request and the user's own navigation are served the image uncached.
+         */
         get: operations["getPersonProfileImage"];
         put?: never;
         post?: never;
@@ -1806,7 +1964,7 @@ export interface paths {
         };
         /**
          * The Library's saved copy of a remote image it names
-         * @description On a miss an editor fetches and saves the copy; a reader is served it uncached.
+         * @description A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request saves the copy; a reader's request and the user's own navigation are served it uncached.
          */
         get: operations["getRemoteImage"];
         put?: never;
@@ -2749,6 +2907,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/csp-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive a Content Security Policy violation report
+         * @description Public: no session. The browser sends it for the report-uri and report-to directives.
+         */
+        post: operations["cspReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -2801,6 +2979,70 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description ``GET /api/account/passkeys``: the signed-in user's passkeys and recovery codes. */
+        AccountFactors: {
+            /**
+             * Passkeys
+             * @description Oldest first.
+             */
+            passkeys: components["schemas"]["AccountPasskey"][];
+            /** Recovery Codes Left */
+            recovery_codes_left: number;
+            /**
+             * Recovery Codes Set
+             * @description The id of the current set of recovery codes; null when no code is left. POST /api/account/recovery-codes names it.
+             */
+            recovery_codes_set: string | null;
+            /**
+             * Step Up Seconds Left
+             * @description How long this session's last passkey or recovery code still admits a step-up route; 0 when none.
+             */
+            step_up_seconds_left: number;
+        };
+        /** @description What happened to the account, counted per kind since the holder last dismissed it. */
+        AccountNotice: {
+            /** Count */
+            count: number;
+            /**
+             * First At
+             * @description ISO 8601, UTC.
+             */
+            first_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sign_in_failed" | "second_step_missed" | "new_device" | "password_changed" | "password_reset" | "passkey_added" | "passkey_removed" | "passkeys_reset" | "recovery_codes_replaced";
+            /**
+             * Last At
+             * @description ISO 8601, UTC.
+             */
+            last_at: string;
+            /**
+             * Version
+             * @description Changes on every repeat. POST /api/account/notices/dismiss names it.
+             */
+            version: number;
+        };
+        /** @description The account's security notices, newest first. */
+        AccountNotices: {
+            /** Notices */
+            notices: components["schemas"]["AccountNotice"][];
+        };
+        /** @description One passkey of the signed-in user. */
+        AccountPasskey: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Last Used At
+             * @description The last sign-in or step-up with it; null when never used.
+             */
+            last_used_at: string | null;
+            /** Name */
+            name: string;
+        };
         /** @description One live session of the signed-in user. */
         AccountSession: {
             /** Created At */
@@ -2821,6 +3063,15 @@ export interface components {
         AccountSessions: {
             /** Sessions */
             sessions: components["schemas"]["AccountSession"][];
+        };
+        AddPasskeyRequest: {
+            credential: components["schemas"]["PasskeyCredential"];
+            /**
+             * Name
+             * @description Up to 100 characters; empty or left out: Passkey.
+             * @default null
+             */
+            name?: string | null;
         };
         /** @description The user markup only the bytes held, now stored; the rest counted by why it was skipped. */
         Adopted: {
@@ -3830,6 +4081,13 @@ export interface components {
             /** Settings */
             settings: components["schemas"]["DeploymentSetting"][];
         };
+        DismissNoticesRequest: {
+            /**
+             * Versions
+             * @description The versions of the notices shown. A notice repeated since has a new version.
+             */
+            versions: number[];
+        };
         /** @description ``{"status": ...}``: what the request did. */
         Done: {
             /**
@@ -3921,7 +4179,7 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
-        /** @description ``GET /api/folders``: a Folder with its counts (an empty root Uncategorized is left out). */
+        /** @description ``GET /api/folders``: a Folder with its counts. */
         FolderCard: {
             /** Child Count */
             child_count: number;
@@ -4748,6 +5006,11 @@ export interface components {
              * @description Cut from the Research Note; empty while the Work's reindex is pending.
              */
             snippet: string;
+            /**
+             * Snippet Start
+             * @description Code point offset of the mention in snippet; 0 when snippet is empty.
+             */
+            snippet_start: number;
             /** Start */
             start: number;
         };
@@ -4977,6 +5240,28 @@ export interface components {
              * @description The sync wire form: always text, empty when unset.
              */
             value: string;
+        };
+        NewPasskeyOptions: {
+            passkey: components["schemas"]["PasskeyCreationOptions"];
+        };
+        NewPasskeyOptionsRequest: {
+            /**
+             * Name
+             * @description The name the registration will send, checked now.
+             * @default null
+             */
+            name?: string | null;
+        };
+        NewRecoveryCodesRequest: {
+            /**
+             * Replaces
+             * @description The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.
+             */
+            replaces: string | null;
+        };
+        NoticesDismissed: {
+            /** Dismissed */
+            dismissed: number;
         };
         /** @description ``501 not_ported`` (``backend.web.dispatch.not_ported``): a route PostgreSQL does not serve yet. */
         NotPortedEnvelope: {
@@ -5300,6 +5585,16 @@ export interface components {
             type: "public-key";
         } & {
             [key: string]: unknown;
+        };
+        PasskeyOptions: {
+            passkey: components["schemas"]["PasskeyRequestOptions"];
+        };
+        PasskeyRemoved: {
+            /**
+             * Removed
+             * @constant
+             */
+            removed: true;
         };
         /** @description ``PublicKeyCredentialRequestOptionsJSON`` for ``navigator.credentials.get``. */
         PasskeyRequestOptions: {
@@ -7309,12 +7604,31 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        RecoveryCodes: {
+            /**
+             * Recovery Codes
+             * @description The new codes, shown once; every earlier code no longer works.
+             */
+            recovery_codes: string[];
+            /**
+             * Recovery Codes Set
+             * @description The id of the new set. A later GET /api/account/passkeys that names another set means these codes were replaced.
+             */
+            recovery_codes_set: string;
+        };
         RecoverySignInRequest: {
             /**
              * Code
              * @description One unused recovery code; spaces and hyphens are ignored.
              */
             code: string;
+        };
+        RenamePasskeyRequest: {
+            /**
+             * Name
+             * @description 1 to 100 printable characters after trimming.
+             */
+            name: string;
         };
         /** @description The final outcome of a keyed request: ``closed`` (it never runs) or ``committed`` with its answer. */
         RequestOutcome: {
@@ -7700,6 +8014,8 @@ export interface components {
             storage: "choosable" | "fixed" | "restart_required";
         };
         SignedIn: {
+            /** @description The account's notices before this sign-in. */
+            notices: components["schemas"]["AccountNotices"];
             /**
              * Recovery Codes Left
              * @description After a recovery code: how many unused codes the account has left.
@@ -7765,6 +8081,13 @@ export interface components {
             persons: number | null;
             /** Works */
             works: number | null;
+        };
+        SteppedUp: {
+            /** Step Up Seconds Left */
+            step_up_seconds_left: number;
+        };
+        StepUpRequest: {
+            credential: components["schemas"]["PasskeyCredential"];
         };
         StorageChoiceRequest: {
             /**
@@ -8956,6 +9279,15 @@ export interface components {
                 "application/json": components["schemas"]["ApiErrorEnvelope"];
             };
         };
+        /** @description The session's role lacks the route's capability, the Origin is not allowed, or no passkey or recovery code was proved in the last 5 minutes (step_up_required: POST /api/account/step-up, then send it again). */
+        ForbiddenOrStepUp: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiErrorEnvelope"];
+            };
+        };
         /** @description The body is not one JSON object, or not JSON (invalid_request). */
         InvalidRequest: {
             headers: {
@@ -9016,8 +9348,13 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AccountFactors = components['schemas']['AccountFactors'];
+export type AccountNotice = components['schemas']['AccountNotice'];
+export type AccountNotices = components['schemas']['AccountNotices'];
+export type AccountPasskey = components['schemas']['AccountPasskey'];
 export type AccountSession = components['schemas']['AccountSession'];
 export type AccountSessions = components['schemas']['AccountSessions'];
+export type AddPasskeyRequest = components['schemas']['AddPasskeyRequest'];
 export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
 export type AnnotationList = components['schemas']['AnnotationList'];
@@ -9086,6 +9423,7 @@ export type CslItem = components['schemas']['CslItem'];
 export type CslName = components['schemas']['CslName'];
 export type DeploymentSetting = components['schemas']['DeploymentSetting'];
 export type DeploymentSettings = components['schemas']['DeploymentSettings'];
+export type DismissNoticesRequest = components['schemas']['DismissNoticesRequest'];
 export type Done = components['schemas']['Done'];
 export type DuplicateItem = components['schemas']['DuplicateItem'];
 export type DuplicateWork = components['schemas']['DuplicateWork'];
@@ -9174,6 +9512,10 @@ export type MergeTags = components['schemas']['MergeTags'];
 export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
+export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
+export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
+export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
+export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
 export type PageLabels = components['schemas']['PageLabels'];
@@ -9187,6 +9529,8 @@ export type PassageGeometryPage = components['schemas']['PassageGeometryPage'];
 export type PassageUpdateRequest = components['schemas']['PassageUpdateRequest'];
 export type PasskeyCreationOptions = components['schemas']['PasskeyCreationOptions'];
 export type PasskeyCredential = components['schemas']['PasskeyCredential'];
+export type PasskeyOptions = components['schemas']['PasskeyOptions'];
+export type PasskeyRemoved = components['schemas']['PasskeyRemoved'];
 export type PasskeyRequestOptions = components['schemas']['PasskeyRequestOptions'];
 export type PasskeySignInRequest = components['schemas']['PasskeySignInRequest'];
 export type PasskeyStep = components['schemas']['PasskeyStep'];
@@ -9282,7 +9626,9 @@ export type QuestionOrderRequest = components['schemas']['QuestionOrderRequest']
 export type QuestionUpdateRequest = components['schemas']['QuestionUpdateRequest'];
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
+export type RecoveryCodes = components['schemas']['RecoveryCodes'];
 export type RecoverySignInRequest = components['schemas']['RecoverySignInRequest'];
+export type RenamePasskeyRequest = components['schemas']['RenamePasskeyRequest'];
 export type RequestOutcome = components['schemas']['RequestOutcome'];
 export type ResearchGraph = components['schemas']['ResearchGraph'];
 export type ResearchRefs = components['schemas']['ResearchRefs'];
@@ -9318,6 +9664,8 @@ export type SignedOut = components['schemas']['SignedOut'];
 export type SourceAuthor = components['schemas']['SourceAuthor'];
 export type SourceInput = components['schemas']['SourceInput'];
 export type StagedSummary = components['schemas']['StagedSummary'];
+export type SteppedUp = components['schemas']['SteppedUp'];
+export type StepUpRequest = components['schemas']['StepUpRequest'];
 export type StorageChoiceRequest = components['schemas']['StorageChoiceRequest'];
 export type StorageChosen = components['schemas']['StorageChosen'];
 export type StorageDatabase = components['schemas']['StorageDatabase'];
@@ -9369,6 +9717,7 @@ export type ResponseBadRequest = components['responses']['BadRequest'];
 export type ResponseEpochChanged = components['responses']['EpochChanged'];
 export type ResponseEpochRequired = components['responses']['EpochRequired'];
 export type ResponseForbidden = components['responses']['Forbidden'];
+export type ResponseForbiddenOrStepUp = components['responses']['ForbiddenOrStepUp'];
 export type ResponseInvalidRequest = components['responses']['InvalidRequest'];
 export type ResponseNotAuthenticated = components['responses']['NotAuthenticated'];
 export type ResponseRequestTooLarge = components['responses']['RequestTooLarge'];
@@ -9377,6 +9726,489 @@ export type ResponseUnavailableOrMaintenance = components['responses']['Unavaila
 export type ResponseUnsupportedMediaType = components['responses']['UnsupportedMediaType'];
 export type $defs = Record<string, never>;
 export interface operations {
+    listAccountNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failed and partial sign-ins, sign-ins from a new browser, and changes to the password, passkeys and recovery codes; not cached. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountNotices"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member of the Library. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    dismissAccountNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissNoticesRequest"];
+            };
+        };
+        responses: {
+            /** @description Deleted the notices still at one of the versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticesDismissed"];
+                };
+            };
+            /** @description The body is not an object, or versions is not a list of at most 9 integers from 1 to 2^53 - 1 (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAccountPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The passkeys, the recovery codes left and the step-up time left; not cached. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountFactors"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member of the Library. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    addPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Registered. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPasskey"];
+                };
+            };
+            /** @description The body is not an object (invalid_request), or the name is longer than 100 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No step-up in the last five minutes (step_up_required), the answer is no new passkey (passkey_refused), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No open registration (ceremony_expired: start again), or the account has 20 passkeys (too_many_passkeys). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    removePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; it no longer signs in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRemoved"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No passkey of the user has that id (not_found), or loopback-owner mode. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description It is the user's last passkey (last_passkey): add another first. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    renamePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenamePasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Renamed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPasskey"];
+                };
+            };
+            /** @description The body is not an object (invalid_request), or the name is empty, longer than 100 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No passkey of the user has that id (not_found), or loopback-owner mode. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    newPasskeyOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPasskeyOptionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Creation options for navigator.credentials.create, valid five minutes; the user's passkeys are excluded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewPasskeyOptions"];
+                };
+            };
+            /** @description The body is not an object (invalid_request), or the name is longer than 100 characters or not printable (invalid_name). Nothing is started. Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The account has 20 passkeys (too_many_passkeys). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
     changePassword: {
         parameters: {
             query?: never;
@@ -9459,6 +10291,86 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    newRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRecoveryCodesRequest"];
+            };
+        };
+        responses: {
+            /** @description Ten new codes, shown once; every earlier code no longer works. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            /** @description The body does not name the set it replaces (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No step-up in the last five minutes (step_up_required: POST /api/account/step-up), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The current set is not the one the body names (recovery_codes_changed): another request replaced it, or this one already did. Nothing changed; read the set again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             /** @description The database is unavailable (unavailable). */
             503: {
                 headers: {
@@ -9724,6 +10636,151 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             /** @description The database is unavailable (unavailable), or the server is still in first-run setup (setup_pending). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    stepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description This session may use the step-up routes for five minutes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SteppedUp"];
+                };
+            };
+            /** @description The body is not an object (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The answer proves no passkey of the user (passkey_refused), the session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No open ceremony of this kind, or it timed out (ceremony_expired): start again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    stepUpOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request options for navigator.credentials.get, valid five minutes. A new request replaces the open ceremony of this session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The server acts as its owner without sign-in (loopback-owner mode). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The account has no passkey (no_passkey). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The database is unavailable (unavailable). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10185,8 +11242,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     [name: string]: unknown;
@@ -10200,8 +11257,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     /** @description The range sent, as `bytes <first>-<last>/<size>`. */
@@ -10257,8 +11314,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     [name: string]: unknown;
@@ -10270,8 +11327,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     /** @description The range sent, as `bytes <first>-<last>/<size>`. */
@@ -10377,10 +11434,8 @@ export interface operations {
             /** @description The archive. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store";
-                    /** @description attachment; filename=... */
-                    "Content-Disposition"?: string;
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -10388,7 +11443,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No published archive with that token (unknown_token). */
             404: {
                 headers: {
@@ -10421,8 +11476,6 @@ export interface operations {
             /** @description One JSON object per line until `ready` (with the download token) or `failed`. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -10475,7 +11528,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description The restore failed and nothing changed (`reason`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
@@ -10488,7 +11541,7 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
-            /** @description The archive could not be copied for the restore; nothing changed. */
+            /** @description The staged archive could not be prepared for the restore, or could not be kept after a restore that did not run (staged_lost: the token is gone); nothing changed. */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -10565,6 +11618,15 @@ export interface operations {
                 };
             };
             503: components["responses"]["UnavailableOrMaintenance"];
+            /** @description The upload could not be stored durably (staged_not_durable); send it again. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRefusal"];
+                };
+            };
         };
     };
     getWorkBibtex: {
@@ -11340,8 +12402,6 @@ export interface operations {
             /** @description An HTML page that renders this document with Swagger UI. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -11365,7 +12425,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every Folder by title; an empty root Uncategorized is left out. */
+            /** @description Every Folder by title, an empty root Uncategorized included. */
             200: {
                 headers: {
                     /** @description Opaque representation token for conditional GETs. */
@@ -12135,7 +13195,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description Another account has that login (login_taken), a loopback-owner testing instance grants no other owner (one_owner), or the request key was used for another request (REQUEST_KEY_REUSED) or closed (REQUEST_CLOSED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
@@ -12175,7 +13235,7 @@ export interface operations {
             };
             400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -12234,7 +13294,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -12283,7 +13343,7 @@ export interface operations {
             };
             400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -12330,7 +13390,7 @@ export interface operations {
             };
             400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -12547,7 +13607,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["NotAuthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             /** @description No member of this Library has that id (not_found). */
             404: {
                 headers: {
@@ -13524,8 +14584,8 @@ export interface operations {
             /** @description The portrait. */
             200: {
                 headers: {
-                    /** @description Private: a day from the cache, an hour when just fetched. */
-                    "Cache-Control": "private, max-age=86400" | "private, max-age=3600";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -13535,7 +14595,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No such Person, no image_url, or the image could not be fetched. */
+            /** @description No such Person, no image_url, a miss from another sender, or the image could not be fetched. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -14552,8 +15612,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     [name: string]: unknown;
@@ -14567,8 +15627,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     /** @description The range sent, as `bytes <first>-<last>/<size>`. */
@@ -14621,8 +15681,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     [name: string]: unknown;
@@ -14634,8 +15694,8 @@ export interface operations {
                 headers: {
                     /** @description Always `bytes`. */
                     "Accept-Ranges": "bytes";
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store, max-age=0, must-revalidate";
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The bytes in this answer. */
                     "Content-Length": number;
                     /** @description The range sent, as `bytes <first>-<last>/<size>`. */
@@ -15689,11 +16749,11 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The image (saved copies revalidate by ETag; an uncached copy may be kept an hour). */
+            /** @description The image. */
             200: {
                 headers: {
-                    /** @description private, no-cache or private, max-age=3600. */
-                    "Cache-Control"?: string;
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     /** @description The saved copy's SHA-256, when saved. */
                     ETag?: string;
                     [name: string]: unknown;
@@ -15703,7 +16763,7 @@ export interface operations {
                     "image/webp": string;
                 };
             };
-            /** @description The browser holds the saved copy's bytes. */
+            /** @description The client holds the saved copy's bytes. */
             304: {
                 headers: {
                     /** @description Its SHA-256. */
@@ -15714,7 +16774,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description A URL the Library does not name, not public http(s), or a failed fetch (IMAGE_NOT_AVAILABLE). */
+            /** @description A URL the Library does not name, not public http(s), a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -16466,11 +17526,9 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Where the Library's files are, the source that chose that place, the root marker's identity, filesystem facts, object counts and the paired database. Carries host paths, so it is sent Cache-Control: no-store. */
+            /** @description Where the Library's files are, the source that chose that place, the root marker's identity, filesystem facts, object counts and the paired database. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control": "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -18355,8 +19413,8 @@ export interface operations {
             /** @description The page as WebP (JPEG or PNG when WebP encoding is unavailable). */
             200: {
                 headers: {
-                    /** @description public, max-age=86400 */
-                    "Cache-Control"?: string;
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -18670,6 +19728,88 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    cspReport: {
+        parameters: {
+            query?: never;
+            header: {
+                "Content-Length": number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A report-uri report (application/csp-report) or a Reporting API list (application/reports+json). */
+        requestBody: {
+            content: {
+                "application/csp-report": {
+                    "csp-report": {
+                        "effective-directive"?: string;
+                        "violated-directive"?: string;
+                    };
+                };
+                "application/reports+json": {
+                    body: {
+                        effectiveDirective?: string;
+                    };
+                    /** @description Only csp-violation reports are recorded. */
+                    type?: string;
+                }[];
+            };
+        };
+        responses: {
+            /** @description Received. Each report is one csp.violation event naming the directive, within the per-process limit. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a report, an invalid or conflicting Content-Length, or the body ended before Content-Length. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The body stalled. */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description No Content-Length. */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Larger than 16384 bytes. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Not application/csp-report or application/reports+json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
     healthz: {
         parameters: {
             query?: never;
@@ -18682,8 +19822,6 @@ export interface operations {
             /** @description Alive. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -18704,8 +19842,6 @@ export interface operations {
             /** @description Alive. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18724,8 +19860,6 @@ export interface operations {
             /** @description Ready. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -18735,8 +19869,6 @@ export interface operations {
             /** @description Not ready (or no readiness check). */
             503: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -18757,8 +19889,6 @@ export interface operations {
             /** @description Ready. */
             200: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -18766,8 +19896,6 @@ export interface operations {
             /** @description Not ready (or no readiness check). */
             503: {
                 headers: {
-                    /** @description Always no-store. */
-                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

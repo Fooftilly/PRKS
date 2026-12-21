@@ -47,6 +47,8 @@ REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE prks TO prks;
 ```
 
+PRKS reports the `VALID UNTIL` time of its role at each start and warns 30 days before it, but does not set one on a database you manage: add `VALID UNTIL '<time>'` to each `CREATE ROLE ... LOGIN` and renew it with each rotation ([Password expiry](docs/wiki/Configuration-and-Operations.md#password-expiry)).
+
 Then unpack the release archive `prks-<version>.tar.gz` ([`docs/releases.md`](docs/releases.md)), install PRKS, apply the schema as `prks_owner`, and start the server as `prks`:
 
 ```bash
@@ -156,7 +158,7 @@ For other machines on your network, issue the certificate for the name they use.
 
 **Do not regenerate `secrets/db_password` or `secrets/db_owner_password` on an initialized volume:** changing a file does not change the role's password. Rotate a password with `scripts/rotate-db-password` ([Configuration and Operations](docs/wiki/Configuration-and-Operations.md#rotating-secrets)): it changes the role and both files together.
 
-`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects outside the temporary schema of a restore run. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
+`secrets/db_admin_password` belongs to `postgres`, the database superuser, for your own maintenance only. On a new volume the `db` service creates two login roles without `SUPERUSER` or `BYPASSRLS`. `prks_owner` owns the `prks` database and its schema; only `migrate` connects as it. `prks` is a member of the `prks_runtime` group: it can read and write Library rows but owns nothing, so it cannot turn off row-level security, change policies or create objects outside the temporary schema of a restore run. `web` and `worker` connect as `prks` and refuse to start as a role that owns the database or the schema. The passwords of `prks` and `prks_owner` expire `PRKS_DB_ROLE_VALID_DAYS` days (default 365) after the volume is created, and each rotation renews them; `postgres` never expires. The services warn 30 days before ([Password expiry](docs/wiki/Configuration-and-Operations.md#password-expiry)). The role split below gives both passwords the same lifetime. A volume split before expiry existed has roles without one, and the services report it: the next rotation of each role sets one. Row-level security keeps each Library's rows apart only for such roles, so every service refuses a superuser. A volume created by a Compose file without `secrets/db_admin_password` has `prks` as its superuser, which PostgreSQL cannot demote: make a Library backup, then start on a new volume and a new data directory, set up, and restore the backup there ([Storage, Backup, and Restore](docs/wiki/Storage-Backup-and-Restore.md)).
 
 **Volumes created before the role split** have `prks` as the owner of the database and the schema. The new `migrate` refuses such a database, and the new `web` and `worker` refuse to connect as an owner. Split the roles once, as the superuser, before you start the new image. Create `secrets/db_owner_password` and `secrets/owner_database_url` as in step 1 first. The split runs in one transaction: if it stops, nothing changed, and you can run it again after you fix the cause.
 
@@ -164,10 +166,13 @@ For other machines on your network, issue the certificate for the name they use.
 docker compose stop web worker migrate
 docker compose up --detach --wait db
 docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 -U postgres -d prks \
-  --set=owner_password="$(cat secrets/db_owner_password)" <<'SQL'
+  --set=owner_password="$(cat secrets/db_owner_password)" \
+  --set=days="$(docker compose exec -T db printenv PRKS_DB_ROLE_VALID_DAYS)" <<'SQL'
 BEGIN;
-CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password';
+SELECT (pg_catalog.now() + pg_catalog.make_interval(days => :days))::text AS valid_until \gset
+CREATE ROLE prks_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'owner_password' VALID UNTIL :'valid_until';
 CREATE ROLE prks_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+ALTER ROLE prks VALID UNTIL :'valid_until';
 REASSIGN OWNED BY prks TO prks_owner;
 GRANT prks_runtime TO prks;
 REVOKE CONNECT, TEMPORARY ON DATABASE prks FROM PUBLIC;
@@ -221,8 +226,8 @@ Every setting, its scope and default is in the [configuration reference](docs/co
 | `PRKS_TESTING` | When truthy (`1`, `true`, `yes`), uses testing paths and stricter checks (see [Testing mode](#testing-mode) above). |
 | `PRKS_THUMB_LOSSLESS` | When truthy, PDF card thumbnails use lossless WebP/PNG cache encoding (debugging). Default is card-optimized lossy WebP; cache filenames use rev `_v2`. |
 | `PRKS_HTTP_THREADS` | Requests that run PRKS work at the same time under Uvicorn, from 1 to 256. Default `16`. Each keyed write that runs also holds one PostgreSQL connection outside the pool, so PostgreSQL `max_connections` MUST cover `PRKS_DB_POOL_MAX` plus this value. Up to 8 more requests per thread wait for a free one; past that the server answers 503 with `Retry-After`. Idle keep-alive connections and clients still sending their headers hold no thread; a request whose body is being read (an upload) holds its thread until the body has arrived or the route's idle timeout ends it. The request head (request line and headers) may be up to 64 KiB, however it arrives. A larger one is refused: with 431 from PRKS, or with 400 when a head well past the limit (over 128 KiB) is still arriving and the HTTP parser stops it first. |
-| `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | PEM certificate chain and unencrypted private key; set both to serve HTTPS directly. A missing, unreadable or mismatched pair, or only one of the two, refuses to start. With TLS on, cookies are `Secure`, responses PRKS writes send HSTS (not the `400` Uvicorn sends itself for a request it cannot parse) and the cross-site check expects `https`. The certificate is read at start only: restart after renewing it. For internet exposure prefer a reverse proxy such as Caddy ([HTTPS](docs/https.md)). |
-| `PRKS_LOG_LEVEL` | Stderr log level. Default `INFO`. Changes volume, not what kinds of data may be logged. |
+| `PRKS_TLS_CERT_FILE`, `PRKS_TLS_KEY_FILE` | PEM certificate chain and unencrypted private key; set both to serve HTTPS directly. A missing, unreadable or mismatched pair, or only one of the two, refuses to start. With TLS on, cookies are `Secure`, every response sends HSTS with `includeSubDomains`, so browsers refuse plain HTTP to the PRKS host and every name below it for a year: give PRKS a host name of its own ([Host name and HSTS](docs/https.md#host-name-and-hsts)) and the cross-site check expects `https`. The certificate is read at start only: restart after renewing it. For internet exposure prefer a reverse proxy such as Caddy ([HTTPS](docs/https.md)). |
+| `PRKS_LOG_LEVEL` | Process log (stderr) level of every command. Default `INFO`. Changes volume, not what kinds of data may be logged. |
 | `PRKS_LOG_FILE_LEVEL` | Persistent file log level. Default `ERROR`. |
 | `PRKS_LOG_RETENTION_DAYS` | Rotated persistent log copies to keep. Default `7`. |
 | `PRKS_LOG_FILE` | Override path for the rotating error log. Default `$PRKS_STORAGE/prks-errors.log`. |

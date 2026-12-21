@@ -27,10 +27,12 @@ export function createSubmitKeyHandler(
 
 /** Only fresh openings run this hook. Restoring a covered draft keeps its place. */
 export function focusInitialField(id: string): void {
-  // New person scrolls its body. The other record dialogs scroll the shell.
-  const scrollport = document.getElementById(id)?.closest<HTMLElement>('.modal-body--scroll, .modal')
+  const field = document.getElementById(id)
+  const scrollport = field?.closest<HTMLElement>('.modal-body--scroll, .modal')
   if (scrollport) scrollport.scrollTop = 0
   focusField(id)
+  // A later first field, as in Link Person opened from a Person, can start below a short body.
+  field?.scrollIntoView?.({ block: 'nearest' })
 }
 
 /** Focus without moving the page or changing a dialog's current scroll position. */

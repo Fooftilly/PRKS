@@ -52,6 +52,19 @@
     const SETUP_PASSKEY_PATH = '/api/account/setup/passkey';
     const PASSKEY_PATH = '/api/login/passkey';
     const RECOVERY_PATH = '/api/login/recovery';
+    const DISMISS_NOTICES_PATH = '/api/account/notices/dismiss';
+    // Keep in step with Notice in backend/domain/identity/account_notices.py.
+    const NOTICE_KEYS = {
+        sign_in_failed: 'account.notices.signInFailed',
+        second_step_missed: 'account.notices.secondStepMissed',
+        new_device: 'account.notices.newDevice',
+        password_changed: 'account.notices.passwordChanged',
+        password_reset: 'account.notices.passwordReset',
+        passkey_added: 'account.notices.passkeyAdded',
+        passkey_removed: 'account.notices.passkeyRemoved',
+        passkeys_reset: 'account.notices.passkeysReset',
+        recovery_codes_replaced: 'account.notices.recoveryCodesReplaced',
+    };
     const HANDOFF_KEY = 'prks-setup-code';
     const HANDOFF_LOST_KEY = 'prks-setup-lost';
     // Keep in step with MIN_PASSWORD_CHARS on the server.
@@ -135,15 +148,17 @@
         });
     }
 
-    /** `navigator.credentials.get` for the server's request options; resolves the answer as JSON. */
-    function getPasskey(win, options) {
+    /** `navigator.credentials.get` for the server's request options; resolves the answer as JSON. An aborted `signal` closes the prompt. */
+    function getPasskey(win, options, signal) {
         const credentials = webAuthn(win);
         if (!credentials) return Promise.reject(Object.assign(new Error('unsupported'), { name: 'NotSupportedError' }));
         const publicKey = Object.assign({}, options, {
             challenge: bytesFrom(options.challenge),
             allowCredentials: descriptors(options.allowCredentials),
         });
-        return credentials.get({ publicKey: publicKey }).then(function (credential) {
+        const request = { publicKey: publicKey };
+        if (signal) request.signal = signal;
+        return credentials.get(request).then(function (credential) {
             const response = credential.response;
             return {
                 id: credential.id, rawId: textFrom(credential.rawId), type: credential.type,
@@ -335,6 +350,22 @@
     }
 
 
+    /** One line per security notice of a sign-in answer; a kind this page does not know is left out. */
+    // A kind added on the server before this page knows it is left out, and stays for Settings.
+    function knownNotices(notices) {
+        return ((notices && notices.notices) || []).filter(function (notice) {
+            return notice && Object.prototype.hasOwnProperty.call(NOTICE_KEYS, notice.kind);
+        });
+    }
+
+    function noticeLines(notices) {
+        const format = root.prksI18n && root.prksI18n.format;
+        return knownNotices(notices).map(function (notice) {
+            const time = (format && format.dateTime(notice.last_at)) || notice.last_at;
+            return T(NOTICE_KEYS[notice.kind], { count: notice.count, time: time });
+        });
+    }
+
     function element(doc, tag, attrs, text) {
         const el = doc.createElement(tag);
         Object.keys(attrs || {}).forEach(function (name) { el.setAttribute(name, attrs[name]); });
@@ -475,6 +506,19 @@
             T('signIn.recoveryCodesDone'));
         codesActions.appendChild(codesDone);
         codesView.appendChild(codesActions);
+
+        const noticesView = element(doc, 'div', { id: DIALOG_ID + '-notices', class: 'prks-stack' });
+        const noticesTitle = element(doc, 'h4', { id: DIALOG_ID + '-notices-title', tabindex: '-1' },
+            T('account.notices.signInTitle'));
+        noticesView.appendChild(noticesTitle);
+        const noticesList = element(doc, 'ul', { id: DIALOG_ID + '-notice-list' });
+        noticesView.appendChild(noticesList);
+        noticesView.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('account.notices.hint')));
+        const noticesActions = element(doc, 'div', { class: 'prks-form-actions' });
+        const noticesDone = element(doc, 'button', { id: DIALOG_ID + '-notices-done', type: 'button', class: 'prks-btn prks-btn--primary' },
+            T('account.notices.continue'));
+        noticesActions.appendChild(noticesDone);
+        noticesView.appendChild(noticesActions);
         dialog.appendChild(body);
 
         doc.body.appendChild(backdrop);
@@ -604,6 +648,11 @@
                     if (lostSpend && lostSpend.passkeyId && result.passkeyId === lostSpend.passkeyId) {
                         forgetHandoff(win, lostSpend.code);
                     }
+                    const notices = result.body && result.body.notices;
+                    if (knownNotices(notices).length) {
+                        showNotices(notices);
+                        return result;
+                    }
                     // The button stays busy until the page reloads.
                     reload();
                     return result;
@@ -620,6 +669,22 @@
                 return result;
             });
         }
+        let shownVersions = [];
+        function showNotices(notices) {
+            shownVersions = knownNotices(notices).map(function (notice) { return notice.version; });
+            noticeLines(notices).forEach(function (text) { noticesList.appendChild(element(doc, 'li', {}, text)); });
+            passkeyForm.replaceWith(noticesView);
+            noticesTitle.focus();
+        }
+        // The notices stay in Settings when the dismissal fails: the sign-in goes on either way.
+        let dismissing = false;
+        noticesDone.addEventListener('click', function () {
+            if (dismissing) return;
+            dismissing = true;
+            setBusy(true, noticesDone, T('account.notices.dismissing'));
+            function done() { reload(); }
+            postJson(coordinatedFetch, DISMISS_NOTICES_PATH, { versions: shownVersions }).then(done, done);
+        });
         passkeyForm.addEventListener('submit', function (event) {
             event.preventDefault();
             if (!recoveryWrap.hidden) finishWith(recovery.value);
@@ -791,10 +856,15 @@
         prksSetupMessage: setupMessageFor,
         prksSetPasswordWithCode: setPasswordWithCode,
         prksFinishSignIn: finishSignIn,
+        prksSignInNoticeLines: noticeLines,
         prksShowSignIn: showSignIn,
         prksStartSignIn: startSignIn,
     };
     Object.keys(api).forEach(function (k) { root[k] = api[k]; });
+    // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec.
+    root.prksGetPasskey = function (options, signal) { return getPasskey(root, options, signal); };
+    root.prksCreatePasskey = function (options) { return createPasskey(root, options); };
+    root.prksPasskeyFailure = webAuthnFailure;
 
     if (root.document && root.prksBrowserScope) {
         const doc = root.document;
