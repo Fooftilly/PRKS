@@ -469,6 +469,30 @@ async function run() {
         delete globalThis.prksPaintFolderHierarchyNav;
         prksDestroyAllTabContexts();
     }
+
+    // --- The wide tree lists what the Library lists, and the open Folder ---
+    {
+        require(path.join(rootDir, 'frontend/js/folder-state.js'));
+        const uncategorized = { id: 'uncat', title: 'Uncategorized', parent_id: null, work_count: 0, child_count: 0 };
+        const other = { id: 'other', title: 'Other', parent_id: null, work_count: 1, child_count: 0 };
+        installSyncLoad([uncategorized, other]);
+        const ctx = mountCtx('library-rule', other);
+        const dom = detailTreeDom();
+        await fillTree(ctx, other, dom.container);
+        assertTitles('empty root', dom.liveHost.__prksFolderDetailTreeSnapshot, ['Other'], ['Uncategorized']);
+        ctx.setEntity('folder', uncategorized);
+        await fillTree(ctx, uncategorized, dom.container, { selectionOnly: true });
+        assertTitles('open empty root', dom.liveHost.__prksFolderDetailTreeSnapshot, ['Other', 'Uncategorized'], []);
+        ctx.setEntity('folder', other);
+        await fillTree(ctx, other, dom.container, { selectionOnly: true });
+        assertTitles('left empty root', dom.liveHost.__prksFolderDetailTreeSnapshot, ['Other'], ['Uncategorized']);
+        installSyncLoad([Object.assign({}, uncategorized, { pending_filings: 1 }), other]);
+        await fillTree(ctx, other, dom.container);
+        assertTitles('pending filing', dom.liveHost.__prksFolderDetailTreeSnapshot, ['Other', 'Uncategorized'], []);
+        delete globalThis.prksLibraryFolders;
+        delete globalThis.prksFolderHiddenInLibrary;
+        prksDestroyAllTabContexts();
+    }
 }
 
 run()
