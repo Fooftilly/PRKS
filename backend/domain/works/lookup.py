@@ -17,16 +17,9 @@ them through the ordinary edit path.
 
 from __future__ import annotations
 
-import http.client
 import json
 import re
-import socket
-import ssl
-import time
-import urllib.error
 import urllib.parse
-import urllib.request
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from html import unescape
@@ -34,17 +27,13 @@ from typing import Any, Callable, Optional, cast
 
 from backend.domain.works import metadata_rules
 from backend.domain.works.identifiers import DOI_RE, doi_name, isbn13s, isbn_keys
-from backend.runtime import security_events
+from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event, Outcome
-from backend.runtime.socket_deadline import (
-    SocketDeadlineWatchdog,
-    certificate_refused,
-    client_tls_context,
-    remaining,
-)
+from backend.runtime.socket_deadline import certificate_refused
 
 TIMEOUT_SECONDS = 8
 MAX_ANSWER_BYTES = 2 * 1024 * 1024
+CONCURRENCY = 4
 USER_AGENT = "PRKS (metadata lookup; https://github.com/Fooftilly/PRKS)"
 KINDS = ("doi", "isbn")
 
@@ -75,83 +64,21 @@ class LookupRefused(ValueError):
 #: ``OSError`` for anything else (no connection, a timeout, another status).
 Fetch = Callable[[str], Optional[bytes]]
 
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
-        return None
-
-
-def _tls_context() -> ssl.SSLContext:
-    context = client_tls_context()
-    context.set_alpn_protocols(["http/1.1"])
-    return context
-
-
-class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
-    """HTTPS whose socket ``watchdog`` shuts down at its deadline, however slowly the answer arrives."""
-
-    def __init__(self, watchdog: SocketDeadlineWatchdog) -> None:
-        super().__init__()
-        self._watchdog = watchdog
-
-    def https_open(self, req: urllib.request.Request) -> Any:
-        watchdog = self._watchdog
-
-        class Connection(http.client.HTTPSConnection):
-            def __init__(self, *args: Any, **kwargs: Any) -> None:
-                kwargs["context"] = self._tls = kwargs.get("context") or _tls_context()
-                super().__init__(*args, **kwargs)
-                self._tls_host: Optional[str] = None
-                create = self._create_connection
-
-                def watched(*args: Any, **kwargs: Any) -> socket.socket:
-                    sock = create(*args, **kwargs)
-                    if not watchdog.arm(sock):
-                        raise OSError("lookup timed out")
-                    return sock
-
-                self._create_connection = watched
-
-            def set_tunnel(self, host: str, port: Optional[int] = None,
-                           headers: Optional[Mapping[str, str]] = None) -> None:
-                super().set_tunnel(host, port, headers)
-                self._tls_host = urllib.parse.urlsplit("//" + host).hostname
-
-            def connect(self) -> None:
-                http.client.HTTPConnection.connect(self)
-                self.sock = watchdog.start_tls(self._tls, self.sock, self._tls_host or self.host)
-
-        return self.do_open(Connection, req)
+OUTBOUND = {
+    kind: outbound.Service(service.name, hosts=(service.host,), timeout_seconds=TIMEOUT_SECONDS,
+                           max_answer_bytes=MAX_ANSWER_BYTES, concurrency=CONCURRENCY,
+                           accept="application/json", user_agent=USER_AGENT)
+    for kind, service in SERVICES.items()
+}
 
 
 def fetch(url: str) -> Optional[bytes]:
-    """GET ``url`` (one of :data:`SERVICES`) with no redirects, bounded in size and in total time."""
+    """GET ``url`` (one of :data:`SERVICES`) through :func:`backend.runtime.outbound.fetch`."""
     host = urllib.parse.urlsplit(url).hostname
-    if not url.startswith("https://") or host not in {service.host for service in SERVICES.values()}:
-        raise ValueError("not a lookup service URL")
-    deadline = time.monotonic() + TIMEOUT_SECONDS
-    watchdog = SocketDeadlineWatchdog(deadline)
-    opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog))
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    try:
-        with opener.open(request, timeout=TIMEOUT_SECONDS) as answer:
-            body = answer.read(MAX_ANSWER_BYTES + 1)
-    except urllib.error.HTTPError as error:
-        error.close()
-        if error.code == 404:
-            return None
-        raise OSError(f"lookup service answered {error.code}") from None
-    except (http.client.HTTPException, ValueError) as error:
-        # A broken answer (a cut-off body, a bad status line, a socket shut at the deadline) is no OSError.
-        raise OSError(f"lookup answer broken: {type(error).__name__}") from None
-    finally:
-        watchdog.cancel()
-    if remaining(deadline) is None:
-        # The watchdog may have cut the answer short: a close-delimited body then just ends.
-        raise OSError("lookup timed out")
-    if len(body) > MAX_ANSWER_BYTES:
-        raise OSError("lookup answer too large")
-    return body
+    for service in OUTBOUND.values():
+        if host in service.hosts:
+            return outbound.fetch(service, url)
+    raise ValueError("not a lookup service URL")
 
 
 def service_url(kind: str, value: str) -> str:

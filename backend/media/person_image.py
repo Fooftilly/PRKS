@@ -22,7 +22,7 @@ from email.message import Message
 from io import BytesIO
 from urllib.parse import urlsplit
 
-from backend.runtime import restricted_process
+from backend.runtime import outbound, restricted_process
 from backend.runtime.performance import span as perf_span
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
@@ -34,13 +34,11 @@ from backend.runtime.socket_deadline import (
     remaining,
 )
 
-PRKS_PORTRAIT_FETCH_TIMEOUT_SECONDS = 6
 PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
 PRKS_PORTRAIT_READ_CHUNK_BYTES = 64 * 1024
 PRKS_PORTRAIT_MAX_SOURCE_PIXELS = 25_000_000
 PRKS_PORTRAIT_MAX_DIMENSION = 12_000
 PRKS_PORTRAIT_MAX_EDGE = 512
-PRKS_PORTRAIT_USER_AGENT = "PRKS/1.0 (person portrait cache)"
 PRKS_PORTRAIT_TRANSCODE_TIMEOUT_SECONDS = 20.0
 _SOURCE_NAME = "source"
 
@@ -63,6 +61,10 @@ _REJECT_MEDIA_TYPES = frozenset(
     }
 )
 
+
+#: Portraits and saved remote images: a user-named public URL, so no host list (E8).
+IMAGES = outbound.Service("Remote images", timeout_seconds=6, max_answer_bytes=PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES,
+                          concurrency=8, accept="image/*", user_agent="PRKS/1.0 (person portrait cache)")
 
 _getaddrinfo = socket.getaddrinfo
 
@@ -104,11 +106,9 @@ def normalize_person_image_url(value) -> str:
         raise PersonImageUrlError("Invalid image_url")
     if any(ch.isspace() for ch in trimmed):
         raise PersonImageUrlError("Invalid image_url")
-    scheme_rest = _http_scheme_and_rest(trimmed)
-    if scheme_rest is None:
+    if not trimmed.lower().startswith("https://"):
         raise PersonImageUrlError("Invalid image_url")
-    _scheme, rest = scheme_rest
-    authority = _authority_prefix(rest)
+    authority = _authority_prefix(trimmed[8:])
     if "\\" in authority:
         raise PersonImageUrlError("Invalid image_url")
     try:
@@ -116,7 +116,7 @@ def normalize_person_image_url(value) -> str:
     except ValueError as e:
         raise PersonImageUrlError("Invalid image_url") from e
     scheme = (parsed.scheme or "").lower()
-    if scheme not in ("http", "https"):
+    if scheme != "https" or not outbound.url_fits(trimmed):
         raise PersonImageUrlError("Invalid image_url")
     if parsed.fragment or "#" in trimmed:
         raise PersonImageUrlError("Invalid image_url")
@@ -133,10 +133,7 @@ def normalize_person_image_url(value) -> str:
         port = parsed.port
     except ValueError as e:
         raise PersonImageUrlError("Invalid image_url") from e
-    if scheme == "http":
-        if port not in (None, 80):
-            raise PersonImageUrlError("Invalid image_url")
-    elif port not in (None, 443):
+    if port not in (None, 443):
         raise PersonImageUrlError("Invalid image_url")
     literal = _try_ip_address(host)
     if literal is not None:
@@ -265,15 +262,6 @@ def _fetch_and_prepare_inner(url: str, max_edge: int) -> PortraitImage | None:
         return None
     body, subtype = encoded
     return PortraitImage(body=body, subtype=subtype)
-
-
-def _http_scheme_and_rest(trimmed: str) -> tuple[str, str] | None:
-    lower = trimmed.lower()
-    if lower.startswith("https://"):
-        return "https", trimmed[8:]
-    if lower.startswith("http://"):
-        return "http", trimmed[7:]
-    return None
 
 
 def _authority_prefix(rest: str) -> str:
@@ -414,13 +402,12 @@ def _origin_form_target(parsed) -> str:
     return path
 
 
-def _host_header_value(host: str, port: int, scheme: str) -> str:
+def _host_header_value(host: str, port: int) -> str:
     if ":" in host:
         authority = f"[{host}]"
     else:
         authority = host
-    default = 443 if scheme == "https" else 80
-    if port == default:
+    if port == 443:
         return authority
     return f"{authority}:{port}"
 
@@ -526,8 +513,8 @@ def _http_exchange(
             return None
         conn.putrequest("GET", target, skip_host=True, skip_accept_encoding=True)
         conn.putheader("Host", host_header)
-        conn.putheader("User-Agent", PRKS_PORTRAIT_USER_AGENT)
-        conn.putheader("Accept", "image/*")
+        conn.putheader("User-Agent", IMAGES.user_agent)
+        conn.putheader("Accept", IMAGES.accept)
         conn.putheader("Accept-Encoding", "identity")
         conn.putheader("Connection", "close")
         conn.endheaders()
@@ -557,7 +544,6 @@ def _http_exchange(
 
 def _fetch_via_record(
     record,
-    scheme: str,
     tls_host: str,
     host_header: str,
     constructor_host: str,
@@ -583,11 +569,10 @@ def _fetch_via_record(
             return "connect_fail", None
         if not _set_sock_timeout(sock, deadline):
             return "connect_fail", None
-        if scheme == "https":
-            wrapped = _wrap_tls(watchdog, sock, tls_host)
-            if wrapped is None:
-                return "connect_fail", None
-            sock = wrapped
+        wrapped = _wrap_tls(watchdog, sock, tls_host)
+        if wrapped is None:
+            return "connect_fail", None
+        sock = wrapped
         result = _http_exchange(
             sock, host_header, constructor_host, port, target, deadline
         )
@@ -598,12 +583,19 @@ def _fetch_via_record(
 
 
 def _fetch_remote_response(url: str) -> tuple[bytes, str | None] | None:
-    deadline = time.monotonic() + PRKS_PORTRAIT_FETCH_TIMEOUT_SECONDS
+    deadline = time.monotonic() + IMAGES.timeout_seconds
+    try:
+        with IMAGES.slot(deadline):
+            return _fetch_pinned(url, deadline)
+    except outbound.Busy:
+        return None
+
+
+def _fetch_pinned(url: str, deadline: float) -> tuple[bytes, str | None] | None:
     try:
         parsed = urlsplit(url)
     except ValueError:
         return None
-    scheme = (parsed.scheme or "").lower()
     host = parsed.hostname
     if not host:
         return None
@@ -612,7 +604,7 @@ def _fetch_remote_response(url: str) -> tuple[bytes, str | None] | None:
     except ValueError:
         return None
     if port is None:
-        port = 443 if scheme == "https" else 80
+        port = 443
     tls_host = _idna_ascii_host(host)
     if tls_host is None:
         return None
@@ -622,12 +614,12 @@ def _fetch_remote_response(url: str) -> tuple[bytes, str | None] | None:
     if not records:
         return None
     target = _origin_form_target(parsed)
-    host_header = _host_header_value(tls_host, port, scheme)
+    host_header = _host_header_value(tls_host, port)
     for rec in records:
         if remaining(deadline) is None:
             return None
         outcome, payload = _fetch_via_record(
-            rec, scheme, tls_host, host_header, tls_host, port, target, deadline
+            rec, tls_host, host_header, tls_host, port, target, deadline
         )
         if outcome == "connect_fail":
             continue

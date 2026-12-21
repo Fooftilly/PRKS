@@ -9,17 +9,10 @@ subject lists trimmed). No test sends a request: each passes its own
 from __future__ import annotations
 
 import ast
-import http.client
-import io
 import json
-import socket
-import threading
-import time
 import unittest
-import urllib.error
 from pathlib import Path
 from typing import Any, Optional
-from unittest import mock
 
 from backend.domain.works import lookup
 from backend.domain.works.csl_format import format_csl
@@ -174,126 +167,6 @@ class FetchTests(unittest.TestCase):
                     "file:///etc/passwd"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 lookup.fetch(url)
-
-    def test_a_trickling_answer_stops_at_the_deadline(self) -> None:
-        # Each byte arrives well inside the per-read timeout, so only a total deadline ends the read.
-        listener = socket.create_server(("127.0.0.1", 0))
-        address = listener.getsockname()
-
-        def trickle() -> None:
-            server, _ = listener.accept()
-            try:
-                server.recv(65536)
-                server.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n")
-                for _ in range(40):
-                    server.sendall(b" ")
-                    time.sleep(0.1)
-            except OSError:
-                pass
-            finally:
-                server.close()
-                listener.close()
-
-        class Cleartext:
-            """A TLS socket in name only: the handshake does nothing."""
-
-            def __init__(self, sock: socket.socket) -> None:
-                self._sock = sock
-
-            def __getattr__(self, name: str) -> Any:
-                return getattr(self._sock, name)
-
-            def do_handshake(self) -> None:
-                pass
-
-        class NoTLS:
-            def wrap_socket(self, sock: socket.socket, **kwargs: Any) -> Cleartext:
-                return Cleartext(sock)
-
-        class Plain(http.client.HTTPConnection):
-            """An HTTPS connection to Crossref that reaches this local server, in plain HTTP."""
-
-            def __init__(self, host: str, *, context: object = None, **kwargs: Any) -> None:
-                super().__init__(host, **kwargs)
-                self._create_connection = lambda _address, *args, **kw: socket.create_connection(address, *args, **kw)
-
-        thread = threading.Thread(target=trickle, daemon=True)
-        thread.start()
-        started = time.monotonic()
-        with mock.patch.object(lookup, "TIMEOUT_SECONDS", 0.5), \
-                mock.patch("http.client.HTTPSConnection", Plain), \
-                mock.patch.object(lookup, "_tls_context", NoTLS), \
-                mock.patch("urllib.request.getproxies", return_value={}):
-            with self.assertRaises(OSError):
-                lookup.fetch("https://api.crossref.org/works/10.1%2Fx")
-        self.assertLess(time.monotonic() - started, 2)
-        thread.join(5)
-
-    def test_through_a_proxy_tls_checks_the_service_host(self) -> None:
-        listener = socket.create_server(("127.0.0.1", 0))
-        self.addCleanup(listener.close)
-        requests: list[bytes] = []
-
-        def proxy() -> None:
-            conn, _ = listener.accept()
-            with conn:
-                requests.append(conn.recv(65536))
-                conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
-                conn.recv(1)
-
-        thread = threading.Thread(target=proxy, daemon=True)
-        thread.start()
-        server_hostnames: list[str] = []
-
-        def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str) -> None:
-            server_hostnames.append(server_hostname)
-            sock.close()
-            raise OSError("no TLS in this test")
-
-        proxy_url = "http://127.0.0.1:%d" % listener.getsockname()[1]
-        with mock.patch("urllib.request.getproxies", return_value={"https": proxy_url}), \
-                mock.patch("urllib.request.proxy_bypass", return_value=False), \
-                mock.patch.object(lookup.SocketDeadlineWatchdog, "start_tls", start_tls):
-            with self.assertRaises(OSError):
-                lookup.fetch("https://api.crossref.org/works/10.1%2Fx")
-        thread.join(5)
-        self.assertTrue(requests[0].startswith(b"CONNECT api.crossref.org:443 "))
-        self.assertEqual(server_hostnames, ["api.crossref.org"])
-
-    def test_redirects_are_refused(self) -> None:
-        handler = lookup._NoRedirect()
-        self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example/"))
-
-    def test_status_and_size(self) -> None:
-        url = "https://api.crossref.org/works/10.1%2Fx"
-
-        class Answer(io.BytesIO):
-            def __enter__(self) -> "Answer":
-                return self
-
-        opener = mock.Mock()
-        with mock.patch("urllib.request.build_opener", return_value=opener):
-            opener.open.side_effect = urllib.error.HTTPError(url, 404, "Not Found", {}, None)  # type: ignore[arg-type]
-            self.assertIsNone(lookup.fetch(url))
-            opener.open.side_effect = urllib.error.HTTPError(url, 503, "Busy", {}, None)  # type: ignore[arg-type]
-            with self.assertRaises(OSError):
-                lookup.fetch(url)
-            opener.open.side_effect = None
-            opener.open.return_value = Answer(b"x" * (lookup.MAX_ANSWER_BYTES + 1))
-            with self.assertRaises(OSError):
-                lookup.fetch(url)
-            opener.open.return_value = Answer(b"{}")
-            self.assertEqual(lookup.fetch(url), b"{}")
-            broken = Answer(b"")
-            broken.read = mock.Mock(side_effect=http.client.IncompleteRead(b"{"))  # type: ignore[method-assign]
-            opener.open.return_value = broken
-            with self.assertRaises(lookup.LookupRefused) as refused:
-                lookup.lookup("doi", "10.1/x")
-            self.assertEqual((refused.exception.code, refused.exception.http_status), ("LOOKUP_UNAVAILABLE", 502))
-            opener.open.side_effect = http.client.BadStatusLine("HTTP/9")
-            with self.assertRaises(OSError):
-                lookup.fetch(url)
-            self.assertEqual(opener.open.call_args.kwargs["timeout"], lookup.TIMEOUT_SECONDS)
 
 
 class NoAutomaticLookupTests(unittest.TestCase):

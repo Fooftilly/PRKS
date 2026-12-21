@@ -88,6 +88,13 @@ class RemoteImageRouteTests(ServerApiTestCase):
             self.assertEqual(self.image(with_fragment).status, 404)
         self.assertEqual(self.saved(), {"https://figures.example/chart.png", THUMB})
 
+    def test_a_plain_http_figure_the_library_names_is_never_fetched(self) -> None:
+        plain = "http://figures.example/graph.png"
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s", (f"![graph]({plain})", self.work_id))
+        with mock.patch(_FETCH, side_effect=AssertionError("must not fetch")):
+            self.assertEqual(self.image(plain).status, 404)
+        self.assertEqual(self.saved(), set())
+
     def test_a_figure_in_a_note_is_saved(self) -> None:
         with mock.patch(_FETCH, return_value=self.picture):
             # The sanitizer's offline marker is ignored by the route.
@@ -97,7 +104,7 @@ class RemoteImageRouteTests(ServerApiTestCase):
 
     def test_a_url_the_library_does_not_name_or_prks_never_fetches_is_404(self) -> None:
         with mock.patch(_FETCH, side_effect=AssertionError("must not fetch")):
-            for url in ("https://elsewhere.example/x.png", "http://127.0.0.1/x.png", "javascript:alert(1)"):
+            for url in ("https://elsewhere.example/x.png", "https://127.0.0.1/x.png", "javascript:alert(1)"):
                 self.assertEqual(self.image(url).status, 404, url)
             self.assertEqual(self.get("/api/remote-images").status, 404)
             both = "/api/remote-images?url=" + quote(THUMB, safe="") + "&url=" + quote(FIGURE, safe="")

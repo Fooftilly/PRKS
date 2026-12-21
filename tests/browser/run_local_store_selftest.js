@@ -490,17 +490,20 @@ async function run() {
         assert('a Position description is not held to the name limit', !!text && !!text.op_id);
         await refused('an Argument name over 200 characters is refused',
             op('CREATE_ARGUMENT', 'argument', { name: 'a'.repeat(201), kind: 'argument', main_text: '' }), NAME);
-        const URL_MESSAGE = 'Use a public web address that starts with http:// or https://.';
+        const URL_MESSAGE = 'Use a public web address that starts with https:// and has at most 2048 bytes.';
         for (const bad of ['javascript:alert(1)', 'ftp://example.org/a.jpg', 'https://user@example.org/a.jpg',
-            'http://example.org:8080/a.jpg', 'https://example.org/a b.jpg', 'https://example.org/a.jpg#x']) {
-            await refused('the portrait URL ' + bad + ' is refused',
+            'http://example.org/a.jpg', 'HTTP://example.org:80/a.jpg', 'https://example.org:8080/a.jpg',
+            'https://example.org/a b.jpg', 'https://example.org/a.jpg#x',
+            'https://example.org/' + 'a'.repeat(2029), 'https://example.org/\uD800.jpg']) {
+            await refused('the portrait URL ' + bad.slice(0, 40) + ' is refused',
                 op('CREATE_PERSON', 'person', { last_name: 'P', image_url: bad }), URL_MESSAGE);
         }
         await refused('a portrait URL edit is checked too',
             op('SET_PERSON_METADATA_FIELD', 'person', { field: 'image_url', value: 'data:image/png;base64,x' }), URL_MESSAGE);
-        for (const good of ['', 'https://example.org/a.jpg', 'HTTP://example.org:80/a.jpg?size=2']) {
+        for (const good of ['', 'https://example.org/a.jpg', 'HTTPS://example.org:443/a.jpg?size=2',
+            'https://example.org/' + 'a'.repeat(2028)]) {
             const kept = await op('CREATE_PERSON', 'person', { last_name: 'P', image_url: good });
-            assert('the portrait URL "' + good + '" is kept', !!kept && !!kept.op_id);
+            assert('the portrait URL "' + good.slice(0, 40) + '" is kept', !!kept && !!kept.op_id);
         }
     }
 

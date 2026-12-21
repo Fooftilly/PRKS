@@ -1,0 +1,367 @@
+"""The shared outbound client (``backend.runtime.outbound``) against local test servers.
+
+No test leaves this host: an HTTPS connection to a provider reaches a local
+plain-HTTP server, and its TLS handshake does nothing.
+"""
+
+from __future__ import annotations
+
+import ast
+import http.client
+import io
+import socket
+import threading
+import time
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator, Optional
+from unittest import mock
+
+from backend.api import works as works_api
+from backend.media import person_image
+from backend.runtime import outbound
+
+PROVIDER = "provider.example"
+_ROOT = Path(__file__).resolve().parents[1]
+_CLIENT_MODULES = {"http.client", "urllib.request", "requests", "httpx", "urllib3", "aiohttp", "pycurl"}
+
+
+def _service(**overrides: Any) -> outbound.Service:
+    options: dict[str, Any] = dict(hosts=(PROVIDER,), timeout_seconds=2, max_answer_bytes=1024, concurrency=2,
+                                   accept="application/json", user_agent="PRKS test")
+    options.update(overrides)
+    return outbound.Service("Test provider", **options)
+
+
+class LocalServer:
+    """Answers each connection with the next scripted reply; records each request head."""
+
+    def __init__(self, test: unittest.TestCase, *replies: bytes, trickle: float = 0.0) -> None:
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.address = self._listener.getsockname()
+        self.requests: list[bytes] = []
+        self._replies = list(replies)
+        self._trickle = trickle
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+        test.addCleanup(self.close)
+
+    def _serve(self) -> None:
+        for reply in self._replies:
+            try:
+                conn, _ = self._listener.accept()
+            except OSError:
+                return
+            with conn:
+                head = b""
+                while b"\r\n\r\n" not in head:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        break
+                    head += chunk
+                self.requests.append(head)
+                try:
+                    if self._trickle:
+                        for index in range(len(reply)):
+                            conn.sendall(reply[index:index + 1])
+                            time.sleep(self._trickle)
+                    else:
+                        conn.sendall(reply)
+                except OSError:
+                    pass
+
+    def close(self) -> None:
+        self._listener.close()
+        self._thread.join(5)
+
+
+def _answer(status: str, body: bytes = b"", *headers: str) -> bytes:
+    head = [f"HTTP/1.1 {status}", "Content-Type: application/json", f"Content-Length: {len(body)}",
+            "Connection: close", *headers]
+    return ("\r\n".join(head) + "\r\n\r\n").encode() + body
+
+
+class _Cleartext:
+    """A TLS socket in name only: the handshake does nothing."""
+
+    def __init__(self, sock: socket.socket) -> None:
+        self._sock = sock
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._sock, name)
+
+    def do_handshake(self) -> None:
+        pass
+
+
+class _NoTLS:
+    def wrap_socket(self, sock: socket.socket, **kwargs: Any) -> _Cleartext:
+        return _Cleartext(sock)
+
+
+@contextmanager
+def _reaching(server: Optional[LocalServer]) -> Iterator[list[str]]:
+    """Every HTTPS connection reaches ``server`` in plain HTTP; yields the hosts asked for."""
+    hosts: list[str] = []
+
+    class Plain(http.client.HTTPConnection):
+        def __init__(self, host: str, *, context: object = None, **kwargs: Any) -> None:
+            super().__init__(host, **kwargs)
+            hosts.append(host)
+
+            def connect(_address: Any, *args: Any, **kw: Any) -> socket.socket:
+                if server is None:
+                    raise AssertionError("no connection was expected")
+                return socket.create_connection(server.address, *args, **kw)
+
+            self._create_connection = connect
+
+    with mock.patch("http.client.HTTPSConnection", Plain), \
+            mock.patch.object(outbound, "_tls_context", _NoTLS), \
+            mock.patch("urllib.request.getproxies", return_value={}):
+        yield hosts
+
+
+class FetchTests(unittest.TestCase):
+    def test_a_url_the_service_may_not_send_opens_no_connection(self) -> None:
+        service = _service()
+        refused = [
+            "http://provider.example/x", "https://other.example/x", "https://provider.example.evil/x",
+            "https://provider.example:8443/x", "https://user@provider.example/x", "file:///etc/passwd",
+            "https://provider.example/" + "a" * (outbound.MAX_URL_BYTES - 25 + 1),
+            "https://provider.example/\ud800",
+        ]
+        with _reaching(None) as hosts:
+            for url in refused:
+                with self.subTest(url=url[:60]), self.assertRaises(ValueError):
+                    outbound.fetch(service, url)
+        self.assertEqual(hosts, [])
+
+    def test_the_longest_url_is_sent(self) -> None:
+        url = "https://provider.example/" + "a" * (outbound.MAX_URL_BYTES - 25)
+        self.assertEqual(len(url.encode()), outbound.MAX_URL_BYTES)
+        server = LocalServer(self, _answer("200 OK", b"{}"))
+        with _reaching(server):
+            self.assertEqual(outbound.fetch(_service(), url), b"{}")
+
+    def test_the_request_carries_only_its_own_fields(self) -> None:
+        server = LocalServer(self, _answer("200 OK", b"{}"))
+        with _reaching(server) as hosts:
+            outbound.fetch(_service(), "https://provider.example/works/x")
+        self.assertEqual(hosts, [PROVIDER])
+        lines = server.requests[0].decode().split("\r\n")
+        self.assertEqual(lines[0], "GET /works/x HTTP/1.1")
+        names = sorted(line.split(":", 1)[0].lower() for line in lines[1:] if line)
+        self.assertEqual(names, ["accept", "accept-encoding", "connection", "host", "user-agent"])
+
+    def test_a_redirect_is_not_followed(self) -> None:
+        server = LocalServer(self, _answer("302 Found", b"", "Location: https://provider.example/next"),
+                             _answer("200 OK", b"{}"))
+        with _reaching(server), self.assertRaises(OSError) as caught:
+            outbound.fetch(_service(), "https://provider.example/first")
+        self.assertIn("302", str(caught.exception))
+        self.assertEqual(len(server.requests), 1)
+
+    def test_status_codes(self) -> None:
+        server = LocalServer(self, _answer("404 Not Found"), _answer("503 Service Unavailable"))
+        with _reaching(server):
+            self.assertIsNone(outbound.fetch(_service(), "https://provider.example/missing"))
+            with self.assertRaises(OSError):
+                outbound.fetch(_service(), "https://provider.example/busy")
+
+    def test_an_answer_over_the_bound_is_refused(self) -> None:
+        service = _service(max_answer_bytes=16)
+        server = LocalServer(self, _answer("200 OK", b"x" * 16), _answer("200 OK", b"x" * 17),
+                             b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + b"y" * 4096)
+        with _reaching(server):
+            self.assertEqual(outbound.fetch(service, "https://provider.example/a"), b"x" * 16)
+            with self.assertRaises(OSError):
+                outbound.fetch(service, "https://provider.example/b")
+            with self.assertRaises(OSError):
+                outbound.fetch(service, "https://provider.example/c")
+
+    def test_a_trickling_answer_stops_at_the_deadline(self) -> None:
+        # Each byte arrives well inside the per-read timeout, so only a total deadline ends the read.
+        reply = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n" + b" " * 40
+        server = LocalServer(self, reply, trickle=0.05)
+        started = time.monotonic()
+        with _reaching(server), self.assertRaises(OSError):
+            outbound.fetch(_service(timeout_seconds=0.5), "https://provider.example/slow")
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_broken_answer_is_an_os_error(self) -> None:
+        opener = mock.Mock()
+        broken = io.BytesIO(b"")
+        broken.read = mock.Mock(side_effect=http.client.IncompleteRead(b"{"))  # type: ignore[method-assign]
+        opener.open.return_value.__enter__ = mock.Mock(return_value=broken)
+        opener.open.return_value.__exit__ = mock.Mock(return_value=False)
+        with mock.patch("urllib.request.build_opener", return_value=opener):
+            with self.assertRaises(OSError):
+                outbound.fetch(_service(), "https://provider.example/x")
+            opener.open.side_effect = http.client.BadStatusLine("HTTP/9")
+            with self.assertRaises(OSError):
+                outbound.fetch(_service(), "https://provider.example/x")
+        self.assertLessEqual(opener.open.call_args.kwargs["timeout"], 2)
+
+    def test_through_a_proxy_tls_checks_the_service_host(self) -> None:
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        requests: list[bytes] = []
+
+        def proxy() -> None:
+            conn, _ = listener.accept()
+            with conn:
+                requests.append(conn.recv(65536))
+                conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                conn.recv(1)
+
+        thread = threading.Thread(target=proxy, daemon=True)
+        thread.start()
+        server_hostnames: list[str] = []
+
+        def start_tls(_watchdog: object, _context: object, sock: socket.socket, server_hostname: str) -> None:
+            server_hostnames.append(server_hostname)
+            sock.close()
+            raise OSError("no TLS in this test")
+
+        proxy_url = "http://127.0.0.1:%d" % listener.getsockname()[1]
+        with mock.patch("urllib.request.getproxies", return_value={"https": proxy_url}), \
+                mock.patch("urllib.request.proxy_bypass", return_value=False), \
+                mock.patch.object(outbound.SocketDeadlineWatchdog, "start_tls", start_tls):
+            with self.assertRaises(OSError):
+                outbound.fetch(_service(), "https://provider.example/works/x")
+        thread.join(5)
+        self.assertTrue(requests[0].startswith(b"CONNECT provider.example:443 "))
+        self.assertEqual(server_hostnames, [PROVIDER])
+
+
+class SlotTests(unittest.TestCase):
+    def test_a_full_service_waits_until_the_deadline_then_sends_nothing(self) -> None:
+        service = _service(concurrency=1, timeout_seconds=0.3)
+        held, release = threading.Event(), threading.Event()
+
+        def hold() -> None:
+            with service.slot(time.monotonic() + 10):
+                held.set()
+                release.wait(10)
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        self.assertTrue(held.wait(5))
+        started = time.monotonic()
+        with _reaching(None) as hosts, self.assertRaises(outbound.Busy):
+            outbound.fetch(service, "https://provider.example/x")
+        self.assertGreaterEqual(time.monotonic() - started, 0.25)
+        self.assertEqual(hosts, [])
+        release.set()
+        holder.join(5)
+        server = LocalServer(self, _answer("200 OK", b"{}"))
+        with _reaching(server):
+            self.assertEqual(outbound.fetch(service, "https://provider.example/x"), b"{}")
+
+    def test_a_waiting_request_takes_the_slot_when_it_frees(self) -> None:
+        service = _service(concurrency=1, timeout_seconds=5)
+        held, release = threading.Event(), threading.Event()
+
+        def hold() -> None:
+            with service.slot(time.monotonic() + 10):
+                held.set()
+                release.wait(10)
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        self.assertTrue(held.wait(5))
+        threading.Timer(0.2, release.set).start()
+        server = LocalServer(self, _answer("200 OK", b"{}"))
+        with _reaching(server):
+            self.assertEqual(outbound.fetch(service, "https://provider.example/x"), b"{}")
+        holder.join(5)
+
+    def test_a_failed_request_gives_its_slot_back(self) -> None:
+        service = _service(concurrency=1)
+        server = LocalServer(self, _answer("503 Service Unavailable"), _answer("503 Service Unavailable"))
+        with _reaching(server):
+            for _ in range(2):
+                with self.assertRaises(OSError) as caught:
+                    outbound.fetch(service, "https://provider.example/x")
+                self.assertNotIsInstance(caught.exception, outbound.Busy)
+        # One request per call: a failure is never retried.
+        self.assertEqual(len(server.requests), 2)
+
+    def test_a_full_image_service_fetches_nothing(self) -> None:
+        images = outbound.Service("Remote images", timeout_seconds=0.2, max_answer_bytes=1024, concurrency=1,
+                                  accept="image/*", user_agent="PRKS test")
+        with images.slot(time.monotonic() + 10), mock.patch.object(person_image, "IMAGES", images), \
+                mock.patch.object(person_image, "_getaddrinfo") as resolve, \
+                mock.patch.object(person_image, "_create_socket") as create:
+            self.assertIsNone(person_image.fetch_and_prepare("https://example.com/a.jpg"))
+        resolve.assert_not_called()
+        create.assert_not_called()
+
+
+class OembedTests(unittest.TestCase):
+    URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+    def test_the_answer_is_read_from_the_provider(self) -> None:
+        server = LocalServer(self, _answer("200 OK", b'{"title": "T"}'))
+        with _reaching(server) as hosts:
+            self.assertEqual(works_api.fetch_youtube_oembed(self.URL), {"title": "T"})
+        self.assertEqual(hosts, ["www.youtube.com"])
+        self.assertTrue(server.requests[0].startswith(b"GET /oembed?format=json&url=https%3A%2F%2Fwww.youtube.com"))
+
+    def test_a_redirect_is_not_followed(self) -> None:
+        server = LocalServer(self, _answer("301 Moved", b"", "Location: https://www.youtube.com/elsewhere"),
+                             _answer("200 OK", b'{"title": "T"}'))
+        with _reaching(server):
+            self.assertIsNone(works_api.fetch_youtube_oembed(self.URL))
+        self.assertEqual(len(server.requests), 1)
+
+    def test_an_endless_answer_is_bounded(self) -> None:
+        body = b'{"title": "' + b"x" * works_api.YOUTUBE_OEMBED.max_answer_bytes + b'"}'
+        server = LocalServer(self, b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + body)
+        with _reaching(server):
+            self.assertIsNone(works_api.fetch_youtube_oembed(self.URL))
+
+
+
+def _http_clients(source: str) -> set[str]:
+    """The HTTP client modules ``source`` imports, and ``socket.create_connection`` when it calls it."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names if alias.name in _CLIENT_MODULES)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if node.module in _CLIENT_MODULES:
+                found.add(node.module)
+            found.update(f"{node.module}.{alias.name}" for alias in node.names
+                         if f"{node.module}.{alias.name}" in _CLIENT_MODULES)
+        elif isinstance(node, ast.Attribute) and node.attr == "create_connection" and \
+                isinstance(node.value, ast.Name) and node.value.id == "socket":
+            found.add("socket.create_connection")
+    return found
+
+
+class OutboundOwnerTests(unittest.TestCase):
+    def test_only_the_two_outbound_clients_open_http_connections(self) -> None:
+        """A new outbound feature uses ``outbound.fetch`` or the image client, never its own HTTP client."""
+        owners = {}
+        for path in sorted((_ROOT / "backend").rglob("*.py")) + [_ROOT / "prks_app.py"]:
+            clients = _http_clients(path.read_text(encoding="utf-8"))
+            if clients:
+                owners[path.relative_to(_ROOT).as_posix()] = clients
+        self.assertEqual(sorted(owners), ["backend/media/person_image.py", "backend/runtime/outbound.py"])
+
+    def test_the_scan_finds_each_way_to_reach_a_client(self) -> None:
+        for source in ("import urllib.request", "from urllib import request", "from urllib.request import urlopen",
+                       "import http.client as h", "from http import client", "import requests",
+                       "from httpx import Client", "socket.create_connection(('h', 1))"):
+            with self.subTest(source=source):
+                self.assertTrue(_http_clients(source))
+        for source in ("import urllib.parse", "from http import HTTPStatus", "import socket", "import json"):
+            with self.subTest(source=source):
+                self.assertFalse(_http_clients(source))
+
+
+if __name__ == "__main__":
+    unittest.main()

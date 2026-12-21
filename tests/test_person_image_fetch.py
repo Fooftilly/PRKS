@@ -22,6 +22,7 @@ from run_tests import apply_isolated_test_env
 apply_isolated_test_env(_PROJECT_DIR)
 
 from backend.media import person_image  # noqa: E402
+from backend.runtime import outbound  # noqa: E402
 from backend.media.person_image import (  # noqa: E402
     PersonImageUrlError,
     decode_and_transcode,
@@ -210,12 +211,12 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
     def test_allowed_urls_preserved(self):
         allowed = [
             "https://example.com/a.jpg",
-            "http://example.com/a.jpg",
+            "HTTPS://example.com/a.jpg",
             "https://example.com/a.jpg?x=1",
             "https://example.com:443/a.jpg",
-            "http://example.com:80/a.jpg",
             "https://8.8.8.8/a.jpg",
             "https://[2001:4860:4860::8888]/x.jpg",
+            "https://example.com/" + "a" * (outbound.MAX_URL_BYTES - 20),
         ]
         for url in allowed:
             self.assertEqual(normalize_person_image_url(url), url)
@@ -235,7 +236,13 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
             "https://user:pass@example.com/a.jpg",
             "https://user@example.com/a.jpg",
             "https://example.com:444/a.jpg",
+            "http://example.com/a.jpg",
+            "HTTP://example.com:80/a.jpg",
             "http://example.com:8080/a.jpg",
+            "https://example.com:80/a.jpg",
+            "https://example.com/" + "a" * (outbound.MAX_URL_BYTES - 19),
+            "https://example.com/" + "\u00fc" * (outbound.MAX_URL_BYTES // 2),
+            "https://example.com/\ud800.jpg",
             "https:///a.jpg",
             "https://example.com/a.jpg#fragment",
             "https://example.com/a.jpg#",
@@ -259,7 +266,7 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
         with self.assertRaises(PersonImageUrlError):
             normalize_person_image_url("https://example.com\\evil.example/a.jpg")
         with self.assertRaises(PersonImageUrlError):
-            normalize_person_image_url("http://127.0.0.1\\@example.com/a.jpg")
+            normalize_person_image_url("https://127.0.0.1\\@example.com/a.jpg")
 
     def test_non_global_literal_ips_rejected(self):
         hosts = [
@@ -278,7 +285,7 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
         for host in hosts:
             ip = ipaddress.ip_address(host)
             self.assertIsNot(ip.is_global, True, host)
-            url = f"http://{host}/x.jpg" if ":" not in host else f"http://[{host}]/x.jpg"
+            url = f"https://{host}/x.jpg" if ":" not in host else f"https://[{host}]/x.jpg"
             with self.subTest(host=host):
                 with self.assertRaises(PersonImageUrlError):
                     normalize_person_image_url(url)
@@ -294,19 +301,19 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
         for host in hosts:
             ip = ipaddress.ip_address(host)
             self.assertFalse(person_image._is_public_unicast_address(ip), host)
-            url = f"http://{host}/x.jpg" if ":" not in host else f"http://[{host}]/x.jpg"
+            url = f"https://{host}/x.jpg" if ":" not in host else f"https://[{host}]/x.jpg"
             with self.subTest(host=host):
                 with self.assertRaises(PersonImageUrlError):
                     normalize_person_image_url(url)
 
     def test_public_unicast_literals_still_allowed(self):
         self.assertEqual(
-            normalize_person_image_url("http://8.8.8.8/x.jpg"),
-            "http://8.8.8.8/x.jpg",
+            normalize_person_image_url("https://8.8.8.8/x.jpg"),
+            "https://8.8.8.8/x.jpg",
         )
         self.assertEqual(
-            normalize_person_image_url("http://[2001:4860:4860::8888]/x.jpg"),
-            "http://[2001:4860:4860::8888]/x.jpg",
+            normalize_person_image_url("https://[2001:4860:4860::8888]/x.jpg"),
+            "https://[2001:4860:4860::8888]/x.jpg",
         )
 
     def test_non_string_rejected(self):
@@ -705,7 +712,7 @@ class TestPinnedFetch(unittest.TestCase):
     def test_loopback_url_never_connects(self):
         with patch("backend.media.person_image._getaddrinfo") as g:
             with patch("backend.media.person_image._create_socket") as s:
-                self.assertIsNone(fetch_and_prepare("http://127.0.0.1/image.jpg"))
+                self.assertIsNone(fetch_and_prepare("https://127.0.0.1/image.jpg"))
                 g.assert_not_called()
                 s.assert_not_called()
 

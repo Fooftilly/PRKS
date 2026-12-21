@@ -87,11 +87,11 @@
     }
 
     /*
-     * PRKS serves every image itself (CSP img-src 'self'): an http(s) image is
+     * PRKS serves every image itself (CSP img-src 'self'): an https image is
      * loaded as the Library's saved copy (GET /api/remote-images, #1351), never
-     * from the other site. Returns that route for a public-looking http(s)
-     * URL, the URL itself when it is this page's own origin, else ''. The
-     * server decides what it fetches.
+     * from the other site. Returns that route for a public-looking https URL,
+     * the URL itself when it is this page's own origin, else ''. The server
+     * decides what it fetches.
      */
     var PRKS_REMOTE_IMAGE_ROUTE = '/api/remote-images?url=';
 
@@ -122,6 +122,7 @@
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
         if (parsed.username || parsed.password || !parsed.hostname) return '';
         if (prksPageOrigin() && parsed.origin === prksPageOrigin()) return trimmed;
+        if (parsed.protocol !== 'https:') return '';
         // A browser never sends a fragment when it loads an image, and the
         // server saves the copy under the URL without one.
         var hash = trimmed.indexOf('#');

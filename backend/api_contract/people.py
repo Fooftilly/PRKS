@@ -268,7 +268,7 @@ class PersonCreateRequest(BaseModel):
     last_name: Optional[str] = omittable()
     aliases: Optional[str] = omittable("Comma-separated.")
     about: Optional[str] = omittable()
-    image_url: Optional[str] = omittable("A public http(s) URL (else 400).")
+    image_url: Optional[str] = omittable("A public https URL of at most 2048 bytes (else 400).")
     link_wikipedia: Optional[str] = omittable()
     link_stanford_encyclopedia: Optional[str] = omittable()
     link_iep: Optional[str] = omittable()

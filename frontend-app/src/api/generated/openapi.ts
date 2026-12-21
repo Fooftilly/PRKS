@@ -5945,7 +5945,7 @@ export interface components {
             first_name?: string | null;
             /**
              * Image Url
-             * @description A public http(s) URL (else 400).
+             * @description A public https URL of at most 2048 bytes (else 400).
              */
             image_url?: string | null;
             /** Last Name */
@@ -6236,7 +6236,7 @@ export interface components {
             group_ids?: string[] | null;
             /**
              * Image Url
-             * @description A public http(s) URL (else 400).
+             * @description A public https URL of at most 2048 bytes (else 400).
              */
             image_url?: string | null;
             /** Last Name */
@@ -14238,7 +14238,7 @@ export interface operations {
                     "application/json": components["schemas"]["Created"];
                 };
             };
-            /** @description An image_url that is not a public http(s) URL. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An image_url that is not a public https URL of at most 2048 bytes. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -16737,7 +16737,7 @@ export interface operations {
     getRemoteImage: {
         parameters: {
             query: {
-                /** @description The image's http(s) URL as the Library names it. */
+                /** @description The image's https URL as the Library names it. */
                 url: string;
             };
             header?: {
@@ -16774,7 +16774,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description A URL the Library does not name, not public http(s), a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE). */
+            /** @description A URL the Library does not name, not a public https URL, a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE). */
             404: {
                 headers: {
                     [name: string]: unknown;
