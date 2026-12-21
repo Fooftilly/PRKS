@@ -13219,15 +13219,15 @@ button.tag-add-shell__icon:focus-visible {
 /* Research indexes, pickers, graph chrome, person profile */
 .prks-research-picker {
     position: fixed;
-    inset: var(--picker-top, 0px) 0 auto;
-    height: var(--picker-height, 100dvh);
+    inset: var(--prks-dialog-top, 0px) 0 auto;
+    height: var(--prks-dialog-height, 100dvh);
     box-sizing: border-box;
     z-index: var(--z-modal-backdrop);
     background: rgba(15, 15, 18, 0.45);
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: clamp(var(--space-sm), calc(var(--picker-height, 100dvh) - 640px), 10vh) var(--space-sm) var(--space-sm);
+    padding: clamp(var(--space-sm), calc(var(--prks-dialog-height, 100dvh) - 640px), 10vh) var(--space-sm) var(--space-sm);
 }
 
 .prks-research-picker__dialog {
