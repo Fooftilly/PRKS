@@ -64,7 +64,6 @@ class SplitRoleTests(unittest.TestCase):
                     patch.object(prks_app, "refuse_source_checkout"), \
                     patch.object(prks_app, "refuse_untested_database", return_value=pinned), \
                     patch.object(prks_app, "configure_malware_scan"), \
-                    patch("logging.basicConfig"), \
                     patch("backend.db.config.testing_owner_conninfo", return_value=None), \
                     patch(f"backend.runtime.process_roles.{runner}", return_value=0) as run, \
                     patch("backend.db.database.Database", side_effect=lambda config: config):
@@ -176,7 +175,7 @@ class SourceCheckoutTests(unittest.TestCase):
 
     def test_the_launcher_is_the_only_way_to_start_a_role(self) -> None:
         # A module that runs as a script would start outside the checkout refusal.
-        # admin has its own launcher route; the rest are confined children or reports.
+        # admin has its own launcher route; the rest are confined children, reports or the read-only log follower.
         entry_points = sorted(
             os.path.relpath(os.path.join(folder, name), _ROOT)
             for folder, _, names in os.walk(os.path.join(_ROOT, "backend"))
@@ -192,6 +191,7 @@ class SourceCheckoutTests(unittest.TestCase):
             "backend/pdf/pdf_text.py",
             "backend/runtime/config_reference.py",
             "backend/runtime/restricted_process.py",
+            "backend/runtime/security_log_follow.py",
         ])
         self.assertEqual(
             [name for name in ("worker", "migrate", "serve") if os.path.exists(

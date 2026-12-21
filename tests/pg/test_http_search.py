@@ -131,6 +131,32 @@ class SearchHttpTests(HttpAuthTestCase):
                 self.search(**params)
             self.assertEqual(read.call_count, 1)
 
+    def test_a_rebuild_queued_by_a_signed_in_request_runs_for_that_account(self) -> None:
+        from unittest import mock
+
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        self.pdf_work("Rebuilt", "attributed text", "attributed.pdf")
+        self.run_jobs()
+        valid = sessions.resolve_session(self.db, self.cookies["prks_session"])
+        assert valid is not None
+        res = self.call("POST", "/api/works/reindex-pdf-text", body={}, cookies=self.cookies,
+                        epoch=self.library_epoch())
+        self.assertEqual((res.status, res.body["queued"]), (200, True), res.raw)
+        rows = fixture_rows(self.db, "SELECT created_by FROM prks.jobs WHERE kind = %s", (rebuild.KIND,))
+        self.assertEqual([row["created_by"] for row in rows], [valid.user_id])
+        registry = REGISTRY.copy()
+        rebuild.attach(registry, LocalFilesystemStorage.for_config(require(self.storage)))
+        job = queue.claim(self.db, "test-worker", lease=LEASE)
+        assert job is not None
+        self.assertEqual((job.kind, job.created_by), (rebuild.KIND, valid.user_id))
+        with mock.patch.object(security_events, "record") as record:
+            self.assertEqual(run_job(self.db, job, registry=registry, lease=LEASE), Outcome.SUCCEEDED)
+        grants = [(call.kwargs["reason"], call.kwargs["actor"], call.kwargs["library"])
+                  for call in record.call_args_list if call.args[0] is Event.ACCESS_GRANTED]
+        self.assertEqual(grants, [("edit_library", valid.user_id, valid.library_id)])
+
     def test_the_pdf_text_rebuild_route_queues_a_text_rebuild(self) -> None:
         res = self.call("POST", "/api/works/reindex-pdf-text", body={"force": True}, cookies=self.cookies,
                         epoch=self.library_epoch())

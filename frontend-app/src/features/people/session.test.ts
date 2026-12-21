@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
@@ -248,6 +249,11 @@ describe('People route surface', () => {
       await flushView()
       const last = el.querySelector<HTMLInputElement>('#pd-last-name')
       if (!last) throw new Error('editor missing')
+      let describedOnFocus = false
+      last.addEventListener('focus', () => {
+        describedOnFocus = last.getAttribute('aria-invalid') === 'true' &&
+          last.getAttribute('aria-describedby') === 'pd-name-error' && !!el.querySelector('#pd-name-error')?.textContent
+      }, { once: true })
       last.value = ''
       last.dispatchEvent(new Event('input', { bubbles: true }))
       await nextTick()
@@ -260,6 +266,15 @@ describe('People route surface', () => {
       window.prksI18n!.setPreference('en')
       await flushView()
       expect(status()).toBe('Last name is required.')
+      expect(document.activeElement).toBe(last)
+      expect(describedOnFocus).toBe(true)
+      expect(last.getAttribute('aria-describedby')).toBe('pd-name-error')
+      expect(last.getAttribute('aria-invalid')).toBe('true')
+      last.value = 'Lovelace'
+      last.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushView()
+      expect(status()).toBeUndefined()
+      expect(last.hasAttribute('aria-invalid')).toBe(false)
       expect(unlink()).toBe('Remove link to Untitled (Author)')
       expect(window.savePersonProfileDraft).not.toHaveBeenCalled()
     } finally {
@@ -439,6 +454,121 @@ describe('People route surface', () => {
     await flushView()
     expect(el.textContent).not.toContain('Could not save this profile.')
     expect(el.querySelector('[data-person-edit-id]')?.getAttribute('data-person-edit-id')).toBe('P2')
+  })
+
+  it('jumps to linked files and filters roles without replacing cards or leaking across profiles', async () => {
+    const pane = owner()
+    const el = host()
+    const works = [
+      { id: 'W1', title: 'Field notes', role_type: 'Author', order_index: '0' },
+      { id: 'W1', title: 'Field notes', role_type: 'Editor', order_index: '1' },
+      { id: 'W2', title: 'Maps', role_type: 'Author', order_index: '0', year: '2020' },
+      { id: 'W3', title: 'Große Straße', role_type: 'Author', order_index: '0' },
+    ]
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works }, generation: 1 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('.person-files-jump')!.click()
+    expect(document.activeElement).toBe(el.querySelector('#person-profile-works-heading'))
+    const input = el.querySelector<HTMLInputElement>('.person-files-filter input')!
+    const search = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      await flushView()
+    }
+    const links = el.querySelectorAll<HTMLElement>('[data-work-id]')
+    const open = vi.spyOn(links[1]!.querySelector<HTMLAnchorElement>('.work-card__link')!, 'click').mockImplementation(() => {})
+    await search('notes')
+    expect(el.querySelectorAll('[data-file-match]')).toHaveLength(2)
+    const total = String(el.querySelectorAll('[data-work-id]').length)
+    expect(el.querySelector('.person-profile__works-count')?.textContent).toBe(total)
+    expect(el.querySelector('.person-profile__works .prks-scope-line')?.textContent).toMatch(new RegExp('2\\D+' + total))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(open).not.toHaveBeenCalled()
+    await search(' EDITOR ')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(open).toHaveBeenCalledOnce()
+    await search('GROSSE  strasse')
+    expect(el.querySelector('[data-file-match] [data-work-id]')).toBe(links[3])
+    await search('2020')
+    expect(el.querySelector('[data-file-match] [data-work-id]')).toBe(links[2])
+    await search('missing')
+    expect(el.textContent).toContain('No files match')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushView()
+    expect(el.querySelector('[data-work-id]')).toBe(links[0])
+    await search('notes')
+    presentPersonDetail({ owner: pane, host: el, person: { ...grace, works }, generation: 2 })
+    await flushView()
+    expect(el.querySelector<HTMLInputElement>('.person-files-filter input')?.value).toBe('')
+  })
+
+  it('keeps an active linked file search when a refresh removes every file', async () => {
+    const pane = owner()
+    const el = host()
+    const works = [
+      { id: 'W1', title: 'Field notes', role_type: 'Author', order_index: '0' },
+      { id: 'W2', title: 'Maps', role_type: 'Author', order_index: '0' },
+      { id: 'W3', title: 'Letters', role_type: 'Author', order_index: '0' },
+    ]
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works }, generation: 1 })
+    await flushView()
+    const input = el.querySelector<HTMLInputElement>('.person-files-filter input')!
+    input.value = 'map'
+    input.dispatchEvent(new Event('input'))
+    await flushView()
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works: [] }, generation: 2 })
+    await flushView()
+    expect(el.querySelector('.person-files-filter input')).toBe(input)
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works: [works[2]!] }, generation: 3 })
+    await flushView()
+    expect(el.querySelector('.person-profile__works .prks-scope-line')?.textContent).toMatch(/0\D+1/)
+    el.querySelector<HTMLButtonElement>('.person-files-filter button')!.click()
+    await flushView()
+    expect(el.querySelector('[data-work-id="W3"]')).not.toBeNull()
+    expect(document.activeElement).toBe(input)
+    input.value = 'map'
+    input.dispatchEvent(new Event('input'))
+    input.blur()
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works: [] }, generation: 4 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('.person-files-filter button')!.click()
+    await flushView()
+    expect(input.value).toBe('')
+    expect(document.activeElement).toBe(input)
+    input.blur()
+    await flushView()
+    expect(el.querySelector('.person-files-filter')).toBeNull()
+  })
+
+  it('keeps the linked file search and its focus when a refresh leaves too few files to show it', async () => {
+    const pane = owner()
+    const el = host()
+    const works = [
+      { id: 'W1', title: 'Field notes', role_type: 'Author', order_index: '0' },
+      { id: 'W2', title: 'Maps', role_type: 'Author', order_index: '0' },
+      { id: 'W3', title: 'Letters', role_type: 'Author', order_index: '0' },
+    ]
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works }, generation: 1 })
+    await flushView()
+    const input = el.querySelector<HTMLInputElement>('.person-files-filter input')!
+    input.focus()
+    input.value = 'maps'
+    input.dispatchEvent(new Event('input'))
+    await flushView()
+    presentPersonDetail({ owner: pane, host: el, person: { ...ada, works: works.slice(0, 2) }, generation: 2 })
+    await flushView()
+    expect(el.querySelector('.person-files-filter input')).toBe(input)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushView()
+    expect(el.querySelector('.person-files-filter input')).toBe(input)
+    expect(document.activeElement).toBe(input)
+    const result = el.querySelector<HTMLElement>('[data-work-id] a, [data-work-id] button')!
+    result.focus()
+    await flushView()
+    expect(el.querySelector('.person-files-filter input')).toBe(input)
+    result.blur()
+    await flushView()
+    expect(el.querySelector('.person-files-filter')).toBeNull()
   })
 
   it('keeps linked work navigation open beside the profile editor', async () => {

@@ -53,6 +53,7 @@ const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 const folderSearch = ref<HTMLInputElement | null>(null)
 const folderSearchIcon = ref<HTMLElement | null>(null)
+const filesSearch = ref<HTMLInputElement | null>(null)
 const filesSearchIcon = ref<HTMLElement | null>(null)
 const expandToggleBtn = ref<HTMLElement | null>(null)
 const recentlyAddedPane = ref<InstanceType<typeof RecentlyAddedPane> | null>(null)
@@ -322,6 +323,7 @@ function onFolderSearchClear(): void {
 }
 
 function onFilesSearchClear(): void {
+  filesSearch.value?.focus()
   filesFilterEpoch += 1
   filesFilter.value = ''
   filesFilterQuery.value = ''
@@ -539,6 +541,7 @@ onBeforeUnmount(() => {
           <div class="tag-add-shell__field">
             <span ref="filesSearchIcon" aria-hidden="true"></span>
             <input
+              ref="filesSearch"
               id="prks-folder-library-files-search"
               v-model="filesFilter"
               type="text"
@@ -579,6 +582,7 @@ onBeforeUnmount(() => {
               @toggle="onToggleFolder"
               @create="onCreateFolder"
               @new-file="intents?.openWorkModal($event)"
+              @clear="onFolderSearchClear"
             />
           </div>
         </div>
@@ -591,6 +595,8 @@ onBeforeUnmount(() => {
         >
           <RecentlyAddedPane
             ref="recentlyAddedPane"
+            @clear="onFilesSearchClear"
+            @retry="!recentlyAddedLoading && loadRecentlyAdded(true)"
             :folders="folders"
             :filter-query="filesFilterQuery"
             :works="recentlyAddedWorks"
