@@ -335,20 +335,27 @@ class ShellTests(FreshnessTestCase):
         work_id = self.create_pdf_work("<html><body>sniffable</body></html>", "framed", "framed.pdf")["id"]
         file_path = self.ok(self.get(f"/api/works/{work_id}"))["file_path"]
         cases = (
-            ("shell", "/", [], 200),
-            ("shell file", "/index.html", [], 200),
-            ("json", "/api/works", [], 200),
-            ("error", "/api/no-such-endpoint", [], 404),
-            ("static", "/vue/prks-vue.js", [], 200),
-            ("file", file_path, [], 200),
-            ("range", file_path, [("Range", "bytes=0-9")], 206),
+            ("shell", "/", [], 200, False),
+            ("shell file", "/index.html", [], 200, False),
+            ("json", "/api/works", [], 200, True),
+            ("error", "/api/no-such-endpoint", [], 404, True),
+            ("missing file", "/no-such.js", [], 404, True),
+            ("static", "/vue/prks-vue.js", [], 200, False),
+            ("file", file_path, [], 200, True),
+            ("range", file_path, [("Range", "bytes=0-9")], 206, True),
         )
-        for label, path, headers, status in cases:
+        for label, path, headers, status, sandbox in cases:
             with self.subTest(label):
                 res = self.get(path, headers)
                 self.assertEqual(res.status, status, label)
-                for name, value in dispatch.SECURITY_HEADERS:
+                for name, value in dispatch.security_headers(sandbox=sandbox):
                     self.assertEqual(res.header(name), [value], f"{label}: {name}")
+                self.assertEqual(res.header("Cross-Origin-Resource-Policy"), ["same-origin"], label)
+                self.assertEqual(res.header("Cross-Origin-Opener-Policy"), [] if sandbox else ["same-origin"], label)
+                if sandbox:
+                    self.assertEqual(res.header("Cache-Control"), ["no-store"], label)
+                if label in ("file", "range"):
+                    self.assertEqual(res.header("Content-Disposition"), ['attachment; filename="document.pdf"'])
         policy = dispatch.CONTENT_SECURITY_POLICY
         script_src = next(part for part in policy.split("; ") if part.startswith("script-src "))
         self.assertNotIn("'unsafe-inline'", script_src)

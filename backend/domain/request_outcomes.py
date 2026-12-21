@@ -174,7 +174,7 @@ def _replay(row: dict[str, Any], ctx: RequestContext, key: RequestKey) -> dict[s
 
 def held(db: Database, ctx: RequestContext, key: str) -> AbstractContextManager[None]:
     """Hold ``key`` across processes while its request runs, files included; the lock :func:`close` waits on."""
-    return db.session_lock(f"prks.request_key:{ctx.library_id}:{key}")
+    return db.session_lock(f"prks.request_key:{ctx.library_id}:{key}", actor=ctx.user_id, library=ctx.library_id)
 
 
 def _read(db: Database, ctx: RequestContext, key: str) -> tuple[Optional[dict[str, Any]], int]:
