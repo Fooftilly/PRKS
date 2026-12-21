@@ -95,7 +95,8 @@ from psycopg.rows import DictRow
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_names, sessions, setup_codes
+from backend.domain.identity import account_notices, login_names, sessions, setup_codes
+from backend.domain.identity.account_notices import Notice
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import (
     LibraryScope,
@@ -254,6 +255,7 @@ SELECT count(*) AS n
   FROM prks.library_memberships m JOIN prks.users u ON u.id = m.user_id
  WHERE m.library_id = %(library_id)s AND m.role = 'owner' AND m.user_id <> %(user_id)s
    AND u.disabled_at IS NULL AND u.password_hash IS NOT NULL
+   AND EXISTS (SELECT 1 FROM prks.passkeys p WHERE p.user_id = u.id)
 """
 _REVOKE_LIBRARY_SESSIONS_SQL: LiteralString = (
     "UPDATE prks.sessions SET revoked_at = now() "
@@ -749,6 +751,43 @@ def operator_issue_code(db: Database, login: str) -> IssuedCode:
             raise _refused(ACCOUNT_DISABLED)
         audit.reason = "operator"
         return setup_codes.issue(tx.execute, user_id)
+
+    return _operator(db, Event.SETUP_CODE_ISSUE, run)
+
+
+def operator_reset_passkeys(db: Database, login: str) -> IssuedCode:
+    """``prks admin reset-passkeys``: forget every passkey and recovery code of the account.
+
+    The account is signed out everywhere, its login devices and waiting
+    sign-ins end, and its holder gets a one-time code to register a new
+    passkey (and choose a password). Only the operator can do this: an owner
+    who could would take over the account with the code.
+    """
+
+    def run(tx: Transaction, audit: _Audit) -> IssuedCode:
+        user_id = _account_id(tx, login, audit)
+        locked = {row["id"] for row in tx.execute(_LOCK_SESSIONS_SQL, (user_id,))}
+        row = tx.execute(_LOCK_USER_SQL, (user_id,)).fetchone()
+        if row is not None and row["disabled"]:
+            raise _refused(ACCOUNT_DISABLED)
+        # A sign-in adds its session under the user row lock: the set is closed now.
+        if not {r["id"] for r in tx.execute(_LIVE_SESSIONS_SQL, (user_id,))} <= locked:
+            raise _LocksOutgrown()
+        audit.reason = "passkeys_reset"
+        tx.execute("DELETE FROM prks.passkeys WHERE user_id = %s", (user_id,))
+        tx.execute("DELETE FROM prks.recovery_codes WHERE user_id = %s", (user_id,))
+        tx.execute(_REVOKE_SESSIONS_SQL, (user_id,))
+        tx.execute(_FORGET_DEVICES_SQL, (user_id,))
+        issued = setup_codes.issue(tx.execute, user_id)
+        # The waits end with the reset; one past its time was a missed second step before it.
+        tx.execute(
+            "WITH gone AS (DELETE FROM prks.pending_sign_ins WHERE user_id = %s RETURNING user_id, expires_at),"
+            " missed AS (SELECT user_id, expires_at FROM gone WHERE expires_at <= clock_timestamp()),"
+            " noticed AS (" + account_notices.MISSED_SECOND_STEPS_SQL + ") SELECT 1",
+            (user_id,),
+        )
+        account_notices.add(tx, user_id, Notice.PASSKEYS_RESET)
+        return issued
 
     return _operator(db, Event.SETUP_CODE_ISSUE, run)
 

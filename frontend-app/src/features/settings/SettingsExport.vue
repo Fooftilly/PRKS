@@ -23,6 +23,7 @@ const fields = ref<ExportField[]>([])
 const bibtexStatus = shallowRef<LiveText>(NO_TEXT)
 /* Toggles wait for a profile PRKS answered: without one a failed save has nothing to roll back to. */
 const profileKnown = ref(false)
+const savingFields = ref(false)
 let dirty = false
 let timer = 0
 const style = ref(libraryCitationStyle())
@@ -122,6 +123,7 @@ function idle(): boolean {
  * one. Once nothing of ours is waiting, the switches show what PRKS holds:
  * our toggles merged with any another session saved. */
 function send(patch: Record<string, boolean>): Promise<unknown> {
+  savingFields.value = true
   inFlight += 1
   waiting.push(patch)
   const run = queue.then(() => Promise.resolve(window.prksPatchAppSettings?.({ bibtex_export_fields: patch })))
@@ -139,6 +141,7 @@ function send(patch: Record<string, boolean>): Promise<unknown> {
   trackBibtexProfileWrite(run)
   return run.finally(() => {
     inFlight -= 1
+    savingFields.value = inFlight > 0
     waiting.splice(waiting.indexOf(patch), 1)
     const stored = window.__prksBibtexExportFields
     if (!idle()) {
@@ -293,9 +296,12 @@ onBeforeUnmount(() => {
     <div id="prks-bibtex-export-status" role="alert">
       <PrksInlineMessage v-if="bibtexStatus()" tone="error">{{ bibtexStatus() }}</PrksInlineMessage>
     </div>
-    <PrksButton id="prks-bibtex-export-reset" class="prks-bibtex-export-reset" :disabled="!profileKnown" @click="restoreDefaults">
-      {{ t('settings.export.bibtex.reset') }}
-    </PrksButton>
+    <div class="prks-export-actions">
+      <PrksButton id="prks-bibtex-export-reset" icon="rotate-ccw" class="prks-bibtex-export-reset" :disabled="!profileKnown" @click="restoreDefaults">
+        {{ t('settings.export.bibtex.reset') }}
+      </PrksButton>
+      <span role="status" class="prks-settings-hint">{{ savingFields ? t('common.status.saving') : '' }}</span>
+    </div>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-lookup-heading" data-settings-metadata-lookup>
     <PrksSectionHeader id="prks-settings-lookup-heading">{{ t('settings.export.lookup.heading') }}</PrksSectionHeader>

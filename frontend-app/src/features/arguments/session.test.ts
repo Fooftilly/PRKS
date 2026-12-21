@@ -324,11 +324,33 @@ describe('Arguments route bridge', () => {
     expect(el.textContent).not.toContain('Pending rename')
   })
 
+  it('jumps only to populated sections of its own pane without navigating', () => {
+    paintHelpers()
+    const argument = {
+      id: 'A1', name: 'Test', kind: 'stance',
+      sources: [{ work_id: 'W1', work_title: 'Work', pages: '4', authors: [] }],
+      mentions: [{ work_id: 'W2', title: 'Note' }],
+    }
+    const el = host()
+    const pane = owner('side')
+    presentArgumentDetail({ owner: owner('main'), host: host(), argument, argumentId: 'A1', generation: 1 })
+    presentArgumentDetail({ owner: pane, host: el, argument, argumentId: 'A1', generation: 1 })
+    const jumps = el.querySelectorAll<HTMLButtonElement>('.argument-jumps button')
+    expect(Array.from(jumps, button => button.getAttribute('aria-label'))).toEqual(['Sources 1', 'Mentioned in notes 1'])
+    jumps[0]!.click()
+    expect(document.activeElement).toBe(el.querySelector('#prks-arg-sources-h'))
+    expect((document.activeElement as HTMLElement).dataset.prksSectionTarget).toBe('')
+    jumps[1]!.click()
+    expect(document.activeElement).toBe(el.querySelector('#prks-arg-mentions-h'))
+    expect(readRouteSurface(pane)?.canonicalHash).toBe('#/arguments/A1')
+  })
+
   it('renders empty Argument relationships with zero counts and context-aware wording', () => {
     paintHelpers()
     const pane = owner('empty-relations')
     const el = host()
     presentBaseDetail(el, pane)
+    expect(el.querySelector('.argument-jumps')).toBeNull()
     const sections = [
       ['prks-arg-targets-h', 'No targets.'],
       ['prks-arg-sources-h', 'No sources.'],

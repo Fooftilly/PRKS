@@ -315,7 +315,7 @@ useDialogLifecycle({
             :key="row.create ? `create:${row.label}` : row.id"
             class="result-item"
             :class="{ 'result-item--create': row.create }"
-            @mousedown.prevent="pickParent(row)"
+            @mousedown.left.prevent="pickParent(row)"
           >{{ row.create ? t('createForms.group.createRow', { name: row.label }) : row.label }}</div>
         </div>
       </div>
