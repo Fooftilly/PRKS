@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -153,13 +154,16 @@ describe('Folder Library route lifecycle hardening', () => {
     })
     await nextTick()
     const input = wrapper.get('#prks-folder-library-search')
-    await input.setValue('survey')
+    const status = wrapper.get('.prks-folder-library__matches').element
+    expect(status.textContent).toBe('')
+    await input.setValue('SURVEY')
     await input.trigger('keydown', { key: 'Enter', isComposing: true })
     expect(wrapper.find('#prks-folder-library-expand-toggle').exists()).toBe(true)
     await input.trigger('keydown', { key: 'Enter' })
     await nextTick()
     expect(document.activeElement).toBe(wrapper.get('a[href="#/folders/b"]').element)
-    expect(wrapper.get('.prks-folder-library__matches').text()).toBe('1 matching')
+    expect(wrapper.get('.prks-folder-library__matches').element).toBe(status)
+    expect(status.textContent).toBe('1 matching')
     expect(wrapper.findAll('.prks-folder-tree__link')).toHaveLength(3)
     expect(wrapper.find('.prks-folder-tree__toggle').exists()).toBe(false)
     expect(wrapper.find('#prks-folder-library-expand-toggle').exists()).toBe(false)

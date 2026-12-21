@@ -6723,6 +6723,11 @@ i.prks-icon[data-lucide="x"]::before {
     overflow-wrap: anywhere;
 }
 
+/* Out of the toolbar flow while empty, yet still a mounted live region. */
+.prks-folder-library__matches:empty {
+    position: absolute;
+}
+
 .prks-folder-tree--filtered .prks-folder-tree__row {
     grid-template-columns: minmax(0, 1fr);
 }

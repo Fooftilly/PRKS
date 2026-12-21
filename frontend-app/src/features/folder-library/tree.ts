@@ -1,4 +1,5 @@
 import { t } from '../../i18n'
+import { nameFilterKey } from '../name-filter'
 import type { FolderRow } from './types'
 
 /** One visible folder-tree row. Children are indexed once per build. */
@@ -61,20 +62,22 @@ function indexChildren(folders: readonly FolderRow[]): Map<string, FolderRow[]> 
   return byParent
 }
 
+/** Folders whose title holds the query; null means no filter. */
+function titleMatches(folders: readonly FolderRow[], query: string): FolderRow[] | null {
+  if (!query.trim()) return null
+  const needle = nameFilterKey(query)
+  return folders.filter((folder) => nameFilterKey(String(folder.title || '')).includes(needle))
+}
+
 /**
  * Ids visible for a title filter: each match, its descendants, and its
  * ancestors. Descendants walk the parent index, not the whole list per node.
- * Null means no filter.
  */
 function visibleIds(
-  folders: readonly FolderRow[],
-  query: string,
+  matches: readonly FolderRow[],
   byParent: Map<string, FolderRow[]>,
   byId: Map<string, FolderRow>,
-): Set<string> | null {
-  const q = query.trim().toLowerCase()
-  if (!q) return null
-  const matches = folders.filter((folder) => String(folder.title || '').toLowerCase().includes(q))
+): Set<string> {
   if (!matches.length) return new Set()
   const visible = new Set<string>()
   const addDescendants = (id: string) => {
@@ -112,7 +115,8 @@ export function buildFolderTree(
 ): FolderTreeView {
   const byParent = indexChildren(folders)
   const byId = new Map(folders.map((folder) => [folder.id, folder]))
-  const visible = visibleIds(folders, query, byParent, byId)
+  const matches = titleMatches(folders, query)
+  const visible = matches && visibleIds(matches, byParent, byId)
   const filtering = visible !== null
   const collapsibleIds = collapsibleFolderIds(folders)
   const hasCollapsible = collapsibleIds.length > 0
@@ -124,10 +128,7 @@ export function buildFolderTree(
   if (filtering && visible.size === 0) {
     return { nodes: [], matchCount: 0, empty: false, emptySearch: true, hasCollapsible, allCollapsed, collapsibleIds }
   }
-  const q = query.trim().toLowerCase()
-  const matchIds = new Set(
-    filtering ? folders.filter((folder) => String(folder.title || '').toLowerCase().includes(q)).map((folder) => folder.id) : [],
-  )
+  const matchIds = new Set((matches ?? []).map((folder) => folder.id))
 
   const renderNode = (node: FolderRow, depth: number): FolderTreeNode => {
     const childCount = Number(node.child_count) || 0

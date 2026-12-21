@@ -514,9 +514,9 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <span v-if="filteringFolders" class="prks-folder-library__matches" role="status">
-          {{ t('components.scopeLine.matchingOnly', { count: treeView.matchCount }) }}
-        </span>
+        <span class="prks-folder-library__matches" role="status">{{
+          filteringFolders ? t('components.scopeLine.matchingOnly', { count: treeView.matchCount }) : ''
+        }}</span>
         <div v-if="treeView.empty || hasCollapsible" class="prks-folder-library__toolbar-actions">
           <PrksButton v-if="treeView.empty" variant="secondary" @click="onCreateFolder('')">
             {{ t('folders.tree.new') }}
