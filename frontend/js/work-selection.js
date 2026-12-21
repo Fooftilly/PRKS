@@ -943,7 +943,7 @@
         const reset = parts.body.querySelector('[data-bulk-reset]');
         const results = parts.body.querySelector('[data-bulk-results]');
         const list = parts.body.querySelector('.prks-bulk-files');
-        const key = text => text.normalize('NFC').trim().toLowerCase();
+        const key = text => root.prksNameFilterKey(text);
         const choices = Array.from(list.children, label => ({
             label, text: key(Array.from(label.querySelectorAll('.prks-bulk-file__name, .prks-bulk-file__meta'),
                 el => el.textContent).join(' ')),
