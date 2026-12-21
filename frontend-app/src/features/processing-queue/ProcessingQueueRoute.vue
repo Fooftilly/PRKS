@@ -116,8 +116,9 @@ async function confirmRemoval(item: ProcessingItem): Promise<void> {
     message: dirty ? t('processing.queue.removeDirty') : t('processing.queue.removeMessage'),
     confirmLabel: t('processing.queue.removeConfirm'),
   })
-  // A reload, another action or navigation may have replaced the reviewed draft.
-  if (!confirmed || !mounted || active.value !== item || state.dirty.has(item.id) !== dirty) return
+  // Navigation or another edit during the dialog changes what the person reviewed.
+  // A refresh of the same file does not.
+  if (!confirmed || !mounted || active.value?.id !== item.id || state.dirty.has(item.id) !== dirty) return
   await props.queue.remove(item.id)
 }
 

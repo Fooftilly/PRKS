@@ -80,6 +80,22 @@ describe('Processing queue page', () => {
     wrapper.unmount()
   })
 
+  it('removes the reviewed file when a refresh replaces its row during the confirmation', async () => {
+    const { api } = deferredImports()
+    let answer: (yes: boolean) => void = () => {}
+    vi.stubGlobal('prksConfirmDestructive', () => new Promise<boolean>((resolve) => { answer = resolve }))
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    await wrapper.get('[data-processing-remove]').trigger('click')
+    queue.state.items.splice(0, 1, { ...queue.state.items[0]!, revision: queue.state.items[0]!.revision + 1 })
+    await flushPromises()
+    answer(true)
+    await flushPromises()
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith('a')
+    wrapper.unmount()
+  })
+
   it('closes a hidden preview without dropping edits', async () => {
     const { api } = deferredImports()
     const destroy = vi.fn()
