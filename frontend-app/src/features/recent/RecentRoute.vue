@@ -69,8 +69,8 @@ useWorkCardCollection(rootEl, {
   padding-block: var(--space-md);
 }
 .recent-empty .prks-inline-message { margin: 0; }
-.recent-empty .prks-btn {
-  min-height: 44px;
-  text-decoration: none;
+.recent-empty .prks-btn { text-decoration: none; }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .recent-empty .prks-btn { min-height: 44px; }
 }
 </style>
