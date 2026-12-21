@@ -20,6 +20,7 @@ import tempfile
 import threading
 import uuid
 import zipfile
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, Optional
 from unittest import mock
@@ -49,6 +50,29 @@ class BackupTestCase(ObjectsTestCase):
     def backup(self, library_id: Optional[str] = None, **kwargs: Any) -> BackupResult:
         return backup.write_backup(self.conninfo, self.objects, library_id or self.actor.library_id,
                                    self.out, prks_version=VERSION, **{"originator": None, **kwargs})
+
+    def revoke_from_runtime(self, privilege: str) -> Callable[[], None]:
+        """Revoke ``privilege`` from the runtime group until the test ends; the grant back."""
+        owner = self.harness.owner_conninfo(self.sql("SELECT current_database() AS name")[0]["name"])
+
+        def run(statement: str) -> None:
+            with psycopg.connect(owner, autocommit=True) as conn:
+                conn.execute(statement.encode())
+
+        run(f"REVOKE {privilege} FROM prks_runtime")
+        self.addCleanup(run, f"GRANT {privilege} TO prks_runtime")
+        return lambda: run(f"GRANT {privilege} TO prks_runtime")
+
+    def refuse_unlock_all(self) -> None:
+        """Refuse ``pg_advisory_unlock_all()`` to every role but the superuser until the test ends."""
+        admin = self.harness.admin_conninfo(self.sql("SELECT current_database() AS name")[0]["name"])
+
+        def run(statement: bytes) -> None:
+            with psycopg.connect(admin, autocommit=True) as conn:
+                conn.execute(statement)
+
+        run(b"REVOKE EXECUTE ON FUNCTION pg_catalog.pg_advisory_unlock_all() FROM PUBLIC")
+        self.addCleanup(run, b"GRANT EXECUTE ON FUNCTION pg_catalog.pg_advisory_unlock_all() TO PUBLIC")
 
     def member(self, result: BackupResult, name: str) -> bytes:
         with zipfile.ZipFile(result.path) as archive:
@@ -287,6 +311,35 @@ class ObjectSafetyTests(BackupTestCase):
         self.create(self.put())
         with mock.patch.object(backup, "fsync_open_file", side_effect=OSError(28, "No space left on device")):
             self.assert_failed("io")
+
+    def test_a_refused_failure_record_is_a_control_refusal_and_keeps_the_backup_failure(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        self.create(self.put())
+        self.revoke_from_runtime("UPDATE ON prks.backup_runs")
+        with mock.patch.object(backup, "fsync_open_file", side_effect=OSError(28, "No space left on device")), \
+                mock.patch.object(security_events, "record") as record, self.assertRaises(BackupFailed) as caught:
+            self.backup()
+        self.assertEqual(caught.exception.reason, "io")
+        record.assert_called_once_with(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege",
+                                       actor=None, library=self.actor.library_id)
+
+    def test_a_refused_lock_release_is_a_control_refusal_for_the_originator_and_the_backup_publishes(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event, Outcome
+
+        self.create(self.put())
+        self.refuse_unlock_all()
+        with mock.patch.object(security_events, "record") as record:
+            self.backup(originator=self.actor.user_id)
+        self.assertEqual([run["state"] for run in self.runs()], ["published"])
+        user, library = self.actor.user_id, self.actor.library_id
+        self.assertEqual(record.call_args_list, [
+            mock.call(Event.ACCESS_GRANTED, Outcome.SUCCESS, reason="admin_library", actor=user, library=library),
+            mock.call(Event.CONTROL_REFUSED, Outcome.REFUSED, reason="database_privilege", actor=user,
+                      library=library),
+        ])
 
     def test_verification_needs_no_free_space_for_the_archives_objects(self) -> None:
         self.create(self.put(b"x" * 4096))

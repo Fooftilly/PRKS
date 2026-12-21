@@ -48,6 +48,9 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/prks_db_admin_password
       POSTGRES_INITDB_ARGS: "--locale-provider=builtin --builtin-locale=PG_UNICODE_FAST"
+      # Days until the passwords of prks and prks_owner expire; read when the
+      # volume is created and by scripts/rotate-db-password.
+      PRKS_DB_ROLE_VALID_DAYS: "${PRKS_DB_ROLE_VALID_DAYS:-365}"
     secrets:
       - prks_db_admin_password
       - prks_db_owner_password

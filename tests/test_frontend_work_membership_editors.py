@@ -49,9 +49,9 @@ class WorkMembershipEditorContractTests(unittest.TestCase):
         mount = _FOLDERS[_FOLDERS.index("async function mountFolderAttachControlsForWork"):]
         folder_set = mount[mount.index("setBtn.onclick"):mount.index("clearBtn.onclick")]
         folder_clear = mount[mount.index("clearBtn.onclick"):]
-        self.assertLess(folder_set.index("folderStill()"), folder_set.index("patchWorkFolder(wid, pid, folderStill)"))
-        self.assertIn("patchWorkFolder(wid, pid, folderStill)", folder_set)
-        self.assertLess(folder_clear.index("folderStill()"), folder_clear.index("patchWorkFolder(wid, null, folderStill)"))
+        self.assertLess(folder_set.index("editorStill()"), folder_set.index("patchWorkFolder(wid, pid, editorStill)"))
+        self.assertLess(folder_clear.index("editorStill()"), folder_clear.index("patchWorkFolder(wid, null, editorStill)"))
+        self.assertIn("const editorStill = () => folderStill() &&", mount)
         self.assertIn("prksTabContextOwnsEntityRoute", mount[mount.index("function folderStill()"):mount.index("setBtn.onclick")])
         playlist = _PLAYLISTS[_PLAYLISTS.index("async function mountPlaylistAttachControls("):]
         playlist_set = playlist[playlist.index("setBtn.onclick"):playlist.index("clearBtn.onclick")]
@@ -65,7 +65,8 @@ class WorkMembershipEditorContractTests(unittest.TestCase):
             self.assertNotIn("prksTabContextOwnsEntityRoute", body, name)
 
     def test_new_folder_and_playlist_capture_the_opener(self):
-        mount = _FOLDERS[_FOLDERS.index("newBtn.onclick"):_FOLDERS.index("input.onfocus")]
+        start = _FOLDERS.index("newBtn.onclick")
+        mount = _FOLDERS[start:_FOLDERS.index("\n    };", start)]
         self.assertIn("workId: wid", mount)
         self.assertIn("tabId:", mount)
         self.assertIn("generation: generation", mount)

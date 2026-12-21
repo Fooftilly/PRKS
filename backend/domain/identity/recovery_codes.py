@@ -5,13 +5,15 @@ them once. Each code is 120 random bits, written as 24 Crockford base32
 characters in groups of four; the database keeps only the SHA-256 of the
 normalized code, one row per code (``prks.recovery_codes``). Signing in with
 a code deletes its row in the sign-in transaction, so a code works once.
-A new set replaces every earlier code. Nothing here logs or keeps a code.
+A new set replaces every earlier code; all codes of a set share its
+``set_id``. Nothing here logs or keeps a code.
 """
 
 from __future__ import annotations
 
 import hashlib
 import secrets
+import uuid
 from typing import Optional
 
 from backend.db.database import Transaction
@@ -47,12 +49,19 @@ def replace(tx: Transaction, user_id: str) -> list[str]:
     """Delete the codes of ``user_id`` and store a new set; the codes, to show once."""
     tx.execute("DELETE FROM prks.recovery_codes WHERE user_id = %s", (user_id,))
     codes = [_new_code() for _ in range(CODE_COUNT)]
+    set_id = uuid.uuid4()
     for code in codes:
         normal = normalized(code)
         assert normal is not None
-        tx.execute("INSERT INTO prks.recovery_codes (user_id, code_sha256) VALUES (%s, %s)",
-                   (user_id, _digest(normal)))
+        tx.execute("INSERT INTO prks.recovery_codes (user_id, code_sha256, set_id) VALUES (%s, %s, %s)",
+                   (user_id, _digest(normal), set_id))
     return codes
+
+
+def current_set(tx: Transaction, user_id: str) -> Optional[uuid.UUID]:
+    """The ``set_id`` of the user's unused codes; ``None`` when none is left."""
+    row = tx.execute("SELECT set_id FROM prks.recovery_codes WHERE user_id = %s LIMIT 1", (user_id,)).fetchone()
+    return None if row is None else row["set_id"]
 
 
 def spend(tx: Transaction, user_id: str, text: str) -> Optional[int]:
