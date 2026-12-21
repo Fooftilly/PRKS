@@ -282,6 +282,34 @@ describe('People route surface', () => {
     }
   })
 
+  it('shows an invalid changed date beside its field and keeps the draft unsaved', async () => {
+    window.prksBindPersonProfileDraft = vi.fn()
+    window.savePersonProfileDraft = vi.fn()
+    vi.stubGlobal('parsePersonBirthDeathField', (text: string) => (/^-?\d{1,4}$/.test(text.trim()) ? text.trim() : null))
+    const pane = owner()
+    pane.ui.personDetailEditing = true
+    const el = host()
+    presentPersonDetail({ owner: pane, host: el, person: ada, editing: true, generation: 1 })
+    await flushView()
+    const death = el.querySelector<HTMLInputElement>('#pd-death-date')!
+    death.value = '31/02/1852'
+    death.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    el.querySelector<HTMLButtonElement>('#pd-save-btn')?.click()
+    await flushView()
+    expect(window.savePersonProfileDraft).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(death)
+    expect(death.getAttribute('aria-invalid')).toBe('true')
+    expect(el.querySelector('#pd-death-date-error')?.textContent).toBe('Enter a valid date of death.')
+    expect(death.getAttribute('aria-describedby')).toContain('pd-death-date-error')
+    expect(el.querySelector('#pd-birth-date')?.hasAttribute('aria-invalid')).toBe(false)
+    death.value = '1852'
+    death.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushView()
+    expect(death.hasAttribute('aria-invalid')).toBe(false)
+    expect(el.querySelector('#pd-death-date-error')).toBeNull()
+  })
+
   it('renders detail states from the projection', () => {
     const pane = owner()
     const el = host()

@@ -1387,12 +1387,14 @@ export interface MessageParams {
   'people.detail.alsoKnownAs': never
   'people.detail.biography': never
   'people.detail.birthDate': never
+  'people.detail.birthInvalid': never
   'people.detail.born': { date: string | number }
   'people.detail.browseGroups': never
   'people.detail.couldNotSave': never
   'people.detail.datePlaceholder': never
   'people.detail.dates': never
   'people.detail.deathDate': never
+  'people.detail.deathInvalid': never
   'people.detail.died': { date: string | number }
   'people.detail.editProfile': never
   'people.detail.editRelationships': never

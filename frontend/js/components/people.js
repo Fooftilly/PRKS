@@ -64,9 +64,6 @@ function parsePersonBirthDeathField(text) {
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-const PERSON_DATE_HELP =
-    'Use dd/mm/yyyy (year last; may be negative, e.g. 15/03/-384), yyyy or -yyyy for year only, or 8 digits ddmmyyyy.';
-
 function personMonthName(month) {
     return new Intl.DateTimeFormat(prksI18n.formattingLocale, { month: 'long', timeZone: 'UTC' })
         .format(Date.UTC(2000, month - 1, 1));
@@ -1010,8 +1007,7 @@ function prksPersonProfileDesiredChanges(draftFields, baselineFields) {
         if (key === 'birth_date' || key === 'death_date') {
             const iso = parsePersonBirthDeathField(next);
             if (iso === null) {
-                const label = key === 'birth_date' ? 'Birth' : 'Date of death';
-                return { error: label + ':\n' + PERSON_DATE_HELP };
+                return { error: prksI18n.t(key === 'birth_date' ? 'people.detail.birthInvalid' : 'people.detail.deathInvalid') };
             }
             desired[key] = iso;
         } else {
@@ -1075,7 +1071,7 @@ async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields
     const stillOwned = () => prksPersonProfileWriteStillOwned(ctx, personId, session);
     void generation;
     if (!ctx || !personId || !draftFields || !baselineFields) return fail(prksI18n.t('people.detail.couldNotSave'));
-    if (!String(draftFields.last_name || '').trim()) return fail('Last name is required.');
+    if (!String(draftFields.last_name || '').trim()) return fail(prksI18n.t('people.detail.lastNameRequired'));
     const built = prksPersonProfileDesiredChanges(draftFields, baselineFields);
     if (built.error) return fail(built.error);
     const membershipChanged = prksSortedUniqueIds(groupIds).join('\0') !== prksSortedUniqueIds(baselineGroupIds).join('\0');
