@@ -5,7 +5,7 @@ import { t } from '../../i18n'
 </script>
 
 <template>
-  <ModalDialog id="work-merge-modal" :title="t('workMerge.title')" body-class="modal-body--scroll">
+  <ModalDialog fit-viewport id="work-merge-modal" :title="t('workMerge.title')" body-class="modal-body--scroll">
     <WorkMergeForm />
   </ModalDialog>
 </template>

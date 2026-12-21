@@ -451,6 +451,7 @@ class CrossBrowserSmokeContracts(unittest.TestCase):
         def app_server(**_kwargs):
             server = Mock()
             server.ids = {"work_a": "synthetic-work", "work_b": "synthetic-related"}
+            server.library.passkeys = {"owner": Mock()}
             servers.append(server)
             return server
 
@@ -563,6 +564,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
             server.kwargs = kwargs
             server.origin = "http://127.0.0.1:%d" % (len(servers) + 1)
             server.ids = {"work_a": "synthetic-work", "work_b": "synthetic-related"}
+            server.library.passkeys = {"owner": Mock(name="owner-passkey")}
             if len(servers) < len(stop_errors) and stop_errors[len(servers)] is not None:
                 server.stop.side_effect = stop_errors[len(servers)]
             servers.append(server)
@@ -598,6 +600,9 @@ class SessionAndOfflineContracts(unittest.TestCase):
         self.assertEqual([server.kwargs for server in setups], [{"first_run": True}] * 2)
         self.assertEqual([call.args[1] for call in calls["setup"].call_args_list], setups)
         self.assertEqual({call.args[1] for call in calls["session"].call_args_list}, {accounts.origin})
+        # The session check signs in with the provisioned owner's passkey.
+        self.assertEqual({call.args[2] for call in calls["session"].call_args_list},
+                         {accounts.library.passkeys["owner"]})
         self.assertEqual({call.args[1] for call in calls["offline"].call_args_list}, {library})
         self.assertEqual([call.kwargs["engine"] for call in calls["offline"].call_args_list], list(ENGINES))
         for server in servers:
@@ -669,9 +674,13 @@ class SessionAndOfflineContracts(unittest.TestCase):
         browser, context = _signed_out_browser(page)
         with patch("scripts.ci.cross_browser_smoke.PageCollector", return_value=_collector()):
             with self.assertRaises(SmokeFailure) as caught:
-                password_session(browser, "http://127.0.0.1:1", engine="firefox")
+                password_session(browser, "http://127.0.0.1:1", Mock(), engine="firefox")
         self.assertSafeFailure(caught, "firefox", "password_sign_in", "AssertionError", "401")
         page.fill.assert_any_call("#prks-sign-in-password", ANY)
+        # The page's WebAuthn calls reach the software passkey from its first script on.
+        names = [name for name, *_ in context.method_calls]
+        self.assertLess(names.index("add_init_script"), names.index("new_page"))
+        self.assertLess(names.index("expose_binding"), names.index("new_page"))
         context.close.assert_called_once()
 
     def test_sign_out_must_end_the_server_session(self):
@@ -679,7 +688,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
         browser, _context = _signed_out_browser(page)
         with patch("scripts.ci.cross_browser_smoke.PageCollector", return_value=_collector()):
             with self.assertRaises(SmokeFailure) as caught:
-                password_session(browser, "http://127.0.0.1:1", engine="webkit")
+                password_session(browser, "http://127.0.0.1:1", Mock(), engine="webkit")
         self.assertSafeFailure(caught, "webkit", "sign_out", "AssertionError", "200")
         page.locator.assert_any_call("#prks-sign-out-btn")
         page.locator.return_value.click.assert_called()
@@ -692,7 +701,7 @@ class SessionAndOfflineContracts(unittest.TestCase):
         collector.pageerrors = ["private-page-error"]
         with patch("scripts.ci.cross_browser_smoke.PageCollector", return_value=collector):
             with self.assertRaises(SmokeFailure) as caught:
-                password_session(browser, "http://127.0.0.1:1", engine="webkit")
+                password_session(browser, "http://127.0.0.1:1", Mock(), engine="webkit")
         self.assertSafeFailure(caught, "webkit", "sign_out", "AssertionError", "private-page-error")
         page.locator.assert_any_call("#prks-sign-in")
         page.reload.assert_not_called()

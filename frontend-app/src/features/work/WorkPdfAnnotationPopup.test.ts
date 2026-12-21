@@ -91,6 +91,34 @@ describe('annotation popup escape', () => {
     for (const wrapper of mounted.splice(0)) wrapper.unmount()
   })
 
+  it('saves the active draft once per shortcut and leaves plain Enter and composition alone', async () => {
+    const saves: unknown[] = []
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: (text, ticket) => saves.push([text, ticket]),
+        onClose: () => {}, onDelete: () => {},
+      },
+    })
+    mounted.push(wrapper)
+    const field = wrapper.get('textarea')
+    expect(wrapper.get('label').attributes('for')).toBe(field.attributes('id'))
+    expect(field.attributes('id')).toBe('prks-pdf-comment-tab-a')
+    const header = wrapper.findAll('.pdf-annotation-popup__header button')
+    expect(header.map(button => button.text())).toEqual(['Delete annotation', 'Cancel'])
+    expect(header[0]!.classes()).not.toContain('prks-btn--compact')
+    expect(wrapper.get('.pdf-annotation-popup__actions').text()).toBe('Save comment')
+    await field.setValue('New comment')
+    for (const options of [{}, { ctrlKey: true, isComposing: true }, { metaKey: true, repeat: true }, { ctrlKey: true, shiftKey: true }]) {
+      await field.trigger('keydown', { key: 'Enter', ...options })
+    }
+    expect(saves).toEqual([])
+    await field.trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await field.trigger('keydown', { key: 'Enter', metaKey: true })
+    const save = ['New comment', { generation: 1, annId: 'A', epoch: 1 }]
+    expect(saves).toEqual([save, save])
+  })
+
   it('closes only the popup whose textarea received Escape', async () => {
     const closed: string[] = []
     const openState = {

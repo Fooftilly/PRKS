@@ -26,14 +26,14 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 | `PRKS_PUBLIC_ORIGIN` | `serve` | the request's own origin | no | The origin browsers use behind an HTTPS reverse proxy. |
 | `PRKS_TRUSTED_PROXIES` | `serve` | none | no | Proxy addresses or networks whose X-Forwarded-For is believed. |
 | `PRKS_TRUSTED_HOSTS` | `serve` | none | no | Extra Host header names the server accepts, comma-separated. |
-| `PRKS_SESSION_IDLE_DAYS` | `serve` | 7 | no | Days a session stays valid without use, 1 to 30, at most PRKS_SESSION_MAX_DAYS. |
-| `PRKS_SESSION_MAX_DAYS` | `serve` | 30 | no | Days a session stays valid after sign-in, however often it is used, 1 to 30. |
+| `PRKS_SESSION_IDLE_MINUTES` | `serve` | 60 | no | Minutes a session stays valid without use, 1 to 60. |
+| `PRKS_SESSION_MAX_HOURS` | `serve` | 24 | no | Hours a session stays valid after sign-in, however often it is used, 1 to 24. |
 | `PRKS_LOGIN_WINDOW_SECONDS` | `serve` | 900 | no | Length of the sign-in rate-limit window. |
 | `PRKS_LOGIN_ACCOUNT_LIMIT` | `serve` | 5 | no | Sign-in attempts per account per window from an unknown device. |
 | `PRKS_LOGIN_ADDRESS_LIMIT` | `serve` | 20 | no | Sign-in attempts per client address per window. |
 | `PRKS_LOGIN_DEVICE_LIMIT` | `serve` | 5 | no | Sign-in attempts per known sign-in device per window. |
 | `PRKS_BOOTSTRAP_TOKEN_FILE` | `admin` | unset | no | An owner-only file holding the setup token an installer chose. |
-| `PRKS_LOG_LEVEL` | `serve`, `worker` | INFO | no | Stderr log level. |
+| `PRKS_LOG_LEVEL` | `serve`, `migrate`, `worker`, `admin`, `storage`, `config` | INFO | no | Process log (stderr) level of every command. |
 | `PRKS_LOG_FILE_LEVEL` | `serve` | ERROR | no | Persistent file log level. |
 | `PRKS_LOG_RETENTION_DAYS` | `serve` | 7 | no | Rotated persistent log copies to keep, 1 to 3650. |
 | `PRKS_LOG_FILE` | `serve` | <data root>/prks-errors.log | no | Path of the rotating error log. |
@@ -52,7 +52,7 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 
 ## Compose (`.env`)
 
-Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a password or a database URL in `.env`.
+Read by `docker-compose.yml` itself; `.env.example` lists them. The `PRKS_LOG_FORWARD_*` keys are read only by the optional `compose.log-forwarding.yml` that `docs/security-events.md` (Forwarding) gives. Never put a password or a database URL in `.env`.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
@@ -62,10 +62,13 @@ Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a pass
 | `PRKS_DB_ADMIN_PASSWORD_FILE` | ./secrets/db_admin_password | Owner-only file with the PostgreSQL superuser's password (db only; never PRKS's). |
 | `PRKS_DB_OWNER_PASSWORD_FILE` | ./secrets/db_owner_password | Owner-only file with the password of prks_owner, the schema owner migrate connects as (db only). |
 | `PRKS_DB_PASSWORD_FILE` | ./secrets/db_password | Owner-only file with the password of prks, the runtime role web and worker connect as (db only). |
+| `PRKS_DB_ROLE_VALID_DAYS` | 365 | Days until the passwords of prks and prks_owner expire, 1 to 3650: set when the db volume is created and at each scripts/rotate-db-password run. Each start warns 30 days ahead. |
 | `PRKS_DB_OWNER_URL_FILE` | ./secrets/owner_database_url | Owner-only file with the schema owner's database URL (the prks_owner_database_url secret, migrate only). |
 | `PRKS_DB_URL_FILE` | ./secrets/database_url | Owner-only file with the runtime role's database URL (the prks_database_url secret, web and worker). |
 | `PRKS_PUBLISH_HOST` | 127.0.0.1 | Host address the web port is published on. |
 | `PRKS_PUBLISH_PORT` | 8080 | Host port the web port is published on. |
+| `PRKS_LOG_FORWARD_ADDRESS` | unset | Only with compose.log-forwarding.yml: host:port of the TLS syslog server that receives the service logs and the admin events. |
+| `PRKS_LOG_FORWARD_CA_FILE` | unset | Only with compose.log-forwarding.yml: host file with the CA certificate that signs the log server's certificate. |
 | `PRKS_TLS_DIR` | ./secrets/tls | Host directory with cert.pem and key.pem; web serves HTTPS from them. |
 
 ## Library (Settings)
@@ -86,6 +89,8 @@ No longer read. A process that finds one set refuses to start; remove it.
 | --- | --- |
 | `PRKS_LIBRARY_BACKEND` | PostgreSQL is the only Library backend (PG-C2 #641); its database is PRKS_DATABASE_URL. |
 | `PRKS_FOR_PROCESSING_DIR` | Files for Processing live in the Library (PG-C2 #641). |
+| `PRKS_SESSION_IDLE_DAYS` | Sessions follow AAL2 limits: use PRKS_SESSION_IDLE_MINUTES. |
+| `PRKS_SESSION_MAX_DAYS` | Sessions follow AAL2 limits: use PRKS_SESSION_MAX_HOURS. |
 
 ## Internal
 

@@ -285,6 +285,23 @@ class PassageViewerTests(unittest.TestCase):
         page.wait_for_function("sel => !document.querySelector(sel).innerText.includes('Drag a rectangle')", arg=_CARD)
         self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
 
+    def test_a_region_started_from_notes_only_shows_the_pdf_and_takes_the_focus(self):
+        _server, page, _context = self.start()
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        cover = page.locator('[data-prks-role="pdf-passage-region"]').first
+        cover.wait_for()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.locator(".work-pdf-pane").evaluate("el => getComputedStyle(el).visibility"), "visible")
+        self.assertTrue(page.evaluate(
+            "() => !!document.activeElement.closest('[data-prks-role=\"pdf-viewer\"]')"),
+            "the pick takes the focus into the reader")
+        page.keyboard.press("Escape")
+        cover.wait_for(state="detached")
+        self.assertEqual(page.evaluate("(" + _WAITING + ")()"), 0)
+
     def test_a_region_pick_ends_from_the_card_and_leaves_escape_elsewhere_alone(self):
         _server, page, _context = self.start()
         page.locator('[data-prks-role="work-passage-region"]').click()
