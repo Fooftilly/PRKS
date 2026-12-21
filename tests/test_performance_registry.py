@@ -10,12 +10,16 @@ route itself is ``tests/pg/test_http_performance.py``.
 import contextvars
 import os
 import sys
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from backend.runtime.performance import (
     MAX_ROUTES,
+    OTHER_METHOD,
+    OTHER_ROUTE,
     SAMPLE_LIMIT,
     PerformanceRegistry,
     begin_request,
@@ -134,6 +138,135 @@ class TestPerformanceRegistry(unittest.TestCase):
         finally:
             reset_registry_for_tests(prev)
             clear_request()
+
+
+class ScheduledLock:
+    """The registry's lock, with a hook that runs in each caller before it acquires."""
+
+    def __init__(self, lock, before_acquire):
+        self._lock = lock
+        self._before_acquire = before_acquire
+
+    def __enter__(self):
+        self._before_acquire()
+        self._lock.acquire()
+
+    def __exit__(self, *exc_info):
+        self._lock.release()
+
+
+class TestConcurrentRouteCap(unittest.TestCase):
+    OTHER = (OTHER_METHOD, OTHER_ROUTE)
+
+    def setUp(self):
+        self.reg = PerformanceRegistry()
+
+    def finish(self, route):
+        self.reg.finish(
+            method="GET",
+            route=route,
+            duration_ns=1_000_000,
+            status=200,
+            response_bytes=1,
+            db_calls=0,
+            db_ns=0,
+            slow_ms=250.0,
+        )
+
+    def fill(self, count):
+        for i in range(count):
+            self.finish(f"/seed/{i}")
+
+    def run_together(self, *calls):
+        """Run each call in its own thread; none takes the lock until all have reached it."""
+        # The timeout only turns a call that never reaches the lock into a failure.
+        barrier = threading.Barrier(len(calls), timeout=30)
+        lock = self.reg._lock
+        self.reg._lock = ScheduledLock(lock, barrier.wait)
+        try:
+            with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+                futures = [pool.submit(call) for call in calls]
+                return [future.result() for future in futures]
+        finally:
+            self.reg._lock = lock
+
+    def finish_together(self, routes):
+        self.run_together(*(lambda route=route: self.finish(route) for route in routes))
+
+    def counts(self, snap=None):
+        """Request count per bucket, after checking that each request is in exactly one."""
+        snap = snap or self.reg.snapshot()
+        counts = {(row["method"], row["route"]): row["count"] for row in snap["routes"]}
+        self.assertEqual(len(counts), len(snap["routes"]))
+        self.assertEqual(sum(counts.values()), snap["requests"]["total"])
+        return counts
+
+    def named(self, counts):
+        return set(counts) - {self.OTHER}
+
+    def test_two_new_routes_compete_for_the_last_named_bucket(self):
+        self.fill(MAX_ROUTES - 1)
+        self.finish_together(["/new/a", "/new/b"])
+        counts = self.counts()
+        self.assertEqual(len(self.named(counts)), MAX_ROUTES)
+        self.assertEqual(len(self.named(counts) & {("GET", "/new/a"), ("GET", "/new/b")}), 1)
+        self.assertEqual(counts.get(self.OTHER), 1)
+        self.assertEqual(sum(counts.values()), MAX_ROUTES + 1)
+
+    def test_burst_of_new_routes_overflows_to_other(self):
+        free, burst = 3, 24
+        self.fill(MAX_ROUTES - free)
+        self.finish_together([f"/new/{i}" for i in range(burst)])
+        counts = self.counts()
+        self.assertEqual(len(self.named(counts)), MAX_ROUTES)
+        self.assertEqual(counts.get(self.OTHER), burst - free)
+        self.assertEqual(sum(counts.values()), MAX_ROUTES - free + burst)
+
+    def test_existing_routes_keep_their_buckets_during_a_burst(self):
+        self.fill(MAX_ROUTES - 1)
+        self.finish_together(["/seed/0", "/seed/0", "/seed/1", "/new/a", "/new/b", "/new/c"])
+        counts = self.counts()
+        self.assertEqual(counts[("GET", "/seed/0")], 3)
+        self.assertEqual(counts[("GET", "/seed/1")], 2)
+        self.assertEqual(len(self.named(counts)), MAX_ROUTES)
+        self.assertEqual(counts.get(self.OTHER), 2)
+
+    def test_one_new_route_requested_twice_takes_one_bucket(self):
+        self.fill(MAX_ROUTES - 1)
+        self.finish_together(["/new/a", "/new/a"])
+        counts = self.counts()
+        self.assertEqual(counts[("GET", "/new/a")], 2)
+        self.assertEqual(len(counts), MAX_ROUTES)
+
+    def test_snapshots_during_a_burst_are_consistent(self):
+        self.fill(MAX_ROUTES - 1)
+        finishes = [lambda i=i: self.finish(f"/new/{i}") for i in range(8)]
+        results = self.run_together(*finishes, *[self.reg.snapshot] * 4)
+        for snap in [*results[len(finishes):], self.reg.snapshot()]:
+            self.assertLessEqual(len(self.named(self.counts(snap))), MAX_ROUTES)
+        self.assertEqual(self.reg.snapshot()["requests"]["total"], MAX_ROUTES - 1 + len(finishes))
+
+    def test_reset_before_a_waiting_request_frees_the_named_buckets(self):
+        self.fill(MAX_ROUTES)
+        lock = self.reg._lock
+
+        def reset_first():
+            self.reg._lock = lock
+            self.reg.reset()
+
+        self.reg._lock = ScheduledLock(lock, reset_first)
+        self.finish("/new/a")
+        self.assertEqual(self.counts(), {("GET", "/new/a"): 1})
+
+    def test_cap_applies_again_after_reset(self):
+        self.fill(MAX_ROUTES + 1)
+        self.reg.reset()
+        self.assertEqual(self.counts(), {})
+        self.fill(MAX_ROUTES - 1)
+        self.finish_together(["/new/a", "/new/b"])
+        counts = self.counts()
+        self.assertEqual(len(self.named(counts)), MAX_ROUTES)
+        self.assertEqual(counts.get(self.OTHER), 1)
 
 
 class TestContextIsolation(unittest.TestCase):
