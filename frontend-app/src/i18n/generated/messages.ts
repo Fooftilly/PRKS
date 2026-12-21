@@ -3116,6 +3116,7 @@ export interface MessageParams {
   'work.annotations.pdfIncomplete': { count: number }
   'work.annotations.pdfScanDetected': never
   'work.annotations.pdfScanIncomplete': never
+  'work.annotations.pdfUpdatedAt': { time: string | number }
   'work.annotations.pin': never
   'work.annotations.pinNarrow': never
   'work.annotations.pinTitle': never
@@ -3124,6 +3125,8 @@ export interface MessageParams {
   'work.annotations.readOnlyPdfIncomplete': { count: number }
   'work.annotations.reloading': never
   'work.annotations.saveComment': never
+  'work.annotations.saved': never
+  'work.annotations.savedAt': { time: string | number }
   'work.annotations.type.comment': never
   'work.annotations.type.highlight': never
   'work.annotations.type.ink': never

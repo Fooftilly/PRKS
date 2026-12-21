@@ -291,11 +291,14 @@ describe('work main surface', () => {
     expect(handle?.hasAttribute('aria-valuenow')).toBe(false)
     const shellField = ctx.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
     const notesEditorId = `${ctx.domId('work-notes-editor-region')}-field`
+    const editorStatus = () => ctx.root.querySelector('[data-prks-role="editor-status"]')
+    expect(editorStatus()?.getAttribute('role')).toBe('status')
     expect(shellField.id).toBe(notesEditorId)
     expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('Research Notes')
     expect(presentWorkResearchNotes(ctx, { id: 'work-a' }, 'Kept buffer')).toBe(true)
     await nextTick()
     const field = ctx.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
+    expect(editorStatus()?.getAttribute('role')).toBe('status')
     expect(field.value).toBe('Kept buffer')
     expect(field.closest('[data-prks-role="work-research-notes-anchor"]')).toBeTruthy()
     expect(ctx.root.querySelectorAll('.work-notes-pane')).toHaveLength(1)

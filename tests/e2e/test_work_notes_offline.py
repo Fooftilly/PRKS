@@ -174,6 +174,9 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         work = server.ids['work_a']
         selector = '#prks-private-notes-work-' + work
         page.locator(selector).wait_for()
+        self.assertEqual(page.get_by_role('textbox', name='Reminders', exact=True).get_attribute('id'),
+                         'prks-private-notes-work-' + work)
+        self.assertEqual(page.locator('[data-prks-role="editor-status"]').get_attribute('role'), 'status')
         self.offline(page, context)
         self.set_notes(page, 'Research B')
         page.locator(selector).fill('Remind me: [[concept:Should Not Exist]].')
