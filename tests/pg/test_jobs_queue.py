@@ -27,7 +27,7 @@ class EnqueueTests(JobsTestCase):
         self.assertEqual((row["library_id"], row["library_epoch"]), (self.lib_a, 2))
         self.assertEqual((row["state"], row["attempts"], row["kind"]), ("queued", 0, SET_KIND))
         self.assertEqual(row["payload"], {"scope_id": "a1", "value": 3})
-        self.assertEqual(row["created_by"], None)
+        self.assertEqual(row["created_by"], self.owner_of(self.lib_a))
 
     def test_an_instance_job_has_no_library(self) -> None:
         job_id = self.enqueue_instance(payload={"n": 1}, singleton_key="s")

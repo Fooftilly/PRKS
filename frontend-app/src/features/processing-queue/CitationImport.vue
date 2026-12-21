@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { computed, ref } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { nameFilterKey } from '../name-filter'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError, serverExplanation } from '../../api/http'
@@ -50,7 +53,41 @@ const summary = computed(() => {
     : t('processing.citation.summary', { file: file.filename, count })
 })
 
-const importable = computed(() => loaded.value?.preview.entries.filter((entry) => !blocked(entry)) ?? [])
+const searchId = useId()
+const search = ref('')
+const query = computed(() => {
+  const text = search.value.trim()
+  return text ? nameFilterKey(text) : ''
+})
+const entryKeys = computed(() => new Map((loaded.value?.preview.entries ?? []).map(entry => [entry.number, [
+  entry.fields.title, entry.key, entry.entry_type, entry.fields.author_text,
+  entry.fields.year, entry.fields.published_date, entry.fields.journal, entry.fields.publisher,
+  entry.fields.doi, entry.fields.isbn,
+].filter((value): value is string => !!value).map(nameFilterKey)])))
+const results = computed(() => {
+  const entries = loaded.value?.preview.entries ?? []
+  if (!query.value) return entries
+  return entries.filter(entry => entryKeys.value.get(entry.number)?.some(key => key.includes(query.value)))
+})
+const importable = computed(() => results.value.filter(entry => !blocked(entry)))
+const selectedHere = computed(() => importable.value.filter(entry => chosen.value.has(entry.number)).length)
+const hiddenCount = computed(() => chosen.value.size - selectedHere.value)
+const hiddenText = computed(() => query.value && hiddenCount.value ? t('processing.citation.hidden', { count: hiddenCount.value }) : '')
+
+const entriesList = ref<HTMLElement | null>(null)
+watch(query, () => {
+  if (entriesList.value) entriesList.value.scrollTop = 0
+})
+
+function dismissKeyboard(): void {
+  document.getElementById(searchId)?.blur()
+}
+
+// The button goes away once nothing is chosen outside the matches.
+function chooseOnlyMatches(): void {
+  chosen.value = new Set(importable.value.map(entry => entry.number))
+  document.getElementById(searchId)?.focus()
+}
 
 function blocked(entry: ImportEntry): boolean {
   return entry.duplicate != null || entry.duplicate_of_entry != null || conflicts.value.has(entry.number)
@@ -120,7 +157,13 @@ function toggle(number: number, on: boolean): void {
 }
 
 function chooseAll(on: boolean): void {
-  chosen.value = new Set(on ? importable.value.map((entry) => entry.number) : [])
+  // Entries hidden by the search keep their choice.
+  const next = new Set(chosen.value)
+  for (const entry of importable.value) {
+    if (on) next.add(entry.number)
+    else next.delete(entry.number)
+  }
+  chosen.value = next
 }
 
 async function runImport(): Promise<void> {
@@ -156,6 +199,7 @@ async function runImport(): Promise<void> {
 }
 
 function close(): void {
+  search.value = ''
   loaded.value = null
   chosen.value = new Set()
   conflicts.value = new Map()
@@ -221,19 +265,40 @@ function byline(entry: ImportEntry): string {
           {{ failureText(failure) }}
         </li>
       </ul>
-      <label v-if="importable.length > 1" class="meta-row">
+      <div v-if="loaded.preview.entries.length >= 3" class="citation-find">
+        <PrksNameFilter
+          v-model="search"
+          :input-id="searchId"
+          :label="t('processing.citation.find')"
+          :placeholder="t('processing.citation.find')"
+          @submit="dismissKeyboard"
+        />
+        <div v-if="query" class="citation-find__scope">
+          <PrksScopeLine :shown="results.length" :total="loaded.preview.entries.length" :filter="true" />
+          <p v-if="!results.length" class="meta-row">{{ t('common.noResults') }}</p>
+          <PrksButton
+            v-if="hiddenCount && importable.length"
+            size="sm" variant="secondary"
+            data-citation-only
+            :disabled="busy !== '' || unconfirmed !== null"
+            @click="chooseOnlyMatches"
+          >{{ t('processing.citation.only') }}</PrksButton>
+        </div>
+      </div>
+      <label v-if="importable.length > 1" class="prks-citation-import__all">
         <input
           type="checkbox"
-          :checked="chosen.size === importable.length"
+          :checked="selectedHere === importable.length"
+          :indeterminate="selectedHere > 0 && selectedHere < importable.length"
           :disabled="busy !== '' || unconfirmed !== null"
           data-citation-import-all
           @change="chooseAll(($event.target as HTMLInputElement).checked)"
         >
-        {{ t('processing.citation.chooseAll') }}
+        {{ query ? t('processing.citation.shown') : t('processing.citation.chooseAll') }}
       </label>
-      <ul class="prks-citation-import__entries">
+      <ul ref="entriesList" class="prks-citation-import__entries">
         <li
-          v-for="entry in loaded.preview.entries"
+          v-for="entry in results"
           :key="entry.number"
           class="prks-citation-import__entry"
           :data-citation-import-entry="entry.number"
@@ -245,9 +310,11 @@ function byline(entry: ImportEntry): string {
               :disabled="blocked(entry) || busy !== '' || unconfirmed !== null"
               @change="toggle(entry.number, ($event.target as HTMLInputElement).checked)"
             >
-            <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
+            <span>
+              <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
+              <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
+            </span>
           </label>
-          <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
           <I18nText v-if="entry.duplicate" class="meta-row" data-citation-import-duplicate keypath="processing.citation.duplicate">
             <template #identifier>{{ entry.duplicate.identifier.toUpperCase() }}</template>
             <template #work><a :href="`#/works/${encodeURIComponent(entry.duplicate.work_id)}`">{{ entry.duplicate.title || t('processing.citation.aWork') }}</a></template>
@@ -266,9 +333,11 @@ function byline(entry: ImportEntry): string {
           </span>
         </li>
       </ul>
-      <div class="prks-form-actions form-actions">
+      <div class="prks-form-actions form-actions prks-citation-import__actions">
+        <span class="meta-row" :class="{ 'citation-find__hidden': hiddenText }" role="status">{{ hiddenText }}</span>
         <PrksButton
           variant="primary"
+          icon="check"
           :disabled="!chosen.size || busy === 'reading'"
           :busy="busy === 'importing'"
           :busy-label="t('processing.citation.importing')"
@@ -285,6 +354,39 @@ function byline(entry: ImportEntry): string {
 </template>
 
 <style scoped>
+.citation-find {
+  margin-block: var(--space-sm);
+}
+
+.citation-find__scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.citation-find__hidden {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.citation-find :deep(.prks-name-filter) {
+  width: min(100%, 28rem);
+  min-width: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+  .citation-find :deep(input) {
+    min-height: 44px;
+    font-size: max(16px, var(--text-md));
+  }
+  .citation-find :deep(button) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 .prks-citation-import {
   display: flex;
   flex-wrap: wrap;
@@ -308,8 +410,60 @@ function byline(entry: ImportEntry): string {
 }
 
 .prks-citation-import__review {
-  border: 1px solid var(--border);
-  padding: var(--space-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prks-citation-import__review > .meta-row {
+  margin: 0;
+  font-weight: 600;
+}
+
+.prks-citation-import__all,
+.prks-citation-import__choice {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: var(--text-md);
+}
+
+.prks-citation-import__all {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.prks-citation-import__entry:has(input:enabled):hover {
+  background: var(--surface-muted);
+}
+
+.prks-citation-import__choice:has(input:disabled) {
+  cursor: default;
+}
+
+.prks-citation-import__review input[type="checkbox"] {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+  scroll-margin-block: var(--space-xs);
+}
+
+.prks-citation-import__actions {
+  margin: 0;
+  padding-block: var(--space-sm);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.prks-citation-import__actions :deep(.prks-btn) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 44px;
+  height: auto;
 }
 
 .prks-citation-import__errors,
@@ -320,15 +474,28 @@ function byline(entry: ImportEntry): string {
   padding: 0;
 }
 
+.prks-citation-import__entries {
+  max-height: clamp(10rem, 46dvh, 34rem);
+  overflow-y: auto;
+  scroll-padding-block: var(--space-xs);
+  margin-bottom: 0;
+  padding-inline: var(--space-xs);
+}
+
 .prks-citation-import__entry {
   display: grid;
   gap: 0.125rem;
   padding: var(--space-xs) 0;
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
 }
 
 .prks-citation-import__entry .meta-row {
-  margin: 0 0 0 1.5rem;
+  display: block;
+  margin: 0;
+}
+
+.prks-citation-import__entry > .meta-row {
+  margin-inline-start: calc(1rem + var(--space-sm));
   overflow-wrap: anywhere;
 }
 
