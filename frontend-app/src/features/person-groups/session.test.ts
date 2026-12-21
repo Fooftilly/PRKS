@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { dismissRouteSurface } from '../../route-surface/lifecycle'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -102,6 +103,78 @@ describe('Person Groups session', () => {
       expect(document.getElementById(input.getAttribute('aria-controls')!)).toBe(pane.querySelector('[role="listbox"]'))
       expect(pane.querySelector('label')?.control).toBe(input)
     }
+  })
+
+  it('keeps member lookup local, including when managing a filtered list', async () => {
+    const members = ['Ada', 'Jules', 'Sam', 'Sarah', 'Luis', 'Kim'].map((first_name, index) => ({
+      id: 'P' + index, first_name, last_name: first_name === 'Luis' ? 'Straße' : 'Bell',
+    }))
+    const pane = owner('members')
+    const el = host()
+    const group = { id: 'G3', name: 'Branch', parent: null, description: '', children: [], members }
+    const render = (membersEditing: boolean, data = group) => presentPersonGroupDetail({
+      owner: pane, host: el, group: data, generation: 1, membersEditing,
+    })
+    render(false)
+    const input = el.querySelector<HTMLInputElement>('.group-members-filter input')!
+    const search = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      await flushView()
+    }
+    await search('missing')
+    expect(el.textContent).toContain('No people match')
+    await search('LUIS STRASSE')
+    expect(el.querySelector('.group-detail__members .prks-scope-line')?.textContent).toMatch(/1\D+6/)
+    await search(' KIM b ')
+    expect(el.querySelector('.group-detail__count')?.textContent).toBe('6')
+    expect(el.querySelector('.group-detail__members .prks-scope-line')?.textContent).toMatch(/1\D+6/)
+    const link = el.querySelector<HTMLAnchorElement>('.prks-people-list__link')!
+    expect(link.getAttribute('href')).toBe('#/people/P5')
+    const click = vi.spyOn(link, 'click').mockImplementation(() => {})
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(click).toHaveBeenCalledOnce()
+    render(true)
+    await flushView()
+    expect(el.querySelector('.group-members-filter')).toBeNull()
+    expect(el.querySelectorAll('[data-remove-member]')).toHaveLength(1)
+    expect(el.querySelector('[data-remove-member="P5"]')).not.toBeNull()
+    el.querySelector<HTMLButtonElement>('.group-members-clear')!.click()
+    await flushView()
+    expect(el.querySelectorAll('[data-remove-member]')).toHaveLength(6)
+    expect(document.activeElement).toBe(el.querySelector('[data-group-add-member-search]'))
+    render(false, { ...group, members: members.slice(0, 2) })
+    await flushView()
+    expect(el.querySelector('.group-members-filter')).toBeNull()
+  })
+
+  it('keeps the member search and its focus when a refresh leaves too few members to show it', async () => {
+    const members = ['Ada', 'Jules', 'Sam', 'Sarah', 'Luis', 'Kim'].map((first_name, index) => ({
+      id: 'P' + index, first_name, last_name: 'Bell',
+    }))
+    const pane = owner('members-refresh')
+    const el = host()
+    const group = { id: 'G4', name: 'Branch', parent: null, description: '', children: [], members }
+    presentPersonGroupDetail({ owner: pane, host: el, group, generation: 1 })
+    await flushView()
+    const input = el.querySelector<HTMLInputElement>('.group-members-filter input')!
+    input.focus()
+    input.value = 'kim'
+    input.dispatchEvent(new Event('input'))
+    await flushView()
+    presentPersonGroupDetail({ owner: pane, host: el, group: { ...group, members: members.slice(0, 5) }, generation: 2 })
+    await flushView()
+    el.querySelector<HTMLButtonElement>('.group-members-filter button')!.click()
+    await flushView()
+    expect(el.querySelector('.group-members-filter input')).toBe(input)
+    expect(document.activeElement).toBe(input)
+    const result = el.querySelector<HTMLElement>('[data-person-id] a, [data-person-id] button')!
+    result.focus()
+    await flushView()
+    expect(el.querySelector('.group-members-filter input')).toBe(input)
+    result.blur()
+    await flushView()
+    expect(el.querySelector('.group-members-filter')).toBeNull()
   })
 
   it('keeps hierarchy links and the member shortcut in the owning pane', async () => {

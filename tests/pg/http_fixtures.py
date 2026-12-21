@@ -16,6 +16,7 @@ import tempfile
 import threading
 import uuid
 from dataclasses import dataclass, field
+from collections.abc import Sequence
 from typing import Any, Optional
 from urllib.parse import quote
 
@@ -25,6 +26,7 @@ from backend.domain.identity.web_start import AuthMode, WebAuth, WebAuthSettings
 from backend.web.routing import MUTATION_METHODS
 from tests.contract_check import ContractCheck
 from tests.pg.identity_fixtures import PASSWORD, IdentityTestCase
+from tests.software_authenticator import SoftwareAuthenticator
 from tests.tls_certificate import client_context, temporary_pair
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -62,6 +64,11 @@ def _parse_set_cookie(value: str) -> tuple[str, dict[str, str]]:
 
 
 _SENTINEL: Any = object()
+# Sec-Fetch-Site header lists for a GET. A value of None sends no header line.
+NOT_PAGE_OR_USER_FETCHES: tuple[list[tuple[str, Optional[str]]], ...] = (
+    *([("Sec-Fetch-Site", value)] for value in ("cross-site", "same-site", "", None)),
+    [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Site", "same-origin")],
+)
 
 
 class HttpAuthTestCase(IdentityTestCase):
@@ -185,7 +192,7 @@ class HttpAuthTestCase(IdentityTestCase):
         *,
         body: Any = None,
         cookies: Optional[dict[str, str]] = None,
-        headers: Optional[list[tuple[str, str]]] = None,
+        headers: Optional[Sequence[tuple[str, Optional[str]]]] = None,
         origin: Optional[str] = _SENTINEL,
         epoch: Any = None,
         host: Optional[str] = None,
@@ -221,6 +228,7 @@ class HttpAuthTestCase(IdentityTestCase):
             # Sign-in, session and setup never reach a route.
             self._contract_check.check_admission(method, path, response.status, response.headers, raw, body)
             self._contract_check.check_sent(method, path, response.status, response.headers)
+            self._contract_check.check_private_sent(method, path, response.status, response.headers)
         for name, value in response.headers:
             if name.lower() == "set-cookie":
                 cookie_name, parsed = _parse_set_cookie(value)
@@ -231,7 +239,7 @@ class HttpAuthTestCase(IdentityTestCase):
         self,
         method: str,
         cookies: Optional[dict[str, str]],
-        headers: Optional[list[tuple[str, str]]],
+        headers: Optional[Sequence[tuple[str, Optional[str]]]],
         origin: Optional[str],
         epoch: Any,
     ) -> list[tuple[str, str]]:
@@ -243,13 +251,61 @@ class HttpAuthTestCase(IdentityTestCase):
         if epoch is not None:
             out.append(("PRKS-Library-Epoch", str(epoch)))
         extra = list(headers or [])
-        if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in extra):
+        if method in ("GET", "HEAD") and not any(name.lower() == "sec-fetch-site" for name, _ in extra):
+            # A read from the PRKS page, as a browser marks it; a test that names its own value keeps it.
+            out.append(("Sec-Fetch-Site", "same-origin"))
+        # A header named with the value None is not sent: it only suppresses the default above.
+        sent = [(name, value) for name, value in extra if value is not None]
+        if method in MUTATION_METHODS and not any(name.lower() == "prks-request-key" for name, _ in sent):
             # A fresh key per request, as a client sends; a test that names its own key keeps it.
             out.append(("PRKS-Request-Key", str(uuid.uuid4())))
-        return out + extra
+        return out + sent
+
+    def sign_in_password(self, login: str = "Owner", password: str = PASSWORD, **kwargs: Any) -> Response:
+        """The password step alone."""
+        return self.call("POST", "/api/login", body={"login": login, "password": password}, **kwargs)
 
     def sign_in(self, login: str = "Owner", password: str = PASSWORD, **kwargs: Any) -> Response:
-        return self.call("POST", "/api/login", body={"login": login, "password": password}, **kwargs)
+        """A whole sign-in: the password, then the account's software passkey when the server asks for it."""
+        first = self.sign_in_password(login, password, **kwargs)
+        if first.status != 200 or (first.body or {}).get("signed_in") is not False:
+            return first
+        return self.answer_passkey(first, **kwargs)
+
+    @staticmethod
+    def set_cookies(answer: Response) -> dict[str, dict[str, str]]:
+        """The cookies an answer set to a value; a cleared cookie keeps nothing."""
+        return {name: parsed for name, parsed in answer.cookies.items() if parsed["value"]}
+
+    def spend(self, code: Any, new_password: Any, **kwargs: Any) -> Response:
+        """``POST /api/account/setup`` as the sign-in page sends it: with a new software passkey when asked for one."""
+        options = self.call("POST", "/api/account/setup/passkey", body={"code": code, "new_password": new_password}, **kwargs)
+        body: dict[str, Any] = {"code": code, "new_password": new_password}
+        if options.status == 200 and options.body["passkey"] is not None:
+            from tests.software_authenticator import b64url
+
+            authenticator = SoftwareAuthenticator(self.origin)
+            body["passkey"] = authenticator.create(options.body["passkey"])
+            self.authenticators[b64url(authenticator.credential_id)] = authenticator
+        return self.call("POST", "/api/account/setup", body=body, **kwargs)
+
+    def sign_in_cookie(self, answer: Response) -> dict[str, str]:
+        """The waiting sign-in cookie an answer set."""
+        for name, parsed in answer.cookies.items():
+            if name.endswith("prks_sign_in"):
+                return {name: parsed["value"]}
+        raise AssertionError("no waiting sign-in cookie")
+
+    def answer_passkey(self, first: Response, *, cookies: Optional[dict[str, str]] = None,
+                       answer: Optional[dict[str, Any]] = None, **kwargs: Any) -> Response:
+        options = first.body["passkey"]
+        ids = [entry["id"] for entry in options["allowCredentials"]]
+        origin = kwargs.get("origin", _SENTINEL)
+        answer = {"origin": self.origin if origin in (_SENTINEL, None) else origin, **(answer or {})}
+        credential = self.authenticator_for(ids).get(options, **answer)
+        kwargs.pop("body", None)
+        return self.call("POST", "/api/login/passkey", body={"credential": credential},
+                         cookies={**(cookies or {}), **self.sign_in_cookie(first)}, **kwargs)
 
     def session_cookie(self, login: str = "Owner") -> dict[str, str]:
         res = self.sign_in(login)
@@ -280,6 +336,8 @@ class HttpAuthTestCase(IdentityTestCase):
             answer = Response(res.status, list(res.getheaders()), res.read())
         finally:
             conn.close()
+        if self._contract_check is not None:
+            self._contract_check.check_private_sent("POST", "/api/processing-items", answer.status, answer.headers)
         self.assertEqual(answer.status, 201, answer.raw[:2000])
         return answer.body["item"]
 

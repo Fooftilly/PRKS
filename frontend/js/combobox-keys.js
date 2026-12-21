@@ -62,15 +62,24 @@
         input.setAttribute('aria-expanded', prksComboboxPanelIsOpen(results) ? 'true' : 'false');
         results.setAttribute('role', 'listbox');
         let active = -1;
-        // Set when ArrowDown reopens a closed list: highlight once rows exist
-        // (some lists render asynchronously), so one press still lands on a match.
+        // Set when ArrowDown reopens a closed list or meets a list still loading:
+        // highlight once fresh rows exist, so one press still lands on a match.
         let highlightOnRender = false;
         // Typing invalidates the open rows until the list re-renders (the tag and
         // playlist lists render after a fetch): Enter must not pick a stale row.
         let stale = false;
         const session = {
             epoch: 0,
-            clearStale: function () { stale = false; },
+            clearStale: function () {
+                stale = false;
+                // A re-render can keep the same row nodes, so no row mutation
+                // delivers a pending ArrowDown.
+                const list = items();
+                if (!highlightOnRender || !list.length) return;
+                active = firstRealIndex(list);
+                highlightOnRender = false;
+                paint();
+            },
         };
         sessions.set(input, session);
         const optionRows = () => Array.from(results.querySelectorAll('.result-item:not(.no-results)'));
@@ -79,10 +88,16 @@
             const i = list.findIndex((el) => !el.classList.contains('result-item--create'));
             return i >= 0 ? i : 0;
         };
+        // Generated IDs follow position on every paint: a keyed render can keep
+        // a row and insert a new one ahead of it at the retained row's old index.
+        const generatedIds = new WeakSet();
         const paint = () => {
             const nav = items();
             optionRows().forEach((el, i) => {
-                if (!el.id) el.id = resultsId + '-opt-' + i;
+                if (!el.id || generatedIds.has(el)) {
+                    el.id = resultsId + '-opt-' + i;
+                    generatedIds.add(el);
+                }
                 el.setAttribute('role', 'option');
                 const on = nav[active] === el;
                 el.classList.toggle('result-item--active', on);
@@ -96,6 +111,7 @@
             });
             if (active < 0 || !nav[active]) input.removeAttribute('aria-activedescendant');
         };
+        let pointer = '';
         const hideList = () => {
             highlightOnRender = false;
             active = -1;
@@ -125,6 +141,8 @@
             const open = prksComboboxPanelIsOpen(results);
             input.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (!open) {
+                highlightOnRender = false;
+                pointer = '';
                 if (active !== -1) {
                     active = -1;
                     paint();
@@ -154,6 +172,10 @@
         input.addEventListener('input', onTyped, true);
         const onHover = (event) => {
             if (!prksComboboxPanelIsOpen(results)) return;
+            const at = event.clientX + ',' + event.clientY;
+            const moved = pointer !== '' && pointer !== at;
+            pointer = at;
+            if (!moved) return;
             const target = event.target;
             const el = target && target.closest ? target.closest('.result-item') : null;
             if (!el || !results.contains(el)) return;
@@ -163,7 +185,9 @@
             active = index;
             paint();
         };
-        results.addEventListener('mouseover', onHover);
+        // A reflow or scroll can fire mouseover, and in WebKit mousemove, under a
+        // stationary pointer. Only actual pointer travel replaces the keyboard selection.
+        results.addEventListener('mousemove', onHover);
         const onKeydown = (e) => {
             if (e.isComposing) return;
             if (e.key === 'Escape') {
@@ -182,7 +206,10 @@
                     return;
                 }
                 const list = items();
-                if (!list.length) return;
+                if (!list.length) {
+                    highlightOnRender = e.key === 'ArrowDown';
+                    return;
+                }
                 if (e.key === 'ArrowDown' && active < 0) {
                     // A "Quick-create …" / "Create …" row is listed first; land on a real match.
                     active = firstRealIndex(list);
@@ -220,7 +247,7 @@
             rowsObserver.disconnect();
             openObserver.disconnect();
             input.removeEventListener('input', onTyped, true);
-            results.removeEventListener('mouseover', onHover);
+            results.removeEventListener('mousemove', onHover);
             input.removeEventListener('keydown', onKeydown);
             if (sessions.get(input) === session) sessions.delete(input);
             delete input.dataset.prksKeysBound;

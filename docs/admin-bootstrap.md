@@ -29,9 +29,17 @@ address and the exact `issue-token` command (with its `--root`) once.
 2. Open PRKS in a browser. Enter the token, then the owner's login, optional
    display name, password (twice) and the Library's name (default
    `Library`), review, and press **Finish setup**.
-3. PRKS runs the same bootstrap as `complete`, signs that browser in as the
-   owner, stops the setup phase and starts serving the Library on the same
-   address. The page opens it once it answers.
+3. PRKS runs the same bootstrap as `complete`, issues the owner a one-time
+   code, stops the setup phase and starts serving the Library on the same
+   address. No session starts. The page hands the code to the sign-in page
+   (browser session storage) and opens it once PRKS answers. When the
+   browser refuses that storage, the page shows the code instead.
+4. On the sign-in page, under **Set up with a code**, the owner enters the
+   password again and the browser creates the owner's passkey. PRKS shows
+   ten recovery codes once. Then the owner signs in with the password and
+   the passkey ([login security](login-security.md), "Passkeys"). Open PRKS
+   by a host name such as `localhost`: browsers refuse a passkey on an IP
+   address.
 
 Rules of the setup phase:
 
@@ -111,7 +119,11 @@ python -m backend.domain.identity.admin bootstrap complete --root /srv/prks --lo
 This asks for the token and then the owner password twice. None of them is
 shown as you type. Optional: `--display-name` (defaults to the login) and
 `--library-name` (defaults to `Library`). When it finishes, the token is used
-up and bootstrap is closed.
+up and bootstrap is closed. It then prints the owner's one-time code (72
+hours, once). The owner enters it on the sign-in page under **Set up with a
+code** to add the first passkey. A `--testing` run prints no code, because
+`loopback-owner` mode has no sign-in. A testing instance that runs with
+`PRKS_AUTH=session` gets the owner's code from `reset-passkeys`.
 
 ## Unattended install, no token known in advance
 

@@ -255,7 +255,11 @@ class PlaylistsOfflineTests(unittest.TestCase):
         self.assertIn(PLAYLIST_A_TITLE, body)
         self.assertIn(PLAYLIST_A_DESCRIPTION, body)
         self.assertIn(PLAYLIST_CHANNEL, body)
-        self.assertIn('04/03/2021', body)
+        expected_date = page.evaluate(
+            "() => new Intl.DateTimeFormat(window.prksI18n.formattingLocale, { dateStyle: 'medium' })"
+            ".format(new Date(2021, 2, 4, 12))"
+        )
+        self.assertIn(f'{PLAYLIST_CHANNEL} · {expected_date}', body)
         titles = page.evaluate(
             """() => [...document.querySelectorAll('.prks-playlist-item__title')].map(e => e.textContent.trim())"""
         )
@@ -513,7 +517,14 @@ class PlaylistsOfflineTests(unittest.TestCase):
         o._wait_entity_cached(page, 'playlist-edit-base', pid)
         page.locator('#prks-playlist-edit-title').fill('Renamed while disconnected')
         page.locator('#prks-playlist-edit-desc').fill('Changed offline')
+        page.locator('#prks-playlist-add-search').fill('video')
+        self.assertFalse(page.locator('#prks-playlist-add-clear').is_disabled())
 
+        self.offline(page, context)
+        page.wait_for_function("() => document.getElementById('prks-playlist-add-clear').disabled")
+        self.online(page, context)
+        page.wait_for_function("() => !document.getElementById('prks-playlist-add-clear').disabled")
+        self.assertEqual(page.locator('#prks-playlist-add-search').input_value(), 'video')
         self.offline(page, context)
         seen = self.watch(page, ('POST', 'PATCH', 'DELETE'))
         for selector in ('#prks-playlist-edit-title', '#prks-playlist-edit-desc',
@@ -526,8 +537,9 @@ class PlaylistsOfflineTests(unittest.TestCase):
         for selector in ('[data-pl-down]', '[data-pl-remove]',
                          '[data-pl-rename]'):
             self.assertFalse(page.locator(selector).first.is_disabled(), selector)
-        # Only the catalogue search is frozen.
+        # Only the catalogue search and its Clear are frozen.
         self.assertTrue(page.locator('#prks-playlist-add-search').is_disabled())
+        self.assertTrue(page.locator('#prks-playlist-add-clear').is_disabled())
 
         page.locator('#prks-playlist-edit-save').click()
         wait_for_async(
