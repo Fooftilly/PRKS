@@ -760,7 +760,7 @@
         }
         const choices = Array.from(list.querySelectorAll('label'), label => {
             const input = label.querySelector('input');
-            const name = choiceKey(label.querySelector('.prks-bulk-folder-label')?.textContent || label.textContent);
+            const name = choiceKey(label.querySelector('.prks-bulk-folder-label, .prks-bulk-tag-label')?.textContent || label.textContent);
             const path = choiceKey(input.getAttribute('data-folder-path') || '');
             const aliases = aliasesByTag.get(input.value) || [];
             const detail = label.querySelector('[data-tag-alias]');
