@@ -977,7 +977,6 @@ function prksCurrentPdfPagesForWork(workId, ctx) {
 function prksCloseResearchPicker() {
     const el = document.getElementById('prks-research-picker');
     if (!el) return;
-    if (el.__prksReleaseViewport) el.__prksReleaseViewport();
     if (el.__prksDisposeChoices) el.__prksDisposeChoices();
     if (el.parentNode) el.parentNode.removeChild(el);
     const onClose = el.__prksOnClose;
@@ -1041,23 +1040,6 @@ function prksOpenResearchPicker(opts) {
         (extra ? '<div class="prks-dialog__actions prks-research-picker__actions">' + extra + '</div>' : '') +
         '</div>';
     d.body.appendChild(overlay);
-    // The keyboard can cover the layout viewport or pan it above the search
-    // field. Track the visible bounds only while this dialog owns the screen.
-    const viewport = window.visualViewport;
-    if (viewport) {
-        const fit = function () {
-            if (Math.abs(viewport.scale - 1) > 0.02) return;
-            overlay.style.setProperty('--picker-top', Math.max(0, viewport.offsetTop) + 'px');
-            overlay.style.setProperty('--picker-height', viewport.height + 'px');
-        };
-        fit();
-        viewport.addEventListener('resize', fit);
-        viewport.addEventListener('scroll', fit);
-        overlay.__prksReleaseViewport = function () {
-            viewport.removeEventListener('resize', fit);
-            viewport.removeEventListener('scroll', fit);
-        };
-    }
     const q = overlay.querySelector('.prks-research-picker__q');
     prksRefreshIcons(overlay);
     const clear = overlay.querySelector('.prks-research-picker__clear');
