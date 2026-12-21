@@ -16,6 +16,7 @@ from tests.e2e.fixtures import (
     FOLDER_PARENT_TITLE,
     FOLDER_TAG_NAME,
     FOLDER_UNVISITED_TITLE,
+    FOLDER_UNVISITED_TITLE,
     WORK_A_TITLE,
     WORK_B_TITLE,
     seed_folders_library,
@@ -553,7 +554,16 @@ class FoldersOfflineTests(unittest.TestCase):
         # No silent skip: losing this card must fail the offline regression.
         edit.wait_for(state='visible', timeout=10000)
         edit.click()
-        page.wait_for_selector('#prks-work-folder-set-btn')
+        set_btn = page.locator('#prks-work-folder-set-btn')
+        set_btn.wait_for()
+        page.locator('#prks-work-folder-search').fill(FOLDER_UNVISITED_TITLE)
+        page.locator(
+            '#prks-work-folder-results .folder-choice:not(.result-item--create)',
+            has_text=FOLDER_UNVISITED_TITLE,
+        ).click()
+        draft = page.locator('#prks-work-folder-id')
+        self.assertEqual(draft.input_value(), str(ids['folder_unvisited']))
+        self.assertFalse(set_btn.is_disabled())
 
         self.offline(page, context)
         seen = self.watch(page, {'POST', 'PATCH', 'DELETE'})
@@ -561,6 +571,7 @@ class FoldersOfflineTests(unittest.TestCase):
             "() => { const b = document.getElementById('prks-work-folder-set-btn'); return !!b && b.disabled; }",
             timeout=20000,
         )
+        self.assertEqual(draft.input_value(), str(ids['folder_unvisited']))
         for sel in ('#prks-work-folder-set-btn', '#prks-work-folder-search'):
             control = page.locator(sel)
             control.wait_for(state='visible', timeout=10000)
