@@ -21,7 +21,7 @@ describe('ProcessingQueueCard lookup', () => {
         item: processingItemRow({ id: 'a' }),
         folders: Array.from({ length: 8 }, (_, n) => ({ value: String(n), label: 'Folder ' + n })),
         docTypes: [{ value: 'book', label: 'Book' }],
-        selected: false, busy: false, importing: false, error: '',
+        selected: false, active: true, error: '',
       },
     })
     await wrapper.get('[data-quick-type="book"]').trigger('click')
@@ -40,7 +40,7 @@ describe('ProcessingQueueCard lookup', () => {
     const wrapper = mount(ProcessingQueueCard, {
       props: {
         item: processingItemRow({ id: 'a' }), folders: [], docTypes: [{ value: 'article', label: 'Article' }],
-        selected: false, busy: false, importing: false, error: '',
+        selected: false, active: true, error: '',
       },
     })
     await wrapper.get('[data-field="doi"]').setValue('10.1038/nphys1170')
@@ -65,12 +65,12 @@ describe('ProcessingQueueCard lookup', () => {
     })))
     const props = {
       item: processingItemRow({ id: 'a', draft: { ...processingItemRow().draft!, doi: '10.1038/nphys1170' } }),
-      folders: [], docTypes: [], selected: false, busy: false, importing: false, error: '',
+      folders: [], docTypes: [], selected: false, active: true, error: '',
     }
     const wrapper = mount(ProcessingQueueCard, { props })
     await wrapper.get('[data-metadata-lookup-run="doi"]').trigger('click')
     await flushPromises()
-    await wrapper.setProps({ importing: true })
+    await wrapper.setProps({ action: 'import' })
     // The import takes the saved draft; a copy now would be lost with the card.
     expect(wrapper.get('[data-metadata-lookup-apply]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-metadata-lookup-field="author_text"] input').attributes('disabled')).toBeDefined()
@@ -86,7 +86,7 @@ describe('ProcessingQueueCard upload date', () => {
       const wrapper = mount(ProcessingQueueCard, {
         props: {
           item: processingItemRow({ id: 'a', created_at: '2026-12-06 00:30:00' }), folders: [], docTypes: [],
-          selected: false, busy: false, importing: false, error: '',
+          selected: false, active: true, error: '',
         },
       })
       expect(wrapper.get('.prks-processing-card__meta').text()).toContain(formatters().date(new Date(2026, 11, 5, 12)))
