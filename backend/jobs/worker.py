@@ -5,7 +5,7 @@ claim, then claim and run one job at a time until stopped. Between jobs it
 waits for a ``NOTIFY prks_jobs`` (every enqueue sends one at COMMIT), with a
 poll as the fallback, and on each idle tick it runs the reaper, the idle
 tasks of its registry (each lane's periodic enqueue) and, at most once per
-interval, enqueues the deduplicated ``jobs.prune``. A worker that never
+interval, enqueues the deduplicated ``jobs.prune`` and ``sessions.prune``. A worker that never
 runs out of jobs still ticks between them, at most once per poll interval.
 
 **Start.** The worker claims nothing until its start check says so. The
@@ -63,11 +63,16 @@ from typing import Any, Optional, TextIO
 import psycopg
 from psycopg import sql
 
+from backend.db import tls_check
 from backend.db.config import load_database_config
-from backend.db.database import Database
-from backend.db.errors import DatabaseConfigError, DatabaseError
+from backend.db.database import Database, Transaction
+from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_reason
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
+from backend.db.role_expiry import LOGIN_HINTS, RoleExpiry, read_role_expiries
+from backend.runtime.credential_expiry import CredentialWatch, process_certificates
+from backend.domain.identity import cleanup as identity_cleanup  # importing it registers sessions.prune
 from backend.domain.identity import root_pairing
+from backend.domain.identity.authorization import privilege_refusals_once, record_privilege_refusal
 from backend.domain.identity.errors import RootPairingRefused
 from backend.domain.maintenance import jobs as backup_jobs
 from backend.domain.objects import jobs as object_jobs
@@ -82,6 +87,7 @@ from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.prune import PRUNE_KIND  # importing it registers jobs.prune
 from backend.jobs.queue import DEFAULT_BACKOFF, DEFAULT_LEASE, Backoff, ClaimedJob
 from backend.jobs.runner import JobRun, Outcome, run_job
+from backend.runtime import security_events
 from backend.storage.errors import StorageRootError
 from backend.storage.file_lock import SharedFileLock
 from backend.storage.root_binding import acquire_shared_root_lease
@@ -90,6 +96,8 @@ from backend.storage.root_marker import read_marker
 LOGGER = logging.getLogger("prks.jobs")
 
 LISTEN_APPLICATION_NAME = "prks-worker-listen"
+
+_PRUNE_KINDS = (PRUNE_KIND, identity_cleanup.KIND)
 
 # A listener connect gives up after this many seconds, and a stop waits at
 # most _LISTEN_CLOSE_WAIT for the listener thread: a hung connect never holds
@@ -174,7 +182,7 @@ class _Listener:
         self._thread.join(_LISTEN_CLOSE_WAIT)
 
     def _connect(self) -> psycopg.Connection[Any]:
-        return psycopg.connect(
+        return tls_check.connect(
             self._conninfo,
             autocommit=True,
             application_name=LISTEN_APPLICATION_NAME,
@@ -182,9 +190,13 @@ class _Listener:
         )
 
     def _loop(self) -> None:
+        tls_failures: set[str] = set()  # one event per outage, not per retry
         while not self._closing.is_set():
             try:
-                with self._connect() as conn:
+                with tls_check.tls_failures_once(tls_failures):
+                    conn = self._connect()
+                tls_failures.clear()
+                with conn:
                     conn.execute(sql.SQL("LISTEN {}").format(sql.Identifier(queue.NOTIFY_CHANNEL)))
                     self.listening.set()
                     # A notification sent while the worker was not listening
@@ -278,11 +290,18 @@ class Worker:
     def _wait_until_started(self) -> bool:
         poll = self.settings.poll.total_seconds()
         waiting_for: Optional[str] = None
+        hinted: Optional[str] = None
+        refusals: set[tuple[Optional[str], Optional[str]]] = set()
+        tls_failures: set[str] = set()
         while not self._stop.is_set():
             if self._start_check is None:
                 return True
+            hint = None
+            before, tls_before = set(refusals), set(tls_failures)
             try:
-                if self._start_check():
+                with privilege_refusals_once(refusals), tls_check.tls_failures_once(tls_failures):
+                    started = self._start_check()
+                if started:
                     self.waiting_for = None
                     return True
                 reason = "setup_pending"
@@ -290,10 +309,17 @@ class Worker:
                 if not exc.retryable:
                     raise
                 reason = exc.reason
+                hint = exc.message if exc.message in LOGIN_HINTS else None
             if reason != waiting_for:  # once per reason, not on every poll
                 LOGGER.warning("worker_waiting reason=%s", reason)
                 waiting_for = reason
                 self.waiting_for = reason
+                refusals -= before  # a new wait keeps only what this poll recorded
+                tls_failures -= tls_before
+            if hint != hinted:  # a login the server may have refused, once until the wait changes
+                if hint is not None:
+                    LOGGER.warning("worker_waiting %s", hint)
+                hinted = hint
             self._stop.wait(poll)
         return False
 
@@ -333,7 +359,7 @@ class Worker:
                 )
                 self.stats.add(_COUNTER[outcome])
             except DatabaseError as exc:  # the outcome could not be recorded; the lease expires
-                self._error("record", exc)
+                self._error("record", exc, job)
             finally:
                 started.set()
                 finished.set()
@@ -358,12 +384,16 @@ class Worker:
         self._release(job)
 
     def _release(self, job: ClaimedJob) -> None:
+        with security_events.acting_for(job.created_by, job.library_id):
+            self._release_claim(job)
+
+    def _release_claim(self, job: ClaimedJob) -> None:
         try:
             state = queue.release(self.db, job)
         except DatabaseError as exc:
             # The handler may hold the row in its own transaction; the lease
             # then simply expires and the job is reclaimed.
-            self._error("release", exc)
+            self._error("release", exc, job)
             return
         if state is not None:
             self.stats.add("released")
@@ -391,22 +421,31 @@ class Worker:
         every = self.settings.prune_every.total_seconds()
         if self._last_prune is not None and now - self._last_prune < every:
             return
-        if self.registry.get(PRUNE_KIND) is None:
+        kinds = [kind for kind in _PRUNE_KINDS if self.registry.get(kind) is not None]
+        if not kinds:
             return
+
+        def enqueue(tx: Transaction) -> None:
+            for kind in kinds:
+                queue.enqueue(tx, kind, dedupe_key=kind, singleton_key=kind, priority=-10)
+
         try:
-            self.db.command(
-                lambda tx: queue.enqueue(
-                    tx, PRUNE_KIND, dedupe_key=PRUNE_KIND, singleton_key=PRUNE_KIND, priority=-10
-                )
-            )
+            self.db.command(enqueue)
         except DatabaseError as exc:
             self._error("prune_enqueue", exc)
             return
         self._last_prune = now
 
-    def _error(self, step: str, exc: DatabaseError) -> None:
+    def _error(self, step: str, exc: DatabaseError, job: Optional[ClaimedJob] = None) -> None:
         self.stats.add("errors")
-        LOGGER.warning("worker_error step=%s error=%s", step, queue.error_code(exc))
+        if job is None:
+            LOGGER.warning("worker_error step=%s error=%s", step, queue.error_code(exc))
+        else:
+            with security_events.acting_for(job.created_by, job.library_id):
+                LOGGER.warning("worker_error step=%s job_id=%s kind=%s error=%s",
+                               step, job.id, job.kind, queue.error_code(exc))
+        # run_job records a handler's own refusals; these are the worker's steps.
+        record_privilege_refusal(exc, None if job is None else job.created_by, None if job is None else job.library_id)
 
 
 # --- prks worker ----------------------------------------------------------------------
@@ -422,10 +461,11 @@ def open_worker_database(environ: Mapping[str, str]) -> Database:
     return Database(load_database_config(environ, role="worker"))
 
 
-def _check_schema(db: Database, schema_dir: str) -> None:
+def _check_schema(db: Database, schema_dir: str) -> tuple[RoleExpiry, ...]:
     try:
-        verify_schema(db.config.conninfo, directory=schema_dir)
+        return verify_schema(db.config.conninfo, directory=schema_dir)
     except MigrationError as exc:
+        record_privilege_refusal(exc, None, None)
         raise StartRefused(exc.reason, exc.message, retryable=exc.reason in _SCHEMA_WAIT) from None
 
 
@@ -470,7 +510,8 @@ def root_start_check(
     return check
 
 
-def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: JoinedRoot) -> StartCheck:
+def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: JoinedRoot,
+                       attach_security_log: Callable[[str], object] = lambda root: None) -> StartCheck:
     """``check``, then (once, before the first claim) the lanes that read the paired root.
 
     The objects lane (cleanup and sweep), and ``text.extract``,
@@ -485,6 +526,8 @@ def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: Joine
         if not check():
             return False
         if not attached:
+            # The start check paired the root with this database: its security log is this worker's.
+            attach_security_log(root.path)
             maintenance = object_jobs.attach(registry, root.path)
             if maintenance is not None:
                 search_text.attach(registry, maintenance.storage)
@@ -621,6 +664,7 @@ def main(
     registry: HandlerRegistry = REGISTRY,
     run_worker: Callable[[Worker], None] = run_with_signals,
     schema_dir: str = SCHEMA_DIR,
+    attach_security_log: Callable[[str], object] = lambda root: None,
 ) -> int:
     """``prks worker --root ROOT [--testing]``; returns the exit code.
 
@@ -641,8 +685,8 @@ def main(
     except DatabaseConfigError as exc:
         print(f"prks worker: {exc.message}", file=err)
         return EXIT_USAGE
-    except DatabaseError:
-        print("prks worker: the database cannot be reached.", file=err)
+    except DatabaseError as exc:
+        print(f"prks worker: {unreachable_reason(exc)}", file=err)
         return EXIT_REFUSED
     try:
         with db:
@@ -652,11 +696,18 @@ def main(
                 settings=settings,
                 start_check=_attaching_objects(
                     root_start_check(db, root=root, testing=bool(args.testing), schema_dir=schema_dir),
-                    worker_registry, root,
+                    worker_registry, root, attach_security_log,
                 ),
             )
             LOGGER.info("worker_starting name=%s", worker.name)
-            run_worker(worker)
+            watch = CredentialWatch(lambda: db.query(read_role_expiries), process_certificates(env, serves_https=False))
+            # The pool signed in, so the deadline is readable before the schema is.
+            watch.report()
+            watch.start()
+            try:
+                run_worker(worker)
+            finally:
+                watch.stop()
     except StartRefused as exc:
         print(f"prks worker: {exc.message}", file=err)
         return EXIT_REFUSED

@@ -92,7 +92,11 @@ class OfflineWorkMetadataTests(unittest.TestCase):
             "() => { const b = document.getElementById('save-work-metadata-btn'); return b && !b.disabled; }")
 
     def field(self, page, name, value):
-        page.locator('[data-prks-work-field="%s"]' % name).fill(value)
+        field = page.locator('[data-prks-work-field="%s"]' % name)
+        # Specialist publication fields stay mounted when folded.
+        if field.locator('xpath=ancestor::details[not(@open)]').count():
+            page.locator('details.work-publication > summary').click()
+        field.fill(value)
 
     def save(self, page):
         page.locator('#save-work-metadata-btn').click()
@@ -823,7 +827,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         page.wait_for_selector('.prks-playlist-detail')
         page.wait_for_selector('[data-pl-nav="%s"]' % work)
         o._wait_entity_cached(page, 'playlist', playlist)
-        self.assertIn('07/06/1954', page.evaluate("""id => {
+        self.assertIn('Jun 7, 1954', page.evaluate("""id => {
             const el = document.querySelector('[data-pl-nav="' + id + '"] .meta-row');
             return el ? el.textContent : '';
         }""", work), 'the acknowledged date is shown first')
@@ -839,7 +843,7 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         page.wait_for_selector('[data-pl-nav="%s"]' % work)
         page.wait_for_function("""id => {
             const el = document.querySelector('[data-pl-nav="' + id + '"] .meta-row');
-            return !!el && el.textContent.indexOf('09/09/1999') !== -1;
+            return !!el && el.textContent.indexOf('Sep 9, 1999') !== -1;
         }""", arg=work)
         self.assertEqual(page.evaluate("""([pid, wid]) =>
             window.createPrksOfflineStore().getEntity('playlist', pid).then(row => {

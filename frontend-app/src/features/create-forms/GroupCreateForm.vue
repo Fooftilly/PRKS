@@ -310,7 +310,7 @@ useDialogLifecycle({
             :key="row.create ? `create:${row.name}` : row.item.id"
             class="result-item"
             :class="{ 'result-item--create': row.create }"
-            @mousedown.prevent="pickParent(row)"
+            @mousedown.left.prevent="pickParent(row)"
           >
             <span v-if="row.create" class="prks-parent-option">
               <PrksIcon name="plus" size="nav" />
