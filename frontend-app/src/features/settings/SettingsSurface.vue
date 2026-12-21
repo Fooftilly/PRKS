@@ -5,6 +5,7 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { SETTINGS_CATEGORIES, type SettingsCategoryId } from './categories'
+import { nameFilterKey } from '../name-filter'
 import {
   activateSettingsCategory,
   bindSettingsNavOrientation,
@@ -68,7 +69,7 @@ interface SettingChoice {
 }
 
 function searchKey(value: string): string {
-  return value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase()
+  return value.trim() ? nameFilterKey(value) : ''
 }
 
 const matches = computed(() => {
@@ -214,8 +215,8 @@ onMounted(() => {
       :placeholder="t('settings.findSetting')"
       @submit="matches[0] && goTo(matches[0])"
     />
-    <div v-if="search.trim()" ref="resultList" class="prks-settings-results">
-      <p v-if="!matches.length" role="status">{{ t('settings.noMatches') }}</p>
+    <p class="prks-settings-search__status" role="status">{{ search.trim() && !matches.length ? t('settings.noMatches') : '' }}</p>
+    <div v-if="search.trim() && matches.length" ref="resultList" class="prks-settings-results">
       <PrksButton v-for="(result, i) in matches" :key="i" variant="ghost"
         :icon="result.icon" @click="goTo(result)">
         <span class="prks-settings-result__text">

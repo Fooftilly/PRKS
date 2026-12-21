@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount, type VueWrapper } from '@vue/test-utils'
@@ -379,6 +380,18 @@ describe('Settings surface', () => {
     await results[1].trigger('keydown', { key: 'Escape' })
     expect(input.element.value).toBe('')
     expect(document.activeElement).toBe(input.element)
+    expect(wrapper.find('.prks-settings-results').exists()).toBe(false)
+  })
+
+  it('announces no matches through one status that stays mounted', async () => {
+    installMatchMedia(true)
+    const wrapper = mountSurface()
+    await nextTick()
+    const status = wrapper.get('.prks-settings-search [role="status"]').element
+    expect(status.textContent).toBe('')
+    await wrapper.get('.prks-settings-search input').setValue('zz no such setting')
+    expect(wrapper.get('.prks-settings-search [role="status"]').element).toBe(status)
+    expect(status.textContent).not.toBe('')
     expect(wrapper.find('.prks-settings-results').exists()).toBe(false)
   })
 

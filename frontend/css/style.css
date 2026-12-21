@@ -8683,7 +8683,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
     text-align: start;
     height: auto;
-    min-height: 44px;
 }
 
 .prks-settings-results .prks-btn:focus-visible {
@@ -8706,10 +8705,22 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-weight: normal;
 }
 
-@media (any-pointer: coarse), (max-width: 640px) {
+.prks-settings-search__status {
+    margin: var(--space-xs) 0 0;
+}
+
+.prks-settings-search__status:empty {
+    margin: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-settings-search .prks-input,
+    .prks-settings-results .prks-btn {
+        min-height: 44px;
+    }
+
     .prks-settings-search .prks-input {
         font-size: max(1rem, 16px);
-        min-height: 44px;
     }
 
     .prks-settings-search .prks-icon-btn {
