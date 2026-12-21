@@ -42,22 +42,18 @@ export function directoryMatches<Row extends IndexedName>(rows: readonly Row[], 
   const { needle, matches } = filterNames(rows, query, excludeId)
   if (!needle) return { needle, matches, target: undefined }
 
-  const exact: typeof matches = []
-  const prefixes: typeof matches = []
-  const partial: typeof matches = []
+  const tiers: (typeof matches)[] = [[], [], []]
   for (const match of matches) {
     const { row } = match
-    const alias = row.aliasKeys.indexOf(needle)
-    if (row.nameKey === needle) exact.push({ row })
-    else if (alias >= 0) exact.push({ row, matchedAlias: row.aliases[alias] })
-    else if (row.nameKey.startsWith(needle)) prefixes.push({ row })
-    else {
-      const prefix = row.aliasKeys.findIndex(key => key.startsWith(needle))
-      if (prefix >= 0) prefixes.push({ row, matchedAlias: row.aliases[prefix] })
-      else partial.push(match)
-    }
+    const name = nameRank(row.nameKey, needle)
+    const aliasRanks = row.aliasKeys.map(key => nameRank(key, needle))
+    const alias = Math.min(3, ...aliasRanks)
+    if (name <= alias) tiers[name].push({ row })
+    else if (alias < 2) tiers[alias].push({ row, matchedAlias: row.aliases[aliasRanks.indexOf(alias)] })
+    else tiers[2].push(match)
   }
 
+  const [exact] = tiers
   const target = exact.length === 1 ? exact[0].row : matches.length === 1 ? matches[0].row : undefined
-  return { needle, matches: [...exact, ...prefixes, ...partial], target }
+  return { needle, matches: tiers.flat(), target }
 }

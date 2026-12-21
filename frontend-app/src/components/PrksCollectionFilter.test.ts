@@ -1,3 +1,4 @@
+import '../../../frontend/js/research-links.js'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import RecentRoute from '../features/recent/RecentRoute.vue'
@@ -32,7 +33,13 @@ describe('local file filters', () => {
     expect(view.get('.prks-collection-filter__count').text()).toBe('1 / 3')
     await input.setValue('unknown')
     expect(view.text()).toContain('No files match your search.')
+    const status = view.get('.prks-collection-filter [role="status"]').element
+    expect(status.textContent).toBe('No files match your search.')
+    await input.setValue('marsh')
+    expect(view.get('.prks-collection-filter [role="status"]').element).toBe(status)
+    expect(status.textContent).not.toBe('')
     await input.trigger('keydown', { key: 'Escape' })
+    expect(status.textContent).toBe('')
     expect(view.get(card).element).toBe(first.element)
     expect(first.isVisible()).toBe(true)
     expect(first.get('input:checked').element).toBe(checkbox)

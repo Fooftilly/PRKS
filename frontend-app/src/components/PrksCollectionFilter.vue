@@ -4,13 +4,19 @@ let sequence = 0
 </script>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { formatters, t } from '../i18n'
 import PrksInlineMessage from './PrksInlineMessage.vue'
 import PrksNameFilter from './PrksNameFilter.vue'
-import PrksScopeLine from './PrksScopeLine.vue'
+import { scopeLineParts } from './scopeLine'
 
-defineProps<{ total: number; shown?: number; collection: HTMLElement | null }>()
+const props = defineProps<{ total: number; shown?: number; collection: HTMLElement | null }>()
 const query = defineModel<string>({ required: true })
+const status = computed(() => {
+  if (props.shown == null) return ''
+  if (props.shown === 0) return t('folders.recent.noMatch')
+  return scopeLineParts({ shown: props.shown, total: props.total, filter: query.value }).join(' · ')
+})
 const inputId = `prks-collection-filter-${++sequence}`
 
 function focusFirst(collection: HTMLElement | null): void {
@@ -39,9 +45,9 @@ function focusFirst(collection: HTMLElement | null): void {
     <span v-if="shown != null" class="prks-collection-filter__count" aria-hidden="true">
       {{ formatters().number(shown) }} / {{ formatters().number(total) }}
     </span>
-    <PrksScopeLine v-if="shown" class="prks-sr-only" :shown="shown" :total="total" :filter="query" />
+    <p class="prks-sr-only" role="status">{{ status }}</p>
   </div>
-  <PrksInlineMessage v-if="total && shown === 0" status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
+  <PrksInlineMessage v-if="total && shown === 0">{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
 </template>
 
 <style scoped>
