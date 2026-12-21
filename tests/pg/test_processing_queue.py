@@ -862,6 +862,18 @@ class IsolationTests(QueueTestCase):
         self.assertNotEqual(theirs.item["id"], item["id"])
         self.assertEqual(require(self.get(item["id"]))["revision"], 0)
 
+    def test_a_batch_from_another_library_imports_only_its_own_item(self) -> None:
+        item = self.ready()
+        before = self.get(item["id"])
+        other = self.other_actor().context
+        theirs = self.ready(ctx=other)
+        results = commands.import_many(self.db, other, self.objects, [item["id"], theirs["id"]])
+        self.assertEqual([(result.item_id, result.code, result.item, result.message) for result in results[:1]],
+                         [(item["id"], items.NOT_FOUND, None, None)])
+        self.assertEqual((results[1].item_id, results[1].code, results[1].created), (theirs["id"], None, True))
+        self.assertEqual(self.get(item["id"]), before)
+        self.assertEqual(require(self.get(theirs["id"], ctx=other))["status"], "imported")
+
     def test_another_librarys_person_merge_neither_reads_nor_moves_a_draft_role(self) -> None:
         item, shared = self.ready(), self.ready()
         source = people_fixtures.add_person(self.db, self.ctx, "A.", "Lovelace")
