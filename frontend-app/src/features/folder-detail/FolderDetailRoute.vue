@@ -5,7 +5,8 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { formatters, t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, workCardSearchFields, type PrksWorkCardWork } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
+import { nameFilterKey } from '../name-filter'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
 import { folderDetailExpandIds, readFolderDetailTreeSnapshot } from '../folder-library/tree'
@@ -102,11 +103,9 @@ watch(() => folder.value?.id, () => { fileQuery.value = '' })
 // selected styling, and its Select all action already ignores hidden cards.
 const works = computed(() => props.projection.effectiveWorks as readonly PrksWorkCardWork[])
 const matching = computed(() => {
-  const query = fileQuery.value.trim().toLocaleLowerCase()
-  if (!query) return null
-  return new Set(works.value.filter((work) =>
-    workCardSearchFields(work).some((part) => String(part ?? '').toLocaleLowerCase().includes(query)),
-  ))
+  const needle = nameFilterKey(fileQuery.value)
+  if (!needle) return null
+  return new Set(works.value.filter((work) => workCardMatchesFilter(work, needle)))
 })
 
 function paintMode(): void {
