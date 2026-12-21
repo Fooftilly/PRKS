@@ -3,6 +3,7 @@
   "saveAs": "Save the open tabs and panes as",
   "namePlaceholder": "e.g. Thesis, Chapter 3",
   "save": "Save workspace",
+  "find": "Find saved workspaces",
   "saved": "Saved workspaces",
   "savedOpen": "Saved workspaces (open: {{name}})",
   "allArchived": "Every saved workspace is archived. Restore one below, or name the layout you have open.",
@@ -71,6 +72,8 @@
   "overview": {
     "title": "Workspace overview",
     "close": "Close overview",
+    "filter": "Find a tab",
+    "empty": "No matching tabs.",
     "notReady": "Workspace not ready.",
     "split": "Split view",
     "stacked": "Stacked",

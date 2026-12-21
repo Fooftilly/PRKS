@@ -393,6 +393,27 @@ class LifecycleTests(RemoteImageTestCase):
         self.assertEqual(dropped, 1)  # the old figure
         self.assertEqual(set(self.rows()), {THUMB, recent})
 
+    def test_the_recurring_prune_acts_for_no_account(self) -> None:
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        self.video()
+        work_id = self.noted(f"![x]({FIGURE})")
+        self.save(THUMB)
+        self.save(FIGURE)
+        self.sql("UPDATE prks.work_notes SET body = '' WHERE work_id = %s", (work_id,))
+        for _ in range(2):  # the first prune drops the figure; the next only finds the thumbnail
+            queued = self.sql("SELECT created_by FROM prks.jobs WHERE kind = %s AND state = 'queued'",
+                              (remote_images.PRUNE_KIND,))
+            self.assertEqual(queued, [{"created_by": None}])
+            # The first prune queues an object cleanup: run only the prune.
+            self.sql("DELETE FROM prks.jobs WHERE kind <> %s AND state = 'queued'", (remote_images.PRUNE_KIND,))
+            with mock.patch.object(security_events, "record") as record:
+                self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+            actors = {call.kwargs["actor"] for call in record.call_args_list if call.args[0] is Event.ACCESS_GRANTED}
+            self.assertEqual(actors, {None})
+        self.assertEqual(set(self.rows()), {THUMB})
+
     def test_the_prune_keeps_a_figure_named_through_a_numeric_reference(self) -> None:
         url = "https://example.org/chart.png?w=400&format=png"
         work_id = self.noted(f"![x]({url})")
