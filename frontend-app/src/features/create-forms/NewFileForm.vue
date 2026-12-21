@@ -9,6 +9,7 @@
  * snapshot and the shared widgets (doc-type menu, status segments, credit
  * picker) read and write them in the DOM.
  */
+import { useResizeObserver } from '@vueuse/core'
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
@@ -49,6 +50,15 @@ function shellBody(): HTMLElement | null {
   const el = root.value?.closest('.modal-body--scroll')
   return el instanceof HTMLElement ? el : null
 }
+
+// Mobile keyboards can shrink the scroll area after the field received focus.
+// Only adjust the active form, and leave pinch zoom under the user's control.
+useResizeObserver(shellBody, ([entry]) => {
+  const active = document.activeElement
+  if (!entry?.contentRect.height || !(active instanceof HTMLElement) || !root.value?.contains(active)) return
+  if (Math.abs((window.visualViewport?.scale ?? 1) - 1) >= 0.02) return
+  active.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+})
 
 function setBusy(on: boolean): void {
   state.busy.value = on
@@ -380,7 +390,7 @@ useDialogLifecycle({
 
       <NewFileFolder ref="folder" />
 
-      <div class="form-grid-2 prks-create-grid">
+      <div class="form-grid-2 prks-create-grid new-file-classification">
         <div class="prks-field">
           <label for="work-doc-type-trigger">{{ t('createForms.newFile.docType') }}</label>
           <div class="prks-doc-type-menu combobox-container">
