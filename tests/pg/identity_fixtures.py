@@ -18,6 +18,7 @@ from argon2 import PasswordHasher, extract_parameters
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.domain.identity import login as login_module
+from backend.runtime import security_events
 from backend.domain.identity import passwords
 from backend.domain.identity.login_limiter import ClientAddress
 from backend.domain.identity.passkeys import RelyingParty
@@ -95,6 +96,9 @@ class IdentityTestCase(unittest.TestCase):
         login_module.dummy_hash(self.hasher)
         # Each account's passkey, by credential id (base64url).
         self.authenticators: dict[str, SoftwareAuthenticator] = {}
+        # An earlier test that attached the security log stopped its events reaching the root logger.
+        security_events.detach()
+        self.addCleanup(security_events.detach)
         self.logs = io.StringIO()
         handler = logging.StreamHandler(self.logs)
         handler.setLevel(logging.DEBUG)

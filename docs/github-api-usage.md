@@ -30,6 +30,7 @@ Measured window: 2026-12-08 08:55 to 10:05 UTC, the 70 minutes before that failu
 | Minimize noisy review bot comments | job token | about 44 | 1 comment or review read, plus GraphQL for noise |
 | Review-aware CI gate (`review_gate.py decide`) | job token | 4 per pull request push | GraphQL only |
 | Weekly CI report, Master CI, SonarCloud coverage source | job token (report: App for reads) | nightly or weekly | hundreds per run |
+| Collect CI statistics (`scripts/ci/ci_stats.py collect`) | App for reads when set, else job token | nightly, or by hand | per day: the run listings, at most 3,000 job list requests and 1,000 class requests with the App (300 and 150 with the job token); stops while 1,000 (400) requests are left |
 | Third-party actions: CodeQL, Dependency Review, Mergify upload, SonarCloud, Anchore | job token or their own | per pull request | not measurable from PRKS |
 
 ## Request reductions
@@ -72,7 +73,7 @@ PRKS-owned scripts send requests through `scripts/ci/github_api.py`:
 
 An optional private GitHub App gives the API-heavy trusted jobs their own quota. Its token only reads. Every write (re-runs, statuses, issue comments) keeps the job's `GITHUB_TOKEN`.
 
-Jobs that use it: "Resume deferred tests" (`review-aware-ci-resume.yml`) and "Weekly CI report" (`scheduled-report.yml`). Both run default-branch code only, from `schedule`, `workflow_run` or `workflow_dispatch` on `master`, and never check out pull request code. Master CI does not use it: it waits for up to 150 minutes, and an installation token expires after one hour.
+Jobs that use it: "Resume deferred tests" (`review-aware-ci-resume.yml`), "Weekly CI report" (`scheduled-report.yml`) and "Collect CI statistics" (`ci-stats.yml`). All three run default-branch code only and never check out pull request code. The first two run from `schedule`, `workflow_run` or `workflow_dispatch` on `master`; "Collect CI statistics" runs from `schedule` or `workflow_dispatch` on `master`. The three share the installation quota, so "Collect CI statistics" stops while 1,000 requests of it are left. Master CI does not use it: it waits for up to 150 minutes, and an installation token expires after one hour.
 
 Without the App, these jobs use the job token, as before. With the variable set but the key missing or wrong, the token step fails, so the job fails visibly.
 

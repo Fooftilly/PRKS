@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess  # nosec B404 - runs the repository's pull script with a fake docker
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -34,6 +39,7 @@ ACTIONS_READERS = {
 ARTIFACT_READERS = {("scheduled-report.yml", "ci-report")}
 # The one job that signs: it attests the tested image and files, then publishes them.
 ATTESTING_JOB = ("release.yml", "publish")
+PAGES_JOB = ("ci-stats.yml", "deploy")
 RELEASE_SBOM = "${{ runner.temp }}/sbom/prks-runtime.spdx.json"
 
 
@@ -182,7 +188,29 @@ class WorkflowSupplyChainTests(unittest.TestCase):
                     permissions.get("id-token"), permissions.get("attestations"), permissions.get("packages")
                 ):
                     signers.add((name, job_name))
-        self.assertEqual(signers, {ATTESTING_JOB})
+        self.assertEqual(signers, {ATTESTING_JOB, PAGES_JOB})
+
+    def test_the_pages_job_only_deploys_the_built_site(self):
+        name, job_name = PAGES_JOB
+        job = self.workflows[name]["jobs"][job_name]
+        self.assertEqual(job["permissions"], {"pages": "write", "id-token": "write"})
+        self.assertEqual(job["environment"]["name"], "github-pages")
+        self.assertEqual([step["uses"].split("@")[0] for step in job["steps"]], ["actions/deploy-pages"])
+        self.assertEqual(job["steps"][0]["with"], {"artifact_name": "github-pages"})
+        upload = [step for step in self.workflows[name]["jobs"]["site"]["steps"]
+                  if step.get("uses", "").startswith("actions/upload-pages-artifact@")]
+        self.assertEqual([(step["with"]["name"], step["with"]["path"]) for step in upload],
+                         [("github-pages", "${{ runner.temp }}/site/")])
+        self.assertEqual(job["needs"], "site")
+
+    def test_only_the_pages_job_writes_to_pages(self):
+        writers = set()
+        for name, workflow in self.workflows.items():
+            for job_name, job in workflow["jobs"].items():
+                permissions = job.get("permissions", workflow.get("permissions"))
+                if permissions == "write-all" or (isinstance(permissions, dict) and permissions.get("pages") == "write"):
+                    writers.add((name, job_name))
+        self.assertEqual(writers, {PAGES_JOB})
 
     def test_release_files_are_attested_before_they_are_published(self):
         name, job_name = ATTESTING_JOB
@@ -262,16 +290,173 @@ class WorkflowSupplyChainTests(unittest.TestCase):
     def test_postgresql_image_pin_is_the_same_everywhere(self):
         canonical = _load(ROOT / "docker-compose.yml")["services"]["db"]["image"]
         self.assertRegex(canonical, PINNED_IMAGE)
-        for helper in ("scripts/test-postgres", "scripts/dev-postgres"):
-            text = (ROOT / helper).read_text(encoding="utf-8")
-            with self.subTest(helper=helper):
-                self.assertEqual(re.findall(r'(?m)^PG_IMAGE="([^"]*)"$', text), [canonical])
-        pins = {
-            pin
-            for path in WORKFLOWS
-            for pin in re.findall(r"postgres:[\w.-]+@sha256:[0-9a-f]{64}", path.read_text(encoding="utf-8"))
-        }
-        self.assertEqual(pins, {canonical})
+        dev = (ROOT / "scripts/dev-postgres").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'(?m)^PG_IMAGE="([^"]*)"$', dev), [canonical])
+        pull = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'(?m)^PRIMARY="([^"]*)"$', pull), [canonical])
+        self.assertIn('BACKUPS=("mirror.gcr.io/library/${PRIMARY}" "public.ecr.aws/docker/library/${PRIMARY}")', pull)
+        # CI starts PostgreSQL only through the pull script, which falls back
+        # to mirrors of the same digest when Docker Hub refuses.
+        ci_sources = [*WORKFLOWS, *(ROOT / ".github/actions").rglob("*.*"),
+                      ROOT / "scripts/ci/runtime_smoke.sh", ROOT / "scripts/release/upgrade_check.sh",
+                      ROOT / "scripts/test-postgres"]
+        for path in ci_sources:
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path=path.name):
+                self.assertNotRegex(text, r"postgres:\d")
+                self.assertNotIn("services:\n      postgres:", text)
+        for script, name in (("scripts/ci/runtime_smoke.sh", "postgres"), ("scripts/release/upgrade_check.sh", "postgres"),
+                             (".github/actions/postgres/start.sh", "image"), ("scripts/test-postgres", "  image")):
+            with self.subTest(script=script):
+                self.assertRegex((ROOT / script).read_text(encoding="utf-8"),
+                                 rf'(?m)^{name}="\$\(bash ".*/pull_postgres\.sh"\)"(?: \|\| return 1)?$')
+
+
+class PullPostgresTests(unittest.TestCase):
+    """scripts/ci/pull_postgres.sh against a fake docker CLI."""
+
+    PRIMARY = _load(ROOT / "docker-compose.yml")["services"]["db"]["image"]
+    MIRROR = f"mirror.gcr.io/library/{PRIMARY}"
+    ECR = f"public.ecr.aws/docker/library/{PRIMARY}"
+
+    def _run(self, cached: set[str], served: set[str], stalled: frozenset[str] = frozenset(), ci: bool = True,
+             **limits: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        """``stalled`` holds whole docker argument lines that hang and ignore TERM."""
+        with tempfile.TemporaryDirectory() as folder:
+            bin_dir = Path(folder)
+            log = bin_dir / "calls"
+            fake = bin_dir / "docker"
+            fake.write_text(
+                "#!/usr/bin/env bash\n"
+                f'echo "$*" >> "{log}"\n'
+                'ref="${@: -1}"\n'
+                f'if grep -qxF -- "$*" "{bin_dir}/stalled"; then trap "" TERM; exec sleep 30; fi\n'
+                'case "$1 $2" in\n'
+                f'  "image inspect") grep -qxF -- "$ref" "{bin_dir}/cached" ;;\n'
+                f'  "pull --quiet") grep -qxF -- "$ref" "{bin_dir}/served" ;;\n'
+                "  *) exit 2 ;;\n"
+                "esac\n", encoding="utf-8")
+            fake.chmod(0o755)
+            (bin_dir / "cached").write_text("".join(f"{ref}\n" for ref in cached), encoding="utf-8")
+            (bin_dir / "served").write_text("".join(f"{ref}\n" for ref in served), encoding="utf-8")
+            (bin_dir / "stalled").write_text("".join(f"{ref}\n" for ref in stalled), encoding="utf-8")
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PRKS_PULL_RETRY_SECONDS": "0",
+                   "GITHUB_ACTIONS": "true" if ci else "", **limits}
+            result = subprocess.run(  # nosec B603 B607 - fixed argv
+                ["bash", str(ROOT / "scripts/ci/pull_postgres.sh")],
+                capture_output=True, text=True, env=env, check=False, timeout=60)
+            calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        return result, calls
+
+    def test_docker_hub_is_tried_first(self):
+        result, calls = self._run(set(), {self.PRIMARY, self.MIRROR})
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.PRIMARY}\n"))
+        self.assertEqual(calls[-1], f"pull --quiet {self.PRIMARY}")
+        self.assertNotIn("warning", result.stderr)
+
+    def test_a_refused_pull_falls_back_to_the_mirrors_in_order(self):
+        result, calls = self._run(set(), {self.ECR})
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.ECR}\n"))
+        pulls = [call for call in calls if call.startswith("pull")]
+        self.assertEqual(pulls, [f"pull --quiet {ref}" for ref in (self.PRIMARY, self.MIRROR, self.ECR)])
+        self.assertIn("::warning title=PostgreSQL image::", result.stderr)
+
+    def test_a_cached_digest_needs_no_registry(self):
+        result, calls = self._run({self.MIRROR}, set())
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.MIRROR}\n"))
+        self.assertFalse(any(call.startswith("pull") for call in calls))
+
+    def test_no_registry_fails_without_a_reference(self):
+        result, calls = self._run(set(), set())
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(len([call for call in calls if call.startswith("pull")]), 6)
+        self.assertIn("::error title=PostgreSQL image::", result.stderr)
+
+    def test_a_stalled_registry_gives_way_to_the_next(self):
+        for ci in (True, False):
+            with self.subTest(ci=ci):
+                started = time.monotonic()
+                result, calls = self._run(set(), {self.ECR}, frozenset({f"pull --quiet {self.PRIMARY}",
+                                                                        f"pull --quiet {self.MIRROR}"}),
+                                          ci=ci, PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="20")
+                self.assertEqual((result.returncode, result.stdout), (0, f"{self.ECR}\n"))
+                self.assertEqual([call for call in calls if call.startswith("pull")],
+                                 [f"pull --quiet {ref}" for ref in (self.PRIMARY, self.MIRROR, self.ECR)])
+                self.assertLess(time.monotonic() - started, 10)
+
+    def test_a_stalled_cache_probe_gives_way_to_the_pulls(self):
+        started = time.monotonic()
+        result, _ = self._run(set(), {self.MIRROR}, frozenset({f"image inspect {self.PRIMARY}"}),
+                              PRKS_PULL_ATTEMPT_SECONDS="1", PRKS_PULL_BUDGET_SECONDS="20")
+        self.assertEqual((result.returncode, result.stdout), (0, f"{self.MIRROR}\n"))
+        self.assertLess(time.monotonic() - started, 6)
+
+    def test_the_budget_ends_all_docker_calls(self):
+        stalled = frozenset(f"{verb} {ref}" for verb in ("image inspect", "pull --quiet")
+                            for ref in (self.PRIMARY, self.MIRROR, self.ECR))
+        started = time.monotonic()
+        result, calls = self._run(set(), set(), stalled, PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="3")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertFalse(any(call.startswith("pull --quiet " + self.ECR) for call in calls))
+        self.assertLess(time.monotonic() - started, 6)
+
+    def test_the_second_round_waits_for_the_retry_delay(self):
+        started = time.monotonic()
+        result, calls = self._run(set(), set(), PRKS_PULL_RETRY_SECONDS="2")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(len([call for call in calls if call.startswith("pull")]), 6)
+        self.assertGreaterEqual(time.monotonic() - started, 2)
+
+    def _start(self, stalled: str, slow: str = "none", **limits: str) -> tuple[subprocess.CompletedProcess[str], float]:
+        """.github/actions/postgres/start.sh with a cached image and a fake docker whose ``stalled`` verb hangs
+        and whose ``slow`` verb answers after 9 seconds."""
+        with tempfile.TemporaryDirectory() as folder:
+            bin_dir = Path(folder)
+            fake = bin_dir / "docker"
+            fake.write_text(
+                "#!/usr/bin/env bash\n"
+                f'if [[ "$1" == {stalled} ]]; then trap "" TERM; exec sleep 30; fi\n'
+                f'if [[ "$1" == {slow} ]]; then sleep 9; fi\n'
+                'case "$1" in\n'
+                f'  image) [[ "${{@: -1}}" == "{self.PRIMARY}" ]] ;;\n'
+                "  inspect) echo true ;;\n"
+                "  *) exit 0 ;;\n"
+                "esac\n", encoding="utf-8")
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "GITHUB_ACTIONS": "true",
+                   "GITHUB_WORKSPACE": str(ROOT), "INITDB_ARGS": "", **limits}
+            started = time.monotonic()
+            result = subprocess.run(  # nosec B603 B607 - fixed argv
+                ["bash", str(ROOT / ".github/actions/postgres/start.sh")],
+                capture_output=True, text=True, env=env, check=False, timeout=60)
+        return result, time.monotonic() - started
+
+    @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
+    def test_the_server_start_answers_when_docker_does(self):
+        result, _ = self._start("none")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
+    def test_a_slow_container_creation_has_the_whole_deadline(self):
+        result, _ = self._start("none", slow="run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
+    def test_a_stalled_docker_ends_the_server_start_at_its_deadline(self):
+        for verb in ("run", "exec"):
+            with self.subTest(verb=verb):
+                result, elapsed = self._start(verb, PRKS_POSTGRES_START_SECONDS="3")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("::error title=PostgreSQL::", result.stderr)
+                # 3 s deadline + 2 s kill grace; without the deadline one call alone takes 10 s.
+                self.assertLess(elapsed, 8)
+
+    def test_every_run_has_finite_limits(self):
+        script = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
+        limits = re.findall(r'(?m)^  (?:ATTEMPT|BUDGET)_SECONDS="\$\{PRKS_PULL_\w+:-(\d+)\}"$', script)
+        self.assertEqual(len(limits), 4)
+        self.assertTrue(all(int(limit) > 0 for limit in limits))
+        self.assertNotRegex(script, r"(?m)^\s*timeout ")
 
 
 if __name__ == "__main__":

@@ -117,7 +117,10 @@ The coordinator names no family: adding one is a registration.
   never cached. Offline reads of bytes already cached are unchanged.
   A note figure's saved copy (`/api/remote-images?…&figure=1`, #1351) uses
   the same cache and the same checks; only a saved copy (one with an `ETag`)
-  is stored, a 404 drops it, and a Work thumbnail is never cached.
+  is stored, a 404 drops it, and a Work thumbnail is never cached. The
+  server saves a copy only for a request the browser marks
+  `Sec-Fetch-Site: same-origin`; the worker passes the page's own image
+  request through, so the figure load keeps that mark.
 - **Auth hold.** The page re-reads the session
   (`prksBrowserScope.verify()`) before each send and on its own lifecycle
   (visible again, focus, online, page show, once a minute while visible), so
