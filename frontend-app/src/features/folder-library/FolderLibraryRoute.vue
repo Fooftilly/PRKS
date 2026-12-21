@@ -51,9 +51,9 @@ const treeFilterQuery = ref(folderFilter.value)
 const filesFilterQuery = ref(filesFilter.value)
 const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
+const folderSearch = ref<HTMLInputElement | null>(null)
 const folderSearchIcon = ref<HTMLElement | null>(null)
 const filesSearch = ref<HTMLInputElement | null>(null)
-const folderSearch = ref<HTMLInputElement | null>(null)
 const filesSearchIcon = ref<HTMLElement | null>(null)
 const expandToggleBtn = ref<HTMLElement | null>(null)
 const recentlyAddedPane = ref<InstanceType<typeof RecentlyAddedPane> | null>(null)
@@ -83,7 +83,8 @@ function surfaceStillOwned(): boolean {
 
 const treeView = computed(() => buildFolderTree(folders.value, treeFilterQuery.value, expandedIds.value))
 
-const hasCollapsible = computed(() => treeView.value.hasCollapsible)
+const filteringFolders = computed(() => !!treeFilterQuery.value.trim())
+const hasCollapsible = computed(() => !filteringFolders.value && treeView.value.hasCollapsible)
 
 const expandAllCollapsed = computed(() => treeView.value.allCollapsed)
 
@@ -289,6 +290,29 @@ function onCreateFolder(query: string): void {
   intents?.createFolder(query)
 }
 
+async function onFolderSearchKey(event: KeyboardEvent): Promise<void> {
+  if (event.isComposing || event.defaultPrevented || !folderFilter.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    onFolderSearchClear()
+    return
+  }
+  if (event.key !== 'Enter' || event.repeat || !folderFilter.value.trim()) return
+  event.preventDefault()
+  // A quick Enter can arrive before the debounced paint.
+  const query = folderFilter.value
+  if (query !== treeFilterQuery.value) {
+    folderFilterEpoch += 1
+    treeFilterQuery.value = query
+    rememberLibraryQuery(query)
+    syncLegacyDashboardState()
+    await nextTick()
+  }
+  if (!surfaceStillOwned() || !foldersActive.value || folderFilter.value !== query) return
+  rootEl.value?.querySelector<HTMLAnchorElement>('.prks-folder-tree__row--match .prks-folder-tree__link')?.focus()
+}
+
 function onFolderSearchClear(): void {
   folderSearch.value?.focus()
   folderFilterEpoch += 1
@@ -467,6 +491,8 @@ onBeforeUnmount(() => {
             <input
               ref="folderSearch"
               id="prks-folder-library-search"
+              enterkeyhint="search"
+              @keydown="onFolderSearchKey"
               v-model="folderFilter"
               type="text"
               class="tag-add-shell__input"
@@ -488,6 +514,9 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+        <span class="prks-folder-library__matches" role="status">{{
+          filteringFolders ? t('components.scopeLine.matchingOnly', { count: treeView.matchCount }) : ''
+        }}</span>
         <div v-if="treeView.empty || hasCollapsible" class="prks-folder-library__toolbar-actions">
           <PrksButton v-if="treeView.empty" variant="secondary" @click="onCreateFolder('')">
             {{ t('folders.tree.new') }}

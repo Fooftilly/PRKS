@@ -970,34 +970,19 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
             self.assertTrue(pending["newDisabled"], "New Folder must stay disabled while pending")
             self.assertTrue(pending["treeNotInert"], "hierarchy tree must remain clickable")
 
-            # Expand Philosophy (if needed) and activate Ethics via the live tree
-            # DOM — proves hierarchy is not under inert. Prefer a real click() so
-            # an accidentally-inert tree cannot silently succeed.
-            activated = page.evaluate(
-                """({ philosophyId, ethicsId }) => {
-                    const host = document.querySelector(
-                        '.prks-tile--main [data-prks-folder-detail-tree-host]'
-                    );
-                    if (!host) return { ok: false, reason: 'no-host' };
-                    if (host.closest('[inert]')) return { ok: false, reason: 'host-inert' };
-                    const phil = host.querySelector(
-                        '.prks-folder-tree__row[data-folder-id="' + philosophyId + '"]'
-                    );
-                    if (phil && phil.getAttribute('aria-expanded') !== 'true') {
-                        const toggle = phil.querySelector('.prks-folder-tree__toggle');
-                        if (toggle) toggle.click();
-                    }
-                    const link = host.querySelector(
-                        '.prks-folder-tree__link[href="#/folders/' + ethicsId + '"]'
-                    );
-                    if (!link) return { ok: false, reason: 'no-ethics-link' };
-                    if (link.closest('[inert]')) return { ok: false, reason: 'link-inert' };
-                    link.click();
-                    return { ok: true };
-                }""",
-                {"philosophyId": philosophy, "ethicsId": ethics},
-            )
-            self.assertTrue(activated.get("ok"), f"tree→C failed: {activated}")
+            # Collapsed branches are inert. Let Vue paint the expansion before
+            # checking the child, then use a real pointer click while B is held.
+            tree = page.locator('.prks-tile--main [data-prks-folder-detail-tree-host]')
+            self.assertFalse(tree.evaluate("el => !!el.closest('[inert]')"))
+            parent = tree.locator(f'.prks-folder-tree__row[data-folder-id="{philosophy}"]')
+            if parent.get_attribute("aria-expanded") != "true":
+                parent.locator(".prks-folder-tree__toggle").click()
+            tree.locator(
+                f'.prks-folder-tree__row[data-folder-id="{philosophy}"][aria-expanded="true"]'
+            ).wait_for()
+            child = tree.locator(f'.prks-folder-tree__link[href="#/folders/{ethics}"]')
+            self.assertFalse(child.evaluate("el => !!el.closest('[inert]')"))
+            child.click()
             self.wait_folder_title(page, LIBRARY_NAV_ETHICS, ethics)
             settled = page.evaluate(
                 """() => {
