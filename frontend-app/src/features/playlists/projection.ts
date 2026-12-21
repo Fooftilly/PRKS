@@ -1,4 +1,5 @@
-import { playlistWorkSubtitle } from './format'
+import { computed } from 'vue'
+import { playlistVideoSubtitle } from './format'
 import type {
   PlaylistDetail,
   PlaylistDetailAvailability,
@@ -51,10 +52,14 @@ export function playlistWorkFromRow(row: unknown): PlaylistWorkItem | null {
   if (!record) return null
   const id = text(record.id).trim()
   if (!id) return null
+  const channel = text(record.author_text).trim()
+  const publishedDate = text(record.published_date).trim()
+  // Keep date formatting reactive without reloading the playlist or touching drafts.
+  const subtitle = computed(() => playlistVideoSubtitle(channel, publishedDate))
   return {
     id,
     title: text(record.title).trim(),
-    subtitle: playlistWorkSubtitle(record),
+    get subtitle() { return subtitle.value },
   }
 }
 

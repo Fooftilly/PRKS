@@ -122,3 +122,43 @@ class LongJobTests(RestoreTestCase, RebuildTestCase):  # pyright: ignore[reportI
         self.assertEqual(self.sql("SELECT 1 FROM derived.asset_text WHERE text LIKE 'stale%%'"), [])
         (row,) = self.sql("SELECT state FROM prks.jobs WHERE id = %s", (job.id,))
         self.assertEqual(row["state"], "cancelled")
+
+
+class RestoreActorTests(RestoreTestCase, RebuildTestCase):  # pyright: ignore[reportIncompatibleMethodOverride]  # MRO picks the first base
+    def restored_jobs(self, **kwargs: Any) -> dict[str, Any]:
+        work = self.pdf_work("Analytical engine", "bernoulli numbers", "a.pdf")
+        self.run_jobs()
+        # A label row ahead of its bytes, so the restore also queues a page-label write.
+        self.sql("INSERT INTO prks.asset_page_labels (library_id, asset_id, native_sha256, page_count, "
+                 "native_ranges, custom_ranges, revision) "
+                 "SELECT library_id, id, ingest_sha256, 1, '[]'::jsonb, "
+                 "'[{\"page_index\":0,\"style\":\"decimal\",\"prefix\":\"\",\"first_number\":7}]'::jsonb, 3 "
+                 "FROM prks.assets WHERE work_id = %s", (work,))
+        archive = self.backup().path
+        epoch = self.restore(archive, **kwargs).epoch
+        rows = self.sql("SELECT kind, created_by FROM prks.jobs WHERE library_epoch = %s AND state = 'queued'"
+                        " AND kind IN ('derived.rebuild', 'pdf.page_labels')", (epoch,))
+        return {row["kind"]: row["created_by"] for row in rows}
+
+    def test_a_signed_in_restore_queues_its_one_off_jobs_for_that_account(self) -> None:
+        from unittest import mock
+
+        from backend.domain.page_labels import materialize
+        from backend.runtime import security_events
+        from backend.runtime.security_events import Event
+
+        user = self.actor.user_id
+        jobs = self.restored_jobs(actor=user)
+        self.assertEqual(jobs, {"derived.rebuild": user, materialize.KIND: user})
+        self.sql("DELETE FROM prks.jobs WHERE kind <> 'derived.rebuild'")
+        with mock.patch.object(security_events, "record") as record:
+            self.assertEqual(set(self.run_jobs()), {Outcome.SUCCEEDED})
+        grants = {(call.kwargs["actor"], call.kwargs["library"])
+                  for call in record.call_args_list if call.args[0] is Event.ACCESS_GRANTED}
+        self.assertEqual(grants, {(user, self.actor.library_id)})
+
+    def test_an_operator_restore_queues_jobs_for_no_account(self) -> None:
+        from backend.domain.page_labels import materialize
+
+        jobs = self.restored_jobs()
+        self.assertEqual(jobs, {"derived.rebuild": None, materialize.KIND: None})

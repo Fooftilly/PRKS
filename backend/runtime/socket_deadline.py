@@ -25,6 +25,12 @@ def client_tls_context(cafile: str | None = None) -> ssl.SSLContext:
     return context
 
 
+def certificate_refused(exc: BaseException) -> bool:
+    """Whether ``exc`` is a peer certificate that failed verification, also inside a urllib error."""
+    return isinstance(exc, ssl.SSLCertVerificationError) or isinstance(
+        getattr(exc, "reason", None), ssl.SSLCertVerificationError)
+
+
 def remaining(deadline: float) -> float | None:
     """Seconds left before ``deadline``, or None once it has passed."""
     left = deadline - time.monotonic()

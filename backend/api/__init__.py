@@ -18,6 +18,7 @@ from backend.api import (
     arguments,
     citation_styles,
     concepts,
+    csp_reports,
     deployment,
     diagnostics,
     folders,
@@ -50,6 +51,7 @@ from backend.web.routing import Route
 
 ROUTES: tuple[Route, ...] = (
     *health.ROUTES,
+    *csp_reports.ROUTES,
     *diagnostics.ROUTES,
     *deployment.ROUTES,
     *storage.ROUTES,
