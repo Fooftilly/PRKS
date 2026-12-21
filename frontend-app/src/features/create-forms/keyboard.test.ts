@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import { CREATE_FORM_MODAL_IDS } from './types'
 import {
@@ -305,7 +306,7 @@ describe('create form keyboard completion', () => {
     await flush()
     expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
     expect(dismissDialogInnerLayer('group-modal')).toBe(true)
-    finish([{ id: 'coast', name: 'Field surveys' }, { id: 's', name: 'Survey', parent_id: 'coast' }])
+    finish([{ id: 'coast', name: 'Field surveys' }, { id: 's', name: 'Survey', parent_id: 'coast' }, { id: 'st', name: 'Straße' }])
     await flush()
     expect(dismissDialogInnerLayer('group-modal')).toBe(false)
     type(search, 'Survey')
@@ -314,6 +315,9 @@ describe('create form keyboard completion', () => {
     expect(document.querySelector('#group-parent-results .prks-parent-option__path')?.textContent).toBe('Field surveys')
     key(search, 'Enter')
     expect(input('group-parent-id').value).toBe('s')
+    type(search, 'STRASSE')
+    await flush()
+    expect(document.querySelector('#group-parent-results .result-item--create')).toBeNull()
   })
 
   it('clears a nested folder, rechecks top-level duplicates and keeps the draft', async () => {

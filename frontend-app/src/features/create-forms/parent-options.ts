@@ -1,3 +1,5 @@
+import { nameFilterKey, nameRank } from '../name-filter'
+
 interface HierarchyRow {
   id?: string
   parent_id?: string | null
@@ -15,12 +17,11 @@ export function parentOptions<T extends HierarchyRow>(
   query: string,
   nameOf: (row: T) => string,
 ): ParentOption<T>[] {
-  const needle = query.trim().toLowerCase()
+  const needle = query.trim() ? nameFilterKey(query) : ''
   const byId = new Map(rows.map(row => [row.id, row]))
   const tiers: ParentOption<T>[][] = [[], [], [], []]
   for (const item of rows) {
     const name = nameOf(item)
-    const key = name.trim().toLowerCase()
     const seen = new Set([item.id])
     const parents: string[] = []
     let id = item.parent_id
@@ -33,10 +34,9 @@ export function parentOptions<T extends HierarchyRow>(
     }
     const path = parents.reverse().join(' → ')
     const option = { item, name, path }
-    if (!needle || key === needle) tiers[0].push(option)
-    else if (key.startsWith(needle)) tiers[1].push(option)
-    else if (key.includes(needle)) tiers[2].push(option)
-    else if (path && `${name} (${path} → ${name})`.toLowerCase().includes(needle)) tiers[3].push(option)
+    const rank = needle ? nameRank(nameFilterKey(name), needle) : 0
+    if (rank < 3) tiers[rank].push(option)
+    else if (path && nameFilterKey(path).includes(needle)) tiers[3].push(option)
     if (tiers[0].length === 80) break
   }
   return tiers.flat().slice(0, 80)

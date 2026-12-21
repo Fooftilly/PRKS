@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
+import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import localStoreSource from '../../../../frontend/js/local-store.js?raw'
 import { CREATE_FORM_MODAL_IDS } from './types'
@@ -17,7 +18,7 @@ import {
 interface StubWindow {
   prksConfirmCreateAnotherPerson?: (name: string) => Promise<boolean>
   fetchFolders?: () => Promise<Array<{ id?: string; title?: string; parent_id?: string | null }>>
-  prksFolderRowLabel?: (folder: { title?: string }, all: unknown[]) => string
+  prksFolderRowLabeler?: (all: unknown[]) => (folder: { title?: string }) => string
   createFolder?: (title: string, description: string, options: { parent_id: string | null }) => Promise<string>
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
@@ -70,7 +71,7 @@ describe('create form host', () => {
     delete window.prksRefreshFolderModalValidation
     const w = stubs()
     delete w.fetchFolders
-    delete w.prksFolderRowLabel
+    delete w.prksFolderRowLabeler
     delete w.createFolder
     delete w.prksAlertMessage
     delete w.prksGetFocusedTabContext
@@ -143,7 +144,7 @@ describe('create form host', () => {
     install()
     const w = stubs()
     w.fetchFolders = async () => [{ id: 'f1', title: 'Notes', parent_id: '' }]
-    w.prksFolderRowLabel = (folder) => String(folder.title || '')
+    w.prksFolderRowLabeler = () => (folder) => String(folder.title || '')
     const modal = document.getElementById('folder-modal')
     // The opening loads the folders and takes the baseline.
     open(modal)
@@ -238,13 +239,28 @@ describe('create form host', () => {
     }
     open(document.getElementById('person-modal'))
     input('person-lname', 'Synthetic')
+    const portrait = document.getElementById('person-image-url') as HTMLInputElement
+    const links = portrait.closest('details')!
+    expect(links.open).toBe(false)
+    const summary = links.querySelector('summary')!
+    expect(summary.textContent?.trim()).toBe('Portrait and reference links')
+    links.open = true
     input('person-image-url', 'javascript:alert(1)')
+    links.open = false
     await nextTick()
+    expect(summary.textContent).toContain('1 set')
     expect(document.getElementById('person-image-url-error')?.textContent).toContain('http:// or https://')
     document.getElementById('save-person-btn')?.click()
     await flush()
     expect(persons).toBe(0)
     expect(alerts).toEqual([])
+    expect(links.open).toBe(true)
+    expect(document.activeElement).toBe(portrait)
+    open(document.getElementById('person-modal'))
+    expect(links.open).toBe(false)
+    expect(portrait.value).toBe('')
+    await nextTick()
+    expect(summary.textContent?.trim()).toBe('Portrait and reference links')
   })
 
   it('checks the trimmed value of each draft against the server limits', async () => {

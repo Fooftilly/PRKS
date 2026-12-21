@@ -3,6 +3,7 @@ import { t } from '../../i18n'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ParentOptionLabel from './ParentOptionLabel.vue'
 import { parentOptions, type ParentOption } from './parent-options'
+import { nameFilterKey } from '../name-filter'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -55,7 +56,7 @@ function runtime(): GroupWindow {
 function renderParents(): void {
   const typed = fieldValue('group-parent-search').trim()
   const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''))
-  const exact = rows[0]?.name.trim().toLowerCase() === typed.toLowerCase()
+  const exact = !!typed && !!rows[0] && nameFilterKey(rows[0].name) === nameFilterKey(typed)
   if (typed && !exact && !loading.value) rows.unshift({ name: typed, create: true })
   parentRows.value = rows
   showParent()
@@ -323,7 +324,7 @@ useDialogLifecycle({
             :key="row.create ? `create:${row.name}` : row.item.id"
             class="result-item"
             :class="{ 'result-item--create': row.create }"
-            @mousedown.prevent="pickParent(row)"
+            @mousedown.left.prevent="pickParent(row)"
           >
             <span v-if="row.create" class="prks-parent-option">
               <PrksIcon name="plus" size="nav" />

@@ -338,7 +338,7 @@ onBeforeUnmount(() => {
             v-for="row in parentRows"
             :key="row.item.id"
             class="result-item"
-            @mousedown.prevent="pickParent(row)"
+            @mousedown.left.prevent="pickParent(row)"
           >
             <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
           </div>

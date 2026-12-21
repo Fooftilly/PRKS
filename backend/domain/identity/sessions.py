@@ -41,6 +41,9 @@ LONGEST_MAX_HOURS = 24
 # sliding expiry costs at most one write per session per minute.
 RENEW_AFTER = timedelta(seconds=60)
 
+# How long a proof of a passkey or recovery code admits the routes that need a step-up.
+STEP_UP_WINDOW = timedelta(minutes=5)
+
 
 class SessionConfigError(ValueError):
     """A session lifetime setting is not usable; the process does not start."""
@@ -117,14 +120,19 @@ def create_session(
     user_id: str,
     library_id: str,
     lifetime: SessionLifetime = DEFAULT_LIFETIME,
+    stepped_up: bool = False,
 ) -> NewSession:
-    """Insert a session for an existing membership, inside the caller's transaction."""
+    """Insert a session for an existing membership, inside the caller's transaction.
+
+    ``stepped_up`` when the caller just checked a passkey or recovery code.
+    """
     token = SessionToken.new()
     with enter_instance_scope(tx, InstanceScope.SESSION):
         row = tx.execute(
-            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
-            "VALUES (%s, %s, %s, now() + make_interval(secs => %s)) RETURNING id, expires_at",
-            (token.digest, user_id, library_id, lifetime.idle.total_seconds()),
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
+            "VALUES (%s, %s, %s, now() + make_interval(secs => %s), CASE WHEN %s THEN clock_timestamp() END) "
+            "RETURNING id, expires_at",
+            (token.digest, user_id, library_id, lifetime.idle.total_seconds(), stepped_up),
         ).fetchone()
     if row is None:  # pragma: no cover - INSERT … RETURNING always returns the row
         raise RuntimeError("session insert returned no row")
@@ -462,14 +470,24 @@ def end_sessions(db: Database, login_name: Optional[str]) -> Optional[EndedSessi
     return db.command(run)
 
 
-def prune_sessions(tx: Transaction) -> int:
-    """Delete expired and revoked sessions (the ``sessions.prune`` job)."""
+def prune_sessions(tx: Transaction, batch: int) -> tuple[int, int]:
+    """Delete up to ``batch`` expired or revoked sessions (the ``sessions.prune`` job).
+
+    Returns the candidates read and the rows deleted.
+    """
     with enter_instance_scope(tx, InstanceScope.SESSION):
+        candidates = [row["id"] for row in tx.execute(
+            "SELECT id FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL"
+            " ORDER BY id LIMIT %s", (batch,),
+        ).fetchall()]
+        if not candidates:
+            return 0, 0
         # In id order, like ``lock_unrevoked_sessions``, so it cannot deadlock with a session writer.
-        tx.execute(
-            "SELECT 1 FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL ORDER BY id FOR UPDATE"
-        )
-        cursor = tx.execute(
-            "DELETE FROM prks.sessions WHERE expires_at <= now() OR revoked_at IS NOT NULL"
-        )
-    return cursor.rowcount
+        # The lock rechecks a candidate a concurrent renewal kept alive.
+        ids = [row["id"] for row in tx.execute(
+            "SELECT id FROM prks.sessions WHERE id = ANY(%s) AND (expires_at <= now() OR revoked_at IS NOT NULL)"
+            " ORDER BY id FOR UPDATE", (candidates,),
+        ).fetchall()]
+        if ids:
+            tx.execute("DELETE FROM prks.sessions WHERE id = ANY(%s)", (ids,))
+    return len(candidates), len(ids)

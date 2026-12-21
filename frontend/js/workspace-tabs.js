@@ -2719,7 +2719,23 @@
         const wrap = list.querySelector('.prks-workspace-tab[data-tab-id="' + String(tabId).replace(/"/g, '') + '"]');
         if (!wrap) return;
         const lr = list.getBoundingClientRect();
+        const focused = document.activeElement;
+        const activate = wrap.querySelector('.prks-workspace-tab__activate');
+        if (focused && focused !== activate && focused !== wrap && wrap.contains(focused)) {
+            // A repaint keeps a focused Split or Close in view.
+            const fr = focused.getBoundingClientRect();
+            if (fr.left < lr.left) list.scrollLeft += fr.left - lr.left;
+            else if (fr.right > lr.right) list.scrollLeft += fr.right - lr.right;
+            return;
+        }
         const wr = wrap.getBoundingClientRect();
+        if (activate && wr.width > lr.width) {
+            // Wider than the strip: the title, not the far-side actions, stays in view.
+            const ar = activate.getBoundingClientRect();
+            const rtl = getComputedStyle(list).direction === 'rtl';
+            list.scrollLeft += rtl ? ar.right - lr.right : ar.left - lr.left;
+            return;
+        }
         if (wr.left < lr.left) list.scrollLeft += wr.left - lr.left - 8;
         else if (wr.right > lr.right) list.scrollLeft += wr.right - lr.right + 8;
     }
@@ -2778,10 +2794,22 @@
             { passive: false }
         );
         list.addEventListener('scroll', updateTabOverflow);
-        list.addEventListener('focusin', syncTrailingTabStops);
+        list.addEventListener('focusin', function (event) {
+            syncTrailingTabStops();
+            const target = event.target;
+            // The browser does not scroll a partly visible control into view.
+            if (!target || !target.closest) return;
+            if (target.classList.contains('prks-workspace-tab__activate') && !target.matches(':focus-visible')) return;
+            const tab = target.closest('[data-tab-id]');
+            if (tab) revealWorkspaceTab(tab.getAttribute('data-tab-id'));
+        });
         if (typeof ResizeObserver !== 'undefined') {
             const ro = new ResizeObserver(function () {
                 updateTabOverflow();
+                // A rotation can push the focused tab out of the strip without any new focus event.
+                const focused = document.activeElement;
+                const tab = focused && list.contains(focused) ? focused.closest('[data-tab-id]') : null;
+                if (tab) revealWorkspaceTab(tab.getAttribute('data-tab-id'));
             });
             ro.observe(list);
         }
@@ -2804,12 +2832,25 @@
      * DOM effects for one painted projection. Overflow is measured before reveal
      * so showing the overflow control cannot clamp the scroll we just applied.
      */
+    let revealedSelection = '';
+
     function prksWorkspaceApplyShellDomEffects(rendered) {
         if (typeof document === 'undefined' || !rendered || !rendered.state) return;
         const snap = rendered.state;
         updateTabOverflow();
         syncTrailingTabStops();
         paintSplitControl();
+        const selection = snap.mainTabId + '|' + (rendered.visualTiled ? snap.focusedTabId : '');
+        const unchanged = selection === revealedSelection;
+        revealedSelection = selection;
+        const list = document.getElementById('prks-workspace-tabs');
+        const focused = document.activeElement;
+        const focusedTab = list && focused && list.contains(focused) ? focused.closest('[data-tab-id]') : null;
+        if (unchanged && focusedTab) {
+            // A repaint that changed no selection keeps the keyboard's tab in view.
+            revealWorkspaceTab(focusedTab.getAttribute('data-tab-id'));
+            return;
+        }
         revealWorkspaceTab(snap.mainTabId);
         if (rendered.visualTiled && snap.focusedTabId && snap.focusedTabId !== snap.mainTabId) {
             revealWorkspaceTab(snap.focusedTabId);
