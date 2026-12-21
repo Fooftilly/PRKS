@@ -216,6 +216,7 @@ const sandbox = {
     PRKS_WORKSPACE_NARROW_PX: tilingApi.PRKS_WORKSPACE_NARROW_PX,
     prksWorkspaceWidthIsNarrow: tilingApi.prksWorkspaceWidthIsNarrow,
     prksNoteSave: require(path.join(rootDir, 'frontend/js/note-save.js')),
+    prksNameFilterKey: require(path.join(rootDir, 'frontend/js/research-links.js')).prksNameFilterKey,
 };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
@@ -652,6 +653,8 @@ function testResearchPickerRanking() {
     assertEq('prefix beats earlier mentions', matches[1].label, 'Marsh grass');
     assertEq('mention order is stable', matches[2].label, 'West marsh 0');
     assertEq('blank search keeps source order', sandbox.prksResearchPickerMatches(rows, '')[0].label, 'West marsh 0');
+    const folded = sandbox.prksResearchPickerMatches([{ label: 'Strassenbau' }, { label: 'Straße' }], sandbox.prksNameFilterKey('STRASSE'));
+    assertEq('the name key folds case and ß before ranking', folded.map((row) => row.label).join('|'), 'Straße|Strassenbau');
     assertEq('aliases remain searchable', sandbox.prksResearchPickerMatches([{ label: 'Shore', haystack: 'coast' }], 'coast').length, 1);
 }
 

@@ -13267,8 +13267,8 @@ button.tag-add-shell__icon:focus-visible {
 }
 
 .prks-research-picker__clear {
-    width: 44px;
-    height: 44px;
+    width: var(--control-height-md);
+    height: var(--control-height-md);
 }
 
 .prks-research-picker__clear[hidden] {
@@ -13293,6 +13293,11 @@ button.tag-add-shell__icon:focus-visible {
 @media (max-width: 900px), (any-pointer: coarse) {
     .prks-research-picker__close {
         flex-basis: 44px;
+        height: 44px;
+    }
+
+    .prks-research-picker__clear {
+        width: 44px;
         height: 44px;
     }
 
@@ -13363,7 +13368,7 @@ button.tag-add-shell__icon:focus-visible {
 }
 
 .prks-research-picker__default > .prks-icon {
-    color: var(--accent);
+    color: var(--accent-text);
     flex-shrink: 0;
 }
 
