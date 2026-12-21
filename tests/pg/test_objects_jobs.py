@@ -638,16 +638,33 @@ class UnreadableKeyTests(ObjectJobsTestCase):
                 for stored in made:
                     self.objects.delete(stored)
 
-    def test_a_waiting_revisit_does_not_absorb_a_requested_sweep(self) -> None:
-        bad, other = self.old(2)
-        self.unreadable = {self.path_of(bad), self.path_of(other)}
-        self.enqueue(jobs.enqueue_sweep)
+    def test_a_whole_sweep_beside_a_waiting_revisit_queues_its_own_revisit(self) -> None:
         self.BATCH = 1000
+        bad, later = self.old(2)
+        self.unreadable = {self.path_of(bad)}
+        self.enqueue(jobs.enqueue_sweep)
         with self.assertLogs("prks.objects", "WARNING"):
             self.run_ready()
+            self.sql("DELETE FROM prks.object_cleanup_claims")
+            self.unreadable = {self.path_of(later)}
             self.assertIsNotNone(self.enqueue(jobs.enqueue_sweep), "a restore asks for a whole sweep")
             self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED])
-        self.assertIs(self.last_progress()["complete"], False, "its keys were left to the waiting revisit")
+        self.assertNotIn("complete", self.last_progress())
+        self.assertEqual(sorted(row["payload"]["unreadable"] for row in self.queued_sweeps()),
+                         [[[bad.namespace, bad.name]], [[later.namespace, later.name]]])
+        self.unreadable.clear()
+        self.make_due()
+        self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED] * 2)
+        self.assertEqual(set(self.claims()), {bad.name, later.name})
+
+    def test_a_reclaimed_pass_queues_its_revisit_once(self) -> None:
+        [bad] = self.old(1)
+        self.unreadable = {self.path_of(bad)}
+        self.enqueue(jobs.enqueue_sweep)
+        run = self.claimed(jobs.SWEEP_KIND)
+        with self.assertLogs("prks.objects", "WARNING"):
+            jobs.sweep_pass(run, self.objects)
+            jobs.sweep_pass(run, self.objects)
         self.assertEqual(len(self.queued_sweeps()), 1)
 
     def test_a_malformed_revisit_fails_before_any_claim(self) -> None:

@@ -214,16 +214,20 @@ def _keys(listed: Any) -> tuple[StorageKey, ...]:
 
 
 def enqueue_sweep(tx: Transaction, step: SweepStep = SweepStep()) -> Optional[uuid.UUID]:
-    """Queue a sweep pass (from the start, or at ``step``); ``None`` when one is queued already.
-
-    A revisit has its own dedupe key: while it waits, a request for a whole
-    sweep must not coalesce into it.
-    """
+    """Queue a sweep pass (from the start, or at ``step``); ``None`` when one is queued already."""
     return queue.enqueue(
-        tx, SWEEP_KIND, step.payload(), dedupe_key=f"{SWEEP_KIND}:revisit" if step.revisit else SWEEP_KIND,
-        singleton_key=SWEEP_KIND, priority=-5,
-        delay=REVISIT_AFTER[step.revisit - 1] if step.revisit else timedelta(0),
+        tx, SWEEP_KIND, step.payload(), dedupe_key=SWEEP_KIND, singleton_key=SWEEP_KIND, priority=-5
     )
+
+
+def _enqueue_revisit(tx: Transaction, step: SweepStep, queued_by: uuid.UUID) -> None:
+    """Queue the revisit ``step`` for the pass ``queued_by``, once if that pass is repeated.
+
+    Not under the whole sweep's dedupe key: a sweep requested while a revisit
+    waits must run, and must keep the unreadable keys it finds itself.
+    """
+    queue.enqueue(tx, SWEEP_KIND, step.payload(), dedupe_key=f"{SWEEP_KIND}:revisit:{queued_by}",
+                  singleton_key=SWEEP_KIND, priority=-5, delay=REVISIT_AFTER[step.revisit - 1])
 
 
 def schedule(tx: Transaction, *, retry_after: timedelta = RETRY_AFTER,
@@ -315,22 +319,21 @@ class _SweepRun:
 
     def resume_after(self, key: StorageKey) -> None:
         """Queue the next listing pass."""
-        self._enqueue(SweepStep(after=key, unreadable=tuple(self._unreadable), untracked=self._untracked))
+        step = SweepStep(after=key, unreadable=tuple(self._unreadable), untracked=self._untracked)
+        self._run.command(lambda tx: enqueue_sweep(tx, step))
         self.report()
 
     def end_round(self, revisit: int) -> None:
         """After the listing (0) or a revisit: queue the next revisit, or end the cycle."""
-        if self._unreadable and revisit < len(REVISIT_AFTER) and self._enqueue(SweepStep(
-                revisit=revisit + 1, unreadable=tuple(self._unreadable), untracked=self._untracked)):
+        if self._unreadable and revisit < len(REVISIT_AFTER):
+            step = SweepStep(revisit=revisit + 1, unreadable=tuple(self._unreadable), untracked=self._untracked)
+            self._run.command(lambda tx: _enqueue_revisit(tx, step, self._run.job.id))
             self.report()
             return
         owed = len(self._unreadable) + self._untracked
         if owed:
             LOGGER.warning("object_sweep_incomplete unreadable=%d", owed)
         self.report(complete=not owed)
-
-    def _enqueue(self, step: SweepStep) -> bool:
-        return self._run.command(lambda tx: enqueue_sweep(tx, step)) is not None
 
 
 def sweep_pass(run: JobRun, storage: StorageBackend, *, grace: timedelta = lifecycle.DEFAULT_SWEEP_GRACE,
