@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { vi, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
@@ -480,6 +480,37 @@ describe('work research notes session', () => {
     expect(presentWorkResearchNotes(main, { id: 'work-a' }, 'Again')).toBe(true)
     await nextTick()
     expect((main.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement).value).toBe('Again')
+  })
+
+  it('switches between writing and split view without replacing the draft', async () => {
+    const ctx = mount('main')
+    ctx.setEntity('work', { id: 'work-a' })
+    ctx.root.innerHTML = `
+      <div class="work-workspace" data-work-id="work-a">
+        <div data-prks-role="pdf-viewer"></div>
+        <div data-prks-role="work-research-notes-anchor"></div>
+      </div>`
+    expect(presentWorkResearchNotes(ctx, { id: 'work-a' }, 'Draft')).toBe(true)
+    await nextTick()
+    const editor = ctx.root.querySelector<HTMLTextAreaElement>('[data-prks-role="research-notes-editor"]')!
+    const focus = ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-focus"]')!
+    const refresh = vi.fn()
+    const scrollTo = vi.fn()
+    const lines = { getScrollInfo: () => ({ top: 25, clientHeight: 100 }), cursorCoords: () => ({ top: 30, bottom: 50 }), scrollIntoView: vi.fn(), lineAtHeight: () => 1, heightAtLine: (line: number) => line * 20, scrollTo, changeGeneration: () => 1, getCursor: () => ({ line: 0, ch: 0 }) }
+    const cm = Object.assign(document.createElement('div'), { className: 'CodeMirror', CodeMirror: { refresh, ...lines } })
+    editor.after(cm)
+    editor.value = 'Updated draft'
+    focus.click()
+    await nextTick()
+    expect(focus.dataset.writing).toBe('true')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenLastCalledWith(null, 25)
+    ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-collapse-btn"]')!.click()
+    await nextTick()
+    expect(focus.dataset.writing).toBe('false')
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(ctx.root.querySelector('[data-prks-role="research-notes-editor"]')).toBe(editor)
+    expect(editor.value).toBe('Updated draft')
   })
 
   it('mounts one Research Notes pane and keeps the unsaved text', async () => {

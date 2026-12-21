@@ -9,6 +9,8 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
+import ArgumentSectionJumps from './ArgumentSectionJumps.vue'
+import { jumpToSection } from '../../components/sectionJump'
 import { argumentDomScopeKey } from './dom-scope'
 import { argumentIntentsKey } from './intents'
 import { useArgumentPendingAction } from './pending-action'
@@ -59,6 +61,12 @@ const mainTextHtml = computed(() => {
   const text = String(argument.value?.main_text || '')
   return text.trim() ? researchMarkdownHtml(text) : ''
 })
+
+const readView = ref<HTMLElement | null>(null)
+
+function jumpTo(headingId: string): void {
+  jumpToSection(readView.value?.querySelector<HTMLElement>('#' + headingId))
+}
 
 function sourceAuthorsLabel(source: ArgumentSourceRef): string {
   return source.authors
@@ -322,8 +330,9 @@ watch(
             />
           </div>
         </div>
+        <ArgumentSectionJumps v-if="!editing" :argument="argument" @jump="jumpTo" />
       </div>
-      <div v-if="!editing" class="research-entity">
+      <div v-if="!editing" ref="readView" class="research-entity">
         <section class="research-entity__section" aria-labelledby="prks-arg-text-h">
           <PrksResearchSectionHead :title="t('arguments.detail.mainText')" heading-id="prks-arg-text-h" />
           <div v-if="mainTextHtml" class="research-md" v-html="mainTextHtml"></div>

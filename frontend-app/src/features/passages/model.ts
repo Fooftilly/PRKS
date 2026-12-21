@@ -69,7 +69,7 @@ export function currentReference(row: PassageRow): string {
 }
 
 /** What a control or a dialog calls the Passage. */
-export function passageName(row: PassageRow): string {
+export function passageName(row: Pick<PassageRow, 'title' | 'quote'>): string {
   return row.title || t('passages.untitled', { quote: excerpt(row.quote, 60) })
 }
 

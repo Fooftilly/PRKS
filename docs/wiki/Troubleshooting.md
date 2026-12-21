@@ -24,8 +24,11 @@ Confirm the process bind address and port.
 Default local URL:
 
 ```text
-http://127.0.0.1:8080
+http://localhost:8080
 ```
+
+Use the host name, not `127.0.0.1`: sign-in needs a passkey, and browsers
+refuse a passkey on an IP address.
 
 Testing mode normally uses port 8070.
 
