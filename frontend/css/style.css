@@ -10252,8 +10252,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .modal--create-record .result-item:has(.prks-parent-option) {
     display: flex;
     align-items: center;
-    min-height: 44px;
     padding-block: var(--space-sm);
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .modal--create-record .result-item:has(.prks-parent-option) { min-height: 44px; }
 }
 
 .prks-parent-option {
