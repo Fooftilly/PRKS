@@ -79,6 +79,7 @@
     "noOpenProblems": "No open problems yet.",
     "openProblemHelp": "An open problem is your own claim about a gap. Evidence records stay as they are; your reading of each one goes in its note.",
     "links": "Linked records",
+    "searchLinks": "Search records and notes",
     "noLinks": "No records linked to the Project yet.",
     "deleteProject": "Delete Project",
     "deleteConfirm": {
@@ -97,6 +98,9 @@
     "resolution": "Resolution",
     "resolutionHelp": "Your answer so far, in your own words.",
     "state": "State",
+    "reorder": "Reorder questions",
+    "reorderProblems": "Reorder open problems",
+    "finishOrdering": "Finish reordering",
     "moveUp": "Move up",
     "moveDown": "Move down",
     "supporting": "Supporting",

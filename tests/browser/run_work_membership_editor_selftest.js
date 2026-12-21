@@ -88,10 +88,12 @@ load('frontend/js/tab-context.js');
 load('frontend/js/work-notes-state.js');
 load('frontend/js/ui.js');
 const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');
+(0, eval)(apiSource.slice(0, apiSource.indexOf('window.prksEscapeHtml')));
 (0, eval)(apiSource.slice(
     apiSource.indexOf('function prksFolderSaveMessage'),
     apiSource.indexOf('async function createFolder'),
 ));
+load('frontend/js/research-links.js');
 load('frontend/js/components/folders.js');
 load('frontend/js/components/playlists.js');
 load('frontend/js/work-tag-editor.js');
@@ -175,6 +177,7 @@ function showWork(ctx, workId, extra) {
 function folderHtml() {
     return [
         '<button type="button" id="prks-work-folder-edit-btn">Edit</button>',
+        '<a id="prks-work-folder-path"></a>',
         '<p id="prks-work-folder-status"></p>',
         '<input id="prks-work-folder-search" />',
         '<input id="prks-work-folder-id" />',
@@ -246,6 +249,7 @@ function resetCounts() {
 async function mountFolder(ctx, work) {
     ctx.ui.workFolderEditing = true;
     panel().innerHTML = folderHtml();
+    document.getElementById('prks-work-folder-path').textContent = work.folder_title || '';
     await mountFolderAttachControlsForWork(work, ctx);
 }
 
@@ -253,6 +257,38 @@ async function mountPlaylist(ctx, work) {
     ctx.ui.workPlaylistEditing = true;
     panel().innerHTML = playlistHtml();
     await mountPlaylistAttachControls(work, ctx);
+}
+
+async function currentFolderPath() {
+    focus('main');
+    const ctx = prksMountTabContext('main', document.getElementById('main-host'));
+    const work = showWork(ctx, 'work-a', { folder_id: 'south', folder_title: 'Marsh' });
+    ownPanel(ctx);
+    const original = global.fetchFolders;
+    try {
+        global.fetchFolders = async () => [
+            { id: 'north', title: 'Marsh' },
+            { id: 'survey', title: '<South>' },
+            { id: 'south', title: 'Marsh', parent_id: 'survey' },
+        ];
+        await mountFolder(ctx, work);
+        assert('the current path distinguishes duplicate names and preserves literal text',
+            document.getElementById('prks-work-folder-path').textContent === '<South> → Marsh');
+        ctx.ui.workFolderEditing = false;
+        panel().innerHTML = renderFolderAttachControlsHtml(work, ctx);
+        await mountFolderAttachControlsForWork(work, ctx);
+        const summary = document.getElementById('prks-work-folder-current');
+        assert('the closed card names the folder by its path without a hover title',
+            summary.textContent === '<South> → Marsh' &&
+            !/work-folder-read"[^>]*title=/.test(panel().innerHTML));
+        global.fetchFolders = original;
+        await mountFolder(ctx, work);
+        assert('a missing catalog entry keeps the work folder title',
+            document.getElementById('prks-work-folder-path').textContent === 'Marsh');
+    } finally {
+        global.fetchFolders = original;
+        prksDestroyAllTabContexts();
+    }
 }
 
 async function deferredFolder(kind) {
@@ -803,6 +839,7 @@ async function folderTagPickerBindingFollowsPanel() {
 
 async function main() {
     try {
+        await currentFolderPath();
         await deferredFolder('set');
         await deferredFolder('clear');
         await deferredPlaylist('set');
