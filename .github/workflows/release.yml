@@ -28,9 +28,17 @@ on:
       - CHANGELOG.md
       - Dockerfile
       - backend/version.py
+      - docs/https.md
+      - scripts/ci/compose_secrets.sh
+      - scripts/ci/passkey_client.py
+      - scripts/ci/passkey_client.sh
+      - scripts/ci/pull_postgres.sh
+      - scripts/ci/proxy_check.py
       - scripts/ci/runtime_smoke.sh
       - scripts/ci/test_postgres_compose.sh
+      - scripts/ci/test_proxy_compose.sh
       - scripts/release/**
+      - tests/software_authenticator.py
 
 permissions: {}
 
@@ -266,6 +274,11 @@ jobs:
         env:
           PRKS_COMPOSE_SKIP_BUILD: "1"
         run: bash scripts/ci/test_postgres_compose.sh
+
+      - name: Check the image behind the documented Caddy proxy
+        env:
+          PRKS_COMPOSE_SKIP_BUILD: "1"
+        run: bash scripts/ci/test_proxy_compose.sh
 
       - name: Upgrade from the latest published release
         env:
