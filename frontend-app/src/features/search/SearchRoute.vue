@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
@@ -19,7 +19,8 @@ const modeHost = ref<HTMLElement | null>(null)
 
 const request = computed(() => props.projection.request)
 const busy = computed(() => props.refreshing.value)
-const title = computed(() => searchTitle(request.value))
+const submitted = computed(() => props.projection.canOfferSave)
+const title = computed(() => submitted.value ? searchTitle(request.value) : t('search.search'))
 const showForm = computed(() => !request.value.tag)
 const modes = [
   { any: true, label: 'savedViews.form.allFields', icon: 'layers' },
@@ -46,10 +47,22 @@ const criteria = computed(() => {
   ]
   return all.filter(({ field }) => applied[field])
 })
-// Chips replace the heading only when they carry more than the query it already names.
+// Only show chips for metadata filters. The heading already names a standalone query.
 const filtered = computed(() => criteria.value.some(({ field }) => field !== 'q'))
 const changed = computed(() => any.value !== request.value.any || q.value !== request.value.q ||
   author.value !== request.value.author || publisher.value !== request.value.publisher)
+
+const hasInput = computed(() => !!(q.value.trim() || (!any.value && (author.value.trim() || publisher.value.trim()))))
+const clearQueryLabel = computed(() => t('search.removeFilter', {
+  field: request.value.any ? t('search.allLabel') : t('search.keywordsLabel'),
+  value: request.value.q,
+}))
+const canBroaden = computed(() => showForm.value && !request.value.any && !!request.value.q &&
+  !scopeTotal.value && !busy.value && !changed.value)
+
+function broaden(): void {
+  if (canBroaden.value) props.intents.run({ any: true, q: request.value.q, author: '', publisher: '' })
+}
 
 function removeCriterion(field?: 'q' | 'author' | 'publisher'): void {
   if (busy.value || changed.value) return
@@ -77,8 +90,15 @@ watch(
   { immediate: true },
 )
 
-function run(): void {
+async function restoreDraft(): Promise<void> {
   if (busy.value) return
+  resetDraft()
+  await nextTick()
+  rootEl.value?.querySelector<HTMLInputElement>('.search-advanced__query input')?.focus()
+}
+
+function run(event?: KeyboardEvent): void {
+  if (busy.value || !hasInput.value || event?.isComposing || event?.repeat || event?.defaultPrevented) return
   props.intents.run({
     any: any.value,
     q: q.value,
@@ -102,46 +122,73 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 <template>
   <div ref="rootEl" data-prks-search-view>
     <div class="prks-page-header page-header page-header--search">
-      <h2 class="prks-page-title" :class="{ 'prks-sr-only': filtered }">{{ title }}</h2>
-      <div v-if="criteria.length" class="search-criteria" role="group" :aria-label="t('search.applied')">
+      <div class="search-heading">
+        <h2 class="prks-page-title" :class="{ 'prks-sr-only': filtered }" :title="title">{{ title }}</h2>
+        <div v-if="filtered" class="search-criteria" role="group" :aria-label="t('search.applied')">
+          <PrksButton
+            v-for="criterion in criteria"
+            :key="criterion.field"
+            :data-search-remove="criterion.field"
+            :icon="criterion.icon"
+            size="sm"
+            :disabled="busy || changed"
+            :aria-label="t('search.removeFilter', { field: criterion.label, value: request[criterion.field] })"
+            :title="t('search.appliedFilter', { field: criterion.label, value: request[criterion.field] })"
+            @click="removeCriterion(criterion.field)"
+          >
+            <span class="search-criteria__value">{{ request[criterion.field] }}</span>
+            <PrksIcon v-if="!changed" name="x" />
+          </PrksButton>
+        </div>
         <PrksButton
-          v-for="criterion in criteria"
-          :key="criterion.field"
-          :data-search-remove="criterion.field"
-          :icon="criterion.icon"
+          v-if="changed"
+          icon="rotate-ccw"
           size="sm"
-          :disabled="busy || changed"
-          :aria-label="t('search.removeFilter', { field: criterion.label, value: request[criterion.field] })"
-          :title="t('search.appliedFilter', { field: criterion.label, value: request[criterion.field] })"
-          @click="removeCriterion(criterion.field)"
-        >
-          <span class="search-criteria__value">{{ request[criterion.field] }}</span>
-          <PrksIcon v-if="!changed" name="x" />
-        </PrksButton>
-        <PrksButton v-if="changed" size="sm" variant="ghost" :disabled="busy" @click="resetDraft">
-          {{ t('search.resetDraft') }}
-        </PrksButton>
-        <PrksButton v-else size="sm" variant="ghost" :disabled="busy" data-search-clear @click="removeCriterion()">
-          {{ t('search.clearAll') }}
-        </PrksButton>
+          variant="ghost"
+          :disabled="busy"
+          data-search-reset
+          :compact-label="t('search.resetDraft')"
+          @click="restoreDraft"
+        />
+        <PrksButton
+          v-else-if="criteria.length > 1"
+          icon="eraser"
+          size="sm"
+          variant="ghost"
+          :disabled="busy"
+          data-search-clear
+          :compact-label="t('search.clearAll')"
+          @click="removeCriterion()"
+        />
+        <PrksButton
+          v-else-if="request.q && !request.tag"
+          icon="x"
+          size="sm"
+          variant="ghost"
+          :disabled="busy"
+          data-search-remove="q"
+          :aria-label="clearQueryLabel"
+          :compact-label="clearQueryLabel"
+          @click="removeCriterion('q')"
+        />
       </div>
-      <div class="page-header__title-row">
+      <div v-show="submitted" class="page-header__title-row">
         <PrksScopeLine
             :total="scopeTotal"
             :label="scopeLabel"
             :text="busy ? t('common.status.loading') : undefined"
           />
         <div class="page-header__actions">
-          <div ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
+          <div v-show="scopeTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
-            v-if="projection.canOfferSave"
+            v-if="submitted"
             id="prks-save-view-btn"
             icon="bookmark"
             :busy="busy"
             :compact-label="t('search.saveView')"
             @click="intents.saveView()"
           />
-          <fieldset data-prks-work-selection-host :disabled="busy"></fieldset>
+          <fieldset v-show="scopeTotal" data-prks-work-selection-host :disabled="busy"></fieldset>
         </div>
       </div>
       <div v-if="showForm" class="search-advanced" :class="{ 'search-advanced--all': any }" role="search">
@@ -169,12 +216,13 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
               :id="any ? 'search-any-input' : 'search-q-input'"
               v-model="q"
               type="search"
+              enterkeyhint="search"
               class="tag-add-shell__input"
               :placeholder="any ? t('search.allPlaceholder') : t('search.keywordsPlaceholder')"
               maxlength="500"
               autocomplete="off"
               :aria-label="any ? t('search.allLabel') : t('search.keywordsLabel')"
-              @keydown.enter="run"
+              @keydown.enter="run($event)"
             />
           </span>
         </label>
@@ -186,13 +234,14 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
                 id="search-author-input"
                 v-model="author"
                 type="search"
+                enterkeyhint="search"
                 class="tag-add-shell__input"
                 :placeholder="t('search.author')"
                 :title="t('search.authorPlaceholder')"
                 maxlength="200"
                 autocomplete="off"
                 :aria-label="t('search.authorLabel')"
-                @keydown.enter="run"
+                @keydown.enter="run($event)"
               />
             </span>
           </label>
@@ -203,13 +252,14 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
                 id="search-publisher-input"
                 v-model="publisher"
                 type="search"
+                enterkeyhint="search"
                 class="tag-add-shell__input"
                 :placeholder="t('search.publisher')"
                 :title="t('search.publisherPlaceholder')"
                 maxlength="200"
                 autocomplete="off"
                 :aria-label="t('search.publisherLabel')"
-                @keydown.enter="run"
+                @keydown.enter="run($event)"
               />
             </span>
           </label>
@@ -221,15 +271,47 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           :busy="busy"
           variant="primary"
           :compact-label="t('search.search')"
-          @click="run"
+          :disabled="!hasInput"
+          @click="run()"
         />
       </div>
     </div>
-    <SearchResultsCollection :projection="projection.results" />
+    <SearchResultsCollection v-if="submitted" :projection="projection.results" />
+    <PrksButton
+      v-if="canBroaden"
+      class="search-broaden"
+      icon="layers"
+      data-search-broaden
+      :title="t('search.tryAll', { q: request.q })"
+      @click="broaden"
+    >
+      <span>{{ t('search.tryAll', { q: request.q }) }}</span>
+    </PrksButton>
   </div>
 </template>
 
 <style scoped>
+.search-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.search-heading .prks-page-title:not(.prks-sr-only) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@container search-view (max-width: 35rem) {
+  .search-heading .prks-page-title:not(.prks-sr-only) { flex: 1; }
+}
+.search-heading > .prks-btn:has(svg) {
+  flex: none;
+  min-width: var(--control-height-md);
+  min-height: var(--control-height-md);
+  padding-inline: 0;
+}
 .search-criteria {
   display: flex;
   flex-wrap: wrap;
@@ -237,7 +319,18 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   gap: var(--space-xs);
   min-width: 0;
 }
-.search-criteria .prks-btn { max-width: 100%; min-width: 0; }
+.search-criteria .prks-btn {
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--space-xs);
+  padding-inline: var(--space-xs);
+}
+.search-heading > .prks-btn:not(:has(svg)) {
+  min-width: 0;
+  max-width: 50%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .search-criteria__value {
   min-width: 0;
   max-width: 20ch;
@@ -245,7 +338,25 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+[data-prks-search-view] :deep([data-prks-search-results] > .prks-inline-message) {
+  grid-column: 1 / -1;
+}
+.search-broaden {
+  margin-top: var(--space-sm);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.search-broaden > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 @media (max-width: 900px), (any-pointer: coarse) {
-  .search-criteria .prks-btn { min-height: 44px; }
+  .search-heading > .prks-btn:has(svg),
+  .search-criteria .prks-btn,
+  .search-broaden { min-height: 44px; min-width: 44px; }
+  .search-advanced .tag-add-shell__input { font-size: max(1rem, 16px); }
 }
 </style>
