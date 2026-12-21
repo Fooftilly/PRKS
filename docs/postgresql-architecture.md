@@ -2464,6 +2464,8 @@ its revision, then writes the draft, roles and tags and increments
 `POST /api/processing-items/import` for a list): one command per item, each
 in its own SERIALIZABLE transaction with the usual retry, so one item's
 failure never affects another's and a batch answers with a result per item.
+In a batch, a filesystem error while the item's object is checked is that
+item's `PROCESSING_OBJECT_UNREADABLE`; the item stays `ready` for a retry.
 
 1. Lock the item. If it is `imported`, create nothing: answer with its
    `imported_work_id`, or with `IMPORTED_WORK_DELETED` when that Work was
