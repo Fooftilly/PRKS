@@ -12872,7 +12872,7 @@ textarea[data-prks-autosize="1"] {
     line-height: var(--line-normal);
 }
 
-@media (pointer: coarse), (max-width: 48rem) {
+@media (max-width: 900px), (any-pointer: coarse) {
     .prks-private-notes-card .prks-private-notes-card__hint-btn { width: 44px; height: 44px; }
     .prks-private-notes-card .prks-private-notes-input { font-size: max(16px, var(--text-md)); }
 }
