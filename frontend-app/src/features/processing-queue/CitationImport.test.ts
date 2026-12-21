@@ -5,6 +5,7 @@ import { bundledCatalogs } from '../../i18n/catalog'
 import { createI18nRuntime } from '../../i18n/runtime'
 import { installLocaleReactivity } from '../../i18n/vue'
 import CitationImport from './CitationImport.vue'
+import '../../../../frontend/js/research-links.js'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -61,6 +62,90 @@ describe('works-import client', () => {
 })
 
 describe('CitationImport', () => {
+  it('labels the entire citation and shows a partial choice without counting duplicates', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, PREVIEW)))
+    const view = mount(CitationImport)
+    await choose(view)
+    const all = view.get('[data-citation-import-all]').element as HTMLInputElement
+    expect(all.checked).toBe(true)
+    expect(all.indeterminate).toBe(false)
+    const first = view.get('[data-citation-import-entry="1"]')
+    expect(first.get('label').text()).toContain('k1')
+    await first.get('input').setValue(false)
+    expect(all.indeterminate).toBe(true)
+    await view.get('[data-citation-import-entry="3"] input').setValue(false)
+    expect(all.indeterminate).toBe(false)
+    expect(all.checked).toBe(false)
+    expect(view.get('[data-citation-import-run]').attributes('disabled')).toBeDefined()
+  })
+
+  it('matches publisher and publication date even when the byline shows journal and year', async () => {
+    const fields = { title: 'Estuaries', year: '1998', published_date: '1998-07-03', journal: 'Tides', publisher: 'Coast Press' }
+    const entries = [...PREVIEW.entries, entry(5, 'Estuaries', { fields })]
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
+    const view = mount(CitationImport)
+    await choose(view, 'refs.ris')
+    const filter = view.get('input[type="search"]')
+    for (const term of ['Coast Press', 'Tides', '1998-07-03']) {
+      await filter.setValue(term)
+      expect(view.findAll('[data-citation-import-entry]')).toHaveLength(1)
+      expect(view.get('[data-citation-import-entry="5"]').text()).toContain('Estuaries')
+    }
+    await view.get('[data-citation-only]').trigger('click')
+    expect(view.get('[data-citation-import-run]').text()).toBe('Import 1 entry')
+  })
+
+  it('folds case like other name filters and keeps focus after selecting only the matches', async () => {
+    const entries = [...PREVIEW.entries, entry(5, 'Große Straße')]
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
+    const view = mount(CitationImport, { attachTo: document.body })
+    await choose(view)
+    const filter = view.get('input[type="search"]')
+    await filter.setValue('GROSSE STRASSE')
+    expect(view.findAll('[data-citation-import-entry]').map(row => row.attributes('data-citation-import-entry'))).toEqual(['5'])
+    expect(view.get('.prks-scope-line').text()).toMatch(/1\D+4/)
+    const only = view.get<HTMLButtonElement>('[data-citation-only]')
+    only.element.focus()
+    await only.trigger('click')
+    expect(view.find('[data-citation-only]').exists()).toBe(false)
+    expect(document.activeElement).toBe(filter.element)
+    expect(view.get('[data-citation-import-run]').text()).toBe('Import 1 entry')
+    const hidden = view.get('.prks-citation-import__actions [role="status"]')
+    expect(hidden.text()).toBe('')
+    await view.get('[data-citation-import-entry="5"] input').setValue(false)
+    await filter.setValue('three')
+    expect(view.get('.prks-citation-import__actions [role="status"]').element).toBe(hidden.element)
+    expect(hidden.text()).toBe('')
+    await view.get('[data-citation-import-entry="3"] input').setValue(true)
+    await filter.setValue('one')
+    expect(view.get('.prks-citation-import__actions [role="status"]').element).toBe(hidden.element)
+    expect(hidden.text()).toBe('1 selected outside this search')
+    view.unmount()
+  })
+
+  it('filters the preview without changing hidden choices or including duplicates', async () => {
+    const entries = [...PREVIEW.entries, entry(5, 'More', { fields: { title: 'More', author_text: 'Rae Cook', year: '1998' } })]
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, { ...PREVIEW, entries })))
+    const view = mount(CitationImport)
+    await choose(view)
+    const filter = view.get('input[type="search"]')
+    await filter.setValue('o')
+    expect(view.text()).toContain('1 selected outside this search')
+    await view.get('[data-citation-import-all]').setValue(false)
+    expect(view.get('[data-citation-import-run]').text()).toBe('Import 1 entry')
+    await filter.setValue('  COOK ')
+    expect(view.findAll('[data-citation-import-entry]')).toHaveLength(1)
+    await view.get('[data-citation-only]').trigger('click')
+    await filter.setValue('not here')
+    expect(view.text()).toContain('No results found')
+    await filter.trigger('keydown', { key: 'Escape' })
+    const boxes = view.findAll('[data-citation-import-entry] input')
+    expect(boxes.map(box => (box.element as HTMLInputElement).checked)).toEqual([false, false, false, true])
+    await filter.setValue('1998')
+    await choose(view, 'other.bib')
+    expect((view.get('input[type="search"]').element as HTMLInputElement).value).toBe('')
+  })
+
   it('previews a file, keeps duplicates out, and imports the chosen entries', async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => url === '/api/works/import-preview'
       ? answer(200, PREVIEW)

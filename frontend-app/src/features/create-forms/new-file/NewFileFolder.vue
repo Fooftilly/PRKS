@@ -13,10 +13,10 @@ const state = useNewFileState()
 
 const rows = ref<ParentOption<FolderRow>[]>([])
 
-function rowLabel(folder: FolderRow, all: readonly FolderRow[]): string {
-  const label = runtime().prksFolderRowLabel
-  if (typeof label === 'function') return label(folder, all as FolderRow[])
-  return String(folder.title || folder.id)
+function rowLabeler(all: readonly FolderRow[]): (folder: FolderRow) => string {
+  const labeler = runtime().prksFolderRowLabeler
+  if (typeof labeler === 'function') return labeler(all as FolderRow[])
+  return (folder) => String(folder.title || folder.id)
 }
 
 function render(): void {
@@ -44,7 +44,7 @@ function choose(id: string, label: string, isDefault: boolean): void {
 
 function pick(row: ParentOption<FolderRow>): void {
   const id = row.item.id
-  choose(id, id ? rowLabel(row.item, state.folders.value) : row.name, !id)
+  choose(id, id ? rowLabeler(state.folders.value)(row.item) : row.name, !id)
   combobox.hide()
 }
 
@@ -92,7 +92,7 @@ function onBlur(): void {
 
 /** Shows `folderId`, or the default destination when it is empty. */
 function applyFolder(folderId: string): void {
-  const choice = folderChoiceFor(folderId, state.folders.value, (folder) => rowLabel(folder, state.folders.value))
+  const choice = folderChoiceFor(folderId, state.folders.value, rowLabeler(state.folders.value))
   choose(choice.id, choice.label, choice.isDefault)
 }
 
@@ -183,7 +183,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
             v-for="row in rows"
             :key="row.item.id"
             class="result-item"
-            @mousedown.prevent="pick(row)"
+            @mousedown.left.prevent="pick(row)"
           >
             <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
           </div>

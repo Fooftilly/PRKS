@@ -15,7 +15,7 @@ import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInitialField
 
 interface FolderWindow {
   fetchFolders?: () => Promise<FolderTitleRow[] | null>
-  prksFolderRowLabel?: (folder: FolderTitleRow, all: FolderTitleRow[]) => string
+  prksFolderRowLabeler?: (all: FolderTitleRow[]) => (folder: FolderTitleRow) => string
   createFolder?: (title: string, description: string, options: { parent_id: string | null }) => Promise<string>
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
@@ -52,10 +52,10 @@ function readDraft(): FolderDraft {
   }
 }
 
-function rowLabel(folder: FolderTitleRow): string {
-  const label = runtime().prksFolderRowLabel
-  if (typeof label === 'function') return label(folder, folders)
-  return String(folder.title || t('createForms.folder.fallbackName'))
+function rowLabeler(): (folder: FolderTitleRow) => string {
+  const labeler = runtime().prksFolderRowLabeler
+  if (typeof labeler === 'function') return labeler(folders)
+  return (folder) => String(folder.title || t('createForms.folder.fallbackName'))
 }
 
 function applyChrome(): void {
@@ -137,7 +137,7 @@ function onParentBlur(): void {
 
 function pickParent(row: ParentOption<FolderTitleRow>): void {
   setFieldValue('folder-parent-id', String(row.item.id || ''))
-  setFieldValue('folder-parent-search', rowLabel(row.item))
+  setFieldValue('folder-parent-search', rowLabeler()(row.item))
   parentError.value = null
   hideParentNow()
   applyChrome()
@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
             v-for="row in parentRows"
             :key="row.item.id"
             class="result-item"
-            @mousedown.prevent="pickParent(row)"
+            @mousedown.left.prevent="pickParent(row)"
           >
             <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
           </div>

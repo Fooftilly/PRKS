@@ -1,10 +1,11 @@
 {
   "title": "Merge into another file",
+  "pickSource": "Merge {{file}} into…",
   "intro": "Merge {{file}} into another file. Its Versions, PDFs, annotations, tags, people and citations move there, and this file goes away. Links to it open the file you keep.",
   "thisFile": "this file",
   "theTarget": "the target",
   "keep": "File to keep",
-  "search": "Search file…",
+  "search": "Title, author, year or ID…",
   "noResults": "No results found",
   "reading": "Reading what the merge would change…",
   "goesAway": "Goes away",
