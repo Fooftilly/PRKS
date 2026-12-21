@@ -208,7 +208,6 @@ onBeforeUnmount(() => controller?.abort())
   align-items: center;
   gap: var(--space-xs) var(--space-sm);
   padding: var(--space-sm);
-  min-height: 44px;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -270,6 +269,9 @@ onBeforeUnmount(() => controller?.abort())
 }
 
 @media (any-pointer: coarse), (max-width: 900px) {
+  .prks-metadata-lookup__choice {
+    min-height: 44px;
+  }
   .prks-metadata-lookup :deep(.prks-btn) {
     min-height: 44px;
     white-space: normal;
