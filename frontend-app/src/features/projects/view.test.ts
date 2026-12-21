@@ -8,11 +8,13 @@ import {
   clashedFields,
   linkTargetHref,
   matchesProject,
+  matchesProjectLink,
   movedOrder,
   projectLinkGroups,
   targetTypeLabel,
   projectSummaryMeta,
   questionForest,
+  rankProjects,
 } from './view'
 
 function question(id: string, order: number, extra: Partial<ProjectQuestion> = {}): ProjectQuestion {
@@ -48,6 +50,28 @@ function link(id: string, extra: Partial<ProjectLink> = {}): ProjectLink {
 }
 
 describe('Research Project view helpers', () => {
+  it('searches linked titles, types, locations and notes without exposing internal IDs', () => {
+    const record = link('RL-secret', { locator: 'p. 108', note: 'Été in Berlin' })
+    for (const query of ['moralia', 'WORK', '108', ' BERLIN ', '']) expect(matchesProjectLink(record, query)).toBe(true)
+    expect(matchesProjectLink(record, 'RL-secret')).toBe(false)
+  })
+
+  it('searches the PDF page a linked Passage shows', () => {
+    const passage = (labels: [string, string], end = 107) => link('RL-p', {
+      target: {
+        type: 'passage', id: 'PA-1', label: 'Quote', kind: null, project_id: null, project_title: null,
+        passage: {
+          work_id: 'W-1', work_title: 'Work', quote: 'Quote', page_index_start: 107, page_index_end: end,
+          page_label_start: labels[0], page_label_end: labels[1],
+        },
+      },
+    } as Partial<ProjectLink>)
+    expect(matchesProjectLink(passage(['ix', 'ix']), '108')).toBe(true)
+    expect(matchesProjectLink(passage(['', '']), '108')).toBe(true)
+    expect(matchesProjectLink(passage(['', ''], 109), '110')).toBe(true)
+    expect(matchesProjectLink(passage(['ix', 'ix']), '109')).toBe(false)
+  })
+
   it('nests subquestions under their parent and splits root kinds', () => {
     const forest = questionForest({
       questions: [
@@ -157,5 +181,17 @@ describe('Research Project view helpers', () => {
     expect(matchesProject(summary, 'Kant')).toBe(false)
     expect(matchesProject({ ...summary, purpose: 'Adorno\n  on Beethoven' }, 'adorno on  beethoven')).toBe(true)
     expect(projectSummaryMeta(summary)).toEqual(['Active', '2 questions', '1 open problem'])
+  })
+
+  it('ranks title hits above purpose hits and keeps directory order within each group', () => {
+    const rows = [
+      { id: '1', title: 'Methods', purpose: 'Tides' },
+      { id: '2', title: 'Rising tides' },
+      { id: '3', title: 'Tides at dawn' },
+      { id: '4', title: 'TIDES' },
+      { id: '5', title: 'Rising tides again' },
+    ]
+    expect(rankProjects([...rows], ' tides ').map(row => row.id)).toEqual(['4', '3', '2', '5', '1'])
+    expect(rankProjects([...rows], '').map(row => row.id)).toEqual(['1', '2', '3', '4', '5'])
   })
 })

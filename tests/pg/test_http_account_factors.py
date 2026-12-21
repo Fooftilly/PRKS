@@ -23,6 +23,7 @@ from tests.software_authenticator import SoftwareAuthenticator, b64url
 
 PASSKEYS = "/api/account/passkeys"
 STEP_UP = "/api/account/step-up"
+NOTICES = "/api/account/notices"
 MEMBERS = "/api/members"
 
 
@@ -251,13 +252,23 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
 
     def test_changes_need_a_step_up_and_a_rename_does_not(self) -> None:
         self.expire_step_up()
+        (holder,) = self.run_sql("SELECT DISTINCT user_id, library_id FROM prks.sessions")
         passkey_id = self.send("GET", PASSKEYS).body["passkeys"][0]["id"]
-        for method, path, body in (("POST", PASSKEYS + "/options", {"name": None}),
-                                   ("POST", "/api/account/recovery-codes", {"replaces": None}),
-                                   ("DELETE", f"{PASSKEYS}/{passkey_id}", None)):
+        for method, path, body, event in (
+                ("POST", PASSKEYS + "/options", {"name": None}, "access.refused"),
+                ("POST", "/api/account/recovery-codes", {"replaces": None}, "auth.recovery_codes"),
+                ("DELETE", f"{PASSKEYS}/{passkey_id}", None, "auth.passkey_remove")):
             with self.subTest(method=method, path=path):
-                res = self.send(method, path, body)
+                # The security logger stops propagating once a setup attaches its file.
+                with self.assertLogs("prks.security", level="INFO") as captured:
+                    res = self.send(method, path, body)
                 self.assertEqual((res.status, res.body), (403, {"error": "step_up_required"}))
+                lines = [json.loads(record.getMessage()) for record in captured.records]
+                self.assertEqual([(e["event"], e["outcome"], e.get("reason"), e.get("actor"), e.get("library"))
+                                  for e in lines],
+                                 [("access.granted", "success", "read_library", str(holder["user_id"]),
+                                   str(holder["library_id"])),
+                                  (event, "refused", "step_up_required", str(holder["user_id"]), str(holder["library_id"]))])
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{passkey_id}", {"name": "Laptop"}).status, 200)
         encoded = "".join(f"%{ord(c):02X}" for c in passkey_id)
         self.assertEqual(self.send("PATCH", f"{PASSKEYS}/{encoded}", {"name": "Desk"}).body["name"], "Desk")
@@ -287,12 +298,45 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         cross = self.call("POST", STEP_UP + "/options", cookies=self.cookies, origin="https://evil.example")
         self.assertEqual((cross.status, cross.body), (403, {"error": "origin_not_allowed"}))
 
+    def test_the_sign_in_answer_shows_the_notices_and_the_reader_dismisses_them(self) -> None:
+        self.assertEqual(self.send("GET", NOTICES).body, {"notices": []})
+        refused = self.sign_in_password(password="not the passphrase")
+        self.assertEqual(refused.status, 401)
+        signed_in = self.sign_in()
+        self.assertEqual(signed_in.status, 200, signed_in.raw)
+        notices = signed_in.body["notices"]
+        self.assertEqual([(n["kind"], n["count"]) for n in notices["notices"]], [("sign_in_failed", 1)])
+        self.assertTrue(notices["notices"][0]["last_at"].endswith("+00:00"))
+        cookies = {"prks_session": signed_in.cookies["prks_session"]["value"]}
+        listed = self.send("GET", NOTICES, cookies=cookies).body
+        # The sign-in from a new browser of this used account is a notice too, written after the answer read.
+        self.assertEqual({n["kind"] for n in listed["notices"]}, {"sign_in_failed", "new_device"})
+        shown = [n["version"] for n in notices["notices"]]
+        dismissed = self.send("POST", NOTICES + "/dismiss", {"versions": shown}, cookies=cookies)
+        self.assertEqual((dismissed.status, dismissed.body), (200, {"dismissed": 1}))
+        self.assertEqual([n["kind"] for n in self.send("GET", NOTICES, cookies=cookies).body["notices"]],
+                         ["new_device"])
+
+    def test_a_dismissal_needs_a_short_list_of_versions(self) -> None:
+        for body in ({}, {"versions": 1}, {"versions": ["1"]}, {"versions": [True]}, {"versions": [1.5]},
+                     {"versions": [0]}, {"versions": [2 ** 53]}, {"versions": list(range(1, 11))}, []):
+            with self.subTest(body=body):
+                res = self.send("POST", NOTICES + "/dismiss", body)
+                self.assertEqual((res.status, res.body), (400, {"error": "invalid_request"}))
+        self.assertEqual(self.call("GET", NOTICES).status, 401)
+        self.assertEqual(self.send("PUT", NOTICES, {}).header("Allow"), ["GET"])
+        self.assertEqual(self.send("POST", NOTICES + "/dismiss", {"versions": []}).body, {"dismissed": 0})
+        cross = self.call("POST", NOTICES + "/dismiss", body={"versions": [1]}, cookies=self.cookies,
+                          origin="https://evil.example")
+        self.assertEqual((cross.status, cross.body), (403, {"error": "origin_not_allowed"}))
+
 
 class LoopbackAccountFactorsTests(HttpAuthTestCase):
     def test_loopback_owner_mode_has_no_passkeys_and_no_step_up(self) -> None:
         self.serve(self.settings(AuthMode.LOOPBACK_OWNER))
         self.assertEqual(self.call("GET", PASSKEYS).status, 404)
         self.assertEqual(self.call("POST", STEP_UP + "/options").status, 404)
+        self.assertEqual(self.call("GET", NOTICES).status, 404)
         res = self.call("GET", "/api/backups/download?token=" + "0" * 32)
         self.assertEqual(res.status, 404)
         self.assertEqual(res.body.get("reason"), "unknown_token")

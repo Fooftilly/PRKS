@@ -39,7 +39,7 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any, LiteralString, Optional
 
@@ -47,16 +47,19 @@ import psycopg
 
 from backend.db.database import Database
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.db.errors import map_database_error
+from backend.db.errors import DatabaseError, failure_reason, map_database_error
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.maintenance import backup, restore
+from backend.domain.maintenance import backup, restore, staged
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.format import BACKUP_EXTENSION
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.version import PRKS_VERSION
 from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
+from backend.jobs.queue import LeaseLost
 from backend.jobs.runner import JobRun
 from backend.storage.file_lock import ExclusiveFileLock, LockBusy, LockUnavailable
 from backend.runtime.log_safety import safe_error_type
@@ -65,8 +68,10 @@ from backend.storage.objects import StorageBackend
 
 BACKUP_KIND = "backup.create"
 RECOVER_EVERY = timedelta(minutes=1)
-ARCHIVE_DIRNAME = os.path.join(".prks-maintenance", "backups")
-RESTORE_DIRNAME = os.path.join(".prks-maintenance", "restore")
+ARCHIVE_LIFETIME = timedelta(hours=24)
+MAINTENANCE_DIRNAME = ".prks-maintenance"
+ARCHIVE_DIRNAME = os.path.join(MAINTENANCE_DIRNAME, "backups")
+RESTORE_DIRNAME = os.path.join(MAINTENANCE_DIRNAME, "restore")
 _COPY_SUFFIX = ".upload"
 _COPY_CHUNK = 1024 * 1024
 
@@ -74,7 +79,10 @@ LOGGER = logging.getLogger("prks.maintenance")
 
 _ARCHIVE_NAME_RE = re.compile(r"^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
                               + re.escape(BACKUP_EXTENSION) + r"$")
-_RUN_STATE_SQL: LiteralString = "SELECT state FROM prks.backup_runs WHERE id = %s"
+_RUN_STATE_SQL: LiteralString = (
+    "SELECT state, finished_at <= now() - make_interval(secs => %(lifetime)s) AS expired"
+    " FROM prks.backup_runs WHERE id = %(run_id)s"
+)
 _REQUEST_LOCK_SQL: LiteralString = "SELECT pg_advisory_xact_lock(hashtextextended('prks.backup_request:' || %s, 0))"
 _ACTIVE_BACKUP_SQL: LiteralString = (
     "SELECT 1 FROM prks.jobs WHERE library_id = %(library_id)s AND kind = %(kind)s"
@@ -88,7 +96,8 @@ _JOB_STATUS_SQL: LiteralString = (
     "SELECT state, progress FROM prks.jobs WHERE library_id = %(library_id)s AND id = %(job_id)s"
 )
 _LIBRARY_RUN_STATE_SQL: LiteralString = (
-    "SELECT state FROM prks.backup_runs WHERE library_id = %(library_id)s AND id = %(run_id)s"
+    "SELECT state, finished_at <= now() - make_interval(secs => %(lifetime)s) AS expired"
+    " FROM prks.backup_runs WHERE library_id = %(library_id)s AND id = %(run_id)s"
 )
 
 
@@ -134,7 +143,8 @@ def private_copy(path: str, root: str) -> Iterator[str]:
     so :func:`prune_restore_copies` removes only the copies of a process that
     died before its own cleanup. Raises :class:`CopyFailed` when the copy
     cannot be made (a full disk, a permission, a lock refusal), with any
-    partial copy removed; errors from the body pass through unchanged.
+    partial copy removed; errors from the body pass through unchanged, and a
+    copy that cannot be removed on exit is logged, never raised.
     """
     try:
         target = os.path.join(restore_dir(root), f"{uuid.uuid4()}{_COPY_SUFFIX}")
@@ -151,10 +161,19 @@ def private_copy(path: str, root: str) -> Iterator[str]:
                 raise CopyFailed(_copy_reason(exc)) from exc
             yield target
         finally:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(target)
+            _remove_copy(target)
     finally:
         lock.release()
+
+
+def _remove_copy(target: str) -> None:
+    # The restore may have committed, so a copy left behind never changes its outcome; the next sweep removes it.
+    try:
+        os.unlink(target)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        LOGGER.warning("restore_copy_remove_failed error_type=%s", safe_error_type(exc))
 
 
 @contextlib.contextmanager
@@ -166,13 +185,16 @@ def held_staged(path: str, root: str) -> Iterator[str]:
     sent again without a new copy. The file is locked before it moves and
     until it is back, so :func:`prune_restore_copies` leaves it alone and a
     second restore of the same token is refused. Raises :class:`CopyFailed`
-    when the file cannot be locked or moved. An error from the body passes
+    when the file cannot be locked (``lock_busy`` while a sweep or another
+    restore holds it) or moved. An error from the body passes
     through unchanged, unless the file cannot move back: then
     :class:`StagedLost` replaces it, caused by it.
     """
     try:
         lock = ExclusiveFileLock.acquire(path, create=False)
-    except (LockBusy, LockUnavailable) as exc:
+    except LockBusy as exc:
+        raise CopyFailed("lock_busy") from exc
+    except LockUnavailable as exc:
         raise CopyFailed(_copy_reason(exc)) from exc
     try:
         try:
@@ -216,21 +238,30 @@ def prune_restore_copies(root: str) -> int:
     """Delete private restore copies whose restoring process is gone (no one holds their lock)."""
     directory = os.path.join(root, RESTORE_DIRNAME)
     removed = 0
+    failures = staged.SweepFailures("restore_copies")
     names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
     for name in names:
         if not name.endswith(_COPY_SUFFIX):
             continue
         path = os.path.join(directory, name)
         try:
-            lock = ExclusiveFileLock.acquire(path)
-        except (LockBusy, LockUnavailable):
-            continue  # a live restore holds it, or it is not a regular file
+            lock = ExclusiveFileLock.acquire(path, create=False)
+        except LockBusy:
+            continue  # a live restore holds it
+        except LockUnavailable as exc:
+            if exc.reason != "lock_file_missing":
+                failures.add(exc)
+            continue
         try:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(path)
-                removed += 1
+            os.unlink(path)
+            removed += 1
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            failures.add(exc)
         finally:
             lock.release()
+    failures.report()
     return removed
 
 
@@ -249,8 +280,7 @@ def request_backup(db: Database, ctx: RequestContext) -> Optional[uuid.UUID]:
         if scope.execute(_ACTIVE_BACKUP_SQL, {"kind": BACKUP_KIND}).fetchone() is not None:
             return None
         key = f"backup:{scope.library_id}"
-        return queue.enqueue_library_job(scope, BACKUP_KIND, dedupe_key=key, singleton_key=key, max_attempts=1,
-                                         created_by=ctx.user_id)
+        return queue.enqueue_library_job(scope, BACKUP_KIND, dedupe_key=key, singleton_key=key, max_attempts=1)
 
     return library_command(db, ctx, Capability.ADMIN_LIBRARY, enqueue)
 
@@ -276,18 +306,20 @@ def backup_job_status(db: Database, ctx: RequestContext,
 
 
 def published_archive(db: Database, ctx: RequestContext, root: str, run_id: uuid.UUID) -> Optional[str]:
-    """The archive of a ``published`` backup run of the actor's Library, or None."""
+    """The archive of a ``published`` backup run of the actor's Library younger than :data:`ARCHIVE_LIFETIME`, or None."""
     row = library_query(db, ctx, lambda scope: scope.execute(
-        _LIBRARY_RUN_STATE_SQL, {"run_id": run_id}).fetchone(), capability=Capability.ADMIN_LIBRARY)
-    if row is None or row["state"] != "published":
+        _LIBRARY_RUN_STATE_SQL, {"run_id": run_id, "lifetime": ARCHIVE_LIFETIME.total_seconds()}).fetchone(),
+        capability=Capability.ADMIN_LIBRARY)
+    if row is None or row["state"] != "published" or row["expired"]:
         return None
     path = os.path.join(archive_dir(root), f"{run_id}{BACKUP_EXTENSION}")
-    return path if os.path.isfile(path) else None
+    return path if staged.regular_file(path) else None
 
 
 def prune_archives(conninfo: str, directory: str) -> int:
-    """Delete archive files whose backup run is not ``published`` (failed, crashed or unknown)."""
+    """Delete archive files whose backup run is not ``published`` (failed, crashed or unknown) or is past :data:`ARCHIVE_LIFETIME`."""
     removed = 0
+    failures = staged.SweepFailures("archives")
     names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
     with maintenance_connection(conninfo) as conn:
         for name in names:
@@ -295,14 +327,18 @@ def prune_archives(conninfo: str, directory: str) -> int:
             if match is None:
                 continue
             with conn.transaction(), enter_instance_scope(conn, InstanceScope.BACKUP):
-                row = conn.execute(_RUN_STATE_SQL, (uuid.UUID(match.group(1)),)).fetchone()
-            if row is not None and row[0] in ("running", "published"):
+                row = conn.execute(_RUN_STATE_SQL, {"run_id": uuid.UUID(match.group(1)),
+                                                    "lifetime": ARCHIVE_LIFETIME.total_seconds()}).fetchone()
+            if row is not None and (row[0] == "running" or (row[0] == "published" and not row[1])):
                 continue
             try:
                 os.unlink(os.path.join(directory, name))
                 removed += 1
             except FileNotFoundError:
                 pass
+            except OSError as exc:
+                failures.add(exc)
+    failures.report()
     return removed
 
 
@@ -311,9 +347,19 @@ def recover_now(conninfo: str, root: Optional[str] = None) -> restore.Recovered:
     with maintenance_connection(conninfo) as conn:
         recovered = restore.recover(conn)
     if root is not None:
-        prune_archives(conninfo, archive_dir(root))
-        prune_restore_copies(root)
+        _sweep("restore_copies", lambda: prune_restore_copies(root))
+        _sweep("staged", lambda: staged.prune_staged(root))
+        # Last, so a database error here comes after the file sweeps.
+        _sweep("archives", lambda: prune_archives(conninfo, archive_dir(root)))
     return recovered
+
+
+def _sweep(name: str, prune: Callable[[], int]) -> None:
+    # A directory that cannot be listed must not keep the files of the others.
+    try:
+        prune()
+    except OSError as exc:
+        LOGGER.warning("maintenance_sweep_failed sweep=%s error_type=%s", name, safe_error_type(exc))
 
 
 class BackupMaintenance:
@@ -331,18 +377,36 @@ class BackupMaintenance:
         library_id = run.job.library_id
         if library_id is None:
             raise ValueError("backup.create is a Library job")
-        run.context()  # the lease is still this worker's
+        originator = run.job.created_by
+        if originator is None:
+            raise ValueError("backup.create acts for the account that asked for it")
+        try:
+            run.context()  # the lease is still this worker's
+        except LeaseLost:
+            raise  # another worker holds the job: this one made no attempt
+        except Exception as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc), actor=originator,
+                                   library=library_id)
+            raise
 
         def beat() -> None:
             run.heartbeat()
 
-        originator = run.job.created_by
-        if originator is None:
-            raise ValueError("backup.create acts for the account that asked for it")
         hooks = {phase: beat for phase in (backup.PHASE_LOCKED, backup.PHASE_SNAPSHOT,
                                            backup.PHASE_OBJECTS, backup.PHASE_VERIFY)}
-        result = backup.write_backup(run.db.config.conninfo, self.storage, library_id, archive_dir(self.root),
-                                     prks_version=PRKS_VERSION, originator=originator, hooks=hooks)
+        try:
+            result = backup.write_backup(run.db.config.conninfo, self.storage, library_id, archive_dir(self.root),
+                                         prks_version=PRKS_VERSION, originator=originator, hooks=hooks)
+        except backup.BackupFailed as exc:
+            outcome = Outcome.REFUSED if exc.reason == "originator_refused" else Outcome.FAILURE
+            security_events.record(Event.BACKUP_CREATE, outcome, reason=exc.reason, actor=originator,
+                                   library=library_id)
+            raise
+        except Exception as exc:
+            security_events.record(Event.BACKUP_CREATE, Outcome.FAILURE, reason=failure_reason(exc), actor=originator,
+                                   library=library_id)
+            raise
+        security_events.record(Event.BACKUP_CREATE, Outcome.SUCCESS, actor=originator, library=library_id)
         run.heartbeat({"backup_run": str(result.run_id), "archive_bytes": result.size})
 
     def tick(self, db: Database) -> None:

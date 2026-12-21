@@ -27,10 +27,12 @@ from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
 from backend.db.database import Database, Transaction
-from backend.db.errors import DatabaseError
+from backend.db.errors import DatabaseError, privilege_refused
 from backend.db.migrate import SCHEMA_DIR, AppliedFile, MigrationError, load_schema_files, plan
 from backend.domain.identity.root_pairing import SETUP_READY
 from backend.storage.errors import StorageRootError
+from backend.runtime import security_events
+from backend.runtime.security_events import Event, Outcome
 from backend.storage.root_marker import StartState, binding_refusal, read_marker
 
 LOGGER = logging.getLogger(__name__)
@@ -39,6 +41,7 @@ LOGGER = logging.getLogger(__name__)
 # Both bounds together stay within it: the wait for a pooled connection
 # while every connection is busy, then the statements.
 PROBE_BORROW_TIMEOUT_S = 1.0
+PRIVILEGE_REFUSED = "database_privilege"  # the control.refused reason of the start checks too
 PROBE_STATEMENT_TIMEOUT_MS = 2000
 
 _INSTANCE = (
@@ -75,14 +78,16 @@ class PostgresReadiness:
                     LOGGER.info("readiness_ready")
                 else:
                     LOGGER.warning("readiness_not_ready reason=%s", reason)
+                if reason == PRIVILEGE_REFUSED:  # once per refusal, not on every probe
+                    security_events.record(Event.CONTROL_REFUSED, Outcome.REFUSED, reason=PRIVILEGE_REFUSED)
                 self._last_reason = reason
         return reason is None
 
     def not_ready_reason(self) -> Optional[str]:
         try:
             state = self._db.query(self._read_state, borrow_timeout=PROBE_BORROW_TIMEOUT_S)
-        except DatabaseError:
-            return "database_unavailable"
+        except DatabaseError as exc:
+            return PRIVILEGE_REFUSED if privilege_refused(exc) else "database_unavailable"
         if state is None:
             return "setup_pending"
         row, applied = state

@@ -3,6 +3,7 @@
   "saveAs": "Save the open tabs and panes as",
   "namePlaceholder": "e.g. Thesis, Chapter 3",
   "save": "Save workspace",
+  "find": "Find saved workspaces",
   "saved": "Saved workspaces",
   "savedOpen": "Saved workspaces (open: {{name}})",
   "allArchived": "Every saved workspace is archived. Restore one below, or name the layout you have open.",

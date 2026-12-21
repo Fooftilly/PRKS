@@ -44,7 +44,9 @@ from backend.pdf.pdf_annotations import WorkAnnotationError
 from backend.pdf.work_pdf_replace import stale_materialization_body
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Body, Outcome, route
-from backend.web.upload_body import MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, pdf_content_length
+from backend.web.upload_body import (
+    MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, pdf_content_length,
+)
 
 
 
@@ -168,6 +170,8 @@ def post_pdf(req: Request) -> Response:
         return json_response(req, 408, {"error": "The PDF upload stalled or was too slow; send it again.",
                                         "code": "PDF_UPLOAD_TIMEOUT"})
     except PdfBodyRefused as refused:
+        if refused.reason == "too_large":
+            body_refused(req, "request_too_large")
         status, code, message = _PDF_BODY_REFUSALS[refused.reason]
         return json_response(req, status, {"error": message, "code": code})
     except LookupError:

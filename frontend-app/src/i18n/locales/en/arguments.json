@@ -39,6 +39,7 @@
     }
   },
   "detail": {
+    "sectionCount": "{{section}} {{count}}",
     "unavailable": "Argument or Stance not available offline",
     "notFound": "Argument not found.",
     "back": "Back to Arguments & Stances",
