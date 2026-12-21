@@ -41,13 +41,15 @@ import uuid
 from types import TracebackType
 from typing import Any, Awaitable, Callable, Iterator, Optional
 
+import h11
 import uvicorn
-from uvicorn.protocols.http.h11_impl import H11Protocol
+from uvicorn.protocols.http.h11_impl import STATUS_PHRASES, H11Protocol
 
 from backend.web.app import App
-from backend.web.dispatch import HSTS_VALUE, SECURITY_HEADERS, begin, dispatch, finalize, finish
+from backend.web.dispatch import HSTS_VALUE, begin, dispatch, finalize, finish, security_headers
 from backend.web.http import Headers, Request, Response, error_response
-from backend.web.settings import server_tls_context
+from backend.runtime.credential_expiry import SERVED_CERTIFICATE
+from backend.web.settings import served_tls_context
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 
 LOGGER = logging.getLogger(__name__)
@@ -92,6 +94,8 @@ QUEUE_PER_THREAD = 8
 #: receiver keeps watching for a disconnect (see :class:`_Receiver`).
 QUEUED_BODY_BYTES = 65536
 _BUSY_BODY = b'{"error":"server_busy"}'
+_FAILED_BODY = b'{"error":"internal_error"}'
+_JSON = b"application/json; charset=utf-8"
 
 _DROPPED_RESPONSE_HEADERS = frozenset({b"server", b"date"})
 #: Uvicorn loggers that log request data at TRACE (below DEBUG).
@@ -448,6 +452,23 @@ class PrksAsgiApp:
         if self._admitted >= self._max_admitted:
             await _send_busy(send, https=scope.get("scheme") == "https")
             return
+        started = False
+        failed = False
+
+        async def tracked(message: Message) -> None:
+            nonlocal started
+            if failed:  # a request thread that outlived its task must not start a second answer
+                raise BrokenPipeError("the request already failed")
+            started = True
+            await send(message)
+
+        async def answer_failure() -> None:
+            # Uvicorn's own 500 for a request that ends before its answer is bare.
+            nonlocal failed
+            if not started:
+                failed = True
+                await _send_own_answer(send, 500, _FAILED_BODY, https=scope.get("scheme") == "https")
+
         self._admitted += 1
         # The receiver starts before the wait for a thread, so a client that
         # leaves while queued is seen (Uvicorn reports it only via receive())
@@ -455,15 +476,21 @@ class PrksAsgiApp:
         # wait in the receiver's queue meanwhile; none is lost.
         receiver = _Receiver(receive)
         watch = asyncio.ensure_future(receiver.run())
+        acquired = False
         try:
-            acquired = await self._acquire_unless_disconnected(receiver)
-            if not acquired:
-                return
-            receiver.start_serving()
             try:
-                await self._serve(scope, receiver, send)
+                acquired = await self._acquire_unless_disconnected(receiver)
+                if not acquired:
+                    return  # the client left while queued: nobody to answer
+                receiver.start_serving()
+                await self._serve(scope, receiver, tracked)
+            except BaseException:  # a stop past its grace, queued or running, or a thread that cannot start
+                await answer_failure()
+                raise
             finally:
-                self._slots.release()
+                if acquired:
+                    self._slots.release()
+            await answer_failure()
         finally:
             self._admitted -= 1
             watch.cancel()
@@ -512,53 +539,65 @@ class PrksAsgiApp:
         request: Optional[Request] = None
         response: Optional[Response] = None
         try:
-            request = _request(scope, self._server.prks_app, bridge, receiver)
-            begin(request)
             try:
-                response = _head_refusal(request, str(scope.get("http_version", "1.1"))) or dispatch(request)
-                finalize(request, response)
-                _Sender(bridge, send, receiver).respond(response, head_only=request.method == "HEAD")
-            finally:
+                request = _request(scope, self._server.prks_app, bridge, receiver)
+                begin(request)
                 try:
+                    response = _head_refusal(request, str(scope.get("http_version", "1.1"))) or dispatch(request)
+                    finalize(request, response)
+                    _Sender(bridge, send, receiver).respond(response, head_only=request.method == "HEAD")
+                finally:
                     if response is not None and response.cleanup is not None:
                         response.cleanup()
-                finally:
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as exc:  # logged metadata-only, still in the request's scope; the connection closes
+                LOGGER.error(
+                    "http_request_failed error_type=%s request_id=%s",
+                    safe_error_type(exc),
+                    safe_log_id(request.request_id if request is not None else ""),
+                )
+            finally:
+                if request is not None:
                     finish(request)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        except Exception as exc:  # logged metadata-only; the connection closes
-            LOGGER.error(
-                "http_request_failed error_type=%s request_id=%s",
-                safe_error_type(exc),
-                safe_log_id(request.request_id if request is not None else ""),
-            )
         finally:
             with contextlib.suppress(RuntimeError):  # the loop has closed
                 loop.call_soon_threadsafe(_resolve, done)
 
 
-async def _send_busy(send: Send, *, https: bool) -> None:
-    """503 for a request over the wait-list bound, without starting a thread.
+def _own_answer_headers(content_type: bytes, body: bytes, *, https: bool) -> list[tuple[bytes, bytes]]:
+    """Headers of an answer the server writes without ``finalize``.
 
     It carries the security headers, and HSTS over PRKS's own TLS, like every
-    other answer.
+    other answer, and closes the connection.
     """
-    LOGGER.info("request_rejected reason=server_busy")
     headers = [
-        (b"content-type", b"application/json; charset=utf-8"),
-        (b"content-length", str(len(_BUSY_BODY)).encode("ascii")),
+        (b"content-type", content_type),
+        (b"content-length", str(len(body)).encode("ascii")),
         (b"cache-control", b"no-store"),
-        (b"retry-after", b"1"),
         *(
             (name.lower().encode("ascii"), value.encode("ascii"))
-            for name, value in SECURITY_HEADERS
+            for name, value in security_headers(sandbox=True)
         ),
         (b"connection", b"close"),
     ]
     if https:
         headers.append((b"strict-transport-security", HSTS_VALUE.encode("ascii")))
-    await send({"type": "http.response.start", "status": 503, "headers": headers})
-    await send({"type": "http.response.body", "body": _BUSY_BODY, "more_body": False})
+    return headers
+
+
+async def _send_own_answer(send: Send, status: int, body: bytes, *, https: bool, retry: bool = False) -> None:
+    headers = _own_answer_headers(_JSON, body, https=https)
+    if retry:
+        headers.append((b"retry-after", b"1"))
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
+async def _send_busy(send: Send, *, https: bool) -> None:
+    """503 for a request over the wait-list bound, without starting a thread."""
+    LOGGER.info("request_rejected reason=server_busy")
+    await _send_own_answer(send, 503, _BUSY_BODY, https=https, retry=True)
 
 
 def _resolve(done: "asyncio.Future[None]") -> None:
@@ -608,6 +647,18 @@ class _HeadTimeoutH11(H11Protocol):
             self._arm_head_deadline()
         super().on_response_complete()
 
+    def send_400_response(self, msg: str) -> None:
+        """Uvicorn's answer to a request h11 cannot parse, with PRKS's headers."""
+        body = msg.encode("ascii")
+        headers = _own_answer_headers(b"text/plain; charset=utf-8", body, https=self.scheme == "https")
+        for event in (
+            h11.Response(status_code=400, headers=headers, reason=STATUS_PHRASES[400]),
+            h11.Data(data=body),
+            h11.EndOfMessage(),
+        ):
+            self.transport.write(self.conn.send(event))
+        self.transport.close()
+
     def _arm_head_deadline(self) -> None:
         self._cancel_head_deadline()
         self._head_deadline = self.loop.call_later(REQUEST_HEAD_SECONDS, self._head_late)
@@ -650,7 +701,10 @@ class UvicornServing:
     ) -> None:
         self.prks_app = prks_app
         # Built before the bind, so a certificate that fails its checks refuses here, in the caller's thread.
-        self._tls = server_tls_context(tls_cert_file, tls_key_file) if tls_cert_file and tls_key_file else None
+        self._tls: Optional[ssl.SSLContext] = None
+        if tls_cert_file and tls_key_file:
+            self._tls, chain = served_tls_context(tls_cert_file, tls_key_file)
+            SERVED_CERTIFICATE.loaded(chain)
         self._socket = socket.create_server(address, family=socket.AF_INET, backlog=128)
         self.server_address: tuple[str, int] = self._socket.getsockname()[:2]
         self._threads = threads

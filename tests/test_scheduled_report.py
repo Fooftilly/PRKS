@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import yaml
+
 from scripts.ci import github_api
 from scripts.ci import scheduled_report as report
 from scripts.ci.scheduled_report import ApiError, MutationResult
@@ -1379,6 +1381,8 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("python3 scripts/ci/scheduled_report.py failure", text)
         # Only scheduled runs: a pull request run never reaches the issue token.
         self.assertIn("github.event.workflow_run.event == 'schedule'", text)
+        workflow_run = yaml.safe_load(text)[True]["workflow_run"]
+        self.assertEqual((workflow_run["branches"], workflow_run["types"]), (["master"], ["completed"]))
         self.assertNotIn("pull_request", text.split("jobs:", 1)[0].split("on:", 1)[1].split("permissions:", 1)[0])
 
     def test_only_the_non_pull_request_report_job_holds_an_issue_token(self):
@@ -1387,7 +1391,8 @@ class WorkflowWiringTests(unittest.TestCase):
         text = self._text("mutation-testing.yml")
         jobs = dict(re.findall(r"^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)", text.split("\njobs:\n", 1)[1],
                                re.MULTILINE | re.DOTALL))
-        self.assertEqual(sorted(jobs), ["mutation", "report", "report-preview"])
+        self.assertEqual(sorted(jobs), ["mutation", "report", "report-preview", "scope"])
+        self.assertNotIn("issues:", jobs["scope"])
         self.assertNotIn("issues:", jobs["mutation"])
         self.assertNotIn("issues:", jobs["report-preview"])
         self.assertIn("issues: write", jobs["report"])
@@ -1518,10 +1523,10 @@ class WorkflowWiringTests(unittest.TestCase):
         """The weekly master run adds no trigger: pull request paths, cancellation and check names stay."""
         frozen = {
             "runtime-sbom-pilot.yml": "03a8eb20f73fda73",
-            "schemathesis-readonly-pilot.yml": "a9af023c9777bcf0",
-            "schemathesis-mutations.yml": "722db4e53e31de4c",
-            "axe-playwright-advisory.yml": "405cf3778af0d39c",
-            "visual-regression-pilot.yml": "26efd8c1e6d25e1b",
+            "schemathesis-readonly-pilot.yml": "282bbe46bc787654",
+            "schemathesis-mutations.yml": "03ad31022bd2fee8",
+            "axe-playwright-advisory.yml": "80bf868d1d51bbd9",
+            "visual-regression-pilot.yml": "6f781630742b0585",
             "static-analysis.yml": "adb2a74a12191981",
         }
         self.assertEqual(sorted(frozen), sorted({advisory.workflow for advisory in report.ADVISORIES}))
@@ -1546,7 +1551,9 @@ class WorkflowWiringTests(unittest.TestCase):
                 job = text.split("\njobs:\n", 1)[1]
                 # The same job serves every trigger: only a pull request's leniency differs.
                 self.assertNotIn("github.event_name", job)
-                self.assertIn("    services:\n      postgres:\n", job)
+                setup = job.find("        uses: ./.github/actions/postgres\n")
+                scan = job.find("scripts/ci/schemathesis_")
+                self.assertTrue(0 <= setup < scan, "PostgreSQL MUST start before the scan")
                 self.assertIn("PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres", job)
                 self.assertRegex(job, r"env:\n          PRKS_TESTING: \"1\"\n(?:.*\n)?        run: python "
                                       r"scripts/ci/schemathesis_(pilot|mutations)\.py\n")
