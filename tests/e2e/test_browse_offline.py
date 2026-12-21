@@ -237,6 +237,80 @@ class BrowseOfflineTests(unittest.TestCase):
         for width, height in sizes:
             self.assertGreaterEqual(min(width, height), 44)
 
+    def test_bulk_folder_search_prioritizes_names_and_confirms_the_full_path(self):
+        from backend.domain.organization import folder_commands
+        from backend.storage.config import StorageConfig
+        from tests.acting_context import current_context
+
+        def seed(root):
+            ids = _seed_bulk_selection(root)
+            db = open_library(StorageConfig.for_testing(root))
+            ctx = current_context()
+            folder_commands.create(db.database, ctx, "Annual marsh survey", "", None)
+            parent = folder_commands.create(db.database, ctx, "West", "", None)
+            marsh = folder_commands.create(db.database, ctx, "Marsh", "", parent)
+            folder_commands.create(db.database, ctx, "Tides", "", marsh)
+            folder_commands.create(db.database, ctx, "Marsh birds", "", None)
+            return ids
+
+        _, page, _, _ = self.start(seed)
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator(".work-card__checkbox:visible").first.check()
+        page.locator('[data-bulk-open="folder"]').click()
+        sheet = page.locator("#prks-bulk-sheet")
+        search = sheet.get_by_role("searchbox")
+        search.fill("marsh")
+        names = sheet.locator("label:visible .prks-bulk-folder-label")
+        self.assertEqual(names.all_text_contents(), ["Marsh", "Marsh birds", "Annual marsh survey", "Tides"])
+        search.press("ArrowDown")
+        self.assertTrue(sheet.get_by_role("radio").first.evaluate("el => el === document.activeElement"))
+        self.assertTrue(sheet.locator("[data-bulk-apply]").is_disabled())
+        page.keyboard.press("Space")
+        self.assertIn("West → Marsh", sheet.locator(".prks-bulk-sheet__confirm").inner_text())
+        search.fill("west → marsh → tides")
+        self.assertEqual(names.all_text_contents(), ["Tides"])
+        self.assertTrue(sheet.locator("[data-bulk-apply]").is_disabled())
+        search.fill("")
+        self.assertEqual(names.nth(1).inner_text(), "Annual marsh survey")
+
+    def test_bulk_tag_alias_focus_and_selected_review(self):
+        from backend.domain.organization import tag_commands
+        from backend.storage.config import StorageConfig
+        from tests.acting_context import current_context
+
+        def seed(root):
+            ids = _seed_bulk_selection(root)
+            db = open_library(StorageConfig.for_testing(root))
+            ctx = current_context()
+            tag_commands.create(db.database, ctx, "Annual marsh habitat survey", "#4868a0")
+            tid = tag_commands.create(db.database, ctx, "Wetlands", "#4868a0")["id"]
+            tag_commands.add_alias(db.database, ctx, tid, "Marsh habitat")
+            ids["wetlands"] = tid
+            return ids
+
+        server, page, _, _ = self.start(seed)
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator(".work-card__checkbox:visible").first.check()
+        page.locator('[data-bulk-open="tags"]').click()
+        sheet = page.locator("#prks-bulk-sheet")
+        search = sheet.get_by_role("searchbox")
+        search.fill("MARSH   habitat")
+        match = sheet.get_by_role("checkbox").first
+        self.assertEqual(match.get_attribute("value"), server.ids["wetlands"])
+        self.assertEqual(sheet.locator("label:visible [data-tag-alias]").first.inner_text(), "Marsh habitat")
+        search.press("ArrowDown")
+        page.keyboard.press("Space")
+        self.assertTrue(match.is_checked())
+        self.assertTrue(match.evaluate("el => el === document.activeElement"))
+        search.fill("annual")
+        sheet.get_by_role("checkbox").check()
+        sheet.locator("[data-bulk-review]").click()
+        self.assertEqual(sheet.get_by_role("checkbox", checked=True).count(), 2)
+        self.assertTrue(sheet.get_by_role("checkbox", name="Wetlands", exact=True).is_checked())
+        self.assertTrue(sheet.locator("[data-bulk-apply]").is_enabled())
+
     def test_bulk_choice_search_uses_cached_paths_and_keeps_checked_tags(self):
         server, page, context, _c = self.start()
         page.set_viewport_size({"width": 320, "height": 720})
