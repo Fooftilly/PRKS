@@ -85,7 +85,6 @@ export interface MessageParams {
   'arguments.form.chooseWork': never
   'arguments.form.kind': never
   'arguments.form.pages': never
-  'arguments.form.pagesPlaceholder': never
   'arguments.form.verdict': never
   'arguments.index.empty.all': never
   'arguments.index.empty.argument': never
