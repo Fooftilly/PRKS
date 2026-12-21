@@ -33,7 +33,7 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 | `PRKS_LOGIN_ADDRESS_LIMIT` | `serve` | 20 | no | Sign-in attempts per client address per window. |
 | `PRKS_LOGIN_DEVICE_LIMIT` | `serve` | 5 | no | Sign-in attempts per known sign-in device per window. |
 | `PRKS_BOOTSTRAP_TOKEN_FILE` | `admin` | unset | no | An owner-only file holding the setup token an installer chose. |
-| `PRKS_LOG_LEVEL` | `serve`, `worker` | INFO | no | Stderr log level. |
+| `PRKS_LOG_LEVEL` | `serve`, `migrate`, `worker`, `admin`, `storage`, `config` | INFO | no | Process log (stderr) level of every command. |
 | `PRKS_LOG_FILE_LEVEL` | `serve` | ERROR | no | Persistent file log level. |
 | `PRKS_LOG_RETENTION_DAYS` | `serve` | 7 | no | Rotated persistent log copies to keep, 1 to 3650. |
 | `PRKS_LOG_FILE` | `serve` | <data root>/prks-errors.log | no | Path of the rotating error log. |
@@ -52,7 +52,7 @@ Set in the host's environment, Compose `.env` or a secret file, by whoever runs 
 
 ## Compose (`.env`)
 
-Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a password or a database URL in `.env`.
+Read by `docker-compose.yml` itself; `.env.example` lists them. The `PRKS_LOG_FORWARD_*` keys are read only by the optional `compose.log-forwarding.yml` that `docs/security-events.md` (Forwarding) gives. Never put a password or a database URL in `.env`.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
@@ -67,6 +67,8 @@ Read by `docker-compose.yml` itself; `.env.example` lists them. Never put a pass
 | `PRKS_DB_URL_FILE` | ./secrets/database_url | Owner-only file with the runtime role's database URL (the prks_database_url secret, web and worker). |
 | `PRKS_PUBLISH_HOST` | 127.0.0.1 | Host address the web port is published on. |
 | `PRKS_PUBLISH_PORT` | 8080 | Host port the web port is published on. |
+| `PRKS_LOG_FORWARD_ADDRESS` | unset | Only with compose.log-forwarding.yml: host:port of the TLS syslog server that receives the service logs and the admin events. |
+| `PRKS_LOG_FORWARD_CA_FILE` | unset | Only with compose.log-forwarding.yml: host file with the CA certificate that signs the log server's certificate. |
 | `PRKS_TLS_DIR` | ./secrets/tls | Host directory with cert.pem and key.pem; web serves HTTPS from them. |
 
 ## Library (Settings)

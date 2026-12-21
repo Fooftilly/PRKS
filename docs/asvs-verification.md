@@ -15,7 +15,7 @@ and it claims no "Level 2+" and no Level 3. §2.4 gives the counts.
 | Item | Value |
 | --- | --- |
 | Standard | OWASP ASVS 5.0.0 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`, release `v5.0.0_release`). Cite a row as `v5.0.0-<id>`, for example `v5.0.0-6.2.1`. |
-| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. The exceptions E1 to E17 in §4 are proposals until the maintainer accepts each one. |
+| Target | Level 2, approved by the maintainer on 2026-12-10 as the PRKS 1.0 target. The Level 3 rows with the disposition **Adopt** (§1.3) are additional 1.0 scope (maintainer direction 2026-12-11, #1823); other Level 3 rows are not 1.0 blockers. An exception in §4 without a recorded acceptance is a proposal until the maintainer accepts it. |
 | Supporting guidance | OWASP Cheat Sheet Series; NIST SP 800-218 (SSDF 1.1); NIST SP 800-63B-4 (identity and sessions); IBM Security and Privacy by Design (lifecycle). Cross-references to OpenCRE, CWE, WSTG and NIST: §8 and `asvs-crosswalk.json` |
 | Assessed commit | Levels 1 and 2: `c52979e3d9692fdd8525cc6cb019be13829a90b6` (master, 2026-12-10, after #1790). Level 3 and the L3 conditions: `1c92d56911cf6abc0c79f0015fbcb3d365df2b9e` (#1825 head, 2026-12-14) |
 | Deployments | D1 to D5 in `threat-model.md` §2. The rows below assume D4 (behind an HTTPS reverse proxy) unless a row says otherwise. |
@@ -93,6 +93,7 @@ scripts/build_frontend.py`); without it, one static-file test fails.
 | h11 framing with both `Content-Length` and `Transfer-Encoding: chunked` | h11 frames the message by `Transfer-Encoding`. PRKS closes the connection when body bytes stay unread (`dispatch.finalize`). PDF uploads refuse `Transfer-Encoding`. |
 | Sign-out control in the browser UI | At the assessed commit `browser-scope.js` had `signOut()` and no UI code called it. #1783 added the controls (row 7.4.4). |
 | TLS 1.2 suites, Level 3 probe (2026-12-14; Uvicorn 0.54 `create_ssl_context` defaults, Python 3.14, OpenSSL 3.5.9; `openssl s_client -tls1_2` offering one suite at a time) | Accepted: ECDHE with AES-GCM, and ECDHE with AES-CBC-SHA256/384. Refused: RSA key exchange, DHE, CBC-SHA1, NULL and anonymous suites; TLS 1.1. So forward secrecy held, but CBC suites were accepted on this OpenSSL. The result depended on the OpenSSL build. Since #1789 the server context is pinned (next row) |
+| D4 proxy check (#1786; `scripts/ci/test_proxy_compose.sh`, Caddy 2.11.9 from the `docs/https.md` Compose override and Caddyfile, local CA) | HSTS once on every HTTPS answer, none over plain HTTP; PRKS's headers on its answers and `refusal_headers` on Caddy's `308`, `403` and `502`; pages redirected over plain HTTP, every other request `403`; ambiguous framing refused or framed by `Transfer-Encoding`, no desynchronized follow-up; TLS 1.0 and 1.1 refused; TLS 1.2 ECDHE AEAD only, with CBC, static RSA, finite-field DHE, NULL and anonymous suites refused (3DES and RC4 are not probed: the client cannot offer them); TLS 1.3 accepted; ECDSA P-256 key; with the "Access logs" directive added, the access and error log hold no path or query. Go's own `400` and `501` must be the fixed plain-text answer with no other header (E20). |
 | PRKS TLS pin (#1789; `settings.server_tls_context`) | Minimum TLS 1.2; TLS 1.2 suites `ECDHE+AESGCM:ECDHE+CHACHA20`; the server certificate's key needs 128-bit security (OpenSSL security level 3 on the leaf only). `tests/test_web_asgi.py`: a TLS 1.3 handshake, a TLS 1.2 handshake that picks an ECDHE AEAD suite, ECDHE CBC-SHA256/384 and CBC-SHA1 refused, RSA 2048 refused (self-signed and CA-signed), RSA 3072 and a P-256 leaf under an RSA 2048 CA accepted |
 | Static search for dangerous sinks | 89 `innerHTML`/`insertAdjacentHTML` writes in `frontend/js`, 63 `v-html` slots in `frontend-app/src` (`vue/no-v-html` is off). No `eval` or `new Function` outside tests and vendored code. No `window` `message` listener. No user-built regular expression. |
 
@@ -123,18 +124,18 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 41 | 78 | 28 | 147 |
-| Partial | 13 | 39 | 29 | 81 |
-| Missing | 1 | 2 | 14 | 17 |
+| Verified | 46 | 91 | 35 | 172 |
+| Partial | 9 | 27 | 26 | 62 |
+| Missing | 1 | 1 | 10 | 12 |
 | N/A | 13 | 62 | 18 | 93 |
-| Not verified | 2 | 1 | 3 | 6 |
+| Not verified | 1 | 1 | 3 | 5 |
 | Planned | 0 | 1 | 0 | 1 |
 | **Total** | **70** | **183** | **92** | **345** |
 
-Verified includes 28 rows verified by review only, with no test (5 at
+Verified includes 29 rows verified by review only, with no test (6 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-119 are verified (67%). Of the 74
-applicable Level 3 rows, 28 are verified. N/A means only that the
+137 are verified (77%). Of the 74
+applicable Level 3 rows, 35 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
 
@@ -143,10 +144,10 @@ conditions on Level 1 and 2 rows:
 
 | Disposition | Open L3 rows | L3 conditions |
 | --- | --- | --- |
-| Adopt | 33 | 2 |
+| Adopt | 26 | 0 |
 | Optional | 5 | 1 |
 | Deferred | 8 | 2 |
-| holds | | 1 |
+| holds | | 3 |
 | N/A | | 1 |
 
 `tests/test_asvs_matrix.py` checks both tables against the rows. The
@@ -220,7 +221,7 @@ conditions start Remaining with their disposition (§1.3).
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 3.1.1 | 3 | Missing | Features in use: HTTPS, HSTS, CSP, `SameSite`, `__Host-`, service worker, IndexedDB. No document lists them or says what happens without one | **Adopt:** list the required browser security features in `docs/https.md` and the behavior without each | #1786 |
-| 3.2.1 | 1 | Partial | `nosniff` and CSP on every response; JSON typed | Raw PDF responses have no `Content-Disposition`, CSP `sandbox` or `Sec-Fetch-Dest` check (TM T-WEB-4) | #1786 |
+| 3.2.1 | 1 | Verified | `nosniff` and a declared type on every response. Every answer except an HTML page or a frontend file (JSON, errors, PDFs, images, backups) carries the CSP `sandbox` directive, so opened directly it runs no script, form or plugin and has no same-origin access; file bytes are sent `Content-Disposition: attachment` (5.4.1). `dispatch.finalize`; `tests/test_web_routing.py` (`test_every_private_answer_is_sent_no_store_whatever_its_handler_set`), `tests/pg/test_server_api_freshness.py` (`ShellTests`), and the live contract check on every answer seen through the PostgreSQL HTTP test clients, refusals and unmatched `/api/` paths included (`tests/contract_check.py` `check_private_sent`, run by `tests/pg/http_fixtures.py` and `tests/pg/test_web_setup.py`) | | #1786 |
 | 3.2.2 | 1 | Partial | Vue text interpolation; `sign-in.js` builds nodes with text | Legacy `innerHTML` writes not inventoried (see 1.1.2) | #1780 |
 | 3.2.3 | 3 | Partial | Vue components and ES modules; DOMPurify with `SANITIZE_DOM` for Markdown (`markdown-sanitize.js`); no global stored on `document` | **Adopt:** Legacy classic scripts share `window.prks*` globals and read DOM nodes by id; ESLint has no `no-implicit-globals` rule for them | #1780 |
 | 3.3.1 | 1 | Partial (accepted exception) | Under HTTPS (an `https` public origin or PRKS's own TLS) both cookies are `Secure` with the `__Host-` prefix, and only prefixed names are read (`backend/api/session.py`). `tests/pg/test_http_session.py`, `tests/pg/test_http_admission.py` | Plain HTTP on loopback keeps bare, non-`Secure` cookies: E1, accepted 2026-12-10 (§4.1) | |
@@ -228,22 +229,22 @@ conditions start Remaining with their disposition (§1.3).
 | 3.3.3 | 2 | Partial (accepted exception) | Under HTTPS: `__Host-prks_session` and `__Host-prks_login_device`, both `Path=/`, no `Domain`, `Secure`; a bare name is ignored. Only the sign-in handler reads the device cookie. `tests/pg/test_http_session.py` | Plain HTTP on loopback: E1, accepted 2026-12-10 (§4.1) | |
 | 3.3.4 | 2 | Verified | `HttpOnly`; tokens only in `Set-Cookie`, never in a body. `tests/pg/test_http_session.py` | | |
 | 3.3.5 | 3 | Verified (review) | Two cookies, each a fixed name and a 43-character token with fixed attributes (`session.set_cookie`, `secret_tokens.py`), far below 4096 bytes |  |  |
-| 3.4.1 | 1 | Partial | `max-age=31536000` on every response over PRKS's own TLS (`dispatch.HSTS_VALUE`). Behind a proxy (D4) the proxy sends it | No `includeSubDomains` (exception E2); document the proxy HSTS setting in `docs/https.md` | #1786 |
+| 3.4.1 | 1 | Partial (accepted exception) | `max-age=31536000; includeSubDomains` on every response over PRKS's own TLS (`dispatch.HSTS_VALUE`), the busy `503`, the `400` for a request the parser refuses and the `500` for a request that fails before its answer included (`asgi._own_answer_headers`; `tests/pg/test_http_session.py`, `tests/test_web_asgi.py`). D4: the `docs/https.md` Caddyfile sends it once on every HTTPS answer, PRKS's and Caddy's own `502`, and never over plain HTTP; "Host name and HSTS" states what `includeSubDomains` requires of the names below the PRKS host. `scripts/ci/test_proxy_compose.sh` (deployment validation) runs the `docs/https.md` Compose override and Caddyfile with the PRKS image; only the issuer is Caddy's local CA | Go's HTTP server inside Caddy answers a request it cannot parse (`400`, `501`) before any configuration runs, without HSTS: E20, accepted 2026-12-19 (§4.1) | #1786 |
 | 3.4.2 | 1 | Verified (review) | No `Access-Control-Allow-*` header anywhere; cross-origin calls are refused by Origin checks | | |
 | 3.4.3 | 2 | Verified | Global CSP: `object-src 'none'`, `base-uri 'none'`, allowlist (`dispatch.CONTENT_SECURITY_POLICY`). `tests/test_frontend_csp.py` | L3 condition (per-response nonces or hashes; owner #340): **Deferred:** no inline script exists; hash every classic script once the legacy script distribution is retired (#340) | |
-| 3.4.4 | 2 | Partial | `nosniff` on every response `finalize` writes and on the 503 busy answer. `tests/pg/test_server_api_freshness.py` | The row covers every response. Uvicorn's own 400 for an unparsable head (before dispatch, `docs/https.md`) and responses the D4 proxy writes are not covered. Check them on a disposable D4 deployment, or propose an exception for non-renderable error responses | #1786 |
+| 3.4.4 | 2 | Partial (accepted exception) | `nosniff` on every response PRKS sends: those `finalize` writes, and the busy `503`, the parser's `400` and the `500` for a request that fails before its answer (`asgi._own_answer_headers`). D4: the Caddyfile's `refusal_headers` gives the answers Caddy writes (the plain-HTTP `308` and `403`, the `502` while PRKS is unreachable) the same headers. `tests/pg/test_server_api_freshness.py`, `tests/test_web_asgi.py`, `scripts/ci/proxy_check.py` | Go's own `400` and `501` in Caddy carry no header: E20, accepted 2026-12-19 (§4.1) | #1786 |
 | 3.4.5 | 2 | Verified | `Referrer-Policy: no-referrer`. `tests/pg/test_server_api_freshness.py` | | |
-| 3.4.6 | 2 | Partial | `frame-ancestors 'none'` on every response `finalize` writes and on the 503 busy answer | Same scope gap as 3.4.4: the pre-dispatch Uvicorn 400 and D4 proxy responses | #1786 |
-| 3.4.7 | 3 | Missing | No `report-to` or `report-uri` directive (`dispatch.CONTENT_SECURITY_POLICY`) | **Adopt:** a bounded, rate-limited report endpoint that logs metadata only, as a security event | #1787 |
-| 3.4.8 | 3 | Missing | No `Cross-Origin-Opener-Policy` header | **Adopt:** `Cross-Origin-Opener-Policy: same-origin` on every HTML response; check the YouTube player and the PDF viewer | #1786 |
+| 3.4.6 | 2 | Partial (accepted exception) | `frame-ancestors 'none'` on every response PRKS sends and every answer Caddy writes, as 3.4.4 | As 3.4.4: E20, accepted 2026-12-19 (§4.1) | #1786 |
+| 3.4.7 | 3 | Verified | Every response names a report location: CSP `report-uri /csp-report` and `report-to csp` with `Reporting-Endpoints` (`dispatch.CONTENT_SECURITY_POLICY`). `POST /csp-report` is public, reads at most 16 KiB, records one `csp.violation` event with the directive name only, and records at most 60 per hour per process (`tests/test_csp_reports.py`) | | #1787 |
+| 3.4.8 | 3 | Verified | `Cross-Origin-Opener-Policy: same-origin` on every page and frontend file (`dispatch.security_headers`); sandboxed answers omit it, since browsers refuse a sandboxed document with COOP. The YouTube player is a frame, not a popup, and the PDF viewer is same-origin, so neither depends on an opener. `tests/pg/test_server_api_freshness.py` (`test_every_kind_of_response_carries_the_security_headers`) | | #1786 |
 | 3.5.1 | 1 | Verified | Origin and `Sec-Fetch-Site` check on every `/api/` mutation, sign-in included (`session.origin_allowed`). `tests/pg/test_http_admission.py`, `test_http_trust.py` | | |
 | 3.5.2 | 1 | N/A | PRKS does not rely on CORS preflight; 3.5.1 applies | | |
-| 3.5.3 | 1 | Partial | Mutations use POST, PUT, PATCH, DELETE. Two GET routes fill a derived cache and fetch a URL (`/api/remote-images`, Person `profile-image`); `SameSite=Strict` keeps cross-site loads unauthenticated | Exception E4 (idempotent cache fill on GET) or require `Sec-Fetch-Site: same-origin` on those two routes | #1786 |
-| 3.5.4 | 2 | Partial | PRKS serves from the origin root and has no sub-path mode. The `docs/https.md` example uses a dedicated hostname | In D4 the operator's proxy can route other paths on the same hostname to another application. State a dedicated hostname as a required deployment constraint in `docs/https.md`, and check it on a disposable D4 deployment | #1786 |
+| 3.5.3 | 1 | Verified | Mutations use POST, PUT, PATCH, DELETE. The two GET routes that may fill a derived image cache (`/api/remote-images`, Person `profile-image`) write only for a request the browser marks `Sec-Fetch-Site: same-origin` (`Request.same_origin_fetch`). A miss fetches only for exactly one `Sec-Fetch-Site` of `same-origin` or `none` (the user's own navigation) (`Request.page_or_user_fetch`). Any other miss, a `cross-site` or `same-site` one, one with no header or more than one included, is a `404` and fetches nothing. The maintainer chose this on 2026-12-18: a browser without Fetch Metadata and a script client that sends no `Sec-Fetch-Site` see only saved copies. A `none` GET never fills the cache: a saved copy is still served, and a miss serves the fetched bytes without saving them. `SameSite=Strict` also keeps cross-site loads unauthenticated. `tests/pg/test_server_api_remote_images.py` (`test_only_a_request_from_the_prks_page_saves`), `tests/pg/test_server_api_people.py` (`test_only_a_request_from_the_prks_page_fills_the_cache`) | | #1786 |
+| 3.5.4 | 2 | Verified | PRKS serves from the origin root and has no sub-path mode. `docs/https.md` ("Host name and HSTS") requires a host name of its own and forbids routing other paths of it to another application. The documented Caddy site sends every path to PRKS: the D4 check gets PRKS's page at `/`, PRKS's `404` for a missing file and PRKS's API answers through it (`scripts/ci/test_proxy_compose.sh` (deployment validation) runs the `docs/https.md` Compose override and Caddyfile with the PRKS image; only the issuer is Caddy's local CA) | | #1786 |
 | 3.5.5 | 2 | Verified (review) | Only `BroadcastChannel`, `MessageChannel` and the service worker (same origin); handlers check message shape | | |
 | 3.5.6 | 3 | Verified (review) | No JSONP: JSON responses are `application/json` and no route reads a callback parameter (`backend/web/http.py`) |  |  |
 | 3.5.7 | 3 | Verified (review) | The server builds no JavaScript (1.2.3); every script is a static file of the frontend directory |  |  |
-| 3.5.8 | 3 | Partial | `SameSite=Strict` cookies: a cross-site embed carries no session and gets 401. `Sec-Fetch-Site` is checked on mutations only (3.5.1) | **Adopt:** `Cross-Origin-Resource-Policy: same-origin` on authenticated responses, or a `Sec-Fetch-*` check on PDF, thumbnail and image GETs, so a same-site page cannot embed them (T-WEB-4) | #1786 |
+| 3.5.8 | 3 | Verified | `Cross-Origin-Resource-Policy: same-origin` on every answer PRKS writes (`dispatch.security_headers`, the busy `503`, the parser's `400` and the fallback `500` included), so no other origin, same-site included, can load a PDF, thumbnail, image or JSON answer as a subresource. `SameSite=Strict` cookies also keep a cross-site embed unauthenticated. `tests/pg/test_server_api_freshness.py` (`test_every_kind_of_response_carries_the_security_headers`) | | #1786 |
 | 3.6.1 | 3 | Verified | Every script, style and font is served from the origin; CSP `default-src 'self'` (`tests/test_frontend_csp.py`). The YouTube player is a frame, not an asset |  |  |
 | 3.7.1 | 2 | Verified | No plugins or deprecated client technology | | |
 | 3.7.2 | 2 | Verified (review) | The server sends no `Location` to another host | | |
@@ -255,12 +256,12 @@ conditions start Remaining with their disposition (§1.3).
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 4.1.1 | 1 | Partial | JSON `application/json; charset=utf-8`; errors `text/plain; charset=utf-8` | Static `text/*` and JavaScript responses take the type from `mimetypes` without `charset` (`backend/web/static.py`) | #1786 |
-| 4.1.2 | 2 | Partial | PRKS sends no HTTP-to-HTTPS redirect | In D4 the proxy owns it. The `docs/https.md` Caddyfile uses Caddy's automatic HTTPS, which redirects every path, `/api/` included. Document a configuration that redirects only browser pages and refuses plain HTTP on `/api/`, then check it on a disposable D4 deployment | #1786 |
+| 4.1.1 | 1 | Verified | JSON `application/json; charset=utf-8`; errors, probes and BibTeX `text/plain; charset=utf-8`; backup progress `application/x-ndjson; charset=utf-8`. Static files take their type only from `static.STATIC_CONTENT_TYPES`, each text type with `charset=utf-8` (`tests/test_web_asgi.py` `test_static_files_carry_type_length_cache_and_last_modified`, `test_static_shell_and_spa_fallback`) | | #1786 |
+| 4.1.2 | 2 | Verified | PRKS sends no HTTP-to-HTTPS redirect; its own TLS does not listen on plain HTTP. In D4 the proxy owns it: the `docs/https.md` Caddyfile turns off Caddy's redirect of every path, redirects only page loads (`GET` or `HEAD` outside `/api/`) and refuses every other plain-HTTP request (403) ("Redirects"). The D4 check: `GET` and `HEAD` pages get `308` to the same path and query over HTTPS; `/api`, `/api/...`, `POST` and `PUT` get `403` with no `Location` (`scripts/ci/test_proxy_compose.sh` (deployment validation) runs the `docs/https.md` Compose override and Caddyfile with the PRKS image; only the issuer is Caddy's local CA) | | #1786 |
 | 4.1.3 | 2 | Verified | `proxy_headers=False`; `X-Forwarded-Host`/`Proto`/`Forwarded` never read; `X-Forwarded-For` only from `PRKS_TRUSTED_PROXIES`. `tests/pg/test_http_trust.py` | | |
 | 4.1.4 | 3 | Verified | `dispatch.METHODS` allows only GET, HEAD, POST, PUT, PATCH, DELETE; others answer 501; a known path with another method answers 405 with `Allow`; no OPTIONS preflight is served (3.5.2). `tests/test_web_routing.py` |  |  |
 | 4.1.5 | 3 | Missing | No per-message signatures. Restore and account changes travel over TLS only; behind a D4 proxy they cross two hops | **Deferred:** signed requests for restore and delegated agent actions (§5.4) | #47 |
-| 4.2.1 | 2 | Partial | PRKS component only: h11 frames by `Transfer-Encoding`; unread body closes the connection; uploads refuse `Transfer-Encoding` (§2.2). `tests/test_web_asgi.py` | The row covers every component. Check the documented D4 chain (Caddy in front of PRKS) on a disposable deployment with conflicting `Content-Length` and `Transfer-Encoding` requests | #1786 |
+| 4.2.1 | 2 | Verified | PRKS: h11 frames by `Transfer-Encoding`; unread body closes the connection; uploads refuse `Transfer-Encoding` (§2.2, `tests/test_web_asgi.py`). D4 chain: Caddy refuses two `Content-Length` values, a space before the colon, an unknown or listed `Transfer-Encoding` and a CR in a field value (`400` or `501`, connection closed); with both `Content-Length` and `Transfer-Encoding: chunked` it frames by `Transfer-Encoding` and sends PRKS that framing only (PRKS answers the report `411 Length Required`, then `404` for the next request), and the next requests on other connections each get their own answer (`scripts/ci/proxy_check.py`, `framing`; `scripts/ci/test_proxy_compose.sh` (deployment validation) runs the `docs/https.md` Compose override and Caddyfile with the PRKS image; only the issuer is Caddy's local CA) | | #1786 |
 | 4.2.2 | 3 | Partial | PRKS component: h11 refuses a response body longer or shorter than its `Content-Length` (`asgi.py`) | **Adopt:** a disposable D4 check of the messages each hop generates, separate from the request check of 4.2.1: fixed-length responses (`Content-Length`) and streamed responses (chunked in HTTP/1.1, no `Content-Length`) from PRKS through the proxy, over HTTP/1.1, HTTP/2 and HTTP/3 (or a verified statement that HTTP/3 is off); for each, check that the client receives exactly the bytes the framing states, and that no hop sends a `Content-Length` that differs from the framed length. Add a PRKS-side test for a streamed response that carries no `Content-Length` | #1786 |
 | 4.2.3 | 3 | Not verified | PRKS speaks HTTP/1.1 only (h11, `asgi.py`), so it sends and accepts no HTTP/2 or HTTP/3 message (D1 to D3, D5). In D4 the proxy translates HTTP/2 or 3; the documented Caddy example publishes `443/udp` and leaves HTTP/3 on (`docs/https.md`) | **Adopt:** a disposable D4 check, for each protocol the supported proxy configuration enables (HTTP/2 and HTTP/3, or a verified statement that HTTP/3 is off): send requests with connection-specific header fields and check that the proxy refuses or strips them before PRKS; check that responses PRKS generates reach the client in HTTP/2 and HTTP/3 without connection-specific fields | #1786 |
 | 4.2.4 | 3 | Not verified | As 4.2.3; h11 refuses CR or LF in header fields | **Adopt:** the same D4 check, for every protocol the supported proxy configuration enables (HTTP/2 and HTTP/3, or a verified statement that HTTP/3 is off), sends CR, LF and CRLF in header names and in header values, and checks that the proxy refuses them and PRKS never receives a split header | #1786 |
@@ -286,7 +287,7 @@ conditions start Remaining with their disposition (§1.3).
 | 5.3.1 | 1 | Verified | Managed files live in the data root, outside the static root; served only as data with `nosniff` | | |
 | 5.3.2 | 1 | Verified | `StorageKey` and `resolved_child_path`; user file names never build a path. `INV-STORAGE-*` | | |
 | 5.3.3 | 3 | Verified | Member names never build a path: R0 refuses unsafe names and staging streams members into `COPY` or the storage backend (`archive.py`). `tests/pg/test_restore_staging.py` `test_unsafe_member_names_are_refused` |  |  |
-| 5.4.1 | 2 | Partial | Backups: `attachment` with a server-made name. PDFs: no `Content-Disposition` | Add `Content-Disposition` with a server-made name to file responses | #1786 |
+| 5.4.1 | 2 | Verified | Every file answer of the API is `Content-Disposition: attachment` with a name the server makes (`http.attachment`): backups by their archive name, PDFs `document.pdf`, thumbnails `thumbnail.<type>`, portraits and saved remote images `image.<type>`. No client file name reaches the header. Frontend files are PRKS's own code and assets, not user files, and are served inline. The OpenAPI document requires the header on each, in the form `attachment; filename="<name>"` with a nonempty name (`contract.ATTACHMENT`); `tests/test_contract_check.py` (`test_a_file_answer_must_name_its_attachment`, `test_a_file_answer_names_a_file_to_save`), `tests/pg/test_server_api_freshness.py`, `tests/pg/test_server_api_remote_images.py` | | #1786 |
 | 5.4.2 | 2 | Verified (review) | No user-supplied name reaches a header | | |
 | 5.4.3 | 2 | Partial (accepted exception) | Optional clamd scan of every stored PDF before adoption (`backend/domain/objects/malware_scan.py`); `PRKS_MALWARE_SCAN=required` refuses every result except clean. `tests/test_malware_scan.py`, disposable clamd in `tests/pg/test_clamd_scan.py`, HTTP refusals in `tests/pg/test_http_processing.py`, `tests/pg/test_server_api_routes.py`. Images are re-encoded, never stored as received | Off by default: a deployment without `required` and a current clamd relies on E13, accepted 2026-12-11 (§4.1) | #1785 |
 
@@ -313,9 +314,9 @@ conditions start Remaining with their disposition (§1.3).
 | 6.3.2 | 1 | Verified | No default account: the owner is created with a one-time setup token; `loopback-owner` is testing only with a random unused password (`web_start.py`). `tests/pg/test_web_setup.py`, `test_web_start.py` | | |
 | 6.3.3 | 2 | Verified | Every account of every instance with accounts signs in with its password and then a passkey with user verification, or a one-time recovery code in place of the passkey (`login.py` two-step sign-in, `passkeys.py`). An account without a passkey cannot sign in; only a one-time code adds the first one (maintainer, 2026-12-15: "every account, everywhere"; E10 withdrawn). `loopback-owner` has no sign-in (E1). `tests/pg/test_passkeys.py`, `tests/e2e/test_browser_scope.py` (`test_the_owner_adds_a_member_and_resets_a_forgotten_password_with_one_time_codes`, Chromium virtual authenticator), `tests/e2e/test_first_run.py` | L3 condition (hardware-backed, phishing-resistant factor): **Optional:** a policy that requires WebAuthn security keys | #1782 |
 | 6.3.4 | 2 | Verified | Every `/api/` request through `session.handle`; route families registered in the authorization matrix. `tests/pg/test_http_authorization_matrix.py` | | |
-| 6.3.5 | 3 | Missing | No notice to the user | **Adopt:** show failed attempts and new sign-ins at the next sign-in, from the security events | #1787 |
+| 6.3.5 | 3 | Verified | In-app security notices (`account_notices.py`; PRKS sends no mail): failed sign-ins at the password step, the right password with a refused, late or missing second step (partial authentication), and a finished sign-in from a browser without a known login device. The second step answers the notices from before the sign-in and the sign-in dialog shows them; Settings > Account lists them until dismissed, or for 90 days after their last event (`docs/login-security.md` "Security notices"). `tests/pg/test_account_notices.py`, `tests/pg/test_http_account_factors.py`, `tests/e2e/test_browser_scope.py` (`test_a_browser_without_a_session_signs_in_on_the_page`), `frontend-app/src/features/settings/SettingsAccountNotices.test.ts` | An attacker who signs in first can dismiss the notices (T-AUTH-10) | #1787 |
 | 6.3.6 | 3 | Verified (review) | PRKS sends no mail (1.3.11); no factor uses email |  |  |
-| 6.3.7 | 3 | Missing | A change or reset ends every other session (7.4.3); nothing tells the user | **Adopt:** an in-app notice after a password reset or change, and later after a factor change (#1782) | #1787 |
+| 6.3.7 | 3 | Verified | A notice in the transaction of each change: password change, password set with a one-time code, passkey added after the first or removed, new recovery codes, operator passkey reset (`admin reset-passkeys`). A login name never changes. Shown at the next sign-in and in Settings > Account, as 6.3.5. `tests/pg/test_account_notices.py` (`AccountChangeNoticeTests`) | | #1787 |
 | 6.3.8 | 3 | Verified | Unknown, wrong, disabled and passwordless accounts answer alike and cost the same (dummy Argon2id hash, `login.py`); unknown accounts are rate limited like real ones. No registration or self-service reset. `tests/pg/test_login.py` |  |  |
 | 6.4.1 | 1 | Verified | Setup and bootstrap tokens: 256-bit, expiring, single use, never a password. An account a Library owner creates has no password: the owner gets a 256-bit setup code (72 h, single use, replaced by a new one, only its SHA-256 stored) and only the holder chooses the password (`setup_codes.py`). `tests/pg/test_web_setup.py`, `tests/pg/test_members.py` (`SetupCodeTests`), `tests/pg/test_http_members.py` | | |
 | 6.4.2 | 1 | Verified | No hints or secret questions | | |
@@ -450,7 +451,7 @@ added; reassess them then.
 | 11.1.4 | 3 | Partial | TM §5.3 inventory by purpose (secrecy and authentication, signing, integrity, identifiers) with migration paths, post-quantum included | **Adopt:** the inventory is kept by review. The 11.1.3 discovery guard (#1780) must fail on a cryptographic call outside it before this row is Verified | #1780 |
 | 11.2.1 | 2 | Verified | `argon2-cffi`, `hashlib`, `secrets`, `hmac`, OpenSSL through `ssl` | | |
 | 11.2.2 | 2 | Partial | Argon2id parameters in each hash; rehash on login. A parameter change needs the timing review in `docs/login-security.md` "Before changing the Argon2id parameters" | Token digests (SHA-256) carry no algorithm tag, so changing the digest needs a migration | #1780 |
-| 11.2.3 | 2 | Partial | 256-bit tokens, SHA-256. D5: TLS 1.2 limited to ECDHE AEAD suites, and a server certificate key below 128 bits (such as RSA 2048) refuses to start (§2.2 TLS pin, `tests/test_web_asgi.py`) | D4: the certificate and suites are the proxy's. Check the documented Caddy chain on a disposable deployment | #1786 |
+| 11.2.3 | 2 | Verified | 256-bit tokens, SHA-256. D5: TLS 1.2 limited to ECDHE AEAD suites, and a server certificate key below 128 bits (such as RSA 2048) refuses to start (§2.2 TLS pin, `tests/test_web_asgi.py`). D4: Caddy serves an ECDSA P-256 key (its default `key_type` for every issuer) and only ECDHE AEAD suites in TLS 1.2 (`scripts/ci/test_proxy_compose.sh` (deployment validation) runs the `docs/https.md` Compose override and Caddyfile with the PRKS image; only the issuer is Caddy's local CA) | | #1786 |
 | 11.2.4 | 3 | Verified (review) | Token checks compare SHA-256 digests (`hmac.compare_digest` in `secret_tokens.py`, `bootstrap_tokens.py`; database lookups by digest, which reveals nothing of the token); Argon2id verification is constant-time in libargon2 |  |  |
 | 11.2.5 | 3 | Verified (review) | A malformed token parses to `None`; an Argon2 error is a failed sign-in; TLS errors refuse the connection. No application encryption, so no padding oracle (11.3.x) |  |  |
 | 11.3.1 | 1 | N/A | No application-level encryption; TLS is OpenSSL's | | |
@@ -465,7 +466,7 @@ added; reassess them then.
 | 11.5.1 | 2 | Verified | Secrets from `secrets` with 256 bits. UUIDs are identifiers, not secrets | | |
 | 11.5.2 | 3 | Verified (review) | `secrets` reads the kernel CSPRNG (`getrandom`), which does not block or degrade under load once seeded |  |  |
 | 11.6.1 | 2 | N/A | PRKS generates no key pairs and signs nothing; TLS keys come from the operator | | |
-| 11.6.2 | 3 | Partial | D5: TLS 1.2 key exchange pinned to ECDHE; TLS 1.3 uses OpenSSL's default groups (§2.2 TLS pin, `tests/test_web_asgi.py`) | **Adopt:** D4: the proxy's key exchange, checked with the disposable Caddy chain | #1786 |
+| 11.6.2 | 3 | Partial | D5: TLS 1.2 key exchange pinned to ECDHE; TLS 1.3 uses OpenSSL's default groups (§2.2 TLS pin, `tests/test_web_asgi.py`). D4: TLS 1.2 RSA and finite-field DHE key exchange refused (`scripts/ci/proxy_check.py`) | **Adopt:** check the TLS 1.3 groups Caddy accepts on the D4 chain | #1786 |
 | 11.7.1 | 3 | Missing | PRKS does not require memory encryption. Parser children run isolated (TB10), but the web and worker processes hold Library data in plain memory | **Deferred:** confidential-computing hardware (§5.4) |  |
 | 11.7.2 | 3 | Partial | Each parser child gets only its inputs and returns only its result (TB10); logs carry metadata only (16.2.5) | **Deferred:** encryption at rest is E5. Reassess with E5 | #1784 |
 
@@ -473,13 +474,13 @@ added; reassess them then.
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
-| 12.1.1 | 1 | Partial | D5: minimum TLS 1.2 pinned in `settings.server_tls_context`; a client that offers TLS 1.3 gets it (§2.2 TLS pin, `tests/test_web_asgi.py`) | D4: the proxy's versions (Caddy defaults to TLS 1.2 and 1.3). Check on the disposable Caddy chain | #1786 |
-| 12.1.2 | 2 | Partial | D5: TLS 1.2 suites pinned to ECDHE with AES-GCM or ChaCha20-Poly1305, server order; CBC suites refused; with an RSA-3072 certificate, static RSA key exchange refused and ECDHE-RSA served (§2.2 TLS pin, `tests/test_web_asgi.py` `TlsTransportTests`) | D4: the proxy's suites. Check on the disposable Caddy chain. L3 condition (forward secrecy only): **Adopt:** D4 proxy forward-secret configuration and an end-to-end negative test on the disposable Caddy chain (#1786). D5 evidence: ECDHE or TLS 1.3 only (§2.2 TLS pin) | #1786 |
+| 12.1.1 | 1 | Verified | D5: minimum TLS 1.2 pinned in `settings.server_tls_context`; a client that offers TLS 1.3 gets it (§2.2 TLS pin, `tests/test_web_asgi.py`). D4: Caddy refuses TLS 1.0 and 1.1 with a protocol alert and accepts TLS 1.2 and 1.3 (`scripts/ci/test_proxy_compose.sh` (deployment validation) runs the `docs/https.md` Compose override and Caddyfile with the PRKS image; only the issuer is Caddy's local CA) | | #1786 |
+| 12.1.2 | 2 | Verified | D5: TLS 1.2 suites pinned to ECDHE with AES-GCM or ChaCha20-Poly1305, server order; CBC suites refused; with an RSA-3072 certificate, static RSA key exchange refused and ECDHE-RSA served (§2.2 TLS pin, `tests/test_web_asgi.py` `TlsTransportTests`). D4: TLS 1.2 negotiates an ECDHE AEAD suite; ECDHE CBC, static RSA, finite-field DHE, NULL and anonymous suites refused (the client cannot offer 3DES or RC4, so they are not probed) (`scripts/ci/test_proxy_compose.sh` (deployment validation) runs the `docs/https.md` Compose override and Caddyfile with the PRKS image; only the issuer is Caddy's local CA) | L3 condition (forward secrecy only): holds: D5 and D4 accept only ECDHE in TLS 1.2, and TLS 1.3 key exchange is always ephemeral | #1786 |
 | 12.1.3 | 2 | N/A | No mTLS | | |
 | 12.1.4 | 3 | Missing | PRKS's own TLS (D5) has no OCSP stapling: Uvicorn offers none. In D4 revocation is the proxy's. Let's Encrypt ended OCSP in 2025 and relies on short-lived certificates and CRLs | **Optional:** `docs/https.md` MAY describe stapling at the D4 proxy for a CA that offers OCSP | #1786 |
 | 12.1.5 | 3 | Missing | PRKS's own TLS (D5) has no ECH: Uvicorn offers none. In D4 ECH is a proxy setting (Caddy supports it) | **Optional:** document ECH for Internet-facing D4 | #1786 |
 | 12.2.1 | 1 | Partial | Password sign-in starts only over HTTPS (PRKS's own TLS, or an https public origin with a trusted proxy), or over plain HTTP on a loopback bind with no proxy; each request is checked again, and forwarded headers only refuse (`web_start._check_transport`, `session.transport_allowed`). `tests/pg/test_web_start.py`, `tests/pg/test_http_admission.py`, `scripts/ci/test_postgres_compose.sh` | Loopback plain HTTP: E1, accepted 2026-12-10 (§4.1). Plain HTTP from the proxy to PRKS: proposed E11 | #1786 |
-| 12.2.2 | 1 | Not verified | Operator supplies the certificate. `docs/https.md`: an Internet-facing instance MUST use a publicly trusted CA; a private network or VPN MAY use an internal CA. The D4 Caddy example obtains a public certificate; D5 takes any PEM of at least 128-bit strength | Verify the public trust chain of the documented D4 configuration on a disposable deployment | #1786 |
+| 12.2.2 | 1 | Verified (review) | Operator supplies the certificate. `docs/https.md`: an Internet-facing instance MUST use a publicly trusted CA; a private network or VPN MAY use an internal CA. The D4 Caddyfile names no issuer, so Caddy obtains its certificate from its default public ACME issuers (Let's Encrypt, then ZeroSSL); the D4 check runs the same file with only `local_certs` added. D5 takes any PEM of at least 128-bit strength | | #1786 |
 | 12.3.1 | 2 | Partial | Outbound HTTPS for lookups and oEmbed. Database: every role refuses a host other than `db`, loopback or a Unix socket without `sslmode=verify-full` (`backend/db/config.py`, `tests/pg/test_db_config.py`); the plain connection to those hosts is E6, accepted 2026-12-14 (§4.1) | Two plain connections without an accepted exception: the D4 proxy-to-PRKS hop (E11) and user image URLs with `http` (E12, #1788) | #1788 |
 | 12.3.2 | 2 | Partial (accepted exception) | HTTP clients: `ssl.create_default_context()` and urllib defaults verify certificates and host names. `tests/test_person_image_fetch.py`. Database: `backend/db/config.py` refuses, before it connects, a URL whose host is not `db`, loopback or a Unix socket unless `sslmode=verify-full`; it reads libpq's `PG*` defaults too, refuses a connection service, and sets `gssencmode=disable` for such a host so GSSAPI encryption cannot replace the verified TLS (`gssencmode=require` is refused). `tests/pg/test_db_config.py`. `scripts/ci/test_postgres_compose.sh` connects with `verify-full` on a disposable TLS PostgreSQL: TLS with the right CA, refused with a wrong CA or a wrong host name | `db`, loopback and Unix sockets may connect without certificate verification: E6, accepted 2026-12-14 (§4.1) | |
 | 12.3.3 | 2 | N/A | No internal HTTP services (GROBID #1705 would add one) | | |
@@ -510,24 +511,24 @@ added; reassess them then.
 | 13.4.4 | 2 | Verified | `TRACE` is not in `dispatch.METHODS`: 501 | | |
 | 13.4.5 | 2 | Partial | `/api/docs`, `/api/diagnostics/jobs` owner-only; probes answer a status only | `/api/diagnostics/performance` readable by any member (T-AUTHZ-6) | #1780 |
 | 13.4.6 | 3 | Verified | No `Server` header (`server_header=False`); probes answer a status only; error bodies are fixed text. `tests/test_web_asgi.py` |  |  |
-| 13.4.7 | 3 | Partial | Static root is the built `frontend/`; the image keeps only its build output (`.dockerignore`) | **Adopt:** serve only the extensions in `static.STATIC_CONTENT_TYPES`; today any regular file is served, such as `frontend/AGENTS.md` in a checkout run | #1786 |
+| 13.4.7 | 3 | Verified | Static root is the built `frontend/`; the image keeps only its build output (`.dockerignore`). Only the file types in `static.STATIC_CONTENT_TYPES` are served; any other file (`.md`, licence files, `.py`, archives) is 404 (`tests/test_web_asgi.py` `test_only_the_file_types_the_frontend_ships_are_served`) | | #1786 |
 
 ### V14 Data Protection
 
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 14.1.1 | 2 | Verified | Classification in TM §4 | | |
-| 14.1.2 | 2 | Partial | Requirements per class in TM §4 | Browser retention (#1784) and log retention policy (#1787) | #1784, #1787 |
-| 14.2.1 | 1 | Partial | Tokens never in URLs. Search terms and remote image URLs travel in query strings; `no-referrer` and `safe_route` logging contain them | Exception E9 or move search terms to the body | #1786 |
-| 14.2.2 | 2 | Partial | Most private responses `no-store` or `private` | Thumbnails `public, max-age=86400`; JSON without ETag has no `Cache-Control` (T-WEB-3) | #1786 |
+| 14.1.2 | 2 | Partial | Requirements per class in TM §4; server retention per data class in TM §4.1 (security log, error log, sessions, codes, jobs, staged uploads, backup archives 24 h: `tests/pg/test_backup_entry_points.py`) | Browser retention (#1784) | #1784 |
+| 14.2.1 | 1 | Partial (accepted exception) | PRKS sessions, tokens and credentials never travel in URLs. The backup download names its run by id (`GET /api/backups/download?token=<run id>`): the id grants nothing without a signed-in administrator of that Library with a recent step-up (`archive_for_download`), so it is not a credential. Search terms and remote image URLs travel in query strings; `no-referrer`, `safe_route` logging and `no-store` contain them, and `docs/https.md` ("Access logs") requires a proxy access log without the query string or raw path | Accepted exception E9 (§4.1) | #1786 |
+| 14.2.2 | 2 | Verified | Every answer except a frontend file is sent `Cache-Control: no-store`; `dispatch.finalize` replaces any value a handler set, so no shared cache stores private Library content. Frontend files hold no Library data (T-WEB-3). `tests/test_web_routing.py` (`test_every_private_answer_is_sent_no_store_whatever_its_handler_set`, `test_a_frontend_file_keeps_its_own_cache_policy_and_page_policy`), the live contract check on every answer seen through the PostgreSQL HTTP test clients (`check_private_sent`) | | #1786 |
 | 14.2.3 | 2 | Verified | No trackers; CSP `connect-src 'self'` and YouTube only | | |
-| 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784, #1787 |
-| 14.2.5 | 3 | Partial | Shared-cache rules for private responses are 14.2.2. An unknown path answers the application shell with `no-store` | **Adopt:** 404 for an unknown path that has a file extension (`static.serve_frontend` answers the shell for `/x.css`); plus 14.2.2 | #1786 |
+| 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784 |
+| 14.2.5 | 3 | Verified | Private answers are `no-store` (14.2.2). A static file is served only with the type of its extension (13.4.7). An unknown path whose last segment has any extension (`/x.css`, `/vendor/missing.pdf`) is 404 `no-store`, never the application shell, so the service worker never caches the shell under a file's name; an unknown path without an extension is an application route and answers the shell `no-store` (`tests/test_web_asgi.py` `test_an_unknown_path_named_like_a_file_is_404_not_the_shell`, `test_the_service_worker_never_caches_the_shell_under_a_missing_file_name`) | | #1786 |
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
-| 14.2.7 | 3 | Partial | Expired sessions and login devices pruned; log file kept 7 days; staging and scratch removed | **Adopt:** one retention table per data class (TM §4), with browser stores (#1784) and the sync ledger (#66); never prune research or pending intents | #1787 |
+| 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 daily copies by default; staged uploads 1 hour after verification and Settings archives 24 hours after the backup finished, removed by the worker; ended sessions, waiting sign-ins, login devices and limiter windows deleted by the hourly `sessions.prune` job (`tests/pg/test_sessions.py`, `tests/pg/test_jobs_worker.py`); research never pruned; a saved remote image that no content names is dropped by the weekly `remote_images.prune` (not within 1 day of its save) and its bytes by object cleanup, so a backup taken before that still holds it | **Adopt:** browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1784 |
 | 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by namespace, name, size and SHA-256, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after sign-out by design | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
-| 14.3.2 | 2 | Partial | `no-store` on shell, PDFs, admission replies, member setup-code answers | ETag JSON `private, no-cache` stays in the browser cache | #1786 |
+| 14.3.2 | 2 | Verified | `no-store` on every answer except a frontend file (14.2.2), so the browser HTTP cache keeps no JSON, PDF, thumbnail, portrait or saved image (maintainer decision 2026-12-18). The service worker's account-scoped offline copies are 14.3.1 and 14.3.3 (#1784) | | #1786 |
 | 14.3.3 | 2 | Missing | IndexedDB holds Library content by design (offline-first) | Exception E3 for trusted devices; restricted-device policy | #1784 |
 
 ### V15 Secure Coding and Architecture
@@ -561,18 +562,18 @@ added; reassess them then.
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 16.1.1 | 2 | Verified | `docs/security-events.md`: every log store (security events, error log, process log, diagnostics), its content, place, access and retention, and the event inventory. `tests/test_security_events.py` checks that every event and outcome is documented | | |
-| 16.2.1 | 2 | Partial | Security events: UTC time, event, outcome, process, actor, target, Library, request id (`backend/runtime/security_events.py`). `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`. Operational lines: request id, route, method, status, error type | Operational lines carry the request id, not the actor | #1787 |
+| 16.2.1 | 2 | Verified | Security events: UTC time, event, outcome, process, actor, target, Library, request id (`backend/runtime/security_events.py`). `tests/test_security_events.py`, `tests/pg/test_security_event_wiring.py`. Operational lines (`log_config.OperationalFormatter`): UTC time, level, logger, process, request id, and the account and Library of the request (once authorized) or of the running job, then a fixed message name with the metadata its call supplies (route, method, status and error type for a request failure). `tests/test_log_config.py`, `tests/pg/test_http_route_failures.py` (`test_a_logged_500_names_the_request_account_and_library`), `tests/pg/test_jobs_worker.py` (`test_a_job_run_names_its_account_and_library_on_every_operational_line`, `test_a_worker_names_the_job_account_and_library_when_it_cannot_record_or_releases_it`), `tests/test_web_asgi.py` (`test_a_failed_stream_is_logged_with_its_request_account_and_the_next_request_starts_clean`) | | |
 | 16.2.2 | 2 | Verified | Error, process and security logs write UTC with `Z` (`log_config.py`, `security_events.py`). `tests/test_log_config.py` (`test_times_are_utc_with_a_zone`), `tests/test_security_events.py` | | |
 | 16.2.3 | 2 | Verified | The stores are listed in `docs/security-events.md`; PRKS writes nowhere else (stderr, `PRKS_LOG_FILE`, `<data root>/prks-security.log`, memory-only diagnostics) | | |
-| 16.2.4 | 2 | Partial | Security events: one JSON object per line with fixed fields (`docs/security-events.md`). A write or rollover first cuts a line left incomplete, only after a complete read; a rollover is one rename, so a retry never repeats a line. `tests/test_security_events.py` (`TornWriteTests`, rollover tests) | Operational lines stay `key=value` | #1787 |
+| 16.2.4 | 2 | Verified | Every PRKS log line is one JSON object, also the stderr notice of a failed error log write (`docs/security-events.md`, "Event format" and "Operational line format"): security events and operational lines share `time`, `process`, `request_id`, `actor` and `library`, so one processor joins them; a line break in a message or traceback stays escaped inside the line. A security event write or rollover first cuts a line left incomplete, only after a complete read; a rollover is one rename, so a retry never repeats a line. `tests/test_security_events.py` (`TornWriteTests`, rollover tests), `tests/test_log_config.py` | | |
 | 16.2.5 | 2 | Verified | Tokens, passwords and content never logged (`log_safety.py`). `tests/test_logging_privacy.py` | | |
 | 16.3.1 | 2 | Verified | `auth.sign_in` for every sign-in outcome (success, failure, throttled), `auth.password_change`, `account.setup_code` (the host operator's code has reason `operator`; an owner's code has reason `reset` for an account with a password and no reason for a first password; `auth.password_setup` records the spend), `auth.sessions_end`, `auth.login_unlock`, `auth.sign_out`, `auth.password_setup`, the account and membership changes (`account.*`, `member.*`: success, refusal including invalid input, and `failure`/`unavailable`, with only the ids the command found; `tests/pg/test_members.py` `AuditTests`), setup token refusals (malformed ones too, in the browser and in `admin bootstrap`, a malformed or foreign default token file in headless `issue-token`, and `already_ready`), and operator commands and setup steps whose database call failed (`failure`/`unavailable`). `tests/pg/test_security_event_wiring.py`, `tests/pg/test_web_setup.py`, `tests/pg/test_bootstrap_tokens.py` (`SetupOutcomeTests`), `tests/pg/test_admin_*.py` (`test_cli_credential_refusals_are_recorded_once`, `test_headless_token_file_refusals_are_recorded_once`), `tests/pg/test_admin_members.py` | | |
-| 16.3.2 | 2 | Partial | `access.refused` with actor and Library for every `forbidden` or `not_authenticated` admission refusal of a signed-in request (`backend/api/session.py`). `tests/pg/test_security_event_wiring.py` | A refusal inside a route after admission (a concurrent membership change). L3 condition (log every authorization decision and sensitive access): **Adopt** in #1787 | #1787 |
-| 16.3.3 | 2 | Partial | Throttled sign-ins and re-authentications are `refused` events. Body and Host refusals logged as process lines | Origin and Host refusals as security events | #1787 |
-| 16.3.4 | 2 | Partial | Unhandled errors logged by type and route | Security control failures (TLS to providers, RLS refusal) as events | #1787 |
+| 16.3.2 | 2 | Verified | `access.refused` with actor and Library for every `forbidden` or `not_authenticated` admission refusal of a signed-in request (`backend/api/session.py`), for a refusal inside a route after admission (`session.route_failure`, a concurrent membership change) and for a refused item of a batch import (`processing/commands.py`) and for a reader's image cache fill, served uncached (`api/remote_images.py`, `api/persons.py`); `step_up_required` too. `access.granted` for every admitted request, every identity route that authorizes a session, every image cache fill (`edit_library`) and every Library job attempt (`backend/jobs/runner.py`, once per attempt), every backup job before it reads the Library (`admin_library`, `backend/domain/maintenance/backup.py`), with its capability, actor and Library: about 15 to 80 µs per request, and the file collapses repeats (`tests/pg/test_security_event_wiring.py` `test_every_admitted_request_is_one_grant_with_its_capability`, `test_an_image_cache_fill_records_its_own_edit_decision_once`, `tests/pg/test_http_account_factors.py`, `tests/pg/test_jobs_runner.py` `GrantEventTests`, `tests/pg/test_http_search.py` `test_a_rebuild_queued_by_a_signed_in_request_runs_for_that_account`, `tests/pg/test_restore_jobs.py` `RestoreActorTests`, `tests/pg/test_backup_entry_points.py` originator tests) | L3 condition (log every authorization decision and sensitive access): holds | |
+| 16.3.3 | 2 | Verified | Throttled sign-ins and re-authentications are `refused` events. `request.refused` for a request target with NUL, a bad or foreign `Host`, a refused `Origin` or `Sec-Fetch-Site`, plain HTTP where HTTPS is required, and a body no PRKS client sends (media type, length, size, JSON) (`dispatch.py`, `upload_body.body_refused`, `session.refused_request`). Every other `400` answer is `request.refused` with `invalid_input`, unless the request already recorded a refusal or failure other than `control.refused` (a refused CSP report body records nothing: the public endpoint only feeds `csp.violation`), with the actor an authorization of the request named (`dispatch.finalize`, `security_events.record_input_refusal`). Repeats collapse to one `repeated` line in the file (`docs/security-events.md`). `tests/pg/test_security_event_wiring.py`, `tests/test_security_events.py` (`RepeatTests`, `InputRefusalTests`) | | |
+| 16.3.4 | 2 | Verified | Unhandled errors logged by type and route. `control.refused` for a provider certificate that fails verification (`lookup_tls`, `oembed_tls`, `image_tls`), a clamd address or TLS refusal (`clamd_address`, `clamd_tls`), a statement PostgreSQL refuses for privilege (`database_privilege`, SQLSTATE 42501) and a PostgreSQL connection that libpq refuses for TLS: the server refuses TLS, its certificate fails verification, revocation or the host name, or the TLS protocol negotiation fails, not a peer that hangs up (`database_tls`, once per start wait reason, listener outage or backup run). The pool, the session lock, the worker listener, migrate, root pairing, maintenance, backup, restore and the testing tools connect through `backend/db/tls_check.py`, which matches libpq's untranslated refusal reason for each address it tries (a refused address counts when a later one connects or when libpq retries it without TLS under `sslmode=prefer`; `sslcertmode=require` and ALPN refusals included; a server message, database name or file path never matches); only the login probe after a pool that did not open connects directly, after the pool's checked connections. Backup and restore events name the account and Library, once per backup run; a request-key lock connection names the request's account and Library; from web routes, the worker (every job handler and its heartbeat, in the job runner, and every worker step), the start check and `admin` commands. `tests/test_control_refusals.py`, `tests/test_database_tls_check.py` (refusals of the bundled libpq against fake servers), `tests/pg/test_security_event_wiring.py`, `tests/pg/test_admin_unlock_login.py`, `tests/pg/test_jobs_worker.py`, `tests/pg/test_jobs_runner.py` | | |
 | 16.4.1 | 2 | Verified | Labels restricted to `[A-Za-z0-9_-]`. `tests/test_logging_privacy.py` | | |
-| 16.4.2 | 2 | Partial | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | Integrity and access policy | #1787 |
-| 16.4.3 | 2 | Missing | No forwarding | Operator-configured forwarding | #1787 |
+| 16.4.2 | 2 | Partial (accepted exception) | Log file mode 0600 (`log_config.py`). The security log opens only as a regular file with one name that the PRKS user owns, owner-only before any write or rollover (no symlink, hard link, FIFO or other user's file), joins a root only after the start check paired it, and `PRKS_LOG_FILE` cannot name it. One retention and budget policy holds per root: the web service stores it, every writer applies it, and a writer with a conflicting explicit setting records to stderr only. A file kept from a process by a passing failure is tried again on later events, with a growing delay (`tests/test_security_events.py` `DestinationTests`, `PolicyTests`, `RetryTests`, `tests/pg/test_admin_bootstrap.py`, `tests/test_storage_root_binding.py`) | E18 (accepted 2026-12-16) covers the file in the data root, which the PRKS user can change (§4.1). A copy the PRKS user cannot change exists only when the operator forwards the events (16.4.3) | #1787 |
+| 16.4.3 | 2 | Partial (accepted exception) | Security events go to stderr; the Compose block in `docs/security-events.md` ("Forwarding") sends `migrate`, `web` and `worker` output through Docker's syslog driver as RFC 5424 over TLS with a verified server certificate. `admin` commands run with `docker compose exec`, so their stderr goes to the operator's terminal: the `admin-events` service of the same block follows `prks-security.log` and forwards only its `"process":"admin"` lines and the `log.capacity` line of every process, never command results. It passes on a line only when the line is complete, reads under a shared lock on the writer's lock file, and follows a rotation (`tests/test_security_log_follow.py`). `scripts/ci/test_postgres_compose.sh` checks delivery of a `request.refused` event and of the `account.setup_code` event of an `admin reset-password` run with `docker compose exec` to a disposable TLS syslog server, that the command's one-time code does not reach it, and that an untrusted server, or a trusted one whose certificate names another host, gets no lines and fails the TLS handshake. The systemd path (journald plus the operator's collector) has no PRKS test | E19 (accepted 2026-12-17) covers a deployment without forwarding: it keeps events on the host only, and no separate system receives them (§4.1) | #1787 |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |
 | 16.5.3 | 2 | Partial | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success | One config parse falls back instead of refusing (T-BAK-3) | #1780 |
@@ -606,14 +607,14 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | Id | Requirement | Proposal | Compensating controls |
 | --- | --- | --- | --- |
 | E1 | 3.3.1, 3.3.3, 12.2.1 | Allow plain HTTP and non-`Secure`, unprefixed cookies on a verified loopback-only direct run (D1, D2). **Accepted 2026-12-10 by the maintainer** (§4.1). Docker Compose (D3) is not covered: it serves HTTPS | Enforced at start and per request (§4.1) |
-| E2 | 3.4.1 (`includeSubDomains`) | Do not send `includeSubDomains`: a self-hosted instance does not own the other hosts under its name | `max-age` one year on its own host |
+| E2 | 3.4.1 (`includeSubDomains`) | Withdrawn: the maintainer chose to send `includeSubDomains` (2026-12-18, #1786). 3.4.1 is Partial (accepted exception) for E20 | |
 | E3 | 14.3.1, 14.3.3 | On a device the user marks as trusted, keep the offline Library copy, pending operations and drafts after sign-out | Store scoping by instance, user, Library; restricted-device mode (#1784) |
-| E4 | 3.5.3 | Two GET routes may fill a derived image cache | Idempotent; `SameSite=Strict`; reader never writes; only URLs that Library content names |
+| E4 | 3.5.3 | Withdrawn: the two GET routes fill the image cache only for a `Sec-Fetch-Site: same-origin` request (2026-12-18, #1786); 3.5.3 is Verified | |
 | E5 | 14.1.2 (encryption at rest) | No application-level encryption of the database, data root or backups | Operator disk and volume encryption; owner-only backups |
 | E6 | 12.3.1, 12.3.2 | Plain or unverified database connection to the Compose service `db`, a loopback address or a Unix socket. **Accepted 2026-12-14 by the maintainer** (§4.1) | `db` not published, on its own bridge network; SCRAM password from a secrets file; every other host refused without `sslmode=verify-full` |
 | E7 | Restore authenticity | A backup is trusted as the owner's choice; no signature | Owner-only restore; identity tables excluded; manifest hashes |
 | E8 | 13.2.4, 13.2.5 | User-named public image URLs are a feature, so no host allowlist | Public unicast only, pinned address, no redirects, size, type and time limits |
-| E9 | 14.2.1 | Search terms and remote image URLs may stay in query strings | `no-referrer`; routes logged as templates; no shared cache for those responses (after #1786) |
+| E9 | 14.2.1 | Search terms and remote image URLs may stay in query strings. **Accepted 2026-12-18 by the maintainer** (§4.1) | `no-referrer`; routes logged as templates; `no-store`; proxy access log without the query string |
 | E10 | 6.3.3 | Password-only sign-in on D1 to D3 if the maintainer decides MFA is optional there | Withdrawn: the maintainer requires a passkey for every account on every instance with accounts (2026-12-15, #1782) |
 | E11 | 12.3.1 | Plain HTTP between the D4 proxy and PRKS on a private network | Dedicated Compose `edge` network or loopback; PRKS port not published; `PRKS_TRUSTED_PROXIES` limited to the proxy address |
 | E12 | 12.3.1 | User-named `http` image URLs are fetched | Public unicast only, pinned address, no redirects, size, type and pixel limits, re-encode; the browser never loads the remote URL |
@@ -622,6 +623,9 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | E15 | 14.2.8 | Stored PDFs keep their metadata: the original file is kept byte for byte for preservation and provenance (#1801). **Accepted 2026-12-14 by the maintainer** (§4.1) | Only Library members read the file; fetched images are re-encoded without metadata (restored image objects are not, row 14.2.8). Retention consent and removal for derived and export copies stay #1801 work (row 14.2.8) |
 | E16 | 13.2.1 | The PRKS database roles sign in with long-lived SCRAM passwords, not certificates or short-lived credentials. **Accepted 2026-12-16 by the maintainer** (§4.1) | SCRAM-SHA-256; separate owner and runtime roles; `verify-full` beyond `db`, loopback and sockets (E6); Compose passwords expire after 365 days with a 30-day warning; rotation with recovery after a failed or expired rotation |
 | E17 | 13.3.1 | Backend secrets are files (`*_FILE`, Compose secrets), not a secrets manager. External managers stay optional and write the same files. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only files per service; secrets out of logs, Settings, Git and build artifacts (tested); systemd credentials integration tested in CI; documented lifecycle per secret; rotation tooling for database passwords |
+| E18 | 16.4.2 | The security event file in the data root stays changeable by the PRKS user; a copy it cannot change exists only when the operator forwards the events. **Accepted 2026-12-16 by the maintainer** (§4.1) | Owner-only regular file, opened without links; one retention and budget policy per root; tested TLS forwarding reference for Compose (16.4.3); operator duties for the log server in `docs/security-events.md` "Forwarding" |
+| E19 | 16.4.3 | Forwarding to a separate log server is optional: a deployment without it keeps security events on the host only. **Accepted 2026-12-17 by the maintainer** (§4.1) | Tested TLS forwarding reference for Compose (`migrate`, `web`, `worker`, `admin` lines); events on stderr for Docker or journald; owner-only local file (E18); operator duties in `docs/security-events.md` "Forwarding" |
+| E20 | 3.4.1, 3.4.4, 3.4.6 (D4) | Go's HTTP server inside Caddy answers a request it cannot parse (a malformed head, two `Content-Length` values, an unknown `Transfer-Encoding`, a CR in a field) with a fixed plain-text `400` or `501` before any Caddy configuration runs, so it carries no security header and no HSTS. **Accepted 2026-12-19 by the maintainer** (§4.1) | `text/plain; charset=utf-8` with a fixed message and no request data: no attacker-controlled or active content; `Connection: close`; a browser that holds HSTS keeps it; PRKS's own parser refusals carry every header (`asgi._own_answer_headers`); `scripts/ci/proxy_check.py` fails if such an answer has any other status, body or header |
 
 E13 evaluation. PRKS supports an operator's clamd as an optional scanner
 (`docs/malware-scanning.md`); it does not ship ClamAV. ClamAV needs about
@@ -795,6 +799,127 @@ reads its backend secrets from files and uses no secrets manager.
   outside service), when an operator asks for central secret audit, or when
   ASVS raises 13.3.1 for Level 2 deployments like these.
 
+**E18, row 16.4.2** (accepted by the maintainer, 2026-12-16, #1787): the
+security event file in the data root can be changed by the PRKS user.
+
+- Scope: `prks-security.log`, its daily copies and its policy file in the
+  data root, on every deployment. E18 does not cover the copy on a log
+  server: when the operator forwards the events, that copy is outside the
+  PRKS user's control.
+- Justification: PRKS writes the file as the PRKS user. A process with that
+  user's rights can change or delete what that user wrote. A hash chain or
+  a signature with a key on the same host does not stop this: the attacker
+  can compute it again. A copy that PRKS cannot change needs a second
+  system, which an ordinary self-hosted instance does not always have.
+  Forwarding stays optional, with a tested reference and no sender in PRKS.
+- Compensating controls: the file opens only as a regular file that the
+  PRKS user owns, owner-only before any write, with no symlink, hard link
+  or FIFO; it joins a root only after the start check; `PRKS_LOG_FILE`
+  cannot name it; one retention and budget policy per root, with
+  `config.change` when it changes; every event of `migrate`, `web` and
+  `worker` also goes to stderr, where Docker or journald keeps its own copy
+  (an `admin` command writes its stderr to the operator's terminal); the
+  Compose block in `docs/security-events.md` ("Forwarding") sends the
+  output of `migrate`, `web` and `worker`, and the `admin` lines of the file,
+  over verified TLS to a separate server, tested in the Compose acceptance
+  run (16.4.3); the same section lists the operator duties for that server.
+- Residual risk: without forwarding, an attacker who runs code as the PRKS
+  user, or a host administrator, can change or delete local events, and
+  nothing shows the change. Events written before the change are lost
+  unless the container runtime or journald kept them. With forwarding, the
+  events the syslog driver had not sent yet can be lost: its buffer holds
+  4 MiB, and while the server stays slow or unreachable, every later line
+  is dropped, so a long outage loses more. An
+  `admin` event reaches the server only through the file: an event that
+  the file did not keep (budget full), or that the command recorded before
+  it proved the data root, stays on the operator's terminal. An attacker
+  with the PRKS user's rights can change an `admin` line in the short time
+  before `admin-events` reads it.
+- Review conditions: review E18 when a hosted PRKS offering is planned,
+  when PRKS gains a component that runs under other credentials than the
+  PRKS user, when a deployment class must prove log integrity to a third
+  party, or when ASVS changes 16.4.2.
+
+**E19, row 16.4.3** (accepted by the maintainer, 2026-12-17, #1787): a
+deployment that does not forward its security events keeps them on the
+host only.
+
+- Scope: every deployment that does not apply the forwarding block of
+  `docs/security-events.md` ("Forwarding") or an equal collector. A
+  deployment that forwards is outside E19: its events reach a separate
+  system over verified TLS.
+- Justification: a separate log server is a second system with its own
+  operation. Most self-hosted instances run on one host for one person or
+  a small group. A mandatory log server would block those installs.
+  PRKS ships a tested reference instead and keeps it optional.
+- Compensating controls: the Compose forwarding block sends the output of
+  `migrate`, `web` and `worker`, and the `admin` lines of the file, as RFC
+  5424 over TLS with a verified server certificate; the Compose acceptance
+  run checks delivery, that a one-time code does not reach the server, and
+  that an untrusted server or a wrong host name gets no lines; every event
+  of `migrate`, `web` and `worker` also goes to stderr, where Docker or
+  journald keeps its own copy; the local file is owner-only with one
+  retention and budget policy per root (E18).
+- Residual risk: without forwarding, an attacker who controls the host, or
+  runs code as the PRKS user, can change or delete events, and a lost host
+  loses its events. The systemd path (journald plus the operator's
+  collector) has no PRKS test.
+- Review conditions: review E19 when a hosted PRKS offering is planned,
+  when a deployment class must keep events off the host, or when ASVS
+  changes 16.4.3.
+
+**E9, row 14.2.1** (accepted by the maintainer, 2026-12-18, #1786): search
+terms and the address of a remote image may travel in a query string
+(`GET /api/search?q=`, `GET /api/remote-images?url=`).
+
+- Scope: those query parameters only. No PRKS session, token or credential
+  travels in a URL. The backup run id in `GET /api/backups/download?token=`
+  is not a credential: it grants nothing without that Library's signed-in
+  administrator and a recent step-up. A remote image address is the Library's own content: any
+  query it holds, a token of the remote site included, travels in `url=`.
+- Justification: a search and an `<img>` load are reads. A query string lets
+  the browser, the service worker and the HTTP cache rules treat them as
+  reads. An image element cannot send a body.
+- Compensating controls: `Referrer-Policy: no-referrer`, so no URL leaves in
+  `Referer`; PRKS logs routes as templates without the query string
+  (`safe_route`); every API answer is `no-store` (14.2.2), so no HTTP cache
+  keeps one; `docs/https.md` ("Access logs") requires a proxy access log
+  without the query string or raw path and gives the Caddy filter.
+- Residual risk: the browser history and a proxy that logs full URLs
+  against that guidance keep the terms and addresses. The service worker
+  keeps a saved note figure for offline use in that account's own Cache
+  Storage, under its request URL, so the remote address stays in that
+  browser profile with the account's other offline copies.
+- Review conditions: review E9 when a search can hold data more sensitive
+  than Library content, or when ASVS changes 14.2.1.
+
+**E20, rows 3.4.1, 3.4.4 and 3.4.6** (accepted by the maintainer,
+2026-12-19, #1786): on a D4 deployment behind the documented Caddy proxy,
+Go's HTTP server inside Caddy answers a request it cannot parse without
+security headers and without HSTS.
+
+- Scope: the `400` and `501` that Go's HTTP server writes before any Caddy
+  configuration runs (a malformed head, two `Content-Length` values, an
+  unknown `Transfer-Encoding`, a CR in a field). Every other answer, from
+  PRKS or from Caddy's configuration, carries the security headers, and
+  every HTTPS answer also carries HSTS.
+- Justification: no Caddy directive reaches these answers. A fix needs a
+  patched Caddy build or another proxy in front of it, which PRKS would then
+  have to maintain.
+- Compensating controls: the answer is `text/plain; charset=utf-8` with a
+  fixed message and no request data: it holds no attacker-controlled or
+  active content; the connection closes after it; a browser that already holds
+  HSTS for the host keeps it; a browser sends no such request itself; PRKS's
+  own parser refusals carry every header (`asgi._own_answer_headers`);
+  `scripts/ci/proxy_check.py` fails deployment validation if such an answer
+  has another status, body or header.
+- Residual risk: a client that sends a malformed request gets one answer
+  without HSTS. That answer cannot set or clear HSTS, and holds nothing to
+  attack.
+- Review conditions: review E20 when the documented proxy changes, when
+  Caddy can add headers to these answers, or when ASVS changes 3.4.1, 3.4.4
+  or 3.4.6.
+
 ## 5. Remaining work, ranked
 
 Priority: P1 blocks the Level 2 target for an Internet-facing (D4) 1.0;
@@ -812,8 +937,8 @@ implementation work.
 | 4 | Done: database role separation (migration owner vs runtime), TLS pins and certificate key strength for D5, Compose capabilities, secret rotation, `verify-full` enforced beyond `db`, loopback and sockets (E6 accepted 2026-12-14), checkout runs refused (13.4.1), database password expiry with start reports and warnings (13.3.4), long-lived database passwords (E16 accepted 2026-12-16, 13.2.1), secret files with optional external managers (E17 accepted 2026-12-16, 13.3.1) | 8.4.1, 11.1.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2, 12.3.1, 12.3.2, 13.2.1, 13.2.2, 13.3.1, 13.3.2, 13.3.4, 13.4.1 | T-AUTHZ-5, T-DB-3, T-DB-4, T-DB-5, T-SEC-1, T-SUP-3 | #1789 | P1 |
 | 5 | Done: account and membership commands, routes and CLI with session revocation (7.4.2), one-time setup codes, owner reset of a forgotten password with the same code (6.4.6 Partial), Settings > Members and the sign-in code form, owner ends a member's sessions (7.4.5). the operator reset prints a one-time code (6.4.6 Partial: the issuer can read it until SMTP), `backup.create` rechecks its originator at start and publish (8.3.3) | 7.4.2, 7.4.5, 6.4.6, 8.3.3 | T-AUTHZ-4, T-AUTHZ-7 | #1791 | P1 |
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
-| 7 | Response cache and file delivery policy: private thumbnails, default `Cache-Control` for JSON, `Content-Disposition` and `sandbox` for raw files, `charset`, HSTS and redirect proxy guidance with an end-to-end D4 check | 3.2.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 4.1.1, 4.1.2, 4.2.1, 5.4.1, 12.2.1, 14.2.2, 14.3.2 | T-WEB-3, T-WEB-4 | #1786 | P2 |
-| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, refusal, operator and setup events. Open: backup, restore, configuration and membership events, Origin and Host refusals, control failures, forwarding, the L3 16.3.2 condition | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
+| 7 | Response cache and file delivery policy. Done: `no-store` on every private answer (14.2.2, 14.3.2), `sandbox` and `attachment` for data and raw files (3.2.1, 5.4.1), `charset` (4.1.1), served file types and 404 for unknown file paths (13.4.7, 14.2.5), HSTS `includeSubDomains` (3.4.1), COOP and CORP (3.4.8, 3.5.8), image cache filled only by same-origin requests (3.5.3), host name, redirect and access log guidance for the proxy, security headers and HSTS on the answers the server writes before or without dispatch (3.4.1, 3.4.4, 3.4.6), a disposable D4 check of the documented Caddy proxy in deployment validation (3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2). Caddy's own parser refusals without headers (E20 accepted 2026-12-19, 3.4.1, 3.4.4, 3.4.6). Open: the browser feature list with the behaviour without each (3.1.1, 3.7.5) | 3.1.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 3.7.5, 4.1.2, 4.2.1, 12.2.1 | T-WEB-3, T-WEB-4 | #1786 | P2 |
+| 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7), in-app security notices to the account holder (6.3.5, 6.3.7). field validation refusals (`invalid_input`, 16.3.3), PostgreSQL TLS failures (`database_tls`, 16.3.4), a deployment without forwarding (E19 accepted 2026-12-17, 16.4.3), operational lines as JSON with the request or job account and Library (16.2.1, 16.2.4) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
 | 9 | Offline data protection: trusted and restricted device modes | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | oEmbed on the shared outbound client; boundary for Web ingestion | 1.3.6, 12.3.1 (E12), 13.2.4, 15.3.2 | T-OUT-3, T-OUT-4 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
@@ -857,13 +982,12 @@ parallel; none of them waits for this whole list.
    session revocation). Done: a passkey after the password for every
    account, recovery codes, the operator passkey reset, Settings passkey
    management and step-up.
-7. **#1787 security events**: the interface and the sign-in, account,
-   refusal, operator and setup events are done. Backup, restore,
-   configuration and membership events follow.
+7. **#1787 security events**: done (closed 2026-12-18).
 8. **#1786, #1784, #1788, #1780** in any order. #1788 goes before
    Web ingestion (#1705, #1706).
 
-**Next task:** #1791 (account administration). #1781 (password
+**Next task:** #1786 (response cache and file delivery), then #1784,
+#1788 and #1780. #1781 (password
 policy), #1783 (session lifecycle), #1785 (restricted document
 processing) and the role separation of #1789 are done; #1791 and #1782 reuse the policy and the
 re-authentication, and OCR (#1704) and LaTeX (#1707) MUST use the
@@ -878,9 +1002,8 @@ criteria with negative tests. Where an owner is already in the order of
 | Owner | Rows |
 | --- | --- |
 | #1780 | 1.2.10 (E14), 1.5.3, 3.2.3, 4.2.5, 5.2.4, 5.2.6, 8.1.3, 8.1.4, 11.1.3, 11.1.4, 14.2.6, 15.2.5, 15.4.4 |
-| #1784 | 8.3.2 |
-| #1786 | 3.1.1, 3.4.8, 3.5.8, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4), 12.1.2 (L3 condition), 13.4.7, 14.2.5 |
-| #1787 | 3.4.7, 6.3.5, 6.3.7, 14.2.7, 16.3.2 (L3 condition) |
+| #1784 | 8.3.2, 14.2.7 |
+| #1786 | 3.1.1, 3.7.5, 4.2.2, 4.2.3, 4.2.4, 11.6.2 (D4) |
 | #1788 | 4.2.5, 13.1.2, 13.1.3, 13.2.6, 15.2.5 |
 | #1791 | 6.4.6 |
 | #1801 | 14.2.8 (E15) |
@@ -918,10 +1041,11 @@ personal.
 
 - No browser was driven. Rows on the UI (6.2.6, 6.2.7, 3.2.2) come from
   code review; 7.4.4 has component tests, not a browser run.
-- The reverse proxy chain (D4) and the operator's certificate were not
-  tested (3.4.4, 3.4.6, 3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.2.2). 12.2.2 stays
-  Not verified; the others stay Partial. These rows stay Partial until a disposable
-  D4 deployment is checked end to end.
+- The reverse proxy chain (D4) is checked on a disposable Compose
+  deployment with Caddy's local CA (`scripts/ci/test_proxy_compose.sh`). A
+  public certificate is not issued in CI: 12.2.2 rests on review of the
+  documented configuration. HTTP/2 and HTTP/3 through the proxy are not
+  checked (4.2.2 to 4.2.4).
 - TLS results (§2.2) are from the build container's OpenSSL, not the
   release image. The pin tests run in CI on the runner's OpenSSL.
 - The 89 legacy `innerHTML` writes and 63 `v-html` slots were counted, not

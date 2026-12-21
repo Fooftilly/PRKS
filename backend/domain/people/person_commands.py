@@ -22,11 +22,11 @@ reference and records a cleanup claim in the same transaction.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Callable, Optional, TypeVar
+from typing import Any, Callable, NamedTuple, Optional, TypeVar
 
 from backend.db.database import Database, Isolation
 from backend.db.errors import ConstraintViolationError
-from backend.domain.identity.authorization import Capability
+from backend.domain.identity.authorization import Capability, record_grant
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
@@ -153,33 +153,61 @@ def merge_persons(db: Database, ctx: RequestContext, source_id: str, target_id: 
 
 
 # -- Portraits -----------------------------------------------------------------
-def portrait(db: Database, ctx: RequestContext, objects: StorageBackend,
-             person_id: str) -> Optional[dict[str, Any]]:
-    """The cached portrait: its bytes, subtype, hash and size; ``None`` when none is cached.
+class PortraitRead(NamedTuple):
+    """The Person's ``image_url`` ("" for none) and its cached portrait, from one snapshot."""
 
-    Raises ``LookupError`` when there is no such Person. A reference whose
-    bytes are gone, or not the recorded size and hash, reads as ``None`` (the
-    caller fetches again); the bytes are read with a bound, never whole.
+    source: str
+    cached: Optional[dict[str, Any]]
+
+
+def portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_id: str) -> PortraitRead:
+    """The Person's ``image_url`` and cached portrait: bytes, subtype, hash and size.
+
+    ``cached`` is ``None`` when none is cached. Raises ``LookupError`` when
+    there is no such Person. A reference whose bytes are gone, or not the
+    recorded size and hash, reads as ``None`` (the caller fetches again) only
+    while a fresh read still names that reference and URL: an edit that
+    clears or replaces them can release the object before it is read. If the
+    reference changes twice, ``source`` is "" so nothing is fetched. The bytes
+    are read with a bound, never whole.
     """
     def read(scope: LibraryScope) -> Any:
-        if portraits.source(scope, person_id) is None:
+        url = portraits.source(scope, person_id)
+        if url is None:
             return portraits.NOT_FOUND
-        return portraits.current(scope, person_id)
+        return url, portraits.current(scope, person_id)
 
-    found = library_query(db, ctx, read)
-    if found == portraits.NOT_FOUND:
-        raise LookupError(found)
-    if not isinstance(found, portraits.Portrait):
-        return None
+    def lookup() -> tuple[str, Optional[portraits.Portrait]]:
+        found = library_query(db, ctx, read)
+        if found == portraits.NOT_FOUND:
+            raise LookupError(found)
+        return found
+
+    found = lookup()
+    for _ in range(2):
+        url, current = found
+        if current is None:
+            return PortraitRead(url, None)
+        cached = _read_portrait(objects, current)
+        if cached is not None:
+            return PortraitRead(url, cached)
+        again = lookup()
+        if again == found:  # the bytes are gone under an unchanged reference
+            return PortraitRead(url, None)
+        found = again
+    return PortraitRead("", None)
+
+
+def _read_portrait(objects: StorageBackend, current: portraits.Portrait) -> Optional[dict[str, Any]]:
     try:
-        with objects.open_read(found.key) as handle:
-            body = handle.read(found.size + 1)
+        with objects.open_read(current.key) as handle:
+            body = handle.read(current.size + 1)
     except (OSError, StorageObjectError):
         return None
     subtype = identify_cached_portrait_subtype(body)
-    if len(body) != found.size or subtype is None or hashlib.sha256(body).hexdigest() != found.sha256:
+    if len(body) != current.size or subtype is None or hashlib.sha256(body).hexdigest() != current.sha256:
         return None
-    return {"body": body, "subtype": subtype, "content_sha256": found.sha256, "byte_size": found.size}
+    return {"body": body, "subtype": subtype, "content_sha256": current.sha256, "byte_size": current.size}
 
 
 def cache_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_id: str,
@@ -190,14 +218,16 @@ def cache_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, p
     written; ``prepare`` (normally :func:`backend.media.person_image.fetch_and_prepare`)
     turns the URL into WebP or JPEG bytes; they go to a fresh key; one
     command names it under the Person row lock
-    (:func:`backend.domain.objects.portraits.commit`). Returns what
-    :func:`portrait` returns, or ``None`` when nothing was cached: no
+    (:func:`backend.domain.objects.portraits.commit`). Returns the portrait
+    as :func:`portrait` gives it in ``cached``, or ``None`` when nothing was cached: no
     ``image_url``, a fetch or transcode that failed, or a URL changed while
     fetching (that write's key is claimed). Raises ``LookupError`` when there
     is no such Person.
     """
     url = library_query(db, ctx, lambda scope: portraits.source(scope, person_id),
                         capability=Capability.EDIT_LIBRARY)
+    # Admission granted a read; filling the cache is a separate decision.
+    record_grant(Capability.EDIT_LIBRARY, ctx.user_id, ctx.library_id)
     if url is None:
         raise LookupError(portraits.NOT_FOUND)
     if not url:
