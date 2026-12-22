@@ -6300,9 +6300,8 @@ i.prks-icon[data-lucide="x"]::before {
     line-height: 1.35;
 }
 
-.prks-playlist-item__row:has(.prks-playlist-item__body--rename, .prks-playlist-item__progress, .prks-playlist-item__actions :focus-visible) {
+.prks-playlist-item__row:has(.prks-playlist-item__body--rename, .prks-playlist-item__progress) {
     background: var(--surface-selected);
-    box-shadow: inset 3px 0 var(--accent);
 }
 
 .prks-playlist-item__progress {
@@ -9798,8 +9797,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-members__confirm p { margin: 0; }
 .prks-members__confirm .prks-form-actions { margin-top: var(--space-sm); }
 .prks-members__actions [aria-expanded="true"] {
-    color: var(--accent-text);
-    border-color: var(--accent);
+    color: var(--text-primary);
+    border-color: var(--border-strong);
     background: var(--surface-selected);
 }
 @media (max-width: 900px), (any-pointer: coarse) {

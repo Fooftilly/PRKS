@@ -348,13 +348,15 @@ class DesignSystemContractTests(unittest.TestCase):
             ".prks-kind-toggle__btn.is-active {",
             ".research-graph__find-hit.is-active {",
             ".prks-workspace-overview__row.is-focused {",
+            ".prks-playlist-item__row:has(.prks-playlist-item__body--rename, .prks-playlist-item__progress) {",
+            '.prks-members__actions [aria-expanded="true"] {',
         ):
             parts = css.split(selector, 1)
             self.assertEqual(len(parts), 2, selector)
             body = parts[1].split("}", 1)[0]
             self.assertIn("var(--surface-selected)", body, selector)
             self.assertNotIn("var(--accent)", body, selector)
-            self.assertNotIn("inset 3px 0 0", body, selector)
+            self.assertNotIn("inset 3px", body, selector)
             self.assertNotIn("inset 0 -2px 0 0", body, selector)
 
         tab_active = css.split(".prks-tab.is-active,", 1)
