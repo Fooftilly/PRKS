@@ -1865,6 +1865,11 @@ body.prks-workspace-dragging * {
 
 /* Overview / context summaries — dense secondary text, middot-separated parts */
 .prks-page-summary,
+/* PrksScopeLine keeps its empty live region mounted without taking space. */
+.prks-scope-line:empty {
+    position: absolute;
+}
+
 .prks-scope-line,
 .prks-rel-summary,
 .prks-state-summary {
@@ -6702,18 +6707,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .prks-folder-library__folders-toolbar .prks-folder-library__search {
     flex-basis: 9rem;
-}
-
-.prks-folder-library__matches {
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-}
-
-/* Out of the toolbar flow while empty, yet still a mounted live region. */
-.prks-folder-library__matches:empty {
-    position: absolute;
 }
 
 .prks-folder-tree--filtered .prks-folder-tree__row {
