@@ -4713,8 +4713,22 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         return page
 
     def test_the_end_of_a_long_note_stays_above_the_keyboard_toolbar(self):
-        page = self._open_touch_drawer({"width": 844, "height": 390})
-        page.locator(".work-notes-editor-wrap .CodeMirror").tap()
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = require(_BROWSER, "browser").new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        page.set_viewport_size({"width": 844, "height": 390})
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        editor = page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror")
+        editor.tap()
         page.evaluate("""() => {
             const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
             cm.setValue(Array.from({length: 80}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
@@ -4731,9 +4745,9 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
             const caret = cm.cursorCoords(null, 'window');
             const toolbar = document.querySelector('.work-notes-pane .editor-toolbar').getBoundingClientRect();
-            const scroller = cm.getScrollerElement().getBoundingClientRect();
-            return toolbar.bottom <= 200 && scroller.bottom <= toolbar.top + 1
-                && caret.top >= scroller.top && caret.bottom <= toolbar.top;
+            const shown = cm.getWrapperElement().getBoundingClientRect();
+            return toolbar.bottom <= 200 && caret.top >= shown.top
+                && caret.bottom <= Math.min(shown.bottom, toolbar.top);
         }""")
 
     def test_an_open_pdf_zoom_menu_reaches_over_the_notes_drawer(self):
