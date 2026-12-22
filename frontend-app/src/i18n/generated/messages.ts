@@ -39,11 +39,14 @@ export interface MessageParams {
   'aliases.error.remove': never
   'aliases.filter': never
   'aliases.matchedAlias': { alias: string | number }
+  'aliases.names': { names: string | number }
   'aliases.new': never
   'aliases.newPlaceholder': never
+  'aliases.noMatches': never
   'aliases.none': never
   'aliases.remove': never
   'aliases.removeAlias': { alias: string | number }
+  'aliases.showOnly': never
   'arguments.detail.back': never
   'arguments.detail.discardEdits': { name: string | number }
   'arguments.detail.mainText': never
