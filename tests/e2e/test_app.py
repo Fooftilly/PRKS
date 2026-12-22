@@ -4657,6 +4657,30 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) [data-prks-role='work-notes-focus']")
         return page
 
+    def test_the_end_of_a_long_note_stays_above_the_keyboard_toolbar(self):
+        page = self._open_touch_drawer({"width": 844, "height": 390})
+        page.locator(".work-notes-editor-wrap .CodeMirror").tap()
+        page.evaluate("""() => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            cm.setValue(Array.from({length: 80}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
+            cm.focus();
+            cm.setCursor(cm.lineCount() - 1, 4);
+        }""")
+        page.evaluate("""() => {
+            const v = window.visualViewport;
+            Object.defineProperty(v, 'height', {value: 200, configurable: true});
+            v.dispatchEvent(new Event('resize'));
+        }""")
+        page.wait_for_selector(".work-notes-pane[data-notes-keyboard]")
+        page.wait_for_function("""() => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const caret = cm.cursorCoords(null, 'window');
+            const toolbar = document.querySelector('.work-notes-pane .editor-toolbar').getBoundingClientRect();
+            const scroller = cm.getScrollerElement().getBoundingClientRect();
+            return toolbar.bottom <= 200 && scroller.bottom <= toolbar.top + 1
+                && caret.top >= scroller.top && caret.bottom <= toolbar.top;
+        }""")
+
     def test_an_open_pdf_zoom_menu_reaches_over_the_notes_drawer(self):
         page = self._open_touch_drawer({"width": 820, "height": 600})
         zoom = page.locator(".prks-pdf-toolbar [aria-haspopup='menu'][aria-expanded]").filter(has=page.locator(".prks-pdf-toolbar__zoom-pct"))
