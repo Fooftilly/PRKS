@@ -80,6 +80,12 @@ async function saveAuthor(): Promise<void> {
   }
 }
 
+// Retry unmounts with the failure, so focus goes back to the draft.
+function retryAuthor(): void {
+  document.getElementById('annotation-author-input')?.focus()
+  void saveAuthor()
+}
+
 onMounted(async () => {
   try {
     const initial = await window.prksLoadAppSettings?.()
@@ -146,7 +152,7 @@ onBeforeUnmount(() => {
     <div id="prks-author-status" class="prks-preference-feedback" role="status">
       <template v-if="authorState === 'failed'">
         <PrksInlineMessage tone="error">{{ t('settings.general.author.failed') }}</PrksInlineMessage>
-        <PrksButton id="prks-author-retry" icon="rotate-ccw" @click="saveAuthor">{{ t('common.action.retry') }}</PrksButton>
+        <PrksButton id="prks-author-retry" icon="rotate-ccw" @click="retryAuthor">{{ t('common.action.retry') }}</PrksButton>
       </template>
       <span v-else-if="authorState === 'saving'">{{ t('common.status.saving') }}</span>
       <template v-else-if="authorState === 'saved'">
