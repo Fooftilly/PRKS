@@ -348,13 +348,15 @@ class DesignSystemContractTests(unittest.TestCase):
             ".prks-kind-toggle__btn.is-active {",
             ".research-graph__find-hit.is-active {",
             ".prks-workspace-overview__row.is-focused {",
+            ".prks-playlist-item__row:has(.prks-playlist-item__body--rename, .prks-playlist-item__progress) {",
+            '.prks-members__actions [aria-expanded="true"] {',
         ):
             parts = css.split(selector, 1)
             self.assertEqual(len(parts), 2, selector)
             body = parts[1].split("}", 1)[0]
             self.assertIn("var(--surface-selected)", body, selector)
             self.assertNotIn("var(--accent)", body, selector)
-            self.assertNotIn("inset 3px 0 0", body, selector)
+            self.assertNotIn("inset 3px", body, selector)
             self.assertNotIn("inset 0 -2px 0 0", body, selector)
 
         tab_active = css.split(".prks-tab.is-active,", 1)
@@ -365,6 +367,18 @@ class DesignSystemContractTests(unittest.TestCase):
 
         nav_body = css.split(".nav-link.active,", 1)[1].split("}", 1)[0]
         self.assertNotIn("color: var(--accent)", nav_body)
+
+    def test_component_selected_state_is_quiet(self):
+        """Scoped component styles follow the same quiet selected grammar."""
+        for path, selector in (
+            ("frontend-app/src/features/work/WorkNotesFind.vue", "[data-note-outline] [aria-current] {"),
+        ):
+            parts = _read(os.path.join(_PROJECT_DIR, path)).split(selector, 1)
+            self.assertEqual(len(parts), 2, selector)
+            body = parts[1].split("}", 1)[0]
+            self.assertIn("var(--surface-selected)", body, selector)
+            for accent in ("var(--accent)", "var(--accent-text)", "var(--accent-soft)", "inset 3px"):
+                self.assertNotIn(accent, body, selector)
 
     def test_annotation_sync_dots_use_semantic_tokens(self):
         css = _read(_CSS)
