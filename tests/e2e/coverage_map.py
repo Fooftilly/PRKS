@@ -791,9 +791,8 @@ def select_for_diff(
             if adds_messages_only(rel, before, after):
                 files[rel] = {"rule": "added-messages"}
                 continue
-        if policy.frontend_browser_change_requires_full_ci([rel]):
-            # Shipped browser code the map does not measure (CSS, Vue, HTML):
-            # the CI planner runs the full suite for it, so this does too.
+        if policy.frontend_browser_change([rel]):
+            # Shipped browser code the map does not measure (CSS, Vue, HTML).
             files[rel] = {"rule": "full", "why": "frontend-full"}
             fallback.append(rel)
             continue

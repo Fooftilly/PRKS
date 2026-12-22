@@ -8,8 +8,7 @@ Advisory only: nothing here changes what the E2E gate runs. The script
 2. asks ``tests/e2e/coverage_map.select_for_diff`` what it would run for
    ``base...head``;
 3. asks the real planner (``tests/e2e/run.py --ci-plan``) what the gate runs,
-   in the gate's plan-time environment (``--plan-only``, before the E2E
-   dependencies that test discovery needs are installed);
+   with the packages the gate's plan job installs (``--plan-only``);
 4. writes both to the job summary and to ``--output`` (JSON), so later runs
    can be compared with the gate's actual failures.
 
@@ -184,7 +183,7 @@ def _ref_argument(value: str) -> str:
 def planner(base: str) -> dict[str, Any]:
     """What the E2E gate runs for this PR (the same call as e2e-gate.yml's plan step)."""
     base = checked_ref(base)
-    env = {**os.environ, "PRKS_E2E": "1", "PRKS_E2E_CI_FRONTEND_FULL": "1"}
+    env = {**os.environ, "PRKS_E2E": "1"}
     env.pop("PRKS_E2E_CI_FORCE_FULL", None)
     out = subprocess.run(  # nosec B603 - fixed argv
         [sys.executable, "tests/e2e/run.py", "--ci-plan", "--base", base],

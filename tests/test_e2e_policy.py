@@ -254,7 +254,7 @@ class PackagedGatePlanTests(unittest.TestCase):
         # The npm islands build shipped vendors, as the Vue source does.
         for path in ("tools/pdf-viewer/src/viewer.tsx", "tools/research-graph/build.mjs"):
             with self.subTest(path):
-                self.assertTrue(policy.frontend_browser_change_requires_full_ci([path]))
+                self.assertTrue(policy.frontend_browser_change([path]))
 
     def test_a_build_recipe_or_vendor_island_change_keeps_the_full_packaged_run(self):
         # These change the bundled assets and the service worker revision
@@ -673,7 +673,7 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertTrue(skip)
                 self.assertEqual(feats, ())
                 self.assertEqual(policy.plan_ci_e2e([path])["mode"], "skip")
-                self.assertFalse(policy.frontend_browser_change_requires_full_ci([path]))
+                self.assertFalse(policy.frontend_browser_change([path]))
         # Beside production source the source's own rule decides.
         source = "frontend-app/src/features/progress/ProgressView.vue"
         test = "frontend-app/src/features/progress/ProgressView.test.ts"

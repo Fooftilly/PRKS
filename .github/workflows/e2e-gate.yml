@@ -136,11 +136,12 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: pip
 
       - name: Install plan-time dependencies
-        # Playwright is importable for E2E discovery when mode=affected sizes shards.
-        # Chromium itself is not downloaded here.
-        run: python scripts/ci/install_pinned_python.py plan
+        # Test discovery imports every E2E module (psycopg, PyMuPDF, ...). With
+        # one import missing, the planner runs the full suite. No Chromium here.
+        run: python scripts/ci/install_pinned_python.py e2e
 
       - name: Resolve comparison base
         id: base
@@ -165,8 +166,6 @@ jobs:
         shell: bash
         env:
           PRKS_E2E: "1"
-          # Full E2E for shipped frontend changes, not unrelated PRs.
-          PRKS_E2E_CI_FRONTEND_FULL: "1"
           # Only manual runs expose the width input; the planner owns validation.
           PRKS_E2E_CI_MANUAL_SHARDS: ${{ github.event_name == 'workflow_dispatch' && inputs.shard_count || '' }}
           PRKS_E2E_CI_MANUAL_JOBS: ${{ github.event_name == 'workflow_dispatch' && inputs.local_jobs || '' }}

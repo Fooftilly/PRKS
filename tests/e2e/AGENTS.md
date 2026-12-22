@@ -288,21 +288,23 @@ whenever the module changes. The scheduling and aggregation logic lives in
 External CI sharding. `--shard INDEX/TOTAL` (1-based) selects one bucket from
 the same LPT partition used by `--jobs TOTAL`. The authoritative GitHub Actions
 E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
-`python tests/e2e/run.py --ci-plan --base <ref>` with
-`PRKS_E2E_CI_FRONTEND_FULL=1`:
+`python tests/e2e/run.py --ci-plan --base <ref>`:
 
 | Mode | When | Matrix |
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
-| `affected` | selected backend/E2E feature changes without frontend impact | features ∪ smoke; shard count from selected test size |
-| `full` | frontend production/source/build dependency changes, high-risk/shared/unmapped, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
+| `affected` | every changed file belongs to a mapped backend, frontend or E2E feature | features ∪ smoke; shard count from selected test size |
+| `full` | high-risk, shared or unmapped changes, build dependency changes, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
-Browser-affecting changes under `frontend/**`, `frontend-app/**`, or
-`tools/frontend-vendor/**` / `tools/research-graph/**` always run full CI,
-except docs, frontend-only unit/specs, and Storybook catalog files. The separate
-maintainer-only PDF viewer does not on its own require full browser E2E.
-Local affected selection (without the CI flag) still uses the existing feature
-mapping; changes to unrelated/backend areas retain their previous CI policy.
+A frontend change runs its features' tests and smoke only when a rule in
+`AFFECTED_RULES` names every changed file. Shared code (`app.js`, `src/components/**`,
+`src/api/http.ts`, the message runtime, the Vue bootstrap) runs full: a
+`ci_mode: "full"` rule names it, or no rule does. A shipped browser file that no rule names is never
+skipped. The stylesheet (`frontend/css/**`) and the message catalog serve every
+feature (`shared: True`): beside a feature's own browser file they add their
+tests to that feature's, and alone they run full. The nightly master CI runs
+the full suite, so it catches a cross-feature regression that a pull request's
+affected run did not select. Local `--affected` uses the same mapping.
 
 Pointer capture runs **in parallel** with the matrix (both need only the plan
 job) when mode is `full`, or when affected features intersect tiling /

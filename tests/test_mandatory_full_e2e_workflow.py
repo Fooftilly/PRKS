@@ -1,14 +1,17 @@
-"""Regress CI E2E coverage for frontend-impacting PRs without overtesting docs."""
+"""The E2E gate's plan for frontend changes, documentation and manual runs."""
 
 from __future__ import annotations
 
 import io
 import json
 import os
+import subprocess
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
+
+import yaml
 
 from tests.e2e import policy
 
@@ -18,7 +21,7 @@ WORKFLOW = ROOT / ".github/workflows/e2e-gate.yml"
 
 
 class FrontendCISelectionTests(unittest.TestCase):
-    def test_full_for_browser_source_and_frontend_build_dependencies(self):
+    def test_browser_source_and_frontend_build_dependencies_ship(self):
         for changed in (
             "frontend/js/components/folders.js",
             "frontend/js/app.js",
@@ -31,9 +34,9 @@ class FrontendCISelectionTests(unittest.TestCase):
             "tools/research-graph/package-lock.json",
         ):
             with self.subTest(changed=changed):
-                self.assertTrue(policy.frontend_browser_change_requires_full_ci([changed]))
+                self.assertTrue(policy.frontend_browser_change([changed]))
 
-    def test_unrelated_and_documentation_paths_do_not_force_full(self):
+    def test_unrelated_and_documentation_paths_do_not_ship(self):
         for changed in (
             "README.md",
             "docs/wiki/testing.md",
@@ -50,11 +53,21 @@ class FrontendCISelectionTests(unittest.TestCase):
             "frontend-app/src/features/works/WorkDetails.test.ts",
         ):
             with self.subTest(changed=changed):
-                self.assertFalse(policy.frontend_browser_change_requires_full_ci([changed]))
+                self.assertFalse(policy.frontend_browser_change([changed]))
 
-    def test_workflow_keeps_diff_selection_but_requests_full_for_frontend(self):
+    def test_the_plan_job_can_import_every_e2e_module(self):
+        """With one missing import, discovery fails and every affected plan becomes full."""
+        for name, job in (("e2e-gate.yml", "e2e-plan"), ("e2e-selection-shadow.yml", "shadow")):
+            with self.subTest(workflow=name):
+                jobs = yaml.safe_load((WORKFLOW.parent / name).read_text(encoding="utf-8"))["jobs"]
+                installs = [
+                    step["run"] for step in jobs[job]["steps"]
+                    if "install_pinned_python.py" in step.get("run", "")
+                ]
+                self.assertEqual(installs, ["python scripts/ci/install_pinned_python.py e2e"])
+
+    def test_workflow_selects_from_the_diff(self):
         source = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('PRKS_E2E_CI_FRONTEND_FULL: "1"', source)
         self.assertIn('plan="$(python tests/e2e/run.py --ci-plan --base "$base")"', source)
         self.assertIn('if [[ "${{ steps.base.outputs.force }}" == "1" ]]; then', source)
         self.assertIn("needs: [e2e-plan, review-gate, e2e, e2e-pointer]", source)
@@ -70,14 +83,12 @@ class FrontendCISelectionTests(unittest.TestCase):
         manual_jobs: str = "",
         subset: str = "",
     ) -> dict:
-        # The production workflow provides this flag only to its plan job.
         from tests.e2e import run as runner
 
         output = io.StringIO()
         with mock.patch.dict(
             os.environ,
             {
-                "PRKS_E2E_CI_FRONTEND_FULL": "1",
                 "PRKS_E2E_CI_FORCE_FULL": "1" if force_full else "",
                 "PRKS_E2E_CI_MANUAL_SHARDS": manual_shards,
                 "PRKS_E2E_CI_MANUAL_JOBS": manual_jobs,
@@ -92,19 +103,77 @@ class FrontendCISelectionTests(unittest.TestCase):
             raise AssertionError(f"CI planning failed: {result}")
         return json.loads(output.getvalue().strip())
 
-    def test_frontend_feature_change_uses_all_six_shards_and_pointer(self):
-        # Previously this mapped feature was affected-only; CI now forces full.
-        plan = self._plan(["frontend/js/components/folders.js"])
-        self.assertEqual(plan["mode"], "full")
+    def test_frontend_feature_change_runs_its_features_and_smoke(self):
+        ids = [
+            *policy.SMOKE_TEST_IDS,
+            "tests.e2e.test_folders_offline.FoldersOfflineTests.test_one",
+            "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_two",
+        ]
+        with mock.patch("tests.e2e.run.discover_test_ids", return_value=ids):
+            plan = self._plan(["frontend/js/components/folders.js"])
+        self.assertEqual(plan["mode"], "affected")
         self.assertTrue(plan["run"])
-        self.assertTrue(plan["pointer_capture"])
+        self.assertEqual(plan["features"], ["folders", "browse", "smoke"])
+        self.assertEqual(plan["test_count"], len(policy.SMOKE_TEST_IDS) + 1)
         self.assertEqual(
             plan["matrix"]["include"],
-            policy.ci_matrix_include(
-                policy.FULL_GATE_EXTERNAL_SHARDS, policy.FULL_GATE_SHARD_JOBS
-            ),
+            policy.ci_matrix_include(1, policy.FULL_GATE_SHARD_JOBS),
         )
-        self.assertIn("frontend-affecting", plan["reason"])
+
+    def test_a_shared_or_unmapped_frontend_file_runs_every_shard_and_pointer(self):
+        feature = "frontend/js/components/folders.js"
+        for changed in (
+            "frontend/js/app.js",
+            "frontend-app/src/components/PrksButton.vue",
+            "frontend-app/src/api/http.ts",
+            "frontend-app/src/i18n/runtime.ts",
+            "frontend-app/scripts/build-owner-resource.mjs",
+            "frontend-app/package-lock.json",
+            "tools/frontend-vendor/package-lock.json",
+        ):
+            with self.subTest(changed=changed):
+                plan = self._plan([feature, changed])
+                self.assertEqual(plan["mode"], "full")
+                self.assertTrue(plan["pointer_capture"])
+                self.assertEqual(
+                    plan["matrix"]["include"],
+                    policy.ci_matrix_include(
+                        policy.FULL_GATE_EXTERNAL_SHARDS, policy.FULL_GATE_SHARD_JOBS
+                    ),
+                )
+
+    def test_the_stylesheet_and_messages_need_a_feature_beside_them(self):
+        style = "frontend/css/style.css"
+        messages = "frontend-app/src/i18n/locales/en/playlists.json"
+        feature = "frontend-app/src/features/playlists/PlaylistDetailRoute.vue"
+        for alone in (
+            [style],
+            [messages],
+            [style, messages],
+            # Neither a test nor a backend file says which screen a style belongs to.
+            [style, "tests/e2e/test_playlists_offline.py"],
+            [style, "backend/domain/organization/playlist_rules.py"],
+        ):
+            with self.subTest(alone=alone):
+                plan = policy.plan_ci_e2e(alone)
+                self.assertEqual(plan["mode"], "full")
+                self.assertIn("no feature's own file", plan["reason"])
+        plan = policy.plan_ci_e2e([style, messages, feature])
+        self.assertEqual(plan["mode"], "affected")
+        self.assertEqual(
+            set(plan["features"]), {"playlists", "settings", "shell", "smoke"}
+        )
+
+    def test_no_shipped_frontend_file_skips_the_gate(self):
+        tracked = subprocess.run(
+            ["git", "ls-files", "-z", "frontend", "frontend-app", "tools"],
+            cwd=ROOT, check=True, capture_output=True, text=True,
+        ).stdout.split("\0")
+        shipped = [path for path in tracked if path and policy.frontend_browser_change([path])]
+        self.assertGreater(len(shipped), 100)
+        self.assertEqual(
+            [path for path in shipped if policy.classify_affected_path(path)["skip"]], []
+        )
 
     def test_docs_and_unrelated_workflows_can_still_skip(self):
         for changed in (
@@ -260,12 +329,6 @@ class FrontendCISelectionTests(unittest.TestCase):
         self.assertIn(
             "PLAN_BENCHMARK_SHARDS: ${{ needs.e2e-plan.outputs.benchmark_shards }}",
             source,
-        )
-
-    def test_same_change_without_ci_flag_still_uses_affected_mode(self):
-        self.assertEqual(
-            policy.plan_ci_e2e(["frontend/js/components/folders.js"])["mode"],
-            "affected",
         )
 
 

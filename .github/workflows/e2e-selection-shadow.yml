@@ -61,9 +61,10 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Install plan-time dependencies
+      - name: Install E2E dependencies
         # The same environment as e2e-gate.yml's plan job, so the gate plan matches.
-        run: python scripts/ci/install_pinned_python.py plan
+        # Test discovery imports every E2E module (psycopg, PyMuPDF, ...).
+        run: python scripts/ci/install_pinned_python.py e2e
 
       - name: Compute the gate plan
         id: advisory-1
@@ -74,10 +75,6 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin "${BASE_REF}"
           python scripts/ci/e2e_selection_shadow.py --base "origin/${BASE_REF}" --plan-only --output gate-plan.json
-
-      - name: Install E2E dependencies
-        # Test discovery imports every E2E module (psycopg, PyMuPDF, ...).
-        run: python scripts/ci/install_pinned_python.py e2e
 
       - name: Compare the coverage-map selection with the gate plan
         id: advisory-2

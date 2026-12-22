@@ -342,9 +342,9 @@ class WiringTests(unittest.TestCase):
         self.assertIn("actions: read", text)
         self.assertNotIn("write", text)
         self.assertIn("scripts/ci/e2e_selection_shadow.py", text)
-        # The plan is computed before the E2E dependencies are installed, as in the gate.
-        self.assertLess(text.index("--plan-only"), text.index("install_pinned_python.py e2e"))
-        self.assertLess(text.index("install_pinned_python.py e2e"), text.index("--plan gate-plan.json"))
+        # The gate plans with the same packages installed.
+        self.assertLess(text.index("install_pinned_python.py e2e"), text.index("--plan-only"))
+        self.assertLess(text.index("--plan-only"), text.index("--plan gate-plan.json"))
         gate = (ROOT / ".github/workflows/e2e-gate.yml").read_text(encoding="utf-8")
         self.assertNotIn("e2e_selection_shadow", gate)
 
