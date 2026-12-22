@@ -12860,35 +12860,6 @@ textarea[data-prks-autosize="1"] {
     color: var(--text-secondary);
 }
 
-/* The annotation indicator and the note save result have different owners. */
-.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
-    gap: 0 var(--space-xs);
-    height: auto;
-    overflow-wrap: anywhere;
-}
-
-.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header-actions { display: contents; }
-.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-toggle-btn { grid-area: 1 / 4; }
-.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status--saved {
-    grid-area: 1 / 2;
-    max-width: 7rem;
-}
-.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status__label {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    min-width: 0;
-}
-.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status:not(.work-annotation-sync-status--saved),
-.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status {
-    grid-column: 1 / -1;
-    max-width: 100%;
-}
-.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:not(:empty) {
-    margin-block: var(--space-xs);
-}
-
 .document-view--work .work-annotation-sync-status {
     display: inline-flex;
     flex-direction: column;

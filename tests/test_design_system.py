@@ -417,6 +417,15 @@ class DesignSystemContractTests(unittest.TestCase):
         self.assertNotIn("font-awesome", index)
         self.assertNotIn("fontawesome", index)
 
+    def test_the_open_notes_header_grid_has_one_owner(self):
+        css = _read(_CSS)
+        selector = ".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {"
+        self.assertEqual(css.count(selector), 1)
+        self.assertNotIn(
+            ".work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:not(:empty) {\n    margin-block",
+            css,
+        )
+
     def test_easymde_link_url_and_quote_text_meets_aa_contrast(self):
         css = _read(_CSS)
         rule = _group(
