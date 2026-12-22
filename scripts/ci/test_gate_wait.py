@@ -10,7 +10,8 @@ tried again at the next poll.
 
 Usage::
 
-    python3 -I scripts/ci/test_gate_wait.py --head <40-hex head SHA> --pr <number>
+    python3 -I scripts/ci/test_gate_wait.py --head <40-hex head SHA> --pr <number> \
+        --head-repo <owner/name> --head-branch <name>
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ POLL_SECONDS = 60.0
 MISSING_SECONDS = 180.0
 # Shorter than the job's timeout-minutes, so a long queue ends in a decision.
 MAX_WAIT_SECONDS = 25 * 60.0
+# The last poll starts this long before the limit, so that its answer can still count.
+LAST_POLL_SECONDS = 15.0
 POLICY = github_api.Policy(max_attempts=3, wait_budget=30.0)
 
 Get = Callable[[str], Any]
@@ -53,20 +56,31 @@ class Decision:
     reason: str
 
 
+@dataclass(frozen=True)
+class PullRequest:
+    number: int
+    head: str
+    repo: str
+    branch: str
+
+
 class LookupFailed(Exception):
     pass
 
 
-def newest_run(payload: Any, head: str, pr: int) -> dict[str, Any] | None:
-    """This pull request's newest Test Gate run for ``head``."""
+def newest_run(payload: Any, pr: PullRequest) -> dict[str, Any] | None:
+    """This pull request's newest Test Gate run for its head."""
     runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
     if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
         raise LookupFailed("the run list is malformed")
     found = []
     for run in runs:
+        if run.get("head_sha") != pr.head or run.get("event") != "pull_request":
+            continue
         # A fork's run lists no pull request. Another pull request can have the same head.
         linked = [item.get("number") for item in run.get("pull_requests") or [] if isinstance(item, dict)]
-        if run.get("head_sha") == head and run.get("event") == "pull_request" and (not linked or pr in linked):
+        source = ((run.get("head_repository") or {}).get("full_name"), run.get("head_branch"))
+        if pr.number in linked if linked else source == (pr.repo, pr.branch):
             found.append(run)
     return max(found, key=lambda run: (str(run.get("created_at") or ""), run.get("id") or 0), default=None)
 
@@ -91,33 +105,39 @@ def _result(get: Get, run: dict[str, Any]) -> Decision:
     return Decision(False, "No Test Gate test failed, so the browser tests run.")
 
 
-def wait(get: Get, head: str, pr: int, *, sleep: Callable[[float], None] = time.sleep,
+def wait(get: Get, pr: PullRequest, *, sleep: Callable[[float], None] = time.sleep,
          clock: Callable[[], float] = time.monotonic) -> Decision:
     started = clock()
-    query = urllib.parse.urlencode({"head_sha": head, "event": "pull_request", "per_page": 20})
+    deadline = started + MAX_WAIT_SECONDS
+    late = Decision(False, "No Test Gate result in time, so the browser tests run.")
+    query = urllib.parse.urlencode({"head_sha": pr.head, "event": "pull_request", "per_page": 20})
     while True:
         missing = False
         try:
-            run = newest_run(get(f"actions/workflows/{WORKFLOW}/runs?{query}"), head, pr)
+            run = newest_run(get(f"actions/workflows/{WORKFLOW}/runs?{query}"), pr)
             if run is not None and run.get("status") == "completed":
-                return _result(get, run)
+                decision = _result(get, run)
+                return decision if clock() < deadline else late
             missing = run is None
         except (github_api.ApiError, LookupFailed) as error:
             if isinstance(error, github_api.ApiError) and not (error.transient or error.kind == "malformed"):
                 raise
-            print(f"Lookup failed, next try in {POLL_SECONDS:.0f} s: {' '.join(str(error).split())[:300]}")
-        waited = clock() - started
-        if missing and waited >= MISSING_SECONDS:
+            print(f"Lookup failed: {' '.join(str(error).split())[:300]}")
+        now = clock()
+        if missing and now - started >= MISSING_SECONDS:
             return Decision(False, "This head has no Test Gate run, so the browser tests run.")
-        if waited + POLL_SECONDS > MAX_WAIT_SECONDS:
-            return Decision(False, "No Test Gate result in time, so the browser tests run.")
-        sleep(POLL_SECONDS)
+        left = deadline - LAST_POLL_SECONDS - now
+        if left <= 0:
+            return late
+        sleep(min(POLL_SECONDS, left))
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--head", required=True)
     parser.add_argument("--pr", type=int, required=True)
+    parser.add_argument("--head-repo", required=True)
+    parser.add_argument("--head-branch", required=True)
     args = parser.parse_args(argv)
     if not _SHA.match(args.head):
         parser.error("--head must be a full commit SHA")
@@ -128,7 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     client = github_api.Transport(token, api_url=os.environ.get("GITHUB_API_URL") or "https://api.github.com",
                                   user_agent="prks-test-gate-wait", policy=POLICY, usage=usage)
     try:
-        decision = wait(lambda path: client.call("GET", f"repos/{repo}/{path}").json(), args.head, args.pr)
+        decision = wait(lambda path: client.call("GET", f"repos/{repo}/{path}", repeat_limited=False).json(),
+                        PullRequest(args.pr, args.head, args.head_repo, args.head_branch))
     except (github_api.ApiError, LookupFailed, KeyError, TypeError, ValueError) as error:
         decision = Decision(False, "The Test Gate lookup failed, so the browser tests run.")
         print(f"::warning title=Wait for Test Gate::{type(error).__name__}: {' '.join(str(error).split())[:300]}")
