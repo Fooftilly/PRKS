@@ -13521,7 +13521,8 @@ textarea[data-prks-autosize="1"] {
     background: var(--text-warning);
 }
 
-.prks-private-notes-card .prks-private-notes-status:is([data-i18n="notes.reminders.refused"], [data-i18n="notes.reminders.failed"]),
+/* [data-i18n] outranks the longer-notices colour above. */
+.prks-private-notes-card .prks-private-notes-status[data-i18n]:is([data-i18n="notes.reminders.refused"], [data-i18n="notes.reminders.failed"]),
 .document-view--work .work-editor-status[data-i18n="work.notes.refused"] {
     color: var(--text-danger);
 }
