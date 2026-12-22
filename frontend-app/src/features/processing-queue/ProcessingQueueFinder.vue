@@ -44,7 +44,7 @@ function field() {
 
 onMounted(() => {
   // Let touch users browse the list without first having to dismiss a keyboard.
-  const target = window.matchMedia?.('(pointer: coarse)').matches || props.blocked ? panel.value : field()
+  const target = window.matchMedia?.('(any-pointer: coarse)').matches || props.blocked ? panel.value : field()
   target?.focus()
 })
 
@@ -156,7 +156,7 @@ function escape(event: KeyboardEvent): void {
 .queue-finder__list > p { padding: var(--space-md); }
 .queue-finder__list :deep(.prks-btn) {
   width: 100%;
-  min-height: 44px;
+  min-height: var(--control-height-lg);
   height: auto;
   text-align: start;
   white-space: normal;
@@ -181,7 +181,7 @@ function escape(event: KeyboardEvent): void {
   text-align: end;
   max-width: 35%;
 }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
   .queue-finder :deep(.prks-btn) { min-height: 44px; }
   .queue-finder :deep(input) { font-size: max(16px, var(--text-md)); }
 }

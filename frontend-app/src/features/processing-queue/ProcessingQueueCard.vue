@@ -112,7 +112,6 @@ const searchInfo = computed(() => ({
 }))
 defineExpose({ searchInfo, focusFile: () => fileHeading.value?.focus() })
 
-
 /** The draft as it was when Save was pressed, until the next revision arrives. */
 let submitted: Required<ProcessingItemEdit> | null = null
 // A new revision (saved here, or refused with the item as it now is) repaints
