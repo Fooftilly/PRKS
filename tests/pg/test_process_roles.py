@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -24,6 +25,8 @@ from backend.storage.root_marker import StartState, lease_path
 from tests.pg.test_root_pairing import Crash, RootPairingTestCase, crash_at
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Security events share stderr with JSON operational lines; an event has "event" as its second field.
+_EVENT_LINE = re.compile(r'\{"time":"[^"]*","event":')
 
 
 class MigrateRoleTests(RootPairingTestCase):
@@ -258,7 +261,7 @@ class CommandLineTests(RootPairingTestCase):
                 proc = self.prks_app(role, "--testing", "--storage-root", root, conninfo=conninfo)
                 self.assertEqual(proc.returncode, status, proc.stderr)
                 self.assertIn(message, proc.stderr)
-                events = [json.loads(line) for line in proc.stderr.splitlines() if line.startswith("{")]
+                events = [json.loads(line) for line in proc.stderr.splitlines() if _EVENT_LINE.match(line)]
                 self.assertEqual([(e["event"], e["outcome"], e["reason"]) for e in events], expected)
                 self.assertTrue(all(e["process"] == role for e in events))
                 self.assertEqual(os.path.getsize(log) if os.path.exists(log) else None, before)
@@ -291,7 +294,7 @@ class CommandLineTests(RootPairingTestCase):
                 )
                 self.assertEqual(proc.returncode, 2, proc.stderr)
                 self.assertIn("PRKS could not read its database", proc.stderr)
-                events = [json.loads(line) for line in proc.stderr.splitlines() if line.startswith("{")]
+                events = [json.loads(line) for line in proc.stderr.splitlines() if _EVENT_LINE.match(line)]
                 self.assertEqual([(e["event"], e["outcome"], e["reason"]) for e in events], expected)
                 self.assertTrue(all(e["process"] == "storage" for e in events))
                 self.assertFalse(os.path.exists(target))

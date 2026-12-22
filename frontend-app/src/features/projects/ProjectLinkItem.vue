@@ -9,9 +9,10 @@ import { t } from '../../i18n'
 import { LINK_ROLES, type LinkFields, type LinkRole, type ProjectLink } from '../../api/projects'
 import ProjectMatchBar from './ProjectMatchBar.vue'
 import { projectEditingKey } from './editing'
-import { excerpt, pageReference } from '../passages/model'
+import { pageReference, passageName } from '../passages/model'
 import { canOpenPassagePage, openPassagePage } from '../passages/records'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
+import PassageQuote from '../passages/PassageQuote.vue'
 import {
   changedFields,
   clashedFields,
@@ -100,7 +101,13 @@ watch(
 )
 
 const href = computed(() => linkTargetHref(props.link))
-const label = computed(() => linkLabel(props.link))
+// The label of an untitled Passage is the opening of its quote, which the quote block shows, so the link names its Work.
+const label = computed(() => {
+  const passage = props.link.target.passage
+  return passage && !passage.title ? passage.work_title || t('common.untitled') : linkLabel(props.link)
+})
+const passage = computed(() => props.link.target.passage ?? null)
+const passageNamed = computed(() => passage.value ? passageName(passage.value) : label.value)
 const formId = projectEditorDomId('link')
 const kindLine = computed(() => {
   const parts = [targetTypeLabel(props.link.target.type)]
@@ -109,7 +116,7 @@ const kindLine = computed(() => {
   }
   const place = props.link.target.passage
   if (place) {
-    if (place.work_title) parts.push(place.work_title)
+    if (place.work_title && place.title) parts.push(place.work_title)
     parts.push(pageReference(place))
   }
   if (props.link.locator) parts.push(props.link.locator)
@@ -121,11 +128,6 @@ function openPage(): void {
   if (props.link.target.passage) openPassagePage(props.link.target.passage)
 }
 
-const quote = computed(() => {
-  const place = props.link.target.passage
-  // A titled Passage shows its quote below the title; an untitled one already shows it as the label.
-  return place?.title ? excerpt(place.quote, 280) : ''
-})
 
 function startEdit(): void {
   base.value = props.link
@@ -189,7 +191,7 @@ async function remove(): Promise<void> {
           v-if="pageOpens"
           variant="ghost"
           size="sm"
-          :aria-label="t('passages.goToNamed', { name: label })"
+          :aria-label="t('passages.goToNamed', { name: passageNamed })"
           data-prks-role="project-link-show-page"
           @click="openPage"
         >
@@ -208,7 +210,7 @@ async function remove(): Promise<void> {
         />
       </span>
     </div>
-    <blockquote v-if="quote" class="prks-project-link__quote">{{ quote }}</blockquote>
+    <PassageQuote v-if="passage" :key="link.target.id" :quote="passage.quote" :name="passageNamed" />
     <p v-if="link.note && !open" class="prks-project-text prks-project-link__note">{{ link.note }}</p>
     <form v-if="open" class="prks-project-form" @submit.prevent="save">
       <PrksChoiceGroup

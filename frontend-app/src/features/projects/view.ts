@@ -1,4 +1,4 @@
-import { nameFilterKey } from '../name-filter'
+import { nameFilterKey, nameRank } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
 import { pageReference } from '../passages/model'
@@ -141,6 +141,14 @@ export function matchesProject(project: ProjectSummary, query: string): boolean 
   const needle = query && nameFilterKey(query)
   if (!needle) return true
   return [project.title, project.purpose].some((field) => nameFilterKey(field).includes(needle))
+}
+
+/** Title hits above purpose hits, in directory order within each group. */
+export function rankProjects<T extends Pick<ProjectSummary, 'title'>>(projects: T[], query: string): T[] {
+  const needle = query && nameFilterKey(query)
+  if (!needle) return projects
+  const rank = (project: T) => nameRank(nameFilterKey(project.title), needle)
+  return projects.sort((a, b) => rank(a) - rank(b))
 }
 
 export interface QuestionNode {
