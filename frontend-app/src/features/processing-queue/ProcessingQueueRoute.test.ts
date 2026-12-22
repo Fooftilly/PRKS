@@ -258,7 +258,7 @@ describe('Processing queue page', () => {
     const card = (id: string) => wrapper.get(`[data-processing-item-id="${id}"]`)
     expect(card('a').find('.processing-recent-folder').exists()).toBe(false)
     await card('a').get('[data-field="target_folder_id"]').trigger('click')
-    await card('a').get('[data-folder-option="5"]').trigger('click')
+    await card('a').get('[data-folder-option="5"]').trigger('mousedown')
     await wrapper.findAll('.processing-review__queue button').find((b) => b.text().includes('b.pdf'))!.trigger('click')
     const reuse = card('b').get('.processing-recent-folder')
     expect(reuse.text()).toBe('Use Folder 5 again')

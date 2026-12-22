@@ -47,7 +47,14 @@ watch(() => props.disabled, disabled => { if (disabled) close() })
 watch(query, () => {
   focused.value = 0
   if (results.value) results.value.scrollTop = 0
+  // The same rows can come back for a new query; the shared combobox holds Enter until it hears of a render.
+  const input = search.value
+  const epoch = input ? window.prksComboboxRenderEpoch?.(input) : undefined
+  if (input && epoch != null) void nextTick(() => window.prksComboboxRendered?.(input, epoch))
 })
+watch([search, results], ([input, list], _, onCleanup) => {
+  if (input && list && window.prksBindComboboxKeys) onCleanup(window.prksBindComboboxKeys(input, list, { onEscape: dismiss }))
+}, { flush: 'post' })
 
 function focusResult(index: number): void {
   const buttons = results.value?.querySelectorAll('button')
@@ -73,21 +80,22 @@ function choose(value: string): void {
   trigger.value?.focus()
 }
 
+function pick(event: MouseEvent, value: string): void {
+  // Any button keeps focus in the search field; only the primary button picks.
+  event.preventDefault()
+  if (event.button === 0) choose(value)
+}
+
+function dismiss(): void {
+  close()
+  trigger.value?.focus()
+}
+
 function escape(event: KeyboardEvent): void {
   if (!open.value || event.isComposing) return
   event.preventDefault()
   event.stopPropagation()
-  if (query.value) {
-    query.value = ''
-    search.value?.focus()
-  } else {
-    close()
-    trigger.value?.focus()
-  }
-}
-
-function pickFirst(event: KeyboardEvent): void {
-  if (!event.isComposing && query.value.trim() && matches.value[0]) choose(matches.value[0].value)
+  dismiss()
 }
 </script>
 
@@ -114,13 +122,27 @@ function pickFirst(event: KeyboardEvent): void {
       </div>
     </PrksField>
     <div v-if="open" :id="id + '-options'" class="folder-picker__panel">
-      <input
-        v-if="folders.length > 6" ref="search" v-model="query" type="search" autocomplete="off"
-        data-processing-folder-query :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
-        :disabled="disabled" @keydown.enter.prevent="pickFirst" @keydown.down.prevent="focusResult(0)"
-        @keydown.up.prevent="focusResult(matches.length - 1)"
-      >
-      <div ref="results" class="processing-folder-matches">
+      <template v-if="folders.length > 6">
+        <input
+          ref="search" v-model="query" type="search" autocomplete="off"
+          data-processing-folder-query :placeholder="t('processing.card.findFolder')" :aria-label="t('processing.card.findFolder')"
+          :disabled="disabled" @keydown.enter.prevent
+        >
+        <div ref="results" class="processing-folder-matches" :aria-label="t('processing.card.folder')">
+          <div
+            v-for="choice in matches" :key="choice.value" class="result-item" :data-folder-option="choice.value"
+            :aria-current="choice.value === value ? 'true' : undefined" @mousedown="pick($event, choice.value)"
+          >
+            <PrksIcon :name="choice.value === value ? 'check' : 'folder'" size="nav" />
+            <span class="folder-picker__name">
+              {{ choice.label }}
+              <span v-if="choice.path" class="folder-picker__path">{{ choice.path }}</span>
+            </span>
+          </div>
+          <div v-if="!matches.length" class="result-item no-results">{{ t('common.noResults') }}</div>
+        </div>
+      </template>
+      <div v-else ref="results" class="processing-folder-matches">
         <PrksButton
           v-for="(choice, index) in matches" :key="choice.value" :data-folder-option="choice.value"
           variant="ghost" :icon="choice.value === value ? 'check' : 'folder'" :aria-pressed="choice.value === value"
@@ -134,7 +156,6 @@ function pickFirst(event: KeyboardEvent): void {
             <span v-if="choice.path" class="folder-picker__path">{{ choice.path }}</span>
           </span>
         </PrksButton>
-        <span v-if="!matches.length" class="meta-row">{{ t('common.noResults') }}</span>
       </div>
       <span class="prks-sr-only" role="status">{{ matches.length ? '' : t('common.noResults') }}</span>
     </div>
@@ -183,9 +204,15 @@ function pickFirst(event: KeyboardEvent): void {
   border: 1px solid var(--border);
 }
 .processing-folder-matches .prks-btn { outline-offset: -2px; }
-.processing-folder-matches .meta-row { padding: var(--space-sm); }
+.processing-folder-matches .result-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  overflow-wrap: anywhere;
+}
 @media (max-width: 900px), (any-pointer: coarse) {
-  .folder-picker :is(.prks-btn, input) { min-height: 44px; }
+  .folder-picker :is(.prks-btn, input, .result-item) { min-height: 44px; }
   .folder-picker [data-processing-folder-clear] { min-width: 44px; justify-content: center; }
 }
 </style>
