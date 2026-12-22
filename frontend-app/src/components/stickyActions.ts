@@ -17,6 +17,9 @@ export function revealAboveStickyActions(event: FocusEvent): void {
   const root = event.currentTarget
   const field = event.target
   if (!(root instanceof HTMLElement) || !(field instanceof HTMLElement)) return
+  // A pointer press on a button does not match :focus-visible; scrolling it now moves it before
+  // the release, so the click never fires. Text fields match it on any focus.
+  if (!field.matches(':focus-visible')) return
   const bar = root.querySelector<HTMLElement>('[data-prks-sticky-actions]')
   // Controls after the bar scroll normally; moving them on pointer focus loses the click.
   if (!bar || !(bar.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_PRECEDING)) return

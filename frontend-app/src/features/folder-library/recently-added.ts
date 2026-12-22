@@ -1,4 +1,5 @@
-import { workCardSearchFields } from '../../components/work-card'
+import { workCardMatchesFilter } from '../../components/work-card'
+import { nameFilterKey } from '../name-filter'
 import { parseServerInstant } from '../../domain/server-time'
 import { formatters } from '../../i18n'
 import type { FolderRow, RecentlyAddedWork } from './types'
@@ -25,13 +26,9 @@ export function recentlyAddedMatchesQuery(
   query: string,
   folders: readonly FolderRow[],
 ): boolean {
-  const q = String(query || '').trim().toLocaleLowerCase()
-  if (!q || !work) return true
-  const hay = workCardSearchFields(work)
+  const needle = nameFilterKey(String(query || ''))
+  if (!needle || !work) return true
   const fid = work.folder_id != null ? String(work.folder_id).trim() : ''
-  if (fid) {
-    const folder = folders.find((f) => f.id === fid)
-    if (folder) hay.push(folder.title)
-  }
-  return hay.some((v) => v != null && String(v).toLocaleLowerCase().includes(q))
+  const folder = fid ? folders.find((f) => f.id === fid) : undefined
+  return workCardMatchesFilter(work, needle, folder ? [folder.title] : [])
 }

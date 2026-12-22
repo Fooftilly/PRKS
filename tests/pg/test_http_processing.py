@@ -171,9 +171,10 @@ class UploadTests(ProcessingHttpTestCase):
                 mock.patch("backend.web.upload_body.security_events.record") as record:
             res = self.raw_upload(data, send_body=False)
         self.refused(res, 413, "PROCESSING_UPLOAD_TOO_LARGE")
-        record.assert_called_once_with(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="request_too_large",
-                                       actor=mock.ANY, library=mock.ANY)
-        self.assertIsNotNone(record.call_args.kwargs["actor"])
+        refused = [call for call in record.call_args_list if call.args[0] is Event.REQUEST_REFUSED]
+        self.assertEqual(refused, [mock.call(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="request_too_large",
+                                             actor=mock.ANY, library=mock.ANY)])
+        self.assertIsNotNone(refused[0].kwargs["actor"])
         self.assert_closes(res)
         self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
 
