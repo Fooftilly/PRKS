@@ -6092,10 +6092,14 @@ function prksBindPanelTagPicker(input, results, owner) {
         clear.onclick = () => {
             if (input.disabled || !owner.active()) return;
             input.value = '';
-            if (document.activeElement === input) void dropdown();
-            else input.focus();
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.focus();
         };
     }
+    // An open list closes through the shared keys; this also drops one still loading.
+    input.onkeydown = event => {
+        if (event.key === 'Escape' && !event.isComposing) request++;
+    };
     const unbind = window.prksBindComboboxKeys?.(input, results, {
         enterCreates: true,
         allowDefault: () => allowDefault,
@@ -6106,7 +6110,7 @@ function prksBindPanelTagPicker(input, results, owner) {
         request++;
         clearTimeout(blurTimer);
         unbind?.();
-        input.onfocus = input.oninput = input.onblur = input.onmousedown = null;
+        input.onfocus = input.oninput = input.onblur = input.onmousedown = input.onkeydown = null;
         if (clear) clear.onmousedown = clear.onclick = null;
     };
 }
