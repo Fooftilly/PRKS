@@ -43,12 +43,14 @@ Usage::
     python scripts/ci/mutation_testing.py run docs-only-ci [--max-children N] [--keep DIR] [--json]
     python scripts/ci/mutation_testing.py show docs-only-ci MUTANT --workspace DIR
     PRKS_TEST_DATABASE_URL=... python scripts/ci/mutation_testing.py run pg-planted [--set all] [--json]
+    python scripts/ci/mutation_testing.py pr-scope --author LOGIN
 """
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
 import contextlib
+import fnmatch
 import json
 import os
 import queue
@@ -82,6 +84,30 @@ STATS_KEYS = (
 # setup.cfg would name them in ``also_copy``, and no target's tests read them,
 # so they are not copied.
 _UNCOPIED = AUDITED_CONFIG_FILES
+# Keep both sets equal to the pull_request paths of
+# .github/workflows/mutation-testing.yml. Feature pull requests change the
+# manifests for their own dependencies; only a Dependabot bump of the mutation
+# pins (mutmut 3.8.0 broke on pytest 9.2.0) needs a pull request run.
+DEPENDENCY_MANIFESTS = frozenset({
+    "requirements.txt",
+    "requirements-dev.txt",
+    "frontend-app/package.json",
+    "frontend-app/package-lock.json",
+})
+SETUP_PATHS = frozenset({
+    ".github/workflows/mutation-testing.yml",
+    "scripts/ci/mutation_testing.py",
+    "scripts/ci/planted_defects.py",
+    "tests/hypothesis_profiles.py",
+    "scripts/ci/scheduled_report.py",
+    "scripts/ci/install_pinned_python.py",
+    "frontend-app/vite.config.ts",
+    ".github/actions/postgres/**",
+    "scripts/ci/pull_postgres.sh",
+})
+DEPENDABOT = "dependabot[bot]"
+# Well inside the scope job's timeout, so a stalled git still leaves time to write run=true.
+GIT_SECONDS = 60
 RUN_TIMEOUT_S = 1500
 _APP = "frontend-app/"
 STRYKER_REPORT = "reports/mutation/mutation.json"
@@ -807,6 +833,56 @@ def _run_planted(selection: str, write_json: bool, slots: list[tuple[Path, Path]
     return 0
 
 
+def pull_request_needs_run(author: str, changed: list[str] | None) -> bool:
+    """Whether a pull request run of the workflow should run the mutation matrix.
+
+    ``changed`` is None when the changed files are unknown: the run goes ahead.
+    """
+    return author == DEPENDABOT or changed is None or any(
+        fnmatch.fnmatchcase(path, pattern) for path in changed for pattern in SETUP_PATHS)
+
+
+def pull_request_changes(root: Path) -> list[str] | None:
+    """The files GitHub's pull request merge commit at HEAD changes on its base, or None."""
+    def git(*args: str) -> subprocess.CompletedProcess[str] | None:
+        try:
+            return subprocess.run(  # nosec B603 B607 - fixed git argv
+                ["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
+                errors="surrogateescape", check=False, timeout=GIT_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            return None
+
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD")
+    if parents is None or parents.returncode != 0 or len(parents.stdout.split()) != 3:
+        return None
+    diff = git("diff", "--name-only", "-z", "--no-renames", "HEAD^1", "HEAD")
+    if diff is None or diff.returncode != 0:
+        return None
+    return [path for path in diff.stdout.split("\0") if path]
+
+
+def pr_scope(author: str, root: Path = ROOT) -> int:
+    changed = pull_request_changes(root)
+    needed = pull_request_needs_run(author, changed)
+    if changed is None:
+        print("Changed files unknown: running mutation testing")
+    elif author == DEPENDABOT:
+        print("Dependabot pull request: running mutation testing")
+    elif needed:
+        print("The mutation setup changed: running mutation testing")
+    else:
+        print("Only dependency manifests of the mutation setup changed: the weekly run covers them")
+    line = f"run={'true' if needed else 'false'}\n"
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8") as handle:
+            handle.write(line)
+    else:
+        print(line, end="")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -823,7 +899,11 @@ def main(argv: list[str] | None = None) -> int:
     show_parser.add_argument("target", choices=sorted(TARGETS))
     show_parser.add_argument("mutant")
     show_parser.add_argument("--workspace", type=Path, required=True, help="the --keep folder of a run")
+    scope_parser = sub.add_parser("pr-scope", help="write run=true|false: does this pull request need the matrix")
+    scope_parser.add_argument("--author", required=True, help="the pull request author's login")
     args = parser.parse_args(argv)
+    if args.command == "pr-scope":
+        return pr_scope(args.author)
     if args.command == "list":
         for name, target in sorted(TARGETS.items()):
             print(f"{name}: {', '.join(target.mutate)}")

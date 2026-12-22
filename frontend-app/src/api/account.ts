@@ -121,6 +121,77 @@ export function endSessionsError(error: unknown): { field: 'current' | 'form'; m
   return { field: 'form', message: t('settings.account.endFailed') }
 }
 
+export type AccountNoticeKind =
+  | 'sign_in_failed'
+  | 'second_step_missed'
+  | 'new_device'
+  | 'password_changed'
+  | 'password_reset'
+  | 'passkey_added'
+  | 'passkey_removed'
+  | 'passkeys_reset'
+  | 'recovery_codes_replaced'
+
+// Keep in step with NOTICE_KEYS in sign-in.js.
+const NOTICE_KEYS = {
+  sign_in_failed: 'account.notices.signInFailed',
+  second_step_missed: 'account.notices.secondStepMissed',
+  new_device: 'account.notices.newDevice',
+  password_changed: 'account.notices.passwordChanged',
+  password_reset: 'account.notices.passwordReset',
+  passkey_added: 'account.notices.passkeyAdded',
+  passkey_removed: 'account.notices.passkeyRemoved',
+  passkeys_reset: 'account.notices.passkeysReset',
+  recovery_codes_replaced: 'account.notices.recoveryCodesReplaced',
+} as const satisfies Record<AccountNoticeKind, string>
+
+export interface AccountNotice {
+  kind: AccountNoticeKind
+  count: number
+  firstAt: string
+  lastAt: string
+  /** Changes on every repeat; a dismissal names it. */
+  version: number
+}
+
+export interface AccountNotices {
+  notices: AccountNotice[]
+}
+
+/** The message of one notice; `time` is its last occurrence, already formatted. */
+export function accountNoticeText(notice: AccountNotice, time: string): string {
+  return t(NOTICE_KEYS[notice.kind], { count: notice.count, time })
+}
+
+/** A notice, `'unknown'` for a kind this page does not know yet, or null when the row is malformed. */
+function noticeRow(value: unknown): AccountNotice | 'unknown' | null {
+  const row = value as Record<string, unknown> | null
+  if (!row || typeof row.kind !== 'string') return null
+  const { count, first_at: firstAt, last_at: lastAt, version } = row
+  if (typeof count !== 'number' || typeof firstAt !== 'string' || typeof lastAt !== 'string') return null
+  if (typeof version !== 'number') return null
+  if (!Object.hasOwn(NOTICE_KEYS, row.kind)) return 'unknown'
+  return { kind: row.kind as AccountNoticeKind, count, firstAt, lastAt, version }
+}
+
+/** GET /api/account/notices: what happened to the account since the user last dismissed it, newest first. */
+export async function listAccountNotices(signal?: AbortSignal): Promise<AccountNotices> {
+  const payload = (await prksApiRequest('/api/account/notices', { signal })) as { notices?: unknown } | null
+  const rows = payload?.notices
+  const parsed = Array.isArray(rows) ? rows.map(noticeRow) : [null]
+  if (parsed.includes(null)) {
+    throw new PrksApiError(t('account.notices.loadFailed'), 200, 'invalid_response', null, true)
+  }
+  // A kind added on the server before this page knows it is left out, not an error.
+  return { notices: parsed.filter((row): row is AccountNotice => row !== null && row !== 'unknown') }
+}
+
+/** POST /api/account/notices/dismiss: delete the notices shown; one repeated since has a new version and stays. */
+export async function dismissAccountNotices(shown: readonly AccountNotice[]): Promise<void> {
+  const versions = shown.map((notice) => notice.version)
+  await prksApiRequest('/api/account/notices/dismiss', { method: 'POST', body: JSON.stringify({ versions }) })
+}
+
 /** The part of `prksBrowserScope` that sign-out uses. */
 export interface BrowserScopeSignOut {
   signOut?: () => Promise<unknown>

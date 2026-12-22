@@ -76,7 +76,8 @@ token in the `prks_sign_in` cookie (`HttpOnly`, `SameSite=Strict`,
 `Path=/`, five minutes). The browser asks the person for a passkey of the
 account and sends the answer to `POST /api/login/passkey`. PRKS deletes the
 waiting sign-in first, in its own transaction, so no answer is checked
-twice. Then, in one transaction, it:
+twice. That transaction also marks the login device of the sign-in used.
+Then, in one transaction, it:
 
 1. locks the account and refuses the step when the account was disabled or
    its password changed since the password step;
@@ -530,6 +531,43 @@ the session untouched. Then they end the server session and retire every
 open page of this browser's sign-in, and reload to the sign-in page.
 In `loopback-owner` mode neither is shown, because there is no session.
 
+### Security notices
+
+PRKS sends no mail, so it tells the account holder in the app
+(`backend/domain/identity/account_notices.py`). These events write a notice
+to the account. A change writes it in the transaction that makes the
+change. A refused sign-in changes nothing, so it writes the notice in its
+own transaction, as the last part below says:
+
+| Notice | When |
+| --- | --- |
+| Failed sign-ins | A sign-in that names an enabled account is refused at the password step: a wrong password, or a right password without a Library to sign in to or without a passkey (after an operator passkey reset, until the holder spends the code). An attempt over a limit is not counted: the limit already stopped it |
+| Sign-ins with no second step | The right password, then a refused passkey or recovery code, an answer after the 5 minutes, or no answer at all (found at the account's next sign-in or by `sessions.prune`) |
+| Sign-ins from a new browser | A finished sign-in without a known login device, when the account already has another login device younger than one year. The first browser of a new account is no notice |
+| Password changed | A change in Settings > Account |
+| Password set with a code | A one-time code spent on an account that has a passkey. A spend that registers the first passkey (a new account, or after `reset-passkeys`) is no notice |
+| Passkey added, passkey removed, new recovery codes | Changes in Settings > Account |
+| Passkeys reset | `prks admin reset-passkeys` |
+
+Each kind is one row with a count and the times of the first and the last
+event. A waiting sign-in that is found expired later counts at its expiry
+time. The second step of a sign-in reads the notices before it writes its
+own, and the dialog shows them before the Library opens, under "Recent
+security notices". **Continue** dismisses them (`POST
+/api/account/notices/dismiss`); when that fails, the sign-in goes on and the
+notices stay. Settings > Account lists the notices (`GET
+/api/account/notices`) with **Dismiss notices**. Each notice has a version
+that changes on every repeat. A dismissal names the versions shown, so a
+notice written or repeated after the read stays. A page does not show a kind
+it does not know, and does not dismiss it.
+A notice is not shown 90 days after its last event, and `sessions.prune`
+deletes it.
+
+A refused sign-in writes its notice with one statement that looks up the
+login name, for an unknown login too: the notice write is one statement for
+every login name. Only an enabled account adds the notice row. A failure to
+store the notice never changes the answer.
+
 ### Ending sessions from the host
 
 ```bash
@@ -543,9 +581,11 @@ session cookie. Passwords and login devices stay. Like every command that
 changes data, it first checks that the database is paired with that data
 root. Add `--testing` for a disposable testing instance.
 
-The `sessions.prune` job (when the job runtime arrives) deletes expired and
-revoked sessions, ended attempt windows and login-device tokens older than a
-year.
+The worker runs the `sessions.prune` job once an hour. It deletes expired
+and revoked sessions, expired waiting sign-ins, attempt windows that started
+more than 1 day ago and login-device tokens older than a year. A
+login-device token that a waiting sign-in names, or that a sign-in used in
+the last five minutes, stays, so the answer can still replace it.
 
 ## Accounts and members
 
@@ -733,7 +773,6 @@ its own TLS (`PRKS_TLS_CERT_FILE`, [docs/https.md](https.md)) and
 `origin_not_allowed` before the request is counted or authenticated.
 
 Cookies are `Secure` and `__Host-` prefixed when `PRKS_PUBLIC_ORIGIN` is an
-`https` origin and when PRKS serves HTTPS itself; responses PRKS writes over its own TLS also send
-`Strict-Transport-Security: max-age=31536000` (not the `400` Uvicorn
-sends itself for a request it cannot parse; see [https.md](https.md)). The public origin's host
+`https` origin and when PRKS serves HTTPS itself; every response over PRKS's own TLS also sends
+`Strict-Transport-Security: max-age=31536000; includeSubDomains` (see [https.md](https.md)). The public origin's host
 is accepted as a request host without listing it in `PRKS_TRUSTED_HOSTS`.

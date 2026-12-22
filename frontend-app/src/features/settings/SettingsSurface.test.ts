@@ -405,8 +405,11 @@ describe('Settings surface', () => {
     const status = document.getElementById('prks-author-status')
     expect(status?.textContent).toContain('Name not saved')
     expect(status?.textContent).not.toContain('private detail')
-    document.getElementById('prks-author-retry')?.click()
+    const retry = document.getElementById('prks-author-retry') as HTMLButtonElement
+    retry.focus()
+    retry.click()
     await vi.advanceTimersByTimeAsync(0)
+    expect(document.activeElement).toBe(input)
     expect(patch).toHaveBeenCalledTimes(2)
     expect(cache).toHaveBeenLastCalledWith('Mira')
     expect(status?.textContent).toContain('Name saved')

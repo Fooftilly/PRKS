@@ -47,6 +47,12 @@
         return foldCase(canonicalConceptName(raw));
     }
 
+    // Whole-word lowercasing can produce final sigma; a substring filter must
+    // also match the sigma in isolation or mid-word.
+    function nameFilterKey(raw) {
+        return normalizeConceptKey(raw).replace(/ς/g, 'σ');
+    }
+
     /* The first index of `needle` at or after `from`, for a scan whose `from`
      * never decreases: each part of the text is searched once, so a note of
      * unclosed markers stays linear. */
@@ -385,6 +391,7 @@
         PRKS_ARGUMENT_LABEL_MAX: ARGUMENT_LABEL_MAX,
         prksCanonicalConceptName: canonicalConceptName,
         prksNormalizeConceptKey: normalizeConceptKey,
+        prksNameFilterKey: nameFilterKey,
         prksParseResearchMarkup: parseResearchMarkup,
         prksReplaceResearchRefs: replaceResearchRefs,
     };

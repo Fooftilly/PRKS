@@ -450,6 +450,9 @@ AFFECTED_RULES = (
             "tests/browser/pointer_capture.py",
             "scripts/e2e",
             ".github/workflows/e2e-gate.yml",
+            # The database every shard runs against.
+            ".github/actions/postgres/**",
+            "scripts/ci/pull_postgres.sh",
         ),
         "features": ("smoke", "wait-async"),
         "fallback": "smoke",
