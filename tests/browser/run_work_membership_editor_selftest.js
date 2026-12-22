@@ -93,6 +93,7 @@ const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf
     apiSource.indexOf('function prksFolderSaveMessage'),
     apiSource.indexOf('async function createFolder'),
 ));
+load('frontend/js/research-links.js');
 load('frontend/js/components/folders.js');
 load('frontend/js/components/playlists.js');
 load('frontend/js/work-tag-editor.js');

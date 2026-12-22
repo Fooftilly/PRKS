@@ -14,7 +14,8 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
-import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { rereadOnReturn } from './accountRefresh'
+import { settingsActiveCategory } from './navigation'
 
 /**
  * Signed-in sessions (#1783): the user's live sessions, signing one out or
@@ -32,16 +33,7 @@ const list = useQuery({
   queryFn: ({ signal }) => listAccountSessions(signal),
 })
 
-// Settings keeps this panel mounted, so read again when the category or the modal reopens.
-function readBefore(): boolean {
-  return list.data.value !== undefined || list.isError.value
-}
-watch(settingsActiveCategory, (now, before) => {
-  if (now === 'account' && before !== 'account' && readBefore()) void list.refetch()
-})
-watch(settingsOpenCount, () => {
-  if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
-})
+rereadOnReturn(queryClient, prksQueryKeys.account.sessions(), list)
 
 const sessions = computed<AccountSession[]>(() => list.data.value ?? [])
 const others = computed(() => sessions.value.filter((row) => !row.current))

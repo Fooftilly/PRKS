@@ -42,9 +42,10 @@ class RouteTests(ServerApiTestCase):
                 mock.patch("backend.web.upload_body.security_events.record") as record:
             self.assertEqual(self.refused(self.send("POST", path, b"%PDF-" + b"x" * 20), 413).get("code"),
                              "PDF_UPLOAD_TOO_LARGE")
-        record.assert_called_once_with(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="request_too_large",
-                                       actor=mock.ANY, library=mock.ANY)
-        self.assertIsNotNone(record.call_args.kwargs["actor"])
+        refused = [call for call in record.call_args_list if call.args[0] is Event.REQUEST_REFUSED]
+        self.assertEqual(refused, [mock.call(Event.REQUEST_REFUSED, Outcome.REFUSED, reason="request_too_large",
+                                             actor=mock.ANY, library=mock.ANY)])
+        self.assertIsNotNone(refused[0].kwargs["actor"])
 
     def test_a_pdf_the_malware_scan_refuses_leaves_the_work_as_it_was(self) -> None:
         work_id = self.create_pdf_work("scanned", "scanned", "scanned.pdf")["id"]

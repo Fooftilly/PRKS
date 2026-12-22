@@ -37,6 +37,7 @@ then calls ``heartbeat(progress=…)``.
 
 from __future__ import annotations
 
+import contextvars
 import enum
 import logging
 import threading
@@ -46,12 +47,13 @@ from typing import Any, Optional, TypeVar
 
 from backend.db.database import Database, Isolation, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity.authorization import Capability, record_privilege_refusal
+from backend.domain.identity.authorization import Capability, record_grant, record_privilege_refusal
 from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.identity.request_context import RequestContext
 from backend.jobs import queue
 from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.queue import DEFAULT_BACKOFF, DEFAULT_LEASE, Backoff, ClaimedJob, JobState, LeaseLost
+from backend.runtime import security_events
 
 LOGGER = logging.getLogger("prks.jobs")
 
@@ -95,6 +97,9 @@ class JobRun:
         self._lost = threading.Event()
         # Set while this thread is inside one of the run's fenced transactions.
         self._fenced = threading.local()
+        # One access.granted per capability per attempt, however often it is checked or retried.
+        self._granted: set[Capability] = set()
+        self._granted_lock = threading.Lock()
 
     @property
     def payload(self) -> Mapping[str, Any]:
@@ -173,10 +178,23 @@ class JobRun:
         a job that records derived state on it (the search folding, §8.6).
         """
         ctx = self.context()
+
+        def granted(scope: LibraryScope) -> T:
+            # library_command calls fn only after authorize() and the epoch checks passed.
+            self._record_grant(capability, ctx)
+            return fn(scope)
+
         return self._in_fenced(
-            lambda: library_command(self.db, ctx, capability, fn, isolation=isolation,
+            lambda: library_command(self.db, ctx, capability, granted, isolation=isolation,
                                     updates_library=updates_library)
         )
+
+    def _record_grant(self, capability: Capability, ctx: RequestContext) -> None:
+        with self._granted_lock:
+            if capability in self._granted:
+                return
+            self._granted.add(capability)
+        record_grant(capability, ctx.user_id, ctx.library_id)
 
     def _in_fenced(self, fn: Callable[[], T]) -> T:
         self._fenced.depth = getattr(self._fenced, "depth", 0) + 1
@@ -207,7 +225,9 @@ class _Heartbeat:
         self._run = run
         self._interval = interval.total_seconds()
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._beat, name="prks-job-heartbeat", daemon=True)
+        context = contextvars.copy_context()
+        self._thread = threading.Thread(target=context.run, args=(self._beat,), name="prks-job-heartbeat",
+                                        daemon=True)
 
     def __enter__(self) -> _Heartbeat:
         self._thread.start()
@@ -251,6 +271,12 @@ def run_job(
     if lease <= timedelta(0) or interval <= timedelta(0):
         # A zero wait would make the heartbeat thread spin on the database.
         raise ValueError("the lease and the heartbeat interval must be positive")
+    with security_events.acting_for(job.created_by, job.library_id):
+        return _run(db, job, registry, lease, interval, backoff, on_start)
+
+
+def _run(db: Database, job: ClaimedJob, registry: HandlerRegistry, lease: timedelta, interval: timedelta,
+         backoff: Backoff, on_start: Optional[Callable[[JobRun], None]]) -> Outcome:
     run = JobRun(db, job, lease=lease)
     if on_start is not None:
         on_start(run)
