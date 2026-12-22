@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { describe, expect, it, vi } from 'vitest'
 import { recentlyAddedDateLabel, recentlyAddedMatchesQuery } from './recently-added'
 import type { FolderRow, RecentlyAddedWork } from './types'

@@ -1289,6 +1289,8 @@ export interface MessageParams {
   'passages.capture.projectsUnavailable': never
   'passages.capture.refused': never
   'passages.capture.toProject': never
+  'passages.copyNamed': { name: string | number }
+  'passages.copyQuote': never
   'passages.correct': never
   'passages.correctNamed': { name: string | number }
   'passages.corrected': never
@@ -1303,11 +1305,15 @@ export interface MessageParams {
   'passages.deleteNamed': { name: string | number }
   'passages.discardBody': never
   'passages.discardTitle': never
+  'passages.filterPlaceholder': never
+  'passages.find': never
   'passages.goTo': never
   'passages.goToNamed': { name: string | number }
   'passages.hint': never
+  'passages.less': never
   'passages.moveLinks.action': never
   'passages.moveLinks.actionNamed': { name: string | number }
+  'passages.moveLinks.clearAll': never
   'passages.moveLinks.confirm': never
   'passages.moveLinks.done': { count: number }
   'passages.moveLinks.failed': never
@@ -1316,6 +1322,7 @@ export interface MessageParams {
   'passages.moveLinks.none': never
   'passages.moveLinks.reading': never
   'passages.moveLinks.refused': { reason: string | number }
+  'passages.moveLinks.selectAll': never
   'passages.moveLinks.to': never
   'passages.moveLinks.unread': never
   'passages.notDeleted': never
@@ -1657,8 +1664,12 @@ export interface MessageParams {
   'playlists.detail.cancelRename': never
   'playlists.detail.delete': never
   'playlists.detail.description': never
+  'playlists.detail.earlierPosition': never
   'playlists.detail.empty': never
+  'playlists.detail.laterPosition': never
+  'playlists.detail.move': never
   'playlists.detail.moveDown': never
+  'playlists.detail.moveTo': never
   'playlists.detail.moveUp': never
   'playlists.detail.noVideos': never
   'playlists.detail.notFound': never
@@ -1799,6 +1810,7 @@ export interface MessageParams {
   'processing.saveAndImport': never
   'progress.empty': never
   'progress.files': { count: number }
+  'progress.filter': never
   'progress.pageTitle': { status: string | number }
   'projects.addPassage.pick': never
   'projects.choosePassage': never
@@ -1878,6 +1890,7 @@ export interface MessageParams {
   'projects.question.contrary': never
   'projects.question.deleteConfirm.message': never
   'projects.question.deleteConfirm.title': never
+  'projects.question.finishOrdering': never
   'projects.question.kind': never
   'projects.question.moveDown': never
   'projects.question.moveUp': never
@@ -1885,6 +1898,8 @@ export interface MessageParams {
   'projects.question.notes': never
   'projects.question.openProblemPrompt': never
   'projects.question.related': never
+  'projects.question.reorder': never
+  'projects.question.reorderProblems': never
   'projects.question.resolution': never
   'projects.question.resolutionHelp': never
   'projects.question.state': never
@@ -3266,11 +3281,13 @@ export interface MessageParams {
   'work.surface.noFile': never
   'work.surface.noPdf': never
   'work.surface.notFound': never
+  'work.surface.notesOnly': never
   'work.surface.openLink': never
   'work.surface.reminders': never
   'work.surface.remindersPlaceholder': never
   'work.surface.researchNotes': never
   'work.surface.resize': never
+  'work.surface.restorePdf': never
   'work.surface.untitled': never
   'work.surface.videoPlayer': never
   'workMerge.blocked': never
@@ -3352,6 +3369,7 @@ export interface MessageParams {
   'workspaces.error.notPersistable': never
   'workspaces.error.unavailable': never
   'workspaces.error.writeFailed': never
+  'workspaces.find': never
   'workspaces.namePlaceholder': never
   'workspaces.none': never
   'workspaces.open': { name: string | number }
