@@ -12,7 +12,7 @@ import { projectHref } from '../projects/view'
  * difference, and confirms. The merge carries the preview's plan token, so a
  * plan that changed since is refused and previewed again.
  */
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
 import PrksButton from '../../components/PrksButton.vue'
@@ -77,6 +77,10 @@ const source = ref<{ id: string, title: string } | null>(null)
 const works = ref<WorkRow[]>([])
 const listFailed = ref(false)
 const retrying = ref(false)
+const readStatus = computed(() => {
+  if (!listFailed.value || preview.value || loading.value) return ''
+  return retrying.value ? t('common.status.loading') : t('workMerge.listFailed')
+})
 const preview = ref<WorkMergePreview | null>(null)
 const decisions = reactive<Record<string, MergeAnswer | undefined>>({})
 const inherit = reactive<Record<string, boolean | undefined>>({})
@@ -459,10 +463,9 @@ defineExpose({ openFor, prepare, loadPreview })
       </div>
     </div>
 
+    <p class="prks-sr-only" role="status">{{ readStatus }}</p>
     <div v-if="listFailed && !preview && !loading" class="prks-work-merge__retry">
-      <PrksInlineMessage id="work-merge-read-error" tone="error" status>
-        {{ retrying ? t('common.status.loading') : t('workMerge.listFailed') }}
-      </PrksInlineMessage>
+      <PrksInlineMessage id="work-merge-read-error" tone="error">{{ readStatus }}</PrksInlineMessage>
       <PrksButton icon="rotate-ccw" data-prks-role="merge-retry" :busy="retrying" @click="retryList">
         {{ t('common.action.retry') }}
       </PrksButton>

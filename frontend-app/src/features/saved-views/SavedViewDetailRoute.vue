@@ -91,7 +91,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   </div>
   <div v-else-if="projection.availability === 'error'" data-prks-saved-view-load-error>
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title" aria-live="polite">{{ t('savedViews.loadFailed') }}</h2>
+      <h2 class="prks-page-title">{{ t('savedViews.loadFailed') }}</h2>
     </div>
     <div class="saved-view-recovery">
       <PrksButton

@@ -133,6 +133,8 @@ describe('Merge dialog', () => {
       expect(consume).toHaveBeenCalledWith(fallback.mock.calls[0]![0].errorOwner)
       expect(document.body.textContent).toContain('Could not load files')
       expect(document.body.textContent).not.toContain('No results found')
+      const status = [...document.querySelectorAll('[role="status"]')].find((el) => el.textContent === 'Could not load files.')!
+      expect(status.classList.contains('prks-sr-only')).toBe(true)
       consume.mockReturnValue(null)
       fallback.mockResolvedValue([SOURCE, TARGET])
       const retry = document.querySelector<HTMLButtonElement>('[data-prks-role="merge-retry"]')!
@@ -143,6 +145,7 @@ describe('Merge dialog', () => {
       expect(document.activeElement).toBe(input)
       expect(document.querySelector('[data-work-id]')?.getAttribute('data-work-id')).toBe(TARGET.id)
       expect(document.querySelector('#work-merge-read-error')).toBeNull()
+      expect(status.isConnected && status.textContent).toBe('')
     } finally {
       vi.unstubAllGlobals()
     }
