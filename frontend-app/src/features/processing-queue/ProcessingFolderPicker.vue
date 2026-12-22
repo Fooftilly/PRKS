@@ -60,7 +60,7 @@ async function toggle(event: MouseEvent): Promise<void> {
   open.value = true
   await nextTick()
   // Opening on a phone should allow browsing without raising the keyboard.
-  if (event.detail === 0 || !window.matchMedia('(pointer: coarse)').matches) {
+  if (event.detail === 0 || !window.matchMedia('(any-pointer: coarse)').matches) {
     if (search.value) search.value.focus()
     else focusResult(0)
   }
@@ -134,8 +134,9 @@ function pickFirst(event: KeyboardEvent): void {
             <span v-if="choice.path" class="folder-picker__path">{{ choice.path }}</span>
           </span>
         </PrksButton>
-        <span v-if="!matches.length" role="status" class="meta-row">{{ t('common.noResults') }}</span>
+        <span v-if="!matches.length" class="meta-row">{{ t('common.noResults') }}</span>
       </div>
+      <span class="prks-sr-only" role="status">{{ matches.length ? '' : t('common.noResults') }}</span>
     </div>
     <PrksButton
       v-if="recent && !open" variant="ghost" icon="rotate-ccw" :disabled="disabled"

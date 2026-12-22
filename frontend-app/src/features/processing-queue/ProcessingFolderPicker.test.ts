@@ -61,9 +61,12 @@ describe('Processing folder destinations', () => {
   it('keeps the selected folder through empty results and Escape', async () => {
     const view = mount(ProcessingFolderPicker, { props })
     await view.get(trigger).trigger('click')
+    const status = view.get('[role="status"]').element
+    expect(status.textContent).toBe('')
     await view.get(input).setValue('lake')
     await view.get(input).trigger('keydown.enter')
-    expect(view.get('[role="status"]').text()).toContain('No results')
+    expect(view.get('[role="status"]').element).toBe(status)
+    expect(status.textContent).toBe('No results found')
     await view.get(input).trigger('keydown.esc')
     expect(view.findAll(option)).toHaveLength(7)
     expect(view.get('[aria-pressed="true"]').text()).toContain('North')
