@@ -83,6 +83,13 @@ def fetch(url: str) -> Optional[bytes]:
 
 def service_url(kind: str, value: str) -> str:
     """The one URL a lookup of ``value`` sends; raises :class:`LookupRefused` for an invalid identifier."""
+    url = _identifier_url(kind, value)
+    if not outbound.url_fits(url):
+        raise LookupRefused("That DOI is too long to look up.", "LOOKUP_INVALID", 400)
+    return url
+
+
+def _identifier_url(kind: str, value: str) -> str:
     if kind == "doi":
         name = doi_name(value.strip())
         if name is None or not DOI_RE.fullmatch(name):

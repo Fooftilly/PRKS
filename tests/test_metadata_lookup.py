@@ -140,7 +140,7 @@ class LookupTests(unittest.TestCase):
         fetch = Recorded("crossref_journal_article.json")
         for kind, value in (("doi", "not a doi"), ("doi", ""), ("isbn", "123"), ("isbn", "0306406152 9780140328721"),
                             ("isbn", "0-306-40615-3"), ("isbn", "978-0-14-032872-2"),
-                            ("url", "https://example.org")):
+                            ("url", "https://example.org"), ("doi", "10.1234/" + "\u00e9" * 400)):
             with self.subTest(kind=kind, value=value):
                 with self.assertRaises(lookup.LookupRefused) as caught:
                     lookup.lookup(kind, value, fetch)
