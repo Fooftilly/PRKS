@@ -205,6 +205,7 @@ watch(project, refreshIcons, { flush: 'post' })
 
 <template>
   <div ref="rootEl" data-prks-project-detail-view>
+    <p class="prks-sr-only" role="status" data-prks-project-arrival-status>{{ missingDestination ? t('projects.references.missing') : '' }}</p>
     <PrksState v-if="loading" kind="loading" :message="t('projects.detail.loading')" />
     <template v-else-if="loadFailed">
       <PrksState kind="error" :message="t('projects.detail.loadError')">
@@ -249,7 +250,7 @@ watch(project, refreshIcons, { flush: 'post' })
           </div>
         </div>
       </div>
-      <PrksInlineMessage v-if="missingDestination" status>
+      <PrksInlineMessage v-if="missingDestination">
         {{ t('projects.references.missing') }}
       </PrksInlineMessage>
       <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-project-refresh-error>

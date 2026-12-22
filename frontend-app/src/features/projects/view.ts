@@ -71,7 +71,6 @@ export function targetTypeLabel(type: LinkTargetType): string {
   return t(TARGET_TYPE_LABEL[type])
 }
 
-export { projectHref }
 
 const TARGET_ROUTES: Record<Exclude<LinkTargetType, 'question' | 'passage'>, string> = {
   work: 'works',

@@ -1,4 +1,3 @@
-import type { ProjectDestination } from '../../routing/route-model'
 import { createVNode } from 'vue'
 import {
   presentRouteSurface,
@@ -13,7 +12,7 @@ import type { ProjectDetailRouteInstance, ProjectsIndexRouteInstance } from './r
 import { registerProjectDraftLeave } from './leave'
 import { addPassageToProject } from './add-passage'
 import { projectRecords, readProjectTitle } from './records'
-import { projectHref } from './view'
+import { projectHref, type ProjectDestination } from '../../routing/route-model'
 
 const PROJECTS_FEATURE = 'projects'
 const PROJECT_DETAIL_FEATURE = 'project-detail'

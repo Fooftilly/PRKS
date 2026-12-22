@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { refreshProjects } from '../projects/records'
-import { projectHref } from '../projects/view'
+import { projectHref } from '../../routing/route-model'
 /**
  * Merge this file into another (#1596). ModalHost renders it as the body of
  * the `#work-merge-modal` ModalDialog; Work detail's `Merge into…` opens it

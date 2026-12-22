@@ -15,7 +15,8 @@ import {
   readProjectReferences,
   watchProjects,
 } from './records'
-import { linkRoleLabel, projectHref, projectStateLabel, questionKindLabel } from './view'
+import { projectHref } from '../../routing/route-model'
+import { linkRoleLabel, projectStateLabel, questionKindLabel } from './view'
 
 /**
  * "In Research Projects" on a record page: the Projects that link to the
@@ -127,7 +128,7 @@ const groups = computed(() => {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--space-sm);
   align-items: center;
-  min-height: 44px;
+  min-height: var(--control-height-lg);
   padding: var(--space-xs) var(--space-sm);
   color: var(--text-primary);
   font-size: var(--text-md);
@@ -152,4 +153,7 @@ const groups = computed(() => {
   background: var(--accent-soft);
 }
 .references a:focus-visible { outline-offset: -2px; }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .reference-project, .reference-link { min-height: 44px; }
+}
 </style>

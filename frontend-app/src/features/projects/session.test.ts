@@ -1781,7 +1781,12 @@ describe('Research Projects session', () => {
     const el = host()
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1',
       destination: { kind: 'link', id: 'RL-gone' }, generation: 1 })
+    const status = el.querySelector('[data-prks-project-arrival-status]')
+    expect(status?.getAttribute('role')).toBe('status')
+    expect(status?.textContent).toBe('')
     await flush()
+    expect(el.querySelector('[data-prks-project-arrival-status]')).toBe(status)
+    expect(status?.textContent).toBe('This reference is no longer in the project.')
     expect(el.textContent).toContain('This reference is no longer in the project.')
     expect(el.querySelector('[data-project-arrival]')).toBeNull()
     expect(el.querySelector('[data-prks-project-link]')).not.toBeNull()
