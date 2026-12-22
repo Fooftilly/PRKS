@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
 import { elsewhereNoteId } from './view'
@@ -14,6 +15,11 @@ const props = defineProps<{
 }>()
 
 const keepSaved = defineModel<boolean>()
+const KEEP_CHOICES = ['draft', 'saved'] as const
+const kept = computed({
+  get: () => keepSaved.value ? 'saved' as const : 'draft' as const,
+  set: (choice) => { keepSaved.value = choice === 'saved' },
+})
 const expanded = ref(false)
 const noteId = computed(() => elsewhereNoteId(props.forId, props.value))
 
@@ -64,24 +70,16 @@ const preview = computed(() => {
         :tabindex="expanded ? 0 : undefined"
       >{{ !expanded && preview ? preview : value || t('projects.edit.clearedElsewhere') }}</div>
     </div>
-    <div class="comparison-actions" role="group" :aria-labelledby="`${forId}-label ${forId}-keep`" :aria-describedby="noteId">
-      <span :id="`${forId}-keep`">{{ t('projects.edit.keepOnSave') }}</span>
-      <PrksButton
-        size="sm"
-        :icon="!keepSaved ? 'check' : undefined"
-        :aria-pressed="!keepSaved"
-        :disabled="disabled"
-        @click="keepSaved = false"
-      >{{ t('projects.edit.draft') }}</PrksButton>
-      <PrksButton
-        size="sm"
-        :icon="keepSaved ? 'check' : undefined"
-        data-keep-saved
-        :aria-pressed="!!keepSaved"
-        :disabled="disabled"
-        @click="keepSaved = true"
-      >{{ t('projects.edit.saved') }}</PrksButton>
-    </div>
+    <PrksChoiceGroup
+      :id="`${forId}-keep`"
+      v-model="kept"
+      class="comparison-actions"
+      :label="t('projects.edit.keepOnSave')"
+      :choices="KEEP_CHOICES"
+      :label-for="(choice) => choice === 'saved' ? t('projects.edit.saved') : t('projects.edit.draft')"
+      :disabled="disabled"
+      :described-by="`${forId}-label ${noteId}`"
+    />
   </div>
 </template>
 
@@ -90,6 +88,8 @@ const preview = computed(() => {
   container-type: inline-size;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(12rem, 18rem);
   gap: var(--space-xs);
   padding: var(--space-sm);
   border-inline-start: 2px solid var(--success);
@@ -120,19 +120,7 @@ const preview = computed(() => {
   line-height: 1.5;
 }
 .comparison-actions {
-  display: grid;
-  grid-template-columns: 1fr repeat(2, minmax(7rem, auto));
-  align-items: center;
-  gap: var(--space-xs);
   margin-block-start: var(--space-xs);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-.comparison-actions [aria-pressed=true] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-weight: var(--weight-semibold);
 }
 .project-comparison .prks-btn {
   white-space: normal;
@@ -143,16 +131,9 @@ const preview = computed(() => {
   .comparison-actions {
     grid-column: 2;
     grid-row: 1 / 3;
-    grid-template-columns: repeat(2, minmax(7rem, auto));
     margin: 0;
     align-self: start;
-    justify-self: end;
   }
-  .comparison-actions > span { grid-column: 1 / -1; }
-}
-@container (max-width: 21rem) {
-  .comparison-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .comparison-actions > span { grid-column: 1 / -1; }
 }
 @media (max-width: 900px), (any-pointer: coarse) {
   .project-comparison .prks-btn { min-height: 44px; }

@@ -836,7 +836,7 @@ describe('Research Project editor drafts', () => {
     expect((form.querySelector('textarea[id$="-notes"]') as HTMLTextAreaElement).value).toBe('Mine')
     expect(form.querySelector('[data-prks-elsewhere=notes]')?.textContent).toContain('Theirs')
     expect(form.querySelector('[data-prks-elsewhere=statement]')).toBeNull()
-    form.querySelector<HTMLButtonElement>('[data-keep-saved]')!.click()
+    form.querySelector<HTMLInputElement>('input[value=saved]')!.click()
     await flush()
     expect((await stored()).length).toBeGreaterThan(0)
     form.dispatchEvent(new Event('submit'))

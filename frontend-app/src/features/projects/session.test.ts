@@ -1496,7 +1496,7 @@ describe('Research Projects session', () => {
     expect((form.querySelector('[data-field=title]') as HTMLInputElement).value).toBe('Mine')
     const comparison = form.querySelector('[data-prks-elsewhere=title]')!
     expect(comparison.textContent).toContain('Theirs')
-    expect(comparison.querySelector('[aria-pressed=true]')?.textContent).toContain('My draft')
+    expect(comparison.querySelector('input[type=radio]:checked')?.closest('label')?.textContent).toContain('My draft')
     form.dispatchEvent(new Event('submit'))
     await flush()
     expect(queue.last('SET_PROJECT_FIELDS')).toMatchObject({ base_revision: 5, payload: { fields: { title: 'Mine' } } })
@@ -1515,8 +1515,8 @@ describe('Research Projects session', () => {
     served = { ...detail(5, 'Other title'), purpose: '' }
     await refreshProjects()
     await flush()
-    const titleChoice = form.querySelector<HTMLButtonElement>('[data-prks-elsewhere=title] [data-keep-saved]')!
-    const purposeChoice = form.querySelector<HTMLButtonElement>('[data-prks-elsewhere=purpose] [data-keep-saved]')!
+    const titleChoice = form.querySelector<HTMLInputElement>('[data-prks-elsewhere=title] input[value=saved]')!
+    const purposeChoice = form.querySelector<HTMLInputElement>('[data-prks-elsewhere=purpose] input[value=saved]')!
     expect(form.textContent).toContain('Cleared in another place')
     titleChoice.click()
     purposeChoice.click()
@@ -1527,8 +1527,8 @@ describe('Research Projects session', () => {
     await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
     type(purpose, 'Revised purpose')
     await flush()
-    expect(titleChoice.getAttribute('aria-pressed')).toBe('true')
-    expect(purposeChoice.getAttribute('aria-pressed')).toBe('false')
+    expect(titleChoice.checked).toBe(true)
+    expect(purposeChoice.checked).toBe(false)
     form.dispatchEvent(new Event('submit'))
     await flush()
     const edit = queue.last('SET_PROJECT_FIELDS')
@@ -1556,7 +1556,7 @@ describe('Research Projects session', () => {
     await flush()
     expect(review.textContent).toContain(note)
     expect(review.querySelector('img')).toBeNull()
-    review.querySelector<HTMLButtonElement>('[data-keep-saved]')!.click()
+    review.querySelector<HTMLInputElement>('input[value=saved]')!.click()
     await flush()
     form.dispatchEvent(new Event('submit'))
     await flush()
