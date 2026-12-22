@@ -30,9 +30,10 @@ const files = computed(() => state.items.map((item, index) => {
   return { id: item.id, position: index + 1, title, detail, key: nameFilterKey([title, detail].join(' ')) }
 }))
 const results = computed(() => {
-  const key = nameFilterKey(query.value)
+  // Every word must match somewhere, like the other file filters.
+  const terms = nameFilterKey(query.value).split(' ')
   return files.value.filter(row => (!selected.value || state.selected.has(row.id))
-    && (!unsaved.value || state.dirty.has(row.id)) && row.key.includes(key))
+    && (!unsaved.value || state.dirty.has(row.id)) && terms.every(term => row.key.includes(term)))
 })
 watch([query, selected, unsaved], () => {
   if (list.value) list.value.scrollTop = 0

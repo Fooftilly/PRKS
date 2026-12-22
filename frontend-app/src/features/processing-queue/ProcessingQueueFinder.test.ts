@@ -48,7 +48,7 @@ describe('Processing queue finder', () => {
     queue.toggle('b', true)
     await view.get('[data-processing-find]').trigger('click')
     const input = view.get('.queue-finder input')
-    for (const query of ['SURVEY', 'sØren', '1983', 'c.pdf']) {
+    for (const query of ['SURVEY', 'sØren', '1983', 'c.pdf', '1983 coastal', 'søren survey']) {
       await input.setValue(query)
       expect(hits()).toEqual(['c'])
     }
