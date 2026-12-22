@@ -14840,8 +14840,48 @@ a.prks-project-link__title:focus-visible {
     border: 0;
 }
 
-.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-dismiss {
+/* Above the keyboard the header keeps one row: save cues sit beside the title, shortened. */
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-pane-header {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-editor-status:not(:empty),
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status:not(.work-annotation-sync-status--saved) {
+    grid-area: 1 / 2;
+    align-self: center;
+    justify-self: end;
+    max-width: 100%;
+    padding-bottom: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status:not(.work-annotation-sync-status--saved) {
     grid-column: 3;
+    max-width: 7rem;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status__label {
+    white-space: nowrap;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-dismiss {
+    grid-column: 4;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-toggle-btn:not(.work-notes-dismiss) {
+    grid-column: 5;
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .CodeMirror {
+    padding-block: var(--space-xs);
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-recovery-notice__message {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* The saved badge refers to PDF annotations. Keep warnings visible, but
@@ -14851,8 +14891,10 @@ a.prks-project-link__title:focus-visible {
     display: none;
 }
 
-/* The Conflict cue stays; its resolution rows wait for Hide keyboard so typing keeps its room. */
-.document-view--work .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status__conflict {
+/* Resolution rows and draft review wait for Hide keyboard so typing keeps its room.
+ * The Conflict cue and the unprotected warning stay. */
+.document-view--work .work-notes-pane[data-notes-keyboard] :is(.work-annotation-sync-status__conflict, .editor-recovery-notice__row),
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-recovery-notice:not(:has([data-prks-role="editor-recovery-unprotected"])) {
     display: none;
 }
 

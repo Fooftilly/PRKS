@@ -106,7 +106,10 @@ watch(() => frame.value?.height, () => {
   const cm = notesCodeMirror()
   if (!cm) return
   cm.refresh()
-  if (frame.value) cm.scrollIntoView(null, 16)
+  if (!frame.value) return
+  // A margin larger than the room left around the caret line would push the caret out instead.
+  const caret = cm.cursorCoords(null, 'local')
+  cm.scrollIntoView(null, Math.max(0, Math.min(16, (cm.getScrollInfo().clientHeight - (caret.bottom - caret.top)) / 2)))
 }, { flush: 'post' })
 
 // Markdown Preview scrolls on its own, so it keeps the text position at its top the same
