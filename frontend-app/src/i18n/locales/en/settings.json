@@ -310,7 +310,8 @@
     "summary": "Cached items: {{items}} · PDFs: {{pdfs}} · Total browser storage for PRKS: about {{storage}}.",
     "unsynchronized": "Unsynced: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}).",
     "dropped": "Open events dropped this session: {{count}}.",
-    "loadFailed": "Could not load offline cache status."
+    "loadFailed": "Could not load offline cache status.",
+    "unsynchronizedFailed": "Could not read unsynced changes."
   },
   "account": {
     "title": "Account",
