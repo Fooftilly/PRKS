@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../../i18n'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import PrksButton from '../../../components/PrksButton.vue'
 import { folderTitleConflicts } from '../folder-rules'
 import { nameFilterKey } from '../../name-filter'
@@ -126,6 +126,8 @@ const creating = ref(false)
 async function quickCreate(): Promise<void> {
   if (creating.value || !canCreate.value) return
   const title = typedTitle.value
+  // A keyboard press keeps focus on this action, which unmounts once the create settles.
+  const fromAction = document.activeElement instanceof Element && !!document.activeElement.closest('.prks-file-create-folder')
   creating.value = true
   const w = runtime()
   // A create that outlives its opening must never touch the next form.
@@ -156,7 +158,15 @@ async function quickCreate(): Promise<void> {
       choose(newId, title, false)
       combobox.hide()
     } finally {
-      if (stillApplies()) creating.value = false
+      if (stillApplies()) {
+        creating.value = false
+        if (fromAction) {
+          void nextTick(() => {
+            const now = document.activeElement
+            if (stillApplies() && (!now || now === document.body)) document.getElementById('work-folder-search')?.focus()
+          })
+        }
+      }
     }
   })()
   // Create File waits for this. A failed create leaves the Folder
