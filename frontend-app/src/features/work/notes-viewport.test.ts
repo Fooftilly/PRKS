@@ -40,6 +40,8 @@ it('fits the focused notes to the visible area and releases the viewport on dism
     await update()
     expect(pane.hasAttribute('data-notes-keyboard')).toBe(true)
     expect(pane.getAttribute('style')).toContain('--notes-top: 32px')
+    // Without Lucide the button keeps a visible name.
+    expect(host.querySelector('.work-notes-dismiss .work-notes-toggle-btn__label')?.textContent).toBe('Hide keyboard')
     viewport.scale = 2
     await update()
     expect(pane.hasAttribute('data-notes-keyboard')).toBe(false)

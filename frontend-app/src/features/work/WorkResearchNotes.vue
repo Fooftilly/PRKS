@@ -253,6 +253,7 @@ onBeforeUnmount(() => {
           @click="dismiss"
         >
           <PrksIcon name="keyboard-off" size="nav" />
+          <span class="work-notes-toggle-btn__label">{{ t('work.surface.hideKeyboard') }}</span>
         </button>
         <button
           v-show="!frame"
@@ -266,6 +267,7 @@ onBeforeUnmount(() => {
           @click="writing = !writing"
         >
           <PrksIcon :name="writing ? 'minimize-2' : 'maximize-2'" size="nav" />
+          <span class="work-notes-toggle-btn__label">{{ writingLabel }}</span>
         </button>
         <button
           @click="writing = false; dismiss()"
