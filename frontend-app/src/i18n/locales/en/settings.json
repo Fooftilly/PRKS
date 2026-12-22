@@ -88,14 +88,14 @@
       "label": "Default citation style",
       "imported": "Imported",
       "hint": "Used when you copy a formatted citation or bibliography. A file can use its own style instead (Edit metadata).",
-      "saveFailed": "The citation style could not be saved. Try again when PRKS is reachable."
+      "saveFailed": "The citation style could not be saved. Choose a style to try again."
     },
     "bibtex": {
       "heading": "BibTeX / BibLaTeX export",
       "hint": "Choose which fields to copy. Omitted fields stay in your library.",
       "fields": "Fields to include in BibTeX export",
-      "saveFailed": "The BibTeX export settings could not be saved. Try again when PRKS is reachable.",
-      "readFailed": "The BibTeX export settings could not be read. Reopen Settings when PRKS is reachable.",
+      "saveFailed": "The BibTeX export settings could not be saved. Check the fields and try again.",
+      "readFailed": "The BibTeX export settings could not be read.",
       "reset": "Restore export defaults"
     },
     "lookup": {
@@ -246,6 +246,8 @@
     },
     "author": {
       "heading": "Annotation author",
+      "failed": "Name not saved. Retry or edit the name.",
+      "saved": "Name saved",
       "label": "Name for PDF annotations",
       "hint": "Leave blank to use “You”. Changes apply across devices the next time you open a PDF."
     },

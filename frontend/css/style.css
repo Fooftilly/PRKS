@@ -9106,6 +9106,31 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-weight: 400;
     vertical-align: middle;
 }
+.prks-preference-feedback {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+.prks-preference-feedback:not(:empty) { padding-block: var(--space-sm); }
+.prks-preference-feedback .prks-inline-message { flex: 1; margin: 0; overflow-wrap: anywhere; }
+.prks-preference-feedback .prks-btn { flex: none; }
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-settings-text-input:is(input, select) {
+        font-size: max(16px, var(--text-md));
+        min-height: 44px;
+    }
+}
+@media (min-height: 640px) {
+    #prks-bibtex-export-status:not(:empty) {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--surface);
+    }
+    #prks-bibtex-export-status:not(:empty) + div button { scroll-margin-top: 7rem; }
+}
 .prks-bibtex-export-summary {
     font-weight: 600;
     color: var(--text-primary);
