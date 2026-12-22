@@ -372,6 +372,8 @@ class DesignSystemContractTests(unittest.TestCase):
         """Scoped component styles follow the same quiet selected grammar."""
         for path, selector in (
             ("frontend-app/src/features/work/WorkNotesFind.vue", "[data-note-outline] [aria-current] {"),
+            ("frontend-app/src/features/citations/CitationStyleChoices.vue",
+             ".citation-choices .citation-option:has(:checked) {"),
         ):
             parts = _read(os.path.join(_PROJECT_DIR, path)).split(selector, 1)
             self.assertEqual(len(parts), 2, selector)
@@ -379,6 +381,16 @@ class DesignSystemContractTests(unittest.TestCase):
             self.assertIn("var(--surface-selected)", body, selector)
             for accent in ("var(--accent)", "var(--accent-text)", "var(--accent-soft)", "inset 3px"):
                 self.assertNotIn(accent, body, selector)
+
+    def test_component_selected_rules_never_use_accent(self):
+        """A pressed, checked or current control in any component uses the shared quiet look."""
+        state = re.compile(r'aria-pressed="true"|aria-current|aria-selected="true"|:checked|is-active|is-selected')
+        loud = re.compile(r"var\(--accent(?:-soft|-text)?\)|inset 3px")
+        for path in glob.glob(os.path.join(_PROJECT_DIR, "frontend-app", "src", "**", "*.vue"), recursive=True):
+            for style in re.findall(r"<style[^>]*>(.*?)</style>", _read(path), re.S):
+                for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", style):
+                    if state.search(selector):
+                        self.assertIsNone(loud.search(body), "%s: %s" % (os.path.relpath(path, _PROJECT_DIR), selector.strip()))
 
     def test_annotation_sync_dots_use_semantic_tokens(self):
         css = _read(_CSS)
