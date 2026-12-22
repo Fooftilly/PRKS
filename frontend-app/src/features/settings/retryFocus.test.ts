@@ -39,6 +39,39 @@ async function retry(result: { failed: boolean; controls: boolean }): Promise<vo
   await flushPromises()
 }
 
+/** A control before the Retry stays; the failure text and the Retry are replaced. */
+function sectioned(replacement: 'list' | 'text') {
+  return defineComponent({
+    setup() {
+      const failed = ref(true)
+      const run = async () => {
+        await Promise.resolve()
+        failed.value = false
+      }
+      return () =>
+        h('section', { role: 'tabpanel', id: 'panel' }, [
+          h('div', { class: 'part' }, [
+            h('button', { id: 'before' }, 'Sign out'),
+            ...(failed.value
+              ? [h('p', 'Could not read.'), h('button', { id: 'retry', onClick: (event: Event) => retryWithFocus(event, run) }, 'Retry')]
+              : replacement === 'list'
+                ? [h('ul', [h('li', [h('button', { id: 'row' }, 'End')])])]
+                : [h('p', 'Nothing to change.')]),
+          ]),
+          h('div', { class: 'later' }, [h('button', { id: 'later' }, 'Later')]),
+        ])
+    },
+  })
+}
+
+async function retrySectioned(replacement: 'list' | 'text'): Promise<void> {
+  wrapper = mount(sectioned(replacement), { attachTo: document.body })
+  const button = wrapper.get('#retry').element as HTMLButtonElement
+  button.focus()
+  button.click()
+  await flushPromises()
+}
+
 describe('retryWithFocus', () => {
   it('moves focus to the first control that replaces the Retry', async () => {
     await retry({ failed: false, controls: true })
@@ -48,6 +81,16 @@ describe('retryWithFocus', () => {
   it('moves focus to the panel when nothing in it can take focus', async () => {
     await retry({ failed: false, controls: false })
     expect(document.activeElement?.id).toBe('panel')
+  })
+
+  it('moves focus to what replaced the Retry, not to a control before it', async () => {
+    await retrySectioned('list')
+    expect(document.activeElement?.id).toBe('row')
+  })
+
+  it('moves focus forward past a replacement without controls', async () => {
+    await retrySectioned('text')
+    expect(document.activeElement?.id).toBe('later')
   })
 
   it('keeps focus on a Retry that stays after another failure', async () => {
