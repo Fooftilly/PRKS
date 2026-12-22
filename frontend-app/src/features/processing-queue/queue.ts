@@ -68,6 +68,7 @@ export interface ProcessingImported {
 
 /** One upload's outcome, in the order the files were given. */
 export interface ProcessingUploadNote {
+  batch: number
   filename: string
   /** 'sending' while the bytes go up; an item is shown only once it is 'done'. */
   state: 'sending' | 'done' | 'failed'
@@ -77,6 +78,7 @@ export interface ProcessingUploadNote {
   message: LiveText
   /** The queue item the upload became, once the queue answered. */
   itemId: string | null
+  alreadyQueued?: boolean
   duplicates: ProcessingDuplicates | null
 }
 
@@ -89,6 +91,7 @@ export interface ProcessingQueueState {
   loaded: boolean
   loadError: LiveText
   uploading: number
+  uploadBatch: number
   uploads: ProcessingUploadNote[]
   selected: Set<string>
   busy: Map<string, QueueAction>
@@ -164,6 +167,7 @@ export class ProcessingQueue {
       loaded: false,
       loadError: NO_TEXT,
       uploading: 0,
+      uploadBatch: 0,
       uploads: [],
       selected: new Set(),
       busy: new Map(),
@@ -270,11 +274,13 @@ export class ProcessingQueue {
    * upload never shows one. Anything but a PDF is refused here.
    */
   async upload(files: readonly File[]): Promise<void> {
-    // A new batch replaces the shown notes; a batch still in flight keeps
-    // updating its own notes, never the new batch's rows.
+    // Keep overlapping progress and warnings. Only the newest drop contributes
+    // normal receipts, even for files an earlier batch starts sending later.
+    if (!files.length) return
+    const batch = ++this.state.uploadBatch
     if (!this.state.uploading) this.state.uploads = []
     for (const file of files) {
-      this.state.uploads.push({ filename: file.name, state: 'sending', percent: 0, message: NO_TEXT, itemId: null, duplicates: null })
+      this.state.uploads.push({ batch, filename: file.name, state: 'sending', percent: 0, message: NO_TEXT, itemId: null, duplicates: null })
       // The reactive proxy of this file's note, so progress repaints and stays on this row.
       const own = this.state.uploads[this.state.uploads.length - 1]
       const note = () => own
@@ -295,6 +301,7 @@ export class ProcessingQueue {
           percent: 100,
           message: uploaded.created ? () => t('processing.queue.added') : () => t('processing.queue.alreadyQueued'),
           itemId: uploaded.item.id,
+          alreadyQueued: !uploaded.created,
           duplicates: hasDup ? dup : null,
         })
       } catch (error) {
@@ -338,6 +345,7 @@ export class ProcessingQueue {
   async remove(id: string): Promise<void> {
     const marker = await this.act(id, 'remove', REMOVE_FAILURE, () => this.api.remove(id))
     if (!marker) return
+    this.state.uploads = this.state.uploads.filter(note => note.itemId !== id)
     this.drop(id)
     this.count()
   }
