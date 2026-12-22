@@ -417,6 +417,29 @@ describe('Settings surface', () => {
     vi.useRealTimers()
   })
 
+  it('rolls a failed name back to the author a later settings read confirmed', async () => {
+    vi.useFakeTimers()
+    installMatchMedia(false)
+    window.prksLoadAppSettings = vi.fn(async () => ({}))
+    window.__prksAnnotationAuthor = ''
+    const cache = vi.fn()
+    window.prksSetAnnotationAuthorCache = cache
+    window.prksPatchAppSettings = vi.fn().mockRejectedValue(new Error('unavailable'))
+    mountSurface()
+    await vi.advanceTimersByTimeAsync(0)
+    const input = document.getElementById('annotation-author-input') as HTMLInputElement
+    window.dispatchEvent(new CustomEvent('prks:app-settings-read', { detail: { annotation_author: 'Sam' } }))
+    await nextTick()
+    expect(input.value).toBe('Sam')
+    input.value = 'Mira'
+    input.dispatchEvent(new Event('input'))
+    await vi.advanceTimersByTimeAsync(450)
+    expect(cache).toHaveBeenLastCalledWith('Sam')
+    expect(input.value).toBe('Mira')
+    delete window.__prksAnnotationAuthor
+    vi.useRealTimers()
+  })
+
   it('does not let a late initial read replace a successful save while a second edit is pending', async () => {
     vi.useFakeTimers()
     installMatchMedia(false)
