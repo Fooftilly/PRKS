@@ -14,6 +14,7 @@ import {
   targetTypeLabel,
   projectSummaryMeta,
   questionForest,
+  rankProjects,
 } from './view'
 
 function question(id: string, order: number, extra: Partial<ProjectQuestion> = {}): ProjectQuestion {
@@ -180,5 +181,17 @@ describe('Research Project view helpers', () => {
     expect(matchesProject(summary, 'Kant')).toBe(false)
     expect(matchesProject({ ...summary, purpose: 'Adorno\n  on Beethoven' }, 'adorno on  beethoven')).toBe(true)
     expect(projectSummaryMeta(summary)).toEqual(['Active', '2 questions', '1 open problem'])
+  })
+
+  it('ranks title hits above purpose hits and keeps directory order within each group', () => {
+    const rows = [
+      { id: '1', title: 'Methods', purpose: 'Tides' },
+      { id: '2', title: 'Rising tides' },
+      { id: '3', title: 'Tides at dawn' },
+      { id: '4', title: 'TIDES' },
+      { id: '5', title: 'Rising tides again' },
+    ]
+    expect(rankProjects([...rows], ' tides ').map(row => row.id)).toEqual(['4', '3', '2', '5', '1'])
+    expect(rankProjects([...rows], '').map(row => row.id)).toEqual(['1', '2', '3', '4', '5'])
   })
 })

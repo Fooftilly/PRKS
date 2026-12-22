@@ -106,7 +106,7 @@ Desktop research applications benefit from discoverability. Keep primary and com
 
 ### Playlists
 
-Playlists use the same directory header as People. Keep item counts separate from titles and preserve the order of the videos. The header and Details share the guarded Edit and Done actions. Save applies to playlist fields. Membership, order and Work title changes have their own actions. In narrow panes, put those controls below the video title so an inline rename can use the same width as the title. Keep the remove action apart from the rename and cancel controls.
+Playlists use the same directory header as People. Keep item counts separate from titles and preserve the order of the videos. The header and Details share the guarded Edit and Done actions. Save applies to playlist fields. Membership, order and Work title changes have their own actions. In narrow panes, put those controls below the video title so an inline rename can use the same width as the title. Keep the remove action apart from the rename and cancel controls. With three or more videos, Move to position moves a video in one step. Up to ten videos show numbered destinations; longer lists use a number field with Earlier and Later steppers and a Move button. After any move, focus stays on the moved video's control.
 
 ### People and profiles
 
@@ -465,7 +465,7 @@ Must have an accessible name, a square hit area, a centered Lucide icon, and the
 
 Use the same Lucide glyph and position for repeated tasks across the app. Use a pencil for editing, arrows for reordering, a link for connecting records, an X for removing an association and a trash can for deleting a record. Keep deletion last, visually separate from routine actions. Use the graph navigation glyph for View in graph.
 
-For a compact `PrksButton`, pass a trusted `icon` key and a localized `compactLabel`. The name stays available to assistive technology and as a tooltip. If the SVG fails to load, the text stays visible. Keep short visible labels for unfamiliar actions, primary commits, settings categories and navigation. Let action groups wrap before narrow titles become unreadable. Use at least 44 px tap areas on touch screens and collapse excess space around them first.
+For a compact `PrksButton`, pass a trusted `icon` key and a localized `compactLabel`. The name stays available to assistive technology and as a tooltip. If the SVG fails to load, the text stays visible. Keep short visible labels for unfamiliar actions, primary commits, settings categories and navigation. Let action groups wrap before narrow titles become unreadable. Use at least 44 px tap areas on touch screens and collapse excess space around them first. Size them under `(any-pointer: coarse)`, not `(pointer: coarse)`: a touchscreen laptop with a mouse still gets taps.
 
 Do not use raw `<button style="background:none;border:none">` for new UI.
 
@@ -573,7 +573,7 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 ### Work-card metadata hierarchy
 
-`PrksWorkCard` (`frontend-app/src/components/PrksWorkCard.vue`) is the single shared Work-card renderer across Recent, Progress, Search, Saved View detail, Person profiles, Type detail, Folder detail, and Folder Library Recently Added. Do not fork it into per-context components; vary presentation through its `options` (`subtitle`, `thumbPage`, `hideDocTypeBadge`, `suppressThumbnail`). Classic `work-cards.js` keeps shared thumbnail, preview, and browse-mode helpers used by that Vue card.
+`PrksWorkCard` (`frontend-app/src/components/PrksWorkCard.vue`) is the single shared Work-card renderer across Recent, Progress, Search, Saved View detail, Person profiles, Type detail, Folder detail, and Folder Library Recently Added. Do not fork it into per-context components; vary presentation through its `options` (`subtitle`, `thumbPage`, `hideDocTypeBadge`, `suppressThumbnail`). File filters over cards (My Progress, Folder detail, Recently Added, Person files) use `workCardMatchesFilter` with a `nameFilterKey` query, so they fold text like every name filter. My Progress and Folder detail hide non-matching cards but keep them mounted, so selection survives filtering. Classic `work-cards.js` keeps shared thumbnail, preview, and browse-mode helpers used by that Vue card.
 
 **Work browse density** is one global client preference (`localStorage` `prks.ui.workBrowseMode`: `cards` | `list`, default `cards`). Collection chrome hosts a compact Cards | List segmented control. Layout switches via a parent class on `.work-browse-collection` (`--cards` / `--list`) — never a per-route card fork, and never a refetch. Cards remain the default for visual ID; list mode is a dense research-library row (small thumb, fuller title/meta).
 
@@ -589,7 +589,7 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 **Thumbnail lifecycle** on the shared thumb slot: `loading` (skeleton) → `ready` | `error` (Unavailable) | `empty` (no applicable preview / offline suppress). Do not treat a white PDF page as unavailable. PDF thumbs stay `object-fit: contain`; video stays `cover`.
 
-**Navigation:** card content is a real internal `<a class="work-card__link" href="#/works/:id">`. `.project-card--work-card` stays the bulk-selection container; the injected checkbox is a card child **outside** that anchor. While bulk selection is active, Enter/Space on the card or its Work link toggle selection instead of navigating.
+**Navigation:** card content is a real internal `<a class="work-card__link" href="#/works/:id">`. `.project-card--work-card` stays the bulk-selection container; the injected checkbox is a card child **outside** that anchor. While bulk selection is active, Enter/Space on the card or its Work link toggle selection instead of navigating. The checkbox target is 28 px on desktop and 44 px on narrow and touch screens. List rows reserve a gutter for it, and a selected card tints its cover.
 
 **Quick preview:** hover (fine pointer) or keyboard `P` on a focused Work card (or its Work link) shows a larger copy of the same thumb asset (viewport-safe, Escape dismisses). Preview never replaces open/navigation; click/Enter still opens the Work.
 
@@ -707,7 +707,7 @@ Focus restoration after close / hide / split / Make main / narrow fallback prefe
 
 Split control: **Split** (no leaf), **Show split** (tree exists but is parked/hidden), **Hide split** (tree visually tiled). Narrow fallback must not show Hide split; it explains that split needs a wider window. The global Split button only ever controls whether the Secondary region as a whole exists/is visible — it never adds another pane; adding panes is always a local Split right/down action on a specific focused leaf.
 
-Tile chrome exists only in tiled mode. Headers keep a stable height. Loading and errors stay inside the route root; the tile shell/header is not torn down. The Work Notes divider (`.work-split-handle`) keeps its nested-content grip and sizing behavior; hover, drag, and keyboard-focus strength match the workspace splitter’s idle-thin / obvious-when-interacting language.
+Tile chrome exists only in tiled mode. Headers keep a stable height. Loading and errors stay inside the route root; the tile shell/header is not torn down. The Work Notes divider (`.work-split-handle`) keeps its nested-content grip and sizing behavior; hover, drag, and keyboard-focus strength match the workspace splitter’s thin-grip / obvious-when-interacting language.
 
 Work notes layout follows that Work’s tile/container width, not a global viewport class that would restyle the other tile.
 
@@ -750,6 +750,8 @@ Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation onl
 | Expanded, **tiled** pane (any width) | Drawer overlay — always. Never a side strip against the Main/Secondary separator (that stole divider pointer hits and stole PDF width). The “Research notes beside PDF when narrow” preference does **not** apply in tiled mode. |
 | Expanded, narrow stacked container (&lt; ~720px) | Drawer overlay over the PDF. The Settings toggle “Research notes beside PDF when narrow” may force a sidecar on narrow **stacked** widths only (container-aware, not phone-only; never overrides tiled). |
 
+An expanded Notes pane beside a PDF has a Show notes only toggle. It covers the PDF with the editor and restores the split on the next press or on Collapse. The PDF viewer and the editor stay mounted, so the page position and the draft survive.
+
 Collapsed disclosure must stay visible in every Work that has Notes. Reclaimed space goes to the PDF (or existing research context), never to empty decorative padding.
 
 In the dense tiled desktop shell (and on mobile), the right Details panel is a dismissible, fixed-position overlay (`position: fixed`, slides via `transform`), not a layout participant — opening or closing it never changes pane widths, split ratios, or workspace canvas width. It closes via Escape, the Details ribbon toggle, or an explicit Close (`×`, labeled "Close details") in its own header, all routed through the one canonical `prksToggleRightPanelOverlay()` path. Closing the panel is purely a visibility change: it must not clear a Graph node/edge selection or any other owning route's state — reopening the panel restores whatever it was already showing.
@@ -789,7 +791,9 @@ The root split between Main and Secondary is workspace-owned canonical preferenc
 Divider contract:
 
 - 1px normal separator (`.prks-splitter.prks-splitter--vertical`); a substantially wider invisible pointer hit target via `::after`; `z-index: var(--z-panel)` so the separator stays above adjacent tiles (tiles use `isolation: isolate` so Notes drawer / PDF overlays cannot escape over sibling dividers)
-- idle: almost invisible 1px track; hover / active drag: a centered indicator (`::before`) without changing the grid track; keyboard focus: the same indicator plus a clear `:focus-visible` outline
+- idle: 1px track with a short neutral centre grip (`::before`); hover / active drag: the grip turns accent without changing the grid track; keyboard focus: the same grip plus a clear `:focus-visible` outline
+- on touch screens (`any-pointer: coarse`) the centre grip alone takes a 44 px cross-axis hit area; the rest of the edge stays narrow so controls near it stay reachable. The Work Notes divider gets the same centre hit area
+- a drag keeps the offset between the pointer and the track edge, so grabbing the grip off-centre does not jump the split
 - do not make the divider visually thick just to make it draggable; the visual indicator must not shift pane geometry
 - pointer drag uses `setPointerCapture()` so dragging stays stable while the pointer crosses tile content (PDF viewer, EasyMDE, buttons)
 - `role="separator"`, `tabindex="0"`, `aria-orientation="vertical"`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow`/`aria-valuetext` (whole percentages) kept current on every resize
@@ -1110,7 +1114,7 @@ The shell is one visual system, not three.
 
 Retain `system`, `light`, and `dark`.
 
-Primitives derive from semantic tokens. Encode light/dark differences on the tokens once. Do not duplicate large blocks of `:root[data-theme="dark"]` and `prefers-color-scheme: dark` for the same component when a token can carry the difference.
+Primitives derive from semantic tokens. Encode light/dark differences on the tokens once. Do not duplicate large blocks of `:root[data-theme="dark"]` and `prefers-color-scheme: dark` for the same component when a token can carry the difference. The root `color-scheme` follows the PRKS theme, not the OS, so native controls, scrollbars and pickers match it. Native checkboxes and radios use `--accent` and the shared focus ring.
 
 Do not rewrite functional third-party overrides merely for aesthetic purity.
 
@@ -1327,7 +1331,7 @@ Concepts, Positions, and Arguments/Stances share one scanning/search language, n
 
 Research detail pages (Concept, Position, Argument) share one section hierarchy: `.research-entity` containing `.research-entity__section` blocks, each opening with a `research-entity__section-head` (title, optional count, optional section-local action button) from `PrksResearchSectionHead`. A section's edit action lives in that section's own head, never floating in a trailing paragraph below unrelated content. Relationships (Concept parents/subconcepts, Position's targeting Arguments/Stances, Argument targets/sources/responses/mentions) render as real anchors via `PrksResearchRow`, never clickable `<div>`s or bare `<li><a>` lists — this preserves keyboard activation, context menu, Ctrl/Cmd-click, and workspace tile interception for free. Argument detail is the reference structure other research entities are brought toward, not a page redesigned to match them.
 
-Research Projects (`#/projects`, #315) have their own sidebar item above People, outside the Research disclosure: a Project gathers research, it is not one more research entity type. The index uses `PrksResearchRow` with the same local search. The detail page uses the `.research-entity` section hierarchy: Overview (purpose, scope, description; Edit in the section head), Questions, Open problems and Linked records. Questions and subquestions are one nested list with Edit, Add subquestion, Move up/down and quiet-danger Delete on each row; a subquestion indents under a left rule. An open problem reads "Your claim" because it is the researcher's own statement about a gap. Its evidence groups by role (Supporting, Contrary, Answers, Related). Each evidence row links to the canonical record and shows the researcher's note under it, so interpretation never reads as a property of the record. Edits are inline forms with `PrksField` and `PrksEditStatus`; a stale revision shows the conflict status and the page reloads the Project. Links and evidence are added through the shared research picker. Record pages (Concept, Position, Argument, Person, and the Work panel) show an "In Research Projects" section only when a Project references the record. Projects need a connection; offline, the route shows the shared connection-required state and record pages leave the section out.
+Research Projects (`#/projects`, #315) have their own sidebar item above People, outside the Research disclosure: a Project gathers research, it is not one more research entity type. The index uses `PrksResearchRow` with the same local search. When the list holds Projects in two or more states, a state choice group (All first) narrows it together with the search; a state that leaves the list resets the choice to All. The detail page uses the `.research-entity` section hierarchy: Overview (purpose, scope, description; Edit in the section head), Questions, Open problems and Linked records. Questions and subquestions are one nested list with Edit, Add subquestion and quiet-danger Delete on each row; a subquestion indents under a left rule. A reorder button beside the section count switches that section to Move up/down arrows on rows with siblings. After a move, focus stays on the moved row's arrows. An open problem reads "Your claim" because it is the researcher's own statement about a gap. Its evidence groups by role (Supporting, Contrary, Answers, Related). Each evidence row links to the canonical record and shows the researcher's note under it, so interpretation never reads as a property of the record. Edits are inline forms with `PrksField` and `PrksEditStatus`; a stale revision shows the conflict status and the page reloads the Project. Links and evidence are added through the shared research picker. Record pages (Concept, Position, Argument, Person, and the Work panel) show an "In Research Projects" section only when a Project references the record. Projects need a connection; offline, the route shows the shared connection-required state and record pages leave the section out.
 
 Destructive page-header actions (Concept Delete, Argument Delete) are visually subordinate to frequent actions (View in graph, Edit, Rename, New response) via a quiet `.prks-btn--quiet-danger` treatment (transparent until hover/focus, then red) plus a small leading margin — never hidden behind a menu built solely for this, and never styled as prominently as the actions used every day.
 

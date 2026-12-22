@@ -83,12 +83,13 @@ This table shows which check covers each third-party component. "Image SBOM" is 
 | Browser code built from npm (`tools/frontend-vendor`, `tools/pdf-viewer`, `tools/research-graph`, `frontend-app`) | `package-lock.json` (every checkout, CI job and image builds the output from it; the dependency gate checks each build) | Dependabot `npm` | Dependabot alerts, Dependency Review | No |
 | Inter font, CSL styles and locales | `VERSION` files with sha256 | None | Not applicable (data) | No |
 | PostgreSQL image (`docker-compose.yml`, `scripts/ci/pull_postgres.sh`, `scripts/dev-postgres`) | Tag and digest | None | None | No |
+| Caddy image of the documented D4 proxy (`docs/https.md`; deployment validation runs it) | Tag and digest | None | None | Not shipped |
 | GitHub Actions | Commit SHA | Dependabot `github-actions` | Dependency Review, zizmor, CodeQL (`actions`) | Not applicable |
 | Build-only tools (Node.js on CI runners and in the Docker builder stage, npm development packages) | Node.js major in workflows; `Dockerfile` digest; lockfiles | Dependabot `npm` for packages, `docker` for the builder image | Dependabot alerts | Not shipped |
 
 CodeQL (Python, JavaScript/TypeScript, Actions) and SonarCloud analyze PRKS code, not third-party components.
 
-The image SBOM has no npm packages: the image holds the built browser code but no package manifest. The npm lockfiles are the record for that code. These components have no automatic update or vulnerability signal: the PostgreSQL image, and native libraries inside wheels apart from the Python package's own advisories. A maintainer MUST check them by hand when the Python dependencies or the PostgreSQL version change.
+The image SBOM has no npm packages: the image holds the built browser code but no package manifest. The npm lockfiles are the record for that code. These components have no automatic update or vulnerability signal: the PostgreSQL image, the Caddy image in `docs/https.md`, and native libraries inside wheels apart from the Python package's own advisories. A maintainer MUST check them by hand when the Python dependencies, the PostgreSQL version or the Caddy version change.
 
 ## CI Workflow Security
 

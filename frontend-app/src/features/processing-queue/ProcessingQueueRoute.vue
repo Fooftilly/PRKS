@@ -420,7 +420,7 @@ onMounted(() => {
   min-width: var(--control-height-md);
   min-height: var(--control-height-md);
 }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
   .processing-review__steps :deep(.prks-btn),
   .processing-review__row label {
     min-width: 44px;
@@ -489,7 +489,7 @@ onMounted(() => {
   min-height: var(--control-height-md);
   cursor: pointer;
 }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
   .prks-processing-batch label { min-height: 44px; }
 }
 
