@@ -49,7 +49,7 @@ const find = inject(projectFindKey, null)
   font-size: var(--text-sm);
 }
 [data-project-match] > span { flex: 1; padding-inline: var(--space-xs); }
-@media (pointer: coarse), (max-width: 900px) {
+@media (max-width: 900px), (any-pointer: coarse) {
   [data-project-match] :deep(button) { width: 44px; height: 44px; }
 }
 </style>

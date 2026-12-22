@@ -5,7 +5,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { t } from '../../i18n'
-import { nameFilterKey } from '../name-filter'
+import { matchRange } from '../../research-index/matchingExcerpt'
 import type { ProjectMatch } from './find'
 import { projectEditorDomId } from './view'
 
@@ -57,26 +57,10 @@ async function showMore() {
   panel.value?.querySelectorAll<HTMLElement>('[data-project-find-result]')[next]?.focus()
 }
 
-// A folded match can cover part of an expanded character (ß → ss).
-// Map both ends to whole characters in the displayed spelling.
 function highlight(text: string) {
-  const key = nameFilterKey(text)
-  const needle = nameFilterKey(query.value)
-  const at = key.indexOf(needle)
-  if (!needle || at < 0) return [text]
-  let start = at
-  let end = at + needle.length
-  if (key.length !== text.length) {
-    let offset = 0
-    start = end = 0
-    for (const char of text) {
-      offset += char === ' ' ? 1 : nameFilterKey(char).length
-      end += char.length
-      if (offset <= at) start = end
-      if (offset >= at + needle.length) break
-    }
-  }
-  return [text.slice(0, start), text.slice(start, end), text.slice(end)]
+  const range = matchRange(text, query.value)
+  if (!range) return [text]
+  return [text.slice(0, range.start), text.slice(range.start, range.end), text.slice(range.end)]
 }
 
 function first() {
@@ -155,7 +139,7 @@ function first() {
 }
 .find-text { display: grid; gap: var(--space-xs); overflow-wrap: anywhere; }
 .find-title { font-weight: var(--weight-semibold); }
-mark { color: var(--accent-text); background: var(--accent-soft); font-weight: var(--weight-semibold); }
+mark { color: inherit; background: var(--surface-selected); font-weight: var(--weight-semibold); }
 .find-context {
   white-space: nowrap;
   overflow: hidden;
@@ -164,7 +148,7 @@ mark { color: var(--accent-text); background: var(--accent-soft); font-weight: v
   font-size: var(--text-xs);
 }
 [data-project-find-result] :deep(svg) { color: var(--accent-text); }
-@media (pointer: coarse), (max-width: 900px) {
+@media (max-width: 900px), (any-pointer: coarse) {
   .find-controls :deep(input) { min-height: 44px; font-size: max(1rem, 16px); }
   .find-controls :deep(button) { width: 44px; height: 44px; }
 }
