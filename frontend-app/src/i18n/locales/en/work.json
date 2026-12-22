@@ -46,7 +46,7 @@
     "libraryDefault": "Library default ({{style}})",
     "imported": "Imported",
     "unlistedStyle": "An imported style that is not available (cited in the library default)",
-    "save": "Save changes"
+    "save": "Save"
   },
   "lookup": {
     "field": {

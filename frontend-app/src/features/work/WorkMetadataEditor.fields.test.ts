@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import WorkMetadataEditor from './WorkMetadataEditor.vue'
 import { blankWorkMetaDraft, workMetaGroupFields } from './metadata-draft'
 import type { WorkMetadataChrome, WorkMetadataGroupChrome } from './metadata-session'
@@ -43,6 +43,92 @@ describe('WorkMetadataEditor field inputs', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('jumps between decisions in panel order and pairs each value with the right operation', async () => {
+    const choose = vi.fn()
+    const chooseSource = vi.fn()
+    vi.stubGlobal('prksResolveWorkMetadataFieldConflict', choose)
+    vi.stubGlobal('prksResolveWorkSourceConflict', chooseSource)
+    const scroll = vi.fn()
+    const names = ['identity', 'status', 'source', 'bib']
+    const fields = ['title', 'status', 'source_url', 'doi']
+    const groups = Object.fromEntries(names.map((name, i) => [name, {
+      ...group([fields[i]], fields[i]),
+      conflicts: [{
+        opId: name, group: name, field: fields[i], text: 'Fallback',
+        comparison: name === 'bib'
+          ? { field: 'DOI', local: '10.1/a.014', server: '10.1/a.041' }
+          : { field: fields[i], local: '<img>', server: '' },
+        actions: [{ label: 'Use server', apply: false }, { label: 'Apply mine', apply: true }],
+      }],
+    }]))
+    const wrapper = mount(WorkMetadataEditor, {
+      attachTo: document.body,
+      props: { workId: 'W-1', sourceKind: 'video', draft: blankWorkMetaDraft(), chrome: { groups, fieldError: null } },
+    })
+    try {
+      const jump = wrapper.get('button[aria-label*="next conflict"]')
+      expect(jump.text()).toBe('4')
+      const decisions = wrapper.findAll<HTMLElement>('[data-work-decision]')
+      expect(decisions).toHaveLength(4)
+      const calls = () => choose.mock.calls.length + chooseSource.mock.calls.length
+      for (const [index, decision] of decisions.entries()) {
+        decision.element.scrollIntoView = scroll
+        await jump.trigger('click')
+        expect(calls()).toBe(index * 2)
+        expect(document.activeElement).toBe(decision.element)
+        if (names[index] === 'source') expect(decision.text().match(/Preview/g)).toHaveLength(2)
+        const [local, server] = decision.findAll('[role=group]')
+        if (names[index] === 'bib') {
+          expect(local.get('bdi').text()).toBe('10.1/a.014')
+          expect(local.get('strong').text()).toBe('014')
+          expect(server.get('strong').text()).toBe('041')
+        } else {
+          expect(local.text()).toContain('<img>')
+          expect(local.find('img').exists()).toBe(false)
+          expect(server.text()).toContain('Empty')
+        }
+        for (const [side, apply] of [[local, true], [server, false]] as const) {
+          await side.get('button').trigger('click')
+          expect(calls()).toBe(index * 2 + (apply ? 1 : 2))
+          const name = names[index]
+          if (name === 'source') expect(chooseSource).toHaveBeenLastCalledWith(name, apply)
+          else expect(choose).toHaveBeenLastCalledWith(name, apply, name)
+        }
+      }
+      await jump.trigger('click')
+      expect(document.activeElement).toBe(decisions[0].element)
+      expect(scroll).toHaveBeenCalledTimes(5)
+      expect(calls()).toBe(8)
+      decisions[1].get('button').element.focus()
+      await jump.trigger('click')
+      expect(document.activeElement).toBe(decisions[2].element)
+      await wrapper.setProps({ chrome: { groups: { ...groups, source: group([], '') }, fieldError: null } })
+      await jump.trigger('click')
+      expect(document.activeElement).toBe(decisions[3].element)
+      expect(calls()).toBe(8)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps refusal text and the single allowed discard action intact', () => {
+    const bib = {
+      ...group(['doi'], 'doi'),
+      conflicts: [{
+        opId: 'refused', field: 'doi', group: 'bib', text: 'No longer available',
+        actions: [{ label: 'Discard my value', apply: false }],
+      }],
+    }
+    const wrapper = mount(WorkMetadataEditor, {
+      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: { bib }, fieldError: null } },
+    })
+    const refusal = wrapper.get('[data-prks-work-field-conflict="doi"]')
+    expect(refusal.text()).toContain('No longer available')
+    expect(refusal.findAll('button').map(button => button.text())).toEqual(['Discard my value'])
+    wrapper.unmount()
   })
 
   it('keeps publication inputs mounted and opens them for a conflict on one of them', async () => {
