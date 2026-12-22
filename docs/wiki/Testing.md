@@ -402,7 +402,7 @@ See [docs/e2e-performance.md](https://github.com/Fooftilly/PRKS/blob/master/docs
 
 ## Static analysis and CI
 
-Repository workflows include CodeQL and static-analysis checks. Local tooling also covers Python lint/type checks and frontend/static contracts through the project runners/configuration.
+Repository workflows include CodeQL and static-analysis checks. On a pull request, CodeQL analyses only the languages (Python, JavaScript/TypeScript, Actions) that a changed file can affect ([`scripts/ci/codeql_scope.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/codeql_scope.py), run from the base commit). The required `Analyze` checks of the other languages pass without an analysis. A file type that the script does not name, or an unreadable diff, analyses every language. The nightly master run, the weekly run and manual runs always analyse all three. Local tooling also covers Python lint/type checks and frontend/static contracts through the project runners/configuration.
 
 The dependency gate verifies dependency declarations/vendor state as part of repository hygiene.
 
