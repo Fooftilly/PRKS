@@ -1297,6 +1297,7 @@ export interface MessageParams {
   'passages.capture.projectsUnavailable': never
   'passages.capture.refused': never
   'passages.capture.toProject': never
+  'passages.checking': never
   'passages.copyNamed': { name: string | number }
   'passages.copyQuote': never
   'passages.correct': never
@@ -1311,8 +1312,10 @@ export interface MessageParams {
   'passages.deleteDialog.messageLinksUnknown': { quote: string | number }
   'passages.deleteDialog.title': never
   'passages.deleteNamed': { name: string | number }
+  'passages.deleting': never
   'passages.discardBody': never
   'passages.discardTitle': never
+  'passages.discarding': never
   'passages.filterPlaceholder': never
   'passages.find': never
   'passages.goTo': never
