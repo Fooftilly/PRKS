@@ -76,6 +76,20 @@ watch(term, () => {
   if (listRef.value) listRef.value.scrollTop = 0
 })
 
+// A refreshed row that stops matching unmounts the focused control with it.
+watch(matches, (next) => {
+  const active = document.activeElement
+  const row = active instanceof Element ? active.closest<HTMLElement>('.annotation-row') : null
+  if (!row || !listRef.value?.contains(row) || next.some(item => item.id === row.dataset.annId)) return
+  void nextTick(() => {
+    const now = document.activeElement
+    if (!props.state.open || (now && now !== document.body)) return
+    const field = panelRef.value?.querySelector<HTMLInputElement>('input[type="search"]')
+    if (field) field.focus()
+    else (findRef.value ?? closeRef.value)?.focus()
+  })
+}, { flush: 'pre' })
+
 function openFilter() {
   finding.value = true
   void nextTick(() => panelRef.value?.querySelector<HTMLInputElement>('input[type="search"]')?.focus())
