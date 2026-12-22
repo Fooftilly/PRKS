@@ -827,6 +827,8 @@
         let liveDom = null;
         let snapshot = null;
         let filters = Object.assign({}, DEFAULT_FILTERS);
+        // A focus turns on the layers it needs; those are this route's defaults.
+        let routeFilters = Object.assign({}, DEFAULT_FILTERS);
         let includePeople = false;
         let selectedId = '';
         let selectedEdgeId = '';
@@ -1523,6 +1525,9 @@
             if (liveDom && liveDom.dispatchEvent && typeof CustomEvent === 'function') {
                 liveDom.dispatchEvent(new CustomEvent('prks-connections', {
                     detail: visible && {
+                        changes: NODE_FILTER_KEYS.concat(EDGE_FILTER_KEYS).filter(function (key) {
+                            return !!filters[key] !== !!routeFilters[key];
+                        }).length,
                         nodes: visible.nodes,
                         edges: visible.edges.map(function (edge) {
                             return { id: edge.id, source: edge.source, target: edge.target, label: canvasLabelForEdge(edge) };
@@ -1750,6 +1755,7 @@
             filters = Object.assign({}, DEFAULT_FILTERS);
             filters.people = includePeople;
             filters.projects = projectsRequiredForFocus(focus);
+            routeFilters = Object.assign({}, filters);
             pendingFocus = focus;
             statusMessage = '';
             selectedId = '';
@@ -1786,6 +1792,7 @@
                 };
                 paintAdoptedBody(originHost, htmlOpts);
                 syncProjectsCheckbox();
+                routeFilters = Object.assign({}, filters);
                 mountCytoscape(originHost);
                 applyProvenance(result);
             } catch (e) {
