@@ -115,6 +115,7 @@ describe('ImportedCitationStyles', () => {
     const wrapper = mount(ImportedCitationStyles, { attachTo: document.body })
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('could not be listed')
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
     const beforeReload = calls.length
     const reload = wrapper.get<HTMLButtonElement>('#prks-csl-reload')
     reload.element.focus()
@@ -262,7 +263,7 @@ describe('ImportedCitationStyles', () => {
     expect(imports().map((call) => call.body)).toEqual([{ csl: '<style/>' }, { csl: '<other/>' }])
     expect(imports()[1].key).not.toBe(key)
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
   })
 
@@ -359,7 +360,7 @@ describe('ImportedCitationStyles', () => {
     closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
     dialogsClosed()
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
 
     openSettingsToLastCategory()
@@ -513,7 +514,7 @@ describe('ImportedCitationStyles', () => {
     answerClose()
     await flushPromises()
     expect(imports()).toHaveLength(1)
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
   })
@@ -540,7 +541,7 @@ describe('ImportedCitationStyles', () => {
       expect([imports().length, closes()]).toEqual([2, [key]])
       expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
       if (outcome === 'committed') {
-        expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+        expect(wrapper.get('[role="alert"]').text()).toBe('')
         expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
       } else {
         expect(wrapper.get('[role="alert"]').text()).toBe('PRKS did not store house.csl. Import it again to add it.')

@@ -338,10 +338,10 @@ watch(settingsActiveCategory, (category) => {
         </template>
       </I18nText>
     </div>
-    <p v-if="status()" class="prks-settings-hint" role="status">{{ status() }}</p>
-    <p v-if="error()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ error() }}</p>
+    <p v-if="status()" class="prks-settings-hint">{{ status() }}</p>
+    <p v-if="error()" class="prks-settings-hint prks-inline-message--error">{{ error() }}</p>
     <div v-if="listError() || reloading" class="prks-imported-styles__actions">
-      <p role="alert" class="prks-settings-hint prks-inline-message--error">{{ listError() }}</p>
+      <p class="prks-settings-hint prks-inline-message--error">{{ listError() }}</p>
       <PrksButton
         id="prks-csl-reload"
         icon="refresh-cw"
@@ -350,5 +350,7 @@ watch(settingsActiveCategory, (category) => {
         @click="reloadList"
       >{{ reloading ? t('common.status.loading') : t('settings.export.imported.reload') }}</PrksButton>
     </div>
+    <p class="prks-sr-only" role="status">{{ status() }}</p>
+    <p class="prks-sr-only" role="alert">{{ error() || listError() }}</p>
   </div>
 </template>
