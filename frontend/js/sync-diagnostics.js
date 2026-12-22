@@ -582,7 +582,29 @@
         return reviewLabel(op);
     }
 
-    // Highlight the changed run of words, including any intermediate spaces.
+    /* The changed run between two values, split on whitespace and on URL and
+     * identifier separators so one changed segment stands out. The parts join
+     * back to the original value. */
+    function changedSpan(value, other) {
+        const split = /([\s./?&=#:-]+)/u;
+        const parts = value.split(split);
+        const peer = other.split(split);
+        let start = 0;
+        let end = parts.length;
+        let peerEnd = peer.length;
+        while (start < end && parts[start] === peer[start]) start++;
+        while (end > start && peerEnd > start && parts[end - 1] === peer[peerEnd - 1]) {
+            end--;
+            peerEnd--;
+        }
+        return {
+            prefix: parts.slice(0, start).join(''),
+            change: parts.slice(start, end).join(''),
+            suffix: parts.slice(end).join(''),
+        };
+    }
+    root.prksChangedSpan = changedSpan;
+
     // The original strings stay selectable and are never parsed as markup.
     function comparedText(value, other) {
         const el = part('prks-sync-side__value', '');
@@ -591,19 +613,10 @@
             el.className += ' prks-sync-side__value--empty';
             return el;
         }
-        const words = value.split(/(\s+)/);
-        const peer = other.split(/(\s+)/);
-        let start = 0;
-        let end = words.length;
-        let peerEnd = peer.length;
-        while (start < end && words[start] === peer[start]) start++;
-        while (end > start && peerEnd > start && words[end - 1] === peer[peerEnd - 1]) {
-            end--;
-            peerEnd--;
-        }
-        el.append(document.createTextNode(words.slice(0, start).join('')));
-        if (start < end) el.appendChild(part('prks-sync-side__difference', words.slice(start, end).join('')));
-        el.append(document.createTextNode(words.slice(end).join('')));
+        const span = changedSpan(value, other);
+        el.append(document.createTextNode(span.prefix));
+        if (span.change) el.appendChild(part('prks-sync-side__difference', span.change));
+        el.append(document.createTextNode(span.suffix));
         return el;
     }
 

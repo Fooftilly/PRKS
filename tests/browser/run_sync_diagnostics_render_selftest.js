@@ -107,6 +107,12 @@ async function main() {
     };
     const descendants = el => typeof el === 'string' ? [] : [el, ...el.children.flatMap(descendants)];
     const buttons = () => descendants(section).filter(el => el.tagName === 'BUTTON');
+    await render([{
+        ...field, payload: { field: 'doi', value: '10.1/a.014' },
+        server_result: { ...field.server_result, current_value: '10.1/a.041' },
+    }]);
+    check('only the changed identifier segment is marked', descendants(section)
+        .filter(el => el.className === 'prks-sync-side__difference').map(el => el.textContent), ['014', '041']);
     await render([{ ...op, status: 'syncing' }, field]);
     check('review comes before syncing rows', section.children[0].dataset.prksRole, 'field-conflict');
     check('only the different words are marked', descendants(section)

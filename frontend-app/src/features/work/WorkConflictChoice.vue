@@ -12,26 +12,8 @@ const heading = computed(() => props.conflict.comparison
   ? t('sync.metadataEditor.comparison', { field: props.conflict.comparison.field })
   : props.conflict.text)
 
-// Emphasize the changed span, including individual segments of an identifier.
-// Keep separators and whitespace so copying the text gives the original value.
 function difference(value: string, other: string) {
-  if (!value) return null
-  const split = /([\s./?&=#:-]+)/u
-  const parts = value.split(split)
-  const peer = other.split(split)
-  let first = 0
-  let end = parts.length
-  let peerEnd = peer.length
-  while (first < end && parts[first] === peer[first]) first++
-  while (end > first && peerEnd > first && parts[end - 1] === peer[peerEnd - 1]) {
-    end--
-    peerEnd--
-  }
-  return {
-    prefix: parts.slice(0, first).join(''),
-    change: parts.slice(first, end).join(''),
-    suffix: parts.slice(end).join(''),
-  }
+  return value ? window.prksChangedSpan(value, other) : null
 }
 
 // The sync owner controls which choices are safe. Never infer an action from

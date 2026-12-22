@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import '../../../../frontend/js/sync-diagnostics.js'
 import WorkMetadataEditor from './WorkMetadataEditor.vue'
 import { blankWorkMetaDraft, workMetaGroupFields } from './metadata-draft'
 import type { WorkMetadataChrome, WorkMetadataGroupChrome } from './metadata-session'
