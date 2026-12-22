@@ -255,8 +255,12 @@ FEATURES = {
         ),
     },
     "notes": {
-        "description": "Research Notes / Reminders offline (Work note aggregates)",
-        "selectors": ("tests.e2e.test_work_notes_offline", "tests.e2e.test_folder_reminders"),
+        "description": "Research Notes / Reminders offline (Work note aggregates) and the notes panel layout",
+        "selectors": (
+            "tests.e2e.test_work_notes_offline",
+            "tests.e2e.test_folder_reminders",
+            "tests.e2e.test_app.ResearchNotesLayoutTests",
+        ),
     },
     "pdf-annotations": {
         "description": (
@@ -268,6 +272,10 @@ FEATURES = {
             "tests.e2e.test_app.PdfAnnotationStaleSnapshotTests",
             "tests.e2e.test_app.PdfAnnotationCommentEditTests",
             "tests.e2e.test_app.PdfAnnotationAckDuringLocalWriteTests",
+            "tests.e2e.test_app.PdfAnnotationBodylessConflictTests",
+            "tests.e2e.test_app.PdfAnnotationSaveKeepsViewerTests",
+            "tests.e2e.test_app.PdfAnnotationUnreadableTests",
+            "tests.e2e.test_app.PdfManagedExportOwnerTests",
             "tests.e2e.test_app.PdfAnnotationUndoTests",
             "tests.e2e.test_pdf_viewer_handle",
             "tests.e2e.test_app.PdfAnnotationLoadFidelityTests",
@@ -332,6 +340,7 @@ FEATURES = {
     "folders": {
         "description": "Folders/Home offline + durable Folder ops + Folder Library Vue route-surface",
         "selectors": (
+            "tests.e2e.test_app.FolderPanelFilingTests",
             "tests.e2e.test_folders_offline",
             "tests.e2e.test_folders_durable",
             "tests.e2e.test_folder_reminders",
@@ -531,7 +540,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("graph",),
+        "features": ("graph", "projects", "concepts"),
     },
     # Shared Concepts/Positions/Arguments domain (PostgreSQL since PG-C2 #641;
     # the SQLite research_network.py is deleted) — CI always full so
@@ -612,7 +621,7 @@ AFFECTED_RULES = (
             "frontend-app/scripts/build-note-save.mjs",
             "backend/domain/works/note_rules.py",
         ),
-        "features": ("notes",),
+        "features": ("notes", "tabs", "journey"),
     },
     {
         "name": "pdf-annotations",
@@ -633,7 +642,7 @@ AFFECTED_RULES = (
             "backend/api/annotations.py",
             "backend/domain/annotations/**",
         ),
-        "features": ("pdf-annotations",),
+        "features": ("pdf-annotations", "pdf-viewer", "passages", "notes", "journey", "postgres-library"),
         "note": "PDF annotation durable family + materialization + viewer bridge",
     },
     {
@@ -647,7 +656,7 @@ AFFECTED_RULES = (
             "backend/pdf/pdf_page_labels.py",
             "backend/api/page_labels.py",
         ),
-        "features": ("pdf-viewer",),
+        "features": ("pdf-viewer", "passages", "offline", "notes", "tiling", "postgres-library"),
     },
     {
         "name": "passages",
@@ -667,12 +676,28 @@ AFFECTED_RULES = (
             "backend/api/passages.py",
             "backend/sync/handlers/passage.py",
         ),
-        "features": ("passages",),
+        "features": ("passages", "offline", "notes", "playlists", "folders"),
+    },
+    {
+        "name": "work-metadata",
+        "paths": (
+            "frontend/js/work-metadata-*.js",
+            "backend/domain/works/metadata_rules.py",
+        ),
+        "features": ("sync", "work-detail"),
+        "ci_mode": "full",
+        "note": "Every list and link shows Work metadata (CI: full)",
+    },
+    {
+        "name": "work-detail-host",
+        "paths": ("frontend/js/components/works.js",),
+        "features": ("work-detail",),
+        "ci_mode": "full",
+        "note": "Hosts the panels of every feature on a Work (CI: full)",
     },
     {
         "name": "work-detail",
         "paths": (
-            "frontend/js/components/works.js",
             "frontend-app/src/features/work/video-embed.ts",
             "frontend-app/src/features/work/WorkVideoPane.vue",
             "frontend-app/src/features/work/WorkMainSurface.vue",
@@ -696,6 +721,8 @@ AFFECTED_RULES = (
             "frontend-app/src/lifecycle/**",
         ),
         "features": ("tabs", "workspace-persistence"),
+        "ci_mode": "full",
+        "note": "Every route and editor opens, leaves and restores through these (CI: full)",
     },
     {
         # Overlaps workspace-tabs: its browser tests live in the offline feature.
@@ -711,7 +738,9 @@ AFFECTED_RULES = (
             "frontend-app/src/features/editor-recovery/**",
             "frontend-app/scripts/build-editor-recovery.mjs",
         ),
-        "features": ("offline",),
+        "features": ("offline", "notes"),
+        "ci_mode": "full",
+        "note": "Every editor's draft recovery (CI: full)",
     },
     {
         "name": "workspace-tiling",
@@ -720,7 +749,7 @@ AFFECTED_RULES = (
             "frontend/js/workspace-tree.js",
             "frontend/js/workspace-split.js",
         ),
-        "features": ("tiling", "tabs"),
+        "features": ("tiling", "tabs", "workspace-drag", "workspace-persistence"),
     },
     {
         "name": "workspace-overview",
@@ -730,7 +759,8 @@ AFFECTED_RULES = (
             "frontend/js/work-selection.js",
         ),
         "features": ("tiling", "tabs"),
-        "note": "Workspace overview / selection (PR #5) → tiling + tabs",
+        "ci_mode": "full",
+        "note": "Shared by every file list and the workspace overview (CI: full)",
     },
     {
         "name": "workspace-drag",
@@ -738,7 +768,7 @@ AFFECTED_RULES = (
             "frontend/js/workspace-drag.js",
             "frontend-app/src/workspace-dnd/**",
         ),
-        "features": ("workspace-drag", "tiling", "tabs"),
+        "features": ("workspace-drag", "tiling", "tabs", "workspace-persistence"),
         "note": "WorkspaceShell.vue stays unmapped (fail-closed to full); DnD modules map here.",
     },
     {
@@ -752,7 +782,7 @@ AFFECTED_RULES = (
             "backend/domain/organization/folder_rules.py",
             "backend/domain/organization/folder_tag_rules.py",
         ),
-        "features": ("folders", "browse"),
+        "features": ("folders", "browse", "modals"),
     },
     {
         "name": "playlists",
@@ -761,7 +791,7 @@ AFFECTED_RULES = (
             "frontend/js/playlist-state.js",
             "backend/domain/organization/playlist_rules.py",
         ),
-        "features": ("playlists",),
+        "features": ("playlists", "tabs"),
     },
     {
         "name": "browse",
@@ -819,7 +849,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("projects",),
+        "features": ("projects", "passages", "offline", "postgres-library"),
         "note": "Research Projects (#315) → projects. Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -896,7 +926,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("concepts",),
+        "features": ("concepts", "graph"),
         "note": "Vue Concepts index/detail (#259) → concepts. Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -908,7 +938,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("folders", "browse"),
+        "features": ("folders", "browse", "sync"),
         "note": "Vue Folder Library (#261) → folders + browse (preview/thumbs). Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -920,7 +950,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("positions",),
+        "features": ("positions", "arguments"),
         "note": "Vue Positions index/detail (#266) → positions. Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -944,14 +974,13 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("playlists",),
+        "features": ("playlists", "tabs"),
         "note": "Vue Playlists index/detail (#276) → playlists. Shared route-surface stays unmapped (CI full).",
     },
     {
         "name": "settings",
         "paths": (
             "frontend/js/components/settings.js",
-            "frontend/js/sync-diagnostics.js",
         ),
         "features": ("settings",),
     },
@@ -1010,10 +1039,15 @@ AFFECTED_RULES = (
             "frontend/js/local-store.js",
             "frontend/js/sync-reconcile.js",
             "frontend/js/python-text.js",
+            "frontend/js/sync-runtime.js",
+            "frontend/js/sync-diagnostics.js",
             "frontend-app/src/sync/**",
             "frontend-app/scripts/build-sync-reconcile.mjs",
+            "backend/sync/envelope.py",
         ),
-        "features": ("offline", "sync", "smoke"),
+        "features": ("offline", "sync", "settings", "smoke"),
+        "ci_mode": "full",
+        "note": "Holds the cache, queue and acknowledgement of every domain (CI: full)",
     },
     {
         "name": "work-lifecycle",
@@ -1023,26 +1057,22 @@ AFFECTED_RULES = (
             "backend/domain/works/lifecycle_rules.py",
             "backend/work_deletion.py",
         ),
-        "features": ("offline", "folders", "sync"),
-        "note": "CREATE/DELETE_WORK lifecycle → offline + folders + sync",
+        "features": ("offline", "folders", "sync", "notes", "postgres-library"),
+        "note": "CREATE/DELETE_WORK lifecycle and its draft, merge and recovery cleanup",
     },
     {
         "name": "sync-families",
         "paths": (
-            "frontend/js/sync-runtime.js",
             "frontend/js/work-tag-*.js",
             "frontend/js/work-open-*.js",
-            "frontend/js/work-metadata-*.js",
             "frontend/js/work-source-*.js",
             "frontend/js/tag-vocabulary-state.js",
-            "backend/sync/envelope.py",
             "backend/domain/organization/work_tag_rules.py",
             "backend/domain/works/open_rules.py",
-            "backend/domain/works/metadata_rules.py",
             "backend/domain/works/source_rules.py",
             "backend/domain/organization/tag_rules.py",
         ),
-        "features": ("sync", "offline"),
+        "features": ("sync", "offline", "folders"),
     },
     {
         "name": "work-create",
@@ -1051,6 +1081,8 @@ AFFECTED_RULES = (
             "frontend/js/components/work-cards.js",
         ),
         "features": ("work-create", "shell"),
+        "ci_mode": "full",
+        "note": "Every page shows the shell, and every file list shows the cards (CI: full)",
     },
     {
         "name": "e2e-module",
@@ -1131,8 +1163,8 @@ AFFECTED_RULES = (
     {
         "name": "postgres-text-identity",
         "paths": ("backend/domain/text_identity.py",),
-        "features": ("smoke",),
-        "note": "Text identity helper → smoke; PostgreSQL parity checked separately",
+        "features": ("smoke", "offline", "first-run"),
+        "note": "Text identity helper → smoke + sign-in flows; PostgreSQL parity checked separately",
     },
     # Storybook is a maintainer catalog. It is not the Vue app and must not
     # select a feature suite.

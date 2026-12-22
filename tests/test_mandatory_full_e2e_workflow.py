@@ -113,7 +113,7 @@ class FrontendCISelectionTests(unittest.TestCase):
             plan = self._plan(["frontend/js/components/folders.js"])
         self.assertEqual(plan["mode"], "affected")
         self.assertTrue(plan["run"])
-        self.assertEqual(plan["features"], ["folders", "browse", "smoke"])
+        self.assertEqual(plan["features"], ["folders", "browse", "modals", "smoke"])
         self.assertEqual(plan["test_count"], len(policy.SMOKE_TEST_IDS) + 1)
         self.assertEqual(
             plan["matrix"]["include"],
@@ -127,6 +127,15 @@ class FrontendCISelectionTests(unittest.TestCase):
             "frontend-app/src/components/PrksButton.vue",
             "frontend-app/src/api/http.ts",
             "frontend-app/src/i18n/runtime.ts",
+            "frontend/js/offline-runtime.js",
+            "frontend/js/local-store.js",
+            "frontend/js/sync-runtime.js",
+            "frontend/js/workspace-tabs.js",
+            "frontend/js/work-selection.js",
+            "frontend/js/work-metadata-state.js",
+            "frontend/js/components/works.js",
+            "frontend-app/src/lifecycle/editor-recovery/writer.ts",
+            "frontend-app/src/app-shell/SidebarNav.vue",
             "frontend-app/scripts/build-owner-resource.mjs",
             "frontend-app/package-lock.json",
             "tools/frontend-vendor/package-lock.json",
@@ -161,7 +170,7 @@ class FrontendCISelectionTests(unittest.TestCase):
         plan = policy.plan_ci_e2e([style, messages, feature])
         self.assertEqual(plan["mode"], "affected")
         self.assertEqual(
-            set(plan["features"]), {"playlists", "settings", "shell", "smoke"}
+            set(plan["features"]), {"playlists", "tabs", "settings", "shell", "smoke"}
         )
 
     def test_no_shipped_frontend_file_skips_the_gate(self):

@@ -219,14 +219,15 @@ class SmokeSelectionTests(unittest.TestCase):
 
 class PackagedGatePlanTests(unittest.TestCase):
     def test_the_reader_host_selects_the_passage_tests(self):
-        self.assertEqual(policy.classify_affected_path("frontend/js/components/works-pdf.js")["features"],
-                         ["pdf-annotations", "passages"])
+        features = policy.classify_affected_path("frontend/js/components/works-pdf.js")["features"]
+        self.assertLessEqual({"pdf-annotations", "passages"}, set(features))
         # An unmapped Work panel file already runs every test.
         self.assertEqual(policy.plan_ci_e2e(["frontend-app/src/features/work/WorkPanelRead.vue"])["mode"], "full")
 
     def test_the_viewer_capture_wiring_selects_the_passage_tests(self):
         for path in ("tools/pdf-viewer/src/viewer.tsx", "tools/pdf-viewer/src/page-view.tsx"):
-            self.assertEqual(policy.classify_affected_path(path)["features"], ["pdf-viewer", "passages"], path)
+            self.assertLessEqual(
+                {"pdf-viewer", "passages"}, set(policy.classify_affected_path(path)["features"]), path)
 
     def test_packaging_paths_exist_and_force_the_full_run(self):
         root = Path(_PROJECT_DIR)
@@ -412,6 +413,26 @@ class FeatureSelectionTests(unittest.TestCase):
                 checked_kinds.add(len(selector.split(".")))
         self.assertEqual(checked_kinds, {3, 4, 5})
 
+    def test_every_e2e_test_belongs_to_a_feature(self):
+        """An affected run can only pick a test that some feature names."""
+        selectors = [selector for config in policy.FEATURES.values() for selector in config["selectors"]]
+        unowned = []
+        # Each needs its own environment variable, so the gate never discovers them.
+        opt_in = {"test_axe_a11y", "test_classic_sw_transitions"}
+        for path in sorted(Path(_PROJECT_DIR, "tests", "e2e").glob("test_*.py")):
+            if path.stem in opt_in:
+                continue
+            body = ast.parse(path.read_text(encoding="utf-8"), filename=str(path)).body
+            for node in body:
+                if not isinstance(node, ast.ClassDef):
+                    continue
+                for item in node.body:
+                    test = f"tests.e2e.{path.stem}.{node.name}.{getattr(item, 'name', '')}"
+                    if (isinstance(item, ast.FunctionDef) and item.name.startswith("test")
+                            and not policy.select_by_selectors([test], selectors)):
+                        unowned.append(test)
+        self.assertEqual(unowned, [])
+
     def test_missing_module_class_and_exact_method_selectors_fail_closed(self):
         missing = (
             "tests.e2e.test_nonexistent_feature_module",
@@ -439,7 +460,7 @@ class AffectedMappingTests(unittest.TestCase):
             "frontend/js/components/research-graph.js"
         )
         self.assertEqual(rule, "graph")
-        self.assertEqual(feats, ("graph",))
+        self.assertEqual(feats, ("graph", "projects", "concepts"))
         self.assertFalse(skip)
 
     def test_vue_frontend_fails_closed_in_ci(self):
@@ -821,7 +842,7 @@ class AffectedMappingTests(unittest.TestCase):
         rule, feats, skip, _note = policy.match_affected_path(
             "frontend/js/components/works.js"
         )
-        self.assertEqual(rule, "work-detail")
+        self.assertEqual(rule, "work-detail-host")
         self.assertFalse(skip)
         self.assertEqual(feats, ("work-detail",))
         selected = policy.select_features(FAKE_IDS, list(feats))
@@ -833,7 +854,7 @@ class AffectedMappingTests(unittest.TestCase):
             "frontend/js/components/works-pdf.js"
         )
         self.assertEqual(rule, "pdf-annotations+passages")
-        self.assertEqual(feats, ("pdf-annotations", "passages"))
+        self.assertLessEqual({"pdf-annotations", "passages"}, set(feats))
         self.assertFalse(skip)
         stale_rule, stale_feats, stale_skip, _ = policy.match_affected_path(
             "frontend/js/works-pdf.js"
@@ -843,18 +864,20 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertNotEqual((stale_rule, stale_feats, stale_skip), (rule, feats, skip))
 
     def test_domain_sync_files_map_to_feature_groups(self):
+        pdf_features = ("pdf-annotations", "pdf-viewer", "passages", "notes", "journey", "postgres-library")
         cases = (
             ("backend/domain/research/concept_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
-            ("backend/domain/organization/folder_rules.py", "folders", ("folders", "browse")),
+            ("backend/domain/organization/folder_rules.py", "folders", ("folders", "browse", "modals")),
             ("backend/domain/people/person_rules.py", "people", ("people", "person-groups")),
             ("backend/domain/research/argument_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
             ("backend/domain/research/position_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
-            ("backend/domain/organization/playlist_rules.py", "playlists", ("playlists",)),
-            ("backend/domain/works/note_rules.py", "notes", ("notes",)),
-            ("backend/pdf/pdf_annotations.py", "pdf-annotations", ("pdf-annotations",)),
-            ("backend/domain/annotations/rules.py", "pdf-annotations", ("pdf-annotations",)),
-            ("backend/domain/works/lifecycle_rules.py", "work-lifecycle", ("offline", "folders", "sync")),
-            ("backend/domain/organization/work_tag_rules.py", "sync-families", ("sync", "offline")),
+            ("backend/domain/organization/playlist_rules.py", "playlists", ("playlists", "tabs")),
+            ("backend/domain/works/note_rules.py", "notes", ("notes", "tabs", "journey")),
+            ("backend/pdf/pdf_annotations.py", "pdf-annotations", pdf_features),
+            ("backend/domain/annotations/rules.py", "pdf-annotations", pdf_features),
+            ("backend/domain/works/lifecycle_rules.py", "work-lifecycle",
+             ("offline", "folders", "sync", "notes", "postgres-library")),
+            ("backend/domain/organization/work_tag_rules.py", "sync-families", ("sync", "offline", "folders")),
         )
         for path, rule_name, expected in cases:
             with self.subTest(path=path):
@@ -1028,20 +1051,20 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertEqual(plan["mode"], "skip")
         self.assertFalse(plan["run"])
 
-    def test_postgres_text_identity_helper_runs_smoke_not_full(self):
+    def test_postgres_text_identity_helper_runs_sign_in_flows_not_full(self):
         path = "backend/domain/text_identity.py"
         classified = policy.classify_affected_path(path)
         self.assertEqual(classified["rules"], ["postgres-text-identity"])
         self.assertFalse(classified["skip"])
         self.assertFalse(classified["unmapped"])
-        self.assertEqual(classified["features"], ["smoke"])
+        self.assertEqual(classified["features"], ["smoke", "offline", "first-run"])
         plan = policy.plan_ci_e2e([
             path, "backend/db/schema/020_identity.sql",
             "tests/pg/test_text_identity.py", "tests/test_text_identity.py",
         ])
         self.assertEqual(plan["mode"], "affected")
         self.assertTrue(plan["run"])
-        self.assertEqual(plan["features"], ["smoke"])
+        self.assertEqual(plan["features"], ["smoke", "offline", "first-run"])
         self.assertFalse(plan["pointer_capture"])
 
     def test_postgres_exemption_does_not_hide_runtime_or_unknown_changes(self):
@@ -1166,7 +1189,7 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertIn("unmapped", plan["reason"])
         self.assertIn("test_brand_new_unmapped.py", plan["reason"])
 
-    def test_work_cards_unions_browse_work_create_shell_and_smoke(self):
+    def test_work_cards_union_their_features_and_run_full_in_ci(self):
         # First-match would keep only browse; shared work-cards.js also owns
         # work-create (+ shell). Prefer over-test via multi-rule feature union.
         path = "frontend/js/components/work-cards.js"
@@ -1179,11 +1202,7 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertEqual(rule, "browse+work-create")
         self.assertFalse(skip)
         self.assertEqual(feats, ("browse", "work-create", "shell"))
-        plan = policy.plan_ci_e2e([path])
-        self.assertEqual(plan["mode"], "affected")
-        self.assertEqual(
-            plan["features"], ["browse", "work-create", "shell", "smoke"]
-        )
+        self.assertEqual(policy.plan_ci_e2e([path])["mode"], "full")
 
     def test_research_network_core_is_ci_full(self):
         # Shared Concepts/Positions/Arguments domain — do not under-test as
@@ -1499,7 +1518,7 @@ class AffectedMappingTests(unittest.TestCase):
         )
         self.assertEqual(rule, "graph")
         self.assertFalse(skip)
-        self.assertEqual(feats, ("graph",))
+        self.assertEqual(feats, ("graph", "projects", "concepts"))
 
 
 class LastFailedPersistenceTests(unittest.TestCase):
