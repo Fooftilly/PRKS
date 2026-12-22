@@ -9,6 +9,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { retryWithFocus } from './retryFocus'
 
 /**
  * Deployment settings (#612): how this PRKS was started, read-only.
@@ -82,7 +83,7 @@ const errorText = computed(() => (query.error.value ? deploymentSettingsErrorMes
           </button>
         </div>
         <PrksButton id="prks-deployment-refresh" icon="refresh-cw" :compact-label="t('common.action.refresh')"
-          :busy="query.isFetching.value" @click="query.refetch()" />
+          :busy="query.isFetching.value" @click="retryWithFocus($event, query.refetch)" />
       </div>
       <ul id="prks-deployment-settings" class="prks-deployment-list">
         <li v-for="setting in visibleSettings" :key="setting.key" class="prks-deployment-list__item" :data-configured="setting.source !== 'default'" :data-prks-setting="setting.key">
@@ -102,7 +103,7 @@ const errorText = computed(() => (query.error.value ? deploymentSettingsErrorMes
       </I18nText>
     </template>
     <div v-if="errorText" class="prks-form-actions">
-      <PrksButton icon="rotate-ccw" :busy="query.isFetching.value" @click="query.refetch()">{{ t('settings.deployment.tryAgain') }}</PrksButton>
+      <PrksButton icon="rotate-ccw" :busy="query.isFetching.value" @click="retryWithFocus($event, query.refetch)">{{ t('settings.deployment.tryAgain') }}</PrksButton>
     </div>
   </section>
   <section
