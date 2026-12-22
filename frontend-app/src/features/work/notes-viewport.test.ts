@@ -30,7 +30,6 @@ it('leaves a shorter window on a mouse-first touch laptop in the normal layout',
     host.querySelector('textarea')!.focus()
     vi.stubGlobal('innerHeight', 520)
     viewport.height = 520
-    window.dispatchEvent(new Event('resize'))
     viewport.dispatchEvent(new Event('resize'))
     vi.advanceTimersByTime(32)
     await nextTick()
