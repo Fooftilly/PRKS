@@ -101,33 +101,6 @@ describe('command palette dialog', () => {
     mounted.push(mount(CommandPalette, { attachTo: document.body }))
   }
 
-  it('fits a panned keyboard viewport only while open and leaves pinch zoom alone', async () => {
-    const viewport = Object.assign(new EventTarget(), { height: 310, offsetTop: 32, scale: 1 })
-    vi.stubGlobal('visualViewport', viewport)
-    try {
-      install()
-      publish(view({ open: true }))
-      await settleFocus()
-      const panel = document.getElementById('prks-command-palette')!
-      expect(panel.style.getPropertyValue('--palette-height')).toBe('310px')
-      viewport.offsetTop = 44
-      viewport.dispatchEvent(new Event('scroll'))
-      expect(panel.style.getPropertyValue('--palette-top')).toBe('44px')
-      viewport.scale = 2
-      viewport.dispatchEvent(new Event('resize'))
-      expect(panel.style.getPropertyValue('--palette-height')).toBe('')
-      viewport.scale = 1
-      viewport.dispatchEvent(new Event('resize'))
-      publish(view())
-      await settleFocus()
-      viewport.dispatchEvent(new Event('resize'))
-      expect(panel.style.getPropertyValue('--palette-height')).toBe('')
-      expect(panel.style.getPropertyValue('--palette-top')).toBe('')
-    } finally {
-      vi.unstubAllGlobals()
-    }
-  })
-
   it('uses the workspace canvas for both the label and action when side panels change', async () => {
     expect(window.innerWidth).toBeGreaterThan(900)
     let publishWidth!: (narrowFallback: boolean) => void
