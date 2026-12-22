@@ -237,9 +237,9 @@ input { width: 100%; min-width: 0; }
   font-variant-numeric: tabular-nums;
 }
 [data-note-outline] [aria-current] {
-  color: var(--accent-text);
-  background: var(--accent-soft);
-  box-shadow: inset 3px 0 var(--accent-text);
+  color: var(--text-primary);
+  background: var(--surface-selected);
+  font-weight: var(--weight-semibold);
 }
 [data-note-outline]:focus-visible, button:focus-visible {
   outline: 2px solid var(--focus-ring);
