@@ -119,8 +119,9 @@ function fieldsChanged(): boolean {
     (!current.parent_id && current.parent_name.trim() !== baseline.parent_name.trim())
 }
 
-const syncLeave = useDetailEditLeave('personGroupEditing', fieldsChanged,
+const leave = useDetailEditLeave('personGroupEditing', fieldsChanged,
   () => t('personGroups.detail.discardEdits', { name: group.value?.name ?? '' }))
+const syncLeave = leave.sync
 
 function viewStill(groupId: string, session: number): boolean {
   return group.value?.id === groupId && (intents?.editSession() ?? 0) === session && props.projection.editing
@@ -203,6 +204,8 @@ watch([() => group.value?.id, () => group.value?.members.length], ([id], [previo
 
 async function onToggleMembers(): Promise<void> {
   const opening = !membersEditing.value
+  // Opening members ends the group edit.
+  if (opening && leave.dirty() && !(await leave.confirmDiscard())) return
   intents?.toggleMembers()
   if (opening) {
     await nextTick()

@@ -4825,6 +4825,32 @@ class PersonGroupPolishTests(_BrowserE2E):
         _wait_sync_settled(page)
         self.assertEqual(page.evaluate("window.membershipWrites"), [[server.ids["group_alpha"], person_id, True]])
 
+    def test_manage_members_asks_before_it_drops_a_changed_group_edit(self):
+        server, page, _collector = self._start_app()
+        page.evaluate("() => window.prksNavigate('#/people/groups')")
+        page.wait_for_function("() => location.hash === '#/people/groups'")
+        page.locator(".prks-group-library__empty-state .prks-btn", has_text="New Group").click()
+        page.locator("#group-modal:not(.hidden)").wait_for()
+        page.fill("#group-name", "E2E Group Draft")
+        page.locator("#save-group-btn").click()
+        page.wait_for_function("() => location.hash.indexOf('#/people/groups/') === 0")
+        page.locator("#panel-content button", has_text="Edit group").click()
+        name = page.locator("#gd-name")
+        name.fill("E2E Group Unsaved")
+        members = page.locator(".group-detail__section-head button", has_text="Manage members")
+
+        members.click()
+        page.get_by_role("button", name="Keep editing", exact=True).click()
+        page.locator("#prks-modal-confirm-ok").wait_for(state="hidden")
+        self.assertEqual(name.input_value(), "E2E Group Unsaved")
+        self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
+
+        members.click()
+        page.get_by_role("button", name="Discard changes", exact=True).click()
+        page.locator("[data-group-add-member-search]").wait_for()
+        self.assertEqual(page.locator("#gd-name").count(), 0)
+        page.locator(".group-detail__title", has_text="E2E Group Draft").wait_for()
+
     def test_group_detail_separates_metadata_from_membership_management(self):
         server, page, _collector = self._start_app()
         page.evaluate("() => window.prksNavigate('#/people/groups')")

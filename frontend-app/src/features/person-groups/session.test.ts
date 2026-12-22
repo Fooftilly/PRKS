@@ -394,6 +394,37 @@ describe('Person Groups session', () => {
     expect(await assessDetailEditLeave(pane)).toBeNull()
   })
 
+  it('asks before Manage members ends a changed group edit', async () => {
+    const toggled: Array<string | undefined> = []
+    vi.stubGlobal('prksTogglePersonGroupMembersEdit', (target?: { tabId?: string }) => {
+      toggled.push(target?.tabId)
+    })
+    const answers = [false, true]
+    const confirm = vi.fn(async () => answers.shift())
+    vi.stubGlobal('prksConfirmUnsavedRouteLeave', confirm)
+    const pane = owner('group')
+    pane.ui.personGroupEditing = true
+    pane.ui.personGroupEditSession = 1
+    const group = { id: 'G1', name: 'Branch', description: 'Original', parent: null, children: [], members: [] }
+    pane.getEntity = () => group
+    const el = host()
+    presentPersonGroupDetail({ owner: pane, host: el, group, editing: true, generation: 1 })
+    await flushView()
+    const description = el.querySelector<HTMLTextAreaElement>('#gd-description')!
+    description.value = 'New description'
+    description.dispatchEvent(new Event('input', { bubbles: true }))
+    const members = el.querySelector<HTMLButtonElement>('[data-prks-group-members-toggle]')!
+    members.click()
+    await flushView()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(toggled).toEqual([])
+    expect(el.querySelector<HTMLTextAreaElement>('#gd-description')?.value).toBe('New description')
+    members.click()
+    await flushView()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(toggled).toEqual(['group'])
+  })
+
   it('reopens an edit from the new baseline instead of a canceled draft', async () => {
     const pane = owner('main')
     pane.ui.personGroupEditing = true
