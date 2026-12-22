@@ -147,7 +147,6 @@ interface PrksClassicGlobals {
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   prksReindexPdfText?: () => Promise<Record<string, unknown>>
-  prksLinearizeExistingPdfs?: (unlinearizedOnly?: boolean) => Promise<Record<string, unknown>>
   prksRequestCoordinatorSnapshot?: () => {
     counts?: Record<string, unknown>
     current?: Record<string, unknown>

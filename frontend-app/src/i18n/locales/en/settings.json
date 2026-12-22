@@ -52,33 +52,21 @@
   },
   "maintenance": {
     "textIndex": {
-      "done_one": "Done. {{count}} PDF checked.",
-      "done_other": "Done. {{count}} PDFs checked.",
-      "doneWithParts_one": "Done. {{count}} PDF checked: {{parts}}.",
-      "doneWithParts_other": "Done. {{count}} PDFs checked: {{parts}}.",
-      "rebuilt": "{{count}} rebuilt",
-      "current": "{{count}} already current",
-      "empty": "{{count}} contained no text",
-      "failed": "{{count}} failed",
-      "orphans_one": "{{count}} stale index entry was removed.",
-      "orphans_other": "{{count}} stale index entries were removed.",
+      "queued": "Rebuild queued. Search results will update in the background.",
+      "pending": "A rebuild is already queued. No need to start another.",
       "heading": "PDF text index",
-      "hint": "PDF text search is maintained automatically. Use a full rebuild if PDF search results seem incomplete or stale.",
-      "busy": "Rebuilding…",
-      "action": "Rebuild PDF text index",
+      "hint": "PRKS updates the index automatically. Rebuild it if search results are missing or outdated.",
+      "busy": "Queuing…",
+      "action": "Rebuild index",
       "unavailable": "PDF rebuild API unavailable.",
-      "error": "Could not rebuild PDF text index."
+      "error": "PRKS could not confirm the rebuild request."
     },
     "title": "Maintenance",
-    "intro": "These tools are normally unnecessary. Use them when troubleshooting search or optimizing existing PDFs.",
+    "intro": "These tools are normally unnecessary.",
     "linearize": {
       "heading": "PDF linearization",
-      "hint": "Optimize existing library PDFs for progressive loading. Only non-linearized PDFs are processed.",
-      "busy": "Linearizing…",
-      "action": "Linearize existing PDFs",
-      "unavailable": "PDF linearization API unavailable.",
-      "error": "Could not linearize existing PDFs.",
-      "done": "Done. Processed {{processed}}, linearized {{changed}}, already linearized {{already}}, skipped {{skipped}}, failed {{failed}}."
+      "hint": "PRKS cannot optimize existing PDFs for faster loading.",
+      "unavailable": "Unavailable"
     }
   },
   "export": {

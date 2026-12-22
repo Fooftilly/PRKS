@@ -2319,25 +2319,16 @@ export interface MessageParams {
   'settings.language.legend': never
   'settings.language.systemDefault': { language: string | number }
   'settings.maintenance.intro': never
-  'settings.maintenance.linearize.action': never
-  'settings.maintenance.linearize.busy': never
-  'settings.maintenance.linearize.done': { already: string | number; changed: string | number; failed: string | number; processed: string | number; skipped: string | number }
-  'settings.maintenance.linearize.error': never
   'settings.maintenance.linearize.heading': never
   'settings.maintenance.linearize.hint': never
   'settings.maintenance.linearize.unavailable': never
   'settings.maintenance.textIndex.action': never
   'settings.maintenance.textIndex.busy': never
-  'settings.maintenance.textIndex.current': { count: string | number }
-  'settings.maintenance.textIndex.done': { count: number }
-  'settings.maintenance.textIndex.doneWithParts': { count: number; parts: string | number }
-  'settings.maintenance.textIndex.empty': { count: string | number }
   'settings.maintenance.textIndex.error': never
-  'settings.maintenance.textIndex.failed': { count: string | number }
   'settings.maintenance.textIndex.heading': never
   'settings.maintenance.textIndex.hint': never
-  'settings.maintenance.textIndex.orphans': { count: number }
-  'settings.maintenance.textIndex.rebuilt': { count: string | number }
+  'settings.maintenance.textIndex.pending': never
+  'settings.maintenance.textIndex.queued': never
   'settings.maintenance.textIndex.unavailable': never
   'settings.maintenance.title': never
   'settings.members.accountDisabled': never
