@@ -412,7 +412,7 @@ def _host_header_value(host: str, port: int) -> str:
     return f"{authority}:{port}"
 
 
-def _validated_addrinfo_records(host: str, port: int):
+def _validated_addrinfo_records(host: str, port: int, deadline: float):
     literal = _try_ip_address(host)
     if literal is not None:
         if not _is_public_unicast_address(literal):
@@ -437,7 +437,7 @@ def _validated_addrinfo_records(host: str, port: int):
             )
         ]
     try:
-        infos = _getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        infos = outbound.resolve(host, port, deadline, _getaddrinfo)
     except OSError:
         return None
     records = []
@@ -608,7 +608,7 @@ def _fetch_pinned(url: str, deadline: float) -> tuple[bytes, str | None] | None:
     tls_host = _idna_ascii_host(host)
     if tls_host is None:
         return None
-    records = _validated_addrinfo_records(tls_host, port)
+    records = _validated_addrinfo_records(tls_host, port, deadline)
     if remaining(deadline) is None:
         return None
     if not records:

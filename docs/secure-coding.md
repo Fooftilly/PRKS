@@ -196,8 +196,10 @@ its own tests, and names it in this table.
   `person_image.py` client.
 - Every outbound request MUST have a total deadline, a maximum body size, an
   allowed content type, a slot of its service, and a URL of at most
-  `outbound.MAX_URL_BYTES` bytes. It MUST NOT be retried automatically, and
-  MUST NOT carry a cookie or a credential.
+  `outbound.MAX_URL_BYTES` bytes. The deadline MUST also bound name lookup
+  and every connection attempt. A request MUST NOT wait for a slot past the
+  HTTP threads' outbound share (`outbound.share_workers`). It MUST NOT be
+  retried automatically, and MUST NOT carry a cookie or a credential.
 - Only those two modules MAY import an HTTP client (`urllib.request`,
   `http.client`, `requests`, `httpx`); `tests/test_outbound.py` fails
   another. A new service MUST get a row in `docs/threat-model.md` §5.2.

@@ -21,17 +21,35 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
 
 #: The longest URL PRKS sends, in UTF-8 bytes. Common servers and proxies
 #: accept a request line of 8 KiB; this stays well under it.
 MAX_URL_BYTES = 2048
+#: Name lookups that may run at once; a lookup past its request's deadline keeps its place until it returns.
+RESOLVING = 8
+
+_resolving = threading.BoundedSemaphore(RESOLVING)
 
 
 class Busy(OSError):
-    """Every slot of a service stayed taken until the request's deadline: nothing was sent."""
+    """No slot was free for the request: nothing was sent."""
+
+
+def share_workers(http_threads: int) -> None:
+    """Let outbound requests, sending or waiting, hold at most three in four of the ``http_threads``.
+
+    Called once at server start; the rest of the threads stay free for
+    requests that send nothing outbound.
+    """
+    global _held
+    _held = threading.BoundedSemaphore(max(1, http_threads * 3 // 4))
+
+
+# The default PRKS_HTTP_THREADS, until a server shares its own.
+share_workers(16)
 
 
 class Service:
@@ -50,14 +68,67 @@ class Service:
 
     @contextmanager
     def slot(self, deadline: float) -> Iterator[None]:
-        """Hold one of the service's slots; wait for a free one only until ``deadline``."""
-        left = remaining(deadline)
-        if left is None or not self._slots.acquire(timeout=left):
-            raise Busy(f"{self.name} has no free slot")
+        """Hold one of the service's slots; wait for a free one only until ``deadline``.
+
+        A request first takes a share of the HTTP threads (:func:`share_workers`)
+        and never waits for it, so waiting requests cannot hold every thread.
+        """
+        held = _held
+        if not held.acquire(blocking=False):
+            raise Busy("outbound requests hold their share of the HTTP threads")
         try:
-            yield
+            left = remaining(deadline)
+            if left is None or not self._slots.acquire(timeout=left):
+                raise Busy(f"{self.name} has no free slot")
+            try:
+                yield
+            finally:
+                self._slots.release()
         finally:
-            self._slots.release()
+            held.release()
+
+
+def resolve(host: str, port: int, deadline: float, getaddrinfo: Callable[..., Any] = socket.getaddrinfo) -> Any:
+    """``getaddrinfo(host, port, type=SOCK_STREAM)``, or ``OSError`` when it does not answer before ``deadline``."""
+    left = remaining(deadline)
+    if left is None or not _resolving.acquire(timeout=left):
+        raise OSError("name lookup timed out")
+    answer: list[Any] = []
+
+    def run() -> None:
+        try:
+            answer.append(getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        except OSError as error:
+            answer.append(error)
+        finally:
+            _resolving.release()
+
+    lookup = threading.Thread(target=run, name="prks-resolve", daemon=True)
+    lookup.start()
+    lookup.join(remaining(deadline) or 0)
+    if not answer:
+        raise OSError("name lookup timed out")
+    if isinstance(answer[0], OSError):
+        raise answer[0]
+    return answer[0]
+
+
+def _open_socket(address: tuple[str, int], deadline: float) -> socket.socket:
+    """A connected socket to ``address``; every address it resolves to shares the one deadline."""
+    error: OSError = OSError("connection timed out")
+    for family, kind, proto, _name, sockaddr in resolve(address[0], address[1], deadline):
+        left = remaining(deadline)
+        if left is None:
+            break
+        sock = socket.socket(family, kind, proto)
+        try:
+            sock.settimeout(left)
+            sock.connect(sockaddr)
+            return sock
+        except OSError as failed:
+            error = failed
+            sock.close()
+    raise error
 
 
 def url_fits(url: str) -> bool:
@@ -82,22 +153,23 @@ def _tls_context() -> ssl.SSLContext:
 class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
     """HTTPS whose socket ``watchdog`` shuts down at its deadline, however slowly the answer arrives."""
 
-    def __init__(self, watchdog: SocketDeadlineWatchdog) -> None:
+    def __init__(self, watchdog: SocketDeadlineWatchdog, deadline: float) -> None:
         super().__init__()
         self._watchdog = watchdog
+        self._deadline = deadline
 
     def https_open(self, req: urllib.request.Request) -> Any:
         watchdog = self._watchdog
+        deadline = self._deadline
 
         class Connection(http.client.HTTPSConnection):
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 kwargs["context"] = self._tls = kwargs.get("context") or _tls_context()
                 super().__init__(*args, **kwargs)
                 self._tls_host: Optional[str] = None
-                create = self._create_connection
 
-                def watched(*args: Any, **kwargs: Any) -> socket.socket:
-                    sock = create(*args, **kwargs)
+                def watched(address: tuple[str, int], *args: Any, **kwargs: Any) -> socket.socket:
+                    sock = _open_socket(address, deadline)
                     if not watchdog.arm(sock):
                         raise OSError("request timed out")
                     return sock
@@ -121,8 +193,9 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
 
     Raises ``ValueError`` for a URL the service may not send, :class:`Busy`
     when no slot frees in time, and ``OSError`` for anything else (no
-    connection, a redirect or another status, a broken, late or too large
-    answer). HTTPS only; an ``HTTPS_PROXY`` from the environment is used as a
+    connection, a redirect or another status, another content type than
+    ``service.accept``, a broken, late or too large answer). Name lookup and
+    every connection attempt share the one deadline. HTTPS only; an ``HTTPS_PROXY`` from the environment is used as a
     tunnel, and TLS still checks the service's host name.
     """
     parts = urllib.parse.urlsplit(url)
@@ -132,10 +205,12 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
     deadline = time.monotonic() + service.timeout_seconds
     with service.slot(deadline):
         watchdog = SocketDeadlineWatchdog(deadline)
-        opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog))
+        opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
         request = urllib.request.Request(url, headers={"User-Agent": service.user_agent, "Accept": service.accept})
         try:
             with opener.open(request, timeout=remaining(deadline) or 0.001) as answer:
+                if answer.headers.get_content_type() != service.accept:
+                    raise OSError(f"{service.name} answered {answer.headers.get_content_type()}")
                 body = answer.read(service.max_answer_bytes + 1)
         except urllib.error.HTTPError as error:
             error.close()

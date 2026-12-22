@@ -422,14 +422,14 @@ class TestAddrinfoPolicy(unittest.TestCase):
     def test_literal_loopback_no_dns(self):
         with patch("backend.media.person_image._getaddrinfo") as g:
             self.assertIsNone(
-                person_image._validated_addrinfo_records("127.0.0.1", 80)
+                person_image._validated_addrinfo_records("127.0.0.1", 80, time.monotonic() + 5)
             )
             g.assert_not_called()
 
     def test_dns_public_ok(self):
         info = _public_addrinfo()
         with patch("backend.media.person_image._getaddrinfo", return_value=info) as g:
-            recs = person_image._validated_addrinfo_records("example.com", 443)
+            recs = person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             self.assertEqual(recs, info)
             g.assert_called_once()
 
@@ -440,7 +440,7 @@ class TestAddrinfoPolicy(unittest.TestCase):
         ]
         with patch("backend.media.person_image._getaddrinfo", return_value=info):
             self.assertIsNone(
-                person_image._validated_addrinfo_records("example.com", 443)
+                person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             )
 
     def test_dns_private_only_and_empty_rejected(self):
@@ -449,11 +449,11 @@ class TestAddrinfoPolicy(unittest.TestCase):
         ]
         with patch("backend.media.person_image._getaddrinfo", return_value=private):
             self.assertIsNone(
-                person_image._validated_addrinfo_records("example.com", 443)
+                person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             )
         with patch("backend.media.person_image._getaddrinfo", return_value=[]):
             self.assertIsNone(
-                person_image._validated_addrinfo_records("example.com", 443)
+                person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             )
 
     def test_unsupported_family_ignored(self):
@@ -462,11 +462,11 @@ class TestAddrinfoPolicy(unittest.TestCase):
         with patch(
             "backend.media.person_image._getaddrinfo", return_value=[unix, inet]
         ):
-            recs = person_image._validated_addrinfo_records("example.com", 443)
+            recs = person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             self.assertEqual(recs, [inet])
         with patch("backend.media.person_image._getaddrinfo", return_value=[unix]):
             self.assertIsNone(
-                person_image._validated_addrinfo_records("example.com", 443)
+                person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             )
 
     def test_dns_multicast_and_site_local_rejected(self):
@@ -482,11 +482,11 @@ class TestAddrinfoPolicy(unittest.TestCase):
             with self.subTest(host=host):
                 with patch("backend.media.person_image._getaddrinfo", return_value=info):
                     self.assertIsNone(
-                        person_image._validated_addrinfo_records("example.com", 443)
+                        person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
                     )
                 with patch("backend.media.person_image._create_socket") as sock_cls:
                     self.assertIsNone(
-                        person_image._validated_addrinfo_records(host, 80)
+                        person_image._validated_addrinfo_records(host, 80, time.monotonic() + 5)
                     )
                     sock_cls.assert_not_called()
 

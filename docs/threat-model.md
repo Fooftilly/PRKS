@@ -189,7 +189,8 @@ fails when an `/api/` route family has no row.
 | Destination | Caller | Trigger | Policy |
 | --- | --- | --- | --- |
 | `api.crossref.org`, `openlibrary.org` (HTTPS) | `backend/domain/works/lookup.py` through `backend/runtime/outbound.py` `fetch` | Editor asks for DOI or ISBN metadata | Fixed hosts, HTTPS only, no redirects, 8 s total deadline, 2 MiB body |
-| `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` through `backend/runtime/outbound.py` `fetch` | New File YouTube autofill | Fixed host and canonical URL, HTTPS only, no redirects, 6 s total deadline, 64 KiB body |
+| `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` through `backend/runtime/outbound.py` `fetch` | `POST /api/works` for a YouTube video Work | Fixed host; sends only the canonical `watch?v=<id>` URL. HTTPS only, no redirects, `application/json` only, 6 s total deadline, 64 KiB body |
+| `www.youtube.com/oembed` (HTTPS) | Browser: `NewFileSource.vue` preview | User enters a YouTube URL in New File | CSP `connect-src` allows this host only. Sends the URL as entered. The browser's own limits apply, not the server's: no PRKS deadline, redirect rule or body bound. The answer only fills empty form fields; the Work saves through `CREATE_WORK` |
 | User-named public image URL (HTTPS only) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Any public host (E8, accepted). HTTPS only, certificate and host name verified. Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode |
 | clamd (`unix:`, loopback `tcp://` or `tls://`) | `backend/domain/objects/malware_scan.py` | Upload or PDF save with `PRKS_MALWARE_SCAN` on | `PRKS_CLAMD_ADDRESS`; `tcp://` only to loopback; `tls://` verifies against `PRKS_CLAMD_CA_FILE`; `PRKS_CLAMD_TIMEOUT_SECONDS` bounds the whole scan (`docs/malware-scanning.md`) |
 | `www.youtube.com` player frame | Browser | User opens a video Work | CSP `frame-src` |
@@ -208,7 +209,12 @@ Each HTTP service has its own slots per process (`outbound.Service`). A
 request takes a slot before it resolves or connects. At the limit it waits
 for a free slot, but only inside its own total deadline. When the deadline
 passes first, nothing is sent (`outbound.Busy`) and the request fails like
-an unreachable service. No outbound HTTP request is retried: the person
+an unreachable service. Requests that send or wait, of all services
+together, hold at most three in four of the HTTP threads
+(`outbound.share_workers`, 12 of the default 16). A request past that share
+is refused at once, so the other threads stay free for the rest of PRKS.
+Name lookup (at most `outbound.RESOLVING` at once) and every connection
+attempt count against the same total deadline. No outbound HTTP request is retried: the person
 repeats the action. Every client closes its connection after one answer
 (`Connection: close`), also on failure, and gives its slot back. Each
 request sends at most `outbound.MAX_URL_BYTES` (2048) bytes of URL and only
@@ -450,7 +456,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-OUT-1 | E, I | SSRF to internal addresses through a user URL | Public unicast check, pinned address, no redirects, HTTPS only. Any public host is allowed (E8) | `tests/test_person_image_fetch.py` | Mitigated | |
 | T-OUT-2 | I | Library URL set by an editor is fetched for every reader | Only URLs that Library content names; readers never write | Review | Mitigated | |
 | T-OUT-3 | D | Fixed provider answers with redirects or an endless body | One client for lookup and oEmbed (`outbound.fetch`): no redirects, body bound, total deadline | `tests/test_outbound.py` | Mitigated | |
-| T-OUT-5 | D | Many slow outbound requests hold every request thread | A slot limit per service, waits only inside the request's deadline (§5.2) | `tests/test_outbound.py` `SlotTests` | Mitigated | |
+| T-OUT-5 | D | Many slow outbound requests hold every request thread | A slot limit per service, waits only inside the request's deadline; requests that send or wait hold at most three in four of the HTTP threads; name lookup and connection attempts inside the same deadline (§5.2) | `tests/test_outbound.py` `SlotTests`, `DeadlineTests` | Mitigated | |
 | T-OUT-4 | E, I | Web ingestion fetches arbitrary pages and runs extraction code | Must reuse the `person_image.py` boundary (user URLs) and its slot and URL rules, and an isolated extractor | Planned | #1705, #1706 |
 
 ### 6.9 Background jobs and automation

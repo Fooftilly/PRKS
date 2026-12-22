@@ -48,6 +48,7 @@ from uvicorn.protocols.http.h11_impl import STATUS_PHRASES, H11Protocol
 from backend.web.app import App
 from backend.web.dispatch import HSTS_VALUE, begin, dispatch, finalize, finish, security_headers
 from backend.web.http import Headers, Request, Response, error_response
+from backend.runtime import outbound
 from backend.runtime.credential_expiry import SERVED_CERTIFICATE
 from backend.web.settings import served_tls_context
 from backend.runtime.log_safety import safe_error_type, safe_log_id
@@ -427,6 +428,7 @@ class PrksAsgiApp:
     def __init__(self, server: "UvicornServing", threads: int) -> None:
         self._server = server
         self._threads = threads
+        outbound.share_workers(threads)
         # Requests running or waiting for a thread. Counted synchronously
         # before any await, so a burst cannot slip past the bound while slot
         # acquisitions are still pending.

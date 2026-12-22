@@ -110,14 +110,13 @@ def _reaching(server: Optional[LocalServer]) -> Iterator[list[str]]:
             super().__init__(host, **kwargs)
             hosts.append(host)
 
-            def connect(_address: Any, *args: Any, **kw: Any) -> socket.socket:
-                if server is None:
-                    raise AssertionError("no connection was expected")
-                return socket.create_connection(server.address, *args, **kw)
-
-            self._create_connection = connect
+    def connect(_address: Any, deadline: float) -> socket.socket:
+        if server is None:
+            raise AssertionError("no connection was expected")
+        return socket.create_connection(server.address, outbound.remaining(deadline))
 
     with mock.patch("http.client.HTTPSConnection", Plain), \
+            mock.patch.object(outbound, "_open_socket", connect), \
             mock.patch.object(outbound, "_tls_context", _NoTLS), \
             mock.patch("urllib.request.getproxies", return_value={}):
         yield hosts
@@ -194,6 +193,9 @@ class FetchTests(unittest.TestCase):
         opener = mock.Mock()
         broken = io.BytesIO(b"")
         broken.read = mock.Mock(side_effect=http.client.IncompleteRead(b"{"))  # type: ignore[method-assign]
+        headers = http.client.HTTPMessage()
+        headers["Content-Type"] = "application/json"
+        broken.headers = headers  # type: ignore[attr-defined]
         opener.open.return_value.__enter__ = mock.Mock(return_value=broken)
         opener.open.return_value.__exit__ = mock.Mock(return_value=False)
         with mock.patch("urllib.request.build_opener", return_value=opener):
@@ -234,6 +236,62 @@ class FetchTests(unittest.TestCase):
         thread.join(5)
         self.assertTrue(requests[0].startswith(b"CONNECT provider.example:443 "))
         self.assertEqual(server_hostnames, [PROVIDER])
+
+
+    def test_another_content_type_is_refused(self) -> None:
+        body = b'{"title": "T"}'
+        reply = (b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
+                 % len(body)) + body
+        server = LocalServer(self, reply)
+        with _reaching(server), self.assertRaises(OSError) as caught:
+            outbound.fetch(_service(), "https://provider.example/x")
+        self.assertIn("text/plain", str(caught.exception))
+        server = LocalServer(self, _answer("200 OK", body).replace(
+            b"application/json", b"application/json; charset=utf-8"))
+        with _reaching(server):
+            self.assertEqual(outbound.fetch(_service(), "https://provider.example/x"), body)
+
+
+class DeadlineTests(unittest.TestCase):
+    def test_a_name_lookup_that_does_not_answer_stops_at_the_deadline(self) -> None:
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def stalled(*args: Any, **kwargs: Any) -> Any:
+            release.wait(10)
+            return []
+
+        started = time.monotonic()
+        with self.assertRaises(OSError):
+            outbound.resolve("provider.example", 443, started + 0.2, stalled)
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_every_address_shares_one_deadline(self) -> None:
+        records = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, 443))
+                   for address in ("192.0.2.1", "192.0.2.2", "192.0.2.3")]
+        timeouts: list[float] = []
+
+        class Unanswered:
+            def __init__(self, *args: Any) -> None:
+                self._timeout = 0.0
+
+            def settimeout(self, timeout: float) -> None:
+                self._timeout = timeout
+                timeouts.append(timeout)
+
+            def connect(self, sockaddr: Any) -> None:
+                time.sleep(self._timeout)
+                raise TimeoutError("timed out")
+
+            def close(self) -> None:
+                pass
+
+        started = time.monotonic()
+        with mock.patch.object(outbound, "resolve", return_value=records), \
+                mock.patch.object(outbound.socket, "socket", Unanswered), self.assertRaises(OSError):
+            outbound._open_socket(("provider.example", 443), started + 0.4)
+        self.assertLess(time.monotonic() - started, 0.7)
+        self.assertLessEqual(sum(timeouts), 0.45)
 
 
 class SlotTests(unittest.TestCase):
@@ -298,6 +356,46 @@ class SlotTests(unittest.TestCase):
             self.assertIsNone(person_image.fetch_and_prepare("https://example.com/a.jpg"))
         resolve.assert_not_called()
         create.assert_not_called()
+
+    def test_requests_that_wait_or_send_hold_at_most_their_share_of_the_http_threads(self) -> None:
+        outbound.share_workers(4)
+        self.addCleanup(outbound.share_workers, 16)
+        first, second, third = (_service(concurrency=1, timeout_seconds=10) for _ in range(3))
+        release = threading.Event()
+        self.addCleanup(release.set)
+        holding = threading.Semaphore(0)
+
+        def hold(service: outbound.Service) -> None:
+            with service.slot(time.monotonic() + 10):
+                holding.release()
+                release.wait(10)
+
+        def wait_for(service: outbound.Service) -> None:
+            holding.release()
+            with service.slot(time.monotonic() + 10):
+                pass
+
+        threads = [threading.Thread(target=hold, args=(first,), daemon=True),
+                   threading.Thread(target=hold, args=(second,), daemon=True)]
+        for thread in threads:
+            thread.start()
+        for _ in threads:
+            self.assertTrue(holding.acquire(timeout=5))
+        waiter = threading.Thread(target=wait_for, args=(first,), daemon=True)
+        waiter.start()
+        self.assertTrue(holding.acquire(timeout=5))
+        time.sleep(0.2)
+        started = time.monotonic()
+        with _reaching(None) as hosts, self.assertRaises(outbound.Busy):
+            outbound.fetch(third, "https://provider.example/x")
+        self.assertLess(time.monotonic() - started, 0.2)
+        self.assertEqual(hosts, [])
+        release.set()
+        for thread in (*threads, waiter):
+            thread.join(5)
+        server = LocalServer(self, _answer("200 OK", b"{}"))
+        with _reaching(server):
+            self.assertEqual(outbound.fetch(third, "https://provider.example/x"), b"{}")
 
 
 class OembedTests(unittest.TestCase):
