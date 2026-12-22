@@ -15,6 +15,7 @@ import SettingsAccountPasskeys from './SettingsAccountPasskeys.vue'
 import SettingsAccountSessions from './SettingsAccountSessions.vue'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
 import { onSettingsClosed } from './onSettingsClosed'
+import { retryWithFocus } from './retryFocus'
 
 /**
  * Account (#1781): change the signed-in user's password. A change ends every
@@ -114,7 +115,7 @@ async function submit(): Promise<void> {
     <PrksSectionHeader id="prks-settings-password-heading">{{ t('settings.account.passwordHeading') }}</PrksSectionHeader>
     <template v-if="mode.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('settings.account.loadFailed') }}</PrksInlineMessage>
-      <PrksButton id="prks-account-retry" icon="rotate-ccw" :busy="mode.isFetching.value" @click="mode.refetch()">
+      <PrksButton id="prks-account-retry" icon="rotate-ccw" :busy="mode.isFetching.value" @click="retryWithFocus($event, mode.refetch)">
         {{ t('settings.account.retry') }}
       </PrksButton>
     </template>

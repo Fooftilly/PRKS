@@ -29,6 +29,7 @@ import { settingsActiveCategory, settingsOpenCount } from './navigation'
 import { onSettingsClosed } from './onSettingsClosed'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
+import { retryWithFocus } from './retryFocus'
 
 const emit = defineEmits<{
   /** An import or a delete finished, so the style picker may need to read the settings again. */
@@ -297,7 +298,7 @@ watch(settingsActiveCategory, (category) => {
       v-if="held"
       data-prks-role="retry-citation-style-import"
       :disabled="busy"
-      @click="retry"
+      @click="retryWithFocus($event, retry)"
     >{{ t('settings.export.imported.retry') }}</PrksButton>
     <p v-if="status()" class="prks-settings-hint" role="status">{{ status() }}</p>
     <p v-if="error()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ error() }}</p>
