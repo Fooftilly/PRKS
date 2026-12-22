@@ -752,7 +752,7 @@ Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation onl
 
 An expanded Notes pane beside a PDF has a Show notes only toggle. It covers the PDF with the editor and restores the split on the next press or on Collapse. The PDF viewer and the editor stay mounted, so the page position and the draft survive.
 
-While an on-screen keyboard covers the page, the focused Notes editor fits the visible area above it, and Hide keyboard closes the keyboard. The frame keeps at least one visible line around the caret, also when a notice appears above the editor while typing. The header stays one row: save and sync cues sit beside the title and are shortened. An annotation conflict shows only the short `Conflict` cue, and draft review waits; their buttons return when the keyboard closes. The unprotected-recovery warning stays visible on one line.
+While an on-screen keyboard covers the page of a touch-first device, the focused Notes editor fits the visible area above it, and Hide keyboard closes the keyboard. The frame keeps at least one visible line around the caret, also when a notice appears above the editor while typing. The header stays one row: save and sync cues sit beside the title and are shortened. An annotation conflict shows only the short `Conflict` cue, and draft review waits; their buttons return when the keyboard closes. The unprotected-recovery warning stays visible on one line.
 
 Collapsed disclosure must stay visible in every Work that has Notes. Reclaimed space goes to the PDF (or existing research context), never to empty decorative padding.
 
