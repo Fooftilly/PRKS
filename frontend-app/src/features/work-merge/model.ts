@@ -121,13 +121,17 @@ export function mergeDecisions(preview: WorkMergePreview): MergeDecision[] {
   })
 }
 
-/** The line under a Work's title: authors, year, type, Versions and its id. */
-export function workDetail(row: MergeWorkRow): string {
-  const authors = String(row.linked_authors || row.author_text || '').trim()
+export function workAuthor(row: MergeWorkRow): string {
+  return String(row.linked_authors || row.author_text || '').trim()
+}
+
+/** The preview always includes the ID. The picker can omit it for distinct titles. */
+export function workDetail(row: MergeWorkRow, includeId = true): string {
+  const authors = workAuthor(row)
   const count = typeof row.manifestation_count === 'number' && row.manifestation_count > 1
     ? t('workMerge.versionCount', { count: row.manifestation_count }) : ''
-  return [authors, String(row.year ?? '').trim(), String(row.doc_type || '').trim(), count, String(row.id)]
-    .filter(Boolean).join(' · ')
+  return [authors, String(row.year ?? '').trim(), String(row.doc_type || '').trim(), count, includeId ? String(row.id) : '']
+    .filter(Boolean).join(' · ') || String(row.id)
 }
 
 /** Each moved Version whose title or abstract would freeze, with the inherit alternative per value. */

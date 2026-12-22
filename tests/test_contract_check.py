@@ -9,8 +9,9 @@ from typing import Any, cast
 
 from backend.api import ROUTES
 from backend.domain.works import metadata_rules as rules
+from backend.web.dispatch import CONTENT_SECURITY_POLICY, SANDBOXED_POLICY
 from backend.web.http import Request, Response
-from backend.web.routing import RouteTable
+from backend.web.routing import Route, RouteTable
 from tests.contract_check import ContractCheck
 
 _JOBS = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/diagnostics/jobs")
@@ -20,16 +21,13 @@ _IMPORT_ONE = next(r for r in ROUTES if r.method == "POST" and r.pattern.endswit
 _HEAD_PDF = next(r for r in ROUTES if r.method == "HEAD" and r.pattern == "/api/assets/{asset_id}/content")
 _OPENAPI = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/openapi.json")
 _PDF = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/processing-items/{item_id}/pdf")
-_STORAGE = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/storage-status")
 _METADATA_STATE = next(r for r in ROUTES if r.method == "GET"
                        and r.pattern == "/api/works/{work_id}/metadata-state")
 _PORTRAIT = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/persons/{person_id}/profile-image")
-_PROGRESS = next(r for r in ROUTES if r.method == "POST" and r.pattern == "/api/backups/progress")
 _FOLDERS = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/folders")
-_STORAGE_BODY = {"field": "value"}  # not read: the header checks run before the schema
-
-
-_PDF_HEADERS = [("Accept-Ranges", "bytes"), ("Cache-Control", "no-store, max-age=0, must-revalidate"),
+_THUMBNAIL = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/works/{work_id}/thumbnail")
+_BACKUP = next(r for r in ROUTES if r.method == "GET" and r.pattern == "/api/backups/download")
+_PDF_HEADERS = [("Accept-Ranges", "bytes"), ("Content-Disposition", 'attachment; filename="document.pdf"'),
                 ("Content-Length", "10")]
 
 
@@ -130,36 +128,73 @@ class ContractCheckTests(unittest.TestCase):
         self.assertIn("streamed answer without Content-Type not documented", self.check.violations[0])
 
     def test_a_declared_header_holds_its_schema(self) -> None:
-        def status(cache: list[tuple[str, str]]) -> Response:
-            answer = _json(200, _STORAGE_BODY)
-            answer.headers.extend(cache)
+        def ranges(value: list[tuple[str, str]]) -> Response:
+            headers = [h for h in _PDF_HEADERS if h[0] != "Accept-Ranges"] + value
+            answer = Response(200, [*headers, ("Content-Type", "application/pdf")], b"")
+            answer.stream = cast(Any, object())
             return answer
 
-        self.check.check(_STORAGE, _request(), status([("Cache-Control", "no-store")]))
-        self.assertEqual([v for v in self.check.violations if "Cache-Control" in v], [])
-        self.check.check(_STORAGE, _request(), status([]))
-        self.check.check(_STORAGE, _request(), status([("Cache-Control", "max-age=60")]))
-        found = [v for v in self.check.violations if "Cache-Control" in v]
+        self.check.check(_PDF, _request(), ranges([("Accept-Ranges", "bytes")]))
+        self.assertEqual(self.check.violations, [])
+        self.check.check(_PDF, _request(), ranges([]))
+        self.check.check(_PDF, _request(), ranges([("Accept-Ranges", "none")]))
+        found = [v for v in self.check.violations if "Accept-Ranges" in v]
         self.assertEqual(len(found), 2, self.check.violations)
-        self.assertIn("required header Cache-Control missing", found[0])
-        self.assertIn("header Cache-Control", found[1])
+        self.assertIn("required header Accept-Ranges missing", found[0])
+        self.assertIn("header Accept-Ranges", found[1])
 
     def test_a_malformed_integer_header_is_a_violation(self) -> None:
         integer = {"headers": {"Content-Length": {"schema": {"type": "integer"}}}}
         self.check._check_headers("x", integer, {"Content-Length": "--1"}.get)
         self.assertEqual(len(self.check.violations), 1, self.check.violations)
 
-    def test_a_backup_stream_must_be_sent_no_store(self) -> None:
-        def progress(cache: list[tuple[str, str]]) -> Response:
-            answer = Response(200, [("Content-Type", "application/x-ndjson"), *cache], b"")
-            answer.stream = cast(Any, object())
-            return answer
-
-        self.check.check(_PROGRESS, _request(), progress([("Cache-Control", "no-store")]))
+    def test_a_sent_answer_must_be_no_store_and_sandboxed_unless_a_page(self) -> None:
+        self.check.wrap(RouteTable(ROUTES))
+        json_type = ("Content-Type", "application/json; charset=utf-8")
+        page_type = ("Content-Type", "text/html; charset=utf-8")
+        no_store = ("Cache-Control", "no-store")
+        sandboxed = ("Content-Security-Policy", SANDBOXED_POLICY)
+        page = ("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+        self.check.check_private_sent("GET", "/api/folders", 200, [json_type, no_store, sandboxed])
+        self.check.check_private_sent("GET", "/api/docs", 200, [page_type, no_store, page])
         self.assertEqual(self.check.violations, [])
-        self.check.check(_PROGRESS, _request(), progress([]))
-        self.check.check(_PROGRESS, _request(), progress([("Cache-Control", "public, max-age=3600")]))
-        self.assertEqual(len(self.check.violations), 2, self.check.violations)
+        self.check.check_private_sent("GET", "/api/folders", 200, [json_type, sandboxed])
+        private = ("Cache-Control", "private, no-cache")
+        self.check.check_private_sent("GET", "/api/folders", 200, [json_type, private, sandboxed])
+        self.check.check_private_sent("GET", "/api/folders", 200, [json_type, no_store, page])
+        self.check.check_private_sent("GET", "/api/docs", 200, [page_type, no_store, sandboxed])
+        self.assertEqual(len(self.check.violations), 4, self.check.violations)
+
+    def test_refusals_and_unmatched_api_paths_must_be_no_store_and_sandboxed(self) -> None:
+        self.check.wrap(RouteTable(ROUTES))
+        for method, path, status in (("GET", "/api/no-such-family", 404), ("PUT", "/api/tags", 405),
+                                     ("GET", "/api/setup", 421), ("GET", "/api/session", 401),
+                                     ("POST", "/healthz", 405), ("GET", "/vendor/missing.pdf", 404),
+                                     ("POST", "/js/app.js", 405)):
+            with self.subTest(path=path, status=status):
+                self.check.violations.clear()
+                sent = [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store"),
+                        ("Content-Security-Policy", SANDBOXED_POLICY)]
+                self.check.check_private_sent(method, path, status, sent)
+                self.assertEqual(self.check.violations, [])
+                self.check.check_private_sent(method, path, status, [])
+                self.assertEqual(len(self.check.violations), 2, self.check.violations)
+
+    def test_a_probe_is_held_to_the_private_rule_under_any_alias_without_a_wrapped_table(self) -> None:
+        for method, path, status in (("GET", "/healthz", 200), ("GET", "/readyz", 503), ("GET", "/healthz/", 200),
+                                     ("GET", "/%72eadyz", 503), ("POST", "/healthz", 405)):
+            with self.subTest(method=method, path=path):
+                check = ContractCheck()
+                check.check_private_sent(method, path, status, [("Content-Type", "text/plain; charset=utf-8")])
+                self.assertEqual(len(check.violations), 2, check.violations)
+
+    def test_a_frontend_file_is_not_held_to_the_private_rule(self) -> None:
+        self.check.wrap(RouteTable(ROUTES))
+        self.check.check_private_sent("GET", "/", 200, [("Cache-Control", "no-store, max-age=0")])
+        self.check.check_private_sent("GET", "/js/app.js", 200, [])
+        self.check.check_private_sent("GET", "/api", 200, [("Cache-Control", "no-store, max-age=0")])
+        self.check.check_private_sent("GET", "/%61pi/folders", 200, [("Cache-Control", "no-store, max-age=0")])
+        self.assertEqual(self.check.violations, [])
 
     def test_the_restored_epoch_is_checked_on_the_answer_sent(self) -> None:
         self.check.wrap(RouteTable(ROUTES))
@@ -169,10 +204,11 @@ class ContractCheckTests(unittest.TestCase):
         self.assertEqual([v for v in self.check.violations if "header" in v], [],
                          "the route's own answer has no epoch yet")
         self.check.violations.clear()
-        self.check.check_sent("POST", "/api/backups/restore", 200, [("PRKS-Library-Epoch", "7")])
+        sent = [("Cache-Control", "no-store"), ("Content-Security-Policy", SANDBOXED_POLICY)]
+        self.check.check_sent("POST", "/api/backups/restore", 200, [*sent, ("PRKS-Library-Epoch", "7")])
         self.assertEqual(self.check.violations, [])
-        self.check.check_sent("POST", "/api/backups/restore", 200, [])
-        self.check.check_sent("POST", "/api/backups/restore", 200, [("PRKS-Library-Epoch", "07")])
+        self.check.check_sent("POST", "/api/backups/restore", 200, sent)
+        self.check.check_sent("POST", "/api/backups/restore", 200, [*sent, ("PRKS-Library-Epoch", "07")])
         self.assertEqual(len(self.check.violations), 2, self.check.violations)
 
     def test_a_conditional_read_needs_its_etag(self) -> None:
@@ -184,14 +220,33 @@ class ContractCheckTests(unittest.TestCase):
         found = [v for v in self.check.violations if "required header ETag missing" in v]
         self.assertEqual(len(found), 2, self.check.violations)
 
-    def test_a_pdf_must_be_sent_no_store(self) -> None:
-        cacheable = [("Accept-Ranges", "bytes"), ("Cache-Control", "public, max-age=3600"),
-                     ("Content-Length", "10"), ("Content-Type", "application/pdf")]
-        answer = Response(200, cacheable, b"")
-        answer.stream = cast(Any, object())
-        self.check.check(_PDF, _request(), answer)
-        self.assertEqual(len(self.check.violations), 1, self.check.violations)
-        self.assertIn("header Cache-Control", self.check.violations[0])
+    def test_a_file_answer_must_name_its_attachment(self) -> None:
+        inline = [("Accept-Ranges", "bytes"), ("Content-Length", "10"), ("Content-Type", "application/pdf")]
+        for route, headers in ((_PDF, inline), (_PORTRAIT, [("Content-Type", "image/webp")])):
+            answer = Response(200, headers, b"")
+            answer.stream = cast(Any, object())
+            self.check.check(route, _request(), answer)
+        self.assertEqual(len(self.check.violations), 2, self.check.violations)
+        for violation in self.check.violations:
+            self.assertIn("required header Content-Disposition missing", violation)
+
+    def test_a_file_answer_names_a_file_to_save(self) -> None:
+        def answer(route: Route, disposition: str) -> list[str]:
+            content_type = "image/webp" if route is _THUMBNAIL else "application/octet-stream"
+            sent = Response(200, [("Content-Type", content_type), ("Content-Disposition", disposition)], b"")
+            sent.stream = cast(Any, object())
+            check = ContractCheck()
+            check.check(route, _request(), sent)
+            return check.violations
+
+        for route, name in ((_THUMBNAIL, "thumbnail.webp"), (_BACKUP, "prks-library.prks-backup")):
+            with self.subTest(route=route.pattern):
+                self.assertEqual(answer(route, f'attachment; filename="{name}"'), [])
+                for disposition in ("inline", "attachment", 'attachment; filename=""',
+                                    'inline; filename="thumbnail.webp"', 'attachment; filename="../x"'):
+                    violations = answer(route, disposition)
+                    self.assertEqual(len(violations), 1, (disposition, violations))
+                    self.assertIn("header Content-Disposition", violations[0])
 
     def test_a_revalidated_read_must_send_its_etag(self) -> None:
         self.check.check(_METADATA_STATE, _request(), Response(304, [], b""))
@@ -215,18 +270,6 @@ class ContractCheckTests(unittest.TestCase):
         self.assertEqual(len(self.check.violations), 2, self.check.violations)
         self.assertIn("fields/thumb_page/value", self.check.violations[0])
 
-    def test_a_portrait_must_be_cached_privately(self) -> None:
-        def portrait(cache: str) -> Response:
-            answer = Response(200, [("Content-Type", "image/webp"), ("Cache-Control", cache)], b"")
-            answer.stream = cast(Any, object())
-            return answer
-
-        for cache in ("private, max-age=86400", "private, max-age=3600"):
-            self.check.check(_PORTRAIT, _request(), portrait(cache))
-        self.assertEqual(self.check.violations, [])
-        self.check.check(_PORTRAIT, _request(), portrait("public, max-age=86400"))
-        self.assertEqual(len(self.check.violations), 1, self.check.violations)
-        self.assertIn("header Cache-Control", self.check.violations[0])
 
 
 if __name__ == "__main__":

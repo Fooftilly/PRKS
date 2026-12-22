@@ -3,7 +3,7 @@
   "pickSource": "Merge {{file}} into…",
   "thisFile": "this file",
   "keep": "File to keep",
-  "search": "Search file…",
+  "search": "Title, author, year or ID…",
   "noResults": "No results found",
   "reading": "Reading what the merge would change…",
   "blocked": "These files cannot be merged yet: a person is credited differently on each.",

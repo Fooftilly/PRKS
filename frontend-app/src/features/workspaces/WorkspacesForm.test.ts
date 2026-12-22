@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -223,6 +224,105 @@ describe('Workspaces dialog', () => {
       'Saved workspaces (open: Reading)',
     )
     expect(document.querySelector('.prks-workspaces__hint')?.textContent).toContain('switch between saved workspaces')
+  })
+
+  it('finds archived layouts without opening them and opens only one unambiguous match', async () => {
+    await saveAs('Thesis notes')
+    await saveAs('Thesis')
+    await saveAs('Sources')
+    button('Archive Thesis notes').click()
+    await flush()
+    const input = document.getElementById('prks-workspace-filter') as HTMLInputElement
+    const find = async (text: string) => {
+      input.value = text
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await flush()
+    }
+    await find('  THESIS ')
+    expect(names()).toEqual(['Thesis'])
+    expect(document.querySelector('details')?.open).toBe(true)
+    await find('notes')
+    expect(names()).toEqual([])
+    expect(document.querySelector('.prks-workspaces__archived-name')?.textContent).toBe('Thesis notes')
+    await find('missing')
+    expect(document.querySelector('.prks-state--empty')?.textContent).toContain('No results')
+    expect(readNamed).not.toHaveBeenCalled()
+    document.getElementById('prks-workspace-filter-clear')!.click()
+    await flush()
+    expect(names()).toEqual(['Sources', 'Thesis'])
+    expect(document.activeElement).toBe(input)
+    await find('sources')
+    expect(readNamed).toHaveBeenCalledWith('ws-test3')
+  })
+
+  it('opens Archived again for a new search after the user collapsed it', async () => {
+    await saveAs('Alpha notes')
+    await saveAs('Alpha')
+    await saveAs('Algebra')
+    button('Archive Alpha notes').click()
+    await flush()
+    const input = document.getElementById('prks-workspace-filter') as HTMLInputElement
+    const search = async (text: string) => {
+      input.value = text
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+    }
+    await search('al')
+    const collapsed = document.querySelector('details')!
+    expect(collapsed.open).toBe(true)
+    collapsed.open = false
+    collapsed.dispatchEvent(new Event('toggle'))
+    await search('alpha')
+    expect(names()).toEqual(['Alpha'])
+    expect(document.querySelector('details')?.open).toBe(true)
+  })
+
+  it('folds case and spacing the same way as other name filters', async () => {
+    await saveAs('Straße notes')
+    await saveAs('Sources')
+    const input = document.getElementById('prks-workspace-filter') as HTMLInputElement
+    input.value = '  STRASSE   NOTES '
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(names()).toEqual(['Straße notes'])
+  })
+
+  it('keeps focus in the dialog when the filter or the focused row goes away', async () => {
+    await saveAs('Thesis')
+    await saveAs('Sources')
+    const draft = document.getElementById('prks-workspace-name') as HTMLInputElement
+    draft.value = 'Draft'
+    draft.dispatchEvent(new Event('input'))
+    const filterInput = () => document.getElementById('prks-workspace-filter') as HTMLInputElement | null
+    filterInput()!.value = 'thesis'
+    filterInput()!.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    window.prksPromptTextDialog = vi.fn(async () => {
+      button('Rename Thesis').focus()
+      return 'Chapter'
+    })
+    button('Rename Thesis').click()
+    await flush()
+    expect(names()).toEqual([])
+    expect(document.activeElement).toBe(filterInput())
+    filterInput()!.value = 'chapter'
+    filterInput()!.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    window.prksConfirmDestructive = vi.fn(async () => {
+      button('Delete Chapter').focus()
+      return true
+    })
+    button('Delete Chapter').click()
+    await flush()
+    expect(document.activeElement).toBe(filterInput())
+    document.getElementById('prks-workspace-filter-clear')!.click()
+    await flush()
+    expect(names()).toEqual(['Sources'])
+    expect(filterInput()).toBeNull()
+    expect(document.activeElement?.id).toBe('prks-workspace-name')
+    expect(draft.value).toBe('Draft')
   })
 
   it('archives into a separate list and restores', async () => {
