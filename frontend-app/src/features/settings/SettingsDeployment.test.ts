@@ -5,6 +5,7 @@ import { parseDeploymentSettings } from '../../api/deployment-settings'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, openSettingsToLastCategory, resetSettingsNavigationForTests } from './navigation'
 import SettingsDeployment from './SettingsDeployment.vue'
+import { settingsPanelHost } from './test-support/panel'
 
 const BODY = {
   settings: [
@@ -34,7 +35,7 @@ function answer(status: number, body: unknown): ReturnType<typeof vi.fn> {
 
 function mountPanel(attach = false): VueWrapper {
   const wrapper = mount(SettingsDeployment, {
-    attachTo: attach ? document.body : undefined,
+    attachTo: attach ? settingsPanelHost() : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
