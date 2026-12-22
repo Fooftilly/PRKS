@@ -715,7 +715,6 @@ interface PrksClassicGlobals {
   prksFolderPrivateNotesRecoveryReplace?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['replace']
   prksFolderPrivateNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
   prksFolderPrivateNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
-  prksFolderRowLabeler?: (all: import('./src/features/create-forms/folder-rules').FolderTitleRow[]) => (folder: import('./src/features/create-forms/folder-rules').FolderTitleRow) => string
   prksGetFocusedTabContext?: () => unknown
   prksGetMainTabContext?: unknown
   prksGetTabContext?: unknown

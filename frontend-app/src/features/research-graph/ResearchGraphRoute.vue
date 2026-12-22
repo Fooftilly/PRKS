@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--border);
   padding-block: var(--space-xs);
 }
-.graph-links__row .prks-btn {
+.graph-links__row :deep(.prks-btn) {
   height: auto;
   min-width: 0;
   padding: var(--space-xs) var(--space-sm);
