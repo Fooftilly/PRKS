@@ -46,7 +46,7 @@ from backend.runtime.performance import (
 )
 from backend.web.hosts import is_trusted_request_host, json_content_type_allowed, parse_request_host, parse_request_origin
 from backend.web.http import Request, Response, error_response, json_response, reply_response
-from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, Outcome
+from backend.web.routing import REQUEST_KEY_HEADER, Body, Match, NoRoute, Outcome, Route, RouteTable
 from backend.web.static import serve_frontend
 from backend.web.upload_body import TimedBody, body_refused
 
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger("prks.server")
 
 # Sent on every response served over PRKS's own TLS (#1339).
-HSTS_VALUE = "max-age=31536000"
+HSTS_VALUE = "max-age=31536000; includeSubDomains"
 # Sent on every response (#1305). The policy allows only PRKS's own scripts:
 # no inline script or handler, no eval. 'wasm-unsafe-eval' lets the PDF viewer
 # compile its PDFium WebAssembly, and blob: workers and images are what that
@@ -82,13 +82,37 @@ CONTENT_SECURITY_POLICY = "; ".join((
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    # Browsers that know report-to ignore report-uri; report-to needs HTTPS.
+    "report-uri /csp-report",
+    "report-to csp",
 ))
-SECURITY_HEADERS = (
-    ("X-Content-Type-Options", "nosniff"),
-    ("X-Frame-Options", "DENY"),
-    ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
-    ("Referrer-Policy", "no-referrer"),
-)
+# Data, raw files and errors never run as a page of PRKS's origin when
+# opened directly: no script, form, plugin or same-origin access.
+SANDBOXED_POLICY = CONTENT_SECURITY_POLICY + "; sandbox"
+
+
+def security_headers(*, sandbox: bool) -> tuple[tuple[str, str], ...]:
+    """The headers every answer carries; ``sandbox`` for an answer that is not a page.
+
+    No other site may load an answer as a subresource (CORP). A page and the
+    frontend's files also keep their browsing context group to PRKS's own
+    origin (COOP); a sandboxed answer omits it, because browsers refuse to
+    show a sandboxed document with COOP.
+    """
+    page = () if sandbox else (("Cross-Origin-Opener-Policy", "same-origin"),)
+    return (
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Content-Security-Policy", SANDBOXED_POLICY if sandbox else CONTENT_SECURITY_POLICY),
+        ("Reporting-Endpoints", 'csp="/csp-report"'),
+        ("Referrer-Policy", "no-referrer"),
+        ("Cross-Origin-Resource-Policy", "same-origin"),
+        *page,
+    )
+
+
+def _is_page(response: Response) -> bool:
+    return (response.header("Content-Type") or "").split(";")[0].strip().lower() == "text/html"
 
 #: The largest JSON request body a route reads.
 MAX_JSON_BODY_BYTES = 50 * 1024 * 1024
@@ -310,8 +334,7 @@ def dispatch(request: Request) -> Response:
         return _public(request)
     found = request.app.routes.resolve(request.method, request.path)
     matched = found.route if isinstance(found, Match) else None
-    admitted = _admit(request, matched is not None and matched.recalls_outcome,
-                      matched is not None and matched.step_up)
+    admitted = _admit(request, matched)
     if admitted is not None:
         return admitted
     if not isinstance(found, Match):
@@ -330,20 +353,32 @@ def _public(request: Request) -> Response:
     recognize ``/%72eadyz``, so ``/%61pi/...`` decodes to an API path that
     never went through admission and must not reach its handler.
     """
-    normalized = unquote(request.path).rstrip("/") or "/"
-    found = request.app.routes.resolve(request.method, normalized)
-    if isinstance(found, Match) and not _is_api_pattern(found.route.pattern):
+    found = resolve_public(request.app.routes, request.method, request.path)
+    if isinstance(found, Match):
         return found.route.handler(request)
+    if found.allowed:
+        answer = error_response(405, "Method Not Allowed")
+        answer.headers.append(("Allow", ", ".join(found.allowed)))
+        return answer
     if request.method in ("GET", "HEAD"):
         return serve_frontend(request)
     return error_response(405, "Method Not Allowed")
+
+
+def resolve_public(routes: RouteTable, method: str, path: str) -> Union[Match, NoRoute]:
+    """The public route (a probe) that owns ``path`` outside ``/api/``: decoded, without a trailing slash."""
+    normalized = unquote(path).rstrip("/") or "/"
+    found = routes.resolve(method, normalized)
+    if isinstance(found, Match):
+        return NoRoute() if _is_api_pattern(found.route.pattern) else found
+    return NoRoute() if _is_api_pattern(normalized) else found
 
 
 def _is_api_pattern(pattern: str) -> bool:
     return pattern == "/api" or pattern.startswith("/api/")
 
 
-def _admit(request: Request, recalls_outcome: bool = False, step_up: bool = False) -> Optional[Response]:
+def _admit(request: Request, route: Optional[Route]) -> Optional[Response]:
     """Authentication admission for an ``/api/`` request (L-ID-1 #626).
 
     ``None`` to run the route, with ``request.context`` and the epoch set;
@@ -384,8 +419,9 @@ def _admit(request: Request, recalls_outcome: bool = False, step_up: bool = Fals
         parse_origin=parse_request_origin,
         read_json=read_json,
         route_fences_epoch=True,
-        recalls_outcome=recalls_outcome,
-        needs_step_up=step_up,
+        recalls_outcome=route is not None and route.recalls_outcome,
+        needs_step_up=route is not None and route.step_up,
+        routed=route is not None,
     )
     app = request.app
     if app.setup is not None:
@@ -542,6 +578,8 @@ def _declares_body(request: Request) -> bool:
 
 def finalize(request: Request, response: Response) -> Response:
     """Add the headers every answer carries, and log it (metadata only)."""
+    if response.status == 400:
+        security_events.record_input_refusal()
     try:
         set_status(int(response.status))
         length = response.header("Content-Length")
@@ -562,13 +600,17 @@ def finalize(request: Request, response: Response) -> Response:
         from backend.api.session import EPOCH_HEADER
 
         headers.append((EPOCH_HEADER, str(request.library_epoch)))
+    if not response.public:
+        # Private answers never enter a browser or shared cache, whatever a handler set.
+        headers[:] = [(name, value) for name, value in headers if name.lower() != "cache-control"]
+        headers.append(("Cache-Control", "no-store"))
     # Every response declares its own Content-Type; no response may be
     # re-interpreted as HTML by MIME sniffing. Framing, CSP and Referer
     # limits ride on every answer too (#1305).
-    headers.extend(SECURITY_HEADERS)
+    headers.extend(security_headers(sandbox=not response.public and not _is_page(response)))
     if request.scheme == "https":
         # Served over PRKS's own TLS (#1339): browsers keep to https for a
-        # year. Not includeSubDomains: other hosts under the name are not ours.
+        # year, on every name below this host too (PRKS needs a host of its own).
         headers.append(("Strict-Transport-Security", HSTS_VALUE))
     if not response.close and _declares_body(request) and not request.body.consumed:
         # Unread body bytes must never be parsed as the next request.

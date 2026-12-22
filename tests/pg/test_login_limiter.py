@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import threading
+import time
 import unittest
 from datetime import timedelta
+from typing import Any
 
 from backend.domain.identity import login_limiter
 from backend.domain.identity.login_limiter import (
@@ -148,13 +150,100 @@ class CountingTests(IdentityTestCase):
         self.assertEqual(seen.count(False), 5)
         self.assertEqual(self.attempts(), {"acct:race": 16})
 
-    def test_prune_deletes_only_ended_windows(self) -> None:
-        login_limiter.count_attempt(self.db, ["acct:old", "acct:new"], LoginLimits())
-        self.run_sql(
-            "UPDATE prks.login_attempts SET window_start = now() - interval '16 minutes' WHERE key = 'acct:old'"
-        )
-        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, LoginLimits())), 1)
-        self.assertEqual(self.attempts(), {"acct:new": 1})
+    def test_prune_deletes_only_windows_older_than_the_longest_window(self) -> None:
+        keys = ["acct:old", "ip:192.0.2.9", "acct:in_a_long_window", "acct:new"]
+        login_limiter.count_attempt(self.db, keys, LoginLimits())
+        self.run_sql("UPDATE prks.login_attempts SET window_start = now() - interval '1 day 1 second'"
+                     " WHERE key IN ('acct:old', 'ip:192.0.2.9')")
+        self.run_sql("UPDATE prks.login_attempts SET window_start = now() - interval '23 hours'"
+                     " WHERE key = 'acct:in_a_long_window'")
+        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 1)), (1, 1))
+        self.assertEqual(self.db.command(lambda tx: login_limiter.prune_windows(tx, 10)), (1, 1))
+        self.assertEqual(self.attempts(), {"acct:in_a_long_window": 1, "acct:new": 1})
+
+    def the_prune_waits_on_a_lock(self) -> bool:
+        # A row lock wait is on a transaction id, which has no database: scope by the waiting backend.
+        waiting = ("SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)"
+                   " WHERE NOT l.granted AND a.datname = current_database()"
+                   " AND a.query LIKE '%DELETE FROM prks.login_attempts%'")
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if self.run_sql(waiting):
+                return True
+            time.sleep(0.01)
+        return False
+
+    def test_prune_keeps_a_window_a_concurrent_count_restarts(self) -> None:
+        login_limiter.count_attempt(self.db, ["acct:stale"], LoginLimits())
+        self.run_sql("UPDATE prks.login_attempts SET attempts = 5, window_start = now() - interval '1 day 1 second'")
+        db = self.open_db()
+        counted, release = threading.Event(), threading.Event()
+        pruned: list[tuple[int, int]] = []
+
+        def count(tx: Any) -> None:
+            login_limiter._count_one(tx, "acct:stale", LoginLimits().window)
+            counted.set()
+            release.wait(30)
+
+        counter = threading.Thread(target=lambda: db.command(count))
+        counter.start()
+        self.assertTrue(counted.wait(30))
+        pruner = threading.Thread(target=lambda: pruned.append(db.command(
+            lambda tx: login_limiter.prune_windows(tx, 10))))
+        try:
+            pruner.start()
+            self.assertTrue(self.the_prune_waits_on_a_lock(), "the prune never waited on the counted row")
+        finally:
+            release.set()
+            counter.join(30)
+            pruner.join(30)
+        self.assertEqual(pruned, [(1, 0)])
+        self.assertEqual(self.attempts(), {"acct:stale": 1})
+
+    def test_the_prune_job_goes_on_when_a_concurrent_count_shortens_a_batch(self) -> None:
+        from unittest import mock
+
+        from backend.domain.identity import cleanup
+        from backend.jobs import queue
+        from backend.jobs.handlers import HandlerRegistry
+        from backend.jobs.runner import run_job
+
+        keys = [f"acct:stale{n}" for n in range(7)]
+        login_limiter.count_attempt(self.db, keys, LoginLimits())
+        for n, key in enumerate(keys):
+            self.run_sql("UPDATE prks.login_attempts SET attempts = 5,"
+                         " window_start = now() - interval '2 days' - %s * interval '1 minute' WHERE key = %s",
+                         (len(keys) - n, key))
+        db = self.open_db()
+        counted, release = threading.Event(), threading.Event()
+
+        def count(tx: Any) -> None:
+            login_limiter._count_one(tx, keys[0], LoginLimits().window)
+            counted.set()
+            release.wait(30)
+
+        counter = threading.Thread(target=lambda: db.command(count))
+        counter.start()
+        self.assertTrue(counted.wait(30))
+        job_id = self.db.command(lambda tx: queue.enqueue(tx, cleanup.KIND, dedupe_key=cleanup.KIND,
+                                                          singleton_key=cleanup.KIND))
+        job = queue.claim(self.db, "test-worker")
+        assert job is not None and job.id == job_id
+        registry = HandlerRegistry()
+        registry.register(cleanup.KIND, cleanup.prune_identity)
+        outcome: list[str] = []
+        with mock.patch.object(cleanup, "BATCH", 3):
+            pruner = threading.Thread(target=lambda: outcome.append(
+                run_job(db, job, registry=registry, lease=timedelta(minutes=1)).value))
+            try:
+                pruner.start()
+                self.assertTrue(self.the_prune_waits_on_a_lock(), "the prune never waited on the counted row")
+            finally:
+                release.set()
+                counter.join(30)
+                pruner.join(30)
+        self.assertEqual(outcome, ["succeeded"])
+        self.assertEqual(self.attempts(), {keys[0]: 1})
 
     def test_the_schema_refuses_keys_of_another_kind(self) -> None:
         from backend.db.errors import DatabaseError

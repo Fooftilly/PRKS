@@ -8,7 +8,7 @@ import threading
 from typing import Any, Callable
 from unittest import mock
 
-from backend.domain.identity import login as login_module, members, setup_codes
+from backend.domain.identity import account_notices, login as login_module, members, setup_codes
 from backend.domain.identity.login import LoginOutcome
 from backend.domain.identity.login_limiter import account_key
 from backend.domain.identity.setup_codes import OptionsOutcome, SetOutcome
@@ -415,6 +415,11 @@ class FirstPasskeyTests(IdentityTestCase):
                       SetOutcome.PASSKEY_REQUIRED)
         self.assertIs(self.spend_code(code, NEW_PASSWORD).outcome, SetOutcome.SET)
         self.assertIs(self.login("Alice", NEW_PASSWORD).outcome, LoginOutcome.SUCCEEDED)
+        self.assertEqual(
+            {notice.kind.value: notice.count for notice in self.db.query(
+                lambda tx: account_notices.read(tx, self.member))},
+            {"sign_in_failed": 1, "passkeys_reset": 1},
+        )
 
 
 class PasskeyHttpTests(HttpAuthTestCase):

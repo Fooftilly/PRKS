@@ -17,6 +17,7 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
+import { refreshAccount, rereadOnReturn } from './accountRefresh'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
 
 /**
@@ -76,16 +77,8 @@ function reset(): void {
   status.value = ''
 }
 
-function readBefore(): boolean {
-  return list.data.value !== undefined || list.isError.value
-}
-watch(settingsActiveCategory, (now, before) => {
-  if (now === 'account' && before !== 'account' && readBefore()) void list.refetch()
-})
-watch(settingsOpenCount, () => {
-  reset()
-  if (settingsActiveCategory.value === 'account' && readBefore()) void list.refetch()
-})
+rereadOnReturn(queryClient, prksQueryKeys.account.passkeys(), list)
+watch(settingsOpenCount, reset)
 
 // New codes that a later replacement made worthless must not be trusted, also after the holder
 // saved them. Only a read started after the codes arrived can tell: an earlier one may predate
@@ -188,7 +181,7 @@ async function act(key: string, run: (current: () => boolean) => Promise<string>
     // The controls wait for the new read: after a lost answer only it shows what the server kept.
     // A passkey change can leave other sessions signed in, so the sessions panel reads again too.
     busy.value = 'refresh'
-    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.all() })
+    await refreshAccount(queryClient)
     busy.value = null
   }
 }

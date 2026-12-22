@@ -93,14 +93,12 @@ LEFT JOIN (SELECT parent_id, count(*) AS n FROM prks.folders
            WHERE library_id = %(library_id)s AND parent_id IS NOT NULL GROUP BY parent_id) cc
   ON cc.parent_id = f.id
 """
-# `get_all_folders`: every Folder but an empty root "Uncategorized", which
-# SQLite hides until it holds something.
+# Every Folder, an empty root "Uncategorized" included: its title is taken, so a
+# filing picker must be able to choose it. The Library hides it while empty.
 _CATALOG_SQL: LiteralString = (
     "SELECT " + _COLUMNS + ", COALESCE(wc.n, 0) AS work_count, COALESCE(cc.n, 0) AS child_count"
     + _FROM_WITH_COUNTS
     + " WHERE f.library_id = %(library_id)s"
-    " AND NOT (f.parent_id IS NULL AND btrim(f.title, ' ') = %(uncategorized)s"
-    "          AND wc.n IS NULL AND cc.n IS NULL)"
     " ORDER BY " + TITLE_ORDER + ", date_trunc('second', f.created_at) DESC, f.id COLLATE \"C\""
 )
 _CHILDREN_SQL: LiteralString = (
@@ -613,7 +611,7 @@ def release_work(scope: LibraryScope, work_id: str) -> None:
 
 def catalog(scope: LibraryScope) -> list[dict[str, Any]]:
     """``get_all_folders``."""
-    rows = scope.execute(_CATALOG_SQL, {"uncategorized": UNCATEGORIZED_TITLE}).fetchall()
+    rows = scope.execute(_CATALOG_SQL).fetchall()
     return [_counted(row) for row in rows]
 
 

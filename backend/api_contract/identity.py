@@ -54,11 +54,42 @@ class SessionState(BaseModel):
     expires_at: str = Field(description="ISO 8601, UTC.")
 
 
+class AccountNotice(BaseModel):
+    """What happened to the account, counted per kind since the holder last dismissed it."""
+
+    model_config = _FORBID
+    kind: Literal["sign_in_failed", "second_step_missed", "new_device", "password_changed", "password_reset",
+                  "passkey_added", "passkey_removed", "passkeys_reset", "recovery_codes_replaced"]
+    count: int
+    first_at: str = Field(description="ISO 8601, UTC.")
+    last_at: str = Field(description="ISO 8601, UTC.")
+    version: int = Field(description="Changes on every repeat. POST /api/account/notices/dismiss names it.")
+
+
+class AccountNotices(BaseModel):
+    """The account's security notices, newest first."""
+
+    model_config = _FORBID
+    notices: list[AccountNotice]
+
+
+class DismissNoticesRequest(BaseModel):
+    model_config = _IGNORE
+    versions: list[int] = Field(
+        max_length=9, description="The versions of the notices shown. A notice repeated since has a new version.")
+
+
+class NoticesDismissed(BaseModel):
+    model_config = _FORBID
+    dismissed: int
+
+
 class SignedIn(BaseModel):
     model_config = _FORBID
 
     signed_in: Literal[True]
     session: SessionState
+    notices: AccountNotices = Field(description="The account's notices before this sign-in.")
     recovery_codes_left: int = omittable("After a recovery code: how many unused codes the account has left.")
 
 

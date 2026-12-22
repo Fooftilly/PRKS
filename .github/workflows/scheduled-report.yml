@@ -23,12 +23,15 @@ on:
     workflows:
       - PRKS Test Gate
       - Master CI after merges
+      - CI statistics
       - Nightly property fuzzing (advisory)
       - Mutation testing (advisory)
       - E2E coverage map (advisory)
       - E2E selection accuracy (advisory)
       - Advisory Dafny pilot
       - Advisory Firefox and WebKit browser smoke
+    # Scheduled runs are on master; without this every pull request run starts a skipped run.
+    branches: [master]
     types: [completed]
 
 permissions:

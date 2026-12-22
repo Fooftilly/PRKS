@@ -28,6 +28,7 @@ The queue tests use the durable operation queue (`prksSync.store`).
 
 import json
 import os
+import re
 import time
 import unittest
 from datetime import datetime, timezone
@@ -1035,10 +1036,20 @@ class BrowserScopeTests(unittest.TestCase):
         add_virtual_authenticator(page, library.passkeys[OWNER_LOGIN])
         page.fill("#prks-sign-in-login", OWNER_LOGIN)
         page.fill("#prks-sign-in-password", PASSWORD)
+        page.click("#prks-sign-in button[type=submit]")
+        # The wrong password above is a security notice: the dialog shows it before the Library opens.
+        page.locator("#prks-sign-in-notices").wait_for(state="visible")
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "prks-sign-in-notices-title")
+        lines = page.locator("#prks-sign-in-notice-list li").all_inner_texts()
+        self.assertTrue(any(re.match(r"^\d+ sign-ins? failed at the password step\. Last: ", line) for line in lines),
+                        lines)
         with page.expect_navigation(wait_until="domcontentloaded"):
-            page.click("#prks-sign-in button[type=submit]")
+            page.click("#prks-sign-in-notices-done")
         page.wait_for_selector(".prks-folder-library")
         self.assertEqual(page.locator("#prks-sign-in").count(), 0)
+        kinds = page.evaluate("async () => (await (await fetch('/api/account/notices')).json()).notices"
+                              ".map((n) => n.kind)")
+        self.assertNotIn("sign_in_failed", kinds)
         owner = page.evaluate("async () => { const s = await prksBrowserScope.resolve(); return s && s.userId; }")
         self.assertTrue(owner)
         self.assertFalse(page.evaluate("() => prksBrowserScope.needsSignIn()"))
