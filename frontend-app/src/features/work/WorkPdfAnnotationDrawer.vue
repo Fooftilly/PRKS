@@ -76,6 +76,20 @@ watch(term, () => {
   if (listRef.value) listRef.value.scrollTop = 0
 })
 
+const showFind = computed(() => !finding.value && props.state.items.length > 1)
+
+// A refresh can unmount the focused row or Find button; keep focus in the drawer.
+watch([matches, showFind], () => {
+  if (!panelRef.value?.contains(document.activeElement)) return
+  void nextTick(() => {
+    const now = document.activeElement
+    if (!props.state.open || (now && now !== document.body)) return
+    const field = panelRef.value?.querySelector<HTMLInputElement>('input[type="search"]')
+    if (field) field.focus()
+    else (findRef.value ?? closeRef.value)?.focus()
+  })
+}, { flush: 'pre' })
+
 function openFilter() {
   finding.value = true
   void nextTick(() => panelRef.value?.querySelector<HTMLInputElement>('input[type="search"]')?.focus())
@@ -368,7 +382,7 @@ onBeforeUnmount(() => {
         @click="pinDrawer()"
       />
       <PrksButton
-        v-if="!finding && state.items.length > 1"
+        v-if="showFind"
         ref="findRef"
         icon="search"
         :compact-label="t('work.annotations.find')"

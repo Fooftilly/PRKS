@@ -275,6 +275,31 @@ describe('shared combobox keys', () => {
     expect(box.results.querySelector('.result-item--active')).toBeNull()
   })
 
+  it('drops an ArrowDown waiting for rows on blur or on Escape before the list opens', async () => {
+    const keys = await loadKeys()
+    const box = harness({ enterCreates: true, onOpen: () => {} })
+    keys.prksBindComboboxKeys(box.input, box.results, box.options)
+    box.input.focus()
+    key(box.input, 'ArrowDown')
+    box.input.blur()
+    box.input.focus()
+    box.render([{ text: 'Archive' }])
+    await flush()
+    expect(box.results.querySelector('.result-item--active')).toBeNull()
+    key(box.input, 'Enter')
+    expect(box.picked).toEqual([])
+
+    box.results.classList.remove('is-open')
+    box.results.classList.add('hidden')
+    await flush()
+    key(box.input, 'ArrowDown')
+    const escape = key(box.input, 'Escape')
+    expect(escape.defaultPrevented).toBe(false)
+    box.render([{ text: 'Archive' }])
+    await flush()
+    expect(box.results.querySelector('.result-item--active')).toBeNull()
+  })
+
   it('keeps option IDs unique when a new row renders ahead of a kept row', async () => {
     const keys = await loadKeys()
     const box = harness()

@@ -4712,6 +4712,127 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) [data-prks-role='work-notes-focus']")
         return page
 
+    def _touch_work_page(self):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = require(_BROWSER, "browser").new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        return server, page, collector
+
+    def _type_at_the_end_above_the_keyboard(self, page, viewport, visible_height):
+        page.set_viewport_size(viewport)
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").tap()
+        page.evaluate("""height => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            cm.setValue(Array.from({length: 80}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
+            cm.focus();
+            cm.setCursor(cm.lineCount() - 1, 4);
+            const v = window.visualViewport;
+            Object.defineProperty(v, 'height', {value: height, configurable: true});
+            v.dispatchEvent(new Event('resize'));
+        }""", visible_height)
+        page.wait_for_selector(".work-notes-pane[data-notes-keyboard]")
+        self._wait_caret_above_the_keyboard(page, visible_height)
+
+    def _wait_caret_above_the_keyboard(self, page, visible_height):
+        page.wait_for_function("""height => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const caret = cm.cursorCoords(null, 'window');
+            const toolbar = document.querySelector('.work-notes-pane .editor-toolbar').getBoundingClientRect();
+            const shown = cm.getWrapperElement().getBoundingClientRect();
+            return toolbar.bottom <= height && caret.top >= shown.top
+                && caret.bottom <= Math.min(shown.bottom, toolbar.top);
+        }""", arg=visible_height)
+
+    def test_the_end_of_a_long_note_stays_above_the_keyboard_toolbar(self):
+        _server, page, _collector = self._touch_work_page()
+        self._type_at_the_end_above_the_keyboard(page, {"width": 844, "height": 390}, 200)
+
+    def test_recovery_notices_leave_a_writing_line_above_the_keyboard(self):
+        _server, page, _collector = self._touch_work_page()
+        # The pane's own state when a closed tab left a draft and recovery storage is full.
+        page.evaluate("""() => {
+            const ctx = prksGetFocusedTabContext();
+            const workId = String(ctx.getEntity('work').id);
+            window.prksResearchNotesRecoveryView = () => ({
+                workId, drafts: 1, incomplete: 0, pendingSync: 'none', unprotected: 'quota',
+            });
+            window.prksVueUpdateResearchNotesRecovery(ctx);
+        }""")
+        drafts = page.locator(".work-notes-pane [data-prks-role='editor-recovery-drafts']")
+        warning = page.locator(".work-notes-pane [data-prks-role='editor-recovery-unprotected']")
+        drafts.wait_for()
+        self._type_at_the_end_above_the_keyboard(page, {"width": 667, "height": 375}, 160)
+        self.assertTrue(warning.is_visible())
+        self.assertFalse(drafts.is_visible())
+        page.locator(".work-notes-pane .work-notes-dismiss").tap()
+        page.wait_for_selector(".work-notes-pane:not([data-notes-keyboard])")
+        drafts.get_by_role("button", name="Review").wait_for(state="visible")
+
+    def test_a_recovery_warning_that_arrives_while_typing_keeps_the_caret_shown(self):
+        _server, page, _collector = self._touch_work_page()
+        self._type_at_the_end_above_the_keyboard(page, {"width": 667, "height": 375}, 160)
+        warning = page.locator(".work-notes-pane [data-prks-role='editor-recovery-unprotected']")
+        self.assertEqual(warning.count(), 0)
+        # The pane's own state when a recovery write fails after the last keystroke.
+        page.evaluate("""() => {
+            const ctx = prksGetFocusedTabContext();
+            const workId = String(ctx.getEntity('work').id);
+            window.prksResearchNotesRecoveryView = () => ({
+                workId, drafts: 0, incomplete: 0, pendingSync: 'none', unprotected: 'quota',
+            });
+            window.prksVueUpdateResearchNotesRecovery(ctx);
+        }""")
+        warning.wait_for()
+        self._wait_caret_above_the_keyboard(page, 160)
+
+    def test_an_annotation_conflict_waits_below_the_keyboard_frame(self):
+        from backend.domain.annotations import annotation_commands
+        from tests.e2e.library_store import library_for
+
+        server, page, collector = self._touch_work_page()
+        work_id = server.ids["work_a"]
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_gates_idle(page)
+        store = library_for(server)
+        held = require(store.run(annotation_commands.snapshot, work_id))
+        items = json.loads(store.run(annotation_commands.annotations_json, work_id))
+        items[0]["contents"] = "theirs"
+        items[0]["custom"] = dict(items[0].get("custom") or {}, prksComment="theirs")
+        store.run(annotation_commands.replace_all, work_id, items,
+                  base_set_revision=held["canonical_annotation_set_revision"])
+        _save_annotation_comment(page, ann_id, "mine")
+        _close_annotation_popup(page)
+        conflict = page.locator('.work-notes-pane [data-prks-annotation-conflict="%s"]' % ann_id)
+        conflict.wait_for(state="attached", timeout=30000)
+        # The refused write is this test's own.
+        refusals = [e for e in collector.console_errors if "409 (Conflict)" in e]
+        self.assertEqual(len(refusals), 1)
+        collector.console_errors.remove(refusals[0])
+
+        self._type_at_the_end_above_the_keyboard(page, {"width": 844, "height": 390}, 200)
+        cue = page.locator(".work-notes-pane .work-annotation-sync-status--conflict .work-annotation-sync-status__label")
+        self.assertEqual(cue.inner_text(), "Conflict")
+        self.assertTrue(cue.is_visible())
+        self.assertFalse(conflict.is_visible())
+
+        page.locator(".work-notes-pane .work-notes-dismiss").tap()
+        page.wait_for_selector(".work-notes-pane:not([data-notes-keyboard])")
+        conflict.get_by_role("button", name="Keep server").wait_for(state="visible")
+
     def test_an_open_pdf_zoom_menu_reaches_over_the_notes_drawer(self):
         page = self._open_touch_drawer({"width": 820, "height": 600})
         zoom = page.locator(".prks-pdf-toolbar [aria-haspopup='menu'][aria-expanded]").filter(has=page.locator(".prks-pdf-toolbar__zoom-pct"))
