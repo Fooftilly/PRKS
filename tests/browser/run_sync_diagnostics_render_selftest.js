@@ -161,6 +161,16 @@ async function main() {
     await oldLoad;
     check('the older summary cannot append stale counts', host.textContent, latest);
     check('only the latest summary triggers a list read', lists, 1);
+    global.prksI18n = { t: key => key };
+    for (const [name, diagnostics] of [
+        ['an unavailable refresh removes the old review', async () => ({ available: false })],
+        ['a failed refresh removes the old review', async () => { throw new Error('read failed'); }],
+    ]) {
+        section.appendChild(node('p'));
+        global.prksOfflineDiagnostics = diagnostics;
+        await global.prksLoadOfflineCacheStatus();
+        check(name, section.children.length, 0);
+    }
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exitCode = failed ? 1 : 0;
 }
