@@ -6130,6 +6130,16 @@ i.prks-icon[data-lucide="x"]::before {
     line-height: 1.35;
 }
 
+.prks-playlist-item__row:has(.prks-playlist-item__body--rename, .prks-playlist-item__progress, .prks-playlist-item__actions :focus-visible) {
+    background: var(--surface-selected);
+    box-shadow: inset 3px 0 var(--accent);
+}
+
+.prks-playlist-item__progress {
+    grid-column: 2 / -1;
+    color: var(--text-secondary);
+}
+
 .prks-playlist-item__rename-input {
     width: 100%;
     min-width: 0;
@@ -6266,6 +6276,10 @@ i.prks-icon[data-lucide="x"]::before {
         max-width: none;
     }
 
+    .prks-playlist-item__row:has(.prks-playlist-item__body--rename) .prks-playlist-item__actions {
+        justify-content: flex-end;
+    }
+
     .prks-playlist-item__actions [data-pl-remove] {
         margin-inline-start: auto;
     }
@@ -6276,6 +6290,11 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {
+    .prks-playlist-item__rename-input {
+        min-height: 44px;
+        font-size: max(16px, var(--text-md));
+    }
+
     .prks-playlist-detail__editor textarea.textarea-sm {
         min-height: 5.5rem;
     }
