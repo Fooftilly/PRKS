@@ -19,6 +19,8 @@ const props = defineProps<{
 const rootEl = ref<HTMLElement | null>(null)
 type NodeLabel = { id: string; label: string; type?: string; kind?: string }
 interface Connections {
+  /** Filters that differ from this route's defaults, which a focus may change. */
+  changes: number
   nodes: NodeLabel[]
   edges: { id: string; source: string; target: string; label: string }[]
 }
@@ -29,7 +31,7 @@ const term = ref('')
 const limit = ref(40)
 const searchId = (props.chrome?.findId || useId()) + '-connections'
 const rows = ref<HTMLElement | null>(null)
-const filterChanges = ref(0)
+const filterChanges = computed(() => projection.value?.changes ?? 0)
 const records = computed(() => new Map(projection.value?.nodes.map(node => [node.id, node])))
 
 function identity(id: string) {
@@ -72,13 +74,8 @@ watch([query, projection], () => {
 })
 
 function updateConnections(event: Event): void {
-  projection.value = (event as CustomEvent<Connections | null>).detail
   // The graph runtime owns the filters and publishes the updated projection.
-  const inputs = rootEl.value?.querySelectorAll<HTMLInputElement>('[data-graph-filter]') ?? []
-  filterChanges.value = Array.from(inputs).filter(input => {
-    const optional = input.dataset.graphFilter === 'people' || input.dataset.graphFilter === 'projects'
-    return optional ? input.checked : !input.checked
-  }).length
+  projection.value = (event as CustomEvent<Connections | null>).detail
 }
 
 const linksStatus = computed(() => {

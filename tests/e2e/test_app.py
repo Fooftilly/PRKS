@@ -442,6 +442,7 @@ class PersonGraphFocusTests(_BrowserE2E):
         page.wait_for_function(_GRAPH_HAS_NODES)
         people = page.locator('[data-graph-filter="people"]')
         self.assertTrue(people.is_checked())
+        self.assertEqual(page.locator('[data-prks-role="graph-filters-toggle"] .graph-filter-count').count(), 0)
         page.locator("#prks-graph-inspector-title", has_text=PERSON_DISPLAY).wait_for()
         topo = page.evaluate(
             """() => {

@@ -70,7 +70,6 @@ describe('Research Graph route bridge', () => {
     const graph = host()
     presentResearchGraph({ owner: owner('search'), host: graph, chrome: { findId: 'graph-find-side' }, attach: {} })
     const panel = graph.querySelector('[data-prks-role="graph-filters-panel"]')!
-    const people = panel.querySelector<HTMLInputElement>('[data-graph-filter="people"]')!
     expect(panel.querySelector('[data-graph-filter="projects"]')).not.toBeNull()
     const data = {
       nodes: [
@@ -85,7 +84,8 @@ describe('Research Graph route bridge', () => {
         { id: 'c', source: 'concept:4', target: 'concept:3', label: 'Related' },
       ],
     }
-    const publish = () => graph.querySelector('.research-graph')!.dispatchEvent(new CustomEvent('prks-connections', { detail: data }))
+    const publish = (changes = 0) => graph.querySelector('.research-graph')!
+      .dispatchEvent(new CustomEvent('prks-connections', { detail: { ...data, changes } }))
     publish()
     await nextTick()
     const list = graph.querySelector<HTMLElement>('.graph-links')!
@@ -114,12 +114,10 @@ describe('Research Graph route bridge', () => {
     await nextTick()
     expect(list.querySelectorAll('.graph-links__row')).toHaveLength(3)
     expect(document.activeElement).toBe(input)
-    people.checked = true
-    publish()
+    publish(1)
     await nextTick()
     expect(graph.querySelector('.graph-filter-count')?.textContent).toBe('1')
-    people.checked = false
-    publish()
+    publish(0)
     await nextTick()
     expect(graph.querySelector('.graph-filter-count')).toBeNull()
   })
