@@ -215,6 +215,26 @@ describe('ImportedCitationStyles', () => {
     expect(names(wrapper)).toEqual(['House Style'])
   })
 
+  it('announces a repeated list failure while an import warning stays', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain(UNCONFIRMED('house.csl'))
+    expect(alert.text()).toContain('could not be listed')
+    let finish!: (response: Response) => void
+    vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve }))
+    await wrapper.get('#prks-csl-reload').trigger('click')
+    expect(alert.text()).toBe(UNCONFIRMED('house.csl'))
+    finish(new Response('{}', { status: 503 }))
+    await flushPromises()
+    expect(alert.text()).toContain('could not be listed')
+    expect(alert.text()).toContain(UNCONFIRMED('house.csl'))
+    wrapper.unmount()
+  })
+
   it('holds an import PRKS did not answer, and Retry sends the same key and text', async () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()
