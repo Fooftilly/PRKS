@@ -19,6 +19,7 @@ import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { refreshAccount, rereadOnReturn } from './accountRefresh'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { retryWithFocus } from './retryFocus'
 
 /**
  * Passkeys and recovery codes (#1782): add, rename and remove passkeys, and
@@ -255,7 +256,7 @@ function replaceCodes(): void {
     <PrksSectionHeader id="prks-settings-passkeys-heading">{{ t('settings.passkeys.heading') }}</PrksSectionHeader>
     <template v-if="list.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('settings.passkeys.loadFailed') }}</PrksInlineMessage>
-      <PrksButton id="prks-account-passkeys-retry" variant="secondary" @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+      <PrksButton id="prks-account-passkeys-retry" variant="secondary" @click="retryWithFocus($event, list.refetch)">{{ t('settings.account.retry') }}</PrksButton>
     </template>
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.passkeys.loading') }}</p>
     <template v-else>
