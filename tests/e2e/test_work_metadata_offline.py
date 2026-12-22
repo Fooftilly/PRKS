@@ -403,8 +403,14 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertIn('DOI', text)
         self.assertIn('device-doi', text, 'the local value is visible')
         self.assertIn('server-doi', text, 'so is the server value')
-        panel.get_by_role('button', name='Discard local change', exact=True).click()
+        conflict = panel.locator('[data-prks-role="field-conflict"]')
+        conflict.get_by_role('button', name='Use mine', exact=True).click()
+        page.locator('#prks-modal-confirm-cancel').click()
+        self.assertEqual(self.operations(page)[0]['status'], 'conflict')
+        conflict.get_by_role('button', name='Keep server', exact=True).click()
+        page.locator('#prks-modal-confirm-ok').click()
         wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.wait_for_function("() => document.activeElement.id === 'prks-settings-offline-heading'")
         self.assertEqual(self.server_fields(server, work)['doi'],
                          {'value': 'server-doi', 'revision': 1})
 
