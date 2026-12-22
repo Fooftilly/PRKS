@@ -168,7 +168,8 @@ class PlaylistsVueContracts(unittest.TestCase):
         progress = detail[detail.index("function videoProgress(") : detail.index("function videoRow(")]
         for label in ("Removing…", "Reordering…", "Renaming…"):
             self.assertIn(label, progress)
-        self.assertIn('class="prks-playlist-item__progress meta-row" role="status"', detail)
+        self.assertIn('<p class="prks-sr-only" role="status">{{ editing ? progress : \'\' }}</p>', detail)
+        self.assertIn('class="prks-playlist-item__progress meta-row" aria-hidden="true"', detail)
         self.assertIn("prksOfflineRuntimeSubscribe", detail)
         self.assertNotIn("addEventListener('online'", detail)
         self.assertNotIn(":key=\"playlist.id\"", detail)
