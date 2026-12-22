@@ -7,6 +7,7 @@ import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { QUESTION_STATES, type ProjectQuestion, type QuestionState } from '../../api/projects'
+import ProjectMatchBar from './ProjectMatchBar.vue'
 import { projectEditingKey, type EditOutcome } from './editing'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
@@ -15,6 +16,7 @@ import {
   clashedFields,
   elsewhereNoteId,
   evidenceGroups,
+  evidenceLabel,
   projectEditorDomId,
   questionKindLabel,
   questionStateLabel,
@@ -116,13 +118,6 @@ watch(
   { immediate: true },
 )
 
-function groupLabel(role: string): string {
-  if (role === 'supports') return t('projects.question.supporting')
-  if (role === 'contrary') return t('projects.question.contrary')
-  if (role === 'answer') return t('projects.question.answers')
-  return t('projects.question.related')
-}
-
 const actionsEl = ref<HTMLElement | null>(null)
 // A move disables its arrow while busy and moves this row when the order lands; both drop
 // focus to the page. Restore it after each, unless focus went elsewhere.
@@ -211,6 +206,7 @@ async function save(): Promise<void> {
     :data-prks-project-question="question.id"
     :aria-labelledby="headingId"
   >
+    <ProjectMatchBar kind="question" :id="question.id" />
     <div class="prks-project-question__head">
       <div class="prks-project-question__identity">
         <p class="prks-project-question__kicker">
@@ -383,7 +379,7 @@ async function save(): Promise<void> {
 
     <div v-if="groups.length" class="prks-project-question__evidence">
       <section v-for="group in groups" :key="group.role" class="prks-project-evidence" :data-prks-evidence="group.role">
-        <p class="prks-project-question__label">{{ groupLabel(group.role) }}</p>
+        <p class="prks-project-question__label">{{ evidenceLabel(group.role) }}</p>
         <ul class="prks-project-links">
           <ProjectLinkItem v-for="link in group.links" :key="link.id" :link="link" :on-question="true" />
         </ul>

@@ -5,6 +5,17 @@
   "wholeProject": "Whole project · Related",
   "readFailed": "Could not load choices.",
   "noChoices": "No choices available.",
+  "find": {
+    "open": "Find in project",
+    "placeholder": "Questions, evidence, notes…",
+    "count_one": "{{count}} result",
+    "count_other": "{{count}} results",
+    "position": "{{index}} of {{count}}",
+    "more": "Show more results",
+    "back": "Back to results",
+    "next": "Next result",
+    "previous": "Previous result"
+  },
   "index": {
     "title": "Research Projects",
     "new": "New Project",
