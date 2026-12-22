@@ -221,6 +221,45 @@ describe('annotation drawer', () => {
     expect(document.activeElement).toBe(find().element)
   })
 
+  it('returns focus to Find when a refreshed annotation stops matching', async () => {
+    const items = [
+      ...state.items,
+      { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'Heron count' },
+    ]
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    const wrapper = mount(WorkPdfAnnotationDrawer, {
+      props: {
+        state: { ...state, items }, tabId: 'tab-a', onJump: () => {}, onClose: () => {},
+        onEdit: () => {}, onDelete: () => {}, onCopy: async () => true,
+      },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    try {
+      await wrapper.get('button[title="Find annotations"]').trigger('click')
+      await nextTick()
+      const field = wrapper.get('input[type="search"]')
+      await field.setValue('heron')
+      await field.trigger('keydown', { key: 'Enter' })
+      expect(document.activeElement).toBe(wrapper.get('.annotation-row__page-jump').element)
+      const edited = (comment: string) => items.map(item => item.id === 'ann-b' ? { ...item, comment } : item)
+      await wrapper.setProps({ state: { ...state, items: edited('Egret count') } })
+      await nextTick()
+      expect(wrapper.find('.annotation-row').exists()).toBe(false)
+      expect(document.activeElement).toBe(field.element)
+
+      await wrapper.setProps({ state: { ...state, items: edited('Heron count') } })
+      await field.trigger('keydown', { key: 'Enter' })
+      outside.focus()
+      await wrapper.setProps({ state: { ...state, items: edited('Egret count') } })
+      await nextTick()
+      expect(document.activeElement).toBe(outside)
+    } finally {
+      outside.remove()
+    }
+  })
+
   it('pins and resizes through the open generation', async () => {
     const pins: boolean[] = []
     const widths: Array<{ width: number; persist: boolean; epoch: number }> = []
