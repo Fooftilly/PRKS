@@ -5,6 +5,7 @@ import { dialogsClosed } from '../../modal/dialogs'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
 import SettingsAccountSessions from './SettingsAccountSessions.vue'
+import { settingsPanelHost } from './test-support/panel'
 
 const CURRENT = 'the current long passphrase'
 const ROWS = [
@@ -43,7 +44,7 @@ async function mountPanel(attach = false): Promise<VueWrapper> {
   activateSettingsCategory('account')
   const wrapper = mount(SettingsAccountSessions, {
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
-    ...(attach ? { attachTo: document.body } : {}),
+    ...(attach ? { attachTo: settingsPanelHost() } : {}),
   })
   mounted.push(wrapper)
   await flushPromises()
