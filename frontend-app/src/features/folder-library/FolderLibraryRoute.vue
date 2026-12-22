@@ -1,3 +1,8 @@
+<script lang="ts">
+// A split workspace can mount the library in more than one Vue root.
+let librarySequence = 0
+</script>
+
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { useDebounceFn } from '@vueuse/core'
@@ -42,6 +47,7 @@ function initialLibraryQuery(): string {
   return claimed
 }
 
+const tabPrefix = `library-${++librarySequence}`
 const activeTab = ref<FolderLibraryTab>(readFolderLibraryTabFromStorage())
 const folderFilter = ref(initialLibraryQuery())
 const expandedIds = ref(new Set(initialChrome.expandedIds))
@@ -286,8 +292,28 @@ function onExpandAll(): void {
   rememberExpanded()
 }
 
-function onCreateFolder(query: string): void {
-  intents?.createFolder(query)
+function onTabKeydown(event: KeyboardEvent): void {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  let tab: FolderLibraryTab
+  switch (event.key) {
+    case 'Home': tab = 'folders'; break
+    case 'End': tab = 'recently-added'; break
+    case 'ArrowLeft':
+    case 'ArrowRight': tab = foldersActive.value ? 'recently-added' : 'folders'; break
+    default: return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  if (activeTab.value !== tab) void setActiveTab(tab)
+  rootEl.value?.querySelector<HTMLButtonElement>(`[data-tab="${tab}"]`)?.focus()
+}
+
+function onCreateFolder(query: string, opener: HTMLElement): void {
+  intents?.createFolder(query, opener)
+}
+
+function newFolder(event: MouseEvent): void {
+  if (event.currentTarget instanceof HTMLElement) onCreateFolder('', event.currentTarget)
 }
 
 async function onFolderSearchKey(event: KeyboardEvent): Promise<void> {
@@ -460,16 +486,20 @@ onBeforeUnmount(() => {
           </p>
         </div>
       </div>
-      <div class="tabs prks-folder-library__tabs" role="tablist" :aria-label="t('folders.library.views')">
+      <div class="tabs prks-folder-library__tabs" role="tablist" @keydown="onTabKeydown" :aria-label="t('folders.library.views')">
         <button
           type="button"
           class="tab-btn prks-tab prks-folder-library__tab-btn"
           :class="{ active: foldersActive, 'is-active': foldersActive }"
           role="tab"
+          :id="`${tabPrefix}-folders`"
           data-tab="folders"
+          :aria-controls="`${tabPrefix}-folders-pane`"
+          :tabindex="foldersActive ? 0 : -1"
           :aria-selected="foldersActive ? 'true' : 'false'"
           @click="setActiveTab('folders')"
         >
+          <FolderIcon name="folder" size="sm" />
           {{ t('folders.library.tabFolders') }}
         </button>
         <button
@@ -477,10 +507,14 @@ onBeforeUnmount(() => {
           class="tab-btn prks-tab prks-folder-library__tab-btn"
           :class="{ active: !foldersActive, 'is-active': !foldersActive }"
           role="tab"
+          :id="`${tabPrefix}-recently-added`"
           data-tab="recently-added"
+          :aria-controls="`${tabPrefix}-recently-added-pane`"
+          :tabindex="!foldersActive ? 0 : -1"
           :aria-selected="!foldersActive ? 'true' : 'false'"
           @click="setActiveTab('recently-added')"
         >
+          <FolderIcon name="clock" size="sm" />
           {{ t('folders.library.tabRecent') }}
         </button>
       </div>
@@ -517,10 +551,13 @@ onBeforeUnmount(() => {
         <span class="prks-folder-library__matches" role="status">{{
           filteringFolders ? t('components.scopeLine.matchingOnly', { count: treeView.matchCount }) : ''
         }}</span>
-        <div v-if="treeView.empty || hasCollapsible" class="prks-folder-library__toolbar-actions">
-          <PrksButton v-if="treeView.empty" variant="secondary" @click="onCreateFolder('')">
-            {{ t('folders.tree.new') }}
-          </PrksButton>
+        <div class="prks-folder-library__toolbar-actions">
+          <PrksButton
+            icon="folder-plus"
+            :compact-label="t('folders.tree.new')"
+            data-prks-role="folder-library-new-folder"
+            @click="newFolder"
+          />
           <button
             v-if="hasCollapsible"
             ref="expandToggleBtn"
@@ -570,7 +607,9 @@ onBeforeUnmount(() => {
         <div
           class="prks-folder-library__pane"
           :class="{ 'is-hidden': !foldersActive }"
+          :id="`${tabPrefix}-folders-pane`"
           data-pane="folders"
+          :aria-labelledby="`${tabPrefix}-folders`"
           role="tabpanel"
           :aria-hidden="foldersActive ? 'false' : 'true'"
         >
@@ -589,7 +628,9 @@ onBeforeUnmount(() => {
         <div
           class="prks-folder-library__pane prks-folder-library__pane--added"
           :class="{ 'is-hidden': foldersActive }"
+          :id="`${tabPrefix}-recently-added-pane`"
           data-pane="recently-added"
+          :aria-labelledby="`${tabPrefix}-recently-added`"
           role="tabpanel"
           :aria-hidden="foldersActive ? 'true' : 'false'"
         >

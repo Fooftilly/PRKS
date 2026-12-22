@@ -6885,7 +6885,18 @@ i.prks-icon[data-lucide="x"]::before {
     white-space: nowrap;
 }
 
+.prks-folder-library__folders-toolbar .prks-folder-library__search {
+    flex-basis: 8rem;
+}
+
 .prks-folder-library__tabs .prks-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    outline-offset: -2px;
     flex: 0 1 auto;
     font-size: var(--text-sm);
     padding-inline: var(--space-md);
@@ -6897,6 +6908,26 @@ i.prks-icon[data-lucide="x"]::before {
     margin-bottom: var(--space-md);
     padding: 0;
     flex-shrink: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-folder-library__tabs .prks-tab,
+    .prks-folder-library__toolbar-actions .prks-btn,
+    .prks-folder-tree__create-btn {
+        min-height: 44px;
+    }
+
+    .prks-folder-library__toolbar-actions .prks-btn {
+        min-width: 44px;
+    }
+
+    .prks-folder-library__tabs .prks-tab {
+        padding-inline: var(--space-sm);
+    }
+
+    .prks-folder-library__search .tag-add-shell__input {
+        font-size: max(16px, var(--text-md));
+    }
 }
 
 .prks-folder-library__body {
@@ -7418,6 +7449,10 @@ i.prks-icon[data-lucide="x"]::before {
 .prks-folder-detail__header .page-header__title-row {
     gap: var(--space-sm);
     flex-wrap: wrap;
+}
+
+.prks-folder-detail__header [data-prks-role="folder-detail-new-folder"]:focus-visible {
+    outline-offset: -2px;
 }
 
 .prks-folder-detail__header h2.prks-page-title {
