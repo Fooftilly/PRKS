@@ -359,46 +359,42 @@ async function end(target: string | 'all'): Promise<void> {
             v-if="!member.you && !member.disabled"
             variant="secondary"
             icon="key-round"
-            :compact-label="member.setupPending ? t('settings.members.newSetupCode') : t('settings.members.resetPassword')"
             :aria-label="named(member.setupPending ? t('settings.members.newSetupCode') : t('settings.members.resetPassword'), member)"
             data-prks-member-action="code"
             :busy="busy === `code:${member.userId}`"
             :disabled="busy !== null"
             @click="issueCode(member)"
-          />
+          >{{ member.setupPending ? t('settings.members.newSetupCode') : t('settings.members.resetPassword') }}</PrksButton>
           <PrksButton
             v-if="!member.you && mode.data.value === 'session'"
             variant="secondary"
             icon="monitor"
-            :compact-label="t('settings.members.sessions')"
             :aria-label="named(t('settings.members.sessions'), member)"
             data-prks-member-action="sessions"
             :aria-expanded="sessionsOf?.userId === member.userId ? 'true' : 'false'"
             :disabled="ending !== null || busy !== null"
             @click="toggleSessions(member)"
-          />
+          >{{ t('settings.members.sessions') }}</PrksButton>
           <PrksButton
             v-if="member.disabled"
             variant="secondary"
             icon="user-check"
-            :compact-label="t('settings.members.enable')"
             :aria-label="named(t('settings.members.enable'), member)"
             data-prks-member-action="enable"
             :busy="busy === `enable:${member.userId}`"
             :disabled="busy !== null"
             @click="enable(member)"
-          />
+          >{{ t('settings.members.enable') }}</PrksButton>
           <PrksButton
             v-else-if="!member.you"
             variant="quiet-danger"
             :id="`prks-member-disable-${member.userId}`"
             icon="ban"
-            :compact-label="t('settings.members.disable')"
             :aria-label="named(t('settings.members.disable'), member)"
             data-prks-member-action="disable"
             :disabled="busy !== null"
             @click="openPanel(member, 'disable')"
-          />
+          >{{ t('settings.members.disable') }}</PrksButton>
           <PrksButton
             v-if="!member.you"
             variant="quiet-danger"
