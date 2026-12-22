@@ -302,6 +302,10 @@ describe('People route surface', () => {
     expect(death.getAttribute('aria-invalid')).toBe('true')
     expect(el.querySelector('#pd-death-date-error')?.textContent).toBe('Enter a valid date of death.')
     expect(death.getAttribute('aria-describedby')).toContain('pd-death-date-error')
+    const help = el.querySelector('#pd-date-help')?.textContent
+    expect(help).toBe('Use dd/mm/yyyy, a year, or -428 for 428 BCE.')
+    expect(death.getAttribute('aria-describedby')).toContain('pd-date-help')
+    expect(el.querySelector('#pd-birth-date')?.getAttribute('aria-describedby')).toContain('pd-date-help')
     expect(el.querySelector('#pd-birth-date')?.hasAttribute('aria-invalid')).toBe(false)
     death.value = '1852'
     death.dispatchEvent(new Event('input', { bubbles: true }))
