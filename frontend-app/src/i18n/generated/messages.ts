@@ -3269,6 +3269,7 @@ export interface MessageParams {
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
   'work.notes.argument': never
+  'work.notes.closeFind': never
   'work.notes.collapse': never
   'work.notes.collapseEditor': never
   'work.notes.collapsePanel': never
@@ -3280,12 +3281,20 @@ export interface MessageParams {
   'work.notes.expand': never
   'work.notes.expandEditor': never
   'work.notes.expandPanel': never
+  'work.notes.find': never
+  'work.notes.findPlaceholder': never
+  'work.notes.findPosition': { count: string | number; index: string | number }
+  'work.notes.goToMatch': never
+  'work.notes.headings': never
   'work.notes.helpFallback': never
   'work.notes.helpTitle': never
   'work.notes.helpTooltip': never
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
+  'work.notes.line': { number: string | number }
+  'work.notes.nextMatch': never
   'work.notes.pickerSearch': never
+  'work.notes.previousMatch': never
   'work.notes.refused': never
   'work.notes.resizeHeight': never
   'work.notes.resizeWidth': never
