@@ -162,15 +162,21 @@ async function main() {
     check('the older summary cannot append stale counts', host.textContent, latest);
     check('only the latest summary triggers a list read', lists, 1);
     global.prksI18n = { t: key => key };
+    global.prksSyncDiagnostics = async () => ({ pendingTotal: 1, byStatus: {} });
     for (const [name, diagnostics] of [
-        ['an unavailable refresh removes the old review', async () => ({ available: false })],
-        ['a failed refresh removes the old review', async () => { throw new Error('read failed'); }],
+        ['an unavailable cache', async () => ({ available: false })],
+        ['a failed cache read', async () => { throw new Error('read failed'); }],
     ]) {
-        section.appendChild(node('p'));
         global.prksOfflineDiagnostics = diagnostics;
+        const before = lists;
         await global.prksLoadOfflineCacheStatus();
-        check(name, section.children.length, 0);
+        check(name + ' still lists the unsynced changes', [lists - before, host.textContent.endsWith('settings.offlineCache.unsynchronized')], [1, true]);
     }
+    section.appendChild(node('p'));
+    global.prksSyncDiagnostics = async () => { throw new Error('read failed'); };
+    await global.prksLoadOfflineCacheStatus();
+    check('a failed queue read removes the old review', section.children.length, 0);
+    check('a failed queue read is not shown as nothing waiting', host.textContent.endsWith('settings.offlineCache.unsynchronizedFailed'), true);
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exitCode = failed ? 1 : 0;
 }
