@@ -294,7 +294,7 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
 | `affected` | every changed file belongs to a mapped backend, frontend or E2E feature | features ∪ smoke; shard count from selected test size |
-| `full` | high-risk, shared or unmapped changes, build recipe and dependency changes (`tools/*` too), `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
+| `full` | high-risk, shared or unmapped changes, build recipe and dependency changes, the vendor bundles under `tools/`, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
 A frontend change runs its features' tests and smoke only when a rule in
 `AFFECTED_RULES` names every changed file. Shared code (`app.js`, `src/components/**`,

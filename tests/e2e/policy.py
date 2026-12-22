@@ -527,17 +527,19 @@ AFFECTED_RULES = (
         "note": "Shared Vue bootstrap and dependency pins (CI: full). Not a feature owner.",
     },
     {
-        "name": "vendor-build",
+        # The coverage map does not measure these bundles, so nothing shows which tests run them.
+        "name": "vendor-bundles",
         "paths": (
             "tools/*/package.json",
             "tools/*/package-lock.json",
             "tools/*/tsconfig.json",
             "tools/*/build.mjs",
             "tools/*/scripts/**",
+            "tools/*/src/**",
         ),
         "features": ("smoke",),
         "ci_mode": "full",
-        "note": "How the vendor bundles are made (CI: full)",
+        "note": "Vendor bundles and their build (CI: full)",
     },
     # One feature owns these files, but other features' pages import them.
     {
@@ -697,9 +699,7 @@ AFFECTED_RULES = (
             "backend/pdf/pdf_page_labels.py",
             "backend/api/page_labels.py",
         ),
-        "features": (
-            "pdf-viewer", "passages", "offline", "notes", "tiling", "postgres-library", "playlists", "folders",
-        ),
+        "features": ("pdf-viewer", "passages", "offline", "notes", "tiling", "postgres-library"),
     },
     {
         "name": "passages",

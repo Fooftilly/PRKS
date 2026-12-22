@@ -144,6 +144,8 @@ class FrontendCISelectionTests(unittest.TestCase):
             "tools/research-graph/build.mjs",
             "tools/pdf-viewer/package.json",
             "tools/pdf-viewer/scripts/guard.mjs",
+            "tools/pdf-viewer/src/viewer.tsx",
+            "tools/pdf-viewer/src/annotation-model.ts",
             "frontend-app/src/features/projects/ProjectReferencesSection.vue",
             "frontend/css/style.css",
             "frontend-app/src/i18n/locales/en/projects.json",
