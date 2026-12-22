@@ -340,9 +340,9 @@ onBeforeUnmount(() => {
 }
 .work-notes-pane[data-find-keyboard] :deep(.editor-statusbar) { display: none; }
 .document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
-  color: var(--surface);
-  background: var(--accent-text);
-  outline: 2px solid var(--accent-text);
+  color: var(--text-primary);
+  background: var(--surface-selected);
+  font-weight: var(--weight-semibold);
 }
 @media (max-width: 900px), (any-pointer: coarse) {
   .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {
