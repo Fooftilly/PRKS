@@ -4,6 +4,10 @@ import { roleLabel } from '../../../domain/labels'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import { PEOPLE_ROLES } from '../../../domain/people-roles'
+import PrksButton from '../../../components/PrksButton.vue'
+import FilePickerOption from './FilePickerOption.vue'
+import { nameFilterKey } from '../../name-filter'
+import { rankOptions } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { runtime, type PersonRow } from './runtime'
 import { useNewFileState, type UploadRole } from './state'
@@ -41,11 +45,11 @@ function render(): void {
   // A pending quick-create owns the search until it settles: no other pick.
   if (state.personLocked.value) return
   const raw = fieldValue('upload-person-search')
-  const query = raw.toLowerCase()
+  const query = raw.trim()
   const w = runtime()
   const matches = typeof w.personMatchesComboboxQuery === 'function' ? w.personMatchesComboboxQuery : null
   createLabel.value = raw.trim()
-  rows.value = persons()
+  const options = persons()
     .filter((person) => (matches ? matches(person, query) : true))
     .map((person) => ({
       key: String(person.id),
@@ -53,6 +57,10 @@ function render(): void {
       label: `${person.first_name || ''} ${person.last_name || ''}`.trim(),
       subtitle: typeof w.formatPersonComboboxSubtitle === 'function' ? w.formatPersonComboboxSubtitle(person) : '',
     }))
+  const key = query ? nameFilterKey(query) : ''
+  rows.value = rankOptions(options, query, row => row.label, row =>
+    String(row.person.aliases || '').split(',').some(alias => !!alias.trim() && nameFilterKey(alias.trim()) === key),
+  )
   combobox.shown()
 }
 
@@ -163,6 +171,13 @@ function onFocus(): void {
   // The credit picker is shared: a new pick must never repaint the row being edited.
   if (state.creditIdx.value >= 0) closeCredit({ restoreFocus: false })
   render()
+}
+
+function clearSearch(): void {
+  if (state.personLocked.value) return
+  setFieldValue('upload-person-search', '')
+  onInput()
+  document.getElementById('upload-person-search')?.focus({ preventScroll: true })
 }
 
 function onInput(): void {
@@ -298,9 +313,9 @@ defineExpose({ reset, close })
 <template>
   <div id="upload-people-field" class="prks-field prks-upload-people">
     <label for="upload-person-search">{{ t('createForms.people.label') }}</label>
-    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell prks-file-picker">
       <div class="tag-add-shell__field">
-        <span class="tag-add-shell__icon"><i data-lucide="user-plus" class="prks-icon" aria-hidden="true"></i></span>
+        <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
         <input
           id="upload-person-search"
           type="text"
@@ -312,9 +327,19 @@ defineExpose({ reset, close })
           :aria-invalid="peopleMessage ? 'true' : undefined"
           :aria-busy="state.personLocked.value ? 'true' : undefined"
           @focus="onFocus"
+          @click="!combobox.open.value && onFocus()"
           @input="onInput"
           @blur="combobox.onBlur"
         >
+        <PrksButton
+          class="prks-file-picker__clear"
+          variant="ghost"
+          icon="x"
+          :compact-label="t('common.clearSearch')"
+          :disabled="state.personLocked.value"
+          @mousedown.prevent
+          @click="clearSearch"
+        />
       </div>
       <input id="upload-person-id" type="hidden">
       <div
@@ -322,20 +347,30 @@ defineExpose({ reset, close })
         class="combobox-results combobox-results--tag-panel"
         :class="{ hidden: combobox.hidden.value, 'is-open': combobox.open.value }"
       >
-        <div
-          v-if="createLabel"
-          class="result-item result-item--create"
-          @mousedown.left.prevent="quickCreate"
-        >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
         <div v-if="rows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
         <div
-          v-for="row in rows"
+          v-for="(row, index) in rows"
           :key="row.key"
           class="result-item result-item--person-pick"
           @mousedown.left.prevent="pick(row)"
         >
-          <div class="result-item__primary">{{ row.label || t('common.unnamed') }}</div>
-          <div v-if="row.subtitle" class="result-item__secondary">{{ row.subtitle }}</div>
+          <FilePickerOption
+            icon="user"
+            :label="row.label || t('common.unnamed')"
+            :detail="row.subtitle"
+            :enter="index === 0 && !!createLabel"
+          />
+        </div>
+        <div
+          v-if="createLabel"
+          class="result-item result-item--create"
+          @mousedown.left.prevent="quickCreate"
+        >
+          <FilePickerOption
+            icon="user-plus"
+            :label="t('createForms.roleLink.quickCreate', { name: createLabel })"
+            :enter="!rows.length"
+          />
         </div>
       </div>
     </div>

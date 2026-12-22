@@ -40,7 +40,12 @@ class Header:
     required: bool = False
 
 
-NO_STORE = Header("Always no-store.", {"type": "string", "const": "no-store"}, required=True)
+#: The ``Content-Disposition`` of a file answer (``backend.web.http.attachment``).
+ATTACHMENT: Mapping[str, Header] = {
+    "Content-Disposition": Header(
+        "`attachment` with a file name the server makes.",
+        {"type": "string", "pattern": r'^attachment; filename="[^"\\/\x00-\x1f\x7f]+"$'},
+        required=True)}
 
 
 @dataclass(frozen=True)

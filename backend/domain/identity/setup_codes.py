@@ -41,7 +41,8 @@ from argon2 import PasswordHasher
 from backend.db.database import Database, Transaction
 from backend.db.errors import DatabaseError
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity import login_limiter, passkeys, password_policy, passwords, recovery_codes
+from backend.domain.identity import account_notices, login_limiter, passkeys, password_policy, passwords, recovery_codes
+from backend.domain.identity.account_notices import Notice
 from backend.domain.identity.authorization import record_privilege_refusal
 from backend.domain.identity.login import revoke_device_tokens
 from backend.domain.identity.passkeys import PasskeyRefused, RelyingParty
@@ -370,6 +371,8 @@ def _set_password(
             revoke_device_tokens(tx, holder.user_id)
             login_limiter.reset(tx, login_limiter.account_key(holder.login_key))
             login_limiter.reset(tx, login_limiter.reauth_key(holder.user_id))
+            if registered is None:  # a spend that adds the first passkey enrolls; this one resets
+                account_notices.add(tx, holder.user_id, Notice.PASSWORD_RESET)
             return SetResult(SetOutcome.SET, recovery_codes=registered)
 
     for _attempt in range(_SESSION_SET_ATTEMPTS):

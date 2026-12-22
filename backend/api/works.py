@@ -175,7 +175,7 @@ def bibtex(req: Request) -> Response:
     from backend.domain.works import work_commands
 
     entry = work_commands.bibtex(*req.actor, req.params["work_id"])
-    return bytes_response(200, entry.encode(), "text/plain")
+    return bytes_response(200, entry.encode(), "text/plain; charset=utf-8")
 
 
 # -- create -------------------------------------------------------------------------
