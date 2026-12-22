@@ -29,24 +29,36 @@ export function ancestorPath<T extends HierarchyRow>(
   return parents.reverse().join(' → ')
 }
 
-/** Keep catalogue order within each tier and apply the display limit after ranking. */
+/** Rank names (exact, prefix, contains), then full paths. Keep input order within each tier. */
+export function rankByNameThenPath<T>(
+  rows: readonly T[],
+  query: string,
+  nameOf: (row: T) => string,
+  pathOf: (row: T) => string,
+  limit = Infinity,
+): T[] {
+  const needle = query.trim() ? nameFilterKey(query) : ''
+  if (!needle) return rows.slice(0, limit)
+  const tiers: T[][] = [[], [], [], []]
+  for (const row of rows) {
+    const name = nameOf(row)
+    const rank = nameRank(nameFilterKey(name), needle)
+    const path = pathOf(row)
+    if (rank < 3) tiers[rank].push(row)
+    else if (path && nameFilterKey(`${path} → ${name}`).includes(needle)) tiers[3].push(row)
+    if (tiers[0].length === limit) break
+  }
+  return tiers.flat().slice(0, limit)
+}
+
+/** Apply the display limit after ranking. */
 export function parentOptions<T extends HierarchyRow>(
   rows: readonly T[],
   query: string,
   nameOf: (row: T) => string,
   limit = 80,
 ): ParentOption<T>[] {
-  const needle = query.trim() ? nameFilterKey(query) : ''
   const byId = new Map(rows.map(row => [row.id, row]))
-  const tiers: ParentOption<T>[][] = [[], [], [], []]
-  for (const item of rows) {
-    const name = nameOf(item)
-    const path = ancestorPath(item, byId, nameOf)
-    const option = { item, name, path }
-    const rank = needle ? nameRank(nameFilterKey(name), needle) : 0
-    if (rank < 3) tiers[rank].push(option)
-    else if (path && nameFilterKey(path).includes(needle)) tiers[3].push(option)
-    if (tiers[0].length === limit) break
-  }
-  return tiers.flat().slice(0, limit)
+  const options = rows.map(item => ({ item, name: nameOf(item), path: ancestorPath(item, byId, nameOf) }))
+  return rankByNameThenPath(options, query, option => option.name, option => option.path, limit)
 }

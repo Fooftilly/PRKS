@@ -15,6 +15,7 @@ import {
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
 import { listProcessingItems } from '../../api/processing-items'
+import { ancestorPath } from '../create-forms/parent-options'
 import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import type { ProcessingRouteInstance } from './route'
@@ -94,30 +95,19 @@ function text(value: unknown): string {
 // Keep the title and its ancestors separate even when a title contains punctuation.
 export function folderOptions(value: unknown): ProcessingQueueOption[] {
   if (!Array.isArray(value)) return []
-  const rows = new Map<string, { label: string; parent: string }>()
+  const rows = new Map<string, { id: string; parent_id: string; label: string }>()
   for (const row of value) {
     if (!row || typeof row !== 'object') continue
     const record = row as Record<string, unknown>
     const id = text(record.id)
     if (!id) continue
     const label = text(record.title) || text(record.name) || t('processing.queue.untitledFolder')
-    rows.set(id, { label, parent: text(record.parent_id) })
+    rows.set(id, { id, parent_id: text(record.parent_id), label })
   }
-  const options: ProcessingQueueOption[] = []
-  for (const [id, row] of rows) {
-    const names: string[] = []
-    const seen = new Set([id])
-    let parent = row.parent
-    while (parent && !seen.has(parent)) {
-      const ancestor = rows.get(parent)
-      if (!ancestor) break
-      seen.add(parent)
-      names.push(ancestor.label)
-      parent = ancestor.parent
-    }
-    const path = names.reverse().join(' → ')
-    options.push({ value: id, label: row.label, ...(path && { path }) })
-  }
+  const options = [...rows.values()].map((row): ProcessingQueueOption => {
+    const path = ancestorPath(row, rows, folder => folder.label)
+    return { value: row.id, label: row.label, ...(path && { path }) }
+  })
   return options.sort((a, b) => a.label.localeCompare(b.label) || (a.path ?? '').localeCompare(b.path ?? ''))
 }
 

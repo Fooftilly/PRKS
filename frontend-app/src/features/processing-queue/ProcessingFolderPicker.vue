@@ -4,7 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
-import { nameFilterKey } from '../name-filter'
+import { rankByNameThenPath } from '../create-forms/parent-options'
 import type { ProcessingQueueOption } from './queue'
 
 const props = defineProps<{
@@ -24,19 +24,7 @@ const focused = ref(0)
 const current = computed(() => !props.value ? undefined : props.folders.find(row => row.value === props.value))
 const recent = computed(() => !props.recent || props.recent === props.value ? undefined : props.folders.find(row => row.value === props.recent))
 
-const matches = computed(() => {
-  const needle = nameFilterKey(query.value)
-  if (!needle) return props.folders
-  const tiers: ProcessingQueueOption[][] = [[], [], [], []]
-  for (const row of props.folders) {
-    const name = nameFilterKey(row.label)
-    if (name === needle) tiers[0].push(row)
-    else if (name.startsWith(needle)) tiers[1].push(row)
-    else if (name.includes(needle)) tiers[2].push(row)
-    else if (row.path && nameFilterKey(`${row.path} → ${row.label}`).includes(needle)) tiers[3].push(row)
-  }
-  return tiers.flat()
-})
+const matches = computed(() => rankByNameThenPath(props.folders, query.value, row => row.label, row => row.path ?? ''))
 
 function close(): void {
   focused.value = 0
