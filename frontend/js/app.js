@@ -3855,6 +3855,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (stale()) return;
                 prksPresentVueRoute(ctx, contentDiv, 'project-detail', {
                     projectId: projectId,
+                    destination: route.params.destination,
                     generation: generation,
                 });
                 if (projectTitle) {

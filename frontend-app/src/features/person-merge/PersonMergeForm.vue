@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { refreshProjects } from '../projects/records'
-import { projectHref } from '../projects/view'
+import { projectHref } from '../../routing/route-model'
 /**
  * Merge this Person into another (#807). ModalHost renders it as the body of
  * the `#person-merge-modal` ModalDialog; the Person profile's `Merge into…`

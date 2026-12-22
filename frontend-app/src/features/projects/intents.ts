@@ -1,5 +1,5 @@
 import { t } from '../../i18n'
-import { projectHref } from './view'
+import { projectHref } from '../../routing/route-model'
 import { projectActionMessage, projectWrite } from './records'
 import { releaseProjectDrafts, trackProjectDraft, type ProjectDraftGuard } from './leave'
 
