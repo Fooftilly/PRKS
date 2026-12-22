@@ -1887,13 +1887,13 @@ body.prks-workspace-dragging * {
     overflow-wrap: anywhere;
 }
 
-/* Overview / context summaries — dense secondary text, middot-separated parts */
-.prks-page-summary,
 /* PrksScopeLine keeps its empty live region mounted without taking space. */
 .prks-scope-line:empty {
     position: absolute;
 }
 
+/* Overview / context summaries — dense secondary text, middot-separated parts */
+.prks-page-summary,
 .prks-scope-line,
 .prks-rel-summary,
 .prks-state-summary {
