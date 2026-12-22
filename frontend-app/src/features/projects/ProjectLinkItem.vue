@@ -50,6 +50,7 @@ function blankEditor() {
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
     /** Fields of a recovered draft: changes whatever the copy holds. */
     kept: [] as string[],
+    keepSaved: {} as Record<string, boolean>,
   }
 }
 function dirty(state: ReturnType<typeof blankEditor>): boolean {
@@ -134,6 +135,7 @@ function startEdit(): void {
   draft.value = fieldsOf(props.link)
   elsewhere.value = {}
   editor.kept = []
+  editor.keepSaved = {}
   status.value = null
   open.value = true
 }
@@ -146,7 +148,7 @@ function cancel(): void {
 async function save(): Promise<void> {
   if (!editing || busy.value) return
   const locator = draft.value.locator.trim()
-  const changed = changedFields({ ...draft.value, locator }, fieldsOf(base.value), editor.kept)
+  const changed = changedFields({ ...draft.value, locator }, fieldsOf(base.value), editor.kept, editor.keepSaved)
   const fields: LinkFields = {}
   if (props.onQuestion && 'role' in changed) fields.role = draft.value.role
   if (props.link.target.type === 'work' && 'locator' in changed) fields.locator = locator
@@ -222,7 +224,15 @@ async function remove(): Promise<void> {
         :disabled="busy"
         :described-by="elsewhereNoteId(`${formId}-role`, elsewhere.role)"
       />
-      <ProjectSavedElsewhere v-if="onQuestion" :for-id="`${formId}-role`" field="role" :value="elsewhere.role && linkRoleLabel(elsewhere.role)" />
+      <ProjectSavedElsewhere
+        v-if="onQuestion"
+        v-model="editor.keepSaved.role"
+        :for-id="`${formId}-role`"
+        field="role"
+        :draft="draft.role"
+        :value="elsewhere.role && linkRoleLabel(elsewhere.role)"
+        :disabled="busy"
+      />
       <PrksField
         v-if="link.target.type === 'work'"
         v-slot="{ labelledBy, describedBy }"
@@ -243,7 +253,15 @@ async function remove(): Promise<void> {
           :aria-describedby="describedBy"
         >
       </PrksField>
-      <ProjectSavedElsewhere v-if="link.target.type === 'work'" :for-id="`${formId}-locator`" field="locator" :value="elsewhere.locator" />
+      <ProjectSavedElsewhere
+        v-if="link.target.type === 'work'"
+        v-model="editor.keepSaved.locator"
+        :for-id="`${formId}-locator`"
+        field="locator"
+        :draft="draft.locator"
+        :value="elsewhere.locator"
+        :disabled="busy"
+      />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
         :also-described-by="elsewhereNoteId(`${formId}-note`, elsewhere.note)"
@@ -261,7 +279,14 @@ async function remove(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
-      <ProjectSavedElsewhere :for-id="`${formId}-note`" field="note" :value="elsewhere.note" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.note"
+        :for-id="`${formId}-note`"
+        field="note"
+        :draft="draft.note"
+        :value="elsewhere.note"
+        :disabled="busy"
+      />
       <div class="prks-project-form__actions">
         <PrksButton icon="check" type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}

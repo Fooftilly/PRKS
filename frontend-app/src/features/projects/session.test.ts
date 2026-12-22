@@ -1498,10 +1498,73 @@ describe('Research Projects session', () => {
     await flush()
     const form = el.querySelector('[data-project-editor=overview]') as HTMLFormElement
     expect((form.querySelector('[data-field=title]') as HTMLInputElement).value).toBe('Mine')
-    expect(form.textContent).toContain('Saved in another place: Theirs')
+    const comparison = form.querySelector('[data-prks-elsewhere=title]')!
+    expect(comparison.textContent).toContain('Theirs')
+    expect(comparison.querySelector('input[type=radio]:checked')?.closest('label')?.textContent).toContain('My draft')
     form.dispatchEvent(new Event('submit'))
     await flush()
     expect(queue.last('SET_PROJECT_FIELDS')).toMatchObject({ base_revision: 5, payload: { fields: { title: 'Mine' } } })
+  })
+
+  it('keeps the draft until Save, skips fields kept as saved and returns to the draft on input', async () => {
+    let served = detail(4)
+    const { queue, el, tab } = await openDetail(() => served)
+    el.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!.click()
+    await flush()
+    const form = el.querySelector<HTMLFormElement>('[data-project-editor=overview]')!
+    const title = form.querySelector<HTMLInputElement>('[data-field=title]')!
+    const purpose = form.querySelector<HTMLTextAreaElement>('[data-field=purpose]')!
+    type(title, '')
+    type(purpose, 'Mine')
+    served = { ...detail(5, 'Other title'), purpose: '' }
+    await refreshProjects()
+    await flush()
+    const titleChoice = form.querySelector<HTMLInputElement>('[data-prks-elsewhere=title] input[value=saved]')!
+    const purposeChoice = form.querySelector<HTMLInputElement>('[data-prks-elsewhere=purpose] input[value=saved]')!
+    expect(form.textContent).toContain('Cleared in another place')
+    titleChoice.click()
+    purposeChoice.click()
+    await flush()
+    expect(title.required).toBe(false)
+    expect(purpose.value).toBe('Mine')
+    expect(queue.rows).toEqual([])
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+    type(purpose, 'Revised purpose')
+    await flush()
+    expect(titleChoice.checked).toBe(true)
+    expect(purposeChoice.checked).toBe(false)
+    form.dispatchEvent(new Event('submit'))
+    await flush()
+    const edit = queue.last('SET_PROJECT_FIELDS')
+    expect(edit.base_revision).toBe(5)
+    expect(edit.payload.fields).toEqual({ purpose: 'Revised purpose' })
+  })
+
+  it('shows the complete saved link note on request and never sends its preview', async () => {
+    let served = detail(4)
+    const { el, queue } = await openDetail(() => served)
+    const link = el.querySelector<HTMLElement>('[data-prks-project-link="RL-1"]')!
+    link.querySelector<HTMLButtonElement>('.prks-project-link__actions button')!.click()
+    await flush()
+    const form = link.querySelector('form')!
+    type(form.querySelector('textarea'), 'My comment')
+    type(form.querySelector('[id$="-locator"]'), 'p. 16')
+    const note = 'Saved text\n'.repeat(50) + '<img>'
+    served = { ...detail(5), links: [{ ...served.links[0], revision: 1, note }] }
+    await refreshProjects()
+    await flush()
+    const review = form.querySelector<HTMLElement>('[data-prks-elsewhere=note]')!
+    const expand = review.querySelector<HTMLButtonElement>('[aria-expanded=false]')!
+    expect(review.textContent).not.toContain('<img>')
+    expand.click()
+    await flush()
+    expect(review.textContent).toContain(note)
+    expect(review.querySelector('img')).toBeNull()
+    review.querySelector<HTMLInputElement>('input[value=saved]')!.click()
+    await flush()
+    form.dispatchEvent(new Event('submit'))
+    await flush()
+    expect(queue.last('SET_PROJECT_LINK_FIELDS').payload.fields).toEqual({ locator: 'p. 16' })
   })
 
   it('adds, moves and deletes questions in the queue, in the order the page shows', async () => {
