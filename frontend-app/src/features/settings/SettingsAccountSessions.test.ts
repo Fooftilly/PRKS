@@ -53,9 +53,13 @@ describe('SettingsAccountSessions', () => {
   it('keeps Enter scoped to the selected session after prompting for the password', async () => {
     const fetchMock = answers({ status: 200, body: { ended: 1, signed_out: false } })
     const wrapper = await mountPanel()
+    const status = wrapper.get('.prks-sr-only[role="status"]')
+    expect(status.text()).toBe('')
     await wrapper.findAll('#prks-account-sessions li')[1].get('button').trigger('click')
     expect(ends(fetchMock)).toEqual([])
     expect(wrapper.find('#prks-account-end-others').exists()).toBe(false)
+    expect(wrapper.get('.prks-sr-only[role="status"]').element).toBe(status.element)
+    expect(status.text()).toMatch(/^Sign out the session signed in /)
     await wrapper.get('#prks-account-sessions-current').setValue(CURRENT)
     await wrapper.get('#prks-account-sessions-form').trigger('submit')
     await flushPromises()

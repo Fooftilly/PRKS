@@ -53,6 +53,9 @@ const signingOut = ref(false)
 
 const selected = ref<string | null>(null)
 const selectedSession = computed(() => others.value.find((row) => row.id === selected.value))
+const selectedLabel = computed(() => selectedSession.value
+  ? t('settings.account.endOneLabel', { time: when(selectedSession.value.createdAt) })
+  : '')
 const passwordField = ref<HTMLInputElement | null>(null)
 let opening = 0
 
@@ -188,9 +191,7 @@ async function signOutHere(): Promise<void> {
       </ul>
       <p v-if="others.length === 0" class="prks-settings-hint">{{ t('settings.account.noOthers') }}</p>
       <form v-else id="prks-account-sessions-form" novalidate @submit.prevent="end(selected ?? 'others')">
-        <p v-if="selectedSession" class="prks-settings-hint" role="status">
-          {{ t('settings.account.endOneLabel', { time: when(selectedSession.createdAt) }) }}
-        </p>
+        <p v-if="selectedSession" class="prks-settings-hint">{{ selectedLabel }}</p>
         <PrksField :label="t('settings.account.sessionsPassword')" for-id="prks-account-sessions-current" :error="passwordError">
           <template #default="{ labelledBy, describedBy }">
             <input
@@ -226,5 +227,6 @@ async function signOutHere(): Promise<void> {
     </template>
     <PrksInlineMessage v-if="formError" tone="error" status>{{ formError }}</PrksInlineMessage>
     <PrksInlineMessage v-if="status" status>{{ status }}</PrksInlineMessage>
+    <p class="prks-sr-only" role="status">{{ selectedLabel }}</p>
   </section>
 </template>
