@@ -412,7 +412,7 @@ async function end(target: string | 'all'): Promise<void> {
           />
         </div>
         <div v-if="confirming?.userId === member.userId" :id="`prks-member-panel-${member.userId}`"
-          class="prks-members__confirm" role="group" :aria-label="named(t('settings.members.confirmLabel'), member)">
+          class="prks-members__confirm" role="group" data-prks-escape-scope :aria-label="named(t('settings.members.confirmLabel'), member)">
           <PrksChoiceGroup
             v-if="confirming.action === 'role'"
             :id="`prks-role-choices-${member.userId}`"
@@ -447,7 +447,7 @@ async function end(target: string | 'all'): Promise<void> {
             >
               {{ confirming.action === 'remove' ? t('settings.members.remove') : t('settings.members.disable') }}
             </PrksButton>
-            <PrksButton variant="secondary" data-prks-member-action="cancel" :disabled="busy !== null" @click="cancelPanel">
+            <PrksButton variant="secondary" data-prks-member-action="cancel" data-prks-escape-cancel :disabled="busy !== null" @click="cancelPanel">
               {{ t('settings.members.cancel') }}
             </PrksButton>
           </div>

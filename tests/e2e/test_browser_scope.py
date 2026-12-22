@@ -534,6 +534,18 @@ class BrowserScopeTests(unittest.TestCase):
         page.get_by_text("already holds a passkey for this account").wait_for(state="visible")
         self.assertEqual(passkeys.count(), 2)
 
+        # Escape closes an open rename or removal in the row and keeps Settings open.
+        for opener_name, inner in (("Rename Laptop", "#prks-account-passkeys input"),
+                                   ("Remove E2E", "#prks-account-passkeys [id^='prks-passkey-remove-confirm-']")):
+            opener = page.get_by_role("button", name=opener_name)
+            opener.click()
+            page.locator(inner).wait_for(state="visible")
+            page.keyboard.press("Escape")
+            page.locator(inner).wait_for(state="detached")
+            self.assertTrue(page.locator("#settings-modal").is_visible())
+            opener.wait_for(state="visible")
+            page.wait_for_function("name => document.activeElement?.getAttribute('aria-label') === name", arg=opener_name)
+
         step_ups = []
         page.on("response", lambda response: step_ups.append(response.status)
                 if response.url.endswith("/api/account/step-up") else None)

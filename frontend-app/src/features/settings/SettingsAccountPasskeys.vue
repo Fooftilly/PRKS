@@ -263,6 +263,7 @@ function replaceCodes(): void {
         <li v-for="key in passkeys" :key="key.id" class="prks-account-sessions__row" :data-passkey-id="key.id">
           <form
             v-if="renaming === key.id"
+            data-prks-escape-scope
             class="prks-account-sessions__facts"
             novalidate
             @submit.prevent="saveRename(key)"
@@ -291,7 +292,7 @@ function replaceCodes(): void {
               >
                 {{ t('settings.passkeys.save') }}
               </PrksButton>
-              <PrksButton variant="ghost" :disabled="locked" @click="closeRename(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
+              <PrksButton variant="ghost" data-prks-escape-cancel :disabled="locked" @click="closeRename(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
             </div>
           </form>
           <template v-else>
@@ -300,7 +301,7 @@ function replaceCodes(): void {
               <span>{{ t('settings.passkeys.addedAt', { time: when(key.createdAt) }) }}</span>
               <span class="prks-account-sessions__note">{{ t('settings.passkeys.lastUsedAt', { time: when(key.lastUsedAt) }) }}</span>
             </div>
-            <div v-if="confirmingRemove === key.id" class="prks-form-actions">
+            <div v-if="confirmingRemove === key.id" class="prks-form-actions" data-prks-escape-scope>
               <span>{{ t('settings.passkeys.removeConfirm', { name: key.name }) }}</span>
               <PrksButton
                 :id="`prks-passkey-remove-confirm-${key.id}`"
@@ -312,7 +313,7 @@ function replaceCodes(): void {
               >
                 {{ t('settings.passkeys.remove') }}
               </PrksButton>
-              <PrksButton variant="ghost" :disabled="locked" @click="closeRemove(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
+              <PrksButton variant="ghost" data-prks-escape-cancel :disabled="locked" @click="closeRemove(key)">{{ t('settings.passkeys.cancel') }}</PrksButton>
             </div>
             <div v-else class="prks-form-actions">
               <PrksButton
@@ -376,7 +377,7 @@ function replaceCodes(): void {
         <PrksButton id="prks-recovery-codes-saved" variant="primary" @click="closeCodes">{{ t('settings.passkeys.codesSaved') }}</PrksButton>
       </div>
     </template>
-    <div v-else-if="confirmingCodes" class="prks-form-actions">
+    <div v-else-if="confirmingCodes" class="prks-form-actions" data-prks-escape-scope>
       <span>{{ t('settings.passkeys.codesConfirm') }}</span>
       <PrksButton
         id="prks-recovery-codes-confirm"
@@ -388,7 +389,7 @@ function replaceCodes(): void {
       >
         {{ t('settings.passkeys.makeCodes') }}
       </PrksButton>
-      <PrksButton id="prks-recovery-codes-cancel" variant="ghost" :disabled="locked" @click="closeCodes">{{ t('settings.passkeys.cancel') }}</PrksButton>
+      <PrksButton id="prks-recovery-codes-cancel" variant="ghost" data-prks-escape-cancel :disabled="locked" @click="closeCodes">{{ t('settings.passkeys.cancel') }}</PrksButton>
     </div>
     <div v-else class="prks-form-actions">
       <PrksButton id="prks-recovery-codes-new" variant="secondary" :disabled="codesLocked" @click="openCodes">

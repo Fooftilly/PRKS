@@ -431,11 +431,12 @@ function prksDismissModalInnerEscapeLayer() {
     // this runs (#1036).
     const openPanel = modal.querySelector('.prks-doc-type-menu__panel:not(.hidden)');
     if (!openPanel) {
-        // Settings has a classic shell. Let the visible member panel handle
-        // cancellation and focus return before Escape closes the whole shell.
-        if (modal.id !== 'settings-modal') return false;
-        const cancel = modal.querySelector('[data-prks-member-action="cancel"]');
-        if (!cancel || !cancel.getClientRects().length) return false;
+        // An inline confirmation or edit inside a classic modal closes before the modal does.
+        const cancels = [...modal.querySelectorAll('[data-prks-escape-cancel]')]
+            .filter((el) => el.getClientRects().length);
+        const cancel = cancels.find((el) => el.closest('[data-prks-escape-scope]')?.contains(document.activeElement))
+            || cancels[0];
+        if (!cancel) return false;
         cancel.click();
         return true;
     }
