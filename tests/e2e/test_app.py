@@ -4741,6 +4741,9 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             v.dispatchEvent(new Event('resize'));
         }""", visible_height)
         page.wait_for_selector(".work-notes-pane[data-notes-keyboard]")
+        self._wait_caret_above_the_keyboard(page, visible_height)
+
+    def _wait_caret_above_the_keyboard(self, page, visible_height):
         page.wait_for_function("""height => {
             const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
             const caret = cm.cursorCoords(null, 'window');
@@ -4774,6 +4777,23 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.locator(".work-notes-pane .work-notes-dismiss").tap()
         page.wait_for_selector(".work-notes-pane:not([data-notes-keyboard])")
         drafts.get_by_role("button", name="Review").wait_for(state="visible")
+
+    def test_a_recovery_warning_that_arrives_while_typing_keeps_the_caret_shown(self):
+        _server, page, _collector = self._touch_work_page()
+        self._type_at_the_end_above_the_keyboard(page, {"width": 667, "height": 375}, 160)
+        warning = page.locator(".work-notes-pane [data-prks-role='editor-recovery-unprotected']")
+        self.assertEqual(warning.count(), 0)
+        # The pane's own state when a recovery write fails after the last keystroke.
+        page.evaluate("""() => {
+            const ctx = prksGetFocusedTabContext();
+            const workId = String(ctx.getEntity('work').id);
+            window.prksResearchNotesRecoveryView = () => ({
+                workId, drafts: 0, incomplete: 0, pendingSync: 'none', unprotected: 'quota',
+            });
+            window.prksVueUpdateResearchNotesRecovery(ctx);
+        }""")
+        warning.wait_for()
+        self._wait_caret_above_the_keyboard(page, 160)
 
     def test_an_annotation_conflict_waits_below_the_keyboard_frame(self):
         from backend.domain.annotations import annotation_commands
