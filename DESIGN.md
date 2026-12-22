@@ -958,7 +958,11 @@ An editor shows a refused Save or Delete in its own status region below its
 actions (`PrksEditStatus`), never in a modal alert. A `conflict` (another edit
 or delete got there first) is calm message text led by the `.prks-op-conflict`
 dot and “Conflict”. Any other refusal is danger text led by the danger dot and
-“Error”.
+“Error”. The Research Notes and Reminders save lines repaint their message from
+its catalog key, and that message already starts with “Not saved:”, so the dot
+alone leads it there: a conflict stays calm text after the conflict dot, and a
+refused or failed save is danger text after the danger dot. The Reminders
+line keeps Saved and Drafting in its quiet tertiary text.
 The region stays mounted as a polite live region and is cleared when the
 editor opens again or the next Save starts. The Person Group and Playlist
 editors use it. When Edit itself cannot open, the same line shows under the

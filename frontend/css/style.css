@@ -13489,8 +13489,8 @@ textarea[data-prks-autosize="1"] {
     max-width: 8rem;
     margin: 0;
     white-space: normal;
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
+    font-size: var(--text-2xs);
+    color: var(--text-tertiary);
 }
 
 /* Keep longer notices above the textarea, including when the keyboard is open. */
@@ -13498,14 +13498,32 @@ textarea[data-prks-autosize="1"] {
     grid-area: 2 / 1 / auto / -1;
     max-width: none;
     padding-block: var(--space-xs);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    line-height: var(--line-normal);
 }
 
-.prks-private-notes-card .prks-private-notes-status:is([data-i18n="notes.reminders.refused"], [data-i18n="notes.reminders.conflict"], [data-i18n="notes.reminders.failed"]),
-.document-view--work .work-editor-status:is([data-i18n="work.notes.conflict"], [data-i18n="work.notes.refused"]) {
+/* The message repaints from data-i18n on a language change, so its dot is drawn here. */
+.prks-private-notes-card .prks-private-notes-status:is([data-i18n="notes.reminders.refused"], [data-i18n="notes.reminders.conflict"], [data-i18n="notes.reminders.failed"])::before,
+.document-view--work .work-editor-status:is([data-i18n="work.notes.conflict"], [data-i18n="work.notes.refused"])::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-inline-end: var(--space-xs);
+    border-radius: var(--radius-round);
+    background: currentColor;
+    vertical-align: 0.05em;
+}
+
+.prks-private-notes-card .prks-private-notes-status[data-i18n="notes.reminders.conflict"]::before,
+.document-view--work .work-editor-status[data-i18n="work.notes.conflict"]::before {
+    background: var(--text-warning);
+}
+
+.prks-private-notes-card .prks-private-notes-status:is([data-i18n="notes.reminders.refused"], [data-i18n="notes.reminders.failed"]),
+.document-view--work .work-editor-status[data-i18n="work.notes.refused"] {
     color: var(--text-danger);
-    border-inline-start: 3px solid var(--danger);
-    padding-inline-start: var(--space-sm);
-    line-height: var(--line-normal);
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {

@@ -426,6 +426,27 @@ class DesignSystemContractTests(unittest.TestCase):
             css,
         )
 
+    def test_notes_save_lines_stay_quiet_and_mark_conflicts_calmly(self):
+        css = _read(_CSS)
+        quiet = _group(
+            r"\.prks-private-notes-card \.prks-private-notes-status \{([^}]*)\}", css, "Reminders save line"
+        )
+        self.assertIn("font-size: var(--text-2xs);", quiet)
+        self.assertIn("color: var(--text-tertiary);", quiet)
+        self.assertNotIn("3px solid var(--danger)", css[css.index(".prks-private-notes-card .prks-private-notes-status {"):])
+        danger = _group(
+            r"((?:[^{}]*notes\.reminders[^{}]*|[^{}]*work\.notes[^{}]*))\{\s*color: var\(--text-danger\);",
+            css,
+            "Notes refusal colour rule",
+        )
+        self.assertNotIn("conflict", danger)
+        self.assertRegex(
+            css,
+            r'\.prks-private-notes-status\[data-i18n="notes\.reminders\.conflict"\]::before,\s*'
+            r'\.document-view--work \.work-editor-status\[data-i18n="work\.notes\.conflict"\]::before \{\s*'
+            r"background: var\(--text-warning\);",
+        )
+
     def test_easymde_link_url_and_quote_text_meets_aa_contrast(self):
         css = _read(_CSS)
         rule = _group(
