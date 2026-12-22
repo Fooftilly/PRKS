@@ -18,6 +18,16 @@ describe('PrksDisclosureButton', () => {
     expect(button.text()).toBe('Filters')
   })
 
+  it('supports a ghost trigger for inline help', () => {
+    const wrapper = mount(PrksDisclosureButton, {
+      props: { expanded: false, variant: 'ghost' },
+      slots: { default: 'CSL help' },
+    })
+    const button = wrapper.get('button')
+    expect(button.classes()).toContain('prks-btn--ghost')
+    expect(button.classes()).not.toContain('prks-btn--secondary')
+  })
+
   it('reflects an open panel', () => {
     const wrapper = mount(PrksDisclosureButton, {
       props: { expanded: true, controls: 'graph-legend' },

@@ -2263,6 +2263,7 @@ export interface MessageParams {
   'settings.export.bibtex.hint': never
   'settings.export.bibtex.readFailed': never
   'settings.export.bibtex.reset': never
+  'settings.export.bibtex.resetShort': never
   'settings.export.bibtex.saveFailed': never
   'settings.export.bibtexSummary': { on: string | number; total: string | number }
   'settings.export.imported.confirmLabel': never
@@ -2274,6 +2275,7 @@ export interface MessageParams {
   'settings.export.imported.done': { title: string | number }
   'settings.export.imported.editor': never
   'settings.export.imported.fileLabel': never
+  'settings.export.imported.help': never
   'settings.export.imported.hint': { editor: string | number; repository: string | number }
   'settings.export.imported.import': never
   'settings.export.imported.importing': never
@@ -2281,6 +2283,7 @@ export interface MessageParams {
   'settings.export.imported.listFailed': never
   'settings.export.imported.notStored': { file: string | number }
   'settings.export.imported.notUtf8': never
+  'settings.export.imported.reload': never
   'settings.export.imported.repository': never
   'settings.export.imported.retry': never
   'settings.export.imported.tooLarge': never
