@@ -385,8 +385,8 @@ class DesignSystemContractTests(unittest.TestCase):
                 self.assertNotIn(accent, body, selector)
 
     def test_component_selected_rules_never_use_accent(self):
-        """A pressed, checked or current control in any component uses the shared quiet look."""
-        state = re.compile(r'aria-pressed="true"|aria-current|aria-selected="true"|:checked|is-active|is-selected')
+        """A pressed, checked, current or matched item in any component uses the shared quiet look."""
+        state = re.compile(r'aria-pressed="true"|aria-current|aria-selected="true"|:checked|is-active|is-selected|-hit\b|\.matched\b')
         loud = re.compile(r"var\(--accent(?:-soft|-text)?\)|inset 3px")
         for path in glob.glob(os.path.join(_PROJECT_DIR, "frontend-app", "src", "**", "*.vue"), recursive=True):
             for style in re.findall(r"<style[^>]*>(.*?)</style>", _read(path), re.S):
