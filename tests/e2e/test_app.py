@@ -27,6 +27,7 @@ from tests.e2e.fixtures import (
 from tests.e2e.harness import (
     AppServer,
     FixtureServer,
+    PageCollector,
     open_app_page,
     profile_e2e_phase,
     require_chromium,
@@ -4243,6 +4244,451 @@ class WorkDetailsPolishTests(_BrowserE2E):
         # for. They must not fail teardown's clean-browser check.
         collector.console_errors.clear()
         collector.failed_requests.clear()
+
+
+class ResearchNotesLayoutTests(_BrowserE2E):
+    def _open_notes(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1800, "height": 900})
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        # The 280 px notes column beside the PDF, as on a wide stacked desktop.
+        page.wait_for_selector(".work-workspace--side .CodeMirror")
+        page.wait_for_selector("[data-prks-role='work-notes-focus']")
+        return page
+
+    def test_notes_only_keeps_the_visible_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 120 }, (_, i) => 'Line ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.setCursor({ line: 79, ch: 0 });
+              cm.scrollTo(null, cm.heightAtLine(77, 'local'));
+            }"""
+        )
+        top = "() => { const cm = document.querySelector('.CodeMirror').CodeMirror; return cm.lineAtHeight(cm.getScrollInfo().top, 'local'); }"
+        self.assertEqual(page.evaluate(top), 77)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(page.evaluate(top), 77)
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.evaluate(top), 77)
+
+    def test_notes_only_round_trip_keeps_the_end_of_a_note_that_fits(self):
+        page = self._open_notes()
+        start = page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.focus();
+              cm.execCommand('goDocEnd');
+              return cm.getScrollInfo().top;
+            }"""
+        )
+        self.assertGreater(start, 0)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), 0)
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
+
+    def test_restoring_the_split_keeps_an_edit_in_a_later_paragraph_in_view(self):
+        page = self._open_notes()
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.scrollTo(null, 0);
+              cm.focus();
+              cm.setCursor({ line: 7, ch: 20 });
+              cm.replaceSelection('new text ');
+            }"""
+        )
+        caret_in_view = """() => {
+          const cm = document.querySelector('.CodeMirror').CodeMirror;
+          const { top, clientHeight } = cm.getScrollInfo();
+          const caret = cm.cursorCoords(null, 'local');
+          return caret.top >= top && caret.bottom <= top + clientHeight;
+        }"""
+        self.assertTrue(page.evaluate(caret_in_view))
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertTrue(page.evaluate(caret_in_view))
+
+    def test_a_round_trip_keeps_the_reading_position_above_an_idle_caret(self):
+        page = self._open_notes()
+        start = page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 10 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n'));
+              cm.setCursor({ line: 0, ch: 0 });
+              cm.scrollTo(null, cm.heightAtLine(6, 'local'));
+              return cm.getScrollInfo().top;
+            }"""
+        )
+        self.assertGreater(start, 0)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top"), start)
+
+    def test_a_round_trip_keeps_the_markdown_preview_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+            }"""
+        )
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        start = preview.evaluate("el => { el.scrollTop = el.scrollHeight; return el.scrollTop; }")
+        self.assertGreater(start, 0)
+        top_block = """el => {
+          const top = el.getBoundingClientRect().top;
+          return [...el.children].find(p => p.getBoundingClientRect().bottom > top + 1).textContent.split(' ').slice(0, 2).join(' ');
+        }"""
+        before = preview.evaluate(top_block)
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the wide preview fits the note")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), start)
+        self.assertEqual(preview.evaluate(top_block), before)
+
+    def test_leaving_notes_only_keeps_the_visible_list_item_in_preview(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const long = 'wrapped research note text '.repeat(10);
+              cm.setValue(Array.from({ length: 64 }, (_, i) => '- Item ' + (i + 1) + ' ' + (i < 12 ? long : 'short')).join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        preview.evaluate(
+            """el => {
+              const item = el.querySelectorAll('li')[14];
+              el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top;
+            }"""
+        )
+        top_item = """el => {
+          const top = el.getBoundingClientRect().top;
+          return [...el.querySelectorAll('li')].find(li => li.getBoundingClientRect().bottom > top + 1).textContent.split(' ').slice(0, 2).join(' ');
+        }"""
+        self.assertEqual(preview.evaluate(top_item), "Item 15")
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate(top_item), "Item 15")
+
+    def test_leaving_notes_only_keeps_the_opening_words_of_a_bullet_with_a_sublist(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const short = Array.from({ length: 40 }, (_, i) => '- Sibling ' + (i + 1));
+              cm.setValue(['- Opening ' + 'wrapped research note text '.repeat(17), '  - Child bullet', ...short].join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        hidden = preview.evaluate(
+            "el => el.getBoundingClientRect().top - el.querySelector('li').getBoundingClientRect().top"
+        )
+        self.assertLessEqual(hidden, 0, "the opening words of the first bullet stay in view")
+
+    def test_leaving_notes_only_keeps_the_visible_line_of_a_paragraph_with_line_breaks(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const long = 'wrapped research note text '.repeat(11);
+              cm.setValue(Array.from({ length: 78 }, (_, i) => 'Line ' + (i + 1) + ' ' + (i < 12 ? long : 'short')).join('\\n'));
+            }"""
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        line_top = """(el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const at = node.data.indexOf('Line 18 ');
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            return range.getClientRects()[0].top - el.getBoundingClientRect().top - el.clientTop;
+          }
+          return null;
+        }"""
+        self.assertEqual(preview.evaluate("el => el.querySelectorAll('p').length"), 1, "one paragraph with line breaks")
+        preview.evaluate("el => { el.scrollTop += (" + line_top + ")(el) - 6; }")
+        before = preview.evaluate(line_top)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertAlmostEqual(preview.evaluate(line_top), before, delta=1)
+
+    def test_leaving_notes_only_keeps_the_opening_of_a_long_table_cell(self):
+        self._keep_table_note_line(24, line=0, lines=lambda count: count > 1)
+
+    def test_leaving_notes_only_keeps_a_middle_line_of_a_long_table_cell(self):
+        # Three lines centre the page number on the second, so both start at the top edge.
+        # Each notes width wraps the cell differently; the line start must hold at every one.
+        self._keep_table_note_line(15, line=1, lines=lambda count: count == 3, gap=0, widths=8)
+
+    def test_leaving_notes_only_keeps_the_opening_of_a_table_row_that_fits_one_line(self):
+        self._keep_table_note_line(5, line=0, lines=lambda count: count == 1)
+
+    def _keep_table_note_line(self, repeat, line, lines, gap=4, widths=1):
+        page = self._open_notes()
+        page.evaluate(
+            """(repeat) => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const rows = Array.from({ length: 120 }, (_, i) => '| ' + (i + 1) + ' | ' +
+                (i === 33 ? 'Opening ' + 'of a longer research note '.repeat(repeat) : 'short') + ' |');
+              cm.setValue(['| Page | Note |', '| --- | --- |', ...rows].join('\\n'));
+            }""",
+            repeat,
+        )
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        self.assertEqual(preview.evaluate("el => el.querySelectorAll('td').length"), 240, "a two-column table")
+        note = """(el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.data.startsWith('Opening ')) return node;
+          }
+          return null;
+        }"""
+        char_top = """((el, offset) => {
+          const range = document.createRange();
+          range.setStart(NOTE, offset);
+          range.setEnd(NOTE, offset + 1);
+          return range.getClientRects()[0].top - el.getBoundingClientRect().top - el.clientTop;
+        })""".replace("NOTE", "(" + note + ")(el)")
+        starts = preview.evaluate(
+            "el => { const node = (" + note + ")(el); const top = " + char_top + "; const starts = [0];"
+            " for (let i = 1; i < node.length; i += 1) {"
+            "   if (top(el, i) > top(el, starts[starts.length - 1]) + 1) starts.push(i);"
+            " }"
+            " return starts; }"
+        )
+        self.assertTrue(lines(len(starts)), f"the note spans {len(starts)} lines in Notes only")
+        offset = starts[line]
+        top = "(el, offset) => " + char_top + "(el, offset)"
+        for width in range(widths):
+            if width:
+                page.locator(".work-split-handle").focus()
+                page.keyboard.press("Shift+ArrowLeft")
+                self._notes_only(page)
+            preview.evaluate("(el, offset) => { el.scrollTop += " + char_top + "(el, offset) - " + str(gap) + "; }", offset)
+            before = preview.evaluate(top, offset)
+            page.locator("[data-prks-role='work-notes-focus']").click()
+            page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+            self.assertAlmostEqual(preview.evaluate(top, offset), before, delta=1, msg=f"notes width step {width}")
+
+    def test_an_edit_between_round_trips_drops_the_kept_preview_passage(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'wrapped research note text '.repeat(14);
+              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+            }"""
+        )
+        button = page.locator(".work-notes-editor-wrap .editor-toolbar .preview")
+        button.click()
+        preview = page.locator(".work-notes-editor-wrap .editor-preview-active")
+        preview.wait_for()
+        preview.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+        self._notes_only(page)
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the wide preview fits the note")
+        button.click()
+        preview.wait_for(state="detached")
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              const words = 'inserted research note text '.repeat(14);
+              const added = Array.from({ length: 40 }, (_, i) => 'Inserted ' + (i + 1) + ' ' + words).join('\\n\\n');
+              cm.replaceRange(added + '\\n\\n', { line: 0, ch: 0 });
+              cm.setCursor({ line: 0, ch: 0 });
+              cm.scrollTo(null, 0);
+            }"""
+        )
+        button.click()
+        preview.wait_for()
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0)
+        page.locator("[data-prks-role='work-notes-focus']").click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(preview.evaluate("el => el.scrollTop"), 0, "the reader stays at the start of the edited note")
+
+    def _notes_only(self, page):
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        toggle.click()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+
+    def _assert_pdf_shown(self, page):
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertEqual(page.locator(".work-pdf-pane").evaluate("el => getComputedStyle(el).visibility"), "visible")
+
+    def test_following_a_pdf_link_from_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('Draft [[pdf:ann-1]]')")
+        self._notes_only(page)
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+        link = page.locator(".editor-preview-active a.wiki-link-pdf-ann")
+        link.wait_for()
+        page.evaluate(
+            """() => {
+              const runtime = window.prksGetFocusedTabContext().getResource('pdf');
+              runtime.annotationList = { allItems: [{ id: 'ann-1', pageIndex: 2 }], items: [] };
+              runtime.viewer.jumpToAnnotation = (id, page) => { window.__jumped = [id, page]; };
+            }"""
+        )
+        link.click()
+        self._assert_pdf_shown(page)
+        self.assertEqual(page.evaluate("() => window.__jumped"), ["ann-1", 2])
+        self.assertIn("[[pdf:ann-1]]", page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getValue()"))
+
+    def test_find_from_a_focused_tile_in_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        self._notes_only(page)
+        page.evaluate("""() => {
+            const tile = document.querySelector('[data-prks-role="pdf-viewer"]').closest('.prks-tile[data-prks-tab-id]');
+            document.activeElement.blur();
+            window.prksWorkspaceApplyRestoredFocus(tile.getAttribute('data-prks-tab-id'));
+        }""")
+        self.assertTrue(page.evaluate("() => document.activeElement.matches('.prks-tile')"))
+        page.keyboard.press("Control+f")
+        query = page.locator('[data-prks-role="pdf-viewer"] [data-prks-role="pdf-search-query"]')
+        query.wait_for(state="visible")
+        self._assert_pdf_shown(page)
+        self.assertTrue(query.evaluate("el => el === document.activeElement"))
+
+    def test_going_to_a_passage_page_from_notes_only_shows_the_pdf(self):
+        page = self._open_notes()
+        self._notes_only(page)
+        shown = page.evaluate(
+            """() => {
+              const ctx = window.prksGetFocusedTabContext();
+              const runtime = ctx.getResource('pdf');
+              const assetId = /\\/api\\/assets\\/(AS-[0-9A-Za-z-]+)\\/content/.exec(runtime.viewerFilePath)[1];
+              runtime.passageSource = { asset_id: assetId, source_sha256: 'sha' };
+              runtime.viewer.goToPage = (n) => { window.__page = n; };
+              return window.prksShowWorkPdfPage(ctx.tabId, ctx.generation, runtime.workId, assetId, 1, { source_sha256: 'sha' });
+            }"""
+        )
+        self.assertTrue(shown)
+        self._assert_pdf_shown(page)
+        self.assertEqual(page.evaluate("() => window.__page"), 2)
+
+    def test_a_narrow_notes_pane_keeps_its_controls_and_status_inside(self):
+        page = self._open_notes()
+        handle = page.locator(".work-split-handle")
+        handle.focus()
+        for _ in range(5):
+            page.keyboard.press("ArrowRight")
+        page.evaluate(
+            """() => {
+              document.querySelector('[data-prks-role="editor-status"]').textContent = 'Drafting\u2026';
+              const sync = document.querySelector('[data-prks-role="annotation-sync-status"]');
+              sync.classList.remove('work-annotation-sync-status--hidden');
+              sync.textContent = 'Saved';
+            }"""
+        )
+        overflow = page.evaluate(
+            """() => {
+              const pane = document.querySelector('.work-notes-pane').getBoundingClientRect();
+              const parts = document.querySelectorAll('.work-notes-pane-header > *, .work-notes-pane-header-actions > *');
+              return { width: pane.width, outside: [...parts].filter(el => {
+                const r = el.getBoundingClientRect();
+                return r.width && (r.right > pane.right + 0.5 || r.left < pane.left - 0.5);
+              }).map(el => el.className || el.dataset.prksRole) };
+            }"""
+        )
+        self.assertLessEqual(overflow["width"], 240, overflow)
+        self.assertEqual(overflow["outside"], [], overflow)
+
+    def _open_touch_drawer(self, viewport):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = require(_BROWSER, "browser").new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        page.set_viewport_size(viewport)
+        page.wait_for_selector(".work-workspace--notes-drawer")
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.wait_for_selector(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) [data-prks-role='work-notes-focus']")
+        return page
+
+    def test_an_open_pdf_zoom_menu_reaches_over_the_notes_drawer(self):
+        page = self._open_touch_drawer({"width": 820, "height": 600})
+        zoom = page.locator(".prks-pdf-toolbar [aria-haspopup='menu'][aria-expanded]").filter(has=page.locator(".prks-pdf-toolbar__zoom-pct"))
+        zoom.tap()
+        preset = page.locator(".prks-pdf-toolbar__menu [role='menuitem']", has_text="200%")
+        self.assertTrue(preset.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            const notes = document.querySelector('.work-notes-pane').getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.bottom > notes.top && el.contains(hit);
+        }"""))
+        preset.tap()
+        page.wait_for_function("() => document.querySelector('.prks-pdf-toolbar__zoom-pct').textContent.trim() === '200%'")
+        self.assertEqual(page.locator("[data-prks-role='work-notes-focus']").get_attribute("data-writing"), "false")
+        self.assertEqual(page.locator(".work-pdf-pane").evaluate("el => getComputedStyle(el).visibility"), "visible")
+
+    def test_a_short_landscape_drawer_keeps_notes_only_tappable(self):
+        page = self._open_touch_drawer({"width": 320, "height": 568})
+        page.set_viewport_size({"width": 568, "height": 320})
+        toggle = page.locator("[data-prks-role='work-notes-focus']")
+        centre_hits = """el => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return !!hit && el.contains(hit);
+        }"""
+        page.wait_for_function(f"() => ({centre_hits})(document.querySelector(\"[data-prks-role='work-notes-focus']\"))")
+        toggle.tap()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='true']")
+        self.assertTrue(toggle.evaluate(centre_hits))
+        toggle.tap()
+        page.wait_for_selector("[data-prks-role='work-notes-focus'][data-writing='false']")
+        self.assertTrue(toggle.evaluate(centre_hits))
 
 
 class PeopleSearchEmptyRoleTests(_BrowserE2E):
@@ -17562,6 +18008,36 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             }""",
             arg=work_id,
         )
+
+    def test_new_file_destination_stays_above_the_phone_keyboard(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.locator("#prks-ribbon-new-file").click()
+        self._wait_work_modal_uncategorized(page)
+        page.locator("#work-folder-search").fill("unc")
+        page.wait_for_selector("#folder-results.is-open .result-item")
+        try:
+            page.evaluate("""() => {
+                const v = window.visualViewport;
+                Object.defineProperty(v, 'height', {value: 420, configurable: true});
+                Object.defineProperty(v, 'offsetTop', {value: 52, configurable: true});
+                v.dispatchEvent(new Event('resize'));
+                v.dispatchEvent(new Event('scroll'));
+            }""")
+            page.wait_for_function("""() => {
+                const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                const body = rect('#work-modal .modal-body--scroll');
+                const first = rect('#folder-results .result-item');
+                return rect('#work-modal').top >= 52 && rect('#save-work-btn').bottom <= 472
+                    && rect('#work-folder-search').top >= body.top && first.height > 0
+                    && first.bottom <= body.bottom;
+            }""")
+        finally:
+            page.evaluate("""() => {
+                delete window.visualViewport.height;
+                delete window.visualViewport.offsetTop;
+                window.visualViewport.dispatchEvent(new Event('resize'));
+            }""")
 
     def test_default_folder_visible_destination_matches_stored_destination(self):
         _server, page, _collector = self._start_app()
