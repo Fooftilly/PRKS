@@ -7,6 +7,7 @@ entry point that applies these selections to a real Chromium run.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
@@ -179,6 +180,8 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_app.WorkspaceTilingTests",
             "tests.e2e.test_app.MainSecondaryDividerTests",
+            "tests.e2e.test_app.DirtyNavigationGuardTests.test_two_dirty_people_focus_without_prompt_and_hide_rejects_atomically",
+            "tests.e2e.test_browse_offline.BrowseOfflineTests.test_progress_shortcuts_follow_main_pane_width",
         ),
     },
     "workspace-drag": {
@@ -201,6 +204,9 @@ FEATURES = {
             "tests.e2e.test_app.ResearchGraphChromeTests",
             "tests.e2e.test_app.ResearchGraphSplitWorkspaceTests",
             "tests.e2e.test_research_graph_offline",
+            "tests.e2e.test_offline.OfflineArgumentTests.test_argument_graph_action_navigates_to_uncached_graph_offline",
+            "tests.e2e.test_offline.OfflinePositionTests.test_position_graph_action_navigates_to_uncached_graph_offline",
+            "tests.e2e.test_offline.OfflinePeopleMutationTests.test_person_graph_action_navigates_to_uncached_graph_offline",
         ),
     },
     "concepts": {
@@ -211,6 +217,8 @@ FEATURES = {
             "tests.e2e.test_concepts_durable",
             "tests.e2e.test_concepts_route_surface",
             "tests.e2e.test_offline.OfflineConceptTests",
+            "tests.e2e.test_offline.OfflineFoundationTests.test_offline_research_notes_toolbar_and_pickers_stay_live",
+            "tests.e2e.test_app.WorkspaceTabsTests.test_delayed_secondary_concept_mutation_refreshes_owner_not_main",
         ),
     },
     "positions": {
@@ -219,6 +227,8 @@ FEATURES = {
             "tests.e2e.test_positions_durable",
             "tests.e2e.test_positions_route_surface",
             "tests.e2e.test_offline.OfflinePositionTests",
+            "tests.e2e.test_app.ResearchIndexAndDetailPolishTests",
+            "tests.e2e.test_offline.OfflineFoundationTests.test_offline_research_notes_toolbar_and_pickers_stay_live",
         ),
     },
     "arguments": {
@@ -228,8 +238,8 @@ FEATURES = {
             "tests.e2e.test_arguments_route_surface",
             "tests.e2e.test_offline.OfflineArgumentTests",
             "tests.e2e.test_offline.OfflineArgumentCoherenceTests",
-            "tests.e2e.test_app.ResearchIndexAndDetailPolishTests.test_argument_index_search_respects_kind_filter",
-            "tests.e2e.test_app.ResearchIndexAndDetailPolishTests.test_argument_filtered_search_empty_is_kind_aware",
+            "tests.e2e.test_app.ResearchIndexAndDetailPolishTests",
+            "tests.e2e.test_offline.OfflineFoundationTests.test_offline_research_notes_toolbar_and_pickers_stay_live",
         ),
     },
     "people": {
@@ -400,6 +410,16 @@ FEATURES = {
             "tests.e2e.test_browser_scope",
             "tests.e2e.test_editor_recovery_store",
             "tests.e2e.test_library_epoch",
+        ),
+    },
+    "coherence": {
+        "description": "A change in one domain refreshes or keeps the cached pages of the others",
+        "selectors": (
+            "tests.e2e.test_offline.OfflineConceptTests",
+            "tests.e2e.test_offline.OfflineArgumentCoherenceTests",
+            "tests.e2e.test_offline.OfflinePeopleCoherenceTests",
+            "tests.e2e.test_playlists_offline",
+            "tests.e2e.test_research_graph_offline",
         ),
     },
     "sync": {
@@ -620,7 +640,7 @@ AFFECTED_RULES = (
             "frontend/js/components/positions.js",
             "frontend/js/position-state.js",
         ),
-        "features": ("positions", "graph"),
+        "features": ("positions", "concepts", "arguments", "graph"),
     },
     {
         "name": "arguments",
@@ -628,7 +648,7 @@ AFFECTED_RULES = (
             "frontend/js/components/arguments.js",
             "frontend/js/argument-state.js",
         ),
-        "features": ("arguments", "graph"),
+        "features": ("arguments", "concepts", "positions", "graph"),
     },
     {
         "name": "person-groups",
@@ -637,7 +657,7 @@ AFFECTED_RULES = (
             "frontend/js/person-group-state.js",
             "backend/domain/people/group_rules.py",
         ),
-        "features": ("person-groups", "people"),
+        "features": ("person-groups", "people", "tabs", "coherence"),
     },
     {
         "name": "people",
@@ -652,7 +672,17 @@ AFFECTED_RULES = (
             "backend/domain/people/person_metadata_rules.py",
             "backend/domain/people/role_rules.py",
         ),
-        "features": ("people", "person-groups"),
+        "features": (
+            "people",
+            "person-groups",
+            "graph",
+            "projects",
+            "modals",
+            "work-create",
+            "tiling",
+            "tabs",
+            "coherence",
+        ),
     },
     {
         "name": "notes",
@@ -664,7 +694,7 @@ AFFECTED_RULES = (
             "frontend-app/scripts/build-note-save.mjs",
             "backend/domain/works/note_rules.py",
         ),
-        "features": ("notes", "tabs", "journey"),
+        "features": ("notes", "tabs", "journey", "postgres-library"),
     },
     {
         "name": "pdf-annotations",
@@ -685,7 +715,18 @@ AFFECTED_RULES = (
             "backend/api/annotations.py",
             "backend/domain/annotations/**",
         ),
-        "features": ("pdf-annotations", "pdf-viewer", "passages", "notes", "journey", "postgres-library"),
+        "features": (
+            "pdf-annotations",
+            "pdf-viewer",
+            "passages",
+            "notes",
+            "journey",
+            "postgres-library",
+            "tiling",
+            "tabs",
+            "sync",
+            "coherence",
+        ),
         "note": "PDF annotation durable family + materialization + viewer bridge",
     },
     {
@@ -699,7 +740,16 @@ AFFECTED_RULES = (
             "backend/pdf/pdf_page_labels.py",
             "backend/api/page_labels.py",
         ),
-        "features": ("pdf-viewer", "passages", "offline", "notes", "tiling", "postgres-library"),
+        "features": (
+            "pdf-viewer",
+            "pdf-annotations",
+            "passages",
+            "offline",
+            "notes",
+            "tiling",
+            "journey",
+            "postgres-library",
+        ),
     },
     {
         "name": "passages",
@@ -719,7 +769,17 @@ AFFECTED_RULES = (
             "backend/api/passages.py",
             "backend/sync/handlers/passage.py",
         ),
-        "features": ("passages", "offline", "notes", "playlists", "folders"),
+        "features": (
+            "passages",
+            "pdf-viewer",
+            "offline",
+            "notes",
+            "playlists",
+            "folders",
+            "sync",
+            "postgres-library",
+            "coherence",
+        ),
     },
     {
         "name": "work-metadata",
@@ -733,7 +793,13 @@ AFFECTED_RULES = (
     },
     {
         "name": "work-detail-host",
-        "paths": ("frontend/js/components/works.js",),
+        "paths": (
+            "frontend/js/components/works.js",
+            "frontend-app/src/features/work/WorkMainSurface.vue",
+            "frontend-app/src/features/work/WorkDetailRoute.vue",
+            "frontend-app/src/features/work/detail-lifecycle.ts",
+            "frontend-app/src/features/work/main-surface.ts",
+        ),
         "features": ("work-detail",),
         "ci_mode": "full",
         "note": "Hosts the panels of every feature on a Work (CI: full)",
@@ -743,13 +809,9 @@ AFFECTED_RULES = (
         "paths": (
             "frontend-app/src/features/work/video-embed.ts",
             "frontend-app/src/features/work/WorkVideoPane.vue",
-            "frontend-app/src/features/work/WorkMainSurface.vue",
-            "frontend-app/src/features/work/WorkDetailRoute.vue",
-            "frontend-app/src/features/work/detail-lifecycle.ts",
-            "frontend-app/src/features/work/main-surface.ts",
         ),
-        "features": ("work-detail",),
-        "note": "Core Work-detail UI → metadata/people/notes/PDF/sync coverage",
+        "features": ("work-detail", "playlists", "work-create"),
+        "note": "The video pane → Work detail, and the Playlists that play videos",
     },
     {
         "name": "workspace-tabs",
@@ -792,7 +854,7 @@ AFFECTED_RULES = (
             "frontend/js/workspace-tree.js",
             "frontend/js/workspace-split.js",
         ),
-        "features": ("tiling", "tabs", "workspace-drag", "workspace-persistence"),
+        "features": ("tiling", "tabs", "workspace-drag", "workspace-persistence", "work-detail"),
     },
     {
         "name": "workspace-overview",
@@ -825,7 +887,16 @@ AFFECTED_RULES = (
             "backend/domain/organization/folder_rules.py",
             "backend/domain/organization/folder_tag_rules.py",
         ),
-        "features": ("folders", "browse", "modals"),
+        "features": (
+            "folders",
+            "browse",
+            "modals",
+            "work-create",
+            "postgres-library",
+            "journey",
+            "offline",
+            "coherence",
+        ),
     },
     {
         "name": "playlists",
@@ -834,7 +905,7 @@ AFFECTED_RULES = (
             "frontend/js/playlist-state.js",
             "backend/domain/organization/playlist_rules.py",
         ),
-        "features": ("playlists", "tabs"),
+        "features": ("playlists", "tabs", "tiling", "sync", "browse", "coherence"),
     },
     {
         "name": "browse",
@@ -844,7 +915,16 @@ AFFECTED_RULES = (
             "frontend/js/components/work-cards.js",
             "frontend/js/search-query-codec.js",
         ),
-        "features": ("browse",),
+        "features": (
+            "browse",
+            "tiling",
+            "tabs",
+            "workspace-persistence",
+            "projects",
+            "playlists",
+            "folders",
+            "sync",
+        ),
     },
     # Progress Vue production files only. Shared Vue bootstrap, query client,
     # transport, and src/components stay unmapped (CI full). Stories under
@@ -858,7 +938,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("browse",),
+        "features": ("browse", "work-detail"),
         "note": "Vue Progress route (#248) → browse. Stories stay catalog-only. Shared Vue infrastructure stays unmapped.",
     },
     {
@@ -873,7 +953,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("browse",),
+        "features": ("browse", "journey"),
         "note": "Vue Search + Saved View detail (#302 R2) → browse. Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -904,7 +984,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("browse",),
+        "features": ("browse", "playlists", "folders", "sync"),
         "note": "Vue File types index/detail (#302 R3) → browse. Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -994,7 +1074,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("positions", "arguments"),
+        "features": ("positions", "concepts", "arguments", "graph"),
         "note": "Vue Positions index/detail (#266) → positions. Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -1006,7 +1086,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("arguments",),
+        "features": ("arguments", "concepts", "positions", "graph"),
         "note": "Vue Arguments index/detail (#269) → arguments. Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -1018,7 +1098,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("playlists", "tabs"),
+        "features": ("playlists", "tabs", "tiling", "sync", "browse", "coherence"),
         "note": "Vue Playlists index/detail (#276) → playlists. Shared route-surface stays unmapped (CI full).",
     },
     {
@@ -1084,7 +1164,7 @@ AFFECTED_RULES = (
             "frontend-app/**/*.stories.vue",
             "frontend-app/**/*.stories.js",
         ),
-        "features": ("settings",),
+        "features": ("settings", "notes", "offline", "postgres-library"),
         "note": "Vue performance diagnostics feature files (#232) → settings. Stories stay on storybook-catalog. Shared Vue transport and query client stay unmapped.",
     },
     {
@@ -1113,7 +1193,16 @@ AFFECTED_RULES = (
             "backend/domain/works/lifecycle_rules.py",
             "backend/work_deletion.py",
         ),
-        "features": ("offline", "folders", "sync", "notes", "postgres-library"),
+        "features": (
+            "offline",
+            "folders",
+            "sync",
+            "notes",
+            "postgres-library",
+            "work-create",
+            "arguments",
+            "coherence",
+        ),
         "note": "CREATE/DELETE_WORK lifecycle and its draft, merge and recovery cleanup",
     },
     {
@@ -1128,7 +1217,17 @@ AFFECTED_RULES = (
             "backend/domain/works/source_rules.py",
             "backend/domain/organization/tag_rules.py",
         ),
-        "features": ("sync", "offline", "folders"),
+        "features": (
+            "sync",
+            "offline",
+            "folders",
+            "work-detail",
+            "work-create",
+            "playlists",
+            "browse",
+            "journey",
+            "coherence",
+        ),
     },
     {
         "name": "work-create",
@@ -1343,16 +1442,16 @@ def _path_matches(rel: str, pattern: str) -> bool:
     rel = _posix(rel)
     pattern = _posix(pattern)
     if "**" in pattern:
-        # Path.match supports ** from Python 3.12; also allow prefix forms.
+        if pattern.endswith("/**"):
+            # Path.match reads a trailing ** as one component.
+            prefix = pattern[:-3].split("/")
+            parts = rel.split("/")
+            return len(parts) >= len(prefix) and all(map(fnmatch.fnmatchcase, parts, prefix))
         try:
             if Path(rel).match(pattern):
                 return True
         except ValueError:
             pass
-        # Fallback: simple ** → substring directory match
-        if pattern.endswith("/**"):
-            prefix = pattern[:-3]
-            return rel == prefix or rel.startswith(prefix + "/")
         if "/**/" in pattern:
             left, right = pattern.split("/**/", 1)
             return rel.startswith(left + "/") and Path(rel).match("*/" + right)

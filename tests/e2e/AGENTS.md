@@ -304,7 +304,9 @@ recovery and workspace runtimes, the Work page host, the shell) runs full: a
 skipped, except the generated message types, which hold no JavaScript. The
 stylesheet (`frontend/css/**`) runs full. A message file runs full unless only
 one feature uses its messages. A file that other features' pages import must
-select those features or run full. The nightly master CI runs
+select those features or run full. A rule also names the features whose tests drive the
+file from another page, for example `coherence` for a change that refreshes other
+domains' cached pages. The nightly master CI runs
 the full suite, so it catches a cross-feature regression that a pull request's
 affected run did not select. Every browser test must belong to a feature in
 `FEATURES`. Local `--affected` uses the same mapping.

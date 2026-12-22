@@ -487,7 +487,7 @@ class AffectedMappingTests(unittest.TestCase):
         source = "frontend-app/src/features/performance-diagnostics/usePerformanceDiagnostics.ts"
         plan = policy.plan_ci_e2e([source])
         self.assertEqual(plan["mode"], "affected")
-        self.assertEqual(plan["features"], ["settings", "smoke"])
+        self.assertEqual(plan["features"], ["settings", "notes", "offline", "postgres-library", "smoke"])
         worker = policy.plan_ci_e2e([source, "frontend/sw.source.js"])
         self.assertEqual(worker["mode"], "full")
         self.assertIn("shared-frontend-core", worker["reason"])
@@ -509,11 +509,11 @@ class AffectedMappingTests(unittest.TestCase):
                 rule, feats, skip, _note = policy.match_affected_path(path)
                 self.assertEqual(rule, "settings-performance-diagnostics")
                 self.assertFalse(skip)
-                self.assertEqual(feats, ("settings",))
+                self.assertEqual(feats, ("settings", "notes", "offline", "postgres-library"))
                 plan = policy.plan_ci_e2e([path])
                 self.assertEqual(plan["mode"], "affected")
                 # Affected CI always unions smoke. The path rule itself does not.
-                self.assertEqual(plan["features"], ["settings", "smoke"])
+                self.assertEqual(plan["features"], ["settings", "notes", "offline", "postgres-library", "smoke"])
 
     def test_progress_vue_maps_to_browse(self):
         paths = (
@@ -527,10 +527,10 @@ class AffectedMappingTests(unittest.TestCase):
                 rule, feats, skip, _note = policy.match_affected_path(path)
                 self.assertEqual(rule, "progress-vue")
                 self.assertFalse(skip)
-                self.assertEqual(feats, ("browse",))
+                self.assertEqual(feats, ("browse", "work-detail"))
                 plan = policy.plan_ci_e2e([path])
                 self.assertEqual(plan["mode"], "affected")
-                self.assertEqual(plan["features"], ["browse", "smoke"])
+                self.assertEqual(plan["features"], ["browse", "work-detail", "smoke"])
 
         source = "frontend-app/src/features/progress/ProgressView.vue"
         story_paths = (
@@ -545,7 +545,7 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(feats, ())
         with_story = policy.plan_ci_e2e([source, story_paths[0]])
         self.assertEqual(with_story["mode"], "affected")
-        self.assertEqual(with_story["features"], ["browse", "smoke"])
+        self.assertEqual(with_story["features"], ["browse", "work-detail", "smoke"])
 
         button = "frontend-app/src/components/PrksButton.vue"
         self.assertEqual(policy.match_affected_path(button)[0], "unmapped-production")
@@ -583,7 +583,7 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertEqual(policy.plan_ci_e2e([progress, production[0]])["mode"], "full")
         progress_only = policy.plan_ci_e2e([progress])
         self.assertEqual(progress_only["mode"], "affected")
-        self.assertEqual(progress_only["features"], ["browse", "smoke"])
+        self.assertEqual(progress_only["features"], ["browse", "work-detail", "smoke"])
 
         module = "tests/e2e/test_progress_route_surface.py"
         module_rule, module_feats, module_skip, _note = policy.match_affected_path(module)
@@ -699,7 +699,7 @@ class AffectedMappingTests(unittest.TestCase):
         # Beside production source the source's own rule decides.
         source = "frontend-app/src/features/progress/ProgressView.vue"
         test = "frontend-app/src/features/progress/ProgressView.test.ts"
-        self.assertEqual(policy.plan_ci_e2e([source, test])["features"], ["browse", "smoke"])
+        self.assertEqual(policy.plan_ci_e2e([source, test])["features"], ["browse", "work-detail", "smoke"])
         # Names Vitest does not run, helpers, and test-like names elsewhere keep the ordinary rules.
         for path in (
             "frontend-app/src/features/progress/progress.spec.ts",
@@ -762,7 +762,7 @@ class AffectedMappingTests(unittest.TestCase):
             "frontend-app/.storybook/main.ts",
         ])
         self.assertEqual(feature_with_catalog["mode"], "affected")
-        self.assertEqual(feature_with_catalog["features"], ["settings", "smoke"])
+        self.assertEqual(feature_with_catalog["features"], ["settings", "notes", "offline", "postgres-library", "smoke"])
         shared_primitive = policy.plan_ci_e2e([
             "frontend-app/src/features/performance-diagnostics/PerformanceDiagnostics.vue",
             button,
@@ -793,13 +793,13 @@ class AffectedMappingTests(unittest.TestCase):
         rule, feats, skip, _note = policy.match_affected_path(production)
         self.assertEqual(rule, "settings-performance-diagnostics")
         self.assertFalse(skip)
-        self.assertEqual(feats, ("settings",))
+        self.assertEqual(feats, ("settings", "notes", "offline", "postgres-library"))
         with_story = policy.plan_ci_e2e([
             production,
             story,
         ])
         self.assertEqual(with_story["mode"], "affected")
-        self.assertEqual(with_story["features"], ["settings", "smoke"])
+        self.assertEqual(with_story["features"], ["settings", "notes", "offline", "postgres-library", "smoke"])
 
     def test_shared_core_is_broad(self):
         _rule, feats, skip, _note = policy.match_affected_path("frontend/js/app.js")
@@ -865,20 +865,25 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertNotEqual((stale_rule, stale_feats, stale_skip), (rule, feats, skip))
 
     def test_domain_sync_files_map_to_feature_groups(self):
-        pdf_features = ("pdf-annotations", "pdf-viewer", "passages", "notes", "journey", "postgres-library")
+        pdf_features = ("pdf-annotations", "pdf-viewer", "passages", "notes", "journey", "postgres-library",
+                        "tiling", "tabs", "sync", "coherence")
         cases = (
             ("backend/domain/research/concept_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
-            ("backend/domain/organization/folder_rules.py", "folders", ("folders", "browse", "modals")),
-            ("backend/domain/people/person_rules.py", "people", ("people", "person-groups")),
+            ("backend/domain/organization/folder_rules.py", "folders",
+             ("folders", "browse", "modals", "work-create", "postgres-library", "journey", "offline", "coherence")),
+            ("backend/domain/people/person_rules.py", "people",
+             ("people", "person-groups", "graph", "projects", "modals", "work-create", "tiling", "tabs", "coherence")),
             ("backend/domain/research/argument_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
             ("backend/domain/research/position_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
-            ("backend/domain/organization/playlist_rules.py", "playlists", ("playlists", "tabs")),
-            ("backend/domain/works/note_rules.py", "notes", ("notes", "tabs", "journey")),
+            ("backend/domain/organization/playlist_rules.py", "playlists",
+             ("playlists", "tabs", "tiling", "sync", "browse", "coherence")),
+            ("backend/domain/works/note_rules.py", "notes", ("notes", "tabs", "journey", "postgres-library")),
             ("backend/pdf/pdf_annotations.py", "pdf-annotations", pdf_features),
             ("backend/domain/annotations/rules.py", "pdf-annotations", pdf_features),
             ("backend/domain/works/lifecycle_rules.py", "work-lifecycle",
-             ("offline", "folders", "sync", "notes", "postgres-library")),
-            ("backend/domain/organization/work_tag_rules.py", "sync-families", ("sync", "offline", "folders")),
+             ("offline", "folders", "sync", "notes", "postgres-library", "work-create", "arguments", "coherence")),
+            ("backend/domain/organization/work_tag_rules.py", "sync-families",
+             ("sync", "offline", "folders", "work-detail", "work-create", "playlists", "browse", "journey", "coherence")),
         )
         for path, rule_name, expected in cases:
             with self.subTest(path=path):
@@ -936,6 +941,59 @@ class AffectedMappingTests(unittest.TestCase):
                             missed.append((path, user, sorted(features)))
         self.assertGreater(checked, 500)
         self.assertEqual(missed, [])
+
+    def _discovered_ids(self) -> list[str]:
+        ids = []
+        for path in sorted(Path(_PROJECT_DIR, "tests", "e2e").glob("test_*.py")):
+            for node in ast.parse(path.read_text(encoding="utf-8"), filename=str(path)).body:
+                if isinstance(node, ast.ClassDef):
+                    ids += [f"tests.e2e.{path.stem}.{node.name}.{item.name}" for item in node.body
+                            if isinstance(item, ast.FunctionDef) and item.name.startswith("test")]
+        return ids
+
+    def test_a_file_selects_the_tests_of_other_features_that_drive_it(self):
+        research = "tests.e2e.test_app.ResearchIndexAndDetailPolishTests"
+        journey = ("tests.e2e.test_research_journey.ResearchJourneyTests"
+                   ".test_upload_import_file_tag_annotate_note_search_cite_and_export")
+        coherence = "tests.e2e.test_offline.OfflineArgumentCoherenceTests"
+        graph = "tests.e2e.test_research_graph_offline.ResearchGraphOfflineTests"
+        cases = (
+            ("frontend-app/src/features/positions/PositionsIndexRoute.vue",
+             f"{research}.test_clear_search_across_indexes_targets_current_input"),
+            ("frontend-app/src/features/arguments/ArgumentsIndexRoute.vue",
+             f"{research}.test_clear_search_across_indexes_targets_current_input"),
+            ("frontend/js/work-role-editor.js", f"{graph}.test_real_role_ui_author_and_reviewer_boundaries"),
+            ("frontend/js/work-role-editor.js", f"{coherence}.test_author_role_changes_invalidate_arguments"),
+            ("frontend/js/work-tag-editor.js", journey),
+            ("frontend-app/src/features/search/SearchRoute.vue", journey),
+            ("frontend/js/folder-state.js", journey),
+            ("frontend/js/components/playlists.js",
+             f"{coherence}.test_playlist_inline_work_rename_invalidates_arguments"),
+            ("frontend/js/work-lifecycle-state.js", f"{graph}.test_work_delete_invalidates_the_graph"),
+            ("frontend-app/src/features/work/WorkVideoPane.vue",
+             "tests.e2e.test_app.WorkCreateWorkflowTests.test_video_valid_watch_and_short_urls_accepted"),
+        )
+        ids = self._discovered_ids()
+        for path, test in cases:
+            with self.subTest(path=path, test=test):
+                plan = policy.plan_ci_e2e([path])
+                self.assertEqual(plan["mode"], "affected")
+                self.assertIn(test, policy.select_features(ids, plan["features"]))
+
+    def test_the_work_page_host_runs_full(self):
+        for name in ("WorkMainSurface.vue", "WorkDetailRoute.vue", "detail-lifecycle.ts", "main-surface.ts"):
+            with self.subTest(name):
+                path = f"frontend-app/src/features/work/{name}"
+                self.assertTrue(Path(_PROJECT_DIR, path).is_file())
+                self.assertEqual(policy.plan_ci_e2e([path])["mode"], "full")
+
+    def test_a_vendor_file_at_any_depth_runs_full(self):
+        for path in ("tools/pdf-viewer/src/viewer.tsx", "tools/pdf-viewer/src/annotations/model.ts",
+                     "tools/pdf-viewer/scripts/checks/guard.mjs", "tools/research-graph/src/a/b/c.ts"):
+            with self.subTest(path):
+                self.assertEqual(policy.plan_ci_e2e([path])["mode"], "full")
+        self.assertFalse(policy._path_matches("other/tools/x/src/a.ts", "tools/*/src/**"))
+        self.assertFalse(policy._path_matches("tools/a/b/src/x.ts", "tools/*/src/**"))
 
     def test_a_message_file_selects_the_features_of_every_file_that_uses_it(self):
         sources = self._frontend_sources()
@@ -1258,13 +1316,11 @@ class AffectedMappingTests(unittest.TestCase):
         path = "frontend/js/components/work-cards.js"
         classified = policy.classify_affected_path(path)
         self.assertEqual(classified["rules"], ["browse", "work-create"])
-        self.assertEqual(
-            classified["features"], ["browse", "work-create", "shell"]
-        )
+        self.assertLessEqual({"browse", "work-create", "shell"}, set(classified["features"]))
         rule, feats, skip, _note = policy.match_affected_path(path)
         self.assertEqual(rule, "browse+work-create")
         self.assertFalse(skip)
-        self.assertEqual(feats, ("browse", "work-create", "shell"))
+        self.assertLessEqual({"browse", "work-create", "shell"}, set(feats))
         self.assertEqual(policy.plan_ci_e2e([path])["mode"], "full")
 
     def test_research_network_core_is_ci_full(self):

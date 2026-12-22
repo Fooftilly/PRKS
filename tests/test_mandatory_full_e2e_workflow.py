@@ -108,13 +108,13 @@ class FrontendCISelectionTests(unittest.TestCase):
         ids = [
             *policy.SMOKE_TEST_IDS,
             "tests.e2e.test_folders_offline.FoldersOfflineTests.test_one",
-            "tests.e2e.test_playlists_offline.PlaylistsOfflineTests.test_two",
+            "tests.e2e.test_concepts_durable.DurableConceptTests.test_two",
         ]
         with mock.patch("tests.e2e.run.discover_test_ids", return_value=ids):
             plan = self._plan(["frontend/js/components/folders.js"])
         self.assertEqual(plan["mode"], "affected")
         self.assertTrue(plan["run"])
-        self.assertEqual(plan["features"], ["folders", "browse", "modals", "smoke"])
+        self.assertLessEqual({"folders", "browse", "modals", "smoke"}, set(plan["features"]))
         self.assertEqual(plan["test_count"], len(policy.SMOKE_TEST_IDS) + 1)
         self.assertEqual(
             plan["matrix"]["include"],
