@@ -4750,6 +4750,75 @@ class ResearchNotesLayoutTests(_BrowserE2E):
                 && caret.bottom <= Math.min(shown.bottom, toolbar.top);
         }""")
 
+    def test_an_annotation_conflict_waits_below_the_keyboard_frame(self):
+        from backend.domain.annotations import annotation_commands
+        from tests.e2e.library_store import library_for
+
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = require(_BROWSER, "browser").new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        work_id = server.ids["work_a"]
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_gates_idle(page)
+        store = library_for(server)
+        held = require(store.run(annotation_commands.snapshot, work_id))
+        items = json.loads(store.run(annotation_commands.annotations_json, work_id))
+        items[0]["contents"] = "theirs"
+        items[0]["custom"] = dict(items[0].get("custom") or {}, prksComment="theirs")
+        store.run(annotation_commands.replace_all, work_id, items,
+                  base_set_revision=held["canonical_annotation_set_revision"])
+        _save_annotation_comment(page, ann_id, "mine")
+        _close_annotation_popup(page)
+        conflict = page.locator('.work-notes-pane [data-prks-annotation-conflict="%s"]' % ann_id)
+        conflict.wait_for(state="attached", timeout=30000)
+        # The refused write is this test's own.
+        refusals = [e for e in collector.console_errors if "409 (Conflict)" in e]
+        self.assertEqual(len(refusals), 1)
+        collector.console_errors.remove(refusals[0])
+
+        page.set_viewport_size({"width": 844, "height": 390})
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").tap()
+        page.evaluate("""() => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            cm.setValue(Array.from({length: 80}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
+            cm.focus();
+            cm.setCursor(cm.lineCount() - 1, 4);
+            const v = window.visualViewport;
+            Object.defineProperty(v, 'height', {value: 200, configurable: true});
+            v.dispatchEvent(new Event('resize'));
+        }""")
+        page.wait_for_selector(".work-notes-pane[data-notes-keyboard]")
+        cue = page.locator(".work-notes-pane .work-annotation-sync-status--conflict .work-annotation-sync-status__label")
+        self.assertEqual(cue.inner_text(), "Conflict")
+        self.assertTrue(cue.is_visible())
+        conflict.wait_for(state="hidden")
+        page.wait_for_function("""() => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const caret = cm.cursorCoords(null, 'window');
+            const toolbar = document.querySelector('.work-notes-pane .editor-toolbar').getBoundingClientRect();
+            const shown = cm.getWrapperElement().getBoundingClientRect();
+            return toolbar.bottom <= 200 && caret.top >= shown.top
+                && caret.bottom <= Math.min(shown.bottom, toolbar.top);
+        }""")
+
+        page.locator(".work-notes-pane .work-notes-dismiss").tap()
+        page.wait_for_selector(".work-notes-pane:not([data-notes-keyboard])")
+        conflict.get_by_role("button", name="Keep server").wait_for(state="visible")
+
     def test_an_open_pdf_zoom_menu_reaches_over_the_notes_drawer(self):
         page = self._open_touch_drawer({"width": 820, "height": 600})
         zoom = page.locator(".prks-pdf-toolbar [aria-haspopup='menu'][aria-expanded]").filter(has=page.locator(".prks-pdf-toolbar__zoom-pct"))
