@@ -161,13 +161,15 @@ describe('Find in Research Notes on a touch screen', () => {
     vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run))
     const flushFrames = () => { for (const run of frames.splice(0)) run(0) }
     vi.stubGlobal('innerHeight', 800)
+    const viewport = Object.assign(new EventTarget(), { height: 800, scale: 1, offsetTop: 0 })
+    vi.stubGlobal('visualViewport', viewport)
     const { pane } = note('No headings here')
     await pane.get('[data-notes-find-open]').trigger('click')
     await nextTick()
     expect(document.activeElement).toBe(pane.get('[data-notes-find] input').element)
     flushFrames()
-    vi.stubGlobal('innerHeight', 460)
-    window.dispatchEvent(new Event('resize'))
+    viewport.height = 460
+    viewport.dispatchEvent(new Event('resize'))
     flushFrames()
     await nextTick()
     const root = pane.get('.work-notes-pane')
