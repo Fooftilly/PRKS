@@ -6,6 +6,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
+import { keptCollectionFilter } from '../../route-surface/kept-filter'
 import TypeDetailRoute from './TypeDetailRoute.vue'
 import TypesIndexRoute from './TypesIndexRoute.vue'
 import { buildTypeDetailProjection, buildTypesIndexProjection, type TypeDetailProjection, type TypesIndexProjection } from './projection'
@@ -100,6 +101,7 @@ export function presentTypeDetail(input: TypeDetailPresentInput): void {
     ownsMainShell: input.shell !== false,
     generation: input.generation,
   }
+  const kept = keptCollectionFilter(input.owner, canonicalHash)
   presentRouteSurface({
     owner: input.owner,
     host: input.host,
@@ -112,7 +114,7 @@ export function presentTypeDetail(input: TypeDetailPresentInput): void {
         offlineCached,
         generation,
       })
-      return createVNode(TypeDetailRoute, { projection })
+      return createVNode(TypeDetailRoute, { projection, kept })
     },
   })
 }
