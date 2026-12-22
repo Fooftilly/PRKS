@@ -12020,7 +12020,7 @@ textarea[data-prks-autosize="1"] {
 .editor-recovery-review__item {
     display: flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--control-height-lg);
     gap: var(--space-sm);
     padding: var(--space-xs) var(--space-sm);
     border: 1px solid transparent;
@@ -12142,6 +12142,9 @@ textarea[data-prks-autosize="1"] {
         min-width: 44px;
         min-height: 44px;
         padding-inline: var(--space-sm);
+    }
+    .editor-recovery-review__item {
+        min-height: 44px;
     }
     .editor-recovery-review__text.prks-input {
         font-size: max(16px, var(--text-md));
