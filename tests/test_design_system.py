@@ -372,6 +372,8 @@ class DesignSystemContractTests(unittest.TestCase):
         """Scoped component styles follow the same quiet selected grammar."""
         for path, selector in (
             ("frontend-app/src/features/work/WorkNotesFind.vue", "[data-note-outline] [aria-current] {"),
+            ("frontend-app/src/features/work/WorkResearchNotes.vue",
+             ".document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {"),
         ):
             parts = _read(os.path.join(_PROJECT_DIR, path)).split(selector, 1)
             self.assertEqual(len(parts), 2, selector)
