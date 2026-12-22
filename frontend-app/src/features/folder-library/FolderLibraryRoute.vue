@@ -3,6 +3,7 @@ import { t } from '../../i18n'
 import { useDebounceFn } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FolderIcon from './FolderIcon.vue'
 import FolderTree from './FolderTree.vue'
@@ -514,9 +515,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <span class="prks-folder-library__matches" role="status">{{
-          filteringFolders ? t('components.scopeLine.matchingOnly', { count: treeView.matchCount }) : ''
-        }}</span>
+        <PrksScopeLine :shown="treeView.matchCount" :filter="filteringFolders" />
         <div v-if="treeView.empty || hasCollapsible" class="prks-folder-library__toolbar-actions">
           <PrksButton v-if="treeView.empty" variant="secondary" @click="onCreateFolder('')">
             {{ t('folders.tree.new') }}

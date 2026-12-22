@@ -548,7 +548,7 @@ Orientation belongs in the main column when it matters — not only in the right
 | Class / helper | Role |
 | --- | --- |
 | `.prks-page-summary` / `prksPageSummaryHtml` | Optional page-header summary under the title (library glance, entity counts). |
-| `.prks-scope-line` / Vue `PrksScopeLine` | Collection filter/result scope (“12 of 48 matching”, “128 People”). |
+| `.prks-scope-line` / Vue `PrksScopeLine` | Collection filter/result scope (“12 of 48 matching”, “128 People”). Its `role="status"` element stays mounted and takes no space while empty, so the first count is announced. |
 | `.prks-rel-summary` / Vue `PrksRelSummary` on research details and the Work header (same-app links only) | Relationship strip near entity identity (folder · people · tags · parents). |
 | `.prks-state-summary` / `prksStateSummaryHtml` | Compact Details/state strip (status · type · N tags) before card stacks. |
 | `.prks-nav-attention` / `prksNavAttentionBadgeHtml` | Restrained nav attention count (Processing inbox, queued sync). Icon or label context + count; color alone is never enough. |
@@ -751,6 +751,8 @@ Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation onl
 | Expanded, narrow stacked container (&lt; ~720px) | Drawer overlay over the PDF. The Settings toggle “Research notes beside PDF when narrow” may force a sidecar on narrow **stacked** widths only (container-aware, not phone-only; never overrides tiled). |
 
 An expanded Notes pane beside a PDF has a Show notes only toggle. It covers the PDF with the editor and restores the split on the next press or on Collapse. The PDF viewer and the editor stay mounted, so the page position and the draft survive.
+
+While an on-screen keyboard covers the page of a touch-first device, the focused Notes editor fits the visible area above it, and Hide keyboard closes the keyboard. The frame keeps at least one visible line around the caret, also when a notice appears above the editor while typing. The header stays one row: save and sync cues sit beside the title and are shortened. An annotation conflict shows only the short `Conflict` cue, and draft review waits; their buttons return when the keyboard closes. The unprotected-recovery warning stays visible on one line.
 
 Collapsed disclosure must stay visible in every Work that has Notes. Reclaimed space goes to the PDF (or existing research context), never to empty decorative padding.
 

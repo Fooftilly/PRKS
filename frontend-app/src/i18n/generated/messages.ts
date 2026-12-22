@@ -455,6 +455,7 @@ export interface MessageParams {
   'createForms.newFile.videoDate': never
   'createForms.newFile.volume': never
   'createForms.newFile.year': never
+  'createForms.parent.place': { path: string | number }
   'createForms.people.allRoles': { name: string | number }
   'createForms.people.allRolesUnnamed': never
   'createForms.people.alreadyAs': { name: string | number; role: string | number }
