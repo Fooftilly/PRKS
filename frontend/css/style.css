@@ -14693,6 +14693,11 @@ a.prks-project-link__title:focus-visible {
     display: none;
 }
 
+/* The Conflict cue stays; its resolution rows wait for Hide keyboard so typing keeps its room. */
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status__conflict {
+    display: none;
+}
+
 /* EasyMDE sets its minHeight inline on the scroller; above the keyboard it must shrink to the frame. */
 .document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .CodeMirror-scroll {
     min-height: 0 !important;
