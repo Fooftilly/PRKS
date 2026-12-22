@@ -46,7 +46,6 @@ export interface MessageParams {
   'aliases.none': never
   'aliases.remove': never
   'aliases.removeAlias': { alias: string | number }
-  'aliases.scope': { shown: string | number; total: string | number }
   'aliases.showOnly': never
   'arguments.detail.back': never
   'arguments.detail.mainText': never

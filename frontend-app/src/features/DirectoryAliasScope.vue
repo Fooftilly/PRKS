@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PrksButton from '../components/PrksButton.vue'
 import PrksScopeLine from '../components/PrksScopeLine.vue'
-import { formatters, t } from '../i18n'
+import { t } from '../i18n'
 
 const props = defineProps<{ available: boolean; shown: number; total: number; filter: string }>()
 const active = defineModel<boolean>({ required: true })
@@ -22,8 +22,7 @@ function toggle(event: MouseEvent) {
     <PrksScopeLine
       :total="total"
       :shown="shown"
-      :filter="filter"
-      :text="active || (available && filter) ? t('aliases.scope', { shown: formatters().number(shown), total: formatters().number(total) }) : undefined"
+      :filter="active || filter"
     />
     <PrksButton
       v-if="active || available"

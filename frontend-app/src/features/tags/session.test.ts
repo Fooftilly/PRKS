@@ -173,6 +173,7 @@ describe('Tags route bridge', () => {
     await nextTick()
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
     expect(el.querySelectorAll('[data-tag-nav]')).toHaveLength(1)
+    expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 of 2 matching')
     expect(other.querySelectorAll('[data-tag-nav]')).toHaveLength(2)
     expect(el.querySelector('.alias-names')?.textContent).toContain('<em>Alpha</em>')
     expect(el.querySelector('.alias-names em')).toBeNull()
