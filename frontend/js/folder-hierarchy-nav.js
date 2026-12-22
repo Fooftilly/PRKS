@@ -25,6 +25,7 @@
     let listboxEl = null;
     let optionEls = [];
     let activeIndex = 0;
+    let panelRequest = 0;
     let restoreTarget = null;
     /** Session state for the currently open panel only (derived from trigger). */
     let openOwnerTabId = null;
@@ -52,7 +53,11 @@
     };
 
     function folderStructureOpsFingerprint(ops) {
-        return (Array.isArray(ops) ? ops : [])
+        // A pending filing can keep an empty Uncategorized listed, so its destination is structure too.
+        const destinations = typeof root.prksPendingWorkFolders === 'function'
+            ? Array.from(new Set(root.prksPendingWorkFolders(ops).values())).filter(Boolean).sort()
+            : [];
+        const structure = (Array.isArray(ops) ? ops : [])
             .filter(function (op) {
                 return (
                     op &&
@@ -66,6 +71,7 @@
             })
             .sort()
             .join('|');
+        return destinations.length ? structure + '#' + destinations.join(',') : structure;
     }
 
     function invalidateHierarchyBase() {
@@ -124,14 +130,7 @@
                 }
                 // Open panel: reload so crumbs/list match the new structure.
                 if (panelEl && !panelEl.hidden && restoreTarget) {
-                    const trigger = restoreTarget;
-                    const rows = await loadHierarchy(true, signalForOwner(trigger));
-                    if (!panelEl || panelEl.hidden || restoreTarget !== trigger) return;
-                    renderPanelBody(rows);
-                    if (Array.isArray(rows)) {
-                        updateTriggerPath(trigger, { id: openFolderId }, rows);
-                        positionPanel(trigger);
-                    }
+                    await refreshPanel(true);
                 }
             })();
         });
@@ -176,6 +175,10 @@
         return byId;
     }
 
+    function hiddenInLibrary(row, rows) {
+        return typeof root.prksFolderHiddenInLibrary === 'function' && root.prksFolderHiddenInLibrary(row, rows);
+    }
+
     /** Pure: ancestors (root→parent), parent, siblings, children, path parts. */
     function prksFolderHierarchyContext(folderId, rows) {
         const id = folderId == null || folderId === '' ? null : String(folderId);
@@ -199,6 +202,7 @@
         const siblings = list
             .filter(function (row) {
                 if (!row || row.id == null) return false;
+                if (String(row.id) !== id && hiddenInLibrary(row, list)) return false;
                 const pid = row.parent_id == null || row.parent_id === '' ? null : String(row.parent_id);
                 return pid === parentKey;
             })
@@ -284,7 +288,7 @@
         const scored = [];
         for (let i = 0; i < list.length; i++) {
             const row = list[i];
-            if (!row || row.id == null) continue;
+            if (!row || row.id == null || hiddenInLibrary(row, list)) continue;
             const title = String(row.title || T('folders.nav.untitled'));
             const titleLower = title.toLowerCase();
             const path = pathLabelFor(String(row.id), byId, pathCache);
@@ -584,6 +588,7 @@
     }
 
     function closePanel(opts) {
+        panelRequest += 1;
         const options = opts || {};
         const panel = ensurePanel();
         if (!panel || panel.hidden) {
@@ -615,7 +620,7 @@
         }
     }
 
-    function setActiveOption(index) {
+    function setActiveOption(index, moveFocus = true) {
         if (!optionEls.length) return;
         let i = index;
         if (i < 0) i = optionEls.length - 1;
@@ -626,7 +631,10 @@
             el.classList.toggle('is-active', on);
             el.setAttribute('aria-selected', on ? 'true' : 'false');
             el.tabIndex = on ? 0 : -1;
-            if (on) el.focus({ preventScroll: true });
+            if (on && moveFocus) {
+                el.focus({ preventScroll: true });
+                el.scrollIntoView({ block: 'nearest' });
+            }
         });
         if (listboxEl) {
             const active = optionEls[i];
@@ -819,31 +827,38 @@
             addOption(host, {
                 id: row.id,
                 title: row.title,
-                meta: row.path === row.title ? null : row.path,
+                meta: row.path.endsWith(' → ' + row.title)
+                    ? row.path.slice(0, -(' → ' + row.title).length)
+                    : (row.path === row.title ? null : row.path),
                 current: isCurrent,
             });
         });
     }
 
-    function positionPanel(anchor) {
+    function positionPanel(anchor, keepTop = false) {
         const d = doc();
         const panel = ensurePanel();
         if (!panel || !anchor) return;
         panel.hidden = false;
         const rect = typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : null;
-        const vw = (d.documentElement && d.documentElement.clientWidth) || root.innerWidth || 800;
-        const vh = (d.documentElement && d.documentElement.clientHeight) || root.innerHeight || 600;
-        const mw = Math.min(360, Math.max(260, (rect && rect.width) || 280));
-        panel.style.width = mw + 'px';
-        const mh = panel.offsetHeight || 280;
-        let x = rect ? rect.left : 8;
-        let y = rect ? rect.bottom + 4 : 8;
-        if (x + mw > vw - 8) x = Math.max(8, vw - mw - 8);
-        if (y + mh > vh - 8) y = Math.max(8, (rect ? rect.top : vh) - mh - 4);
-        if (x < 8) x = 8;
-        if (y < 8) y = 8;
+        const viewport = root.visualViewport;
+        const vw = viewport ? viewport.width : d.documentElement.clientWidth;
+        const vh = viewport ? viewport.height : d.documentElement.clientHeight;
+        const left = (viewport ? viewport.offsetLeft : 0) + 8;
+        const top = (viewport ? viewport.offsetTop : 0) + 8;
+        const right = left + vw - 16;
+        const bottom = top + vh - 16;
+        const width = Math.min(400, vw - 16);
+        panel.style.width = width + 'px';
+        panel.style.maxHeight = 'min(28rem, ' + Math.max(0, vh - 16) + 'px)';
+        const height = panel.offsetHeight;
+        const x = Math.max(left, Math.min(rect ? rect.left : left, right - width));
+        const below = rect ? rect.bottom + 4 : top;
+        const above = rect ? rect.top - height - 4 : top;
+        const y = keepTop ? panel.getBoundingClientRect().top
+            : (below + height <= bottom ? below : Math.max(top, above));
         panel.style.left = Math.round(x) + 'px';
-        panel.style.top = Math.round(y) + 'px';
+        panel.style.top = Math.round(Math.max(top, Math.min(y, bottom - height))) + 'px';
     }
 
     function renderPanelBody(rows) {
@@ -867,24 +882,11 @@
         filterInput.autocomplete = 'off';
         filterInput.value = filterQuery;
         filterInput.addEventListener('input', function () {
-            filterQuery = String(filterInput.value || '');
-            void (async function () {
-                const rows = await loadHierarchy(false, signalForOwner(restoreTarget));
-                if (!panelEl || panelEl.hidden) return;
-                renderPanelBody(rows);
-                const again = d.getElementById(FILTER_ID);
-                if (again) {
-                    again.focus();
-                    try {
-                        const len = again.value.length;
-                        again.setSelectionRange(len, len);
-                    } catch (_e) {
-                        /* ignore */
-                    }
-                }
-            })();
+            filterQuery = filterInput.value;
+            void refreshPanel(false);
         });
         filterInput.addEventListener('keydown', function (ev) {
+            if (ev.isComposing) return;
             if (ev.key === 'ArrowDown') {
                 ev.preventDefault();
                 if (optionEls.length) setActiveOption(0);
@@ -901,6 +903,12 @@
             }
         });
         filterWrap.appendChild(filterInput);
+        const close = d.createElement('button');
+        close.type = 'button';
+        close.className = 'prks-btn prks-btn--secondary prks-folder-nav__close';
+        close.textContent = T('common.action.close');
+        close.addEventListener('click', function () { closePanel(); });
+        filterWrap.appendChild(close);
         panel.appendChild(filterWrap);
 
         // Filter stays outside the listbox (valid dialog + listbox structure).
@@ -912,7 +920,16 @@
         listHost.tabIndex = -1;
         panel.appendChild(listHost);
         listboxEl = listHost;
+        renderOptions(listHost, rows, false);
+    }
 
+    function renderOptions(listHost, rows, keepFocus) {
+        const d = doc();
+        optionEls = [];
+        activeIndex = 0;
+        listHost.replaceChildren();
+        listHost.removeAttribute('aria-activedescendant');
+        listHost.scrollTop = 0;
         const q = String(filterQuery || '').trim();
         if (hierarchyLoadError && !Array.isArray(rows)) {
             addEmpty(listHost, T('folders.nav.loadFailed'));
@@ -933,21 +950,7 @@
                 hierarchyRows = null;
                 hierarchyLoadError = false;
                 clearHierarchyPathCache();
-                void (async function () {
-                    const rows = await loadHierarchy(true, signalForOwner(restoreTarget));
-                    if (!panelEl || panelEl.hidden) return;
-                    renderPanelBody(rows);
-                    if (restoreTarget) {
-                        positionPanel(restoreTarget);
-                        const navRoot = navRootFrom(restoreTarget);
-                        const folderId =
-                            restoreTarget.getAttribute('data-prks-folder-nav-current') ||
-                            openFolderId;
-                        if (navRoot && folderId) {
-                            paintBand(navRoot, { id: folderId }, rows);
-                        }
-                    }
-                })();
+                void refreshPanel(true);
             });
             listHost.appendChild(retry);
             optionEls.push(retry);
@@ -957,13 +960,14 @@
             fillNearby(listHost, prksFolderHierarchyContext(openFolderId, rows || []));
         }
 
-        if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(panel);
+        if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(listHost);
 
         const currentOpt = optionEls.find(function (el) {
             return el.classList.contains('is-current');
         });
-        if (currentOpt) setActiveOption(optionEls.indexOf(currentOpt));
-        else if (optionEls.length) setActiveOption(0);
+        if (optionEls.length) {
+            setActiveOption(!q && currentOpt ? optionEls.indexOf(currentOpt) : 0, !keepFocus);
+        }
     }
 
     function isAbortError(err) {
@@ -1006,7 +1010,7 @@
      * is still current. A superseded flight still returns its projected rows
      * to the caller without writing the module cache.
      */
-    async function loadHierarchy(force, signal) {
+    async function loadHierarchy(force, signal, stillOwned) {
         ensureHierarchySyncBound();
         if (!force && Array.isArray(hierarchyRows)) {
             return await projectHierarchyRows(hierarchyRows);
@@ -1067,6 +1071,7 @@
             }
         }
         if (signal && signal.aborted) return null;
+        if (stillOwned && !stillOwned()) return null;
         const stillCurrent = genAtStart === hierarchyBaseGeneration;
         if (!Array.isArray(rows)) {
             if (stillCurrent) {
@@ -1153,23 +1158,45 @@
         panel.appendChild(loading);
         positionPanel(trigger);
 
-        const rows = await loadHierarchy(false, signalForOwner(trigger));
-        if (!panelEl || panelEl.hidden) return;
-        // Trigger may have unmounted during the await (tab switch / remount).
-        if (!triggerStillLive(trigger) || restoreTarget !== trigger) {
+        await refreshPanel(false);
+    }
+
+    // Opening, retrying, filtering and sync all paint the same shared picker.
+    // Only its latest read may update it, even if the same trigger was reopened.
+    async function refreshPanel(force) {
+        const trigger = restoreTarget;
+        if (!trigger || !panelEl || panelEl.hidden) return;
+        const request = ++panelRequest;
+        const current = () => request === panelRequest && restoreTarget === trigger;
+        const rows = await loadHierarchy(force, signalForOwner(trigger), current);
+        if (!current() || !panelEl || panelEl.hidden) return;
+        if (!triggerStillLive(trigger)) {
             closePanel({ skipFocus: true });
             return;
         }
-        // Re-read ownership from the live trigger in case the instance remounted.
-        openFolderId = trigger.getAttribute('data-prks-folder-nav-current') || openFolderId;
-        openOwnerTabId = trigger.getAttribute('data-prks-folder-nav-tab-id') || openOwnerTabId;
-        if (Array.isArray(rows)) updateTriggerPath(trigger, { id: openFolderId }, rows);
-        renderPanelBody(rows);
-        positionPanel(trigger);
+        const opening = !listboxEl;
         const d = doc();
-        const filterInput = d && d.getElementById(FILTER_ID);
-        if (filterInput) filterInput.focus();
-        else if (optionEls.length) setActiveOption(activeIndex);
+        if (opening || force) {
+            openFolderId = trigger.getAttribute('data-prks-folder-nav-current') || openFolderId;
+            openOwnerTabId = trigger.getAttribute('data-prks-folder-nav-tab-id') || openOwnerTabId;
+            if (Array.isArray(rows)) updateTriggerPath(trigger, { id: openFolderId }, rows);
+        }
+        // Never replace a live filter. Keep the focused option and the list scroll.
+        const focused = d.activeElement;
+        const picked = !opening && optionEls.indexOf(focused) >= 0 ? focused.dataset.folderId || '' : null;
+        const scrolled = listboxEl ? listboxEl.scrollTop : 0;
+        if (opening) renderPanelBody(rows);
+        else renderOptions(listboxEl, rows, true);
+        positionPanel(trigger, !opening);
+        const kept = picked ? optionEls.findIndex(el => el.dataset.folderId === picked) : -1;
+        if (kept >= 0) {
+            listboxEl.scrollTop = scrolled;
+            setActiveOption(kept);
+        } else if (opening || picked !== null) {
+            // Enter must not open a folder the user never chose.
+            const input = d.getElementById(FILTER_ID);
+            if (input) input.focus({ preventScroll: true });
+        }
     }
 
     function onDocPointer(ev) {
@@ -1184,24 +1211,23 @@
 
     function onViewportChange() {
         if (!panelEl || panelEl.hidden) return;
-        if (!triggerStillLive(restoreTarget)) {
+        if (!triggerStillLive(restoreTarget) || !restoreTarget.getClientRects().length) {
             closePanel({ skipFocus: true });
             return;
         }
-        // Scroll/resize: keep the dialog attached by closing rather than chasing
-        // a moving layout (fixed popover + workspace tiles).
-        closePanel({ skipFocus: true });
+        positionPanel(restoreTarget);
     }
 
     function onScroll(ev) {
         if (!panelEl || panelEl.hidden) return;
         // Scrolling the options list must not dismiss the dialog.
         if (ev && ev.target && panelEl.contains(ev.target)) return;
-        onViewportChange();
+        if (ev.target === doc() && doc().activeElement?.id === FILTER_ID) onViewportChange();
+        else closePanel({ skipFocus: true });
     }
 
     function onDocKey(ev) {
-        if (!panelEl || panelEl.hidden) return;
+        if (!panelEl || panelEl.hidden || ev.isComposing) return;
         const t = ev.target;
         const filterFocused = t && t.id === FILTER_ID;
         if (ev.key === 'Escape') {
@@ -1209,7 +1235,7 @@
             closePanel();
             return;
         }
-        if (filterFocused) return;
+        if (filterFocused || (t && t.classList && t.classList.contains('prks-folder-nav__close'))) return;
         if (ev.key === 'ArrowDown') {
             ev.preventDefault();
             setActiveOption(activeIndex + 1);
@@ -1300,6 +1326,10 @@
         if (!boundViewport && typeof root.addEventListener === 'function') {
             boundViewport = true;
             root.addEventListener('resize', onViewportChange);
+            if (root.visualViewport) {
+                root.visualViewport.addEventListener('resize', onViewportChange);
+                root.visualViewport.addEventListener('scroll', onViewportChange);
+            }
             // Capture so nested scroll containers (tiles, page) dismiss the panel.
             root.addEventListener('scroll', onScroll, true);
         }

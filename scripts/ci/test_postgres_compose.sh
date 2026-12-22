@@ -19,24 +19,17 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/ci/disposable_tls.sh
 source "$root/scripts/ci/disposable_tls.sh"
+# shellcheck source=scripts/ci/compose_secrets.sh
+source "$root/scripts/ci/compose_secrets.sh"
 temp="$(mktemp -d)"
+# Until the Compose arguments exist, cleanup only removes the directory.
+trap 'rm -rf "$temp"' EXIT
 umask 077
 project="prkspg${GITHUB_RUN_ID:-$$}${GITHUB_RUN_ATTEMPT:-1}"
 port="${PRKS_PUBLISH_PORT:-18080}"
 
-password="$(openssl rand -hex 32)"
-owner_password="$(openssl rand -hex 32)"
-openssl rand -hex 32 > "$temp/db_admin_password"
-printf '%s\n' "$owner_password" > "$temp/db_owner_password"
-printf '%s\n' "$password" > "$temp/db_password"
-printf 'postgresql://prks_owner:%s@db:5432/prks\n' "$owner_password" > "$temp/owner_database_url"
-printf 'postgresql://prks:%s@db:5432/prks\n' "$password" > "$temp/database_url"
+compose_secrets "$temp"
 mkdir -m 700 "$temp/data"
-export PRKS_DB_ADMIN_PASSWORD_FILE="$temp/db_admin_password"
-export PRKS_DB_OWNER_PASSWORD_FILE="$temp/db_owner_password"
-export PRKS_DB_PASSWORD_FILE="$temp/db_password"
-export PRKS_DB_OWNER_URL_FILE="$temp/owner_database_url"
-export PRKS_DB_URL_FILE="$temp/database_url"
 export PRKS_DATA_DIR="$temp/data"
 export PRKS_PUBLISH_PORT="$port"
 # web runs as UID:GID below, the owner of the owner-only key.
@@ -71,8 +64,13 @@ cleanup() {
     printf '%s\n' "PostgreSQL Compose acceptance failed; recent logs:"
     "${compose[@]}" logs --tail 40 2>&1 || true
   fi
-  "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  # A stack left running keeps its ports and subnet, so the next run cannot start.
+  if ! down=$("${compose[@]}" down --volumes --remove-orphans 2>&1); then
+    printf 'FAIL: cannot remove Compose project %s:\n%s\n' "$project" "$down" >&2
+    (( status != 0 )) || status=1
+  fi
   rm -rf "$temp"
+  (( status != 0 )) || echo "PostgreSQL Compose acceptance PASS"
   exit "$status"
 }
 trap cleanup EXIT
@@ -701,4 +699,3 @@ holds=$("${compose[@]}" exec -T web python -c \
 [[ "$(readyz)" != 200 ]] || fail "web is ready against an empty database"
 pass "a recreated database volume: bootstrap refuses the used root and leaves it untouched"
 
-echo "PostgreSQL Compose acceptance PASS"

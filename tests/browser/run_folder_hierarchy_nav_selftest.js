@@ -173,6 +173,59 @@ const api = loadApi();
     assertEq('empty filter', matches.length, 0);
 })();
 
+(function testEmptyUncategorizedStaysOutOfTheLibrary() {
+    require('../../frontend/js/folder-state.js');
+    const rows = [
+        { id: 'uncat', title: 'Uncategorized', parent_id: null, work_count: 0, child_count: 0 },
+        { id: 'notes', title: 'Notes', parent_id: null, work_count: 1, child_count: 0 },
+    ];
+    const siblings = api.prksFolderHierarchyContext('notes', rows).siblings.map(row => row.id);
+    assertEq('empty Uncategorized is no sibling', siblings.join(','), 'notes');
+    assertEq('empty Uncategorized is no filter match', api.prksFolderHierarchyFilter(rows, 'unc', 10).length, 0);
+    assert('its own context keeps it', api.prksFolderHierarchyContext('uncat', rows).siblings.some(row => row.id === 'uncat'));
+    rows[0].work_count = 1;
+    assertEq('a filled Uncategorized is a match', api.prksFolderHierarchyFilter(rows, 'unc', 10).length, 1);
+    const hidden = title => globalThis.prksFolderHiddenInLibrary(
+        { id: 'u', title, parent_id: null, work_count: 0 }, []);
+    assert('ASCII spaces around the title still hide it', hidden('  Uncategorized '));
+    assert('another case stays listed', !hidden('uncategorized'));
+    assert('a tab around the title stays listed', !hidden('\tUncategorized'));
+})();
+
+(function testAPendingFilingKeepsANewUncategorizedListed() {
+    const create = { op_id: 'c', operation: 'CREATE_FOLDER', entity_type: 'folder', entity_id: 'uncat',
+        status: 'pending', sequence: 1, payload: { title: 'Uncategorized', parent_id: null } };
+    const filing = status => ({ op_id: 'f', operation: 'SET_WORK_FOLDER', entity_type: 'work', entity_id: 'w',
+        status: status, sequence: 2, payload: { folder_id: 'uncat' } });
+    const base = [{ id: 'notes', title: 'Notes', parent_id: null, work_count: 1, child_count: 0 }];
+    const listed = ops => globalThis.prksLibraryFolders(globalThis.prksEffectiveFolders(base, ops), null)
+        .map(row => row.id).join(',');
+    assertEq('a pending create and filing are listed', listed([create, filing('pending')]), 'notes,uncat');
+    assertEq('a cancelled filing leaves the empty create hidden', listed([create]), 'notes');
+    assertEq('a refused filing leaves the empty create hidden', listed([create, filing('conflict')]), 'notes');
+    const rows = globalThis.prksEffectiveFolders(base, [create, filing('pending')]);
+    assertEq('the switcher lists it', api.prksFolderHierarchyContext('notes', rows).siblings.length, 2);
+    const fp = api.prksFolderHierarchyOpsFingerprintForTests;
+    assert('a filing destination changes the structure fingerprint', fp([create, filing('pending')]) !== fp([create]));
+})();
+
+(function testAFolderMovedIntoAnEmptyUncategorizedCountsAsItsChild() {
+    const base = [
+        { id: 'uncat', title: 'Uncategorized', parent_id: null, work_count: 0, child_count: 0 },
+        { id: 'notes', title: 'Notes', parent_id: null, work_count: 1, child_count: 0 },
+    ];
+    const move = status => ({ op_id: 'm', operation: 'SET_FOLDER_FIELD', entity_type: 'folder', entity_id: 'notes',
+        status: status, sequence: 1, payload: { field: 'parent_id', value: 'uncat' } });
+    const uncat = ops => globalThis.prksEffectiveFolders(base, ops).find(row => row.id === 'uncat');
+    assertEq('a pending move counts as a child', uncat([move('pending')]).child_count, 1);
+    assertEq('a refused move counts no child', uncat([move('conflict')]).child_count, 0);
+    assertEq('a cancelled move counts no child', uncat([]).child_count, 0);
+    const listed = ops => globalThis.prksLibraryFolders(globalThis.prksEffectiveFolders(base, ops), null)
+        .map(row => row.id).join(',');
+    assertEq('the parent of a pending move is listed', listed([move('pending')]), 'notes,uncat');
+    assertEq('a refused move leaves it hidden', listed([move('conflict')]), 'notes');
+})();
+
 (function testFolderStructureOpsFingerprint() {
     const fp = api.prksFolderHierarchyOpsFingerprintForTests;
     assertEq('empty ops fingerprint', fp([]), '');

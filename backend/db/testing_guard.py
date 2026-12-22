@@ -30,6 +30,8 @@ from typing import Any
 import psycopg
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from backend.db import tls_check
+
 TESTING_MARK = "prks-testing"
 HARNESS_MARK_PREFIX = "prks-test-harness:"
 
@@ -199,7 +201,7 @@ class _read_only:
 
     def __enter__(self) -> psycopg.Connection[Any]:
         try:
-            self.conn = psycopg.connect(self.conninfo, application_name=_APPLICATION_NAME)
+            self.conn = tls_check.connect(self.conninfo, application_name=_APPLICATION_NAME)
         except psycopg.Error as exc:
             raise TestingDatabaseRefused(
                 "database_unavailable",

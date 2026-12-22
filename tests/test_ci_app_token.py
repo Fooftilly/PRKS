@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
 KEY = "secrets.PRKS_CI_APP_PRIVATE_KEY"
 ENVIRONMENT = {"name": "prks-ci-app", "deployment": False}
-APP_JOBS = {("review-aware-ci-resume.yml", "resume"), ("scheduled-report.yml", "ci-report")}
+APP_JOBS = {("review-aware-ci-resume.yml", "resume"), ("scheduled-report.yml", "ci-report"), ("ci-stats.yml", "collect")}
 TRUSTED_TRIGGERS = {"schedule", "workflow_run", "workflow_dispatch"}
 
 

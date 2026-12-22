@@ -156,7 +156,7 @@ class Folder(BaseModel):
 
 
 class FolderCard(Folder):
-    """``GET /api/folders``: a Folder with its counts (an empty root Uncategorized is left out)."""
+    """``GET /api/folders``: a Folder with its counts."""
 
     work_count: int
     child_count: int

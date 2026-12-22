@@ -142,6 +142,7 @@ _EVENT_REFUSALS = frozenset((Refusal.FORBIDDEN, Refusal.NOT_AUTHENTICATED, Refus
 
 def record_grant(capability: Capability, user_id: Optional[str], library_id: Optional[str]) -> None:
     """An authorization a request passed is an ``access.granted`` event (ASVS 16.3.2)."""
+    security_events.note_request_actor(user_id, library_id)
     security_events.record(Event.ACCESS_GRANTED, Outcome.SUCCESS, reason=capability.value,
                            actor=user_id, library=library_id)
 

@@ -69,12 +69,18 @@ class JudgeTests(unittest.TestCase):
             ("Dockerfile", "scripts/build.py"),
             ("docker/postgres/initdb/01.sh", "backend/jobs/worker.py"),
             ("scripts/test-postgres", "backend/db/database.py"),
+            ("scripts/ci/pull_postgres.sh", "tests/test_workflow_supply_chain.py"),
             ("tests/e2e/policy.py", "frontend-app/src/features/work/WorkView.vue"),
             ("tests/e2e/harness.py", "frontend/js/app.js"),
             ("scripts/ci/docs_only.py", "backend/api/works.py"),
             ("frontend/index.html", "frontend/js/components/folders.js"),
             ("frontend/sw.source.js", "frontend-app/src/main.ts"),
             ("docs/security-events.md", "backend/runtime/security_events.py"),
+            ("docs/https.md", "backend/web/dispatch.py"),
+            ("scripts/ci/proxy_check.py", "backend/web/dispatch.py"),
+            ("scripts/ci/proxy_check.py", "backend/api/setup.py"),
+            ("scripts/ci/test_proxy_compose.sh", "backend/web/dispatch.py"),
+            ("scripts/ci/test_postgres_compose.sh", "backend/runtime/security_events.py"),
         ):
             for theirs, ours in (([shared], [other]), ([other], [shared])):
                 with self.subTest(theirs=theirs, ours=ours):
@@ -108,6 +114,10 @@ class JudgeTests(unittest.TestCase):
             (".env.example", "tests/test_config_reference.py"),
             ("backend/runtime/config_reference.py", "docker-compose.yml"),
             ("backend/runtime/security_log_follow.py", "docs/security-events.md"),
+            ("docs/https.md", "docker-compose.yml"),
+            ("docs/https.md", "scripts/ci/test_proxy_compose.sh"),
+            ("scripts/ci/proxy_check.py", "tests/test_proxy_check.py"),
+            ("scripts/ci/compose_secrets.sh", "scripts/ci/test_postgres_compose.sh"),
         ):
             for theirs, ours in (([one], [other]), ([other], [one])):
                 with self.subTest(theirs=theirs, ours=ours):
