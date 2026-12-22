@@ -391,7 +391,7 @@ class BrowserScopeTests(unittest.TestCase):
 
         page.locator('#prks-account-sessions li[data-session-current="false"] button').first.click()
         password = page.locator("#prks-account-sessions-current")
-        page.wait_for_function("document.activeElement.id === 'prks-account-sessions-current'")
+        page.wait_for_function("() => document.activeElement.id === 'prks-account-sessions-current'")
         password.fill(PASSWORD)
         password.press("Enter")
         page.wait_for_function(
