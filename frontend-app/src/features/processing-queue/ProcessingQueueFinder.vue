@@ -144,11 +144,6 @@ function escape(event: KeyboardEvent): void {
 .queue-finder__tools :deep(.prks-name-filter) { flex: 1; min-width: 0; }
 .queue-finder .meta-row { margin: 0; }
 .queue-finder__tools .meta-row { margin-inline-start: auto; }
-.queue-finder__tools :deep([aria-pressed="true"]) {
-  background: var(--surface-selected);
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
 .queue-finder__list {
   overflow: auto;
   max-height: 50dvh;
