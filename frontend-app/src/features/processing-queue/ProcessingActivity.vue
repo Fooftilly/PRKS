@@ -3,7 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
-import { t } from '../../i18n'
+import { formatters, t } from '../../i18n'
 import type { ProcessingQueueState } from './queue'
 
 const props = defineProps<{ state: ProcessingQueueState }>()
@@ -29,6 +29,14 @@ const duplicates = computed(() => props.state.uploads.flatMap(note => {
   return [{ id: note.itemId, name: note.filename, matches: note.duplicates, source }]
 }))
 const attention = computed(() => failed.value.length + errors.value.length + duplicates.value.length)
+// One mounted status summarizes the activity. Lists created with their rows,
+// and each progress tick, would be missed or announced too often.
+const summary = computed(() => formatters().list([
+  sending.value.length ? t('common.status.uploading') : '',
+  queued.value.length ? t('processing.queue.queuedFiles', { count: queued.value.length }) : '',
+  attention.value ? t('processing.queue.needsAttention', { count: attention.value }) : '',
+  props.state.imported.length ? t('processing.queue.importedFiles', { count: props.state.imported.length }) : '',
+].filter(Boolean), 'unit'))
 const groupUploads = computed(() => queued.value.length > 1)
 const groupImports = computed(() => props.state.imported.length > 3)
 
@@ -51,8 +59,9 @@ function toggle(group: 'imported' | 'queued'): void {
 
 <template>
   <div class="processing-activity">
+    <p class="prks-sr-only" role="status" data-processing-activity-status>{{ summary }}</p>
     <div data-processing-uploads>
-      <ul v-if="sending.length" aria-live="polite">
+      <ul v-if="sending.length">
         <li v-for="(note, index) in sending" :key="index" data-processing-upload-state="sending" class="activity-line">
           <strong>{{ note.filename }}</strong>
           <progress
@@ -62,7 +71,7 @@ function toggle(group: 'imported' | 'queued'): void {
           {{ note.percent }}%
         </li>
       </ul>
-      <div v-if="attention" class="activity-attention" aria-live="polite">
+      <div v-if="attention" class="activity-attention">
         <strong v-if="attention > 2">{{ t('processing.queue.needsAttention', { count: attention }) }}</strong>
         <ul>
           <li v-for="(note, index) in failed" :key="index" class="activity-error" data-processing-upload-state="failed">
@@ -97,7 +106,7 @@ function toggle(group: 'imported' | 'queued'): void {
           </li>
         </ul>
       </div>
-      <div v-if="groupUploads || groupImports" class="activity-line activity-controls" aria-live="polite">
+      <div v-if="groupUploads || groupImports" class="activity-line activity-controls">
         <PrksDisclosureButton
           v-if="groupUploads" :expanded="expanded === 'queued'" :controls="queuedId"
           data-activity-queued @click="toggle('queued')"
@@ -113,7 +122,7 @@ function toggle(group: 'imported' | 'queued'): void {
           {{ t('processing.queue.importedFiles', { count: state.imported.length }) }}
         </PrksDisclosureButton>
       </div>
-      <ul :id="queuedId" v-if="groupUploads || (queued.length && !queued[0]?.duplicates)" v-show="!groupUploads || expanded === 'queued'" class="activity-results" aria-live="polite">
+      <ul :id="queuedId" v-if="groupUploads || (queued.length && !queued[0]?.duplicates)" v-show="!groupUploads || expanded === 'queued'" class="activity-results">
         <li v-for="(note, index) in queued" :key="index" data-processing-upload-state="done">
           <PrksButton
             variant="ghost" :data-activity-file="note.itemId" :aria-label="t('processing.queue.reviewFile', { file: note.filename })"
@@ -130,7 +139,7 @@ function toggle(group: 'imported' | 'queued'): void {
     </div>
     <ul
       v-if="state.imported.length" v-show="!groupImports || expanded === 'imported'"
-      :id="importedId" class="activity-results" data-processing-imported aria-live="polite"
+      :id="importedId" class="activity-results" data-processing-imported
     >
       <li v-for="done in state.imported" :key="done.itemId">
         <a :href="`#/works/${encodeURIComponent(done.workId)}`">
@@ -201,7 +210,7 @@ function toggle(group: 'imported' | 'queued'): void {
   gap: 0 var(--space-sm);
 }
 .activity-results :deep(.prks-btn small) { display: block; font-size: var(--text-sm); color: var(--text-secondary); }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
   .processing-activity a, .processing-activity :deep(.prks-btn) { min-height: 44px; }
 }
 </style>

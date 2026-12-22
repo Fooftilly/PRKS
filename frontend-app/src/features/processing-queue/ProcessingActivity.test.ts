@@ -26,6 +26,9 @@ async function activity() {
 describe('Processing activity', () => {
   it('keeps progress and failures ahead of collapsed receipts and opens a failed draft in place', async () => {
     const { view, state } = await activity()
+    const status = view.get('[data-processing-activity-status]').element
+    expect(status.getAttribute('role')).toBe('status')
+    expect(view.findAll('.processing-activity [aria-live]')).toHaveLength(0)
     state.uploads.push({ ...note('d'), state: 'sending', itemId: null, percent: 32 })
     state.uploads.push({ ...note('e'), state: 'failed', itemId: null, message: () => 'Invalid PDF' })
     state.errors.b = () => 'Could not import'
@@ -33,6 +36,8 @@ describe('Processing activity', () => {
     await flushPromises()
     expect(view.get('[data-processing-upload-progress]').attributes('value')).toBe('32')
     expect(view.get('[data-processing-upload-state="failed"]').text()).toContain('Invalid PDF')
+    expect(view.get('[data-processing-activity-status]').element).toBe(status)
+    expect(status.textContent).toBe('Uploading…, Uploaded (3), Needs attention (2)')
     expect(view.get('[data-activity-file="a"]').isVisible()).toBe(false)
     await view.get('[data-activity-error="b"]').trigger('click')
     await flushPromises()
