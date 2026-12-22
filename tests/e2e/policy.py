@@ -527,8 +527,49 @@ AFFECTED_RULES = (
         "note": "Shared Vue bootstrap and dependency pins (CI: full). Not a feature owner.",
     },
     {
+        "name": "vendor-build",
+        "paths": (
+            "tools/*/package.json",
+            "tools/*/package-lock.json",
+            "tools/*/tsconfig.json",
+            "tools/*/build.mjs",
+            "tools/*/scripts/**",
+        ),
+        "features": ("smoke",),
+        "ci_mode": "full",
+        "note": "How the vendor bundles are made (CI: full)",
+    },
+    # One feature owns these files, but other features' pages import them.
+    {
+        "name": "cross-feature-modules",
+        "paths": (
+            "frontend-app/src/api/projects.ts",
+            "frontend-app/src/features/projects/PickerChoices.vue",
+            "frontend-app/src/features/projects/ProjectReferencesSection.vue",
+            "frontend-app/src/features/projects/connected.ts",
+            "frontend-app/src/features/projects/intents.ts",
+            "frontend-app/src/features/projects/leave.ts",
+            "frontend-app/src/features/projects/picker.ts",
+            "frontend-app/src/features/projects/records.ts",
+            "frontend-app/src/features/projects/view.ts",
+            "frontend-app/src/features/passages/PassageQuote.vue",
+            "frontend-app/src/features/passages/WorkPassagesSection.vue",
+            "frontend-app/src/features/passages/model.ts",
+            "frontend-app/src/features/passages/records.ts",
+            "frontend-app/src/features/performance-diagnostics/activation.ts",
+            "frontend-app/src/features/search/codec.ts",
+            "frontend-app/src/features/saved-views/SavedViewForm.vue",
+            "frontend-app/src/features/saved-views/editor.ts",
+            "frontend-app/src/features/saved-views/records.ts",
+        ),
+        "features": ("smoke",),
+        "ci_mode": "full",
+        "note": "Shown or read by several features' pages (CI: full)",
+    },
+    {
         "name": "graph",
         "paths": (
+            "frontend-app/src/i18n/locales/*/graph.json",
             "frontend/js/components/research-graph.js",
             "frontend-app/src/features/research-graph/**",
             "backend/domain/research/research_graph.py",
@@ -656,7 +697,9 @@ AFFECTED_RULES = (
             "backend/pdf/pdf_page_labels.py",
             "backend/api/page_labels.py",
         ),
-        "features": ("pdf-viewer", "passages", "offline", "notes", "tiling", "postgres-library"),
+        "features": (
+            "pdf-viewer", "passages", "offline", "notes", "tiling", "postgres-library", "playlists", "folders",
+        ),
     },
     {
         "name": "passages",
@@ -878,7 +921,7 @@ AFFECTED_RULES = (
     },
     {
         "name": "publishers-vue",
-        "paths": ("frontend-app/src/features/publishers/**",),
+        "paths": ("frontend-app/src/features/publishers/**", "frontend-app/src/i18n/locales/*/publishers.json"),
         "exclude_paths": (
             "frontend-app/**/*.stories.ts",
             "frontend-app/**/*.stories.tsx",
@@ -890,7 +933,7 @@ AFFECTED_RULES = (
     },
     {
         "name": "processing-queue-vue",
-        "paths": ("frontend-app/src/features/processing-queue/**",),
+        "paths": ("frontend-app/src/features/processing-queue/**", "frontend-app/src/i18n/locales/*/processing.json"),
         "exclude_paths": (
             "frontend-app/**/*.stories.ts",
             "frontend-app/**/*.stories.tsx",
@@ -903,6 +946,7 @@ AFFECTED_RULES = (
     {
         "name": "first-run-setup",
         "paths": (
+            "frontend-app/src/i18n/locales/*/setup.json",
             "frontend-app/src/features/setup/**",
             "frontend/setup.html",
             "backend/api/setup.py",
@@ -997,14 +1041,25 @@ AFFECTED_RULES = (
     },
     {
         "name": "i18n-messages",
-        "paths": (
-            "frontend-app/src/i18n/locales/**",
-            "frontend-app/src/i18n/generated/**",
-            "frontend-app/src/i18n/untranslated-baseline.json",
+        "paths": ("frontend-app/src/i18n/locales/**", "frontend-app/src/i18n/untranslated-baseline.json"),
+        # Namespaces that only one feature's files use: that feature's rule names them.
+        "exclude_paths": (
+            "frontend-app/src/i18n/locales/*/graph.json",
+            "frontend-app/src/i18n/locales/*/performance.json",
+            "frontend-app/src/i18n/locales/*/processing.json",
+            "frontend-app/src/i18n/locales/*/publishers.json",
+            "frontend-app/src/i18n/locales/*/setup.json",
         ),
         "features": ("settings", "smoke"),
-        "shared": True,
-        "note": "One message catalog for every feature → settings + smoke (CI: full without a feature's own file)",
+        "ci_mode": "full",
+        "note": "Messages that several features show (CI: full)",
+    },
+    {
+        "name": "i18n-message-types",
+        "paths": ("frontend-app/src/i18n/generated/messages.ts",),
+        "features": (),
+        "skip": True,
+        "note": "TypeScript types generated from the messages: no JavaScript. The locale file decides",
     },
     {
         "name": "language-picker",
@@ -1018,6 +1073,7 @@ AFFECTED_RULES = (
     {
         "name": "settings-performance-diagnostics",
         "paths": (
+            "frontend-app/src/i18n/locales/*/performance.json",
             "frontend-app/src/features/performance-diagnostics/**",
             "frontend-app/src/api/performance-diagnostics.ts",
             "frontend-app/src/api/performance-diagnostics.test.ts",
@@ -1098,8 +1154,8 @@ AFFECTED_RULES = (
             "frontend/*.html",
         ),
         "features": ("smoke", "shell"),
-        "shared": True,
-        "note": "One stylesheet for every feature → smoke + shell (CI: full without a feature's own file)",
+        "ci_mode": "full",
+        "note": "One stylesheet for every feature → smoke + shell (CI: full)",
     },
     {
         "name": "docs-agents",
@@ -1337,14 +1393,13 @@ def classify_affected_path(rel: str) -> dict:
 
     Returns dict with keys:
       rules (list[str]), features (list[str]), skip (bool), note (str),
-      ci_full (bool), unmapped (bool), shared (bool)
+      ci_full (bool), unmapped (bool)
 
     Skip rules apply only when no non-skip rule matches, except a skip rule
     marked ``overrides``, which wins outright. A rule with
     ``exclude_paths`` does not match those paths, so a story under a feature
     tree can fall through to ``storybook-catalog``. ``ci_mode: "full"`` on
-    any matching take rule sets ``ci_full``. ``shared`` is True when every
-    matching take rule is marked ``shared``: the file belongs to no one feature.
+    any matching take rule sets ``ci_full``.
     A shipped browser file that no rule names is unmapped, never ignored.
     """
     rel = _posix(rel)
@@ -1359,7 +1414,6 @@ def classify_affected_path(rel: str) -> dict:
                 "note": rule.get("note") or "",
                 "ci_full": False,
                 "unmapped": False,
-                "shared": False,
             }
     for rule in AFFECTED_RULES:
         if any(_path_matches(rel, pattern) for pattern in rule.get("exclude_paths") or ()):
@@ -1381,7 +1435,6 @@ def classify_affected_path(rel: str) -> dict:
                 "note": skip_rule.get("note") or "",
                 "ci_full": False,
                 "unmapped": False,
-                "shared": False,
             }
         for prefix in CONSERVATIVE_SMOKE_PREFIXES:
             if rel == prefix or rel.startswith(prefix) or frontend_browser_change([rel]):
@@ -1392,7 +1445,6 @@ def classify_affected_path(rel: str) -> dict:
                     "note": "unmapped production path → smoke (not full suite)",
                     "ci_full": False,
                     "unmapped": True,
-                    "shared": False,
                 }
         # Unmapped support modules under tests/e2e/ (inventory, doctor, …)
         # must not silently skip the browser gate — CI fails closed to full.
@@ -1404,7 +1456,6 @@ def classify_affected_path(rel: str) -> dict:
                 "note": "unmapped E2E support module → smoke locally (CI: full)",
                 "ci_full": False,
                 "unmapped": True,
-                "shared": False,
             }
         return {
             "rules": ["ignored"],
@@ -1413,7 +1464,6 @@ def classify_affected_path(rel: str) -> dict:
             "note": "outside production/E2E tree → skip",
             "ci_full": False,
             "unmapped": False,
-            "shared": False,
         }
 
     features = []
@@ -1450,7 +1500,6 @@ def classify_affected_path(rel: str) -> dict:
         "note": "; ".join(notes),
         "ci_full": ci_full,
         "unmapped": unmapped,
-        "shared": all(rule.get("shared") for rule in take_rules),
     }
 
 
@@ -1773,7 +1822,8 @@ def frontend_browser_change(changed_paths) -> bool:
 # from the source tree in its classic-script bundles and in what the service
 # worker precaches. Routine pull requests run only the packaged smoke job (the
 # Docker build and service-worker upgrade jobs always run): the Full E2E gate
-# already runs every test on the source tree. A change to the packaging, the
+# runs the tests of the changed features on the source tree, and the nightly
+# master CI runs every test on both. A change to the packaging, the
 # service worker, the shell page or the gate itself runs every test on the
 # packaged frontend, and so do master (nightly master CI) and manual runs.
 PACKAGED_FULL_PATHS = (
@@ -1842,8 +1892,6 @@ def plan_ci_e2e(changed_paths, *, force_full: bool = False):
 
     - docs / unit / ignored-only → ``skip``
     - feature production or E2E module paths → ``affected`` = mapped ∪ smoke
-    - ``shared`` paths (stylesheet, message catalog) → ``affected`` only beside
-      a feature's own browser file, else ``full``
     - high-risk rules (``ci_mode: "full"``), unmapped production, requirements*,
       empty path list, or ``force_full`` → ``full``
     """
@@ -1872,8 +1920,6 @@ def plan_ci_e2e(changed_paths, *, force_full: bool = False):
     seen_f = set()
     any_relevant = False
     full_reasons = []
-    shared_reasons = []
-    feature_changed = False
 
     for raw in paths:
         rel = _posix(raw)
@@ -1890,17 +1936,11 @@ def plan_ci_e2e(changed_paths, *, force_full: bool = False):
             # Local --affected keeps smoke; CI fails closed to full.
             full_reasons.append("%s (unmapped production → CI full)" % token)
             continue
-        if classified["shared"]:
-            shared_reasons.append("%s (%s, no feature's own file)" % (token, rule_label))
-        elif frontend_browser_change([rel]):
-            feature_changed = True
         for feat in classified["features"]:
             if feat not in seen_f:
                 seen_f.add(feat)
                 features.append(feat)
 
-    if not feature_changed:
-        full_reasons.extend(shared_reasons)
     if full_reasons:
         shape = ci_execution_shape("full")
         preview = ", ".join(full_reasons[:3])

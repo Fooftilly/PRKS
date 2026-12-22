@@ -164,7 +164,7 @@ Master CI runs deployment validation every night after merges.
 
 ## Master CI after merges
 
-Pull requests pass the full gates before they merge, so a merge does not rerun them on `master`. Instead, [`master-ci.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/master-ci.yml) runs every night at 01:23 (Europe/Podgorica time). One job ([`scripts/ci/master_ci.py --all`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/master_ci.py)) reads master's current head once. For each of the PRKS Full E2E Gate, PRKS Test Gate, Fast Static Analysis, CodeQL, zizmor, SonarCloud, the classic distribution gate and deployment validation, it looks at the last run of that workflow that master CI started:
+Pull requests pass the required gates before they merge, so a merge does not rerun them on `master`. Instead, [`master-ci.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/master-ci.yml) runs every night at 01:23 (Europe/Podgorica time). A pull request can run only the browser tests of the features it changes, so the nightly run is the first full browser run for such a change. One job ([`scripts/ci/master_ci.py --all`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/master_ci.py)) reads master's current head once. For each of the PRKS Full E2E Gate, PRKS Test Gate, Fast Static Analysis, CodeQL, zizmor, SonarCloud, the classic distribution gate and deployment validation, it looks at the last run of that workflow that master CI started:
 
 - If that run tested an older commit, or there is no such run, the job starts the workflow on `master`.
 - If that run tested the current head and passed, the job does nothing for it, so a night with no merges costs one short job.

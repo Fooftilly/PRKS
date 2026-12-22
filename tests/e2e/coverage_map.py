@@ -560,7 +560,7 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def is_mapped_kind(rel: str) -> bool:
-    """Paths the recorder measures; every other path keeps the planner's rules."""
+    """Paths the recorder measures."""
     return (
         (rel.startswith(_PY_ROOTS) and rel.endswith(".py"))
         or rel in _PY_FILES
@@ -732,9 +732,10 @@ def select_for_diff(
 ) -> dict[str, Any]:
     """What a coverage-map selection would run for ``base...head`` (advisory only).
 
-    Mapped files select the tests that executed their changed lines. Every
-    other file keeps the planner's rule; one that would run the full suite
-    makes the whole selection full. A mapped file the map has never seen
+    Mapped files select the tests that executed their changed lines. A browser
+    file the map cannot measure makes the whole selection full, whatever the
+    planner chooses. Every other file keeps the planner's rule; one that would
+    run the full suite makes the whole selection full. A mapped file the map has never seen
     (new, or never executed by any test) falls back to the planner too.
     A frontend TypeScript file that emits no JavaScript, and an English
     message catalogue that only gains keys, select nothing.
@@ -768,7 +769,7 @@ def select_for_diff(
             pr_hunks = parse_hunks(_git(repo, "diff", "-U0", f"{base}...{head}", "--", rel))
             wanted = touched_old_lines(pr_hunks)
             if rel.endswith(".vue") and _touches_style(repo, rel, merge_base, head):
-                # The map does not measure CSS: a style change keeps the planner's full run.
+                # The map does not measure CSS, so a style change runs the full suite.
                 files[rel] = {"rule": "full", "why": "vue-style"}
                 fallback.append(rel)
                 continue
@@ -792,7 +793,8 @@ def select_for_diff(
                 files[rel] = {"rule": "added-messages"}
                 continue
         if policy.frontend_browser_change([rel]):
-            # Shipped browser code the map does not measure (CSS, Vue, HTML).
+            # The map cannot measure this file, so it runs the full suite, also
+            # where the planner runs affected tests.
             files[rel] = {"rule": "full", "why": "frontend-full"}
             fallback.append(rel)
             continue

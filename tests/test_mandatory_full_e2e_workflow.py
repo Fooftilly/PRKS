@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import unittest
 from contextlib import redirect_stdout
@@ -139,6 +140,14 @@ class FrontendCISelectionTests(unittest.TestCase):
             "frontend-app/scripts/build-owner-resource.mjs",
             "frontend-app/package-lock.json",
             "tools/frontend-vendor/package-lock.json",
+            "tools/research-graph/package-lock.json",
+            "tools/research-graph/build.mjs",
+            "tools/pdf-viewer/package.json",
+            "tools/pdf-viewer/scripts/guard.mjs",
+            "frontend-app/src/features/projects/ProjectReferencesSection.vue",
+            "frontend/css/style.css",
+            "frontend-app/src/i18n/locales/en/projects.json",
+            "frontend-app/src/i18n/locales/en/common.json",
         ):
             with self.subTest(changed=changed):
                 plan = self._plan([feature, changed])
@@ -151,27 +160,14 @@ class FrontendCISelectionTests(unittest.TestCase):
                     ),
                 )
 
-    def test_the_stylesheet_and_messages_need_a_feature_beside_them(self):
-        style = "frontend/css/style.css"
-        messages = "frontend-app/src/i18n/locales/en/playlists.json"
-        feature = "frontend-app/src/features/playlists/PlaylistDetailRoute.vue"
-        for alone in (
-            [style],
-            [messages],
-            [style, messages],
-            # Neither a test nor a backend file says which screen a style belongs to.
-            [style, "tests/e2e/test_playlists_offline.py"],
-            [style, "backend/domain/organization/playlist_rules.py"],
-        ):
-            with self.subTest(alone=alone):
-                plan = policy.plan_ci_e2e(alone)
-                self.assertEqual(plan["mode"], "full")
-                self.assertIn("no feature's own file", plan["reason"])
-        plan = policy.plan_ci_e2e([style, messages, feature])
+    def test_messages_of_one_feature_run_its_tests(self):
+        messages = "frontend-app/src/i18n/locales/en/graph.json"
+        plan = policy.plan_ci_e2e([
+            messages, "frontend-app/src/i18n/generated/messages.ts",
+            "frontend-app/src/features/publishers/PublishersRoute.vue",
+        ])
         self.assertEqual(plan["mode"], "affected")
-        self.assertEqual(
-            set(plan["features"]), {"playlists", "tabs", "settings", "shell", "smoke"}
-        )
+        self.assertLessEqual({"graph", "publishers", "smoke"}, set(plan["features"]))
 
     def test_no_shipped_frontend_file_skips_the_gate(self):
         tracked = subprocess.run(
@@ -180,9 +176,13 @@ class FrontendCISelectionTests(unittest.TestCase):
         ).stdout.split("\0")
         shipped = [path for path in tracked if path and policy.frontend_browser_change([path])]
         self.assertGreater(len(shipped), 100)
+        types = "frontend-app/src/i18n/generated/messages.ts"
         self.assertEqual(
-            [path for path in shipped if policy.classify_affected_path(path)["skip"]], []
+            [path for path in shipped if policy.classify_affected_path(path)["skip"]], [types]
         )
+        # It may only declare types: those emit no JavaScript.
+        statements = re.findall(r"(?m)^(?![ /}]|$).*", (ROOT / types).read_text(encoding="utf-8"))
+        self.assertEqual(statements, ["export interface MessageParams {"])
 
     def test_docs_and_unrelated_workflows_can_still_skip(self):
         for changed in (

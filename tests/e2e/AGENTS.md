@@ -294,16 +294,17 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
 | `affected` | every changed file belongs to a mapped backend, frontend or E2E feature | features ∪ smoke; shard count from selected test size |
-| `full` | high-risk, shared or unmapped changes, build dependency changes, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
+| `full` | high-risk, shared or unmapped changes, build recipe and dependency changes (`tools/*` too), `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
 A frontend change runs its features' tests and smoke only when a rule in
 `AFFECTED_RULES` names every changed file. Shared code (`app.js`, `src/components/**`,
 `src/api/http.ts`, the message runtime, the Vue bootstrap, the offline, sync, draft
 recovery and workspace runtimes, the Work page host, the shell) runs full: a
 `ci_mode: "full"` rule names it, or no rule does. A shipped browser file that no rule names is never
-skipped. The stylesheet (`frontend/css/**`) and the message catalog serve every
-feature (`shared: True`): beside a feature's own browser file they add their
-tests to that feature's, and alone they run full. The nightly master CI runs
+skipped, except the generated message types, which hold no JavaScript. The
+stylesheet (`frontend/css/**`) runs full. A message file runs full unless only
+one feature uses its messages. A file that other features' pages import must
+select those features or run full. The nightly master CI runs
 the full suite, so it catches a cross-feature regression that a pull request's
 affected run did not select. Every browser test must belong to a feature in
 `FEATURES`. Local `--affected` uses the same mapping.

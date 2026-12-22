@@ -63,8 +63,9 @@ Profiled runs never write timing or last-failed history (`policy.benchmark_modes
 - a change inside a `.vue` file's `<style>` keeps the full suite, since CSS is not measured;
 - lines changed on master since the map was recorded are translated back to the map's commit;
 - a `frontend-app/**` declaration file (`.d.ts`) selects nothing, because it emits no JavaScript. Other TypeScript modules count as code, even when they declare only types: a line break inside a comment or a type assertion can make such a module emit code;
-- an English message catalogue (`frontend-app/src/i18n/locales/**.json`) that only gains keys selects nothing: a new key reaches a page only through code that names it, and that code is a changed line of its own. A changed or removed message keeps the planner's rule;
-- every other file keeps the planner's rule, and one that would run the full suite keeps the whole selection full;
+- an English message catalogue (`frontend-app/src/i18n/locales/**.json`) that only gains keys selects nothing: a new key reaches a page only through code that names it, and that code is a changed line of its own. A changed or removed message counts as any other file;
+- a browser file that the map does not measure makes the whole selection full, also when the gate plans affected tests for it;
+- every other file keeps the planner's rule, and one that would run the full suite makes the whole selection full;
 - smoke is always added.
 
 On every pull request, `.github/workflows/e2e-selection-shadow.yml` (advisory, not required) runs `scripts/ci/e2e_selection_shadow.py`: it takes the newest complete map recorded on master and writes both what the map would run and what the gate plan runs to the job summary, and to the `e2e-selection-shadow` artifact (kept 90 days) for later comparison with the gate's failures.
@@ -82,7 +83,7 @@ The gate does not read the map. It is evidence for deciding whether it should. N
 `.github/workflows/e2e-classic-distribution-gate.yml` (not required) re-runs browser tests on the bundled production frontend. Its `packaged-plan` job (`tests/e2e/run.py --packaged-plan`, rules in `plan_packaged_e2e` in `tests/e2e/policy.py`) picks the set:
 
 - a pull request that changes a `PACKAGED_FULL_PATHS` file (packaging scripts, `Dockerfile`, `frontend/sw.source.js`, the shell page, the manifest, the frontend build recipe (`scripts/build_frontend.py`, `scripts/dependency_gate.py`, `frontend-app/scripts/**`, `vite.config.*`, `tsconfig*.json`, `frontend-app/package.json` and `package-lock.json`, because a runtime package can also be a build tool's dependency), the npm vendor islands under `tools/`, the gate itself, `tests/e2e/run.py` or `tests/e2e/policy.py`) runs every test on 8 shards. Git holds no build outputs, so no output diff decides the plan;
-- any other pull request that matches the gate's `paths` filter runs only the `packaged-smoke` job (the 9 curated smoke tests plus 5 packaged PDF, offline and Graph boundaries). The required Full E2E gate already runs every test on the source tree, and an audit of three weeks of runs (November 2026) found no packaged-only failure outside the Docker build, which still runs on every such pull request with the service worker upgrade/rollback job;
+- any other pull request that matches the gate's `paths` filter runs only the `packaged-smoke` job (the 9 curated smoke tests plus 5 packaged PDF, offline and Graph boundaries). The required Full E2E gate runs the tests of the changed features, or every test, on the source tree, and an audit of three weeks of runs (November 2026) found no packaged-only failure outside the Docker build, which still runs on every such pull request with the service worker upgrade/rollback job;
 - manual `full` and `compare` runs, including the nightly master CI (`master-ci.yml`, which dispatches `full`), run every test, so the rest of the suite still runs on the packaged frontend once per night after merges. Manual `smoke` runs only the smoke job; manual `compare` runs both.
 
 ## Local workers per CI shard

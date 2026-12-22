@@ -259,8 +259,8 @@ jobs:
     # page, this gate or the E2E runner runs every test on the packaged
     # frontend (8 shards). Any other pull request that matches the paths
     # above runs only the packaged smoke job; the required Full E2E gate
-    # already runs every test on the source tree. Manual runs, which include
-    # the nightly master CI, always run every test.
+    # runs the changed features' tests on the source tree. Manual runs, which
+    # include the nightly master CI, always run every test.
     needs: review-gate
     if: >-
       !cancelled() &&

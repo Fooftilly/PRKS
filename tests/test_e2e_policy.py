@@ -7,6 +7,7 @@ import fnmatch
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import signal
@@ -885,6 +886,68 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(rule, rule_name)
                 self.assertFalse(skip)
                 self.assertEqual(feats, expected)
+
+    # Modules that only register routes: they show nothing of what they import.
+    ROUTE_HUBS = frozenset({
+        "frontend-app/src/main.ts", "frontend-app/src/App.vue", "frontend-app/src/route-surface/routes.ts",
+    })
+    # The feature whose tests open the pages of a directory without its own rule.
+    PAGE_FEATURES = {
+        "frontend-app/src/features/folder-detail/": "folders",
+        "frontend-app/src/features/settings/": "settings",
+        "frontend-app/src/features/work/": "work-detail",
+        "frontend-app/src/workspace-shell/": "tabs",
+    }
+
+    def _frontend_sources(self) -> dict[str, str]:
+        tracked = subprocess.run(
+            ["git", "ls-files", "-z", "frontend/js", "frontend-app/src", "tools/pdf-viewer/src"],
+            cwd=_PROJECT_DIR, check=True, capture_output=True, text=True,
+        ).stdout.split("\0")
+        return {
+            path: Path(_PROJECT_DIR, path).read_text(encoding="utf-8") for path in tracked
+            if path.endswith((".js", ".ts", ".tsx", ".vue")) and policy.frontend_browser_change([path])
+        }
+
+    def _unselected(self, path: str, user: str) -> set[str]:
+        """The features that show ``user`` and that a change of ``path`` does not select."""
+        changed, shown = policy.classify_affected_path(path), policy.classify_affected_path(user)
+        if changed["ci_full"] or changed["unmapped"] or changed["skip"]:
+            return set()
+        features = set(shown["features"])
+        if shown["ci_full"] or shown["unmapped"]:
+            features = {feature for prefix, feature in self.PAGE_FEATURES.items() if user.startswith(prefix)}
+            features = features or {"every feature"}
+        return features - set(changed["features"]) - {"smoke"}
+
+    def test_a_module_selects_the_features_of_every_page_that_imports_it(self):
+        sources = self._frontend_sources()
+        missed = []
+        checked = 0
+        for user, text in sources.items():
+            if user in self.ROUTE_HUBS:
+                continue
+            for target in re.findall(r"""(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]""", text):
+                base = posixpath.normpath(posixpath.join(posixpath.dirname(user), target))
+                for path in (base, base + ".ts", base + ".tsx", base + ".vue", base + "/index.ts"):
+                    if path in sources:
+                        checked += 1
+                        if features := self._unselected(path, user):
+                            missed.append((path, user, sorted(features)))
+        self.assertGreater(checked, 500)
+        self.assertEqual(missed, [])
+
+    def test_a_message_file_selects_the_features_of_every_file_that_uses_it(self):
+        sources = self._frontend_sources()
+        locales = Path(_PROJECT_DIR, "frontend-app/src/i18n/locales")
+        missed = []
+        for file in sorted(locales.glob("*/*.json")):
+            path = file.relative_to(_PROJECT_DIR).as_posix()
+            key = re.compile(r"""['"`]%s\.""" % re.escape(file.stem))
+            for user, text in sources.items():
+                if key.search(text) and (features := self._unselected(path, user)):
+                    missed.append((path, user, sorted(features)))
+        self.assertEqual(missed, [])
 
     def test_domain_state_files_map_to_feature_groups(self):
         cases = (
