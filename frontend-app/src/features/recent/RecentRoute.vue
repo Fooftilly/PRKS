@@ -4,6 +4,7 @@ import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksCollectionFilter from '../../components/PrksCollectionFilter.vue'
 import { useCollectionFilter } from '../../components/use-collection-filter'
+import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
@@ -12,11 +13,12 @@ import { recentOpenedContext, type RecentProjection } from './projection'
 
 const props = defineProps<{
   projection: RecentProjection
+  kept?: KeptFilter
 }>()
 
 const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
-const { query, matching } = useCollectionFilter(rows, () => 'recent')
+const { query, matching } = useCollectionFilter(rows, () => 'recent', props.kept)
 const collectionClass = computed(() => {
   void props.projection.generation
   const fn = window.prksWorkBrowseCollectionClass

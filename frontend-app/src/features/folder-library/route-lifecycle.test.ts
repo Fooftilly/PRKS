@@ -154,7 +154,7 @@ describe('Folder Library route lifecycle hardening', () => {
     })
     await nextTick()
     const input = wrapper.get('#prks-folder-library-search')
-    const status = wrapper.get('.prks-folder-library__matches').element
+    const status = wrapper.get('.prks-folder-library__folders-toolbar .prks-scope-line').element
     expect(status.textContent).toBe('')
     await input.setValue('SURVEY')
     await input.trigger('keydown', { key: 'Enter', isComposing: true })
@@ -162,7 +162,7 @@ describe('Folder Library route lifecycle hardening', () => {
     await input.trigger('keydown', { key: 'Enter' })
     await nextTick()
     expect(document.activeElement).toBe(wrapper.get('a[href="#/folders/b"]').element)
-    expect(wrapper.get('.prks-folder-library__matches').element).toBe(status)
+    expect(wrapper.get('.prks-folder-library__folders-toolbar .prks-scope-line').element).toBe(status)
     expect(status.textContent).toBe('1 matching')
     expect(wrapper.findAll('.prks-folder-tree__link')).toHaveLength(3)
     expect(wrapper.find('.prks-folder-tree__toggle').exists()).toBe(false)

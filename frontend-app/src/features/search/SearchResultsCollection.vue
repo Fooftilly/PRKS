@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksCollectionFilter from '../../components/PrksCollectionFilter.vue'
 import { useCollectionFilter } from '../../components/use-collection-filter'
+import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint } from '../../components/work-card'
@@ -12,11 +13,12 @@ import type { SearchResultsProjection } from './types'
 const props = defineProps<{
   projection: SearchResultsProjection
   filterScope?: string
+  kept?: KeptFilter
 }>()
 
 const collectionEl = ref<HTMLElement | null>(null)
 const rows = computed(() => props.projection.rows)
-const { query, matching } = useCollectionFilter(rows, () => props.filterScope)
+const { query, matching } = useCollectionFilter(rows, () => props.filterScope, props.kept)
 const collectionClass = computed(() => {
   void props.projection.generation
   const fn = window.prksWorkBrowseCollectionClass

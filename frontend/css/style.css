@@ -1889,6 +1889,11 @@ body.prks-workspace-dragging * {
 
 /* Overview / context summaries — dense secondary text, middot-separated parts */
 .prks-page-summary,
+/* PrksScopeLine keeps its empty live region mounted without taking space. */
+.prks-scope-line:empty {
+    position: absolute;
+}
+
 .prks-scope-line,
 .prks-rel-summary,
 .prks-state-summary {
@@ -6842,18 +6847,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .prks-folder-library__folders-toolbar .prks-folder-library__search {
     flex-basis: 9rem;
-}
-
-.prks-folder-library__matches {
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-}
-
-/* Out of the toolbar flow while empty, yet still a mounted live region. */
-.prks-folder-library__matches:empty {
-    position: absolute;
 }
 
 .prks-folder-tree--filtered .prks-folder-tree__row {
@@ -13111,6 +13104,21 @@ textarea[data-prks-autosize="1"] {
     transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
+/* Wait for Lucide so an unavailable icon still leaves a usable text action. */
+.document-view--work .work-notes-toggle-btn:not(:has(svg)) {
+    width: auto;
+    padding-inline: var(--space-sm);
+}
+
+.document-view--work .work-notes-toggle-btn:has(svg) .work-notes-toggle-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .document-view--work .work-notes-toggle-btn__icon {
     display: flex;
     align-items: center;
@@ -15843,8 +15851,48 @@ a.prks-project-link__title:focus-visible {
     border: 0;
 }
 
-.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-dismiss {
+/* Above the keyboard the header keeps one row: save cues sit beside the title, shortened. */
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-pane-header {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-editor-status:not(:empty),
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status:not(.work-annotation-sync-status--saved) {
+    grid-area: 1 / 2;
+    align-self: center;
+    justify-self: end;
+    max-width: 100%;
+    padding-bottom: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status:not(.work-annotation-sync-status--saved) {
     grid-column: 3;
+    max-width: 7rem;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status__label {
+    white-space: nowrap;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-dismiss {
+    grid-column: 4;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-toggle-btn:not(.work-notes-dismiss) {
+    grid-column: 5;
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .CodeMirror {
+    padding-block: var(--space-xs);
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-recovery-notice__message {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* The saved badge refers to PDF annotations. Keep warnings visible, but
@@ -15852,6 +15900,18 @@ a.prks-project-link__title:focus-visible {
 .document-view--work .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status--saved,
 .document-view--work .work-notes-pane[data-notes-keyboard] .editor-statusbar {
     display: none;
+}
+
+/* Resolution rows and draft review wait for Hide keyboard so typing keeps its room.
+ * The Conflict cue and the unprotected warning stay. */
+.document-view--work .work-notes-pane[data-notes-keyboard] :is(.work-annotation-sync-status__conflict, .editor-recovery-notice__row),
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-recovery-notice:not(:has([data-prks-role="editor-recovery-unprotected"])) {
+    display: none;
+}
+
+/* EasyMDE sets its minHeight inline on the scroller; above the keyboard it must shrink to the frame. */
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .CodeMirror-scroll {
+    min-height: 0 !important;
 }
 
 @media (any-pointer: coarse) {

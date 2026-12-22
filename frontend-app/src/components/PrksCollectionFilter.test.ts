@@ -46,7 +46,7 @@ describe('local file filters', () => {
     expect(document.activeElement).toBe(input.element)
   })
 
-  it('keeps a type filter through refresh and clears it on changing file type', async () => {
+  it('keeps a type filter while the mounted route repaints and clears it on changing file type', async () => {
     const type = { ...projection, docType: 'article', label: 'Article' }
     const view = mount(TypeDetailRoute, { props: { projection: type } })
     const input = view.get<HTMLInputElement>(selector)
