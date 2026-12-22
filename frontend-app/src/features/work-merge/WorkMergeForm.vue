@@ -220,6 +220,12 @@ const summary = () => (preview.value ? mergeSummary(preview.value) : [])
 const pane = ref<HTMLElement | null>(null)
 const unanswered = () => preview.value?.choices.filter(name => !decisions[name]) ?? []
 
+function progress(): string {
+  const plan = preview.value
+  if (!plan || plan.blocked.length || !plan.choices.length) return ''
+  return t('workMerge.progress', { done: plan.choices.length - unanswered().length, total: plan.choices.length })
+}
+
 function nextChoice(): void {
   const first = unanswered()[0]
   if (!first) return
@@ -528,12 +534,10 @@ defineExpose({ openFor, prepare, loadPreview })
       @click="openBlockingProject"
     >{{ t('workMerge.openProject') }}</PrksButton>
     <div v-show="preview" class="merge-review-actions">
-      <template v-if="preview && !preview.blocked.length && preview.choices.length">
-        <span role="status">{{ t('workMerge.progress', { done: preview.choices.length - unanswered().length, total: preview.choices.length }) }}</span>
-        <PrksButton v-if="unanswered().length" size="sm" :disabled="busy" @click="nextChoice">
-          {{ t('workMerge.jump') }}
-        </PrksButton>
-      </template>
+      <span role="status">{{ progress() }}</span>
+      <PrksButton v-if="progress() && unanswered().length" size="sm" :disabled="busy" @click="nextChoice">
+        {{ t('workMerge.jump') }}
+      </PrksButton>
       <PrksButton
         id="work-merge-confirm-btn"
         variant="danger"

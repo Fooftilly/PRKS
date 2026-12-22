@@ -10872,9 +10872,9 @@ textarea[data-prks-autosize="1"] {
     padding-block: var(--space-sm);
     font-size: var(--text-sm);
 }
-.merge-review-actions > :last-child { margin-left: auto; }
-.merge-review-actions [role="status"] { margin-right: auto; color: var(--text-secondary); }
-.merge-review-actions > .prks-btn + .prks-btn { margin-left: var(--space-xs); }
+.merge-review-actions > :last-child { margin-inline-start: auto; }
+.merge-review-actions [role="status"] { margin-inline-end: auto; color: var(--text-secondary); }
+.merge-review-actions > .prks-btn + .prks-btn { margin-inline-start: var(--space-xs); }
 .prks-work-merge__pair,
 .merge-value-review {
     display: grid;
