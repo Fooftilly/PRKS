@@ -285,7 +285,7 @@ watch(
   .page-header__actions { width: 100%; }
   .prks-page-action--destructive { margin-inline-start: auto; }
 }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
   .concept-jumps .prks-btn, .research-entity__mention-title, .prks-research-row { min-height: 44px; }
 }
 </style>
