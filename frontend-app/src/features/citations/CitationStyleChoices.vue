@@ -116,8 +116,8 @@ function choose(id: string): void {
 .citation-option:hover { border-color: var(--accent); }
 .citation-choices .citation-option:has(:checked) {
   background: var(--surface-selected);
-  color: var(--accent-text);
-  border-color: var(--accent);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
   font-weight: var(--weight-semibold);
 }
 .citation-option:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
