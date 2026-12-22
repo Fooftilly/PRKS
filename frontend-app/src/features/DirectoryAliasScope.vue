@@ -45,9 +45,4 @@ function toggle(event: MouseEvent) {
   min-width: 0;
   margin-inline-start: auto;
 }
-button[aria-pressed="true"] {
-  color: var(--accent-text);
-  background: var(--accent-soft);
-  border-color: var(--accent-text);
-}
 </style>
