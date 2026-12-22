@@ -32,23 +32,6 @@ let changed = false
 let destination: ReturnType<typeof cm.posFromIndex> | undefined
 let observer: ResizeObserver | undefined
 let pane: HTMLElement | null = null
-const startHeight = window.innerHeight
-const startWidth = window.innerWidth
-
-// A software keyboard can shrink only the visual viewport. Keep the PDF
-// mounted and leave zoomed pages and orientation changes alone.
-function measureKeyboard() {
-  if (!pane) return
-  const view = window.visualViewport
-  const height = Math.min(window.innerHeight, view?.height ?? window.innerHeight)
-  const keyboard = pane.contains(document.activeElement) && window.innerWidth === startWidth
-    && Math.abs((view?.scale ?? 1) - 1) < 0.02 && startHeight - height >= 120
-  pane.toggleAttribute('data-find-keyboard', keyboard)
-  if (keyboard) {
-    pane.style.setProperty('--find-top', (view?.offsetTop ?? 0) + 'px')
-    pane.style.setProperty('--find-height', height + 'px')
-  }
-}
 
 function center() {
   if (!marker || changed || !count.value) return
@@ -134,11 +117,6 @@ function invalidate() {
 
 onMounted(() => {
   pane = field.value?.closest('.work-notes-pane') ?? null
-  if (window.matchMedia?.('(any-pointer: coarse)').matches) {
-    window.addEventListener('resize', measureKeyboard)
-    window.visualViewport?.addEventListener('resize', measureKeyboard)
-    window.visualViewport?.addEventListener('scroll', measureKeyboard)
-  }
   if (preview) props.editor.togglePreview()
   cm.on('change', invalidate)
   cm.refresh()
@@ -156,12 +134,6 @@ onBeforeUnmount(() => {
   cm.off('change', invalidate)
   marker?.clear()
   marker = undefined
-  window.removeEventListener('resize', measureKeyboard)
-  window.visualViewport?.removeEventListener('resize', measureKeyboard)
-  window.visualViewport?.removeEventListener('scroll', measureKeyboard)
-  pane?.removeAttribute('data-find-keyboard')
-  pane?.style.removeProperty('--find-top')
-  pane?.style.removeProperty('--find-height')
   const wrapper = pane?.querySelector('.CodeMirror')
   const restoreFocus = field.value?.closest('[data-notes-find]')?.contains(document.activeElement)
   void nextTick(() => {

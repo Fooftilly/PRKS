@@ -66,11 +66,11 @@ describe('Find in Research Notes', () => {
     const trigger = pane.get('[data-notes-find-open]')
     await trigger.trigger('click')
     const input = pane.get('input')
-    const status = pane.get('[role="status"]').element
+    const status = pane.get('[data-notes-find] [role="status"]').element
     expect(status.textContent).toBe('')
     await input.setValue('TIDE')
     expect(pane.find('[data-note-outline]').exists()).toBe(false)
-    expect(pane.get('[role="status"]').element).toBe(status)
+    expect(pane.get('[data-notes-find] [role="status"]').element).toBe(status)
     expect(status.textContent).toBe('1 of 1')
     expect(cm.markText).toHaveBeenCalledOnce()
     await input.setValue('')
@@ -149,5 +149,30 @@ describe('Find in Research Notes', () => {
     expect(cm.off).toHaveBeenCalledTimes(2)
     pane.unmount()
     other.pane.unmount()
+  })
+})
+
+describe('Find in Research Notes on a touch screen', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('fits the notes pane above the keyboard that the Find field opens', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(any-pointer: coarse)' }))
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run))
+    const flushFrames = () => { for (const run of frames.splice(0)) run(0) }
+    vi.stubGlobal('innerHeight', 800)
+    const { pane } = note('No headings here')
+    await pane.get('[data-notes-find-open]').trigger('click')
+    await nextTick()
+    expect(document.activeElement).toBe(pane.get('[data-notes-find] input').element)
+    flushFrames()
+    vi.stubGlobal('innerHeight', 460)
+    window.dispatchEvent(new Event('resize'))
+    flushFrames()
+    await nextTick()
+    const root = pane.get('.work-notes-pane')
+    expect(root.attributes('data-notes-keyboard')).toBe('')
+    expect(root.attributes('style')).toContain('--notes-height: 460px')
+    pane.unmount()
   })
 })

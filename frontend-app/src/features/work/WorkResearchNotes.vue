@@ -331,44 +331,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .work-workspace--notes-collapsed [data-notes-find-open],
 .work-workspace--notes-collapsed [data-notes-find] { display: none; }
-.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  height: auto;
-  padding-inline-end: var(--space-xs);
-  gap: 0 var(--space-xs);
-  overflow-wrap: anywhere;
-}
-.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header:has(.work-notes-focus) {
-  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
-}
-.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header-actions { display: contents; }
-[data-notes-find-open] { grid-area: 1 / 3; }
-.work-notes-toggle-btn { grid-area: 1 / -2; }
-.work-notes-toggle-btn.work-notes-focus { grid-area: 1 / 4; }
-.work-annotation-sync-status--saved { grid-area: 1 / 2; }
-.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:empty { display: none; }
-.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:not(:empty),
-.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status:not(.work-annotation-sync-status--saved) {
-  grid-column: 1 / -1;
-  max-width: 100%;
-  padding-bottom: var(--space-xs);
-}
-.work-notes-pane-header :deep(.work-annotation-sync-status__label) { white-space: normal; }
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }
 .document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
-:global(.prks-tile:has([data-find-keyboard])) { position: relative; z-index: var(--z-overlay); }
-.document-view--work .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane[data-find-keyboard] {
-  position: fixed;
-  inset: var(--find-top) 0 auto;
-  height: var(--find-height);
-  z-index: var(--z-overlay);
-  max-height: none;
-  min-height: 0;
-  width: auto;
-}
-.work-notes-pane[data-find-keyboard] :deep(.editor-statusbar) { display: none; }
 .document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
   color: var(--surface);
   background: var(--accent-text);

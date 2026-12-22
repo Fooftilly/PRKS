@@ -774,6 +774,7 @@ The magnifying glass in the expanded Notes header opens Find in the current pane
 - Typing replaces the outline with the draft and puts the match count, previous, next and cursor controls in the formatting toolbar’s space. Notes without headings open here directly. Search is literal and case-insensitive. Enter and Shift+Enter cycle through matches. Highlight only the active match. Clearing the field brings the outline back when available.
 - Choosing a heading or **Move cursor after match** closes Find, keeps preview off and focuses the editor at the start of the heading or just after the matched text. Neither action selects or replaces text.
 - Escape or Close restores the earlier reading position and preview mode and returns focus to the magnifying glass. An edit or a sync replacement closes Find and drops the old matches and outline. Find has no save or sync state of its own.
+- On a touch screen, the Find field fits the Notes pane above the software keyboard in the same frame as the editor, with the same Hide keyboard control.
 
 ### Research Notes recovery
 
