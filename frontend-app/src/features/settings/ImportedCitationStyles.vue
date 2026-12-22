@@ -351,6 +351,6 @@ watch(settingsActiveCategory, (category) => {
       >{{ reloading ? t('common.status.loading') : t('settings.export.imported.reload') }}</PrksButton>
     </div>
     <p class="prks-sr-only" role="status">{{ status() }}</p>
-    <p class="prks-sr-only" role="alert">{{ error() || listError() }}</p>
+    <p class="prks-sr-only" role="alert">{{ [error(), listError()].filter(Boolean).join(' ') }}</p>
   </div>
 </template>
