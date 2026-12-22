@@ -9576,8 +9576,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-members__confirm p { margin: 0; }
 .prks-members__confirm .prks-form-actions { margin-top: var(--space-sm); }
 .prks-members__actions [aria-expanded="true"] {
-    color: var(--accent-text);
-    border-color: var(--accent);
+    color: var(--text-primary);
+    border-color: var(--border-strong);
     background: var(--surface-selected);
 }
 @media (max-width: 900px), (any-pointer: coarse) {
