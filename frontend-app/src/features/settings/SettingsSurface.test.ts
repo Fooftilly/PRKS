@@ -678,7 +678,8 @@ describe('Settings surface', () => {
     document.getElementById('prks-backup-restore-btn')?.click()
     document.getElementById('prks-backup-verify-btn')?.click()
     await nextTick()
-    expect(document.getElementById('prks-backup-restore-status')?.textContent).toBe('Choose a backup file first.')
+    expect(document.getElementById('prks-backup-verify-btn')?.hasAttribute('disabled')).toBe(true)
+    expect(document.getElementById('prks-backup-restore-status')?.textContent).toBe('')
     expect(open).not.toHaveBeenCalled()
     expect(stage).not.toHaveBeenCalled()
     expect(restore).not.toHaveBeenCalled()
@@ -694,6 +695,8 @@ describe('Settings surface', () => {
       },
     })
     input.dispatchEvent(new Event('change'))
+    await nextTick()
+    expect(document.getElementById('prks-backup-verify-btn')?.hasAttribute('disabled')).toBe(false)
     document.getElementById('prks-backup-verify-btn')?.click()
     await nextTick()
     await Promise.resolve()
