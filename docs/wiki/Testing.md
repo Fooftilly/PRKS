@@ -239,6 +239,17 @@ The candidate blocks more, not less. Master moved by 117 files on average betwee
 
 While a pull request has an unresolved review thread, the unit, PostgreSQL, browser E2E, deployment and packaged tests can wait. The required checks of the unit, PostgreSQL, E2E and deployment tests fail until they run. The classic packaged tests have no required check: they show as skipped. Static checks always run. Once every thread is resolved, a default-branch workflow re-runs the held jobs. A reply or review starts it at once; otherwise a 15-minute schedule is the backstop, and GitHub can start that schedule late. To run held tests at once, re-run the failed jobs. The repository variable `PRKS_REVIEW_AWARE_CI` switches it (`off`, `observe`, `enforce`). Rules, override, rollout and rollback: [`docs/review-aware-ci.md`](https://github.com/Fooftilly/PRKS/blob/master/docs/review-aware-ci.md).
 
+## Browser tests after the Test Gate
+
+On the first attempt of a pull request run, the shards of the PRKS Full E2E Gate start only after the PRKS Test Gate run of the same commit ends. A commit whose Test Gate tests fail, or that a newer push replaces first, then uses no E2E shard. One small job, `Wait for Test Gate` ([`scripts/ci/test_gate_wait.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/test_gate_wait.py), read from the base commit), waits. The plan and the frontend build do not wait.
+
+- When Test Gate passes, the shards start.
+- When a unit or PostgreSQL test step of Test Gate fails, no shard starts and the required `Full E2E gate` check fails. Push a fix. When the Test Gate failure was a flake, re-run its failed jobs, and then re-run the failed jobs of the E2E run.
+- In every other case (Test Gate cancelled, deferred by review threads, failed only in setup, or missing, a refused GitHub API request, or no result after 25 minutes), the shards run. After a network or server error, the job asks again one minute later.
+- A re-run and a manual run do not wait.
+
+To use fewer runner minutes, push the fixes of one review round together. Each push starts every gate again and cancels the run before it.
+
 ## Scheduled results as issues
 
 Scheduled runs report to issues, so nobody has to read the Actions page ([`scripts/ci/scheduled_report.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/scheduled_report.py)).
