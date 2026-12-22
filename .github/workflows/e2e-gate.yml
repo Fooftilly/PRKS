@@ -287,8 +287,8 @@ jobs:
 
   test-gate-wait:
     # One runner waits, so that a head whose Test Gate fails, or that a newer
-    # push replaces first, starts no shard. Only a failed Test Gate holds the
-    # shards; any doubt runs them. A re-run does not wait.
+    # push replaces first, starts no shard. Only a failed Test Gate test
+    # step holds the shards; any doubt runs them. A re-run does not wait.
     name: Wait for Test Gate
     needs: [review-gate, e2e-plan]
     if: >-
@@ -313,7 +313,6 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: |
             scripts/ci/test_gate_wait.py
-            scripts/ci/review_gate.py
             scripts/ci/github_api.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -336,7 +335,7 @@ jobs:
       - name: Defer expensive tests
         if: steps.wait.outputs.hold == 'true'
         run: |
-          echo "::error title=Browser tests held::Test Gate failed for this commit. Push a fix, or re-run the failed jobs of Test Gate and then of this run."
+          echo "::error title=Browser tests held::A Test Gate test failed for this commit. Push a fix, or re-run the failed jobs of Test Gate and then of this run."
           exit 1
 
   e2e:
@@ -654,7 +653,7 @@ jobs:
       - name: Defer expensive tests
         if: needs.test-gate-wait.outputs.hold == 'true'
         run: |
-          echo "::error title=Browser tests held::Test Gate failed for this commit, so no browser test ran."
+          echo "::error title=Browser tests held::A Test Gate test failed for this commit, so no browser test ran."
           exit 1
 
       - name: Checkout repository

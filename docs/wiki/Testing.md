@@ -239,11 +239,11 @@ While a pull request has an unresolved review thread, the unit, PostgreSQL, brow
 
 ## Browser tests after the Test Gate
 
-On the first attempt of a pull request run, the shards of the PRKS Full E2E Gate start only after the PRKS Test Gate run of the same commit ends. A commit whose Test Gate fails, or that a newer push replaces first, then uses no E2E shard. One small job, `Wait for Test Gate` ([`scripts/ci/test_gate_wait.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/test_gate_wait.py), read from the base commit), waits. The plan and the frontend build do not wait.
+On the first attempt of a pull request run, the shards of the PRKS Full E2E Gate start only after the PRKS Test Gate run of the same commit ends. A commit whose Test Gate tests fail, or that a newer push replaces first, then uses no E2E shard. One small job, `Wait for Test Gate` ([`scripts/ci/test_gate_wait.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/test_gate_wait.py), read from the base commit), waits. The plan and the frontend build do not wait.
 
 - When Test Gate passes, the shards start.
-- When Test Gate fails, no shard starts and the required `Full E2E gate` check fails. Push a fix. When the Test Gate failure was a flake, re-run its failed jobs, and then re-run the failed jobs of the E2E run.
-- In every other case (Test Gate cancelled, deferred by review threads or missing, a GitHub API error, or no result after 25 minutes), the shards run.
+- When a unit or PostgreSQL test step of Test Gate fails, no shard starts and the required `Full E2E gate` check fails. Push a fix. When the Test Gate failure was a flake, re-run its failed jobs, and then re-run the failed jobs of the E2E run.
+- In every other case (Test Gate cancelled, deferred by review threads, failed only in setup, or missing, a refused GitHub API request, or no result after 25 minutes), the shards run. After a network or server error, the job asks again one minute later.
 - A re-run and a manual run do not wait.
 
 To use fewer runner minutes, push the fixes of one review round together. Each push starts every gate again and cancels the run before it.

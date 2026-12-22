@@ -1,10 +1,12 @@
 """Hold the browser tests of a pull request until its Test Gate run ends.
 
 ``e2e-gate.yml`` runs this between its plan and its shards, with a read-only
-token and from the pull request's base commit. A Test Gate run that failed its
-own tests holds the shards, and the required ``Full E2E gate`` check then
+token and from the pull request's base commit. A Test Gate run with a failed
+test step holds the shards, and the required ``Full E2E gate`` check then
 fails. Every other case runs them: a pass, a Test Gate that review threads
-deferred, a cancelled or missing run, a lookup error, or a wait that is too long.
+deferred or whose setup failed, a cancelled or missing run, a refused lookup,
+or a wait that is too long. A lookup that a server or network error broke is
+tried again at the next poll.
 
 Usage::
 
@@ -28,9 +30,12 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import github_api  # noqa: E402
-from scripts.ci.review_gate import DEFER_STEP, GATE_JOB  # noqa: E402
 
 WORKFLOW = "test-gate.yml"
+TEST_STEPS = frozenset({
+    "Run PRKS unit, API, structural, and Node tests",
+    "Run PostgreSQL helper and harness tests",
+})
 POLL_SECONDS = 60.0
 # Both workflows start on the same event, so a run missing for this long never started.
 MISSING_SECONDS = 180.0
@@ -66,17 +71,24 @@ def newest_run(payload: Any, head: str, pr: int) -> dict[str, Any] | None:
     return max(found, key=lambda run: (str(run.get("created_at") or ""), run.get("id") or 0), default=None)
 
 
-def deferred(payload: Any) -> bool:
-    """Whether review threads held the Test Gate's own tests."""
+def tests_failed(payload: Any) -> bool:
+    """Whether a test step failed, and not only a setup step or a job that ran no tests."""
     jobs = payload.get("jobs") if isinstance(payload, dict) else None
     if not isinstance(jobs, list) or not all(isinstance(job, dict) for job in jobs):
         raise LookupFailed("the job list is malformed")
-    return any(
-        job.get("name") == GATE_JOB
-        and any(step.get("name") == DEFER_STEP and step.get("conclusion") == "failure"
-                for step in job.get("steps") or [])
-        for job in jobs
-    )
+    return any(step.get("name") in TEST_STEPS and step.get("conclusion") == "failure"
+               for job in jobs for step in job.get("steps") or [])
+
+
+def _result(get: Get, run: dict[str, Any]) -> Decision:
+    conclusion = run.get("conclusion")
+    if conclusion == "success":
+        return Decision(False, "Test Gate passed.")
+    if conclusion != "failure":
+        return Decision(False, f"Test Gate ended as {conclusion}, so the browser tests run.")
+    if tests_failed(get(f"actions/runs/{int(run['id'])}/jobs?filter=latest&per_page=100")):
+        return Decision(True, f"Test Gate failed: {run.get('html_url')}")
+    return Decision(False, "No Test Gate test failed, so the browser tests run.")
 
 
 def wait(get: Get, head: str, pr: int, *, sleep: Callable[[float], None] = time.sleep,
@@ -84,21 +96,21 @@ def wait(get: Get, head: str, pr: int, *, sleep: Callable[[float], None] = time.
     started = clock()
     query = urllib.parse.urlencode({"head_sha": head, "event": "pull_request", "per_page": 20})
     while True:
-        run = newest_run(get(f"actions/workflows/{WORKFLOW}/runs?{query}"), head, pr)
+        missing = False
+        try:
+            run = newest_run(get(f"actions/workflows/{WORKFLOW}/runs?{query}"), head, pr)
+            if run is not None and run.get("status") == "completed":
+                return _result(get, run)
+            missing = run is None
+        except (github_api.ApiError, LookupFailed) as error:
+            if isinstance(error, github_api.ApiError) and not (error.transient or error.kind == "malformed"):
+                raise
+            print(f"Lookup failed, next try in {POLL_SECONDS:.0f} s: {' '.join(str(error).split())[:300]}")
         waited = clock() - started
-        if run is not None and run.get("status") == "completed":
-            conclusion = run.get("conclusion")
-            if conclusion == "success":
-                return Decision(False, "Test Gate passed.")
-            if conclusion != "failure":
-                return Decision(False, f"Test Gate ended as {conclusion}, so the browser tests run.")
-            if deferred(get(f"actions/runs/{int(run['id'])}/jobs?filter=latest&per_page=100")):
-                return Decision(False, "Review threads held the Test Gate, so the browser tests run.")
-            return Decision(True, f"Test Gate failed: {run.get('html_url')}")
-        if run is None and waited >= MISSING_SECONDS:
+        if missing and waited >= MISSING_SECONDS:
             return Decision(False, "This head has no Test Gate run, so the browser tests run.")
         if waited + POLL_SECONDS > MAX_WAIT_SECONDS:
-            return Decision(False, "Test Gate did not end in time, so the browser tests run.")
+            return Decision(False, "No Test Gate result in time, so the browser tests run.")
         sleep(POLL_SECONDS)
 
 

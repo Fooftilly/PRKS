@@ -9,13 +9,14 @@ import tempfile
 import unittest
 import urllib.error
 from contextlib import redirect_stdout
+from email.message import Message
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 import yaml
 
-from scripts.ci import ci_timing, review_gate, scheduled_report
+from scripts.ci import ci_timing, github_api, review_gate, scheduled_report
 from scripts.ci import test_gate_wait as wait
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,7 +38,10 @@ def _decide(answers: list[Any], jobs: Any = None) -> tuple[wait.Decision, float]
     def get(path: str) -> Any:
         if "/jobs?" in path:
             return jobs
-        return {"workflow_runs": lists.pop(0) if len(lists) > 1 else lists[0]}
+        answer = lists.pop(0) if len(lists) > 1 else lists[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return {"workflow_runs": answer}
 
     def sleep(seconds: float) -> None:
         now[0] += seconds
@@ -54,6 +58,10 @@ DEFERRED_JOBS = {"jobs": [
     {"name": review_gate.GATE_JOB, "conclusion": "failure",
      "steps": [{"name": review_gate.DEFER_STEP, "conclusion": "failure"}]},
 ]}
+
+
+def _error(kind: str) -> github_api.ApiError:
+    return github_api.ApiError(0, "GET", "runs", kind=kind)
 
 
 class DecisionTests(unittest.TestCase):
@@ -73,6 +81,30 @@ class DecisionTests(unittest.TestCase):
         for conclusion in ("cancelled", "skipped", "startup_failure", "stale", None):
             with self.subTest(conclusion=conclusion):
                 self.assertFalse(_decide([[_run(conclusion=conclusion)]])[0].hold)
+
+    def test_a_failure_outside_the_test_steps_never_holds(self):
+        for step in ("Install pinned runtime dependencies", "Build the frontend", "Set up PostgreSQL"):
+            jobs = {"jobs": [{"name": "Unit / API / contract tests", "conclusion": "failure", "steps": [
+                {"name": step, "conclusion": "failure"},
+                *({"name": name, "conclusion": "skipped"} for name in wait.TEST_STEPS)]}]}
+            with self.subTest(step=step):
+                self.assertFalse(_decide([[_run(conclusion="failure")]], jobs)[0].hold)
+
+    def test_a_broken_lookup_is_tried_again_at_the_next_poll(self):
+        for broken in (_error("server"), _error("network"), _error("malformed"), None):
+            with self.subTest(broken=broken), redirect_stdout(io.StringIO()):
+                decision, waited = _decide([broken, [_run(conclusion="failure")]], FAILED_JOBS)
+                self.assertTrue(decision.hold)
+                self.assertEqual(waited, wait.POLL_SECONDS)
+                decision, waited = _decide([broken])
+                self.assertFalse(decision.hold)
+                self.assertGreater(waited, wait.MISSING_SECONDS)
+                self.assertLessEqual(waited, wait.MAX_WAIT_SECONDS)
+
+    def test_a_refused_lookup_is_not_tried_again(self):
+        for kind in ("auth", "forbidden", "not-found", "primary-rate-limit", "secondary-rate-limit", "budget"):
+            with self.subTest(kind=kind), self.assertRaises(github_api.ApiError):
+                _decide([_error(kind), [_run()]])
 
     def test_the_wait_is_bounded(self):
         decision, waited = _decide([[]])
@@ -101,7 +133,7 @@ class DecisionTests(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(wait.LookupFailed):
                 wait.newest_run(payload, HEAD, PR)
         with self.assertRaises(wait.LookupFailed):
-            _decide([[_run(conclusion="failure")]], {"jobs": None})
+            wait.tests_failed({"jobs": None})
 
 
 class CommandTests(unittest.TestCase):
@@ -114,9 +146,9 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(wait.main(["--head", HEAD, "--pr", str(PR)]), 0)
             return output.read_text(encoding="utf-8")
 
-    def test_an_api_failure_runs_the_tests(self):
+    def test_a_refused_lookup_runs_the_tests(self):
         def refuse(request: Any, timeout: Any = None) -> Any:
-            raise urllib.error.URLError("down")
+            raise urllib.error.HTTPError(request.full_url, 401, "Bad credentials", Message(), io.BytesIO(b"{}"))
 
         self.assertEqual(self._main(refuse), "hold=false\n")
 
@@ -156,13 +188,20 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(checkout["ref"], "${{ github.event.pull_request.base.sha }}")
         self.assertIs(checkout["persist-credentials"], False)
         self.assertEqual(checkout["sparse-checkout"].split(), [
-            "scripts/ci/test_gate_wait.py", "scripts/ci/review_gate.py", "scripts/ci/github_api.py"])
+            "scripts/ci/test_gate_wait.py", "scripts/ci/github_api.py"])
         self.assertGreater(job["timeout-minutes"] * 60, wait.MAX_WAIT_SECONDS + wait.POLL_SECONDS)
 
     def test_a_rerun_and_a_manual_run_do_not_wait(self):
-        condition = self.jobs["test-gate-wait"]["if"]
-        self.assertIn("github.event_name == 'pull_request'", condition)
-        self.assertIn("github.run_attempt == '1'", condition)
+        self.assertEqual(
+            self.jobs["test-gate-wait"]["if"].split(),
+            ("!cancelled() && github.event_name == 'pull_request' && github.run_attempt == '1' && "
+             "needs.review-gate.outputs.defer != 'true' && needs.e2e-plan.result == 'success' && "
+             "needs.e2e-plan.outputs.run == 'true'").split())
+
+    def test_the_test_steps_exist_in_the_test_gate(self):
+        gate = yaml.safe_load((ROOT / ".github/workflows" / wait.WORKFLOW).read_text(encoding="utf-8"))
+        names = {step.get("name") for job in gate["jobs"].values() for step in job["steps"]}
+        self.assertLessEqual(wait.TEST_STEPS, names)
 
     def test_the_reports_class_a_held_run_as_deferred(self):
         def job(name: str, conclusion: str, steps: list[dict[str, str]]) -> dict[str, Any]:
@@ -171,7 +210,7 @@ class WorkflowTests(unittest.TestCase):
 
         step = [{"name": review_gate.DEFER_STEP, "conclusion": "failure"}]
         jobs = [job("Wait for Test Gate", "failure", step), job("Full E2E gate", "failure", step),
-                job("E2E plan", "success", [])]
+                job("E2E plan", "success", []), job(review_gate.GATE_JOB, "success", [])]
         self.assertTrue(scheduled_report.deferred_attempt(jobs, 1))
         run = {"status": "completed", "conclusion": "failure", "run_attempt": 1}
         self.assertEqual(ci_timing.execution_kind("e2e-gate.yml", run, jobs, "full"), "deferred")
