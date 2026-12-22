@@ -156,7 +156,7 @@ describe('Find in Research Notes on a touch screen', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 
   it('fits the notes pane above the keyboard that the Find field opens', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(any-pointer: coarse)' }))
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
     const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run))
     const flushFrames = () => { for (const run of frames.splice(0)) run(0) }

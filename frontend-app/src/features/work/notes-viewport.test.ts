@@ -15,6 +15,31 @@ it('distinguishes a resized layout from browser chrome and a change of orientati
   expect(keyboardFrame(start, { ...start, height: 460 }, null)).toEqual({ height: 460, top: 0 })
 })
 
+it('leaves a shorter window on a mouse-first touch laptop in the normal layout', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(any-pointer: coarse)' }))
+  const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 })
+  vi.stubGlobal('visualViewport', viewport)
+  vi.stubGlobal('innerWidth', 1400)
+  vi.stubGlobal('innerHeight', 900)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp(WorkResearchNotes, { initialText: 'Shore notes', editorRegionId: 'notes' })
+  app.mount(host)
+  try {
+    host.querySelector('textarea')!.focus()
+    vi.stubGlobal('innerHeight', 520)
+    viewport.height = 520
+    viewport.dispatchEvent(new Event('resize'))
+    vi.advanceTimersByTime(32)
+    await nextTick()
+    expect(host.querySelector('.work-notes-pane')!.hasAttribute('data-notes-keyboard')).toBe(false)
+  } finally {
+    app.unmount()
+    host.remove()
+  }
+})
+
 it('fits the focused notes to the visible area and releases the viewport on dismissal and unmount', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
@@ -40,6 +65,8 @@ it('fits the focused notes to the visible area and releases the viewport on dism
     await update()
     expect(pane.hasAttribute('data-notes-keyboard')).toBe(true)
     expect(pane.getAttribute('style')).toContain('--notes-top: 32px')
+    // Without Lucide the button keeps a visible name.
+    expect(host.querySelector('.work-notes-dismiss .work-notes-toggle-btn__label')?.textContent).toBe('Hide keyboard')
     viewport.scale = 2
     await update()
     expect(pane.hasAttribute('data-notes-keyboard')).toBe(false)

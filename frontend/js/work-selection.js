@@ -210,10 +210,8 @@
         const bar = els.bar;
         if (bar) {
             const review = bar.querySelector('[data-bulk-open="review"]');
-            if (review) {
-                review.title = T('bulk.review', { files: filesText(n) });
-                review.setAttribute('aria-label', review.title);
-            }
+            // The visible count names the button; the action is its description.
+            if (review) review.title = T('bulk.review', { files: filesText(n) });
             const selectAll = bar.querySelector('[data-bulk-select-all]');
             const clear = bar.querySelector('[data-bulk-clear]');
             if (selectAll) selectAll.disabled = state.submitting;

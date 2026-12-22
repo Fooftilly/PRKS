@@ -191,7 +191,10 @@
         const onKeydown = (e) => {
             if (e.isComposing) return;
             if (e.key === 'Escape') {
-                if (!prksComboboxPanelIsOpen(results)) return;
+                if (!prksComboboxPanelIsOpen(results)) {
+                    highlightOnRender = false;
+                    return;
+                }
                 e.preventDefault();
                 e.stopPropagation();
                 hideList();
@@ -244,6 +247,11 @@
             pick.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
         };
         input.addEventListener('keydown', onKeydown);
+        // An ArrowDown waiting for rows belongs to this focus; a later focus starts without it.
+        const onBlur = () => {
+            highlightOnRender = false;
+        };
+        input.addEventListener('blur', onBlur);
         paint();
         let bound = true;
         return function unbind() {
@@ -254,6 +262,7 @@
             input.removeEventListener('input', onTyped, true);
             results.removeEventListener('mousemove', onHover);
             input.removeEventListener('keydown', onKeydown);
+            input.removeEventListener('blur', onBlur);
             if (sessions.get(input) === session) sessions.delete(input);
             delete input.dataset.prksKeysBound;
         };

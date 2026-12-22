@@ -550,7 +550,7 @@ Orientation belongs in the main column when it matters — not only in the right
 | Class / helper | Role |
 | --- | --- |
 | `.prks-page-summary` / `prksPageSummaryHtml` | Optional page-header summary under the title (library glance, entity counts). |
-| `.prks-scope-line` / Vue `PrksScopeLine` | Collection filter/result scope (“12 of 48 matching”, “128 People”). |
+| `.prks-scope-line` / Vue `PrksScopeLine` | Collection filter/result scope (“12 of 48 matching”, “128 People”). Its `role="status"` element stays mounted and takes no space while empty, so the first count is announced. |
 | `.prks-rel-summary` / Vue `PrksRelSummary` on research details and the Work header (same-app links only) | Relationship strip near entity identity (folder · people · tags · parents). |
 | `.prks-state-summary` / `prksStateSummaryHtml` | Compact Details/state strip (status · type · N tags) before card stacks. |
 | `.prks-nav-attention` / `prksNavAttentionBadgeHtml` | Restrained nav attention count (Processing inbox, queued sync). Icon or label context + count; color alone is never enough. |
@@ -753,6 +753,8 @@ Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation onl
 | Expanded, narrow stacked container (&lt; ~720px) | Drawer overlay over the PDF. The Settings toggle “Research notes beside PDF when narrow” may force a sidecar on narrow **stacked** widths only (container-aware, not phone-only; never overrides tiled). |
 
 An expanded Notes pane beside a PDF has a Show notes only toggle. It covers the PDF with the editor and restores the split on the next press or on Collapse. The PDF viewer and the editor stay mounted, so the page position and the draft survive.
+
+While an on-screen keyboard covers the page of a touch-first device, the focused Notes editor fits the visible area above it, and Hide keyboard closes the keyboard. The frame keeps at least one visible line around the caret, also when a notice appears above the editor while typing. The header stays one row: save and sync cues sit beside the title and are shortened. An annotation conflict shows only the short `Conflict` cue, and draft review waits; their buttons return when the keyboard closes. The unprotected-recovery warning stays visible on one line.
 
 Collapsed disclosure must stay visible in every Work that has Notes. Reclaimed space goes to the PDF (or existing research context), never to empty decorative padding.
 
@@ -1198,6 +1200,7 @@ Established by the Usability Polish 10 pass. Governs how async mutations, destru
 
 - **Async mutations expose busy state and prevent duplicate submission.** A button whose click starts an awaited request disables itself, sets `aria-busy="true"`, and shows an active verb (`Saving…`, `Adding…`, `Linking…`) before the request starts — not after. `prksSetButtonBusy(button, busy, { busyLabel })` in `frontend/js/ui.js` is the shared helper: it snapshots the idle contents on the first `busy(true)` call and restores them exactly (icon markup included) on `busy(false)`, so it is safe to call from a `finally` block unconditionally. Not every button needs this — navigation, disclosure toggles, local-only filters, and local copy actions do not have meaningful request latency and stay untouched.
 - **Failed mutations always restore the control.** Every converted action restores busy state in a `finally` (or an equivalent guaranteed path), so a rejected request never leaves a control stuck disabled. The user can always retry without a route reload.
+- **A Settings read control that disappears keeps keyboard focus nearby.** When Retry, Try again or a Refresh that a failed read removes had focus, focus moves to the first control of the nearest part of the panel that still has one, or to the panel itself. A Retry that stays after another failure gets focus back once it is no longer busy. Focus the user moved elsewhere stays there.
 - **Errors stay near the action when there's a local surface for them.** Prefer an inline field/status message over a modal alert for recoverable async failures. Reserve `prksAlertDialog`/`prksConfirmDestructive` (`frontend/js/ui.js`) for cases with no local surface, duplicate-entry conflicts, or explanatory content that needs acknowledgement.
 - **Successful saves do not require acknowledgement.** A normal save updates the UI (and usually closes the editor) rather than leaving a permanent "Saved!" banner or popping a confirmation dialog. A temporary inline "Saved" status is fine when the surface doesn't otherwise visibly change. Autosave (Research Notes, private/reminder notes) stays deliberately quiet — no new animation, no visual promotion beyond its existing tertiary status line.
 - **Destructive confirmations name the destructive action.** The confirm button reads `Delete Person`, `Delete annotation`, `Remove from group`, `Unlink person`, etc. — never a bare `Confirm`/`Yes`/`OK` when a concrete verb is available. `Delete` destroys the entity itself; `Remove` ends a membership/relationship; `Unlink` ends a relationship between two records. `Cancel` stays `Cancel`.

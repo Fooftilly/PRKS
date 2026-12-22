@@ -46,8 +46,9 @@ function answer(status: number, body: unknown): ReturnType<typeof vi.fn> {
   return fetchMock
 }
 
-function mountPanel(): VueWrapper {
+function mountPanel(attach = false): VueWrapper {
   const wrapper = mount(SettingsStorage, {
+    attachTo: attach ? document.body : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
@@ -94,6 +95,24 @@ describe('SettingsStorage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(wrapper.find('.prks-storage-warning').exists()).toBe(false)
     expect(wrapper.get('[data-prks-storage="missing"] dd').text()).toBe('0')
+  })
+
+  it('keeps keyboard focus in the section when Check again or Try again disappears', async () => {
+    answer(200, BODY)
+    activateSettingsCategory('storage')
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    answer(500, {})
+    const refresh = wrapper.get('#prks-storage-refresh').element as HTMLButtonElement
+    refresh.focus()
+    refresh.click()
+    await flushPromises()
+    const retry = wrapper.get('.prks-form-actions button').element as HTMLButtonElement
+    expect(document.activeElement).toBe(retry)
+    answer(200, BODY)
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('prks-storage-refresh')
   })
 
   it('warns about missing files and a network filesystem', async () => {

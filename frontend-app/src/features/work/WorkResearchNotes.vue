@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PrksIconButton from '../../components/PrksIconButton.vue'
+import { useResizeObserver } from '@vueuse/core'
 import PrksIcon from '../../components/PrksIcon.vue'
 import WorkNotesFind from './WorkNotesFind.vue'
 import type { NoteEditor } from './note-find'
@@ -115,13 +116,20 @@ watch(writing, () => {
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
-// The mobile keyboard changes the frame, not the workspace size.
-watch(() => frame.value?.height, () => {
+function fitEditorToFrame() {
   const cm = notesCodeMirror()
   if (!cm) return
   cm.refresh()
-  if (frame.value) cm.scrollIntoView(null, 16)
-}, { flush: 'post' })
+  if (!frame.value) return
+  // A margin larger than the room left around the caret line would push the caret out instead.
+  const caret = cm.cursorCoords(null, 'local')
+  cm.scrollIntoView(null, Math.max(0, Math.min(16, (cm.getScrollInfo().clientHeight - (caret.bottom - caret.top)) / 2)))
+}
+// The mobile keyboard changes the frame, not the workspace size.
+watch(() => frame.value?.height, fitEditorToFrame, { flush: 'post' })
+// A notice that appears above the editor shrinks it inside an unchanged frame.
+const editorWrap = ref<HTMLElement | null>(null)
+useResizeObserver(computed(() => frame.value ? editorWrap.value : null), fitEditorToFrame)
 
 // Markdown Preview scrolls on its own, so it keeps the text position at its top the same
 // way. Single line breaks, list items and sublists all rewrap differently, so the anchor is
@@ -277,6 +285,7 @@ onBeforeUnmount(() => {
           @click="dismiss"
         >
           <PrksIcon name="keyboard-off" size="nav" />
+          <span class="work-notes-toggle-btn__label">{{ t('work.surface.hideKeyboard') }}</span>
         </button>
         <button
           v-show="!frame"
@@ -290,6 +299,7 @@ onBeforeUnmount(() => {
           @click="writing = !writing"
         >
           <PrksIcon :name="writing ? 'minimize-2' : 'maximize-2'" size="nav" />
+          <span class="work-notes-toggle-btn__label">{{ writingLabel }}</span>
         </button>
         <button
           type="button"
@@ -318,7 +328,7 @@ onBeforeUnmount(() => {
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <WorkNotesFind v-if="finding" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
-    <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
+    <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <textarea
         ref="field"
         :id="notesEditorId"

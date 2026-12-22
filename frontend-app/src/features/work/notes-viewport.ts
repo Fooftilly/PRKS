@@ -60,7 +60,8 @@ export function useNotesViewport(pane: Ref<HTMLElement | null>) {
 
   function focusEditor(event: FocusEvent) {
     if (!(event.target instanceof HTMLElement) || !event.target.matches(TYPING)) return
-    if (!window.matchMedia?.('(any-pointer: coarse)').matches || start) return
+    // A touch laptop driven by a mouse only gets shorter windows, never an on-screen keyboard.
+    if (!window.matchMedia?.('(pointer: coarse)').matches || start) return
     start = measure()
     window.addEventListener('resize', schedule)
     window.visualViewport?.addEventListener('resize', schedule)

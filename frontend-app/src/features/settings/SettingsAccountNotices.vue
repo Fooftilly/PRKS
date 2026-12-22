@@ -14,6 +14,7 @@ import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { rereadOnReturn } from './accountRefresh'
 import { settingsActiveCategory } from './navigation'
+import { retryWithFocus } from './retryFocus'
 
 /**
  * Security notices (ASVS 6.3.5, 6.3.7): failed and partial sign-ins, sign-ins
@@ -71,7 +72,7 @@ async function dismiss(): Promise<void> {
     <!-- A failed read keeps the lines it had: they stay after a failed dismissal and its failed refresh. -->
     <template v-if="list.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('account.notices.loadFailed') }}</PrksInlineMessage>
-      <PrksButton variant="secondary" @click="list.refetch()">{{ t('account.notices.retry') }}</PrksButton>
+      <PrksButton variant="secondary" @click="retryWithFocus($event, list.refetch)">{{ t('account.notices.retry') }}</PrksButton>
     </template>
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">
       {{ t('account.notices.loading') }}
