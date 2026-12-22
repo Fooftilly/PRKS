@@ -8,6 +8,9 @@
     "personTemplate": "Profile template",
     "roleLink": "Link Person to Work"
   },
+  "parent": {
+    "place": "In {{path}}"
+  },
   "folder": {
     "titlePlaceholder": "Folder title",
     "parent": "Parent folder (optional)",
