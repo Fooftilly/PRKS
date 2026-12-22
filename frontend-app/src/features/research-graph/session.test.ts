@@ -1,5 +1,6 @@
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import '../../../../frontend/js/research-links.js'
 import { dismissRouteSurface, readRouteSurface, type RouteSurfaceOwner } from '../../route-surface/lifecycle'
 import {
   presentResearchGraph,
@@ -76,10 +77,12 @@ describe('Research Graph route bridge', () => {
         { id: 'work:1', label: 'Marsh survey' },
         { id: 'argument:2', label: 'Coastal erosion in winter' },
         { id: 'concept:3', label: 'Coastal erosion' },
+        { id: 'concept:4', label: 'Straße' },
       ],
       edges: [
         { id: 'a', source: 'argument:2', target: 'work:1', label: 'Source' },
         { id: 'b', source: 'work:1', target: 'concept:3', label: 'Note mention' },
+        { id: 'c', source: 'concept:4', target: 'concept:3', label: 'Related' },
       ],
     }
     const publish = () => graph.querySelector('.research-graph')!.dispatchEvent(new CustomEvent('prks-connections', { detail: data }))
@@ -97,14 +100,19 @@ describe('Research Graph route bridge', () => {
     expect(list.scrollTop).toBe(0)
     expect(list.querySelector('.graph-links__source')?.textContent).toBe('Marsh survey')
     expect(list.querySelector('[data-graph-open="concept:3"]')?.getAttribute('aria-label')).toContain('Concept')
+    await find('STRASSE')
+    expect(list.querySelectorAll('.graph-links__row')).toHaveLength(1)
+    expect(list.querySelector('.graph-links__source')?.textContent).toBe('Straße')
     await find('winter source survey')
     expect(list.querySelectorAll('.graph-links__row')).toHaveLength(1)
     expect(list.textContent).toContain('Coastal erosion in winter')
+    const status = list.querySelector('[role="status"]')!
     await find('missing')
-    expect(list.textContent).toContain('No matching connections.')
+    expect(list.querySelector('[role="status"]')).toBe(status)
+    expect(status.textContent).toBe('No matching connections.')
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await nextTick()
-    expect(list.querySelectorAll('.graph-links__row')).toHaveLength(2)
+    expect(list.querySelectorAll('.graph-links__row')).toHaveLength(3)
     expect(document.activeElement).toBe(input)
     people.checked = true
     publish()

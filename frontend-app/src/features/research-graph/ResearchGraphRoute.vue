@@ -3,6 +3,7 @@ import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { nameFilterKey } from '../name-filter'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -46,11 +47,7 @@ function identity(id: string) {
   }
 }
 
-function normalize(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').toLowerCase()
-}
-
-const query = computed(() => normalize(term.value))
+const query = computed(() => term.value.trim() ? nameFilterKey(term.value) : '')
 const links = computed(() => {
   const edges = projection.value?.edges ?? []
   if (!query.value) return edges
@@ -58,7 +55,7 @@ const links = computed(() => {
   const exact: typeof edges = []
   const partial: typeof edges = []
   for (const edge of edges) {
-    const fields = [records.value.get(edge.source)?.label ?? '', records.value.get(edge.target)?.label ?? '', edge.label].map(normalize)
+    const fields = [records.value.get(edge.source)?.label ?? '', records.value.get(edge.target)?.label ?? '', edge.label].map(nameFilterKey)
     if (fields.includes(query.value)) exact.push(edge)
     else if (words.every(word => fields.some(field => field.includes(word)))) partial.push(edge)
   }
@@ -83,6 +80,13 @@ function updateConnections(event: Event): void {
     return optional ? input.checked : !input.checked
   }).length
 }
+
+const linksStatus = computed(() => {
+  if (!links.value.length) return t('graph.emptyLinks')
+  return query.value || links.value.length > 40
+    ? t('graph.shownLinks', { shown: visible.value.length, total: links.value.length })
+    : ''
+})
 
 async function loadMore(): Promise<void> {
   const first = limit.value
@@ -248,10 +252,8 @@ onBeforeUnmount(() => {
     </div>
     <p data-prks-role="graph-summary" class="meta-row" role="status" hidden></p>
     <div v-if="list && projection?.nodes.length" ref="rows" class="graph-links">
-      <p v-if="!links.length" class="meta-row" role="status">{{ t('graph.emptyLinks') }}</p>
-      <p v-else-if="query || links.length > 40" class="meta-row graph-links__count" role="status">
-        {{ t('graph.shownLinks', { shown: visible.length, total: links.length }) }}
-      </p>
+      <p v-if="linksStatus" class="meta-row graph-links__count" aria-hidden="true">{{ linksStatus }}</p>
+      <p class="prks-sr-only" role="status">{{ linksStatus }}</p>
       <div v-for="edge in visible" :key="edge.id" class="graph-links__row">
         <PrksButton
           variant="ghost" class="graph-links__source" :icon="edge.from.icon" :data-graph-open="edge.source"
