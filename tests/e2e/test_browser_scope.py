@@ -374,6 +374,11 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(response.status, 200, response.text())
         self.assertEqual(other.get("/api/session").status, 200)
 
+        # Keep a third session so accidentally submitting "all others" is observable.
+        extra = _PW.request.new_context(base_url=self.server.origin)
+        self.addCleanup(extra.dispose)
+        self.assertEqual(sign_in(extra, self.server.origin, self.server.library, OWNER_LOGIN).status, 200)
+
         page = self.open_page()
         page.locator("button.settings-btn").click()
         page.wait_for_selector("#settings-modal:not(.hidden)")
@@ -381,18 +386,21 @@ class BrowserScopeTests(unittest.TestCase):
         rows = page.locator("#prks-account-sessions li")
         rows.nth(1).wait_for(state="visible")
         listed = rows.count()
-        self.assertGreaterEqual(listed, 2)
+        self.assertGreaterEqual(listed, 3)
         self.assertEqual(page.locator('#prks-account-sessions li[data-session-current="true"]').count(), 1)
 
-        page.locator("#prks-account-sessions-current").fill(PASSWORD)
         page.locator('#prks-account-sessions li[data-session-current="false"] button').first.click()
+        password = page.locator("#prks-account-sessions-current")
+        page.wait_for_function("document.activeElement.id === 'prks-account-sessions-current'")
+        password.fill(PASSWORD)
+        password.press("Enter")
         page.wait_for_function(
             "(n) => document.querySelectorAll('#prks-account-sessions li').length === n", arg=listed - 1
         )
-        if listed > 2:
-            page.locator("#prks-account-sessions-current").fill(PASSWORD)
-            page.locator("#prks-account-end-others").click()
-            page.wait_for_function("() => document.querySelectorAll('#prks-account-sessions li').length === 1")
+        password.fill(PASSWORD)
+        page.locator("#prks-account-end-others").click()
+        page.wait_for_function("() => document.querySelectorAll('#prks-account-sessions li').length === 1")
+        self.assertEqual(extra.get("/api/session").status, 401)
         self.assertEqual(other.get("/api/session").status, 401, "the ended session still answers")
         self.assertEqual(page.evaluate(_SERVER_SESSION), 200, "ending another session ended this one")
 
