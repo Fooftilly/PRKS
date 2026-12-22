@@ -99,6 +99,20 @@ describe('New File destination', () => {
     expect(button().exists()).toBe(false)
   })
 
+  it('returns keyboard focus to the Folder field after a quick-create', async () => {
+    vi.stubGlobal('createFolder', vi.fn().mockResolvedValue('new'))
+    vi.stubGlobal('fetchFolders', async () => [{ id: 'new', title: 'Shore' }])
+    const { wrapper, search, id } = setup([{ id: 'coast', title: 'Coast' }])
+    await search.setValue('Shore')
+    const button = wrapper.get<HTMLButtonElement>('.prks-file-create-folder')
+    button.element.focus()
+    await button.trigger('click')
+    await flushPromises()
+    expect(id.element.value).toBe('new')
+    expect(wrapper.find('.prks-file-create-folder').exists()).toBe(false)
+    expect(document.activeElement).toBe(search.element)
+  })
+
   it('does not let a pending folder create replace a newer choice', async () => {
     let finish!: (id: string) => void
     vi.stubGlobal('createFolder', () => new Promise<string>(resolve => { finish = resolve }))
