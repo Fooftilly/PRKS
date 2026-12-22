@@ -185,6 +185,7 @@ onBeforeUnmount(() => {
   <div data-notes-find :class="{ browsing }" role="search" :aria-label="t('work.notes.find')" @keydown="keydown">
     <input ref="field" v-model="query" type="search" maxlength="512" class="prks-input" autocomplete="off"
       :aria-label="t('work.notes.find')" :placeholder="t('work.notes.findPlaceholder')" enterkeyhint="next">
+    <span role="status" aria-atomic="true" :class="{ 'prks-sr-only': browsing }">{{ position }}</span>
     <div v-if="browsing" ref="outline" tabindex="-1" data-note-outline role="group" :aria-label="t('work.notes.headings')">
       <PrksButton v-for="row in headings" :key="row.line" variant="ghost"
         :aria-current="current === row ? 'location' : undefined"
@@ -195,7 +196,6 @@ onBeforeUnmount(() => {
       </PrksButton>
     </div>
     <template v-else>
-      <span role="status" aria-atomic="true">{{ position }}</span>
       <PrksIconButton variant="ghost" :label="t('work.notes.previousMatch')" :title="t('work.notes.previousMatch')"
         :disabled="count < 2" data-previous @mousedown.prevent @click="step(-1)">
         <PrksIcon name="arrow-up" size="nav" />

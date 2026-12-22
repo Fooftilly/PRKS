@@ -4257,6 +4257,45 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus']")
         return page
 
+    def test_find_in_notes_moves_the_caret_after_a_match_and_escape_returns_to_find(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              cm.setValue('# Shore\\nLow tide here\\n## Pools\\nHigh tide later');
+              cm.setCursor({ line: 0, ch: 0 });
+            }"""
+        )
+        opener = page.locator("[data-notes-find-open]")
+        opener.click()
+        page.wait_for_selector("[data-notes-find] input:focus")
+        self.assertEqual(page.locator("[data-note-outline] button").count(), 2)
+        field = page.locator("[data-notes-find] input")
+        status = "[data-notes-find] [role='status']"
+        field.fill("TIDE")
+        page.wait_for_function("s => document.querySelector(s)?.textContent === '1 of 2'", arg=status)
+        self.assertEqual(page.locator(".CodeMirror .notes-find-hit").inner_text(), "tide")
+        field.press("Enter")
+        page.wait_for_function("s => document.querySelector(s)?.textContent === '2 of 2'", arg=status)
+        page.locator("[data-notes-find] [data-go-to-match]").click()
+        page.wait_for_selector("[data-notes-find]", state="detached")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
+        self.assertEqual(
+            page.evaluate(
+                "() => { const cm = document.querySelector('.CodeMirror').CodeMirror; const at = cm.getCursor(); return [at.line, at.ch, cm.getSelection()]; }"
+            ),
+            [3, 9, ""],
+        )
+        opener.click()
+        page.wait_for_selector("[data-notes-find] input:focus")
+        field.press("Escape")
+        page.wait_for_selector("[data-notes-find]", state="detached")
+        page.wait_for_selector("[data-notes-find-open]:focus")
+        opener.click()
+        field.fill("tide")
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
+        page.wait_for_selector("[data-notes-find]", state="detached")
+
     def test_notes_only_keeps_the_visible_passage(self):
         page = self._open_notes()
         page.evaluate(

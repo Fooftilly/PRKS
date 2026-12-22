@@ -193,7 +193,7 @@
     "headings": "Jump to heading",
     "line": "Line {{number}}",
     "closeFind": "Close note search",
-    "findPosition": "{{index}} / {{count}}",
+    "findPosition": "{{index}} of {{count}}",
     "previousMatch": "Previous match",
     "nextMatch": "Next match",
     "goToMatch": "Move cursor after match",
