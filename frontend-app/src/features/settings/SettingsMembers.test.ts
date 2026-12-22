@@ -2,6 +2,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatters } from '../../i18n'
+import { dialogsClosed } from '../../modal/dialogs'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
 import SettingsMembers from './SettingsMembers.vue'
@@ -410,6 +411,21 @@ describe('SettingsMembers', () => {
     await row(wrapper, 'alice').get('form').trigger('submit')
     await flushPromises()
     expect(calls(handler, 'POST')).toEqual([])
+  })
+
+  it('forgets the owner’s password when Settings closes', async () => {
+    serve((method, url) => (
+      method === 'GET' && url.endsWith('/U-ED/sessions')
+        ? { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+        : undefined))
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-member-sessions-current').setValue('the owner passphrase here')
+    dialogsClosed()
+    await flushPromises()
+    expect((wrapper.get('#prks-member-sessions-current').element as HTMLInputElement).value).toBe('')
   })
 
   it('shows no code that answers after Settings reopened, for a new code or a new account', async () => {

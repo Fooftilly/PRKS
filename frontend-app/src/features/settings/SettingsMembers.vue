@@ -29,6 +29,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { onSettingsClosed } from './onSettingsClosed'
 
 /**
  * Library members (#1791), owner only: add an account, change a role,
@@ -257,6 +258,10 @@ watch(settingsOpenCount, () => {
   passwordError.value = ''
   if (settingsActiveCategory.value === 'members' && mode.isError.value) void mode.refetch()
   if (settingsActiveCategory.value === 'members' && sessionsOf.value !== null) void sessions.refetch()
+})
+onSettingsClosed(() => {
+  ownerPassword.value = ''
+  passwordError.value = ''
 })
 const sessionsError = ref('')
 const sessionsStatus = ref('')

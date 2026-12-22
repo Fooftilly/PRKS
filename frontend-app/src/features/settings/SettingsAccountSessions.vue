@@ -190,7 +190,7 @@ async function signOutHere(): Promise<void> {
         </li>
       </ul>
       <p v-if="others.length === 0" class="prks-settings-hint">{{ t('settings.account.noOthers') }}</p>
-      <form v-else id="prks-account-sessions-form" novalidate @submit.prevent="end(selected ?? 'others')">
+      <form v-else id="prks-account-sessions-form" data-prks-escape-scope novalidate @submit.prevent="end(selected ?? 'others')">
         <p v-if="selectedSession" class="prks-settings-hint">{{ selectedLabel }}</p>
         <PrksField :label="t('settings.account.sessionsPassword')" for-id="prks-account-sessions-current" :error="passwordError">
           <template #default="{ labelledBy, describedBy }">
@@ -221,7 +221,7 @@ async function signOutHere(): Promise<void> {
           >
             {{ selected ? t('settings.account.endOne') : t('settings.account.endOthers') }}
           </PrksButton>
-          <PrksButton v-if="selected" :disabled="busy !== null" @click="cancelTarget">{{ t('common.action.cancel') }}</PrksButton>
+          <PrksButton v-if="selected" data-prks-escape-cancel :disabled="busy !== null" @click="cancelTarget">{{ t('common.action.cancel') }}</PrksButton>
         </div>
       </form>
     </template>

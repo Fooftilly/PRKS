@@ -389,8 +389,17 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertGreaterEqual(listed, 3)
         self.assertEqual(page.locator('#prks-account-sessions li[data-session-current="true"]').count(), 1)
 
-        page.locator('#prks-account-sessions li[data-session-current="false"] button').first.click()
+        chosen = page.locator('#prks-account-sessions li[data-session-current="false"] button').first
         password = page.locator("#prks-account-sessions-current")
+        # Escape drops a chosen session and keeps Settings open.
+        chosen.click()
+        page.locator("#prks-account-end-selected").wait_for(state="visible")
+        page.keyboard.press("Escape")
+        page.locator("#prks-account-end-others").wait_for(state="visible")
+        self.assertTrue(page.locator("#settings-modal").is_visible())
+        self.assertTrue(chosen.evaluate("button => button === document.activeElement"))
+
+        chosen.click()
         page.wait_for_function("document.activeElement.id === 'prks-account-sessions-current'")
         password.fill(PASSWORD)
         password.press("Enter")
