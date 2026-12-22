@@ -112,9 +112,9 @@ async function confirmRemoval(item: ProcessingItem): Promise<void> {
   if (state.busy.has(item.id) || !window.prksConfirmDestructive) return
   const dirty = state.dirty.has(item.id)
   const confirmed = await window.prksConfirmDestructive({
-    title: t('processing.queue.removeTitle', { file: item.original_filename }),
-    message: dirty ? t('processing.queue.removeDirty') : t('processing.queue.removeMessage'),
-    confirmLabel: t('processing.queue.removeConfirm'),
+    title: t('processing.queue.deleteTitle', { file: item.original_filename }),
+    message: dirty ? t('processing.queue.deleteDirty') : t('processing.queue.deleteMessage'),
+    confirmLabel: t('processing.queue.deleteConfirm'),
   })
   // Navigation or another edit during the dialog changes what the person reviewed.
   // A refresh of the same file does not.
