@@ -260,6 +260,43 @@ describe('annotation drawer', () => {
     }
   })
 
+  it('moves focus to Close when a refresh leaves one annotation and removes Find', async () => {
+    const items = [
+      ...state.items,
+      { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'Heron count' },
+    ]
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    const wrapper = mount(WorkPdfAnnotationDrawer, {
+      props: {
+        state: { ...state, items }, tabId: 'tab-a', onJump: () => {}, onClose: () => {},
+        onEdit: () => {}, onDelete: () => {}, onCopy: async () => true,
+      },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    try {
+      const find = () => wrapper.find('button[title="Find annotations"]')
+      await find().trigger('click')
+      await nextTick()
+      await wrapper.get('input[type="search"]').trigger('keydown', { key: 'Escape' })
+      await nextTick()
+      expect(document.activeElement).toBe(find().element)
+      await wrapper.setProps({ state: { ...state, items: [items[0]!] } })
+      await nextTick()
+      expect(find().exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.get('button[title="Close"]').element)
+
+      await wrapper.setProps({ state: { ...state, items } })
+      outside.focus()
+      await wrapper.setProps({ state: { ...state, items: [items[0]!] } })
+      await nextTick()
+      expect(document.activeElement).toBe(outside)
+    } finally {
+      outside.remove()
+    }
+  })
+
   it('pins and resizes through the open generation', async () => {
     const pins: boolean[] = []
     const widths: Array<{ width: number; persist: boolean; epoch: number }> = []
