@@ -72,9 +72,7 @@ function followReference() {
   const rows = rootEl.value.querySelectorAll<HTMLElement>('[' + attr + ']')
   const row = Array.from(rows).find(item => item.getAttribute(attr) === destination.id)
   if (!row) return
-  if (linkQuery.value && row.closest('[data-prks-link-group]') && !matchingLinks.value.has(destination.id)) {
-    linkQuery.value = ''
-  }
+  if (destination.kind === 'link') revealLink(destination.id)
   row.setAttribute('data-project-arrival', '')
   row.tabIndex = -1
   void nextTick(() => {
@@ -143,6 +141,11 @@ const matchingLinks = computed(() => {
   }
   return ids
 })
+/** Clear the Linked records filter only when it hides this link. */
+function revealLink(id: string): void {
+  if (linkQuery.value && !matchingLinks.value.has(id) &&
+    linkGroups.value.some(group => group.links.some(link => link.id === id))) linkQuery.value = ''
+}
 const visibleLinks = computed(() => {
   const ids = new Set(matchingLinks.value)
   // Keep an inline editor reachable, including a recovered draft.
@@ -187,11 +190,7 @@ function closeFinder() {
 }
 
 async function chooseMatch(key: string) {
-  // Clear a narrower filter only when it would hide this destination.
-  if (linkQuery.value && linkGroups.value.some(group =>
-    group.links.some(link => key === 'link:' + link.id && !matchingLinks.value.has(link.id)))) {
-    linkQuery.value = ''
-  }
+  if (key.startsWith('link:')) revealLink(key.slice('link:'.length))
   selected.value = key
   finding.value = false
   await nextTick()
