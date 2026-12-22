@@ -400,7 +400,7 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertTrue(chosen.evaluate("button => button === document.activeElement"))
 
         chosen.click()
-        page.wait_for_function("document.activeElement.id === 'prks-account-sessions-current'")
+        page.wait_for_function("() => document.activeElement.id === 'prks-account-sessions-current'")
         password.fill(PASSWORD)
         password.press("Enter")
         page.wait_for_function(
