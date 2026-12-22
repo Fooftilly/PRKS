@@ -8913,7 +8913,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     .prks-installation-actions .prks-segmented--normal .prks-segmented__btn { min-height: 44px; }
     .prks-installation-actions .prks-btn--compact { align-self: stretch; }
 }
-.prks-installation-actions .prks-btn[aria-busy="true"] { opacity: .6; }
 /* Deployment settings (#612): read-only key, value and source rows. */
 .prks-deployment-list {
     container-type: inline-size;
