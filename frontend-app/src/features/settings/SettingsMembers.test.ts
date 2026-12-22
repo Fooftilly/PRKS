@@ -89,6 +89,9 @@ describe('SettingsMembers', () => {
     expect(alice.get('[data-prks-member-action="code"]').text()).toBe('Reset password')
     expect(alice.get('[data-prks-member-action="role"]').text()).toBe('Editor')
     expect(alice.get('[data-prks-member-action="disable"]').attributes('aria-label')).toContain('Alice (alice)')
+    // Unfamiliar actions keep a visible label; only the trash Remove is compact.
+    expect(['code', 'disable', 'remove'].map((action) =>
+      alice.get(`[data-prks-member-action="${action}"]`).classes().includes('prks-btn--compact'))).toEqual([false, false, true])
   })
 
   it('shows the reset code once and forgets it when Settings reopens', async () => {
