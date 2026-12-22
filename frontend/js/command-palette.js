@@ -1751,6 +1751,7 @@
     }
 
     function onPaletteKeydown(e) {
+        if (e.isComposing || e.keyCode === 229) return;
         if (!state.open) return;
         const key = e.key;
         if (key === 'ArrowDown') {
@@ -1790,6 +1791,7 @@
     }
 
     function onDocumentKeydown(e) {
+        if (e.isComposing || e.keyCode === 229) return;
         if (state.open) {
             if (e.key === 'Escape') {
                 if (confirmLayerOpen()) return;

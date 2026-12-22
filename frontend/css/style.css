@@ -5018,6 +5018,28 @@ i.prks-icon[data-lucide="x"]::before {
     }
 }
 
+/* A software keyboard may cover the layout viewport even with dynamic units. */
+.prks-reduced-dialog-viewport #prks-command-palette {
+    top: var(--prks-dialog-top);
+    bottom: auto;
+    height: var(--prks-dialog-height);
+    box-sizing: border-box;
+    padding-block: var(--space-xs);
+}
+.prks-reduced-dialog-viewport .prks-command-palette__panel {
+    max-height: min(100%, 560px);
+}
+.prks-reduced-dialog-viewport .prks-command-palette__toolbar {
+    padding-block: var(--space-xs);
+}
+.prks-reduced-dialog-viewport .prks-command-palette__hints {
+    display: none;
+}
+.prks-reduced-dialog-viewport .prks-command-palette__results {
+    min-height: 0;
+    overscroll-behavior: contain;
+}
+
 /* Narrow main column (sidebar + details): icon-only quick actions, no horizontal scroll */
 @container prks-main (max-width: 720px) {
     .top-ribbon {

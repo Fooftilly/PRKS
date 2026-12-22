@@ -172,6 +172,16 @@ class FrontendCommandPaletteTests(unittest.TestCase):
         self.assertIn(".prks-palette-launch", css)
         self.assertNotIn(".prks-global-search__chip", css)
 
+    def test_palette_follows_the_shared_keyboard_viewport(self):
+        app = _read(_APP)
+        self.assertIn("classList.toggle('prks-reduced-dialog-viewport', !!reduced)", app)
+        css = _read(_CSS)
+        rule = css[css.index(".prks-reduced-dialog-viewport #prks-command-palette {"):]
+        rule = rule[: rule.index("}")]
+        self.assertIn("top: var(--prks-dialog-top);", rule)
+        self.assertIn("height: var(--prks-dialog-height);", rule)
+        self.assertNotIn("visualViewport", _read(_PALETTE_VUE))
+
     def test_node_selftest(self):
         node = shutil.which("node")
         assert node is not None, "node is required for command-palette tests"
