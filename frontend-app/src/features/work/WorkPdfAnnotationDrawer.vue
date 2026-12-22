@@ -76,11 +76,11 @@ watch(term, () => {
   if (listRef.value) listRef.value.scrollTop = 0
 })
 
-// A refreshed row that stops matching unmounts the focused control with it.
-watch(matches, (next) => {
-  const active = document.activeElement
-  const row = active instanceof Element ? active.closest<HTMLElement>('.annotation-row') : null
-  if (!row || !listRef.value?.contains(row) || next.some(item => item.id === row.dataset.annId)) return
+const showFind = computed(() => !finding.value && props.state.items.length > 1)
+
+// A refresh can unmount the focused row or Find button; keep focus in the drawer.
+watch([matches, showFind], () => {
+  if (!panelRef.value?.contains(document.activeElement)) return
   void nextTick(() => {
     const now = document.activeElement
     if (!props.state.open || (now && now !== document.body)) return
@@ -382,7 +382,7 @@ onBeforeUnmount(() => {
         @click="pinDrawer()"
       />
       <PrksButton
-        v-if="!finding && state.items.length > 1"
+        v-if="showFind"
         ref="findRef"
         icon="search"
         :compact-label="t('work.annotations.find')"
