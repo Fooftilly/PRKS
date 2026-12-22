@@ -57,7 +57,7 @@ function choose(id: string): void {
         </div>
       </div>
     </div>
-    <div v-if="value" class="citation-current" aria-live="polite">
+    <div v-if="value" class="citation-current">
       <PrksIcon :name="unavailable ? 'info' : 'check'" size="nav" />
       <span>{{ unavailable ? t('work.meta.unlistedStyle') : citationStyleLabel(value) }}</span>
     </div>
@@ -143,7 +143,7 @@ function choose(id: string): void {
 .citation-custom__label { display: block; margin-block: var(--space-xs); }
 .citation-current { padding-block: var(--space-xs); }
 .citation-current > :first-child { flex-shrink: 0; }
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 900px), (any-pointer: coarse) {
   .citation-choices .citation-option, .citation-custom__row :deep(.prks-btn) { min-height: 44px; }
 }
 </style>
