@@ -36,7 +36,7 @@ const FIELD_LABELS: Record<string, PlainMessageKey> = {
   links_other: 'personMerge.field.linksOther',
 }
 
-function fieldLabel(field: string): string {
+export function fieldLabel(field: string): string {
   const key = Object.hasOwn(FIELD_LABELS, field) ? FIELD_LABELS[field] : undefined
   return key ? t(key) : field
 }
@@ -73,11 +73,6 @@ export function mergeSummary(preview: PersonMergePreview): string[] {
   if (preview.aliases.added.length) lines.push(t('personMerge.summary.aliases', { aliases: preview.aliases.added.join(', ') }))
   for (const entry of preview.fields.filled) {
     lines.push(t('personMerge.summary.filled', { target, field: fieldLabel(entry.field), value: quoted(entry.value) }))
-  }
-  for (const entry of preview.fields.dropped) {
-    lines.push(t('personMerge.summary.dropped', {
-      target, field: fieldLabel(entry.field), kept: quoted(entry.kept), value: quoted(entry.value),
-    }))
   }
   if (preview.drafts) lines.push(t('personMerge.summary.drafts', { count: preview.drafts, target }))
   lines.push(t('personMerge.summary.links', { source: quoted(preview.source.name), target }))

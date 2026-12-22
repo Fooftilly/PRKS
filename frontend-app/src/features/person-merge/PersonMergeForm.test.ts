@@ -165,15 +165,17 @@ describe('Person merge dialog', () => {
 
   it('previews, merges with the token, then opens the Person kept', async () => {
     await open({ tabId: 'tab-2', owns: () => true })
-    expect(confirm().style.display).toBe('none')
+    expect(wrapper!.get('#person-merge-confirm-btn').isVisible()).toBe(false)
     expect(confirm().disabled).toBe(true)
     answers.push({ status: 200, body: previewPayload() })
     await pick(TARGET.id)
-    expect(confirm().style.display).not.toBe('none')
+    expect(wrapper!.get('#person-merge-confirm-btn').isVisible()).toBe(true)
     const summary = document.querySelector('[data-prks-role="person-merge-summary"]')?.textContent || ''
     expect(summary).toContain('Credits on 3 files change.')
     expect(summary).toContain('2 credits move to “Immanuel Kant”.')
-    expect(summary).toContain('“Immanuel Kant” keeps its birth date “1724-04-22”; “1724” is dropped.')
+    const birth = document.querySelector('[data-merge-field="birth_date"]')!
+    expect(birth.querySelector('strong')?.textContent).toBe('birth date')
+    expect(Array.from(birth.querySelectorAll('div'), row => row.textContent)).toEqual(['Kept1724-04-22', 'Discarded1724'])
     expect(confirm().disabled).toBe(false)
     answers.push({ status: 200, body: MERGED })
     const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
@@ -245,6 +247,7 @@ describe('Person merge dialog', () => {
     confirm().click()
     await flush()
     expect(document.getElementById('person-merge-error')?.textContent).toContain('Research Project link')
+    expect(document.activeElement).toBe(document.getElementById('person-merge-error'))
     const button = document.querySelector('[data-prks-role="person-merge-open-project"]') as HTMLButtonElement
     button.click()
     expect(stubs().closeModals).toHaveBeenCalled()
@@ -370,6 +373,20 @@ describe('Person merge dialog', () => {
     await pick(TARGET.id)
     expect(document.getElementById('person-merge-error')?.textContent).toBe('That person no longer exists.')
     expect(confirm().disabled).toBe(true)
+  })
+
+  it('returns to the picker without committing the reviewed merge', async () => {
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    const input = wrapper!.get('#person-merge-target-search')
+    expect(input.isVisible()).toBe(false)
+    await wrapper!.get('.merge-review-bar button').trigger('click')
+    await flush()
+    expect(document.activeElement).toBe(input.element)
+    expect(input.isVisible()).toBe(true)
+    expect(wrapper!.get('#person-merge-confirm-btn').isVisible()).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the previewed target while the merge runs', async () => {
