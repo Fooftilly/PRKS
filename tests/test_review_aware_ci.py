@@ -1600,7 +1600,8 @@ class WorkflowTests(unittest.TestCase):
                         "needs.review-gate.outputs.defer != 'true'", condition
                     )
                     for need in needs:
-                        if need != "review-gate":
+                        # tests/test_test_gate_wait.py checks the wait: only its output holds.
+                        if need not in ("review-gate", "test-gate-wait"):
                             self.assertRegex(
                                 condition, r"needs\.%s\.result [!=]= 'success'" % need
                             )

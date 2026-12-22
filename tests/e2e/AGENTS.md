@@ -311,8 +311,10 @@ the full suite, so it catches a cross-feature regression that a pull request's
 affected run did not select. Every browser test must belong to a feature in
 `FEATURES`. Local `--affected` uses the same mapping.
 
-Pointer capture runs **in parallel** with the matrix (both need only the plan
-job) when mode is `full`, or when affected features intersect tiling /
+On a pull request, the matrix and pointer capture start after the head's Test
+Gate run ends (`scripts/ci/test_gate_wait.py`; `docs/wiki/Testing.md` "Browser
+tests after the Test Gate"). Pointer capture runs **in parallel** with the
+matrix when mode is `full`, or when affected features intersect tiling /
 workspace-drag / pdf-annotations. Chromium installs share a GHA cache keyed on
 `requirements-dev.txt` + `install_browser.py`. Plan `reason` / features reach
 the aggregator via `env:` (`PLAN_REASON`, …); `e2e-result` calls

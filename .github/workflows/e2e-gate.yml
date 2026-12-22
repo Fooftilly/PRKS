@@ -284,16 +284,73 @@ jobs:
       - name: Build the frontend
         uses: ./.github/actions/frontend-build
 
+  test-gate-wait:
+    # One runner waits, so that a head whose Test Gate fails, or that a newer
+    # push replaces first, starts no shard. Only a failed Test Gate test
+    # step holds the shards; any doubt runs them. A re-run does not wait.
+    name: Wait for Test Gate
+    needs: [review-gate, e2e-plan]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'pull_request' && github.run_attempt == '1' &&
+      needs.review-gate.outputs.defer != 'true' &&
+      needs.e2e-plan.result == 'success' &&
+      needs.e2e-plan.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      hold: ${{ steps.wait.outputs.hold }}
+    steps:
+      # A pull request must not change how its own tests are held.
+      - name: Checkout the base commit's policy
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: |
+            scripts/ci/test_gate_wait.py
+            scripts/ci/github_api.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Wait for this head's Test Gate run (any doubt runs the tests)
+        id: wait
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        shell: bash
+        run: |
+          if [[ -f scripts/ci/test_gate_wait.py ]]; then
+            python3 -I scripts/ci/test_gate_wait.py --head "$HEAD_SHA" --pr "$PR_NUMBER" \
+              --head-repo="$HEAD_REPO" --head-branch="$HEAD_BRANCH" \
+              || echo "::warning title=Wait for Test Gate::The wait failed, so the browser tests run."
+          else
+            echo "The base commit has no wait script, so the browser tests run."
+          fi
+
+      - name: Defer expensive tests
+        if: steps.wait.outputs.hold == 'true'
+        run: |
+          echo "::error title=Browser tests held::A Test Gate test failed for this commit. Push a fix, or re-run the failed jobs of Test Gate and then of this run."
+          exit 1
+
   e2e:
     permissions:
       contents: read
     name: E2E (${{ matrix.shard }}/${{ matrix.total }})
-    needs: [e2e-plan, review-gate, frontend-build]
+    needs: [e2e-plan, review-gate, frontend-build, test-gate-wait]
     if: >-
       !cancelled() &&
       needs.e2e-plan.result == 'success' &&
       needs.e2e-plan.outputs.run == 'true' &&
       needs.frontend-build.result == 'success' &&
+      needs.test-gate-wait.outputs.hold != 'true' &&
       needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-latest
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
@@ -509,14 +566,15 @@ jobs:
     permissions:
       contents: read
     name: E2E pointer capture
-    # Parallel with the matrix: both depend on e2e-plan and the frontend build, not on each other.
-    needs: [e2e-plan, review-gate, frontend-build]
+    # Parallel with the matrix: both have the same needs, and neither needs the other.
+    needs: [e2e-plan, review-gate, frontend-build, test-gate-wait]
     if: >-
       !cancelled()
       && needs.e2e-plan.result == 'success'
       && needs.e2e-plan.outputs.run == 'true'
       && needs.e2e-plan.outputs.pointer_capture == 'true'
       && needs.frontend-build.result == 'success'
+      && needs.test-gate-wait.outputs.hold != 'true'
       && needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -580,7 +638,7 @@ jobs:
     permissions:
       contents: read
     name: Full E2E gate
-    needs: [e2e-plan, review-gate, e2e, e2e-pointer]
+    needs: [e2e-plan, review-gate, test-gate-wait, e2e, e2e-pointer]
     # Skip when this workflow run was cancelled (concurrency cancel-in-progress
     # on a superseding push). otherwise always() still runs the aggregator with
     # needs.*.result == cancelled and falsely fails the required-check-shaped gate.
@@ -592,6 +650,12 @@ jobs:
         if: needs.review-gate.outputs.defer == 'true'
         run: |
           echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
+          exit 1
+
+      - name: Defer expensive tests
+        if: needs.test-gate-wait.outputs.hold == 'true'
+        run: |
+          echo "::error title=Browser tests held::A Test Gate test failed for this commit, so no browser test ran."
           exit 1
 
       - name: Checkout repository
