@@ -6,6 +6,7 @@ import { dialogsClosed } from '../../modal/dialogs'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
 import SettingsMembers from './SettingsMembers.vue'
+import { settingsPanelHost } from './test-support/panel'
 
 const CODE = 'Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg'
 const OWNER = {
@@ -56,7 +57,7 @@ function calls(handler: ReturnType<typeof vi.fn>, method: string): Array<{ url: 
 async function mountPanel(attach = false): Promise<VueWrapper> {
   activateSettingsCategory('members')
   const wrapper = mount(SettingsMembers, {
-    attachTo: attach ? document.body : undefined,
+    attachTo: attach ? settingsPanelHost() : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
