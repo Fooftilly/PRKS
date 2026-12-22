@@ -302,12 +302,11 @@ class BrowserScopeTests(unittest.TestCase):
         self.sign_in(OWNER_LOGIN)
         first = self.open_page()
         op_id = self.queue_one_attempted_open(first)
-        second = self.open_page()
-        sent = self.sends(second)
-        self.release_sync(first)
+        second = self.open_page(before_load=self.hold_sync)
 
         first.locator("#prks-sign-out-btn").click()
         first.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        sent = self.sends(second)
         self.assertEqual(first.evaluate(_SERVER_SESSION), 401, "the sign-out left the server session")
         for page in (second,):
             wait_for_async(
