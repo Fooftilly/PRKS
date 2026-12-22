@@ -3,8 +3,10 @@ import { tabbableIn } from '../../modal/focus'
 
 /**
  * Runs `run` for a Settings Retry button. A Retry that had focus and is gone once
- * `run` settles hands focus to the first control of the nearest part of the panel
- * that still has one; a Retry that stays gets focus back after its busy state.
+ * `run` settles hands focus to the first control at or after its old place, so
+ * focus never jumps back to an earlier control such as Sign out. With nothing
+ * after it, focus goes to a focusable part of the panel, and only then to the
+ * panel's first control. A Retry that stays gets focus back after its busy state.
  */
 export async function retryWithFocus(event: Event, run: () => Promise<unknown>): Promise<void> {
   const trigger = event.currentTarget
@@ -12,10 +14,16 @@ export async function retryWithFocus(event: Event, run: () => Promise<unknown>):
     await run()
     return
   }
-  const around: HTMLElement[] = []
+  const around: Array<{ node: HTMLElement; before: Element[] }> = []
+  let child: Element = trigger
   for (let node = trigger.parentElement; node; node = node.parentElement) {
-    around.push(node)
+    const before: Element[] = []
+    for (let sibling = child.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+      before.push(sibling)
+    }
+    around.push({ node, before })
     if (node.getAttribute('role') === 'tabpanel') break
+    child = node
   }
   await run()
   await nextTick()
@@ -25,12 +33,18 @@ export async function retryWithFocus(event: Event, run: () => Promise<unknown>):
     trigger.focus()
     return
   }
-  for (const node of around) {
-    if (!node.isConnected) continue
-    const next = tabbableIn(node)[0] ?? (node.tabIndex >= 0 ? node : null)
-    if (next) {
-      next.focus()
-      return
-    }
-  }
+  const surviving = around.filter(({ node }) => node.isConnected)
+  if (!surviving.length) return
+  // What replaced the Retry starts after the nearest earlier sibling that survived.
+  const start = surviving[0]
+  const anchor = start.before.find(sibling => sibling.isConnected)
+  const follows = (el: Element): boolean =>
+    anchor
+      ? !anchor.contains(el) && !!(anchor.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+      : !!(start.node.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const next =
+    surviving.map(({ node }) => tabbableIn(node).find(follows)).find(Boolean) ??
+    surviving.find(({ node }) => node.tabIndex >= 0)?.node ??
+    surviving.map(({ node }) => tabbableIn(node)[0]).find(Boolean)
+  next?.focus()
 }
