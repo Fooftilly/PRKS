@@ -434,10 +434,12 @@ function prksDismissModalInnerEscapeLayer() {
         // An inline confirmation or edit inside a classic modal closes before the modal does.
         const cancels = [...modal.querySelectorAll('[data-prks-escape-cancel]')]
             .filter((el) => el.getClientRects().length);
-        const cancel = cancels.find((el) => el.closest('[data-prks-escape-scope]')?.contains(document.activeElement))
-            || cancels[0];
-        if (!cancel) return false;
-        cancel.click();
+        if (!cancels.length) return false;
+        const ready = cancels.filter((el) => !el.disabled);
+        const cancel = ready.find((el) => el.closest('[data-prks-escape-scope]')?.contains(document.activeElement))
+            || ready[0];
+        // A panel that is still saving stays open, so Escape must not close the modal behind it.
+        if (cancel) cancel.click();
         return true;
     }
     if (typeof prksCloseAllDocTypeMenus === 'function') {
