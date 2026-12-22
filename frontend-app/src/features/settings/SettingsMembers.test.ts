@@ -52,9 +52,10 @@ function calls(handler: ReturnType<typeof vi.fn>, method: string): Array<{ url: 
     }))
 }
 
-async function mountPanel(): Promise<VueWrapper> {
+async function mountPanel(attach = false): Promise<VueWrapper> {
   activateSettingsCategory('members')
   const wrapper = mount(SettingsMembers, {
+    attachTo: attach ? document.body : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
@@ -335,6 +336,40 @@ describe('SettingsMembers', () => {
     await flushPromises()
     expect(calls(handler, 'GET').filter((call) => call.url.endsWith('/U-ED/sessions'))).toHaveLength(2)
     expect(row(wrapper, 'alice').findAll('.prks-account-sessions__row')).toHaveLength(1)
+  })
+
+  it('moves keyboard focus from a member-session Retry to the first session once they load', async () => {
+    let sessionsUp = false
+    serve((method, url) => {
+      if (method !== 'GET' || !url.endsWith('/U-ED/sessions')) return undefined
+      return sessionsUp
+        ? { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+        : { status: 503, body: {} }
+    })
+    const wrapper = await mountPanel(true)
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    sessionsUp = true
+    const retry = row(wrapper, 'alice').get('[data-prks-member-action="retry"]').element as HTMLButtonElement
+    retry.focus()
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(row(wrapper, 'alice').get('.prks-account-sessions__row button').element)
+  })
+
+  it('moves keyboard focus from the mode Retry to the first member action once the mode loads', async () => {
+    let modeUp = false
+    serve((method, url) => (method === 'GET' && url.endsWith('/api/session')
+      ? (modeUp ? { status: 200, body: { auth_mode: 'session' } } : { status: 503, body: {} })
+      : undefined))
+    const wrapper = await mountPanel(true)
+    modeUp = true
+    const retry = wrapper.get('[data-prks-members-mode-retry]').element as HTMLButtonElement
+    retry.focus()
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('#prks-members button').element)
   })
 
   it('recovers the member sessions control after a failed mode read', async () => {

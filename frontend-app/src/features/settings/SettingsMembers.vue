@@ -29,6 +29,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { retryWithFocus } from './retryFocus'
 
 /**
  * Library members (#1791), owner only: add an account, change a role,
@@ -315,12 +316,12 @@ async function end(target: string | 'all'): Promise<void> {
     <p class="prks-settings-hint">{{ t('settings.members.hint') }}</p>
     <template v-if="loadError">
       <PrksInlineMessage tone="error" status>{{ loadError }}</PrksInlineMessage>
-      <PrksButton v-if="!refused" variant="secondary" data-prks-members-retry @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+      <PrksButton v-if="!refused" variant="secondary" data-prks-members-retry @click="retryWithFocus($event, list.refetch)">{{ t('settings.account.retry') }}</PrksButton>
     </template>
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.members.loading') }}</p>
     <template v-else-if="mode.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('settings.members.modeFailed') }}</PrksInlineMessage>
-      <PrksButton variant="secondary" data-prks-members-mode-retry @click="mode.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+      <PrksButton variant="secondary" data-prks-members-mode-retry @click="retryWithFocus($event, mode.refetch)">{{ t('settings.account.retry') }}</PrksButton>
     </template>
     <ul v-if="!loadError && !list.isPending.value" id="prks-members" class="prks-members">
       <li
@@ -457,7 +458,7 @@ async function end(target: string | 'all'): Promise<void> {
         <div v-if="sessionsOf?.userId === member.userId" class="prks-members__sessions">
           <template v-if="sessions.isError.value">
             <PrksInlineMessage tone="error" status>{{ t('settings.members.sessionsFailed') }}</PrksInlineMessage>
-            <PrksButton icon="rotate-ccw" data-prks-member-action="retry" @click="sessions.refetch()">
+            <PrksButton icon="rotate-ccw" data-prks-member-action="retry" @click="retryWithFocus($event, sessions.refetch)">
               {{ t('settings.account.retry') }}
             </PrksButton>
           </template>
