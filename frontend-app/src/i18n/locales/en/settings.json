@@ -375,6 +375,8 @@
       "editor": "Editor",
       "reader": "Reader"
     },
+    "namedAction": "{{action}} · {{name}}",
+    "applyRole": "Apply role",
     "roleFor": "Role of {{name}}",
     "roleLabel": "Role",
     "newSetupCode": "New setup code",

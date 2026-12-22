@@ -2337,6 +2337,7 @@ export interface MessageParams {
   'settings.members.add': never
   'settings.members.addHeading': never
   'settings.members.addHint': never
+  'settings.members.applyRole': never
   'settings.members.cancel': never
   'settings.members.codeHint': { action: string | number; name: string | number; time: string | number }
   'settings.members.codeLabel': never
@@ -2366,6 +2367,7 @@ export interface MessageParams {
   'settings.members.membershipChanged': never
   'settings.members.modeFailed': never
   'settings.members.nameInvalid': never
+  'settings.members.namedAction': { action: string | number; name: string | number }
   'settings.members.newSetupCode': never
   'settings.members.noSessions': never
   'settings.members.notFound': never
