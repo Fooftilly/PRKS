@@ -22,6 +22,7 @@ import re
 import sys
 import time
 import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,9 +45,11 @@ MISSING_SECONDS = 180.0
 MAX_WAIT_SECONDS = 25 * 60.0
 # The last poll starts this long before the limit, so that its answer can still count.
 LAST_POLL_SECONDS = 15.0
-POLICY = github_api.Policy(max_attempts=3, wait_budget=30.0)
+# The next poll is the retry.
+POLICY = github_api.Policy(max_attempts=1)
 
-Get = Callable[[str], Any]
+# Reads a path within the seconds that are left.
+Get = Callable[[str, float], Any]
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 
@@ -94,13 +97,13 @@ def tests_failed(payload: Any) -> bool:
                for job in jobs for step in job.get("steps") or [])
 
 
-def _result(get: Get, run: dict[str, Any]) -> Decision:
+def _result(get: Get, run: dict[str, Any], seconds: float) -> Decision:
     conclusion = run.get("conclusion")
     if conclusion == "success":
         return Decision(False, "Test Gate passed.")
     if conclusion != "failure":
         return Decision(False, f"Test Gate ended as {conclusion}, so the browser tests run.")
-    if tests_failed(get(f"actions/runs/{int(run['id'])}/jobs?filter=latest&per_page=100")):
+    if tests_failed(get(f"actions/runs/{int(run['id'])}/jobs?filter=latest&per_page=100", seconds)):
         return Decision(True, f"Test Gate failed: {run.get('html_url')}")
     return Decision(False, "No Test Gate test failed, so the browser tests run.")
 
@@ -114,9 +117,12 @@ def wait(get: Get, pr: PullRequest, *, sleep: Callable[[float], None] = time.sle
     while True:
         missing = False
         try:
-            run = newest_run(get(f"actions/workflows/{WORKFLOW}/runs?{query}"), pr)
+            run = newest_run(get(f"actions/workflows/{WORKFLOW}/runs?{query}", deadline - clock()), pr)
             if run is not None and run.get("status") == "completed":
-                decision = _result(get, run)
+                left = deadline - clock()
+                if left <= 0:
+                    return late
+                decision = _result(get, run, left)
                 return decision if clock() < deadline else late
             missing = run is None
         except (github_api.ApiError, LookupFailed) as error:
@@ -145,11 +151,18 @@ def main(argv: list[str] | None = None) -> int:
     token = os.environ.get("GITHUB_TOKEN", "")
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     usage = github_api.Usage()
-    client = github_api.Transport(token, api_url=os.environ.get("GITHUB_API_URL") or "https://api.github.com",
-                                  user_agent="prks-test-gate-wait", policy=POLICY, usage=usage)
+
+    def get(path: str, seconds: float) -> Any:
+        def opener(request: urllib.request.Request, timeout: float) -> Any:
+            # Transport accepts only https URLs.
+            return urllib.request.urlopen(request, timeout=min(timeout, seconds))  # nosec B310
+
+        client = github_api.Transport(token, api_url=os.environ.get("GITHUB_API_URL") or "https://api.github.com",
+                                      user_agent="prks-test-gate-wait", policy=POLICY, usage=usage, opener=opener)
+        return client.call("GET", f"repos/{repo}/{path}", repeat_limited=False).json()
+
     try:
-        decision = wait(lambda path: client.call("GET", f"repos/{repo}/{path}", repeat_limited=False).json(),
-                        PullRequest(args.pr, args.head, args.head_repo, args.head_branch))
+        decision = wait(get, PullRequest(args.pr, args.head, args.head_repo, args.head_branch))
     except (github_api.ApiError, LookupFailed, KeyError, TypeError, ValueError) as error:
         decision = Decision(False, "The Test Gate lookup failed, so the browser tests run.")
         print(f"::warning title=Wait for Test Gate::{type(error).__name__}: {' '.join(str(error).split())[:300]}")

@@ -298,7 +298,8 @@ def summary_comment(rows: list[dict[str, Any]], days: int, run_url: str) -> str:
     ]
     if deferred:
         lines.append(f"- Gate runs that review threads or a failed Test Gate held back (no tests ran, not compared): {deferred}")
-    refused = sum(1 for r in rows if str(r.get("status", "")).startswith("shadow report not downloaded"))
+    refused = sum(1 for r in rows if any(
+        str(r.get(key)).startswith("shadow report not downloaded") for key in ("status", "shadow_status")))
     if refused:
         lines.append(f"- Shadow reports GitHub did not let this run download: {refused} "
                      "(the next daily run tries them again)")
@@ -388,16 +389,19 @@ def collect(client: sr.Client, download: Download, days: int, now: dt.datetime) 
             except OSError as error:
                 shadow = {"selection": None, "status": f"shadow report not downloaded ({_reason(error)})"}
         failed, complete = set(), True
-        # Failure logs matter only when there is a selection to check them against.
-        if run["conclusion"] == "failure" and shadow and shadow.get("selection") is not None:
+        if run["conclusion"] == "failure":
             jobs = latest_jobs(client, int(run["id"]))
             if held_back(jobs):
-                rows.append(compare(run, {"selection": None, "status": _DEFERRED}, set(), True))
+                row = compare(run, {"selection": None, "status": _DEFERRED}, set(), True)
+                row["shadow_status"] = (shadow or {}).get("status")
+                rows.append(row)
                 continue
-            try:
-                failed, complete = gate_failures(client, download, int(run["id"]), jobs)
-            except _UNREADABLE:
-                failed, complete = set(), False
+            # Failure logs matter only when there is a selection to check them against.
+            if shadow and shadow.get("selection") is not None:
+                try:
+                    failed, complete = gate_failures(client, download, int(run["id"]), jobs)
+                except _UNREADABLE:
+                    failed, complete = set(), False
         rows.append(compare(run, shadow, failed, complete))
     return rows
 

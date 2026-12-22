@@ -38,7 +38,7 @@ def _decide(answers: list[Any], jobs: Any = None, *, read_seconds: float = 0.0) 
     now = [0.0]
     lists = list(answers)
 
-    def get(path: str) -> Any:
+    def get(path: str, seconds: float) -> Any:
         now[0] += read_seconds
         if "/jobs?" in path:
             return jobs
@@ -160,6 +160,23 @@ class DecisionTests(unittest.TestCase):
         self.assertIn((True, wait.MAX_WAIT_SECONDS - 5), ends(5.0))
         self.assertIn((False, wait.MAX_WAIT_SECONDS + 1), ends(8.0))
 
+    def test_no_request_starts_after_the_limit(self):
+        now, starts = [0.0], []
+
+        def get(path: str, seconds: float) -> Any:
+            starts.append((path.partition("?")[0], now[0]))
+            self.assertEqual(seconds, wait.MAX_WAIT_SECONDS - now[0])
+            last = now[0] >= wait.MAX_WAIT_SECONDS - wait.LAST_POLL_SECONDS
+            now[0] += 16.0 if last else 0.0
+            return {"workflow_runs": [_run(conclusion="failure") if last else _run(status="queued", conclusion=None)]}
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        self.assertFalse(wait.wait(get, PULL, sleep=sleep, clock=lambda: now[0]).hold)
+        self.assertEqual({path for path, _ in starts}, {"actions/workflows/test-gate.yml/runs"})
+        self.assertLess(starts[-1][1], wait.MAX_WAIT_SECONDS)
+
     def test_a_malformed_answer_is_refused(self):
         for payload in (None, [], {}, {"workflow_runs": None}, {"workflow_runs": [1]}):
             with self.subTest(payload=payload), self.assertRaises(wait.LookupFailed):
@@ -183,6 +200,24 @@ class CommandTests(unittest.TestCase):
             raise urllib.error.HTTPError(request.full_url, 401, "Bad credentials", Message(), io.BytesIO(b"{}"))
 
         self.assertEqual(self._main(refuse), "hold=false\n")
+
+    def test_a_request_gets_only_the_time_that_is_left(self):
+        timeouts = []
+
+        def down(request: Any, timeout: Any = None) -> Any:
+            timeouts.append(timeout)
+            raise urllib.error.URLError("down")
+
+        def two_reads(get: Any, pull: wait.PullRequest) -> wait.Decision:
+            for seconds in (600.0, 4.0):
+                with self.assertRaises(github_api.ApiError):
+                    get("x", seconds)
+            return wait.Decision(False, "")
+
+        with mock.patch.object(wait, "wait", two_reads):
+            self._main(down)
+        # One attempt for each read.
+        self.assertEqual(timeouts, [30, 4.0])
 
     def test_a_rate_limit_runs_the_tests_after_one_request(self):
         calls = []
