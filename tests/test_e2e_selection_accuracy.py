@@ -127,9 +127,14 @@ def _deferred(name: str, failed_step: str = "Defer expensive tests") -> dict[str
 
 class ReviewDeferredTests(unittest.TestCase):
     def test_a_deferral_fails_the_gate_and_summary_only_at_the_deferral_step(self):
-        self.assertTrue(acc.review_deferred([
+        self.assertTrue(acc.held_back([
             _deferred("Review-aware CI"), _job("E2E plan", "success"), _job("E2E (1/8)", "skipped"),
             _deferred("Full E2E gate")]))
+
+    def test_a_run_held_by_a_failed_test_gate_is_held_back(self):
+        self.assertTrue(acc.held_back([
+            _job("Review-aware CI", "success"), _job("E2E plan", "success"), _deferred("Wait for Test Gate"),
+            _job("E2E (1/8)", "skipped"), _deferred("Full E2E gate")]))
 
     def test_any_other_failure_is_not_a_deferral(self):
         plan, skipped = _job("E2E plan", "success"), _job("E2E (1/8)", "skipped")
@@ -147,7 +152,7 @@ class ReviewDeferredTests(unittest.TestCase):
             [plan, skipped, _deferred("Full E2E gate")],
         ):
             with self.subTest(jobs=[(j["name"], j["conclusion"]) for j in jobs]):
-                self.assertFalse(acc.review_deferred(jobs))
+                self.assertFalse(acc.held_back(jobs))
 
 
 class _Api:
@@ -374,9 +379,9 @@ class CollectTests(unittest.TestCase):
         rows = acc.collect(api, {5: _zip("e2e-selection-shadow.json", _raw("full"))}.__getitem__,
                            7, dt.datetime(2026, 11, 21, tzinfo=dt.timezone.utc))
         self.assertEqual([(r["run_id"], r["status"]) for r in rows],
-                         [(7, "deferred by review-aware CI, no tests ran"), (8, "failed, test IDs incomplete")])
+                         [(7, "held back, no tests ran"), (8, "failed, test IDs incomplete")])
         summary = acc.summary_comment(rows, 7, "u")
-        self.assertIn("review-aware CI held back (no tests ran, not compared): 1", summary)
+        self.assertIn("held back (no tests ran, not compared): 1", summary)
         self.assertIn("whose failed tests are not all known: 1", summary)
         self.assertIn("with a coverage-map selection: 1 ", summary)
 
