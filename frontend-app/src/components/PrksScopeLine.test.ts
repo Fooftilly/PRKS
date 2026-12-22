@@ -26,4 +26,13 @@ describe('PrksScopeLine', () => {
     expect(line.text()).toBe('1 result')
     expect(line.element.textContent).toBe('1 result')
   })
+
+  it('keeps its live region mounted while it has nothing to say', async () => {
+    const wrapper = mount(PrksScopeLine, { props: { shown: 2, filter: '' } })
+    const line = wrapper.get('p[role="status"]').element
+    expect(line.matches(':empty')).toBe(true)
+    await wrapper.setProps({ filter: 'ag' })
+    expect(wrapper.get('p[role="status"]').element).toBe(line)
+    expect(line.textContent).toBe('2 matching')
+  })
 })
