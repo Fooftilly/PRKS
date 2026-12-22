@@ -3,7 +3,7 @@
   "info": {
     "title": "PRKS API",
     "version": "0.2.0",
-    "description": "The PRKS HTTP API, generated from the route table (backend/api) and the Pydantic boundary models (backend/api_contract). Every /api/ request needs a live session, except sign-in, sign-out and setup. Sign-in has two steps: POST /api/login checks the password and sets a short-lived waiting cookie; POST /api/login/passkey or /api/login/recovery then creates the session. A Library mutation also sends the PRKS-Library-Epoch header. Each operation's security and parameters say what it needs."
+    "description": "The PRKS HTTP API, generated from the route table (backend/api) and the Pydantic boundary models (backend/api_contract). Every /api/ request needs a live session, except sign-in, sign-out and setup. Sign-in has two steps: POST /api/login checks the password and sets a short-lived waiting cookie; POST /api/login/passkey or /api/login/recovery then creates the session. A Library mutation also sends the PRKS-Library-Epoch header. Each operation's security and parameters say what it needs. Every answer is sent Cache-Control: no-store, and every answer that is not an HTML page carries the CSP sandbox directive."
   },
   "tags": [
     {
@@ -89,6 +89,172 @@
     }
   ],
   "paths": {
+    "/api/account/notices": {
+      "get": {
+        "operationId": "listAccountNotices",
+        "summary": "List the signed-in user's security notices",
+        "tags": [
+          "identity"
+        ],
+        "responses": {
+          "200": {
+            "description": "Failed and partial sign-ins, sign-ins from a new browser, and changes to the password, passkeys and recovery codes; not cached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountNotices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session's user is not a member of the Library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/account/notices/dismiss": {
+      "post": {
+        "operationId": "dismissAccountNotices",
+        "summary": "Dismiss the security notices the user read",
+        "tags": [
+          "identity"
+        ],
+        "description": "A notice repeated after the read has a new version and stays.",
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissNoticesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted the notices still at one of the versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesDismissed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object, or versions is not a list of at most 9 integers from 1 to 2^53 - 1 (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server acts as its owner without sign-in (loopback-owner mode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/account/passkeys": {
       "get": {
         "operationId": "listAccountPasskeys",
@@ -2139,11 +2305,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2178,11 +2344,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2292,11 +2458,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2323,11 +2489,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -2473,19 +2639,13 @@
           "200": {
             "description": "The archive.",
             "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
-              },
-              "Content-Disposition": {
-                "description": "attachment; filename=...",
-                "schema": {
-                  "type": "string"
-                }
               }
             },
             "content": {
@@ -2563,16 +2723,6 @@
         "responses": {
           "200": {
             "description": "One JSON object per line until `ready` (with the download token) or `failed`.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                },
-                "required": true
-              }
-            },
             "content": {
               "application/x-ndjson": {
                 "schema": {
@@ -4197,16 +4347,6 @@
         "responses": {
           "200": {
             "description": "An HTML page that renders this document with Swagger UI.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                },
-                "required": true
-              }
-            },
             "content": {
               "text/html": {
                 "schema": {
@@ -4255,7 +4395,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every Folder by title; an empty root Uncategorized is left out.",
+            "description": "Every Folder by title, an empty root Uncategorized included.",
             "headers": {
               "ETag": {
                 "description": "Opaque representation token for conditional GETs.",
@@ -8080,22 +8220,20 @@
       ],
       "get": {
         "operationId": "getPersonProfileImage",
-        "summary": "A Person's cached portrait, fetched and cached on a miss",
+        "summary": "A Person's cached portrait, fetched on a miss",
         "tags": [
           "persons"
         ],
+        "description": "A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request fills the cache; a reader's request and the user's own navigation are served the image uncached.",
         "responses": {
           "200": {
             "description": "The portrait.",
             "headers": {
-              "Cache-Control": {
-                "description": "Private: a day from the cache, an hour when just fetched.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "enum": [
-                    "private, max-age=86400",
-                    "private, max-age=3600"
-                  ]
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               }
@@ -8122,7 +8260,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No such Person, no image_url, or the image could not be fetched.",
+            "description": "No such Person, no image_url, a miss from another sender, or the image could not be fetched.",
             "content": {
               "text/plain": {
                 "schema": {
@@ -10086,11 +10224,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10125,11 +10263,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10230,11 +10368,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -10261,11 +10399,11 @@
                 },
                 "required": true
               },
-              "Cache-Control": {
-                "description": "Always no-store.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "const": "no-store, max-age=0, must-revalidate"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
                 },
                 "required": true
               },
@@ -12052,7 +12190,7 @@
         "tags": [
           "remote-images"
         ],
-        "description": "On a miss an editor fetches and saves the copy; a reader is served it uncached.",
+        "description": "A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin request saves the copy; a reader's request and the user's own navigation are served it uncached.",
         "parameters": [
           {
             "name": "url",
@@ -12075,13 +12213,15 @@
         ],
         "responses": {
           "200": {
-            "description": "The image (saved copies revalidate by ETag; an uncached copy may be kept an hour).",
+            "description": "The image.",
             "headers": {
-              "Cache-Control": {
-                "description": "private, no-cache or private, max-age=3600.",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
-                }
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                },
+                "required": true
               },
               "ETag": {
                 "description": "The saved copy's SHA-256, when saved.",
@@ -12106,7 +12246,7 @@
             }
           },
           "304": {
-            "description": "The browser holds the saved copy's bytes.",
+            "description": "The client holds the saved copy's bytes.",
             "headers": {
               "ETag": {
                 "description": "Its SHA-256.",
@@ -12123,7 +12263,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "A URL the Library does not name, not public http(s), or a failed fetch (IMAGE_NOT_AVAILABLE).",
+            "description": "A URL the Library does not name, not public http(s), a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -13321,17 +13461,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Where the Library's files are, the source that chose that place, the root marker's identity, filesystem facts, object counts and the paired database. Carries host paths, so it is sent Cache-Control: no-store.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                },
-                "required": true
-              }
-            },
+            "description": "Where the Library's files are, the source that chose that place, the root marker's identity, filesystem facts, object counts and the paired database.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17415,11 +17545,13 @@
           "200": {
             "description": "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
             "headers": {
-              "Cache-Control": {
-                "description": "public, max-age=86400",
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
                 "schema": {
-                  "type": "string"
-                }
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                },
+                "required": true
               }
             },
             "content": {
@@ -17547,15 +17679,7 @@
         },
         "responses": {
           "204": {
-            "description": "Received. Each report is one csp.violation event naming the directive, within the per-process limit.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Received. Each report is one csp.violation event naming the directive, within the per-process limit."
           },
           "400": {
             "description": "Not a report, an invalid or conflicting Content-Length, or the body ended before Content-Length.",
@@ -17622,14 +17746,6 @@
         "responses": {
           "200": {
             "description": "Alive.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -17651,15 +17767,7 @@
         "description": "Public: no session, no I/O.",
         "responses": {
           "200": {
-            "description": "Alive.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Alive."
           }
         },
         "security": []
@@ -17676,14 +17784,6 @@
         "responses": {
           "200": {
             "description": "Ready.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -17695,14 +17795,6 @@
           },
           "503": {
             "description": "Not ready (or no readiness check).",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
             "content": {
               "text/plain": {
                 "schema": {
@@ -17724,26 +17816,10 @@
         "description": "Public: no session.",
         "responses": {
           "200": {
-            "description": "Ready.",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Ready."
           },
           "503": {
-            "description": "Not ready (or no readiness check).",
-            "headers": {
-              "Cache-Control": {
-                "description": "Always no-store.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Not ready (or no readiness check)."
           }
         },
         "security": []
@@ -17791,6 +17867,71 @@
           "recovery_codes_left",
           "recovery_codes_set",
           "step_up_seconds_left"
+        ],
+        "type": "object"
+      },
+      "AccountNotice": {
+        "additionalProperties": false,
+        "description": "What happened to the account, counted per kind since the holder last dismissed it.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "sign_in_failed",
+              "second_step_missed",
+              "new_device",
+              "password_changed",
+              "password_reset",
+              "passkey_added",
+              "passkey_removed",
+              "passkeys_reset",
+              "recovery_codes_replaced"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "first_at": {
+            "description": "ISO 8601, UTC.",
+            "title": "First At",
+            "type": "string"
+          },
+          "last_at": {
+            "description": "ISO 8601, UTC.",
+            "title": "Last At",
+            "type": "string"
+          },
+          "version": {
+            "description": "Changes on every repeat. POST /api/account/notices/dismiss names it.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "first_at",
+          "last_at",
+          "version"
+        ],
+        "type": "object"
+      },
+      "AccountNotices": {
+        "additionalProperties": false,
+        "description": "The account's security notices, newest first.",
+        "properties": {
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/AccountNotice"
+            },
+            "title": "Notices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "notices"
         ],
         "type": "object"
       },
@@ -20277,6 +20418,23 @@
         ],
         "type": "object"
       },
+      "DismissNoticesRequest": {
+        "properties": {
+          "versions": {
+            "description": "The versions of the notices shown. A notice repeated since has a new version.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 9,
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions"
+        ],
+        "type": "object"
+      },
       "Done": {
         "additionalProperties": false,
         "description": "``{\"status\": ...}``: what the request did.",
@@ -20529,7 +20687,7 @@
       },
       "FolderCard": {
         "additionalProperties": false,
-        "description": "``GET /api/folders``: a Folder with its counts (an empty root Uncategorized is left out).",
+        "description": "``GET /api/folders``: a Folder with its counts.",
         "properties": {
           "id": {
             "title": "Id",
@@ -23298,6 +23456,19 @@
           "error",
           "code",
           "request_id"
+        ],
+        "type": "object"
+      },
+      "NoticesDismissed": {
+        "additionalProperties": false,
+        "properties": {
+          "dismissed": {
+            "title": "Dismissed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dismissed"
         ],
         "type": "object"
       },
@@ -31047,6 +31218,10 @@
           "session": {
             "$ref": "#/components/schemas/SessionState"
           },
+          "notices": {
+            "$ref": "#/components/schemas/AccountNotices",
+            "description": "The account's notices before this sign-in."
+          },
           "recovery_codes_left": {
             "description": "After a recovery code: how many unused codes the account has left.",
             "title": "Recovery Codes Left",
@@ -31055,7 +31230,8 @@
         },
         "required": [
           "signed_in",
-          "session"
+          "session",
+          "notices"
         ],
         "type": "object"
       },

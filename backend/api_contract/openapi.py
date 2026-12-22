@@ -292,7 +292,9 @@ def build_document(routes: Iterable[Any], admission: Iterable[Any] = ()) -> dict
                 "/api/login checks the password and sets a short-lived waiting cookie; POST "
                 "/api/login/passkey or /api/login/recovery then creates the session. A "
                 "Library mutation also sends the PRKS-Library-Epoch header. Each operation's "
-                "security and parameters say what it needs."
+                "security and parameters say what it needs. Every answer is sent Cache-Control: "
+                "no-store, and every answer that is not an HTML page carries the CSP sandbox "
+                "directive."
             ),
         },
         "tags": [{"name": tag} for tag in sorted(tags)],

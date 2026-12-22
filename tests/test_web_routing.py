@@ -20,7 +20,9 @@ apply_isolated_test_env(_PROJECT_DIR)
 
 from backend.web.app import App, served_routes  # noqa: E402
 from backend.web import upload_body  # noqa: E402
-from backend.web.dispatch import BodyRefused, decode_json, read_json_object  # noqa: E402
+from backend.web.dispatch import (  # noqa: E402
+    CONTENT_SECURITY_POLICY, SANDBOXED_POLICY, BodyRefused, decode_json, finalize, read_json_object,
+)
 from backend.web.http import Headers, Request, Response, accepts_gzip, json_response  # noqa: E402
 from backend.web.routing import Body, Match, NoRoute, Outcome, RouteTable, route  # noqa: E402
 
@@ -185,12 +187,26 @@ class ConditionalAndEncodingTests(unittest.TestCase):
         self.assertTrue(req.if_none_match('"v2"'))
         self.assertFalse(req.if_none_match('"v3"'))
 
-    def test_a_304_keeps_the_cache_policy_of_the_200(self) -> None:
+    def test_every_private_answer_is_sent_no_store_whatever_its_handler_set(self) -> None:
         req = self.request(("If-None-Match", '"v1"'))
-        res = json_response(req, 200, {}, etag='"v1"', cache_control="private, max-age=600")
-        self.assertEqual((res.status, res.header("Cache-Control")), (304, "private, max-age=600"))
-        res = json_response(req, 200, {}, etag='"v1"')
-        self.assertEqual(res.header("Cache-Control"), "private, no-cache")
+        held = json_response(req, 200, {}, etag='"v1"')
+        image = Response(200, [("Content-Type", "image/webp"), ("Cache-Control", "public, max-age=86400")])
+        page = Response(200, [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "private")])
+        for label, answer, policy in (("304", held, SANDBOXED_POLICY), ("image", image, SANDBOXED_POLICY),
+                                      ("page", page, CONTENT_SECURITY_POLICY),
+                                      ("no type", Response(204), SANDBOXED_POLICY)):
+            with self.subTest(label):
+                sent = finalize(self.request(), answer)
+                self.assertEqual([v for k, v in sent.headers if k == "Cache-Control"], ["no-store"])
+                self.assertEqual(sent.header("Content-Security-Policy"), policy)
+        self.assertEqual(held.status, 304)
+
+    def test_a_frontend_file_keeps_its_own_cache_policy_and_page_policy(self) -> None:
+        answer = Response(200, [("Content-Type", "text/javascript; charset=utf-8"),
+                                ("Cache-Control", "public, max-age=0, must-revalidate")], public=True)
+        sent = finalize(self.request(), answer)
+        self.assertEqual([v for k, v in sent.headers if k == "Cache-Control"], ["public, max-age=0, must-revalidate"])
+        self.assertEqual(sent.header("Content-Security-Policy"), CONTENT_SECURITY_POLICY)
 
     def test_gzip_honours_accept_encoding_weights(self) -> None:
         for header, expected in (("gzip", True), ("gzip, deflate, br", True), ("GZIP;q=0.5", True),
