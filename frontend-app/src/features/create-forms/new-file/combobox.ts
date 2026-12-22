@@ -29,10 +29,15 @@ export function useInlineCombobox(
     return el instanceof HTMLInputElement ? el : null
   }
 
-  /** The rows were just set for the current query: show them. */
-  function shown(): void {
+  /** Open the list while this query's rows are still loading: Enter keeps waiting. */
+  function reveal(): void {
     cancelBlur()
     panel.show()
+  }
+
+  /** The rows were just set for the current query: show them. */
+  function shown(): void {
+    reveal()
     markComboboxRendered(inputId, nextTick())
     const el = input()
     if (scrollTimer != null) window.clearTimeout(scrollTimer)
@@ -82,6 +87,7 @@ export function useInlineCombobox(
   return {
     hidden: panel.hidden,
     open: panel.open,
+    reveal,
     shown,
     hide: panel.hide,
     hideNow: panel.hideNow,

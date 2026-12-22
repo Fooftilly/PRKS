@@ -75,11 +75,11 @@ export interface NewFileWindow {
   prksSetPersonCatalogue?: (persons: PersonRow[]) => void
   // Row labels and matching shared with the other pickers
   prksFolderRowLabeler?: (all: FolderRow[]) => (folder: FolderRow) => string
-  personMatchesComboboxQuery?: (person: PersonRow, queryLower: string) => boolean
+  personMatchesComboboxQuery?: (person: PersonRow, query: string) => boolean
   formatPersonComboboxSubtitle?: (person: PersonRow) => string
-  prksTagMatchesQuery?: (tag: TagRow, queryLower: string) => boolean
-  prksTagExactMatch?: (tag: TagRow, queryLower: string) => boolean
-  prksTagComboboxLabel?: (tag: TagRow, queryLower: string) => string
+  prksTagMatchesQuery?: (tag: TagRow, query: string) => boolean
+  prksTagExactMatch?: (tag: TagRow, query: string) => boolean
+  prksTagComboboxLabel?: (tag: TagRow, query: string) => string
   // Durable creates
   createFolder?: (title: string, description: string) => Promise<string>
   createPlaylist?: (title: string, description: string) => Promise<string | null>

@@ -43,13 +43,13 @@ from backend.api_contract.maintenance import (
     Restored,
     RestoreRequest,
 )
-from backend.api_contract.operation import BINARY, EPOCH_SCHEMA, NO_STORE, Header, Operation, Param, body, error, ok
+from backend.api_contract.operation import ATTACHMENT, BINARY, EPOCH_SCHEMA, Header, Operation, Param, body, error, ok
 from backend.domain.maintenance.upload import RestoreError, backup_max_upload_bytes, stream_upload_to_file
 from backend.runtime import security_events
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.runtime.security_events import Event, Outcome as EventOutcome
 from backend.web.hosts import octet_stream_content_type_allowed
-from backend.web.http import Request, Response, Write, json_response
+from backend.web.http import Request, Response, Write, attachment, json_response
 from backend.web.upload_body import body_refused
 from backend.web.routing import Body, Outcome, route
 
@@ -286,8 +286,7 @@ def progress(req: Request) -> Response:
                          safe_error_type(exc), safe_log_id(req.request_id))
             write_line({"phase": "failed", "percent": 0, "error": "Backup could not be created."})
 
-    return Response(200, [("Content-Type", "application/x-ndjson; charset=utf-8"),
-                          ("Cache-Control", "no-store")], stream=stream)
+    return Response(200, [("Content-Type", "application/x-ndjson; charset=utf-8")], stream=stream)
 
 
 def _stage_length(req: Request) -> "int | Response":
@@ -407,14 +406,12 @@ def download(req: Request) -> Response:
 
     return Response(200, [
         ("Content-Type", "application/octet-stream"),
-        ("Content-Disposition", f'attachment; filename="{os.path.basename(path)}"'),
-        ("Cache-Control", "no-store"),
+        attachment(os.path.basename(path)),
         ("Content-Length", str(size)),
     ], stream=stream, cleanup=handle.close)
 
 
 _TAG = "backups"
-_NO_STORE = {"Cache-Control": NO_STORE}
 
 ROUTES = (
     route("POST", "/api/backups/progress", progress, outcome=Outcome.UNPROTECTED, contract=Operation(
@@ -422,7 +419,7 @@ ROUTES = (
         {200: ok({"type": "string", "description": "Newline-delimited JSON: each line is one "
                                                    "BackupProgressLine object."},
                  "One JSON object per line until `ready` (with the download token) or `failed`.",
-                 media_type="application/x-ndjson", headers=_NO_STORE, line_schema=BackupProgressLine)},
+                 media_type="application/x-ndjson", line_schema=BackupProgressLine)},
         request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False),
         description="Queues the Library's backup job, or follows the one already queued or running.")),
     route("POST", "/api/backups/stage", stage, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
@@ -449,7 +446,7 @@ ROUTES = (
     route("GET", "/api/backups/download", download, step_up=True, contract=Operation(
         "downloadBackup", "Download a published backup archive", _TAG,
         {200: ok(BINARY, "The archive.", media_type="application/octet-stream",
-                 headers={**_NO_STORE, "Content-Disposition": Header("attachment; filename=...")}),
+                 headers=ATTACHMENT),
          404: error("No published archive with that token (unknown_token).", BackupRefusal)},
         params=(Param("token", required=True, description="The `ready` line's token."),))),
 )

@@ -50,6 +50,7 @@ from typing import Any, Optional, TextIO
 import psycopg
 from psycopg import sql
 
+from backend.db import tls_check
 from backend.db.migrate import MIGRATION_LOCK_KEY, is_empty_database
 from backend.db.testing_guard import TestingDatabaseRefused, prove_owner_session, prove_testing_connection
 from backend.storage import paths
@@ -163,7 +164,7 @@ def _read_state(conn: psycopg.Connection[Any]) -> DatabaseState:
 
 def _plan_database(conninfo: str) -> DatabaseState:
     try:
-        with psycopg.connect(conninfo, application_name=_APPLICATION_NAME) as conn:
+        with tls_check.connect(conninfo, application_name=_APPLICATION_NAME) as conn:
             conn.read_only = True
             return _read_state(conn)
     except psycopg.Error as exc:
@@ -288,7 +289,7 @@ def confirm(
 def _drop_schemas(plan: ResetPlan) -> None:
     """Prove again and drop the confirmed schemas, in one transaction under the schema runner's lock."""
     try:
-        with psycopg.connect(plan.conninfo, application_name=_APPLICATION_NAME, autocommit=True) as conn:
+        with tls_check.connect(plan.conninfo, application_name=_APPLICATION_NAME, autocommit=True) as conn:
             locked = conn.execute("SELECT pg_try_advisory_lock(%s)", (MIGRATION_LOCK_KEY,)).fetchone()
             if not (locked and locked[0]):
                 raise ResetRefused(

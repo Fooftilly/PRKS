@@ -249,6 +249,11 @@ describe('People route surface', () => {
       await flushView()
       const last = el.querySelector<HTMLInputElement>('#pd-last-name')
       if (!last) throw new Error('editor missing')
+      let describedOnFocus = false
+      last.addEventListener('focus', () => {
+        describedOnFocus = last.getAttribute('aria-invalid') === 'true' &&
+          last.getAttribute('aria-describedby') === 'pd-name-error' && !!el.querySelector('#pd-name-error')?.textContent
+      }, { once: true })
       last.value = ''
       last.dispatchEvent(new Event('input', { bubbles: true }))
       await nextTick()
@@ -261,6 +266,15 @@ describe('People route surface', () => {
       window.prksI18n!.setPreference('en')
       await flushView()
       expect(status()).toBe('Last name is required.')
+      expect(document.activeElement).toBe(last)
+      expect(describedOnFocus).toBe(true)
+      expect(last.getAttribute('aria-describedby')).toBe('pd-name-error')
+      expect(last.getAttribute('aria-invalid')).toBe('true')
+      last.value = 'Lovelace'
+      last.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushView()
+      expect(status()).toBeUndefined()
+      expect(last.hasAttribute('aria-invalid')).toBe(false)
       expect(unlink()).toBe('Remove link to Untitled (Author)')
       expect(window.savePersonProfileDraft).not.toHaveBeenCalled()
     } finally {
