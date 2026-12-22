@@ -580,6 +580,10 @@ function prksLoadAppSettings() {
                 prksSetBibtexExportFieldsCache(data.bibtex_export_fields);
             }
             if (data && typeof data.citation_style === 'string') prksSetCitationStyleCache(data.citation_style);
+            // Settings views that started from a failed read take the saved values from here.
+            if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('prks:app-settings-read', { detail: data }));
+            }
             return data;
         })
         .catch(() => {

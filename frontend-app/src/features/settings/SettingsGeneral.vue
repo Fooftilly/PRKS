@@ -80,6 +80,19 @@ async function saveAuthor(): Promise<void> {
   }
 }
 
+function serverAuthor(settings: unknown): string | null {
+  return settings && typeof settings === 'object' && 'annotation_author' in settings &&
+    typeof settings.annotation_author === 'string' ? settings.annotation_author.trim() : null
+}
+
+// A later read, such as Retry in Export, can succeed after the first one failed.
+function onSettingsRead(event: Event): void {
+  const name = serverAuthor((event as CustomEvent<unknown>).detail)
+  if (savedLocally || name === null) return
+  confirmed = name
+  if (!revision) author.value = name
+}
+
 // Retry unmounts with the failure, so focus goes back to the draft.
 function retryAuthor(): void {
   document.getElementById('annotation-author-input')?.focus()
@@ -87,12 +100,10 @@ function retryAuthor(): void {
 }
 
 onMounted(async () => {
+  window.addEventListener('prks:app-settings-read', onSettingsRead)
   try {
-    const initial = await window.prksLoadAppSettings?.()
-    if (!savedLocally && initial && typeof initial === 'object' &&
-        'annotation_author' in initial && typeof initial.annotation_author === 'string') {
-      confirmed = initial.annotation_author.trim()
-    }
+    const initial = serverAuthor(await window.prksLoadAppSettings?.())
+    if (!savedLocally && initial !== null) confirmed = initial
   } catch {
     // The field stays editable even if the initial read failed.
   }
@@ -105,6 +116,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('prks:app-settings-read', onSettingsRead)
   window.clearTimeout(authorTimer)
 })
 </script>
