@@ -40,6 +40,6 @@ defineProps<{ names: readonly string[]; match?: string }>()
 }
 .matched {
   font-weight: var(--weight-semibold);
-  color: var(--accent-text);
+  color: var(--text-primary);
 }
 </style>
