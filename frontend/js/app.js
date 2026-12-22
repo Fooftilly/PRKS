@@ -2502,12 +2502,15 @@ async function prksLoadOfflineCacheStatus() {
     const request = ++prksOfflineStatusRequest;
     const active = () => request === prksOfflineStatusRequest;
     const summaryEl = document.getElementById('prks-offline-cache-summary');
+    // The previous review's buttons stop acting once this refresh starts.
+    const dropReview = () => summaryEl?.parentElement?.querySelector('[data-sync-diagnostics]')?.replaceChildren();
     try {
         if (typeof prksOfflineDiagnostics !== 'function') throw new Error('Offline cache unavailable.');
         const diag = await prksOfflineDiagnostics();
         if (!summaryEl || !active()) return;
         if (!diag.available) {
             summaryEl.textContent = prksI18n.t('settings.offlineCache.unavailable');
+            dropReview();
             return;
         }
         // navigator.storage.estimate() reports usage for the WHOLE origin
@@ -2541,6 +2544,7 @@ async function prksLoadOfflineCacheStatus() {
         // A storage error can contain private Library data.
         console.warn('PRKS offline diagnostics read failed.');
         if (summaryEl) summaryEl.textContent = prksI18n.t('settings.offlineCache.loadFailed');
+        dropReview();
     }
 }
 window.prksLoadOfflineCacheStatus = prksLoadOfflineCacheStatus;
