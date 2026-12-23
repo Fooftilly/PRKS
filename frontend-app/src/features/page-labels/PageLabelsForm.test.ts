@@ -136,6 +136,25 @@ describe('PageLabelsForm', () => {
     expect(document.getElementById('page-labels-reset-btn')).toBeNull()
   })
 
+  it('jumps to the current range and maps previews by page after a row moves', async () => {
+    await open(state({ ranges: [ROMAN, BODY] }), 6)
+    const fields = document.querySelectorAll<HTMLInputElement>('[id^="page-labels-page-"]')
+    await click('page-labels-edit-current')
+    expect(document.activeElement).toBe(fields[1])
+    expect(fields[1].closest('li')?.getAttribute('aria-current')).toBe('true')
+    type(fields[0], '7')
+    await flush()
+    const previewRows = document.querySelectorAll('[data-prks-role="page-labels-preview"] li')
+    expect(previewRows[0].querySelector('button')).toBeNull()
+    previewRows[2].querySelector('button')!.click()
+    await flush()
+    expect(document.activeElement).toBe(fields[0])
+    type(fields[0], '5')
+    await flush()
+    expect(document.getElementById('page-labels-edit-current')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('numbers from the current page and saves the mapping', async () => {
     await open(state())
     await click('page-labels-number-here-btn')

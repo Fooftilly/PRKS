@@ -109,7 +109,8 @@ const passage = computed(() => props.link.target.passage ?? null)
 const passageNamed = computed(() => passage.value ? passageName(passage.value) : label.value)
 const formId = projectEditorDomId('link')
 const kindLine = computed(() => {
-  const parts = [targetTypeLabel(props.link.target.type)]
+  // The Linked records section already groups by type. Evidence groups by role.
+  const parts = props.onQuestion ? [targetTypeLabel(props.link.target.type)] : []
   if (props.link.target.type === 'question' && props.link.target.project_title) {
     parts.push(t('projects.link.inProject', { project: props.link.target.project_title }))
   }
@@ -180,13 +181,15 @@ async function remove(): Promise<void> {
 <template>
   <li class="prks-project-link" :data-prks-project-link="link.id">
     <div class="prks-project-link__head">
-      <a v-if="href" class="prks-project-link__title" :href="href">{{ label }}</a>
-      <span v-else class="prks-project-link__title">{{ label }}</span>
-      <span class="prks-project-link__kind">{{ kindLine }}</span>
-      <span class="prks-project-link__actions">
+      <div class="prks-project-link__identity">
+        <a v-if="href" class="prks-project-link__title" :href="href">{{ label }}</a>
+        <span v-else class="prks-project-link__title">{{ label }}</span>
+        <span v-if="kindLine" class="prks-project-link__kind">{{ kindLine }}</span>
+      </div>
+      <span class="prks-project-link__actions" role="group" :aria-label="label">
         <PrksButton
-          icon="arrowRight"
           v-if="pageOpens"
+          icon="book-open"
           variant="ghost"
           size="sm"
           :aria-label="t('passages.goToNamed', { name: passageNamed })"
@@ -198,11 +201,10 @@ async function remove(): Promise<void> {
         <PrksButton icon="pencil" :compact-label="t('common.action.edit')" v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit" />
         <PrksButton
           icon="x"
-          :compact-label="t('common.action.remove')"
+          :compact-label="t('projects.link.remove')"
           variant="quiet-danger"
           size="sm"
           :disabled="busy"
-          :aria-label="t('projects.link.remove')"
           data-prks-role="project-link-remove"
           @click="remove"
         />

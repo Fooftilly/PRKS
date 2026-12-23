@@ -1,3 +1,4 @@
+import { rankNames } from '../../research-index/rankNames'
 import { nameFilterKey } from '../name-filter'
 import type { ConceptIndexItem } from './types'
 
@@ -20,5 +21,5 @@ export function filterConceptIndexItems(
   query: string | null | undefined,
 ): ConceptIndexItem[] {
   if (!query) return items.slice()
-  return items.filter((item) => matchConceptIndexItem(item, query))
+  return rankNames(items.filter((item) => matchConceptIndexItem(item, query)), query)
 }

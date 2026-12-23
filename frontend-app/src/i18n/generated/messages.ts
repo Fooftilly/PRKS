@@ -85,7 +85,6 @@ export interface MessageParams {
   'arguments.form.chooseWork': never
   'arguments.form.kind': never
   'arguments.form.pages': never
-  'arguments.form.pagesPlaceholder': never
   'arguments.form.verdict': never
   'arguments.index.empty.all': never
   'arguments.index.empty.argument': never
@@ -386,6 +385,7 @@ export interface MessageParams {
   'createForms.newFile.channel': never
   'createForms.newFile.channelPlaceholder': never
   'createForms.newFile.createFailed': never
+  'createForms.newFile.createFolderNamed': { title: string | number }
   'createForms.newFile.creating': never
   'createForms.newFile.datePlaceholder': never
   'createForms.newFile.docType': never
@@ -413,7 +413,6 @@ export interface MessageParams {
   'createForms.newFile.folder': never
   'createForms.newFile.folderGone': never
   'createForms.newFile.folderNotPicked': never
-  'createForms.newFile.folderTitleFirst': never
   'createForms.newFile.isbn': never
   'createForms.newFile.issue': never
   'createForms.newFile.journal': never
@@ -421,7 +420,6 @@ export interface MessageParams {
   'createForms.newFile.locationPlaceholder': never
   'createForms.newFile.more': never
   'createForms.newFile.moreVideo': never
-  'createForms.newFile.newFolder': never
   'createForms.newFile.optional': never
   'createForms.newFile.pages': never
   'createForms.newFile.privateNotes': never
@@ -1130,6 +1128,8 @@ export interface MessageParams {
   'pageLabels.duplicate': { label: string | number; pages: string | number }
   'pageLabels.duplicateMore': { label: string | number; pages: string | number }
   'pageLabels.duplicates': never
+  'pageLabels.editRange': never
+  'pageLabels.editSummary': { summary: string | number }
   'pageLabels.error.first': { max: string | number }
   'pageLabels.error.page': { max: string | number }
   'pageLabels.error.prefixChars': never
@@ -3028,8 +3028,10 @@ export interface MessageParams {
   'tags.folders': { count: number }
   'tags.frequent': never
   'tags.merge': never
-  'tags.mergeConfirm': { source: string | number; target: string | number }
+  'tags.mergeAlias': never
+  'tags.mergeConfirm': never
   'tags.mergeInto': never
+  'tags.mergeKeep': never
   'tags.mergeNamed': { name: string | number }
   'tags.mergeTarget': never
   'tags.mergeTitle': never

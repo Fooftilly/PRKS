@@ -493,7 +493,7 @@ class FrontendWorkCreateTests(unittest.TestCase):
         self.assertIn(">YouTube<", modal)
         self.assertIn("YouTube URL", modal)
         self.assertRegex(modal, r'id="work-video-url"[^>]*aria-describedby="[^"]*\bwork-video-url-error\b')
-        self.assertIn('aria-describedby="work-folder-error"', modal)
+        self.assertIn('aria-describedby="work-folder-error work-folder-path"', modal)
         self.assertIn('aria-describedby="work-date-error"', modal)
 
     def test_backend_video_url_is_authoritative(self):
