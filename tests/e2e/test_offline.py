@@ -49,6 +49,7 @@ from tests.e2e.fixtures import (
     seed_positions_library,
 )
 from tests.e2e.harness import AppServer, PageCollector, open_app_page, require_chromium, wait_for_async
+from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD, add_virtual_authenticator
 from tests.e2e.test_app import (
     MINIMAL_PDF,
     _FOCUSED_PDF,
@@ -240,6 +241,21 @@ def _wait_list_uncached(page, list_key, timeout=15000):
         arg=list_key,
         timeout=timeout,
     )
+
+
+def _diagnostics_summary(page, until):
+    """Open Settings → Diagnostics, return the offline cache summary once it contains ``until``, and close Settings."""
+    page.locator("button.settings-btn").click()
+    page.wait_for_selector("#settings-modal:not(.hidden)")
+    page.locator('#prks-settings-nav [data-prks-settings-category="diagnostics"]').click()
+    page.wait_for_function(
+        "until => (document.getElementById('prks-offline-cache-summary') || {}).textContent?.includes(until)",
+        arg=until,
+    )
+    summary = page.locator("#prks-offline-cache-summary").inner_text()
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#settings-modal.hidden", state="attached")
+    return summary
 
 
 def _wait_focused_role(page, role, timeout=30000):
@@ -1281,8 +1297,40 @@ class OfflineFoundationTests(unittest.TestCase):
         page.wait_for_function("() => document.getElementById('prks-connectivity-indicator').hidden")
 
     def test_online_prks_works_with_indexeddb_disabled(self):
-        """Scenario 6: IndexedDB unavailable never blocks ordinary online PRKS use."""
-        server = AppServer(seed_fn=seed_library)
+        """Scenario 6: IndexedDB unavailable never blocks ordinary online PRKS use (loopback owner)."""
+        self._check_online_without_indexeddb(
+            "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
+        )
+
+    def test_online_prks_works_with_indexeddb_denied(self):
+        """A browser that denies storage throws on reading indexedDB; it signs in on the page and reads."""
+        self._check_online_without_indexeddb(
+            "Object.defineProperty(window, 'indexedDB', { configurable: true,"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } });",
+            signed_out=True,
+        )
+
+    def test_online_prks_works_with_all_site_storage_denied(self):
+        """A browser that denies site storage throws on reading localStorage too; the page still reads."""
+        self._check_online_without_indexeddb(
+            "for (const name of ['indexedDB', 'localStorage']) {"
+            " Object.defineProperty(window, name, { configurable: true,"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } }); }"
+        )
+
+    def test_signed_out_page_signs_in_when_storage_and_the_service_worker_are_denied(self):
+        """Reading navigator.serviceWorker can throw too; sign-in still opens and both notices show."""
+        self._check_online_without_indexeddb(
+            "Object.defineProperty(window, 'indexedDB', { configurable: true,"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } });"
+            "Object.defineProperty(Navigator.prototype, 'serviceWorker', { configurable: true,"
+            " get() { throw new DOMException('storage denied', 'SecurityError'); } });",
+            signed_out=True,
+            worker_denied=True,
+        )
+
+    def _check_online_without_indexeddb(self, init_script, signed_out=False, worker_denied=False):
+        server = AppServer(seed_fn=seed_library, auth="session" if signed_out else None)
         self.addCleanup(server.stop_later)
         server.start()
         assert _BROWSER is not None
@@ -1291,25 +1339,81 @@ class OfflineFoundationTests(unittest.TestCase):
             service_workers="allow",
         )
         self.addCleanup(context.close)
-        context.add_init_script(
-            "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
-        )
+        context.add_init_script(init_script)
         page = context.new_page()
         collector = PageCollector(page, server.origin)
         self.addCleanup(collector.assert_clean)
+        # A 401 is expected only for an API read started by the signed-out document.
+        documents = {"count": 0}
+        signed_out_reads = set()
+        expected_401, unexpected_401 = [], []
+
+        def on_request(request):
+            if request.is_navigation_request() and request.frame == page.main_frame:
+                documents["count"] += 1
+            elif (signed_out and documents["count"] == 1
+                  and request.url.startswith(server.origin + "/api/")):
+                signed_out_reads.add(request)
+
+        def on_response(response):
+            if response.status == 401:
+                (expected_401 if response.request in signed_out_reads else unexpected_401).append(response.url)
+
+        def excuse_expected_401():
+            self.assertEqual(unexpected_401, [])
+            excused = ["Failed to load resource: the server responded with a status of 401 (Unauthorized) (%s)" % url
+                       for url in expected_401]
+            kept = []
+            for error in collector.console_errors:
+                if error in excused:
+                    excused.remove(error)
+                else:
+                    kept.append(error)
+            collector.console_errors[:] = kept
+
+        page.on("request", on_request)
+        page.on("response", on_response)
+        # Runs before collector.assert_clean: cleanups run last-in, first-out.
+        self.addCleanup(excuse_expected_401)
         page.goto(server.origin + "/", wait_until="domcontentloaded")
+        if signed_out:
+            page.locator("#prks-sign-in").wait_for(state="visible")
+            library = server.library
+            assert library is not None
+            add_virtual_authenticator(page, library.passkeys[OWNER_LOGIN])
+            page.fill("#prks-sign-in-login", OWNER_LOGIN)
+            page.fill("#prks-sign-in-password", PASSWORD)
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                page.click("#prks-sign-in button[type=submit]")
+            self.assertTrue(expected_401)
         page.wait_for_selector("#sidebar")
         page.wait_for_selector("#page-content")
         page.locator('#sidebar a.nav-link[href="#/folders"]').click()
         page.wait_for_function("() => location.hash === '#/folders'")
 
-        self.assertEqual(page.evaluate("() => typeof window.indexedDB"), "undefined")
+        self.assertTrue(page.evaluate(
+            "() => { try { return !window.indexedDB; } catch (e) { return e.name === 'SecurityError'; } }"
+        ))
+        notice = page.locator('[data-prks-missing-feature="indexeddb"]')
+        notice.wait_for()
+        self.assertEqual(notice.locator(".prks-feature-notice__label").inner_text(), "Edits cannot be saved")
+        self.assertIn("You can read your Library", notice.locator(".prks-sr-only").text_content() or "")
+        if worker_denied:
+            page.locator('[data-prks-missing-feature="service-worker"]').wait_for()
+        else:
+            page.evaluate("() => { navigator.serviceWorker.ready.then(() => { window.__prksTestWorkerReady = true; }); }")
+            page.wait_for_function("() => window.__prksTestWorkerReady === true", timeout=20000)
+            self.assertEqual(page.locator('[data-prks-missing-feature="service-worker"]').count(), 0)
         available = page.evaluate(
             """() => (typeof prksOfflineDiagnostics === 'function'
                 ? prksOfflineDiagnostics().then(d => d.available)
                 : null)"""
         )
         self.assertEqual(available, False)
+        summary = _diagnostics_summary(page, "This browser cannot use IndexedDB")
+        self.assertNotIn("The offline cache is unavailable", summary)
+        if worker_denied:
+            self.assertIn("PRKS could not start its service worker", summary)
 
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
@@ -1336,6 +1440,182 @@ class OfflineFoundationTests(unittest.TestCase):
         self.assertEqual(_connectivity_state(page), "online")
         self.assertEqual(page.locator('[data-prks-role="work-identity-editor"]').count(), 1,
                          "the editor still renders; only saving is refused")
+
+    def test_diagnostics_keeps_unsent_changes_when_only_the_offline_cache_fails(self):
+        """A failed offline cache database is not a browser without IndexedDB: Diagnostics names only the
+        cache and still counts the changes that wait on this device."""
+        server, page, context, _collector = self._start()
+        page.wait_for_selector("#sidebar")
+        self.assertTrue(page.evaluate("() => prksOfflineDiagnostics().then(d => d.available)"))
+        names = page.evaluate(
+            "() => indexedDB.databases().then(list => list.map(d => d.name).filter(n => n.startsWith('prks-offline-v3:')))"
+        )
+        self.assertEqual(len(names), 1, names)
+        # An older build meets a newer cache version after a rollback. No PRKS page may hold the database open.
+        page.goto(server.origin + "/css/style.css")
+        page.evaluate(
+            """name => new Promise((resolve, reject) => {
+                const request = indexedDB.open(name, 99);
+                request.onsuccess = () => { request.result.close(); resolve(); };
+                request.onerror = () => reject(request.error);
+            })""",
+            names[0],
+        )
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        page.wait_for_selector("#sidebar")
+        self.assertFalse(page.evaluate("() => prksOfflineDiagnostics().then(d => d.available)"))
+        self.assertTrue(page.evaluate("() => prksIndexedDBUsable()"))
+
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.wait_for_function(
+            "() => { const b = document.getElementById('save-work-metadata-btn'); return !!b && !b.disabled; }",
+            timeout=15000,
+        )
+        context.set_offline(True)
+        page.locator('[data-prks-work-field="title"]').fill(WORK_A_TITLE + " (kept)")
+        page.locator("#save-work-metadata-btn").click()
+        wait_for_async(page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.operation === 'SET_WORK_METADATA_FIELD'))",
+        )
+        self.assertEqual(page.locator('[data-prks-missing-feature="indexeddb"]').count(), 0)
+
+        summary = _diagnostics_summary(page, "Unsynchronized changes:")
+        self.assertIn("The offline cache is unavailable.", summary)
+        self.assertNotIn("IndexedDB", summary)
+        self.assertNotIn("cannot be saved", summary)
+        self.assertRegex(summary, r"Unsynchronized changes: [1-9]")
+
+    def test_feature_notices_keep_the_ribbon_controls_in_a_narrow_main_column(self):
+        """Both notices leave search and New File usable beside the sidebar and Details."""
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        assert _BROWSER is not None
+        context = _BROWSER.new_context(viewport={"width": 920, "height": 900})
+        self.addCleanup(context.close)
+        context.add_init_script(
+            "delete Navigator.prototype.serviceWorker;"
+            "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
+        )
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        page.wait_for_selector("#sidebar")
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator('[data-prks-missing-feature="service-worker"]').wait_for()
+        page.locator('[data-prks-missing-feature="indexeddb"]').wait_for()
+
+        layout = page.evaluate(
+            """() => {
+                const box = (el) => el ? el.getBoundingClientRect() : null;
+                const shown = (el) => !!el && getComputedStyle(el).display !== 'none' && box(el).width > 0;
+                const center = box(document.querySelector('#prks-top-ribbon .top-ribbon__center'));
+                const inCenter = (el) => {
+                    const r = box(el);
+                    return !!r && r.width > 0 && r.left >= center.left - 0.5 && r.right <= center.right + 0.5;
+                };
+                return {
+                    sidebar: shown(document.getElementById('sidebar')),
+                    details: shown(document.getElementById('right-panel')),
+                    main: box(document.getElementById('main-content')).width,
+                    labels: Array.from(document.querySelectorAll('.prks-feature-notice__label')).map(shown),
+                    search: inCenter(document.getElementById('prks-command-palette-launch')),
+                    newFile: inCenter(document.getElementById('prks-ribbon-new-file')),
+                };
+            }"""
+        )
+        self.assertTrue(layout["sidebar"] and layout["details"], layout)
+        self.assertLessEqual(layout["main"], 720, layout)
+        self.assertEqual(layout["labels"], [False, False], layout)
+        self.assertTrue(layout["search"], layout)
+        self.assertTrue(layout["newFile"], layout)
+
+    def test_feature_notices_and_reconnecting_leave_new_file_tappable_on_a_phone(self):
+        """On a 320 px phone both notices and Reconnecting show as icons; New File stays whole and tappable,
+        and a tap on a notice shows the sentences."""
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        assert _BROWSER is not None
+        context = _BROWSER.new_context(viewport={"width": 320, "height": 760}, has_touch=True)
+        self.addCleanup(context.close)
+        context.add_init_script(
+            "delete Navigator.prototype.serviceWorker;"
+            "Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true });"
+        )
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        page.locator('[data-prks-missing-feature="service-worker"]').wait_for()
+        page.locator('[data-prks-missing-feature="indexeddb"]').wait_for()
+        # A connectivity event starts a probe and shows Reconnecting until it settles. The startup
+        # probe settles first, so its online answer cannot replace this state.
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+        page.evaluate("() => prksNoteShellChrome({ connectivity: 'reconnecting' })")
+        page.locator("#prks-connectivity-indicator.prks-connectivity-indicator--reconnecting").wait_for()
+
+        layout = page.evaluate(
+            """() => {
+                const button = document.getElementById('prks-ribbon-new-file');
+                const r = button.getBoundingClientRect();
+                const c = document.querySelector('#prks-top-ribbon .top-ribbon__center').getBoundingClientRect();
+                const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                return {
+                    width: r.width,
+                    visible: Math.min(r.right, c.right) - Math.max(r.left, c.left),
+                    tappable: !!hit && button.contains(hit),
+                    label: getComputedStyle(button.querySelector('.ribbon-btn__label')).display !== 'none',
+                };
+            }"""
+        )
+        self.assertTrue(layout["label"], layout)
+        self.assertGreaterEqual(layout["visible"], layout["width"] - 0.5, layout)
+        self.assertTrue(layout["tappable"], layout)
+        # Only the icon shows, but the live status still reads out its text.
+        self.assertIn("Reconnecting…", page.locator("#prks-connectivity-indicator").aria_snapshot())
+
+        # A tap on an icon-only notice shows every notice's sentence.
+        button = page.locator(".prks-feature-notices__button")
+        box = button.bounding_box()
+        assert box is not None
+        self.assertGreaterEqual(min(box["width"], box["height"]), 44, box)
+        # The tap area must not make the top bar taller, or the page below moves when a touch pointer appears.
+        for width in (320, 1280):
+            page.set_viewport_size({"width": width, "height": 760})
+            bar = page.evaluate(
+                """() => {
+                    const ribbon = document.getElementById('prks-top-ribbon');
+                    const notices = document.querySelector('.prks-feature-notices');
+                    const r = ribbon.getBoundingClientRect();
+                    const b = notices.firstElementChild.getBoundingClientRect();
+                    notices.style.display = 'none';
+                    const without = ribbon.getBoundingClientRect().height;
+                    notices.style.display = '';
+                    return { height: r.height, without, inside: b.top >= r.top && b.bottom <= r.bottom };
+                }"""
+            )
+            self.assertEqual(bar["height"], bar["without"], (width, bar))
+            self.assertTrue(bar["inside"], (width, bar))
+        page.set_viewport_size({"width": 320, "height": 760})
+        for feature in ("service-worker", "indexeddb"):
+            notice = page.locator('[data-prks-missing-feature="%s"]' % feature)
+            self.assertFalse(notice.locator(".prks-feature-notice__label").is_visible())
+            notice.tap()
+            detail = page.locator(".prks-feature-notice__detail")
+            detail.wait_for(state="visible")
+            text = detail.inner_text()
+            self.assertIn("PRKS could not start its service worker in this browser", text)
+            self.assertIn("This browser cannot use IndexedDB", text)
+            shown = detail.bounding_box()
+            assert shown is not None
+            self.assertGreaterEqual(shown["x"], 0, shown)
+            self.assertLessEqual(shown["x"] + shown["width"], 320, shown)
+            page.keyboard.press("Escape")
+            detail.wait_for(state="detached")
 
     def test_research_notes_stay_editable_immediately_when_offline(self):
         """Reopening a cached Work offline must leave Research Notes editable
