@@ -245,8 +245,8 @@ class PerformanceRegistry:
         """Record a completed request. Returns True if it counted as slow."""
         dur = max(0, int(duration_ns))
         slow = (dur / 1_000_000.0) >= float(slow_ms)
-        key = self._route_key(method, route)
         with self._lock:
+            key = self._route_key(method, route)
             self._request_count += 1
             if slow:
                 self._slow_count += 1
@@ -390,6 +390,7 @@ class PerformanceRegistry:
         }
 
     def _route_key(self, method: str, route: str) -> tuple[str, str]:
+        """Choose the bucket for a request. The caller MUST hold ``_lock`` until it inserts it."""
         method = method or "GET"
         route = route or OTHER_ROUTE
         key = (method, route)

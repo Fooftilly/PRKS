@@ -209,6 +209,8 @@ class PdfPageLabelTests(unittest.TestCase):
         page.set_viewport_size({"width": 1400, "height": 900})
         for work, title in (("work_a", WORK_A_TITLE), ("work_b", WORK_B_TITLE)):
             with self.subTest(work=work):
+                # The default Notes width follows the workspace; pin it so the reader lands in this band.
+                page.evaluate("id => localStorage.setItem('prks.workNotesSideWidth.' + id, '280')", server.ids[work])
                 viewer = self._open_work(page, server.ids[work], title)
                 page.wait_for_function(
                     "(root) => { const box = root.querySelector('.prks-pdf-viewer');"

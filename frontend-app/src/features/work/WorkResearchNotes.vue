@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ShallowRef } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { useNotesViewport } from './notes-viewport'
 import PrksIcon from '../../components/PrksIcon.vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
@@ -18,6 +20,8 @@ const emit = defineEmits<{
 
 const recoveryView = computed(() => (props.recovery ? props.recovery.value : null))
 
+const pane = ref<HTMLElement | null>(null)
+const { frame, focusEditor, schedule, dismiss } = useNotesViewport(pane)
 const hasPdf = ref(false)
 const writing = ref(false)
 const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
@@ -28,7 +32,7 @@ interface NotesCodeMirror {
   refresh(): void
   getScrollInfo(): { top: number; clientHeight: number }
   cursorCoords(where: null, mode: 'local'): { top: number; bottom: number }
-  scrollIntoView(what: null): void
+  scrollIntoView(what: null, margin?: number): void
   lineAtHeight(height: number, mode: 'local'): number
   heightAtLine(line: number, mode: 'local'): number
   scrollTo(x: number | null, y: number): void
@@ -98,6 +102,20 @@ watch(writing, () => {
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
+function fitEditorToFrame() {
+  const cm = notesCodeMirror()
+  if (!cm) return
+  cm.refresh()
+  if (!frame.value) return
+  // A margin larger than the room left around the caret line would push the caret out instead.
+  const caret = cm.cursorCoords(null, 'local')
+  cm.scrollIntoView(null, Math.max(0, Math.min(16, (cm.getScrollInfo().clientHeight - (caret.bottom - caret.top)) / 2)))
+}
+// The mobile keyboard changes the frame, not the workspace size.
+watch(() => frame.value?.height, fitEditorToFrame, { flush: 'post' })
+// A notice that appears above the editor shrinks it inside an unchanged frame.
+const editorWrap = ref<HTMLElement | null>(null)
+useResizeObserver(computed(() => frame.value ? editorWrap.value : null), fitEditorToFrame)
 
 // Markdown Preview scrolls on its own, so it keeps the text position at its top the same
 // way. Single line breaks, list items and sublists all rewrap differently, so the anchor is
@@ -220,13 +238,33 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="work-notes-pane">
+  <div
+    ref="pane"
+    class="work-notes-pane"
+    :data-notes-keyboard="frame ? '' : undefined"
+    :style="frame ? { '--notes-top': frame.top + 'px', '--notes-height': frame.height + 'px' } : undefined"
+    @focusin="focusEditor"
+    @focusout="schedule"
+  >
     <div class="work-notes-pane-header">
       <h3 class="work-notes-title">
         <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
       </h3>
       <div class="work-notes-pane-header-actions">
         <button
+          v-if="frame"
+          type="button"
+          class="work-notes-toggle-btn work-notes-dismiss"
+          :aria-label="t('work.surface.hideKeyboard')"
+          :title="t('work.surface.hideKeyboard')"
+          @mousedown.prevent
+          @click="dismiss"
+        >
+          <PrksIcon name="keyboard-off" size="nav" />
+          <span class="work-notes-toggle-btn__label">{{ t('work.surface.hideKeyboard') }}</span>
+        </button>
+        <button
+          v-show="!frame"
           v-if="hasPdf"
           type="button"
           class="work-notes-toggle-btn work-notes-focus"
@@ -237,9 +275,10 @@ onBeforeUnmount(() => {
           @click="writing = !writing"
         >
           <PrksIcon :name="writing ? 'minimize-2' : 'maximize-2'" size="nav" />
+          <span class="work-notes-toggle-btn__label">{{ writingLabel }}</span>
         </button>
         <button
-          @click="writing = false"
+          @click="writing = false; dismiss()"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
@@ -264,7 +303,7 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
-    <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
+    <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <textarea
         ref="field"
         :id="notesEditorId"
