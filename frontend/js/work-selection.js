@@ -520,6 +520,9 @@
             return;
         }
         if (e.key === 'Escape') {
+            // Let the focused filter clear its query before leaving selection mode.
+            if (!state.sheetKind && e.target?.matches?.('.prks-name-filter input') &&
+                (e.target.value || e.isComposing)) return;
             e.preventDefault();
             e.stopPropagation();
             if (state.sheetKind) {

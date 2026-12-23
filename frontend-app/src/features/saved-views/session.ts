@@ -6,6 +6,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
+import { keptCollectionFilter } from '../../route-surface/kept-filter'
 import SavedViewDetailRoute from './SavedViewDetailRoute.vue'
 import SavedViewsIndexRoute from './SavedViewsIndexRoute.vue'
 import { browserSavedViewIntents, type SavedViewIntentOwner } from './intents'
@@ -98,12 +99,14 @@ export function presentSavedViewDetail(input: SavedViewDetailPresentInput): void
     ownsMainShell: input.shell !== false,
     generation: input.generation,
   }
+  const kept = keptCollectionFilter(owner, route.canonicalHash)
   presentRouteSurface({
     owner,
     host: input.host,
     route,
     render: (generation) =>
       createVNode(SavedViewDetailRoute, {
+        kept,
         projection: buildSavedViewDetailProjection({ availability, view, viewId, searchHash, rows, generation }),
         intents: browserSavedViewIntents(owner, generation),
       }),

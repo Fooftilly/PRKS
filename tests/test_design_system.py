@@ -417,6 +417,36 @@ class DesignSystemContractTests(unittest.TestCase):
         self.assertNotIn("font-awesome", index)
         self.assertNotIn("fontawesome", index)
 
+    def test_the_open_notes_header_grid_has_one_owner(self):
+        css = _read(_CSS)
+        selector = ".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {"
+        self.assertEqual(css.count(selector), 1)
+        self.assertNotIn(
+            ".work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:not(:empty) {\n    margin-block",
+            css,
+        )
+
+    def test_notes_save_lines_stay_quiet_and_mark_conflicts_calmly(self):
+        css = _read(_CSS)
+        quiet = _group(
+            r"\.prks-private-notes-card \.prks-private-notes-status \{([^}]*)\}", css, "Reminders save line"
+        )
+        self.assertIn("font-size: var(--text-2xs);", quiet)
+        self.assertIn("color: var(--text-tertiary);", quiet)
+        self.assertNotIn("3px solid var(--danger)", css[css.index(".prks-private-notes-card .prks-private-notes-status {"):])
+        danger = _group(
+            r"((?:[^{}]*notes\.reminders[^{}]*|[^{}]*work\.notes[^{}]*))\{\s*color: var\(--text-danger\);",
+            css,
+            "Notes refusal colour rule",
+        )
+        self.assertNotIn("conflict", danger)
+        self.assertRegex(
+            css,
+            r'\.prks-private-notes-status\[data-i18n="notes\.reminders\.conflict"\]::before,\s*'
+            r'\.document-view--work \.work-editor-status\[data-i18n="work\.notes\.conflict"\]::before \{\s*'
+            r"background: var\(--text-warning\);",
+        )
+
     def test_easymde_link_url_and_quote_text_meets_aa_contrast(self):
         css = _read(_CSS)
         rule = _group(
@@ -450,7 +480,7 @@ class DesignSystemContractTests(unittest.TestCase):
         self.assertGreaterEqual(len(themes), 3)
         for body in themes:
             tokens = dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", body))
-            for ink in ("--accent-text", "--text-secondary", "--text-tertiary"):
+            for ink in ("--accent-text", "--text-secondary", "--text-tertiary", "--text-danger", "--text-success"):
                 for surface in ("--surface", "--surface-muted", "--surface-inset", "--sidebar-bg"):
                     with self.subTest(ink=ink, surface=surface, background=tokens[surface]):
                         self.assertGreaterEqual(_contrast(tokens[ink], tokens[surface]), 4.5)
@@ -465,6 +495,30 @@ class DesignSystemContractTests(unittest.TestCase):
             self.assertEqual(declarations[-1].strip(), "var(--accent-text)", selector)
             if selector.endswith(".wiki-link-internal"):
                 self.assertIn("text-decoration: underline;", rules[-1])
+
+    def test_feedback_and_action_foregrounds_use_theme_text_tokens(self):
+        css = _read(_CSS)
+        graph = _read(os.path.join(
+            _PROJECT_DIR, "frontend-app", "src", "features", "research-graph", "ResearchGraphRoute.vue",
+        ))
+        for selector, token in (
+            (".field-error", "--text-danger"),
+            (".prks-btn--danger", "--text-danger"),
+            (".inline-action-btn--error:hover", "--text-danger"),
+            (".inline-action-btn--copied:hover", "--text-success"),
+            (".editor-preview .wiki-link-unresolved", "--text-danger"),
+            (".person-profile__card-unlink:focus-visible", "--text-danger"),
+            (".prks-quick-nav > a[aria-current]", "--accent-text"),
+            (".prks-folder-library .prks-folder-tree__icon", "--accent-text"),
+            (".graph-links__row :deep(.prks-btn)", "--accent-text"),
+        ):
+            with self.subTest(selector=selector):
+                rule = re.escape(selector) + r"\s*\{[^}]*?\scolor:\s*var\(" + re.escape(token) + r"\)"
+                self.assertRegex(css + "\n" + graph, rule)
+        works = _read(os.path.join(_PROJECT_DIR, "frontend", "js", "components", "works.js"))
+        self.assertIn("btn.style.color = 'var(--text-success)'", works)
+        self.assertIn("btn.style.color = 'var(--text-danger)'", works)
+        self.assertNotRegex(works, r"style\.color = '#")
 
     def test_accent_colors_only_icons_and_never_text(self):
         css = _read(_CSS)

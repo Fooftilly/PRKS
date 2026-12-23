@@ -3053,7 +3053,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     const previousPersonGroup = ctx.getEntity && ctx.getEntity('personGroup');
     const previousPersonGroupId = previousPersonGroup ? String(previousPersonGroup.id) : '';
     const previousPersonGroupMembersEditing = !!(ctx.ui && ctx.ui.personGroupMembersEditing);
-    const previousPersonGroupEditing = !!(ctx.ui && ctx.ui.personGroupEditing);
+    // An explicit navigation may have committed a discard of this same group.
+    const previousPersonGroupEditing = internalRefresh && !!(ctx.ui && ctx.ui.personGroupEditing);
     const previousPerson = ctx.getEntity && ctx.getEntity('person');
     const previousPersonId = previousPerson ? String(previousPerson.id) : '';
     const previousPersonEditing = !!(ctx.ui && ctx.ui.personDetailEditing);
@@ -4900,10 +4901,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         }
                     }
                     ctx.setEntity('argument', effectiveArgument);
-                    // A freshly rendered route always starts read-only, even if a
-                    // previous mount left an edit session behind.
+                    // Only an internal refresh may resume an unsaved same-record draft.
                     ctx.ui.argumentEditing = false;
                     prksPresentVueRoute(ctx, contentDiv, 'argument-detail', {
+                        internalRefresh: internalRefresh,
                         availability: 'ready',
                         argument: effectiveArgument,
                         argumentId: argumentId,

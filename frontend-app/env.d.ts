@@ -648,7 +648,6 @@ interface PrksClassicGlobals {
     options: { aliasesEdit: import('./src/features/concepts/types').ConceptAliasesEdit },
   ) => Promise<unknown>
   putConceptParents?: (id: string, parentIds: string[]) => Promise<unknown>
-  PERSON_DATE_HELP?: string
   __prksPendingPlaylistAttach?: import('./src/features/create-forms/submit').PlaylistPending | null
   __prksPendingWorkFolderAttach?: import('./src/features/create-forms/folder-effects').PendingAttach | null
   __prksReturnToWorkModalAfterPlaylist?: boolean

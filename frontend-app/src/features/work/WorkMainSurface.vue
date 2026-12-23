@@ -76,7 +76,7 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
                     </span>
                   </button>
                   <div data-prks-role="annotation-sync-status" class="work-annotation-sync-status work-annotation-sync-status--hidden" aria-live="polite"></div>
-                  <div data-prks-role="editor-status" class="work-editor-status"></div>
+                  <div data-prks-role="editor-status" class="work-editor-status" role="status" aria-atomic="true"></div>
                 </div>
               </div>
               <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">

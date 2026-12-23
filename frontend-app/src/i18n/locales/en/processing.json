@@ -90,7 +90,12 @@
     "uploadFailed": "Upload failed.",
     "saveFailed": "Save failed.",
     "importFailed": "Import failed.",
-    "removeFailed": "Could not remove the item.",
+    "importing": "Importing…",
+    "deleteTitle": "Delete “{{file}}”?",
+    "deleteMessage": "This permanently deletes the queued PDF and its draft.",
+    "deleteDirty": "This permanently deletes the queued PDF and its draft, including your unsaved edits.",
+    "deleteConfirm": "Delete queued PDF",
+    "deleteFailed": "Could not delete the queued PDF.",
     "leaveTitle": "Discard draft changes?",
     "leaveMessage": "Your unsaved Processing draft changes will be discarded.",
     "untitledFolder": "(Untitled folder)"

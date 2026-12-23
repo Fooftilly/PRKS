@@ -370,6 +370,24 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         for button in page.locator('[data-prks-role="group-mutation-control"]').all():
             self.assertFalse(button.is_disabled())
 
+    def test_group_refresh_keeps_changes_until_same_group_navigation_discards_them(self):
+        server, page, _context = self.start()
+        self.detail(page, server.ids['person_group'])
+        page.locator('.group-detail__path a', has_text='Parent Branch').wait_for()
+        page.evaluate('openPersonGroupEdit()')
+        name = page.locator('#gd-name')
+        original = name.input_value()
+        name.fill('Updated group name')
+        page.evaluate("""() => prksRenderTabRoute(prksGetMainTabContext(), location.hash, {
+            leaveApproved: true, internalRefresh: true
+        })""")
+        self.assertEqual(name.input_value(), 'Updated group name')
+        page.evaluate("() => { void prksNavigate(location.hash) }")
+        page.get_by_role('button', name='Discard changes', exact=True).click()
+        name.wait_for(state='detached')
+        page.evaluate('openPersonGroupEdit()')
+        self.assertEqual(name.input_value(), original)
+
     def test_clearing_an_existing_parent_while_loading_survives_save(self):
         from backend.domain.people import group_commands
 

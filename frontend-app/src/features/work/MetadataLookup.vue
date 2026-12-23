@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { requestFailureText } from '../../api/failure-text'
@@ -28,6 +28,7 @@ const emit = defineEmits<{
   apply: [values: Partial<Record<LookupField, string>>]
 }>()
 
+const runButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const busy = ref(false)
 const error = shallowRef<string | LiveText>('')
 const errorText = computed(() => (typeof error.value === 'function' ? error.value() : error.value))
@@ -98,7 +99,12 @@ function apply(): void {
   const values: Partial<Record<LookupField, string>> = {}
   for (const row of rows.value) if (chosen.value.has(row.field)) values[row.field] = row.found
   emit('apply', values)
+  dismiss()
+}
+
+function dismiss(): void {
   close()
+  void nextTick(() => runButton.value?.focus())
 }
 
 function close(): void {
@@ -112,6 +118,8 @@ onBeforeUnmount(() => controller?.abort())
 <template>
   <div class="prks-metadata-lookup" :data-metadata-lookup="kind">
     <PrksButton
+      ref="runButton"
+      icon="search"
       size="sm"
       :disabled="disabled || !value.trim()"
       :busy="busy"
@@ -135,11 +143,20 @@ onBeforeUnmount(() => controller?.abort())
       <ul class="prks-metadata-lookup__rows">
         <li v-for="row in rows" :key="row.field" class="prks-metadata-lookup__row" :data-metadata-lookup-field="row.field">
           <label class="prks-metadata-lookup__choice">
-            <input type="checkbox" :checked="chosen.has(row.field)" :disabled="disabled" @change="toggle(row.field, ($event.target as HTMLInputElement).checked)">
-            <span class="prks-metadata-lookup__name">{{ row.label }}</span>
+            <input
+              type="checkbox"
+              :checked="chosen.has(row.field)"
+              :disabled="disabled"
+              :aria-labelledby="`${idPrefix}-${kind}-${row.field}-name ${idPrefix}-${kind}-${row.field}-found`"
+              :aria-describedby="`${idPrefix}-${kind}-${row.field}-current`"
+              @change="toggle(row.field, ($event.target as HTMLInputElement).checked)"
+            >
+            <span :id="`${idPrefix}-${kind}-${row.field}-name`" class="prks-metadata-lookup__name">{{ row.label }}</span>
+            <span :id="`${idPrefix}-${kind}-${row.field}-found`" class="prks-metadata-lookup__found">{{ row.found }}</span>
+            <span :id="`${idPrefix}-${kind}-${row.field}-current`" class="prks-metadata-lookup__current">
+              {{ row.current ? t('work.lookup.now', { value: row.current }) : t('work.lookup.nowEmpty') }}
+            </span>
           </label>
-          <span class="prks-metadata-lookup__found">{{ row.found }}</span>
-          <span class="prks-metadata-lookup__current">{{ row.current ? t('work.lookup.now', { value: row.current }) : t('work.lookup.nowEmpty') }}</span>
         </li>
       </ul>
       <PrksInlineMessage v-if="dateConflict" tone="warning" status data-metadata-lookup-conflict>
@@ -147,7 +164,7 @@ onBeforeUnmount(() => controller?.abort())
       </PrksInlineMessage>
       <div class="prks-form-actions form-actions">
         <PrksButton variant="primary" size="sm" :disabled="disabled || !chosen.size || !!dateConflict" data-metadata-lookup-apply @click="apply">{{ t('work.lookup.copy', { count: chosen.size }) }}</PrksButton>
-        <PrksButton size="sm" data-metadata-lookup-discard @click="close">{{ t('work.lookup.discard') }}</PrksButton>
+        <PrksButton size="sm" data-metadata-lookup-discard @click="dismiss">{{ t('work.lookup.discard') }}</PrksButton>
       </div>
     </div>
   </div>
@@ -157,60 +174,107 @@ onBeforeUnmount(() => controller?.abort())
 .prks-metadata-lookup {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-sm);
   margin-top: var(--space-xs);
 }
 
 .prks-metadata-lookup__review {
   flex-basis: 100%;
+  container-type: inline-size;
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: var(--space-sm);
 }
 
-.prks-metadata-lookup__rows {
-  list-style: none;
+.prks-metadata-lookup__review > .meta-row {
   margin: 0 0 var(--space-sm);
-  padding: 0;
-  display: grid;
-  gap: var(--space-sm);
 }
 
-.prks-metadata-lookup__row {
-  display: grid;
-  min-width: 0;
+.prks-metadata-lookup__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.prks-metadata-lookup__row + .prks-metadata-lookup__row {
+  border-top: 1px solid var(--border);
 }
 
 .prks-metadata-lookup__choice {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  padding: var(--space-sm);
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
-/* The form's text-input sizing must not reach the checkbox. */
-.prks-metadata-lookup__choice input {
-  width: auto;
+.prks-metadata-lookup__choice:has(:checked) {
+  background: var(--surface-selected);
+}
+
+.prks-metadata-lookup__choice:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.prks-metadata-lookup__choice:has(:disabled) {
+  cursor: default;
+}
+
+/* Override text-field sizing and center the box on the field name. */
+.prks-metadata-lookup__choice input[type="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
   min-height: 0;
-  margin: 0.2em 0 0;
+  margin: 0;
   padding: 0;
-  accent-color: var(--accent);
+  accent-color: var(--accent-strong);
 }
 
 .prks-metadata-lookup__name {
+  color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .prks-metadata-lookup__found,
 .prks-metadata-lookup__current {
-  padding-left: calc(13px + var(--space-sm));
-  overflow-wrap: anywhere;
+  grid-column: 2;
+  font-weight: 400;
+  line-height: var(--line-compact);
+}
+
+.prks-metadata-lookup__found {
+  font-size: var(--text-md);
+  color: var(--text-primary);
 }
 
 .prks-metadata-lookup__current {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--text-xs);
+}
+
+@container (min-width: 32rem) {
+  .prks-metadata-lookup__choice {
+    grid-template-columns: 1.125rem minmax(6rem, 22%) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .prks-metadata-lookup__found,
+  .prks-metadata-lookup__current {
+    grid-column: auto;
+  }
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+  .prks-metadata-lookup__choice {
+    min-height: 44px;
+  }
+  .prks-metadata-lookup :deep(.prks-btn) {
+    min-height: 44px;
+    white-space: normal;
+  }
 }
 </style>

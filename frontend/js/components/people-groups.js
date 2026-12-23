@@ -236,6 +236,7 @@ function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedI
                 else {
                     hidden.value = g.id;
                     input.value = label;
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
                 }
                 prksHideInlineComboboxResults(results);
             };
@@ -792,6 +793,8 @@ async function deletePersonGroupEditor(ctx, groupId, session) {
             message: prksPersonGroupSaveMessage(error, 'delete') };
     }
     if (!stillOwns()) return { ok: true, quiet: true };
+    // The confirmed deletion has committed. There is no longer a draft to protect.
+    ctx.ui.personGroupEditing = false;
     if (typeof prksNavigate === 'function') {
         prksNavigate('#/people/groups', { tabId: ctx.tabId });
     }

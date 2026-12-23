@@ -45,6 +45,7 @@ export interface MessageParams {
   'aliases.remove': never
   'aliases.removeAlias': { alias: string | number }
   'arguments.detail.back': never
+  'arguments.detail.discardEdits': { name: string | number }
   'arguments.detail.mainText': never
   'arguments.detail.mentions': never
   'arguments.detail.newResponse': never
@@ -289,6 +290,7 @@ export interface MessageParams {
   'components.sectionHead.edit': never
   'components.workCard.author': { name: string | number }
   'components.workCard.editor': { name: string | number }
+  'components.workCard.filter': never
   'components.workCard.noPreview': never
   'components.workCard.noVideoPreview': never
   'components.workCard.previewOffline': never
@@ -377,6 +379,7 @@ export interface MessageParams {
   'createForms.group.createFailed': never
   'createForms.group.createRow': { name: string | number }
   'createForms.group.creating': never
+  'createForms.group.name': never
   'createForms.group.namePlaceholder': never
   'createForms.group.nameRequired': never
   'createForms.group.noResults': never
@@ -475,11 +478,11 @@ export interface MessageParams {
   'createForms.person.anotherMore': { count: string | number }
   'createForms.person.anotherTitle': never
   'createForms.person.birthDate': never
-  'createForms.person.birthInvalid': { help: string | number }
+  'createForms.person.birthInvalid': never
   'createForms.person.createFailed': never
   'createForms.person.dateHelp': never
   'createForms.person.deathDate': never
-  'createForms.person.deathInvalid': { help: string | number }
+  'createForms.person.deathInvalid': never
   'createForms.person.firstName': never
   'createForms.person.iep': never
   'createForms.person.lastName': never
@@ -1142,6 +1145,7 @@ export interface MessageParams {
   'pageLabels.error.prefixChars': never
   'pageLabels.error.prefixLong': { max: string | number }
   'pageLabels.error.taken': { page: string | number }
+  'pageLabels.firstError': never
   'pageLabels.fixRanges': never
   'pageLabels.fromPage': never
   'pageLabels.here': { count: string | number; page: string | number }
@@ -1395,12 +1399,14 @@ export interface MessageParams {
   'people.detail.alsoKnownAs': never
   'people.detail.biography': never
   'people.detail.birthDate': never
+  'people.detail.birthInvalid': never
   'people.detail.born': { date: string | number }
   'people.detail.browseGroups': never
   'people.detail.couldNotSave': never
   'people.detail.datePlaceholder': never
   'people.detail.dates': never
   'people.detail.deathDate': never
+  'people.detail.deathInvalid': never
   'people.detail.died': { date: string | number }
   'people.detail.editProfile': never
   'people.detail.editRelationships': never
@@ -1534,6 +1540,7 @@ export interface MessageParams {
   'personGroups.detail.couldNotSave': never
   'personGroups.detail.delete': never
   'personGroups.detail.description': never
+  'personGroups.detail.discardEdits': { name: string | number }
   'personGroups.detail.edit': never
   'personGroups.detail.filterMembers': never
   'personGroups.detail.hierarchy': never
@@ -1784,11 +1791,17 @@ export interface MessageParams {
   'processing.queue.added': never
   'processing.queue.alreadyQueued': never
   'processing.queue.andMore': never
+  'processing.queue.deleteConfirm': never
+  'processing.queue.deleteDirty': never
+  'processing.queue.deleteFailed': never
+  'processing.queue.deleteMessage': never
+  'processing.queue.deleteTitle': { file: string | number }
   'processing.queue.drop': never
   'processing.queue.empty': never
   'processing.queue.importFailed': never
   'processing.queue.importSelected': { count: string | number }
   'processing.queue.imported': { work: string | number }
+  'processing.queue.importing': never
   'processing.queue.leaveMessage': never
   'processing.queue.leaveTitle': never
   'processing.queue.loadFailed': never
@@ -1799,7 +1812,6 @@ export interface MessageParams {
   'processing.queue.pickerLabel': never
   'processing.queue.position': { current: string | number; total: string | number }
   'processing.queue.previous': never
-  'processing.queue.removeFailed': never
   'processing.queue.sameFileAs': never
   'processing.queue.saveFailed': never
   'processing.queue.selectAll': never
@@ -2110,6 +2122,7 @@ export interface MessageParams {
   'search.title.queryAuthorPublisher': { author: string | number; publisher: string | number; q: string | number }
   'search.title.queryPublisher': { publisher: string | number; q: string | number }
   'search.title.tag': { tag: string | number }
+  'search.tryAll': { q: string | number }
   'search.unsavable': never
   'settings.account.again': never
   'settings.account.change': never
@@ -3108,6 +3121,7 @@ export interface MessageParams {
   'work.annotations.pdfIncomplete': { count: number }
   'work.annotations.pdfScanDetected': never
   'work.annotations.pdfScanIncomplete': never
+  'work.annotations.pdfUpdatedAt': { time: string | number }
   'work.annotations.pin': never
   'work.annotations.pinNarrow': never
   'work.annotations.pinTitle': never
@@ -3116,6 +3130,8 @@ export interface MessageParams {
   'work.annotations.readOnlyPdfIncomplete': { count: number }
   'work.annotations.reloading': never
   'work.annotations.saveComment': never
+  'work.annotations.saved': never
+  'work.annotations.savedAt': { time: string | number }
   'work.annotations.type.comment': never
   'work.annotations.type.highlight': never
   'work.annotations.type.ink': never

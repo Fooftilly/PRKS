@@ -80,6 +80,8 @@ export interface ProcessingUploadNote {
   duplicates: ProcessingDuplicates | null
 }
 
+export type QueueAction = 'save' | 'save-import' | 'import' | 'batch' | 'remove'
+
 export interface ProcessingQueueState {
   items: ProcessingItem[]
   nextCursor: string | null
@@ -89,11 +91,9 @@ export interface ProcessingQueueState {
   uploading: number
   uploads: ProcessingUploadNote[]
   selected: Set<string>
-  busy: Set<string>
+  busy: Map<string, QueueAction>
   /** Cards with unsaved edits; an import would use the saved draft and lose them. */
   dirty: Set<string>
-  /** Items whose import was sent and has not answered; their drafts are locked. */
-  importing: Set<string>
   errors: Record<string, LiveText>
   imported: ProcessingImported[]
 }
@@ -107,7 +107,7 @@ const LOAD_FAILURE = (): string => t('processing.queue.loadFailed')
 const UPLOAD_FAILURE = (): string => t('processing.queue.uploadFailed')
 const SAVE_FAILURE = (): string => t('processing.queue.saveFailed')
 const IMPORT_FAILURE = (): string => t('processing.queue.importFailed')
-const REMOVE_FAILURE = (): string => t('processing.queue.removeFailed')
+const REMOVE_FAILURE = (): string => t('processing.queue.deleteFailed')
 /** The server's per-request import limit (`MAX_BATCH` in backend/api/processing.py). */
 export const PROCESSING_IMPORT_BATCH_LIMIT = 500
 /** Reads a write overtook before the queue keeps its own painted state. */
@@ -166,9 +166,8 @@ export class ProcessingQueue {
       uploading: 0,
       uploads: [],
       selected: new Set(),
-      busy: new Set(),
+      busy: new Map(),
       dirty: new Set(),
-      importing: new Set(),
       errors: {},
       imported: [],
     }) as ProcessingQueueState
@@ -308,9 +307,9 @@ export class ProcessingQueue {
     this.count()
   }
 
-  private async act<T>(id: string, fallback: LiveText, run: () => Promise<T>): Promise<T | null> {
+  private async act<T>(id: string, action: QueueAction, fallback: LiveText, run: () => Promise<T>): Promise<T | null> {
     if (this.state.busy.has(id)) return null
-    this.state.busy.add(id)
+    this.state.busy.set(id, action)
     delete this.state.errors[id]
     try {
       return await this.write(run)
@@ -327,17 +326,17 @@ export class ProcessingQueue {
   }
 
   /** Save the draft at the painted revision. Return the revision acknowledged by this write. */
-  async save(id: string, edit: ProcessingItemEdit): Promise<number | null> {
+  async save(id: string, edit: ProcessingItemEdit, thenImport = false): Promise<number | null> {
     const item = this.state.items.find((one) => one.id === id)
     if (!item) return null
-    const updated = await this.act(id, SAVE_FAILURE, () => this.api.update(id, item.revision, edit))
+    const updated = await this.act(id, thenImport ? 'save-import' : 'save', SAVE_FAILURE, () => this.api.update(id, item.revision, edit))
     if (!updated) return null
     this.place(updated)
     return updated.revision
   }
 
   async remove(id: string): Promise<void> {
-    const marker = await this.act(id, REMOVE_FAILURE, () => this.api.remove(id))
+    const marker = await this.act(id, 'remove', REMOVE_FAILURE, () => this.api.remove(id))
     if (!marker) return
     this.drop(id)
     this.count()
@@ -349,14 +348,10 @@ export class ProcessingQueue {
     if (this.state.dirty.has(id)) return
     // The server imports the saved draft and the card leaves on success, so
     // the draft is locked from the moment the import is sent.
-    const done = await this.act(id, IMPORT_FAILURE, () => {
-      this.state.importing.add(id)
+    const done = await this.act(id, 'import', IMPORT_FAILURE, () => {
       // Only Save and import is bound to a particular write across tabs.
       const request = revision === undefined ? this.api.importOne(id) : this.api.importOne(id, { revision })
-      return request.finally(() => {
-        this.state.importing.delete(id)
-        markImportSent()
-      })
+      return request.finally(markImportSent)
     })
     if (!done) return
     this.drop(id)
@@ -371,7 +366,12 @@ export class ProcessingQueue {
     this.onDirty()
   }
 
+  get batchPending(): boolean {
+    return Array.from(this.state.busy.values()).includes('batch')
+  }
+
   toggle(id: string, on: boolean): void {
+    if (this.batchPending || this.state.busy.has(id)) return
     if (on) this.state.selected.add(id)
     else this.state.selected.delete(id)
   }
@@ -381,6 +381,7 @@ export class ProcessingQueue {
    * message. Requests go one after another, at most the server's batch limit each.
    */
   async importSelected(): Promise<void> {
+    if (this.batchPending) return
     const ids = this.state.items.map((one) => one.id).filter((id) => this.state.selected.has(id))
     if (!ids.length || ids.some((id) => this.state.busy.has(id))) return
     // The server imports the saved draft: a card with unsaved edits would lose them
@@ -388,8 +389,7 @@ export class ProcessingQueue {
     if (ids.some((id) => this.state.dirty.has(id))) return
     const names = new Map(this.state.items.map((one) => [one.id, one.original_filename]))
     for (const id of ids) {
-      this.state.busy.add(id)
-      this.state.importing.add(id)
+      this.state.busy.set(id, 'batch')
       delete this.state.errors[id]
     }
     let at = 0
@@ -407,7 +407,6 @@ export class ProcessingQueue {
     } finally {
       for (const id of ids) {
         this.state.busy.delete(id)
-        this.state.importing.delete(id)
       }
       this.count()
     }
