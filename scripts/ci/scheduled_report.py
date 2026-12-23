@@ -329,8 +329,11 @@ class MutationResult:
 
     @property
     def complete(self) -> bool:
-        """False for a planted run in which a defect gave no result: its counts are partial."""
-        return not any(self.stats.get(key, 0) for key in _NOT_RESULTS)
+        """False for a planted run in which a defect gave no result: its counts are partial.
+
+        A mutant that times out is a result: the runner hands over only complete mutant runs.
+        """
+        return not self.selection or not any(self.stats.get(key, 0) for key in _NOT_RESULTS)
 
 
 def parse_result(text: str) -> MutationResult:

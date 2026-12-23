@@ -93,6 +93,8 @@ The same inputs give the same outputs. `.gitattributes` checks out `frontend/`, 
 
 The digest covers every input, so an entry can only hold the build of the same inputs. `Full E2E Gate` and `E2E Classic Production Distribution Gate` build in one `Frontend build` job beside their plan job. Their browser jobs run only after that job passes, and restore its entry. The `Unit / API / contract tests` job and the `Vue typecheck, test, and build` job use the same action. A pull request that changes no frontend input restores the build that master already made.
 
+The mutation runner (`scripts/ci/mutation_testing.py`) works in a temporary copy of the tracked files. For a target that sets `frontend_build`, it runs the same check as `--check` and then copies the paths of `--outputs`, without the stamp.
+
 Pull request selection treats a change to the build recipe (`scripts/build_frontend.py`, `scripts/dependency_gate.py`), an npm island or the service worker source as a packaging change: the packaged E2E gate runs all of its shards.
 
 ## Release-only outputs
