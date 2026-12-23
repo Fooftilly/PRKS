@@ -46,7 +46,7 @@ export function parentOptions<T extends HierarchyRow>(
     const path = ancestorPath(item, byId, nameOf)
     const option = { item, name, path }
     const rank = needle ? nameRank(nameFilterKey(name), needle) : 0
-    const tier = rank < 3 ? rank : path && nameFilterKey(path).includes(needle) ? 3 : -1
+    const tier = rank < 3 ? rank : path && nameFilterKey(`${path} → ${name}`).includes(needle) ? 3 : -1
     if (tier < 0) continue
     if (pickedId && item.id === pickedId) picked = option
     else if (tiers[0].length < limit) tiers[tier].push(option)
