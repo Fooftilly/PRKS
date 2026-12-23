@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
 import {
   buildFolderTree,
@@ -35,6 +36,13 @@ describe('buildFolderTree', () => {
     expect(view.nodes.map((node) => node.title)).toEqual(['Alpha', 'Beta'])
     expect(view.empty).toBe(false)
     expect(view.hasCollapsible).toBe(false)
+  })
+
+  it('matches titles by name key and counts only direct hits', () => {
+    const view = buildFolderTree([row('s', 'Straße', null, 1), row('n', 'Notes', 's', 0)], 'STRASSE', new Set())
+    expect(view.matchCount).toBe(1)
+    expect(view.nodes[0].match).toBe(true)
+    expect(view.nodes[0].children.map((node) => node.title)).toEqual(['Notes'])
   })
 
   it('collapses stored ids and opens a filter without scanning per node', () => {

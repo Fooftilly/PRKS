@@ -615,19 +615,8 @@ function prksGetWikiLinkAutocompleteContext(cm) {
 }
 
 function prksFilterWorksForWikiHint(rows, query) {
-    const ql = query.trim().toLowerCase();
-    if (!ql) return rows.slice(0, PRKS_WIKI_HINT_MAX);
-    const pref = [];
-    const sub = [];
-    for (const w of rows) {
-        const tl = w.title.toLowerCase();
-        if (tl.startsWith(ql)) pref.push(w);
-        else if (tl.includes(ql)) sub.push(w);
-        if (pref.length >= PRKS_WIKI_HINT_MAX) break;
-    }
-    if (pref.length >= PRKS_WIKI_HINT_MAX) return pref.slice(0, PRKS_WIKI_HINT_MAX);
-    const need = PRKS_WIKI_HINT_MAX - pref.length;
-    return pref.concat(sub.slice(0, need));
+    const key = query.trim() ? prksNameFilterKey(query) : '';
+    return prksRankNameMatches(rows, key, PRKS_WIKI_HINT_MAX, (work) => work.title);
 }
 
 /** CodeMirror hint pick: replace query with title and close wiki link. */
@@ -874,38 +863,12 @@ function prksConceptHintRows(cm) {
 }
 
 function prksFilterConceptsForHint(query, cm) {
-    const ql = query.trim().toLowerCase();
+    const key = query.trim() ? prksNameFilterKey(query) : '';
     const rows = prksConceptHintRows(cm);
-    if (!ql) {
-        const seen = {};
-        const uniq = [];
-        for (let i = 0; i < rows.length; i++) {
-            if (seen[rows[i].name]) continue;
-            seen[rows[i].name] = true;
-            uniq.push(rows[i]);
-            if (uniq.length >= PRKS_WIKI_HINT_MAX) break;
-        }
-        return uniq;
-    }
-    const pref = [];
-    const sub = [];
-    const seen = {};
-    for (let i = 0; i < rows.length; i++) {
-        const w = rows[i];
-        const hl = w.haystack.toLowerCase();
-        const nl = w.name.toLowerCase();
-        if (seen[w.name]) continue;
-        if (hl.startsWith(ql) || nl.startsWith(ql)) {
-            seen[w.name] = true;
-            pref.push(w);
-        } else if (hl.includes(ql) || nl.includes(ql)) {
-            seen[w.name] = true;
-            sub.push(w);
-        }
-        if (pref.length >= PRKS_WIKI_HINT_MAX) break;
-    }
-    if (pref.length >= PRKS_WIKI_HINT_MAX) return pref.slice(0, PRKS_WIKI_HINT_MAX);
-    return pref.concat(sub.slice(0, PRKS_WIKI_HINT_MAX - pref.length));
+    const seen = new Set();
+    return prksRankNameMatches(rows, key, rows.length, (row) => row.haystack)
+        .filter((row) => !seen.has(row.name) && seen.add(row.name))
+        .slice(0, PRKS_WIKI_HINT_MAX);
 }
 
 /**
@@ -1021,6 +984,27 @@ function prksCloseResearchPicker() {
     if (typeof onClose === 'function') onClose();
 }
 
+// Enter picks the first row. Check the full source for exact names before
+// applying the display cap. Keep the caller's order within each group.
+function prksRankNameMatches(rows, query, limit, nameOf, haystackOf) {
+    if (!query) return rows.slice(0, limit);
+    const tiers = [[], [], []];
+    for (const row of rows) {
+        const name = prksNameFilterKey(nameOf(row));
+        let tier = 2;
+        if (name === query) tier = 0;
+        else if (name.startsWith(query)) tier = 1;
+        else if (!name.includes(query) && !(haystackOf && haystackOf(row).some((text) => prksNameFilterKey(text).includes(query)))) continue;
+        if (tiers[tier].length < limit) tiers[tier].push(row);
+        if (tiers[0].length === limit) break;
+    }
+    return tiers[0].concat(tiers[1], tiers[2]).slice(0, limit);
+}
+
+function prksResearchPickerMatches(rows, query) {
+    return prksRankNameMatches(rows, query, 40, (row) => row.label || '', (row) => [row.haystack || '']);
+}
+
 function prksOpenResearchPicker(opts) {
     prksCloseResearchPicker();
     const d = document;
@@ -1045,22 +1029,28 @@ function prksOpenResearchPicker(opts) {
         '<button type="button" class="prks-icon-btn prks-research-picker__close" aria-label="' + prksEscapeAttr(prksI18n.t('common.action.close')) + '">&times;</button>' +
         '</div>' +
         '<div class="prks-dialog__body">' +
+        '<div class="prks-name-filter">' +
+        '<span>' + prksIcon('search', { size: 'sm' }) + '</span>' +
         '<input type="search" class="prks-input prks-research-picker__q" placeholder="' + prksEscapeAttr(prksI18n.t('work.notes.pickerSearch')) + '" autocomplete="off">' +
-        '<div class="prks-research-picker__list" role="listbox"></div>' +
+        '<button type="button" hidden class="prks-icon-btn prks-research-picker__clear" aria-label="' +
+        prksEscapeAttr(prksI18n.t('common.clearSearch')) + '">' + prksIcon('x', { size: 'sm' }) + '</button></div>' +
+        '<div class="prks-research-picker__list" role="group" aria-labelledby="prks-research-picker-title"></div>' +
+        '<p class="prks-sr-only prks-research-picker__status" role="status"></p>' +
         '</div>' +
-        '<div class="prks-dialog__actions prks-research-picker__actions">' +
-        extra +
-        '<button type="button" class="prks-btn prks-btn--secondary prks-research-picker__close">' + prksEscapeHtmlLite(prksI18n.t('common.action.close')) + '</button>' +
-        '</div>' +
+        (extra ? '<div class="prks-dialog__actions prks-research-picker__actions">' + extra + '</div>' : '') +
         '</div>';
     d.body.appendChild(overlay);
     const q = overlay.querySelector('.prks-research-picker__q');
+    prksRefreshIcons(overlay);
+    const clear = overlay.querySelector('.prks-research-picker__clear');
+    q.setAttribute('aria-label', prksI18n.t('work.notes.pickerSearch'));
     const list = overlay.querySelector('.prks-research-picker__list');
+    const status = overlay.querySelector('.prks-research-picker__status');
     if (opts.context) {
         const context = d.createElement('p');
         context.className = 'prks-picker-context';
         context.textContent = opts.context;
-        q.before(context);
+        overlay.querySelector('.prks-name-filter').before(context);
     }
     const disposers = [];
     overlay.__prksDisposeChoices = function () {
@@ -1068,19 +1058,9 @@ function prksOpenResearchPicker(opts) {
     };
     function render() {
         overlay.__prksDisposeChoices();
-        const query = (q.value || '').trim().toLowerCase();
-        const rows = opts.items() || [];
-        const filtered = [];
-        for (let i = 0; i < rows.length; i++) {
-            const r = rows[i];
-            if (!query) {
-                filtered.push(r);
-            } else {
-                const hay = (r.haystack || r.label || '').toLowerCase();
-                if (hay.indexOf(query) >= 0) filtered.push(r);
-            }
-            if (filtered.length >= 40) break;
-        }
+        const query = (q.value || '').trim() ? prksNameFilterKey(q.value) : '';
+        clear.hidden = !q.value;
+        const filtered = prksResearchPickerMatches(opts.items() || [], query);
         let html = filtered
             .map(function (r) {
                 const kind = r.kind
@@ -1122,10 +1102,18 @@ function prksOpenResearchPicker(opts) {
                 prksEscapeHtmlLite(opts.createLabel(typed)) +
                 '</button>';
         }
-        if (!html) html = '<p class="meta-row">No matches.</p>';
+        const empty = !html;
+        if (empty) html = '<p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('common.noResults')) + '</p>';
         list.innerHTML = html;
+        status.textContent = empty ? prksI18n.t('common.noResults') : '';
+        list.scrollTop = 0;
+        const first = query && list.querySelector('button[data-id]');
+        if (first) {
+            first.classList.add('prks-research-picker__default');
+            first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));
+            prksRefreshIcons(first);
+        }
         if (opts.mountChoices) {
-            list.removeAttribute('role');
             list.querySelectorAll('button[data-id]').forEach(function (button) {
                 const host = d.createElement('div');
                 const dispose = opts.mountChoices(host, button.dataset.id, button.dataset.pickType, closeOwn);
@@ -1161,19 +1149,32 @@ function prksOpenResearchPicker(opts) {
     overlay.addEventListener('click', function (e) {
         if (e.target === overlay) closeOwn();
     });
-    overlay.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') {
-            e.preventDefault();
-            closeOwn();
-        }
+    clear.addEventListener('click', function () {
+        q.value = '';
+        render();
+        q.focus();
     });
-    q.addEventListener('input', render);
-    q.addEventListener('keydown', function (e) {
+    overlay.addEventListener('keydown', function (e) {
+        if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            const targets = [q, ...list.querySelectorAll('.prks-research-picker__item')];
+            const index = targets.indexOf(e.target);
+            if (index < 0 || targets.length < 2) return;
+            e.preventDefault();
+            const delta = e.key === 'ArrowDown' ? 1 : -1;
+            targets[(index + delta + targets.length) % targets.length].focus();
+        }
         if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
             closeOwn();
         }
+    });
+    q.addEventListener('input', render);
+    q.addEventListener('focus', function () { list.scrollTop = 0; });
+    q.addEventListener('keydown', function (e) {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
             e.preventDefault();
             const first = list.querySelector('button[data-id], button[data-create]');
