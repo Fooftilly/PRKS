@@ -327,3 +327,6 @@ to it, counts as without IndexedDB. The notices stay
 until the page loads again; they never block reading. A narrow window shows
 only the icon of each notice. A tap, a click or the keyboard on the notices
 opens their full sentences, and Settings → Diagnostics shows the same sentences.
+The offline cache is one IndexedDB database. When only that database fails to
+open, IndexedDB still works: no notice shows, changes still wait on the device,
+and Diagnostics says only that the offline cache is unavailable.

@@ -2368,6 +2368,7 @@ export interface MessageParams {
   'settings.offlineCache.dropped': { count: string | number }
   'settings.offlineCache.loadFailed': never
   'settings.offlineCache.summary': { items: string | number; pdfs: string | number; storage: string | number }
+  'settings.offlineCache.unavailable': never
   'settings.offlineCache.unsynchronized': { conflicts: string | number; pending: string | number; syncing: string | number; total: string | number }
   'settings.passkeys.add': never
   'settings.passkeys.addLost': never

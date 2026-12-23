@@ -117,6 +117,18 @@ function prksNoteMissingBrowserFeature(feature) {
     }
 }
 
+let __prksIndexedDBCheck = null;
+
+/** Probes IndexedDB once; the top bar notice and Settings → Diagnostics share the answer. */
+function prksCheckIndexedDB() {
+    if (!__prksIndexedDBCheck) {
+        __prksIndexedDBCheck = prksIndexedDBUsable().then((usable) => {
+            if (!usable) prksNoteMissingBrowserFeature('indexeddb');
+        });
+    }
+    return __prksIndexedDBCheck;
+}
+
 /** A first install that fails leaves no worker; a failed update keeps the active one. */
 function prksWatchFirstServiceWorker(registration) {
     const worker = registration.installing;
@@ -142,9 +154,7 @@ window.addEventListener('load', () => {
     } else {
         prksNoteMissingBrowserFeature('service-worker');
     }
-    prksIndexedDBUsable().then((usable) => {
-        if (!usable) prksNoteMissingBrowserFeature('indexeddb');
-    });
+    void prksCheckIndexedDB();
 });
 
 function initPrksGlobalErrorReporting() {
@@ -2527,23 +2537,27 @@ async function prksLoadOfflineCacheStatus() {
         if (typeof prksOfflineDiagnostics !== 'function') throw new Error('Offline cache unavailable.');
         const diag = await prksOfflineDiagnostics();
         if (!summaryEl) return;
+        await prksCheckIndexedDB();
         // The same sentences as the top bar notices, so both say what this browser cannot do.
         const workerNote = __prksMissingBrowserFeatures.has('service-worker')
             ? ' ' + prksI18n.t('shell.ribbon.noServiceWorkerDetail')
             : '';
-        if (!diag.available) {
+        if (__prksMissingBrowserFeatures.has('indexeddb')) {
             summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + workerNote;
             return;
         }
+        // The offline cache is one database: it can fail to open while the change queue still works.
         // navigator.storage.estimate() reports usage for the WHOLE origin
         // -- the precached app shell and anything else this browser stores
         // for PRKS, not only the rows and PDFs counted above. Labelling it
         // as the size of those items would overstate what Clear removes.
-        summaryEl.textContent = prksI18n.t('settings.offlineCache.summary', {
-            items: String((diag.entityCount || 0) + (diag.listCount || 0)),
-            pdfs: String(diag.pdfCount || 0),
-            storage: diag.approxBytes != null ? prksFormatBytesApprox(diag.approxBytes) : '—',
-        }) + workerNote;
+        summaryEl.textContent = (diag.available
+            ? prksI18n.t('settings.offlineCache.summary', {
+                items: String((diag.entityCount || 0) + (diag.listCount || 0)),
+                pdfs: String(diag.pdfCount || 0),
+                storage: diag.approxBytes != null ? prksFormatBytesApprox(diag.approxBytes) : '—',
+            })
+            : prksI18n.t('settings.offlineCache.unavailable')) + workerNote;
         if (typeof prksSyncDiagnostics === 'function') {
             const sync = await prksSyncDiagnostics();
             summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.unsynchronized', {

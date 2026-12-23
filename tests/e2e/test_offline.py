@@ -243,6 +243,21 @@ def _wait_list_uncached(page, list_key, timeout=15000):
     )
 
 
+def _diagnostics_summary(page, until):
+    """Open Settings → Diagnostics, return the offline cache summary once it contains ``until``, and close Settings."""
+    page.locator("button.settings-btn").click()
+    page.wait_for_selector("#settings-modal:not(.hidden)")
+    page.locator('#prks-settings-nav [data-prks-settings-category="diagnostics"]').click()
+    page.wait_for_function(
+        "until => (document.getElementById('prks-offline-cache-summary') || {}).textContent?.includes(until)",
+        arg=until,
+    )
+    summary = page.locator("#prks-offline-cache-summary").inner_text()
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#settings-modal.hidden", state="attached")
+    return summary
+
+
 def _wait_focused_role(page, role, timeout=30000):
     page.wait_for_function(
         """(role) => {
@@ -1395,6 +1410,10 @@ class OfflineFoundationTests(unittest.TestCase):
                 : null)"""
         )
         self.assertEqual(available, False)
+        summary = _diagnostics_summary(page, "This browser cannot use IndexedDB")
+        self.assertNotIn("The offline cache is unavailable", summary)
+        if worker_denied:
+            self.assertIn("PRKS could not start its service worker", summary)
 
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
@@ -1421,6 +1440,52 @@ class OfflineFoundationTests(unittest.TestCase):
         self.assertEqual(_connectivity_state(page), "online")
         self.assertEqual(page.locator('[data-prks-role="work-identity-editor"]').count(), 1,
                          "the editor still renders; only saving is refused")
+
+    def test_diagnostics_keeps_unsent_changes_when_only_the_offline_cache_fails(self):
+        """A failed offline cache database is not a browser without IndexedDB: Diagnostics names only the
+        cache and still counts the changes that wait on this device."""
+        server, page, context, _collector = self._start()
+        page.wait_for_selector("#sidebar")
+        self.assertTrue(page.evaluate("() => prksOfflineDiagnostics().then(d => d.available)"))
+        names = page.evaluate(
+            "() => indexedDB.databases().then(list => list.map(d => d.name).filter(n => n.startsWith('prks-offline-v3:')))"
+        )
+        self.assertEqual(len(names), 1, names)
+        # An older build meets a newer cache version after a rollback. No PRKS page may hold the database open.
+        page.goto(server.origin + "/css/style.css")
+        page.evaluate(
+            """name => new Promise((resolve, reject) => {
+                const request = indexedDB.open(name, 99);
+                request.onsuccess = () => { request.result.close(); resolve(); };
+                request.onerror = () => reject(request.error);
+            })""",
+            names[0],
+        )
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        page.wait_for_selector("#sidebar")
+        self.assertFalse(page.evaluate("() => prksOfflineDiagnostics().then(d => d.available)"))
+        self.assertTrue(page.evaluate("() => prksIndexedDBUsable()"))
+
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.wait_for_function(
+            "() => { const b = document.getElementById('save-work-metadata-btn'); return !!b && !b.disabled; }",
+            timeout=15000,
+        )
+        context.set_offline(True)
+        page.locator('[data-prks-work-field="title"]').fill(WORK_A_TITLE + " (kept)")
+        page.locator("#save-work-metadata-btn").click()
+        wait_for_async(page,
+            "() => prksSync.store.listOperations().then(rows => rows.some("
+            "  o => o.operation === 'SET_WORK_METADATA_FIELD'))",
+        )
+        self.assertEqual(page.locator('[data-prks-missing-feature="indexeddb"]').count(), 0)
+
+        summary = _diagnostics_summary(page, "Unsynchronized changes:")
+        self.assertIn("The offline cache is unavailable.", summary)
+        self.assertNotIn("IndexedDB", summary)
+        self.assertNotIn("cannot be saved", summary)
+        self.assertRegex(summary, r"Unsynchronized changes: [1-9]")
 
     def test_feature_notices_keep_the_ribbon_controls_in_a_narrow_main_column(self):
         """Both notices leave search and New File usable beside the sidebar and Details."""
