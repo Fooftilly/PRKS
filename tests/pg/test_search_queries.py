@@ -264,6 +264,21 @@ class IsolationTests(SearchQueryTestCase):
         self.assertNotIn(other, library_query(self.db, self.ctx, lambda scope: queries.author_work_ids(scope, "ann")))
         self.assertEqual(library_query(self.db, self.ctx, lambda scope: queries.publisher_work_ids(scope, "press")), [mine])
 
+    def test_a_query_at_the_limits_finds_only_its_own_library(self) -> None:
+        title = ",".join("a" * queries.MAX_TOKEN_PIECES)
+        query = " ".join([title] * 5)
+        self.assertEqual(len(query), 499)
+        contexts = (self.ctx, self.other_actor().context)
+        works = []
+        for context in contexts:
+            self.bind(context)
+            works.append(works_fixtures.add_work(self.db, self.ctx, self.storage, title))
+        for context, work in zip(contexts, works):
+            for any_mode in (False, True):
+                with self.subTest(work=work, any_mode=any_mode):
+                    rows = search_commands.search(self.db, context, q=query, any_mode=any_mode)
+                    self.assertEqual([row["id"] for row in rows], [work])
+
     def test_another_librarys_tag_of_the_same_name_is_never_used(self) -> None:
         tag = tag_commands.create(self.db, self.ctx, "Physics")
         tag_commands.add_alias(self.db, self.ctx, tag["id"], "phys")

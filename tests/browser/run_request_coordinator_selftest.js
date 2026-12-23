@@ -1560,6 +1560,34 @@ async function testApiWarningOwnership() {
     record('A warning consumed once', sandbox.prksConsumeApiError(ownerA) === null, '');
 }
 
+async function testSearchRefusalMessage() {
+    const apiSrc = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');
+    let answer = null;
+    const sandbox = {
+        window: null, globalThis: null, console, URL, URLSearchParams, Response, Map, WeakMap, Date, setTimeout, clearTimeout,
+        prksI18n: { t: key => key },
+        fetch: () => Promise.resolve(jsonResponse({ ok: true })),
+        prksRequest: () => Promise.resolve(answer || jsonResponse({})),
+        prksIsAbortError: () => false,
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(apiSrc, sandbox);
+    await flush();
+    for (const [body, expected] of [
+        [{ error: 'x', code: 'QUERY_TOO_LONG' }, 'search.tooLong'],
+        [{ error: 'x', code: 'QUERY_TOO_COMPLEX' }, 'search.tooComplex'],
+        [{ error: 'x' }, 'Request failed (400)'],
+    ]) {
+        const owner = {};
+        answer = jsonResponse(body, 400);
+        const rows = await sandbox.fetchSearch('words', '', { signal: owner });
+        const error = sandbox.prksConsumeApiError(owner);
+        record('a refused search says why: ' + expected,
+            rows.length === 0 && !!error && error.message === expected && error.status === 400, JSON.stringify(error));
+    }
+}
+
 async function testSettingsReadRetry() {
     const apiSrc = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');
     const answers = [500, 500, 200]; // the first is the load-time prefetch
@@ -1808,6 +1836,7 @@ async function main() {
     await testWorkHintStalePublication();
     await testReachabilitySignalling();
     await testApiWarningOwnership();
+    await testSearchRefusalMessage();
     await testSettingsReadRetry();
     await testLibraryEpoch();
     await testQueueOwnedWrites();
