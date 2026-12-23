@@ -23,7 +23,7 @@ const choices = computed(() => [
   { id: 'nlm-citation-sequence', text: t('citations.short.vancouver') },
   { id: 'chicago-author-date', text: t('citations.short.chicagoAuthorDate') },
   { id: 'chicago-notes-bibliography', text: t('citations.short.chicagoNotes') },
-])
+].map(option => ({ ...option, full: citationStyleLabel(option.id) })))
 
 function choose(id: string): void {
   if (!props.disabled && id !== props.value) emit('choose', id)
@@ -37,13 +37,16 @@ function choose(id: string): void {
       <span>{{ t('work.meta.libraryDefault', { style: library }) }}</span>
     </label>
     <div class="citation-grid">
-      <label v-for="option in choices" :key="option.id" class="citation-option" :title="citationStyleLabel(option.id)">
-        <input
-          type="radio" :name="id" :value="option.id" :checked="value === option.id" :disabled="disabled"
-          :aria-label="citationStyleLabel(option.id)" @change="choose(option.id)"
-        >
-        <span>{{ option.text }}</span>
-      </label>
+      <template v-for="option in choices" :key="option.id">
+        <label class="citation-option" :title="option.full">
+          <input
+            type="radio" :name="id" :value="option.id" :checked="value === option.id" :disabled="disabled"
+            :aria-describedby="option.full !== option.text ? `${id}-${option.id}-full` : undefined" @change="choose(option.id)"
+          >
+          <span>{{ option.text }}</span>
+        </label>
+        <span v-if="option.full !== option.text" :id="`${id}-${option.id}-full`" class="prks-sr-only">{{ option.full }}</span>
+      </template>
     </div>
     <div v-if="importedStyles.length" class="citation-custom">
       <span class="citation-custom__label">{{ t('work.meta.imported') }}</span>
@@ -78,10 +81,10 @@ function choose(id: string): void {
   gap: var(--space-xs);
 }
 .citation-grid > label { grid-column: span 2; }
-.citation-grid > label:nth-child(n+4) { grid-column: span 3; }
+.citation-grid > label:nth-of-type(n+4) { grid-column: span 3; }
 @container (min-width: 30rem) {
   .citation-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-  .citation-grid > label:nth-child(n+6) { grid-column: span 6; }
+  .citation-grid > label:nth-of-type(n+6) { grid-column: span 6; }
 }
 .citation-choices .citation-option {
   position: relative;
