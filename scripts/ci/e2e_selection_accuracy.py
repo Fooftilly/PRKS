@@ -279,18 +279,18 @@ def compare(run: dict[str, Any], shadow: dict[str, Any] | None, failed: set[str]
         row["status"] = "failed, test IDs incomplete"
     else:
         row["status"] = "miss" if row["missed"] else "ok"
-    if row["gate_mode"] == "affected" and not row["missed"]:
+    if row["gate_mode"] == "affected" and row["status"] == "ok":
         # A test that the gate did not run cannot show a miss.
         row["status"] = _PARTIAL
     return row
 
 
 def summary_comment(rows: list[dict[str, Any]], days: int, run_url: str) -> str:
-    compared = [r for r in rows if "map_mode" in r and r["status"] != _PARTIAL]
+    compared = [r for r in rows if "map_mode" in r and (r["gate_mode"] != "affected" or r["missed"])]
     ran = sum(int(r["gate_tests"] or 0) for r in compared)
     would = sum(int(r["map_tests"] or 0) for r in compared)
     misses = [r for r in compared if r["missed"]]
-    incomplete = [r for r in compared if r["status"] == "failed, test IDs incomplete"]
+    incomplete = [r for r in rows if r["status"] == "failed, test IDs incomplete"]
     deferred = sum(1 for r in rows if r.get("status") == _DEFERRED)
     lines = [
         _SUMMARY_MARKER,

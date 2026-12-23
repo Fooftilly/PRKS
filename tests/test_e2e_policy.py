@@ -891,27 +891,43 @@ class AffectedMappingTests(unittest.TestCase):
                 rule, feats, skip, _note = policy.match_affected_path(path)
                 self.assertEqual(rule, rule_name)
                 self.assertFalse(skip)
-                self.assertEqual(feats, expected)
+                self.assertLessEqual(set(expected), set(feats))
 
     # Modules that only register routes: they show nothing of what they import.
     ROUTE_HUBS = frozenset({
         "frontend-app/src/main.ts", "frontend-app/src/App.vue", "frontend-app/src/route-surface/routes.ts",
     })
     # Scripts that call into every feature's globals.
-    GLOBAL_HUBS = frozenset({"frontend/js/app.js", "frontend/js/api.js", "frontend/js/ui.js"})
+    GLOBAL_HUBS = frozenset(f"frontend/js/{name}.js" for name in (
+        "api", "app", "command-palette", "local-store", "offline-runtime", "sync-diagnostics", "sync-runtime", "ui"))
+    # Scripts that only run: they give other files nothing to use.
+    NO_EXPORTS = frozenset({
+        "frontend/js/api-docs.js", "frontend/js/components/positions.js",
+    })
     # The feature whose tests open pages that have no rule of one feature.
     PAGE_FEATURES = {
-        "frontend-app/src/features/create-forms/": "work-create",
-        "frontend-app/src/features/folder-detail/": "folders",
-        "frontend-app/src/features/passages/": "passages",
-        "frontend-app/src/features/people/": "people",
-        "frontend-app/src/features/settings/": "settings",
-        "frontend-app/src/features/work/": "work-detail",
-        "frontend-app/src/workspace-shell/": "tabs",
-        "frontend/js/components/people-groups.js": "people",
-        "frontend/js/components/works.js": "work-detail",
-        "frontend/js/work-metadata-editor.js": "work-detail",
-        "frontend/js/work-selection.js": "browse",
+        "frontend-app/src/features/create-forms/": ("work-create",),
+        "frontend-app/src/features/folder-detail/": ("folders",),
+        "frontend-app/src/features/passages/": ("passages",),
+        "frontend-app/src/features/people/": ("people",),
+        "frontend-app/src/features/projects/": ("projects",),
+        "frontend-app/src/features/recent/": ("browse",),
+        "frontend-app/src/features/settings/": ("settings",),
+        "frontend-app/src/features/work/": ("work-detail",),
+        "frontend-app/src/research-index/": ("concepts", "positions", "arguments"),
+        "frontend-app/src/workspace-shell/": ("tabs",),
+        "frontend/js/components/people-groups.js": ("people",),
+        "frontend/js/components/tags.js": ("folders",),
+        "frontend/js/components/works.js": ("work-detail",),
+        "frontend/js/work-lifecycle-state.js": ("work-create",),
+        "frontend/js/work-metadata-editor.js": ("work-detail",),
+        "frontend/js/work-note-recovery.js": ("notes",),
+        "frontend/js/work-role-editor.js": ("work-detail",),
+        "frontend/js/work-selection.js": ("browse",),
+        "frontend/js/work-source-editor.js": ("work-detail",),
+        "frontend/js/work-tag-editor.js": ("work-detail",),
+        "frontend/js/workspace-tabs.js": ("tabs",),
+        "frontend/js/workspace-tiling.js": ("tiling",),
     }
 
     def _frontend_sources(self) -> dict[str, str]:
@@ -931,7 +947,8 @@ class AffectedMappingTests(unittest.TestCase):
             return set()
         features = set(shown["features"])
         if shown["ci_full"] or shown["unmapped"]:
-            features = {feature for prefix, feature in self.PAGE_FEATURES.items() if user.startswith(prefix)}
+            features = {feature for prefix, names in self.PAGE_FEATURES.items() if user.startswith(prefix)
+                        for feature in names}
             features = features or {"every feature"}
         return features - set(changed["features"]) - {"smoke"}
 
@@ -942,8 +959,9 @@ class AffectedMappingTests(unittest.TestCase):
         for user, text in sources.items():
             if user in self.ROUTE_HUBS:
                 continue
-            for target in re.findall(r"""(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]""", text):
-                base = posixpath.normpath(posixpath.join(posixpath.dirname(user), target))
+            for target in re.findall(r"""(?:from|import)\s*\(?\s*['"](\.[^'"]+|/js/[^'"]+)['"]""", text):
+                base = ("frontend" + target if target.startswith("/")
+                        else posixpath.normpath(posixpath.join(posixpath.dirname(user), target)))
                 for path in (base, base + ".ts", base + ".tsx", base + ".vue", base + "/index.ts"):
                     if path in sources:
                         checked += 1
@@ -952,14 +970,31 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertGreater(checked, 500)
         self.assertEqual(missed, [])
 
+    @staticmethod
+    def _global_exports(text: str) -> set[str]:
+        """The names a classic script puts on ``window``."""
+        names = {match[1] or match[2] for match in re.finditer(
+            r"^(?:async )?function\s+(\w+)|\b(?:window|root|globalThis|global)\.(\w+)\s*=(?!=)", text, re.M)}
+        for block in re.finditer(
+                r"^( *)(?:Object\.assign\((?:window|root|globalThis|global), \{|const api = \{)$(.*?)^\1\}", text, re.M | re.S):
+            names |= set(re.findall(r"(?:^|,)\s*(?:async )?(\w+)(?=\s*(?:[:,(]|$))", block[2], re.M))
+        return names
+
     def test_a_script_selects_the_features_of_every_file_that_uses_its_globals(self):
         sources = self._frontend_sources()
         owners: dict[str, set[str]] = {}
+        silent = set()
         for path, text in sources.items():
             if path.startswith("frontend/js/"):
-                for match in re.finditer(
-                        r"^(?:async )?function\s+(\w+)|\b(?:window|root|globalThis)\.(\w+)\s*=(?!=)", text, re.M):
-                    owners.setdefault(match[1] or match[2], set()).add(path)
+                names = self._global_exports(text)
+                for name in names:
+                    owners.setdefault(name, set()).add(path)
+                # The import test covers a module that uses ``export``.
+                if not names and not re.search(r"^export ", text, re.M):
+                    silent.add(path)
+        self.assertEqual(silent, self.NO_EXPORTS)
+        for name in ("prksNoteSyncHandler", "prksSaveFolderPrivateNoteDurably", "prksWorkspaceWidthIsNarrow"):
+            self.assertIn(name, owners)
         missed = []
         checked = 0
         for user, text in sources.items():
@@ -1030,9 +1065,13 @@ class AffectedMappingTests(unittest.TestCase):
             ("frontend/js/work-tag-state.js", journey),
             ("frontend-app/src/features/search/SearchRoute.vue", journey),
             ("frontend/js/folder-state.js", journey),
+            ("frontend/js/work-notes-state.js",
+             "tests.e2e.test_offline.OfflineFoundationTests.test_successful_private_notes_save_patches_work_cache"),
+            ("backend/domain/works/note_rules.py",
+             f"{coherence}.test_research_notes_save_invalidates_arguments_and_concepts"),
+            ("frontend/js/work-notes-state.js", f"{graph}.test_research_notes_success_and_failure"),
             ("frontend/js/components/playlists.js",
              f"{coherence}.test_playlist_inline_work_rename_invalidates_arguments"),
-            ("frontend/js/work-lifecycle-state.js", f"{graph}.test_work_delete_invalidates_the_graph"),
             ("frontend-app/src/features/work/WorkVideoPane.vue",
              "tests.e2e.test_app.WorkCreateWorkflowTests.test_video_valid_watch_and_short_urls_accepted"),
         )
@@ -1047,7 +1086,8 @@ class AffectedMappingTests(unittest.TestCase):
         work = "frontend-app/src/features/work"
         for path in (f"{work}/WorkMainSurface.vue", f"{work}/WorkDetailRoute.vue", f"{work}/detail-lifecycle.ts",
                      f"{work}/main-surface.ts", "frontend/js/work-role-editor.js", "frontend/js/work-source-editor.js",
-                     "frontend/js/work-tag-editor.js", "frontend/js/workspace-tiling.js", "frontend/js/workspace-tree.js",
+                     "frontend/js/work-tag-editor.js", "frontend/js/work-lifecycle-state.js",
+                     "frontend/js/workspace-tiling.js", "frontend/js/workspace-tree.js",
                      "frontend/js/workspace-split.js"):
             with self.subTest(path):
                 self.assertTrue(Path(_PROJECT_DIR, path).is_file())

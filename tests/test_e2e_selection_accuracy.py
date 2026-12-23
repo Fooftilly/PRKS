@@ -77,6 +77,14 @@ class CompareTests(unittest.TestCase):
         self.assertIn("the map would not have run: **1**", text)
         self.assertIn("cannot show one): 2", text)
 
+    def test_an_affected_gate_run_with_unknown_failures_is_counted_as_not_all_known(self):
+        row = acc.compare(_run(), _shadow("subset", [A], plan_mode="affected"), set(), False)
+        self.assertEqual(row["status"], "failed, test IDs incomplete")
+        text = acc.summary_comment([row], 7, "https://run")
+        self.assertIn("compared with a coverage-map selection: 0 ", text)
+        self.assertIn("failed tests are not all known: 1", text)
+        self.assertNotIn("showed no miss", text)
+
     def test_gate_tests_follow_the_plan_mode(self):
         self.assertEqual(acc.compare(_run("success"), _shadow("skip", plan_mode="affected"), set(), True)
                          ["gate_tests"], 40)
