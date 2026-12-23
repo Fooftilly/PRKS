@@ -68,6 +68,10 @@ TEST_HARNESS = ("run_tests.py", "tests/conftest.py", "scripts/test-postgres", "s
                     "run", "policy", "harness", "sharding", "fixtures", "inventory", "postgres_identity",
                     "library_store", "pdf_readiness", "install_browser"))
 
+# These choose the languages that the required CodeQL checks analyse, from every
+# changed path. codeql.yml runs them from the base commit.
+CODEQL_SCOPE = ("scripts/ci/codeql_scope.py", "scripts/ci/deploy_scope.py", "scripts/ci/docs_only.py")
+
 
 def _policy_paths(name: str) -> tuple[str, ...]:
     """The paths of an E2E selection rule, a trailing ``/**`` as a folder prefix."""
@@ -111,7 +115,7 @@ SHARED: tuple[tuple[tuple[str, ...], Callable[[str], bool]], ...] = (
     (COMPOSE_CHECKED_TOGETHER, lambda path: path in COMPOSE_CHECKED_TOGETHER),
     (TEST_HARNESS, lambda path: is_code(path)),
     (FRONTEND_CORE, lambda path: path.startswith(_FRONTEND)),
-    (GATE_WORKFLOWS, lambda path: True),
+    (GATE_WORKFLOWS + CODEQL_SCOPE, lambda path: True),
 )
 PRODUCT_DIRS = ("backend/", "frontend/", "frontend-app/", "tools/")
 # Folders whose subfolders are separate modules one level deeper.

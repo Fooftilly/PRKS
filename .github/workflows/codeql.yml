@@ -17,8 +17,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    # A separate job: the analysis job can write security events, so it runs
+    # no repository script.
+    name: CodeQL scope
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.scope.outputs.skip }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Name the languages this change cannot affect (any doubt analyses)
+        id: scope
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -uo pipefail
+          skip='[]'
+          # A pull request must not narrow its own scope, so the classifier
+          # comes from the base commit. A base without it analyses everything.
+          base_tree="$RUNNER_TEMP/prks-base"
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] \
+            && git fetch --no-tags --quiet --depth=1 origin "$BASE" \
+            && git worktree add --quiet --detach "$base_tree" "$BASE" \
+            && [[ -f "$base_tree/scripts/ci/codeql_scope.py" ]]; then
+            skip="$(python3 -I "$base_tree/scripts/ci/codeql_scope.py" --base "$BASE")" || skip='[]'
+          else
+            echo "::warning::Base classifier unavailable; analysing every language."
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "Languages skipped: $skip"
+
   analyze:
+    # Never skip this job or a matrix row: each name is a required check, and a
+    # skipped matrix job reports none of them. Only the analysis steps skip.
     name: Analyze (${{ matrix.language }})
+    needs: scope
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -41,11 +84,13 @@ jobs:
 
     steps:
       - name: Checkout repository
+        if: ${{ !contains(fromJSON(needs.scope.outputs.skip || '[]'), matrix.language) }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Initialize CodeQL
+        if: ${{ !contains(fromJSON(needs.scope.outputs.skip || '[]'), matrix.language) }}
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
@@ -56,6 +101,7 @@ jobs:
               - frontend/vendor/**
 
       - name: Perform CodeQL Analysis
+        if: ${{ !contains(fromJSON(needs.scope.outputs.skip || '[]'), matrix.language) }}
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:${{ matrix.language }}"

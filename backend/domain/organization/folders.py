@@ -53,9 +53,9 @@ from collections.abc import Iterable
 from typing import Any, LiteralString, Optional
 
 from backend.domain.organization import folder_rules as rules
-from backend.domain.works import metadata_rules as meta
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import links
+from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.organization.folder_rules import FolderRuleError
 
@@ -457,14 +457,10 @@ def apply_field_operation(scope: LibraryScope, folder_id: str, field: str, value
     scope_id = rules.scope_key(folder_id, field)
     revision = revisions.read(scope, FIELD_SCOPE_TYPE, [scope_id])[scope_id]
     current = _current_field(scope, folder_id, field) or ""
-    if base_revision > revision:
-        result.update(code="FUTURE_REVISION", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 400, meta.fit_terminal_result(result, current, desired)
-    if base_revision < revision and current != desired:
-        result.update(code="REVISION_CONFLICT", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 409, meta.fit_terminal_result(result, current, desired)
+    refused = field_revisions.refusal(result, base_revision=base_revision, revision=revision,
+                                      current=current, desired=desired)
+    if refused is not None:
+        return refused
     try:
         changed, after = set_field(scope, folder_id, field, desired)
     except FolderRuleError as error:

@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess  # nosec B404 - fixed git fixture commands, shell=False
 import sys
@@ -15,9 +16,11 @@ import threading
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+from scripts import build_frontend
 from scripts.ci import mutation_testing
 from scripts.ci.docs_only import AUDITED_CONFIG_FILES
 from scripts.ci.mutation_testing import (
@@ -159,6 +162,67 @@ class MutationTargetTests(unittest.TestCase):
                 self.assertNotIn(name, config)
             self.assertTrue(config.startswith("[mutmut]\nsource_paths=backend/domain/\n"))
             self.assertIn("    backend\n", config)
+
+    def test_the_research_markup_workspace_runs_its_node_selftest(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available")
+        with tempfile.TemporaryDirectory() as folder:
+            workspace = Path(folder)
+            prepare_workspace(ROOT, TARGETS["research-markup"], workspace)
+            for name in build_frontend.build_outputs():
+                self.assertEqual((workspace / name).exists(), name != build_frontend.STAMP, name)
+            ran = subprocess.run(  # nosec B603 - fixed node argv
+                [node, "tests/browser/run_research_links_selftest.js"], cwd=workspace,
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
+    def test_every_file_a_stryker_test_imports_reaches_the_workspace(self):
+        tracked = set(mutation_testing._tracked(ROOT))
+        built = set(build_frontend.build_outputs())
+        imported = set()
+        for name, target in TARGETS.items():
+            for test in target.tests if target.stryker else ():
+                for spec in re.findall(r"from '(\.[^'?]+\.\w+)(?:\?raw)?'", (ROOT / test).read_text(encoding="utf-8")):
+                    path = os.path.normpath(os.path.join(os.path.dirname(test), spec))
+                    imported.add(path)
+                    with self.subTest(target=name, path=path):
+                        self.assertTrue(path in tracked or (target.frontend_build and path in built))
+        self.assertIn("frontend/js/sync-reconcile.js", imported)
+
+    def _built_checkout(self, root: Path) -> Target:
+        """A checkout with a tracked target, build outputs and an ignored file no build declares."""
+        _git_repo(root, "x = 1\n")
+        (root / ".gitignore").write_text("/frontend/\n/.frontend-build.json\n/private.txt\n", encoding="utf-8")
+        for name in ("frontend/js/i18n.js", "frontend/vue/deep/app.js", ".frontend-build.json", "private.txt"):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(name, encoding="utf-8")
+        return Target(mutate=("backend/m.py",), tests=("backend/test_m.py",), frontend_build=True)
+
+    def _prepare_built(self, problems: list[str], **changes: object) -> set[str]:
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as copy:
+            root, workspace = Path(folder), Path(copy)
+            target = replace(self._built_checkout(root), **changes)  # type: ignore[arg-type]
+            tracked = [*target.mutate, *target.tests]
+            for name in tracked:
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_text("", encoding="utf-8")
+            _git(root, "add", *tracked)
+            outputs = (".frontend-build.json", "frontend/js/i18n.js", "frontend/vue")
+            with mock.patch.object(build_frontend, "check", return_value=problems), \
+                    mock.patch.object(build_frontend, "build_outputs", return_value=outputs):
+                prepare_workspace(root, target, workspace)
+            return {path.relative_to(workspace).as_posix() for path in workspace.rglob("*") if path.is_file()}
+
+    def test_a_workspace_gets_the_declared_build_outputs_and_no_other_ignored_file(self):
+        source = {"m.py", "backend/m.py", "backend/test_m.py", "setup.cfg"}
+        self.assertEqual(self._prepare_built([]), source | {"frontend/js/i18n.js", "frontend/vue/deep/app.js"})
+        self.assertEqual(self._prepare_built(["not read"], frontend_build=False), source)
+
+    def test_a_missing_or_stale_frontend_build_is_refused(self):
+        with self.assertRaisesRegex(ValueError, r"stale: island x\n.*python scripts/build_frontend\.py"):
+            self._prepare_built(["stale: island x"])
 
     def test_an_untracked_target_file_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:

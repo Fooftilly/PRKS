@@ -137,11 +137,15 @@
             paint();
         });
         rowsObserver.observe(results, { childList: true });
+        let wasOpen = prksComboboxPanelIsOpen(results);
         const openObserver = new MutationObserver(() => {
             const open = prksComboboxPanelIsOpen(results);
+            const closed = wasOpen && !open;
+            wasOpen = open;
             input.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (!open) {
-                highlightOnRender = false;
+                // A tag panel's collapse ends after it closed: an ArrowDown pressed meanwhile stays pending.
+                if (closed) highlightOnRender = false;
                 pointer = '';
                 if (active !== -1) {
                     active = -1;
