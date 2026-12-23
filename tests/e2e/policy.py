@@ -722,6 +722,8 @@ AFFECTED_RULES = (
             "notes",
             "journey",
             "postgres-library",
+            "processing",
+            "work-detail",
             "tiling",
             "tabs",
             "sync",
@@ -758,6 +760,7 @@ AFFECTED_RULES = (
             "frontend/js/pdf-annotation-edits.js",
             "frontend/js/pdf-annotation-catch-up.js",
             "frontend/js/pdf-viewer-replacement.js",
+            "frontend/js/pdf-annotation-reconcile.js",
             "frontend/js/passage-state.js",
             "frontend/js/components/works-pdf.js",
             "frontend-app/src/features/passages/**",
@@ -780,6 +783,17 @@ AFFECTED_RULES = (
             "postgres-library",
             "coherence",
         ),
+    },
+    {
+        "name": "work-panel-editors",
+        "paths": (
+            "frontend/js/work-role-editor.js",
+            "frontend/js/work-source-editor.js",
+            "frontend/js/work-tag-editor.js",
+        ),
+        "features": ("work-detail",),
+        "ci_mode": "full",
+        "note": "Each editor applies the acknowledgements of the others (CI: full)",
     },
     {
         "name": "work-metadata",
@@ -855,6 +869,8 @@ AFFECTED_RULES = (
             "frontend/js/workspace-split.js",
         ),
         "features": ("tiling", "tabs", "workspace-drag", "workspace-persistence", "work-detail"),
+        "ci_mode": "full",
+        "note": "Its width rules and separators also lay out the Work page and the PDF drawer (CI: full)",
     },
     {
         "name": "workspace-overview",
@@ -893,7 +909,9 @@ AFFECTED_RULES = (
             "modals",
             "work-create",
             "postgres-library",
+            "processing",
             "journey",
+            "sync",
             "offline",
             "coherence",
         ),
@@ -905,7 +923,7 @@ AFFECTED_RULES = (
             "frontend/js/playlist-state.js",
             "backend/domain/organization/playlist_rules.py",
         ),
-        "features": ("playlists", "tabs", "tiling", "sync", "browse", "coherence"),
+        "features": ("playlists", "tabs", "tiling", "sync", "browse", "work-create", "coherence"),
     },
     {
         "name": "browse",
@@ -1238,6 +1256,20 @@ AFFECTED_RULES = (
         "features": ("work-create", "shell"),
         "ci_mode": "full",
         "note": "Every page shows the shell, and every file list shows the cards (CI: full)",
+    },
+    # Other E2E modules import helpers from these.
+    {
+        "name": "e2e-shared-modules",
+        "paths": ("tests/e2e/test_app.py", "tests/e2e/test_offline.py"),
+        "features": ("smoke",),
+        "ci_mode": "full",
+        "note": "Test modules that also hold shared helpers (CI: full)",
+    },
+    {
+        "name": "e2e-wait-parity",
+        "paths": ("tests/e2e/test_work_metadata_offline.py",),
+        "features": ("wait-async",),
+        "note": "test_wait_for_async runs helpers of this module",
     },
     {
         "name": "e2e-module",

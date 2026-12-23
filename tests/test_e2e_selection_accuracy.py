@@ -65,6 +65,18 @@ class CompareTests(unittest.TestCase):
         row = acc.compare(_run(), _shadow("skip"), {A}, True)
         self.assertEqual(row["missed"], [A])
 
+    def test_an_affected_gate_run_is_compared_only_when_it_shows_a_miss(self):
+        quiet = acc.compare(_run("success"), _shadow("subset", [A], plan_mode="affected"), set(), True)
+        caught = acc.compare(_run(), _shadow("subset", [A], plan_mode="affected"), {A}, True)
+        missed = acc.compare(_run(), _shadow("subset", [A], plan_mode="affected"), {B}, True)
+        full = acc.compare(_run("success"), _shadow("subset", [A]), set(), True)
+        self.assertEqual([row["status"] for row in (quiet, caught, missed, full)],
+                         [acc._PARTIAL, acc._PARTIAL, "miss", "ok"])
+        text = acc.summary_comment([quiet, caught, missed, full], 7, "https://run")
+        self.assertIn("pull requests: 4; compared with a coverage-map selection: 2 ", text)
+        self.assertIn("the map would not have run: **1**", text)
+        self.assertIn("cannot show one): 2", text)
+
     def test_gate_tests_follow_the_plan_mode(self):
         self.assertEqual(acc.compare(_run("success"), _shadow("skip", plan_mode="affected"), set(), True)
                          ["gate_tests"], 40)
@@ -495,7 +507,7 @@ class SummaryTests(unittest.TestCase):
         rows = [acc.compare(_run("success"), _shadow("subset", [A, B], plan_mode="full"), set(), True),
                 acc.compare({**_run("success"), "id": 9}, None, set(), True)]
         text = acc.summary_comment(rows, 7, "https://run/1")
-        self.assertIn("Gate runs on pull requests: 2; with a coverage-map selection: 1", text)
+        self.assertIn("Gate runs on pull requests: 2; compared with a coverage-map selection: 1", text)
         self.assertIn("Tests selected (planned, not timed): the gate 861; the map 2", text)
         self.assertIn("| #12 | [success](https://run/7) | 861 | subset | 2 | ok |", text)
         self.assertNotIn("https://run/9", text)

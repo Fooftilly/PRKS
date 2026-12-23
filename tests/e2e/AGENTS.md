@@ -299,14 +299,15 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 A frontend change runs its features' tests and smoke only when a rule in
 `AFFECTED_RULES` names every changed file. Shared code (`app.js`, `src/components/**`,
 `src/api/http.ts`, the message runtime, the Vue bootstrap, the offline, sync, draft
-recovery and workspace runtimes, the Work page host, the shell) runs full: a
+recovery and workspace runtimes, the Work page host and its editors, the shell) runs full: a
 `ci_mode: "full"` rule names it, or no rule does. A shipped browser file that no rule names is never
 skipped, except the generated message types, which hold no JavaScript. The
 stylesheet (`frontend/css/**`) runs full. A message file runs full unless only
 one feature uses its messages. A file that other features' pages import must
 select those features or run full. A rule also names the features whose tests drive the
 file from another page, for example `coherence` for a change that refreshes other
-domains' cached pages. The nightly master CI runs
+domains' cached pages. A test module that other test modules import must select their
+tests too, or run full. The nightly master CI runs
 the full suite, so it catches a cross-feature regression that a pull request's
 affected run did not select. Every browser test must belong to a feature in
 `FEATURES`. Local `--affected` uses the same mapping.

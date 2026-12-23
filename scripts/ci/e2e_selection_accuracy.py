@@ -8,6 +8,8 @@ the **PRKS Full E2E Gate** runs on the same heads:
 - a gate failure whose failed tests the map would **not** have run is a
   *miss*: the map would have hidden it (or it is a flake the map did not
   select; the miss comment asks to check which);
+- a gate run that ran affected tests only is not compared, unless one of its
+  failures is a miss: a test that did not run cannot show one;
 - every compared run also counts how many tests the gate ran against how many
   the map would have run.
 
@@ -59,6 +61,7 @@ _REVIEW_GATE_JOB = "Review-aware CI"
 # It fails, with the summary job, when the head's Test Gate failed.
 _TEST_GATE_WAIT_JOB = "Wait for Test Gate"
 _DEFERRED = "held back, no tests ran"
+_PARTIAL = "not compared, the gate ran affected tests only"
 _UPLOAD_SLACK = dt.timedelta(minutes=2)
 _ROWS_SHOWN = 60
 
@@ -276,11 +279,14 @@ def compare(run: dict[str, Any], shadow: dict[str, Any] | None, failed: set[str]
         row["status"] = "failed, test IDs incomplete"
     else:
         row["status"] = "miss" if row["missed"] else "ok"
+    if row["gate_mode"] == "affected" and not row["missed"]:
+        # A test that the gate did not run cannot show a miss.
+        row["status"] = _PARTIAL
     return row
 
 
 def summary_comment(rows: list[dict[str, Any]], days: int, run_url: str) -> str:
-    compared = [r for r in rows if "map_mode" in r]
+    compared = [r for r in rows if "map_mode" in r and r["status"] != _PARTIAL]
     ran = sum(int(r["gate_tests"] or 0) for r in compared)
     would = sum(int(r["map_tests"] or 0) for r in compared)
     misses = [r for r in compared if r["missed"]]
@@ -290,14 +296,18 @@ def summary_comment(rows: list[dict[str, Any]], days: int, run_url: str) -> str:
         _SUMMARY_MARKER,
         f"### Last {days} days (updated by {run_url})",
         "",
-        f"- Gate runs on pull requests: {len(rows)}; with a coverage-map selection: {len(compared)} "
-        "(the rest have no shadow report, or none with a complete map)",
+        f"- Gate runs on pull requests: {len(rows)}; compared with a coverage-map selection: {len(compared)} "
+        "(the rest have no shadow report, none with a complete map, or are listed below as not compared)",
         f"- Tests selected (planned, not timed): the gate {ran}; the map {would}",
         f"- Gate runs with a failure the map would not have run: **{len(misses)}**",
         f"- Failed gate runs whose failed tests are not all known: {len(incomplete)}",
     ]
     if deferred:
         lines.append(f"- Gate runs that review threads or a failed Test Gate held back (no tests ran, not compared): {deferred}")
+    partial = sum(1 for r in rows if r.get("status") == _PARTIAL)
+    if partial:
+        lines.append(f"- Gate runs that ran affected tests only and showed no miss (not compared, because a test "
+                     f"that did not run cannot show one): {partial}")
     refused = sum(1 for r in rows if any(
         str(r.get(key)).startswith("shadow report not downloaded") for key in ("status", "shadow_status")))
     if refused:

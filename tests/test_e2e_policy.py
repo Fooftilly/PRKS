@@ -866,17 +866,18 @@ class AffectedMappingTests(unittest.TestCase):
 
     def test_domain_sync_files_map_to_feature_groups(self):
         pdf_features = ("pdf-annotations", "pdf-viewer", "passages", "notes", "journey", "postgres-library",
-                        "tiling", "tabs", "sync", "coherence")
+                        "processing", "work-detail", "tiling", "tabs", "sync", "coherence")
         cases = (
             ("backend/domain/research/concept_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
             ("backend/domain/organization/folder_rules.py", "folders",
-             ("folders", "browse", "modals", "work-create", "postgres-library", "journey", "offline", "coherence")),
+             ("folders", "browse", "modals", "work-create", "postgres-library", "processing", "journey", "sync",
+              "offline", "coherence")),
             ("backend/domain/people/person_rules.py", "people",
              ("people", "person-groups", "graph", "projects", "modals", "work-create", "tiling", "tabs", "coherence")),
             ("backend/domain/research/argument_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
             ("backend/domain/research/position_rules.py", "research-network-core", ("concepts", "positions", "arguments", "graph", "notes")),
             ("backend/domain/organization/playlist_rules.py", "playlists",
-             ("playlists", "tabs", "tiling", "sync", "browse", "coherence")),
+             ("playlists", "tabs", "tiling", "sync", "browse", "work-create", "coherence")),
             ("backend/domain/works/note_rules.py", "notes", ("notes", "tabs", "journey", "postgres-library")),
             ("backend/pdf/pdf_annotations.py", "pdf-annotations", pdf_features),
             ("backend/domain/annotations/rules.py", "pdf-annotations", pdf_features),
@@ -896,12 +897,21 @@ class AffectedMappingTests(unittest.TestCase):
     ROUTE_HUBS = frozenset({
         "frontend-app/src/main.ts", "frontend-app/src/App.vue", "frontend-app/src/route-surface/routes.ts",
     })
-    # The feature whose tests open the pages of a directory without its own rule.
+    # Scripts that call into every feature's globals.
+    GLOBAL_HUBS = frozenset({"frontend/js/app.js", "frontend/js/api.js", "frontend/js/ui.js"})
+    # The feature whose tests open pages that have no rule of one feature.
     PAGE_FEATURES = {
+        "frontend-app/src/features/create-forms/": "work-create",
         "frontend-app/src/features/folder-detail/": "folders",
+        "frontend-app/src/features/passages/": "passages",
+        "frontend-app/src/features/people/": "people",
         "frontend-app/src/features/settings/": "settings",
         "frontend-app/src/features/work/": "work-detail",
         "frontend-app/src/workspace-shell/": "tabs",
+        "frontend/js/components/people-groups.js": "people",
+        "frontend/js/components/works.js": "work-detail",
+        "frontend/js/work-metadata-editor.js": "work-detail",
+        "frontend/js/work-selection.js": "browse",
     }
 
     def _frontend_sources(self) -> dict[str, str]:
@@ -942,6 +952,59 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertGreater(checked, 500)
         self.assertEqual(missed, [])
 
+    def test_a_script_selects_the_features_of_every_file_that_uses_its_globals(self):
+        sources = self._frontend_sources()
+        owners: dict[str, set[str]] = {}
+        for path, text in sources.items():
+            if path.startswith("frontend/js/"):
+                for match in re.finditer(
+                        r"^(?:async )?function\s+(\w+)|\b(?:window|root|globalThis)\.(\w+)\s*=(?!=)", text, re.M):
+                    owners.setdefault(match[1] or match[2], set()).add(path)
+        missed = []
+        checked = 0
+        for user, text in sources.items():
+            if user in self.ROUTE_HUBS | self.GLOBAL_HUBS:
+                continue
+            for name in sorted(set(re.findall(r"\b(?:__)?(?:prks|PRKS)\w+", text))):
+                paths = owners.get(name, set())
+                if len(paths) == 1 and user not in paths:
+                    checked += 1
+                    path = next(iter(paths))
+                    if features := self._unselected(path, user):
+                        missed.append((path, user, name, sorted(features)))
+        self.assertGreater(checked, 500)
+        self.assertEqual(missed, [])
+
+    def test_an_e2e_module_selects_the_tests_of_every_module_that_imports_it(self):
+        directory = Path(_PROJECT_DIR, "tests", "e2e")
+        trees = {path.stem: ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                 for path in directory.glob("test_*.py")}
+        users: dict[str, set[str]] = {name: set() for name in trees}
+        for user, tree in trees.items():
+            for node in ast.walk(tree):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [node.module or "", *(alias.name for alias in node.names)]
+                for name in names:
+                    if (module := name.rsplit(".", 1)[-1]) in users and module != user:
+                        users[module].add(user)
+        self.assertIn("test_work_metadata_offline", users["test_offline"])
+        ids = self._discovered_ids()
+        for name in sorted(trees):
+            plan = policy.plan_ci_e2e([f"tests/e2e/{name}.py"])
+            if plan["mode"] == "full":
+                continue
+            reached, queue = set(), [name]
+            while queue:
+                new = users[queue.pop()] - reached
+                reached |= new
+                queue += new
+            selected = set(policy.select_features(ids, plan["features"]))
+            with self.subTest(name):
+                self.assertEqual({test for test in ids if test.split(".")[2] in reached} - selected, set())
+
     def _discovered_ids(self) -> list[str]:
         ids = []
         for path in sorted(Path(_PROJECT_DIR, "tests", "e2e").glob("test_*.py")):
@@ -962,9 +1025,9 @@ class AffectedMappingTests(unittest.TestCase):
              f"{research}.test_clear_search_across_indexes_targets_current_input"),
             ("frontend-app/src/features/arguments/ArgumentsIndexRoute.vue",
              f"{research}.test_clear_search_across_indexes_targets_current_input"),
-            ("frontend/js/work-role-editor.js", f"{graph}.test_real_role_ui_author_and_reviewer_boundaries"),
-            ("frontend/js/work-role-editor.js", f"{coherence}.test_author_role_changes_invalidate_arguments"),
-            ("frontend/js/work-tag-editor.js", journey),
+            ("frontend/js/work-role-state.js", f"{graph}.test_real_role_ui_author_and_reviewer_boundaries"),
+            ("frontend/js/work-role-state.js", f"{coherence}.test_author_role_changes_invalidate_arguments"),
+            ("frontend/js/work-tag-state.js", journey),
             ("frontend-app/src/features/search/SearchRoute.vue", journey),
             ("frontend/js/folder-state.js", journey),
             ("frontend/js/components/playlists.js",
@@ -980,10 +1043,13 @@ class AffectedMappingTests(unittest.TestCase):
                 self.assertEqual(plan["mode"], "affected")
                 self.assertIn(test, policy.select_features(ids, plan["features"]))
 
-    def test_the_work_page_host_runs_full(self):
-        for name in ("WorkMainSurface.vue", "WorkDetailRoute.vue", "detail-lifecycle.ts", "main-surface.ts"):
-            with self.subTest(name):
-                path = f"frontend-app/src/features/work/{name}"
+    def test_the_work_page_host_its_editors_and_the_tiling_runtime_run_full(self):
+        work = "frontend-app/src/features/work"
+        for path in (f"{work}/WorkMainSurface.vue", f"{work}/WorkDetailRoute.vue", f"{work}/detail-lifecycle.ts",
+                     f"{work}/main-surface.ts", "frontend/js/work-role-editor.js", "frontend/js/work-source-editor.js",
+                     "frontend/js/work-tag-editor.js", "frontend/js/workspace-tiling.js", "frontend/js/workspace-tree.js",
+                     "frontend/js/workspace-split.js"):
+            with self.subTest(path):
                 self.assertTrue(Path(_PROJECT_DIR, path).is_file())
                 self.assertEqual(policy.plan_ci_e2e([path])["mode"], "full")
 

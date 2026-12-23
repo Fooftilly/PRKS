@@ -74,6 +74,8 @@ Daily, `.github/workflows/e2e-selection-accuracy.yml` (advisory) runs `scripts/c
 
 A gate run that review-aware CI or a failed Test Gate held back ran no tests. The report counts it on its own line and does not compare it.
 
+A gate run in affected mode runs only part of the suite, so a run without a miss proves nothing about the tests it left out. The report counts such a run on its own line and does not compare it. A test that fails there and that the map would not have run still counts as a miss. The report does not check the gate's own affected selection: only a full run, such as the nightly one, can show a test that this selection missed.
+
 What limits the selection (measured in December 2026 on 99 pull request heads against a map of the same week): 41% of the executed `frontend/js` lines, 51% of the executed Python lines and 23% of the executed Vue and TypeScript lines run in at least 95% of the tests. They run when the server imports its modules (route tables, definitions) or when the shell mounts (components that every page mounts). A pull request that changes such a line selects nearly every test: of the 33 heads with a subset selection, 27 selected 931 of 949 tests and the other 6 selected 669. A newer map does not change this. A narrower selection would need the recorder to tell load-time lines from the lines a test's own actions run, and a rule for a changed load-time line.
 
 The gate does not read the map. It is evidence for deciding whether it should. Not measured: vendored scripts, CSS and HTML, service and web workers, and app-side reloads no test call started.
