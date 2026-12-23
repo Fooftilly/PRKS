@@ -118,20 +118,22 @@ watch(writing, () => {
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
-function fitEditorToFrame() {
+const findView = ref<InstanceType<typeof WorkNotesFind> | null>(null)
+function fitEditor() {
   const cm = notesCodeMirror()
   if (!cm) return
   cm.refresh()
-  if (!frame.value) return
+  // While Find shows a match, the match owns the scroll, not the caret.
+  if (findView.value?.center() || !frame.value) return
   // A margin larger than the room left around the caret line would push the caret out instead.
   const caret = cm.cursorCoords(null, 'local')
   cm.scrollIntoView(null, Math.max(0, Math.min(16, (cm.getScrollInfo().clientHeight - (caret.bottom - caret.top)) / 2)))
 }
 // The mobile keyboard changes the frame, not the workspace size.
-watch(() => frame.value?.height, fitEditorToFrame, { flush: 'post' })
-// A notice that appears above the editor shrinks it inside an unchanged frame.
+watch(() => frame.value?.height, fitEditor, { flush: 'post' })
+// A notice or the Find panel above the editor resizes it inside an unchanged frame.
 const editorWrap = ref<HTMLElement | null>(null)
-useResizeObserver(computed(() => frame.value ? editorWrap.value : null), fitEditorToFrame)
+useResizeObserver(computed(() => frame.value || finding.value ? editorWrap.value : null), fitEditor)
 
 // Markdown Preview scrolls on its own, so it keeps the text position at its top the same
 // way. Single line breaks, list items and sublists all rewrap differently, so the anchor is
@@ -330,7 +332,7 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
-    <WorkNotesFind v-if="finding" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
+    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
     <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <textarea
         ref="field"

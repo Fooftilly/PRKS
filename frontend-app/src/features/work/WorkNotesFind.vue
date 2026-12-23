@@ -30,15 +30,17 @@ const position = computed(() => count.value
 let marker: { clear(): void } | undefined
 let changed = false
 let destination: ReturnType<typeof cm.posFromIndex> | undefined
-let observer: ResizeObserver | undefined
 let pane: HTMLElement | null = null
 
-function center() {
-  if (!marker || changed || !count.value) return
+function center(): boolean {
+  if (!marker || changed || !count.value) return false
   const pos = cm.posFromIndex(matches.value[index.value])
   const box = cm.charCoords(pos, 'local')
   cm.scrollTo(null, (box.top + box.bottom - cm.getScrollInfo().clientHeight) / 2)
+  return true
 }
+
+defineExpose({ center })
 
 function showMatch() {
   marker?.clear()
@@ -122,15 +124,9 @@ onMounted(() => {
   cm.refresh()
   const initial = props.browseFirst && browsing.value ? outline : field
   initial.value?.focus({ preventScroll: true })
-  if (typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver(center)
-    const wrap = pane?.querySelector('.CodeMirror')
-    if (wrap) observer.observe(wrap)
-  }
 })
 
 onBeforeUnmount(() => {
-  observer?.disconnect()
   cm.off('change', invalidate)
   marker?.clear()
   marker = undefined
