@@ -54,6 +54,7 @@ interface NotesCodeMirror {
   scrollTo(x: number | null, y: number): void
   changeGeneration(): number
   getCursor(): { line: number; ch: number }
+  hasFocus(): boolean
 }
 
 function caretInView(cm: NotesCodeMirror): boolean {
@@ -124,7 +125,8 @@ function fitEditor() {
   if (!cm) return
   cm.refresh()
   // While Find shows a match, the match owns the scroll, not the caret.
-  if (findView.value?.center() || !frame.value) return
+  // Away from the editor the reading position stays, as Find restores it on close.
+  if (findView.value?.center() || !frame.value || !cm.hasFocus()) return
   // A margin larger than the room left around the caret line would push the caret out instead.
   const caret = cm.cursorCoords(null, 'local')
   cm.scrollIntoView(null, Math.max(0, Math.min(16, (cm.getScrollInfo().clientHeight - (caret.bottom - caret.top)) / 2)))

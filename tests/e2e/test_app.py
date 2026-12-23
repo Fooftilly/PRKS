@@ -4904,6 +4904,37 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self._set_visible_height(page, 380)
         page.wait_for_function(match_shown)
 
+    def test_closing_find_above_the_keyboard_restores_the_reading_position(self):
+        _server, page, _collector = self._touch_work_page()
+        page.set_viewport_size({"width": 390, "height": 844})
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").wait_for()
+        page.evaluate("""() => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            cm.setValue(Array.from({length: 150}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
+            cm.setCursor(0, 0);
+        }""")
+        scroll_top = """() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+            resolve(document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.getScrollInfo().top))))"""
+        toggle = page.locator("[data-notes-find-open]")
+        for close in ("Escape", "Close"):
+            with self.subTest(close=close):
+                page.evaluate("""() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.scrollTo(null, 1000)""")
+                self.assertEqual(page.evaluate(scroll_top), 1000)
+                toggle.tap()
+                field = page.locator("[data-notes-find] input")
+                field.tap()
+                self._set_visible_height(page, 420)
+                if close == "Escape":
+                    field.press("Escape")
+                else:
+                    toggle.tap()
+                page.locator("[data-notes-find]").wait_for(state="detached")
+                self.assertEqual(page.evaluate(scroll_top), 1000)
+                self._set_visible_height(page, 380)
+                self.assertEqual(page.evaluate(scroll_top), 1000)
+
     def _set_visible_height(self, page, height):
         page.evaluate("""height => {
             const v = window.visualViewport;
