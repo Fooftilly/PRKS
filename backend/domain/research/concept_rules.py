@@ -95,8 +95,10 @@ def validate_field(op: dict[str, Any]) -> None:
     if (not isinstance(payload["field"], str) or payload["field"] not in FIELD_SET
             or not isinstance(payload["value"], str)):
         raise ValueError("INVALID_ENVELOPE")
-    if len(payload["value"]) > research_rules.CONCEPT_DEFINITION_MAX:
-        raise ValueError("INVALID_ENVELOPE")
+    try:
+        research_rules._optional_markdown(payload["value"], max_len=research_rules.CONCEPT_DEFINITION_MAX)
+    except ResearchError:
+        raise ValueError("INVALID_ENVELOPE") from None
     if op["base_revision"] is None:
         raise ValueError("INVALID_BASE_REVISION")
 

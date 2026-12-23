@@ -190,6 +190,24 @@ class FieldLimitsTests(unittest.TestCase):
                   if (refusal is None) != c[3]]
         self.assertEqual(differ, [])
 
+    def test_a_concept_definition_edit_follows_the_domain_rule(self):
+        def domain_accepts(value):
+            try:
+                research_rules._optional_markdown(value, max_len=research_rules.CONCEPT_DEFINITION_MAX)
+            except research_rules.ResearchError:
+                return False
+            return True
+
+        _, validate, envelope = set_field(concept_rules.validate_field, "SET_CONCEPT_FIELD", "C")
+        texts = values(research_rules.CONCEPT_DEFINITION_MAX, "chars")
+        texts += [f"a{chr(code)}b" for code in (*range(0x20), 0x7f)]
+        ops = [envelope("description", text) for text in texts]
+        expected = [domain_accepts(text) for text in texts]
+        self.assertIn(False, expected)
+        self.assertEqual([server_accepts(validate, op) for op in ops], expected)
+        self.assertEqual([refusal is None for refusal in store_refusals(
+            [["SET_CONCEPT_FIELD", op["payload"]] for op in ops])], expected)
+
     def test_the_store_holds_the_server_limits(self):
         def rule(limit, unit, read, required=False, plain=False):
             return {"max": limit, "unit": unit, "read": read, "required": required, "plain": plain}
@@ -209,7 +227,7 @@ class FieldLimitsTests(unittest.TestCase):
             "tag": {"name": rule(tag_rules.MAX_NAME_BYTES, "bytes", "strip", required=True)},
             "concept": {"name": rule(research_rules.CONCEPT_NAME_MAX, "chars", "nfc-words", True, True),
                         "description": rule(research_rules.CONCEPT_DEFINITION_MAX, "chars", "raw", plain=True)},
-            "concept-field": {"description": rule(research_rules.CONCEPT_DEFINITION_MAX, "chars", "raw")},
+            "concept-field": {"description": rule(research_rules.CONCEPT_DEFINITION_MAX, "chars", "raw", plain=True)},
             "position": {"name": rule(research_rules.POSITION_NAME_MAX, "chars", "words", True, True),
                          "description": rule(research_rules.POSITION_DESCRIPTION_MAX, "chars", "raw", plain=True)},
             "argument": {"name": rule(research_rules.ARGUMENT_NAME_MAX, "chars", "words", True, True),
