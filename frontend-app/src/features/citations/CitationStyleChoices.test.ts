@@ -9,12 +9,18 @@ afterEach(resetImportedStylesForTests)
 const props = { id: 'meta-citation-style', work: true, label: 'Citation style', value: '' }
 
 describe('Citation style choices', () => {
-  it('offers each shipped style with its full name and keeps inheritance distinct from an explicit choice', async () => {
-    const view = mount(CitationStyleChoices, { props })
+  it('names each shipped style by its visible text, describes it by its full name, and keeps inheritance distinct from an explicit choice', async () => {
+    const view = mount(CitationStyleChoices, { props, attachTo: document.body })
     expect(view.get('input:checked').attributes('value')).toBe('')
     expect(view.findAll('.citation-grid input')).toHaveLength(CITATION_STYLES.length)
     for (const style of CITATION_STYLES) {
-      expect(view.get(`input[value="${style.id}"]`).attributes('aria-label')).toBe(style.label)
+      const input = view.get(`input[value="${style.id}"]`)
+      expect(input.attributes('aria-label')).toBeUndefined()
+      const shown = input.element.closest('label')!.textContent!.trim()
+      expect(shown).toBe(input.element.nextElementSibling?.textContent)
+      const described = input.attributes('aria-describedby')
+      if (shown === style.label) expect(described).toBeUndefined()
+      else expect(document.getElementById(described!)?.textContent).toBe(style.label)
     }
     await view.get('input[value="apa"]').setValue()
     await view.setProps({ value: 'apa' })
