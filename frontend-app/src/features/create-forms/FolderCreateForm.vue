@@ -76,7 +76,7 @@ function applyChrome(): void {
 
 function renderParents(): void {
   parentRows.value = parentOptions(folders, fieldValue('folder-parent-search'), folder =>
-    String(folder.title || t('createForms.folder.fallbackName')),
+    String(folder.title || t('createForms.folder.fallbackName')), { pickedId: fieldValue('folder-parent-id') },
   )
   showParent()
   markComboboxRendered('folder-parent-search', nextTick())
