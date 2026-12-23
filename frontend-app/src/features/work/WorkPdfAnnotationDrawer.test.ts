@@ -7,6 +7,7 @@ import { installLocaleReactivity } from '../../i18n/vue'
 import ModalHost from '../../modal/ModalHost.vue'
 import splitSource from '../../../../frontend/js/workspace-split.js?raw'
 import runtimeSource from '../../../../frontend/js/pdf-work-runtime.js?raw'
+import '../../../../frontend/js/research-links.js'
 import WorkPdfAnnotationDrawer from './WorkPdfAnnotationDrawer.vue'
 
 const state = {
@@ -90,10 +91,16 @@ describe('annotation drawer', () => {
     const drawer = wrapper.get('[data-prks-role="pdf-annotation-drawer"]')
     expect(drawer.attributes('data-prks-list-published')).toBe('true')
     expect(wrapper.get('.annotation-row').attributes('data-selected')).toBe('true')
+    expect(wrapper.get('.annotation-row').attributes('aria-current')).toBe('true')
+    expect(wrapper.get('.annotation-row__copy-link').classes()).toContain('prks-btn--compact')
     expect(wrapper.get('.annotation-row__metadata').text()).toContain('Topic')
     expect(wrapper.get('.annotation-row__edit-comment').text()).toBe('Edit/Add comment')
     expect(wrapper.get('.annotation-row__delete').text()).toBe('Delete')
     expect(wrapper.get('.annotation-row__copy-link').attributes('aria-live')).toBe('polite')
+    await wrapper.get('.annotation-row__jump').trigger('keydown', { key: 'Enter' })
+    expect(jumps).toHaveLength(0)
+    await wrapper.get('.annotation-row').trigger('keydown', { key: 'Enter' })
+    expect(jumps.splice(0)).toEqual([{ id: 'ann-a', epoch: 1, viewerToken: 4, generation: 3 }])
     await wrapper.get('.annotation-row__jump').trigger('click')
     expect(jumps).toEqual([{ id: 'ann-a', epoch: 1, viewerToken: 4, generation: 3 }])
   })
@@ -120,6 +127,7 @@ describe('annotation drawer', () => {
     const button = wrapper.get('.annotation-row__copy-link')
     await button.trigger('click')
     await nextTick()
+    expect(button.classes().includes('prks-btn--compact')).toBe(ok)
     expect(button.text()).toBe(label)
     runtime.setPreference('de')
     await nextTick()
@@ -162,6 +170,131 @@ describe('annotation drawer', () => {
     await wrapper.setProps({ state: view })
     expect(wrapper.findAll('.annotation-row__copy-link').map((button) => button.text()))
       .toEqual(['Copy link', 'Copy link'])
+  })
+
+  it('finds rendered annotation fields and keeps jumps tied to the original item', async () => {
+    const onJump = vi.fn()
+    const onClose = vi.fn()
+    const items = [
+      ...state.items,
+      { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'River', metadataLabels: ['Tides', 'Straße'] },
+    ]
+    const wrapper = mount(WorkPdfAnnotationDrawer, {
+      props: {
+        state: { ...state, items }, tabId: 'tab-a', onJump, onClose,
+        onEdit: () => {}, onDelete: () => {}, onCopy: async () => true,
+      },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    const find = () => wrapper.get('button[title="Find annotations"]')
+    await find().trigger('click')
+    await nextTick()
+    const field = wrapper.get('input[type="search"]')
+    expect(document.activeElement).toBe(field.element)
+    expect(field.attributes('id')).toBe('prks-pdf-find-annotations-tab-a')
+    for (const term of ['Page 9', '  MARsh ', 'river', 'TIDES', 'strasse']) {
+      await field.setValue(term)
+      expect(wrapper.get('[role="status"]').text()).toBe('1 of 2 matching')
+      expect(wrapper.get('.annotation-row').attributes('data-ann-id')).toBe('ann-b')
+    }
+    await field.trigger('keydown', { key: 'Enter' })
+    expect(document.activeElement).toBe(wrapper.get('.annotation-row__page-jump').element)
+    expect(onJump).not.toHaveBeenCalled()
+    await wrapper.get('.annotation-row__jump').trigger('click')
+    expect(onJump).toHaveBeenCalledWith('ann-b', { generation: 3, epoch: 1, viewerToken: 4 })
+    await field.setValue('ann-a')
+    expect(wrapper.get('.pdf-annotation-drawer__empty').text()).toBe('No results found')
+    await field.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.findAll('.annotation-row')).toHaveLength(2)
+    await field.trigger('keydown', { key: 'Escape' })
+    await nextTick()
+    expect(document.activeElement).toBe(find().element)
+    expect(onClose).not.toHaveBeenCalled()
+    await find().trigger('click')
+    await nextTick()
+    await wrapper.get('input').setValue('Tides')
+    await wrapper.setProps({ state: { ...state, items, viewerToken: 5 } })
+    await nextTick()
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.findAll('.annotation-row')).toHaveLength(2)
+    expect(document.activeElement).toBe(find().element)
+  })
+
+  it('returns focus to Find when a refreshed annotation stops matching', async () => {
+    const items = [
+      ...state.items,
+      { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'Heron count' },
+    ]
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    const wrapper = mount(WorkPdfAnnotationDrawer, {
+      props: {
+        state: { ...state, items }, tabId: 'tab-a', onJump: () => {}, onClose: () => {},
+        onEdit: () => {}, onDelete: () => {}, onCopy: async () => true,
+      },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    try {
+      await wrapper.get('button[title="Find annotations"]').trigger('click')
+      await nextTick()
+      const field = wrapper.get('input[type="search"]')
+      await field.setValue('heron')
+      await field.trigger('keydown', { key: 'Enter' })
+      expect(document.activeElement).toBe(wrapper.get('.annotation-row__page-jump').element)
+      const edited = (comment: string) => items.map(item => item.id === 'ann-b' ? { ...item, comment } : item)
+      await wrapper.setProps({ state: { ...state, items: edited('Egret count') } })
+      await nextTick()
+      expect(wrapper.find('.annotation-row').exists()).toBe(false)
+      expect(document.activeElement).toBe(field.element)
+
+      await wrapper.setProps({ state: { ...state, items: edited('Heron count') } })
+      await field.trigger('keydown', { key: 'Enter' })
+      outside.focus()
+      await wrapper.setProps({ state: { ...state, items: edited('Egret count') } })
+      await nextTick()
+      expect(document.activeElement).toBe(outside)
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('moves focus to Close when a refresh leaves one annotation and removes Find', async () => {
+    const items = [
+      ...state.items,
+      { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'Heron count' },
+    ]
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    const wrapper = mount(WorkPdfAnnotationDrawer, {
+      props: {
+        state: { ...state, items }, tabId: 'tab-a', onJump: () => {}, onClose: () => {},
+        onEdit: () => {}, onDelete: () => {}, onCopy: async () => true,
+      },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    try {
+      const find = () => wrapper.find('button[title="Find annotations"]')
+      await find().trigger('click')
+      await nextTick()
+      await wrapper.get('input[type="search"]').trigger('keydown', { key: 'Escape' })
+      await nextTick()
+      expect(document.activeElement).toBe(find().element)
+      await wrapper.setProps({ state: { ...state, items: [items[0]!] } })
+      await nextTick()
+      expect(find().exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.get('button[title="Close"]').element)
+
+      await wrapper.setProps({ state: { ...state, items } })
+      outside.focus()
+      await wrapper.setProps({ state: { ...state, items: [items[0]!] } })
+      await nextTick()
+      expect(document.activeElement).toBe(outside)
+    } finally {
+      outside.remove()
+    }
   })
 
   it('pins and resizes through the open generation', async () => {

@@ -8059,6 +8059,23 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex-shrink: 0;
 }
 
+.pdf-annotation-drawer__header .prks-name-filter {
+    flex: 1 1 6rem;
+    min-width: 0;
+}
+
+.pdf-annotation-drawer__header .prks-input {
+    width: 100%;
+    min-width: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .pdf-annotation-drawer__header .prks-input {
+        min-height: 44px;
+        font-size: max(16px, var(--text-sm));
+    }
+}
+
 .pdf-annotation-drawer__resize {
     position: absolute;
     top: 0;
@@ -8124,6 +8141,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .annotation-row__metadata span {
+    overflow-wrap: anywhere;
     font-size: 0.65rem;
     color: var(--text-secondary);
     border: 1px solid var(--border);
@@ -8131,7 +8149,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .annotation-row[data-selected="true"] {
-    border-color: var(--accent);
+    background: var(--surface-selected);
 }
 
 .document-view--work [data-prks-role="pdf-annotation-popup-host"] {
@@ -8240,14 +8258,11 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex-direction: column;
     width: 100%;
     text-align: left;
-    padding: 10px 10px 10px 12px;
-    margin: 0 0 6px 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-muted);
+    padding: var(--space-xs) var(--space-sm) var(--space-sm);
+    border-top: 1px solid var(--border);
+    background: var(--surface);
     color: inherit;
     font-family: var(--font-family);
-    cursor: pointer;
     transition: var(--transition);
 }
 
@@ -8268,7 +8283,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .annotation-row__page-jump {
-    flex: 1 1 auto;
+    flex: 1 1 44px;
+    overflow-wrap: anywhere;
     min-width: 44px;
     min-height: var(--control-height-md);
     color: var(--text-secondary);
@@ -8326,12 +8342,14 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-size: var(--text-sm);
     line-height: 1.4;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
-.annotation-row:hover,
+.annotation-row:not([data-selected="true"]):hover {
+    background: var(--surface-muted);
+}
+
 .annotation-row:focus-visible {
-    background: var(--surface);
-    border-color: var(--accent);
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
 }
@@ -9249,6 +9267,46 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
         padding: 8px 6px;
     }
 }
+
+/* New File shares the status widget with narrower metadata editors. */
+#work-modal .prks-work-upload-status-field {
+    margin-top: var(--space-sm);
+}
+#work-modal .prks-segmented--status .prks-segmented__btn {
+    padding: var(--space-xs);
+    gap: var(--space-xs);
+    font-size: var(--text-xs);
+    line-height: var(--line-compact);
+    hyphens: none;
+}
+#work-modal .prks-segmented--status .prks-segmented__btn-icon {
+    flex: none;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    #work-modal .prks-segmented--status .prks-segmented__btn {
+        min-height: 44px;
+    }
+}
+@container prks-status-seg (max-width: 34rem) {
+    #work-modal .prks-segmented--status .prks-segmented__btn {
+        flex-direction: column;
+        padding: var(--space-xs) 2px;
+    }
+}
+@container prks-status-seg (max-width: 28rem) {
+    #work-modal .prks-segmented--status {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: var(--space-xs);
+    }
+    #work-modal .prks-segmented--status .prks-segmented__btn {
+        grid-column: span 2;
+    }
+    #work-modal .prks-segmented--status .prks-segmented__btn:nth-child(n + 4) {
+        grid-column: span 3;
+        flex-direction: row;
+    }
+}
+
 .prks-segmented {
     display: flex;
     flex-wrap: wrap;
@@ -10805,10 +10863,32 @@ textarea[data-prks-autosize="1"] {
     color: var(--accent-text);
 }
 
-/* Right panel edit card: status control is icon-only to fit narrow panel width */
+.work-meta-editor__progress {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-xs) var(--space-sm);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+}
+
+.work-meta-editor__progress span {
+    margin-inline-start: auto;
+    color: var(--text-secondary);
+}
+
+.doc-meta-card--editing .prks-work-upload-status-field { margin-top: 0; }
+
 .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn {
+    min-height: var(--control-height-md);
     gap: 0;
     padding-inline: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn {
+        min-height: 44px;
+    }
 }
 
 .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-label {
@@ -10817,7 +10897,7 @@ textarea[data-prks-autosize="1"] {
 
 .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-icon .prks-icon,
 .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-icon .prks-icon svg {
-    --prks-icon-size: 14px;
+    --prks-icon-size: var(--icon-lg);
 }
 
 .work-details-metadata summary,
@@ -12235,6 +12315,21 @@ textarea[data-prks-autosize="1"] {
     transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
+/* Wait for Lucide so an unavailable icon still leaves a usable text action. */
+.document-view--work .work-notes-toggle-btn:not(:has(svg)) {
+    width: auto;
+    padding-inline: var(--space-sm);
+}
+
+.document-view--work .work-notes-toggle-btn:has(svg) .work-notes-toggle-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .document-view--work .work-notes-toggle-btn__icon {
     display: flex;
     align-items: center;
@@ -12568,6 +12663,55 @@ textarea[data-prks-autosize="1"] {
     max-width: 100%;
 }
 
+/* Keep both layout controls anchored while save feedback changes. */
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 0 var(--space-xs);
+    height: auto;
+    padding-inline: var(--space-sm) var(--space-xs);
+    overflow-wrap: anywhere;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header-actions {
+    display: contents;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-toggle-btn {
+    grid-area: 1 / 4;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-notes-focus {
+    grid-column: 3;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status--saved {
+    grid-area: 1 / 2;
+    max-width: 7rem;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status__label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status:not(.work-annotation-sync-status--saved),
+.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:not(:empty) {
+    grid-column: 1 / -1;
+    max-width: 100%;
+    padding-bottom: var(--space-xs);
+}
+
+.work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:empty {
+    display: none;
+}
+
+.work-notes-pane .work-notes-toggle-btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
 /* Preserve the PDF viewport and editor instance while the user writes. */
 .document-view--work .work-workspace--notes-collapsed .work-notes-focus,
 .document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-split-handle {
@@ -12576,7 +12720,7 @@ textarea[data-prks-autosize="1"] {
 .document-view--work .work-workspace:has(.work-notes-focus[data-writing="true"]) .work-pdf-pane {
     visibility: hidden;
 }
-.document-view--work .work-workspace:not(.work-workspace--notes-collapsed):has(.work-notes-focus[data-writing="true"]) .work-notes-pane {
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed):has(.work-notes-focus[data-writing="true"]) .work-notes-pane:not([data-notes-keyboard]) {
     position: absolute;
     inset: 0;
     z-index: 6;
@@ -12590,11 +12734,6 @@ textarea[data-prks-autosize="1"] {
 .document-view--work .work-notes-focus[data-writing="true"] {
     color: var(--accent-text);
     background: var(--surface-inset);
-}
-
-/* Collapsed: keep splitter visible and draggable; notes column stays same width, header-only height. */
-.document-view--work:has(.work-workspace--side) .work-workspace--notes-collapsed .work-split-handle {
-    display: flex !important;
 }
 
 /* Collapsed side strip: narrow column; expand control on top, vertical label below. */
@@ -12618,9 +12757,9 @@ textarea[data-prks-autosize="1"] {
     flex: 1 1 auto;
     flex-direction: column-reverse;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: flex-end;
     gap: var(--space-xs);
-    padding: var(--space-xs) 2px var(--space-sm);
+    padding: var(--space-xs) 0 var(--space-sm);
     box-sizing: border-box;
     height: auto;
     min-height: 0;
@@ -12632,8 +12771,41 @@ textarea[data-prks-autosize="1"] {
 .document-view--work:has(.work-workspace--side) .work-workspace--notes-collapsed .work-notes-pane-header-actions {
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: var(--space-sm);
     max-width: 100%;
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.work-workspace--side.work-workspace--notes-collapsed .work-annotation-sync-status__label {
+    writing-mode: vertical-rl;
+    display: block;
+    max-height: min(15rem, 32vh);
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+
+.work-workspace--side.work-workspace--notes-collapsed .work-annotation-sync-status__label::before {
+    display: inline-block;
+    margin-inline-end: var(--space-xs);
+    vertical-align: middle;
+}
+
+/* Keep the conflict summary in the rail. Expand for the full resolution controls. */
+.work-workspace--side.work-workspace--notes-collapsed .work-annotation-sync-status__conflict {
+    display: none;
+}
+
+.work-workspace--side.work-workspace--notes-collapsed .work-notes-toggle-btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+@media (any-pointer: coarse) {
+    .work-workspace--side.work-workspace--notes-collapsed .work-notes-pane {
+        --control-height-md: 46px;
+        --control-height-sm: 44px;
+    }
 }
 
 .document-view--work:has(.work-workspace--side) .work-workspace--notes-collapsed .work-editor-status {
@@ -12990,6 +13162,84 @@ button.tag-add-shell__icon:focus-visible {
 
 .tag-add-shell__input::placeholder {
     color: var(--text-tertiary);
+}
+
+.prks-panel-tag-picker .tag-add-shell__field {
+    min-height: var(--control-height-md);
+    padding-inline: var(--space-sm);
+}
+
+#panel-content .prks-panel-tag-picker .tag-add-shell__input {
+    min-height: var(--control-height-md);
+    padding: 0;
+    border: none;
+    background: transparent;
+    scroll-margin-bottom: 7rem;
+}
+
+.prks-panel-tag-picker .tag-add-shell__clear {
+    width: var(--control-height-md);
+    height: var(--control-height-md);
+    margin-inline-end: calc(-1 * var(--space-sm));
+}
+
+.prks-panel-tag-picker .tag-add-shell__input:is(:placeholder-shown, :disabled) + .tag-add-shell__clear {
+    display: none;
+}
+
+.prks-panel-tag-picker .combobox-results.combobox-results--tag-panel.is-open {
+    /* Five single-line rows and the top rule. Longer names still wrap. */
+    max-height: calc(5 * var(--prks-tag-row) + 1px);
+}
+
+.prks-panel-tag-picker {
+    --prks-tag-row: var(--control-height-md);
+}
+
+.prks-panel-tag-picker .combobox-results .result-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-sm);
+    min-height: var(--prks-tag-row);
+    line-height: var(--line-compact);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.prks-panel-tag-picker .combobox-results .result-item[aria-disabled="true"] {
+    cursor: default;
+    color: var(--text-secondary);
+    background: var(--surface-muted);
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-panel-tag-picker {
+        --prks-tag-row: 44px;
+    }
+
+    .prks-panel-tag-picker .tag-add-shell__field,
+    #panel-content .prks-panel-tag-picker .tag-add-shell__input {
+        min-height: 44px;
+    }
+
+    #panel-content .prks-panel-tag-picker .tag-add-shell__input {
+        font-size: max(1rem, 16px);
+    }
+
+    .prks-panel-tag-picker .tag-add-shell__clear {
+        width: 44px;
+        height: 44px;
+    }
+}
+
+.prks-panel-tag-picker .result-item .prks-icon { flex: none; }
+.prks-panel-tag-picker .prks-tag-enter {
+    margin-inline-start: auto;
+    color: var(--text-secondary);
+}
+.prks-panel-tag-picker .combobox-results:has(.result-item--active) .prks-tag-enter {
+    visibility: hidden;
 }
 
 .tag-add-shell__clear[hidden] {
@@ -14523,6 +14773,183 @@ a.prks-project-link__title:focus-visible {
     border-top: 1px solid var(--border);
     border-radius: 0;
     flex-shrink: 0;
+}
+
+/* Align all fourteen actions in the same order as the editor's shortcuts.
+ * A narrow sidecar keeps two rows instead of orphaning Help on a third. */
+.work-notes-editor-wrap {
+    container: notes-tools / inline-size;
+}
+
+.document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(32px, 1fr));
+    padding: 0;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+}
+
+.work-notes-editor-wrap .editor-toolbar:not(.fullscreen) .separator {
+    display: none;
+}
+
+.document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) button {
+    width: 100%;
+    height: var(--control-height-md);
+    padding: 0;
+}
+
+.work-notes-editor-wrap .editor-toolbar button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+@container notes-tools (min-width: 504px) {
+    .document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
+        grid-template-columns: repeat(14, minmax(36px, 44px));
+    }
+}
+
+@media (any-pointer: coarse) {
+    .document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) button {
+        height: 44px;
+    }
+}
+
+@container notes-tools (max-width: 320px) {
+    .document-view--work .work-notes-editor-wrap .editor-statusbar {
+        display: none;
+    }
+}
+
+/* Tiles isolate their children, so raise the active tile above the ribbon too. */
+.prks-tile:has(.work-notes-pane[data-notes-keyboard], .work-notes-pane .CodeMirror-fullscreen) {
+    position: relative;
+    z-index: var(--z-overlay);
+}
+
+/* Fit the active editor above the keyboard while keeping the PDF mounted. */
+.document-view--work .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane[data-notes-keyboard] {
+    position: fixed;
+    inset: var(--notes-top) 0 auto;
+    z-index: var(--z-overlay);
+    width: auto;
+    height: var(--notes-height);
+    max-height: none;
+    min-height: 0;
+    border: 0;
+}
+
+/* Above the keyboard the header keeps one row: save cues sit beside the title, shortened. */
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-pane-header {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-editor-status:not(:empty),
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status:not(.work-annotation-sync-status--saved) {
+    grid-area: 1 / 2;
+    align-self: center;
+    justify-self: end;
+    max-width: 100%;
+    padding-bottom: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status:not(.work-annotation-sync-status--saved) {
+    grid-column: 3;
+    max-width: 7rem;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status__label {
+    white-space: nowrap;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-dismiss {
+    grid-column: 4;
+}
+
+.work-workspace .work-notes-pane[data-notes-keyboard] .work-notes-toggle-btn:not(.work-notes-dismiss) {
+    grid-column: 5;
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .CodeMirror {
+    padding-block: var(--space-xs);
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-recovery-notice__message {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The saved badge refers to PDF annotations. Keep warnings visible, but
+ * avoid showing a saved badge alongside an unfinished note. */
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-annotation-sync-status--saved,
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-statusbar {
+    display: none;
+}
+
+/* Resolution rows and draft review wait for Hide keyboard so typing keeps its room.
+ * The Conflict cue and the unprotected warning stay. */
+.document-view--work .work-notes-pane[data-notes-keyboard] :is(.work-annotation-sync-status__conflict, .editor-recovery-notice__row),
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-recovery-notice:not(:has([data-prks-role="editor-recovery-unprotected"])) {
+    display: none;
+}
+
+/* EasyMDE sets its minHeight inline on the scroller; above the keyboard it must shrink to the frame. */
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .CodeMirror-scroll {
+    min-height: 0 !important;
+}
+
+@media (any-pointer: coarse) {
+    .document-view--work .work-notes-editor-wrap .CodeMirror { font-size: max(1rem, 16px); }
+}
+
+/* EasyMDE normally pins fullscreen controls and both columns to the
+ * layout viewport. Keep them inside the smaller writing area instead. */
+.work-notes-pane[data-notes-keyboard] .EasyMDEContainer:has(.CodeMirror-fullscreen) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.work-notes-pane[data-notes-keyboard] .EasyMDEContainer:has(.editor-preview-active-side) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.work-notes-pane[data-notes-keyboard] .EasyMDEContainer :is(.CodeMirror-fullscreen, .editor-preview-active-side) {
+    position: relative !important;
+    inset: auto;
+    width: auto !important;
+    min-width: 0;
+}
+
+.work-notes-pane[data-notes-keyboard] .editor-toolbar .separator,
+.work-notes-pane[data-notes-keyboard] .editor-toolbar.fullscreen::before,
+.work-notes-pane[data-notes-keyboard] .editor-toolbar.fullscreen::after {
+    display: none;
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .work-notes-editor-wrap .editor-toolbar {
+    position: static;
+    height: auto;
+    padding: 0;
+    overflow-x: auto;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    order: 1;
+    display: flex;
+    flex-wrap: nowrap;
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+    scrollbar-width: none;
+}
+
+.document-view--work .work-notes-pane[data-notes-keyboard] .editor-toolbar button {
+    flex: 0 0 44px;
+    height: 44px;
 }
 
 /* CodeMirror wiki [[…]] autocomplete (addon appends to body; raise above EasyMDE fullscreen) */

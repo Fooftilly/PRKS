@@ -323,6 +323,8 @@ class PdfViewerNavigationTests(unittest.TestCase):
 
     def test_outline_and_find_bar_share_a_viewer_just_above_the_breakpoint(self):
         server, page = self._start(width=1550)
+        # The default Notes width follows the workspace; pin it so the viewer lands near the breakpoint.
+        page.evaluate("id => localStorage.setItem('prks.workNotesSideWidth.' + id, '280')", server.ids["work_b"])
         self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
         viewer = page.locator(_VIEWER)
         host = viewer.locator(".prks-pdf-viewer")

@@ -19,13 +19,15 @@ def _read(path: str) -> str:
 
 class ComboboxKeysTests(unittest.TestCase):
     def test_tag_editors_commit_through_the_shared_keyboard_model(self):
+        ui = _read(os.path.join(_ROOT, "frontend", "js", "ui.js"))
+        picker = ui.split("function prksBindPanelTagPicker(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("prksBindComboboxKeys", picker)
+        self.assertIn("enterCreates: true", picker)
+        self.assertIn("div.onmousedown", picker)
         for name in ("work-tag-editor.js", "folder-tag-editor.js"):
             src = _read(os.path.join(_ROOT, "frontend", "js", name))
-            self.assertIn("prksBindComboboxKeys", src)
-            self.assertIn("enterCreates: true", src)
-            # Pointer and keyboard share the row action, including durable create.
-            self.assertIn("div.onmousedown", src)
             self.assertIn("prksSubmitNewTag", src)
+            self.assertIn("root.prksBindPanelTagPicker(input, results", src)
 
     def test_result_rows_commit_only_on_the_primary_button(self):
         """A right-click opens the context menu; it never picks a row."""
