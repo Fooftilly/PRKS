@@ -49,6 +49,7 @@ from backend.domain.research import concept_rules as rules
 from backend.domain.research import rules as research_rules
 from backend.domain.research.research_markup import canonical_concept_name
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.entity_ids import generate as generate_id
 from backend.domain.research.research_markup import parse_research_markup
@@ -448,8 +449,6 @@ def set_field(scope: LibraryScope, concept_id: str, field: str, value: Any) -> t
 def apply_field_operation(scope: LibraryScope, concept_id: str, field: str, desired: str,
                           base_revision: int) -> tuple[int, dict[str, Any]]:
     """``SET_CONCEPT_FIELD``'s ``apply_field``: SQLite's decision table, result for result."""
-    from backend.domain.works import metadata_rules as meta
-
     result: dict[str, Any] = {"concept_id": concept_id, "field": field}
     if lock(scope, concept_id) is None:
         result["code"] = "ENTITY_NOT_FOUND"
@@ -460,14 +459,10 @@ def apply_field_operation(scope: LibraryScope, concept_id: str, field: str, desi
     row = scope.execute(_FIELD_SQL, {"concept_id": concept_id}).fetchone()
     assert row is not None
     current = str(row[field])
-    if base_revision > revision:
-        result.update(code="FUTURE_REVISION", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 400, meta.fit_terminal_result(result, current, desired)
-    if base_revision < revision and current != desired:
-        result.update(code="REVISION_CONFLICT", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 409, meta.fit_terminal_result(result, current, desired)
+    refused = field_revisions.refusal(result, base_revision=base_revision, revision=revision,
+                                      current=current, desired=desired)
+    if refused is not None:
+        return refused
     try:
         changed, after = set_field(scope, concept_id, field, desired)
     except ResearchError as error:
