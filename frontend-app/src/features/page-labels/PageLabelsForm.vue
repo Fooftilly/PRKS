@@ -96,7 +96,16 @@ const ranges = computed<PageLabelRange[] | null>(() => (
   errors.value.size || tooMany.value ? null : rangesOf(rows.value)
 ))
 const labels = computed(() => (ranges.value ? pageLabels(ranges.value, pageCount.value) : null))
-const summaries = computed(() => (ranges.value ? rangeSummaries(ranges.value, pageCount.value) : []))
+// Preview order follows PDF positions even when edits leave the form rows out of order.
+// An unlabeled span before the first range has no row to edit.
+const summaries = computed(() => {
+  if (!ranges.value) return []
+  const byPage = new Map(rows.value.map(row => [Number(row.page), row.key]))
+  return rangeSummaries(ranges.value, pageCount.value).map(summary => ({
+    ...summary, rowKey: byPage.get(summary.from),
+  }))
+})
+const currentRange = computed(() => summaries.value.find(summary => summary.from <= here.value && here.value <= summary.to))
 const duplicates = computed(() => (labels.value ? duplicateLabels(labels.value) : []))
 const hereLabel = computed(() => (labels.value ? labels.value[here.value - 1].trim() : ''))
 /** `native_ranges` is only what a row holds of the upload's labels: equal ranges alone do not ask for them. */
@@ -143,6 +152,7 @@ async function focusRow(key: number, field: 'page' | 'prefix'): Promise<void> {
   if (el instanceof HTMLInputElement) {
     el.focus({ preventScroll: true })
     el.select()
+    el.scrollIntoView?.({ block: 'center', behavior: 'instant' })
   }
 }
 
@@ -352,6 +362,15 @@ defineExpose({ openFor, prepare })
         <I18nText v-if="labels" keypath="pageLabels.hereLabel">
           <template #label><strong>{{ hereLabel || t('pageLabels.none') }}</strong></template>
         </I18nText>
+        <PrksButton
+          v-if="currentRange?.rowKey != null"
+          id="page-labels-edit-current"
+          icon="pencil"
+          variant="ghost"
+          size="sm"
+          :disabled="busy"
+          @click="focusRow(currentRange.rowKey, 'page')"
+        >{{ t('pageLabels.editRange') }}</PrksButton>
       </p>
       <div class="prks-page-labels__actions">
         <PrksButton id="page-labels-number-here-btn" icon="list-ordered" variant="secondary" size="sm" :disabled="busy" @click="numberFromHere">
@@ -369,7 +388,13 @@ defineExpose({ openFor, prepare })
         {{ t('pageLabels.noRanges') }}
       </p>
       <ol v-else class="prks-page-labels__ranges" data-prks-role="page-labels-ranges">
-        <li v-for="row in rows" :key="row.key" class="prks-page-labels__range" :data-range-page="row.page">
+        <li
+          v-for="row in rows"
+          :key="row.key"
+          class="prks-page-labels__range"
+          :data-range-page="row.page"
+          :aria-current="row.key === currentRange?.rowKey ? 'true' : undefined"
+        >
           <div class="prks-page-labels__field">
             <label :for="`page-labels-page-${row.key}`">{{ t('pageLabels.fromPage') }}</label>
             <input
@@ -439,7 +464,18 @@ defineExpose({ openFor, prepare })
         <h4 id="page-labels-preview-title">{{ t('pageLabels.preview') }}</h4>
         <p v-if="!ranges" class="prks-page-labels__empty">{{ t('pageLabels.fixRanges') }}</p>
         <ul v-else data-prks-role="page-labels-preview">
-          <li v-for="summary in summaries" :key="summary.from">{{ summaryText(summary) }}</li>
+          <li v-for="summary in summaries" :key="summary.from">
+            <PrksButton
+              v-if="summary.rowKey != null"
+              variant="ghost"
+              size="sm"
+              icon="pencil"
+              :aria-label="t('pageLabels.editSummary', { summary: summaryText(summary) })"
+              :disabled="busy"
+              @click="focusRow(summary.rowKey, 'page')"
+            >{{ summaryText(summary) }}</PrksButton>
+            <span v-else>{{ summaryText(summary) }}</span>
+          </li>
         </ul>
         <PrksInlineMessage v-if="duplicates.length" tone="warning" data-prks-role="page-labels-duplicates">
           {{ t('pageLabels.duplicates') }}

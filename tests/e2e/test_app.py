@@ -11535,6 +11535,16 @@ class TabContextHostRootTests(_BrowserE2E):
             self.assertIsNone(save_btn.get_attribute("aria-busy"))
             self.assertEqual(save_btn.inner_text(), "Save changes")
 
+            # A restored HTML snapshot can look correct until Vue translates
+            # the existing button. Keep the same node through both changes.
+            button = save_btn.element_handle()
+            page.evaluate("() => window.prksI18n.setPreference('en-XA')")
+            page.wait_for_function("""button => button.isConnected &&
+                button.innerText !== 'Save changes' &&
+                button.innerText === window.prksI18n.t('personGroups.detail.saveChanges')""", arg=button)
+            page.evaluate("() => window.prksI18n.setPreference('en')")
+            page.wait_for_function("button => button.isConnected && button.innerText === 'Save changes'", arg=button)
+
             save_btn.click()
             page.wait_for_selector("#gd-save-btn", state="hidden")
             page.locator("#panel-content button", has_text="Edit group").wait_for()
@@ -18256,6 +18266,27 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
         work_id = unquote(page.evaluate("() => location.hash")).split("/")[-1]
         self.assertEqual(self._work_folder_title(page, work_id), "Uncategorized")
+
+    def test_new_file_folder_results_span_the_input_and_create_action(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        folder_id = self._create_folder_via_api(page, "Survey methods")
+        page.locator("#prks-ribbon-new-file").click()
+        self._wait_work_modal_uncategorized(page)
+        search = page.locator("#work-folder-search")
+        search.fill("survey")
+        row = page.locator("#folder-results.is-open .result-item", has_text="Survey methods")
+        row.wait_for()
+        action = page.locator("#work-modal .prks-file-create-folder")
+        action.wait_for()
+        # The create action must not take a column from the results.
+        right = action.evaluate("el => el.getBoundingClientRect().right")
+        self.assertGreaterEqual(row.evaluate("el => el.getBoundingClientRect().right"), right - 1)
+        # Layout size: the opening modal may still be scaled.
+        self.assertGreaterEqual(action.evaluate("el => Math.min(el.offsetWidth, el.offsetHeight)"), 44)
+        search.press("Enter")
+        self._wait_work_modal_folder(page, folder_id, "Survey methods")
+        self.assertFalse(action.is_visible())
 
     def test_typed_unselected_folder_blocks_submit_then_selection_succeeds(self):
         _server, page, _collector = self._start_app()
