@@ -294,6 +294,34 @@ class DeadlineTests(unittest.TestCase):
         self.assertLessEqual(sum(timeouts), 0.45)
 
 
+    def test_an_address_family_without_a_socket_falls_through_to_the_next(self) -> None:
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        records = [(socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("::1", 443, 0, 0)),
+                   (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", listener.getsockname())]
+        real = socket.socket
+
+        def no_ipv6(family: int, *args: Any) -> socket.socket:
+            if family == socket.AF_INET6:
+                raise OSError("Address family not supported by protocol")
+            return real(family, *args)
+
+        with mock.patch.object(outbound, "resolve", return_value=records), \
+                mock.patch.object(outbound.socket, "socket", no_ipv6):
+            sock = outbound._open_socket(("provider.example", 443), time.monotonic() + 2)
+        self.addCleanup(sock.close)
+        self.assertEqual(sock.getpeername(), listener.getsockname())
+
+    def test_a_lookup_thread_that_cannot_start_gives_its_place_back(self) -> None:
+        with mock.patch.object(outbound.threading.Thread, "start", side_effect=RuntimeError("can't start new thread")):
+            for _ in range(outbound.RESOLVING + 1):
+                with self.assertRaises(OSError):
+                    outbound.resolve("provider.example", 443, time.monotonic() + 0.2, socket.getaddrinfo)
+        answer = [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("192.0.2.1", 443))]
+        self.assertEqual(outbound.resolve("provider.example", 443, time.monotonic() + 2, lambda *a, **k: answer),
+                         answer)
+
+
 class SlotTests(unittest.TestCase):
     def test_a_full_service_waits_until_the_deadline_then_sends_nothing(self) -> None:
         service = _service(concurrency=1, timeout_seconds=0.3)

@@ -104,7 +104,11 @@ def resolve(host: str, port: int, deadline: float, getaddrinfo: Callable[..., An
             _resolving.release()
 
     lookup = threading.Thread(target=run, name="prks-resolve", daemon=True)
-    lookup.start()
+    try:
+        lookup.start()
+    except RuntimeError:
+        _resolving.release()
+        raise OSError("name lookup could not start") from None
     lookup.join(remaining(deadline) or 0)
     if not answer:
         raise OSError("name lookup timed out")
@@ -120,7 +124,11 @@ def _open_socket(address: tuple[str, int], deadline: float) -> socket.socket:
         left = remaining(deadline)
         if left is None:
             break
-        sock = socket.socket(family, kind, proto)
+        try:
+            sock = socket.socket(family, kind, proto)
+        except OSError as failed:
+            error = failed
+            continue
         try:
             sock.settimeout(left)
             sock.connect(sockaddr)
