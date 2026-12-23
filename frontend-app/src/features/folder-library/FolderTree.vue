@@ -27,7 +27,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   toggle: [folderId: string]
-  create: [query: string]
+  create: [query: string, opener: HTMLElement]
   newFile: [opener: HTMLElement]
   clear: []
 }>()
@@ -55,8 +55,8 @@ function onNewFile(event: MouseEvent): void {
   if (event.currentTarget instanceof HTMLElement) emit('newFile', event.currentTarget)
 }
 
-function onCreate(): void {
-  emit('create', createQuery.value)
+function onCreate(event: MouseEvent): void {
+  if (event.currentTarget instanceof HTMLElement) emit('create', createQuery.value, event.currentTarget)
 }
 </script>
 
@@ -81,6 +81,7 @@ function onCreate(): void {
     <PrksButton
       variant="primary"
       class="prks-folder-tree__create-btn"
+      icon="folder-plus"
       :data-prks-create-folder-query="createQuery"
       @click="onCreate"
     >

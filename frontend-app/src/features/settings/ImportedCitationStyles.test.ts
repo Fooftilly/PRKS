@@ -1,9 +1,11 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetImportedStylesForTests } from '../citations/styles'
 import { dialogsClosed, resetDialogsForTest } from '../../modal/dialogs'
 import { openSettingsToLastCategory, settingsActiveCategory } from './navigation'
 import ImportedCitationStyles from './ImportedCitationStyles.vue'
+
+enableAutoUnmount(afterEach)
 
 const HOUSE = `custom-${'e'.repeat(32)}`
 const win = window as Window & { prksConfirmDestructive?: (options: unknown) => Promise<boolean> }

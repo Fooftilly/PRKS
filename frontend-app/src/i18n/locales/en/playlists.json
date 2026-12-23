@@ -28,6 +28,7 @@
     "addNamed": "Add {{title}}",
     "addNamedDetails": "Add {{title}} ({{details}})",
     "added": "Added.",
+    "videoAction": "{{action}} · {{position}} · {{title}}",
     "videoTitle": "Video title",
     "reordering": "Reordering…",
     "moveTo": "Move to position",
