@@ -33,6 +33,14 @@
      * disagrees is describing a state this device cannot argue its way out of. */
     const PROTOCOL_ERRORS = ['OP_ID_REUSE', 'INVALID_ENVELOPE', 'INVALID_BASE_REVISION',
         'UNSUPPORTED_DEPENDENCIES', 'UNSATISFIED_DEPENDENCY'];
+    /** The body was read and is not storable JSON (a lone surrogate): the same
+     * bytes get the same answer. `invalid_request` also answers a body the
+     * server could not read, which a retry can fix.
+     * @param {PrksSyncResponse} response
+     * @param {PrksSyncAnswer} data */
+    function contentRefused(response, data) {
+        return response.status === 400 && data.code === 'invalid_request' && data.error === 'invalid_json';
+    }
     const MAX_DISCARD_NOTES = 10;
     /* An entity the operation names was merged into another. The answer is
      * the same for every family and forever, so it is settled here: the
@@ -513,6 +521,10 @@
                         const code = codeOf(data);
                         if (response.status >= 400 && code !== null && PROTOCOL_ERRORS.includes(code)) {
                             await settle(op, family.terminal({ code: data.code }, op));
+                            continue;
+                        }
+                        if (contentRefused(response, data)) {
+                            await settle(op, family.terminal({ code: 'INVALID_ENVELOPE' }, op));
                             continue;
                         }
                         throw new Error('invalid_response');
