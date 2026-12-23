@@ -81,6 +81,7 @@ _MESSAGES = {
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
     "PROCESSING_UPLOAD_TIMEOUT": "The upload stalled or was too slow; send it again.",
     "PROCESSING_OBJECT_MISSING": "The item's stored file is missing.",
+    "PROCESSING_OBJECT_UNREADABLE": "The item's stored file could not be read. Import it again later.",
 }
 _UPLOAD_STATUS = {
     "PROCESSING_NOT_A_PDF": 415,
