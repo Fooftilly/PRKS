@@ -75,6 +75,31 @@ class WorkBrowsingV1Tests(unittest.TestCase):
         self.assertEqual(link.count(), 1)
         link.focus()
 
+    def test_a_tiled_folder_layout_toggle_takes_arrow_keys(self):
+        _server, page, ids = self.start()
+        self.open_folder(page, ids["folder_parent"])
+        page.evaluate(
+            "id => prksNavigate('#/folders/' + encodeURIComponent(id), { target: 'tile' })",
+            ids["folder_child"],
+        )
+        page.wait_for_selector(
+            f".prks-tile--secondary .project-card--work-card[data-work-id='{ids['work_b']}']",
+            timeout=15000,
+        )
+        page.wait_for_function("() => document.activeElement?.matches('.prks-tile--secondary')")
+        # Each pane renders the toggle with the same hidden input id.
+        self.assertEqual(
+            page.locator("[data-prks-role='work-browse-mode'] input#prks-work-browse-mode-folder-files").count(), 2
+        )
+        toggle = page.locator(".prks-tile--secondary [data-prks-role='work-browse-mode']")
+        toggle.locator("[role='radio'][aria-checked='true']").focus()
+        page.keyboard.press("ArrowRight")
+        focused = page.evaluate("() => document.activeElement.dataset.value")
+        self.assertEqual(focused, "List")
+        self.assertEqual(toggle.locator("[role='radio'][aria-checked='true']").get_attribute("data-value"), "List")
+        self.assertEqual(toggle.locator("[role='radio'][tabindex='0']").get_attribute("data-value"), "List")
+        page.wait_for_selector(".prks-tile--secondary .work-browse-collection--list", timeout=5000)
+
     def test_folder_list_preview_open_nav_mode_coherent(self):
         """Acceptance: Folder A list → preview → open → Folder B → mode sticks → cards."""
         server, page, ids = self.start()

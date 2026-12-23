@@ -3087,6 +3087,7 @@ export interface MessageParams {
   'work.annotations.drawer': never
   'work.annotations.editComment': never
   'work.annotations.empty': never
+  'work.annotations.find': never
   'work.annotations.heading': never
   'work.annotations.keepServer': never
   'work.annotations.pdfIncomplete': { count: number }
@@ -3277,6 +3278,7 @@ export interface MessageParams {
   'work.surface.aboutReminders': never
   'work.surface.collapse': never
   'work.surface.collapseTitle': never
+  'work.surface.hideKeyboard': never
   'work.surface.noEmbed': never
   'work.surface.noFile': never
   'work.surface.noPdf': never
