@@ -228,6 +228,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -402,6 +405,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -508,6 +514,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -693,6 +702,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -814,6 +826,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -941,6 +956,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -1115,6 +1133,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -1229,6 +1250,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -1314,6 +1338,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -1414,6 +1441,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -1701,6 +1731,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -1928,6 +1961,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -2035,6 +2071,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -2233,6 +2272,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -2747,6 +2789,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -2859,6 +2904,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -3195,6 +3243,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -3400,6 +3451,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -3458,6 +3512,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -3585,6 +3642,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -3813,6 +3873,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -3921,6 +3984,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -4028,6 +4094,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -4316,6 +4385,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -4507,6 +4579,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -4709,6 +4784,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -4907,6 +4985,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -5091,6 +5172,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -5265,6 +5349,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -5390,6 +5477,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -5501,6 +5591,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -5739,6 +5832,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -5942,6 +6038,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -6319,6 +6418,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -6630,6 +6732,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -6851,6 +6956,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -7002,6 +7110,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -7204,6 +7315,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -7294,6 +7408,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -7614,6 +7731,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -7842,6 +7962,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -8065,6 +8188,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -8186,6 +8312,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -8416,6 +8545,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -8620,6 +8752,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -8710,6 +8845,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -8879,6 +9017,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -9089,6 +9230,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -9309,6 +9453,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -9755,6 +9902,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -10003,6 +10153,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -10161,6 +10314,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -10579,6 +10735,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -10926,6 +11085,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -11043,6 +11205,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -11227,6 +11392,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -11355,6 +11523,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -11462,6 +11633,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -11645,6 +11819,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -11775,6 +11952,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -12016,6 +12196,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -12489,6 +12672,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -12635,6 +12821,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -12856,6 +13045,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -13184,6 +13376,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -13316,6 +13511,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -13421,6 +13619,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -13600,6 +13801,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -13776,6 +13980,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -13856,6 +14063,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -14115,6 +14325,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -14317,6 +14530,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -14427,6 +14643,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -14533,6 +14752,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "description": "The file is too large or holds too many entries. Also: The body is larger than the JSON body limit (request_too_large).",
             "content": {
@@ -14622,6 +14844,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "description": "The file is too large or holds too many entries. Also: The body is larger than the JSON body limit (request_too_large).",
             "content": {
@@ -14693,6 +14918,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -14796,6 +15024,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -14880,6 +15111,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -15064,6 +15298,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -15352,6 +15589,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -15506,6 +15746,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -15795,6 +16038,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -16018,6 +16264,9 @@
               }
             }
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -16139,6 +16388,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -16422,6 +16674,9 @@
           "409": {
             "$ref": "#/components/responses/EpochChanged"
           },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
           },
@@ -16591,6 +16846,9 @@
                 }
               }
             }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -17402,6 +17660,9 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
           },
           "413": {
             "$ref": "#/components/responses/RequestTooLarge"
@@ -34852,6 +35113,16 @@
     "responses": {
       "InvalidRequest": {
         "description": "The body is not one JSON object, or not JSON (invalid_request).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorEnvelope"
+            }
+          }
+        }
+      },
+      "LengthRequired": {
+        "description": "The body was sent with Transfer-Encoding, not Content-Length (length_required).",
         "content": {
           "application/json": {
             "schema": {
