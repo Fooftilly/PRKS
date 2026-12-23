@@ -32,7 +32,8 @@
    verification when it exists.
 
 Any failure marks the run ``failed`` with a reason code, removes the partial
-archive and raises :class:`BackupFailed`. The archive is a ZIP with stored
+archive and raises :class:`BackupFailed`. An archive that cannot be removed
+is logged and never replaces that failure. The archive is a ZIP with stored
 (not deflated) members, like format 1.
 """
 
@@ -41,6 +42,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import time
 import uuid
@@ -76,12 +78,15 @@ from backend.domain.maintenance.format import (
 from backend.domain.maintenance.archive import ArchiveRefused, check_schema, open_archive
 from backend.domain.maintenance.connection import maintenance_connection, pin_interchange_settings
 from backend.domain.maintenance.staging import drop_staging, stage
+from backend.runtime.log_safety import safe_error_type
 from backend.storage.fs_durability import fsync_directory, fsync_open_file
 from backend.storage.objects import (
     StorageBackend,
     StorageKey,
     StorageObjectError,
 )
+
+LOGGER = logging.getLogger("prks.maintenance")
 
 # A run renews its lease while it works; recovery fails a run whose lease
 # expired (§11.4).
@@ -485,6 +490,8 @@ def write_backup(
                 os.unlink(path)
             except FileNotFoundError:
                 pass
+            except OSError as cleanup_exc:
+                LOGGER.warning("backup_archive_remove_failed error_type=%s", safe_error_type(cleanup_exc))
             if isinstance(exc, (BackupFailed, KeyboardInterrupt, SystemExit)):
                 raise
             if isinstance(exc, psycopg.Error):
