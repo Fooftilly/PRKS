@@ -12,7 +12,7 @@ import { projectHref } from '../projects/view'
  * difference, and confirms. The merge carries the preview's plan token, so a
  * plan that changed since is refused and previewed again.
  */
-import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
 import PrksButton from '../../components/PrksButton.vue'
@@ -58,7 +58,7 @@ type WorkMergeAttempt = { work_id: string, target_work_id: string, attempt_id: s
 
 interface MergeWindow {
   prksOfflineWorksBrowseFetch?: () => Promise<ListResult<WorkRow> | null>
-  fetchWorks?: () => Promise<WorkRow[] | null>
+  fetchWorks?: (options: { errorOwner: object }) => Promise<WorkRow[] | null>
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
@@ -75,6 +75,12 @@ function runtime(): MergeWindow {
 
 const source = ref<{ id: string, title: string } | null>(null)
 const works = ref<WorkRow[]>([])
+const listFailed = ref(false)
+const retrying = ref(false)
+const readStatus = computed(() => {
+  if (!listFailed.value || preview.value || loading.value) return ''
+  return retrying.value ? t('common.status.loading') : t('workMerge.listFailed')
+})
 const preview = ref<WorkMergePreview | null>(null)
 const decisions = reactive<Record<string, MergeAnswer | undefined>>({})
 const inherit = reactive<Record<string, boolean | undefined>>({})
@@ -112,6 +118,7 @@ interface TargetOption {
 const targetRows = ref<TargetOption[]>([])
 
 function renderTargets(): void {
+  if (listFailed.value || retrying.value) return
   const query = fieldValue(SEARCH_ID)
   const needle = nameFilterKey(query)
   const idQuery = query.trim().toLowerCase()
@@ -285,11 +292,17 @@ async function onMerge(): Promise<void> {
   }
 }
 
-async function listWorks(): Promise<WorkRow[]> {
-  return effectiveWorkBrowseRows(await acknowledgedWorks())
+async function listWorks(): Promise<WorkRow[] | null> {
+  try {
+    const rows = await acknowledgedWorks()
+    if (!rows) return null
+    return await effectiveWorkBrowseRows(rows)
+  } catch {
+    return null
+  }
 }
 
-async function acknowledgedWorks(): Promise<WorkRow[]> {
+async function acknowledgedWorks(): Promise<WorkRow[] | null> {
   const w = runtime()
   try {
     const result = typeof w.prksOfflineWorksBrowseFetch === 'function' ? await w.prksOfflineWorksBrowseFetch() : null
@@ -297,11 +310,30 @@ async function acknowledgedWorks(): Promise<WorkRow[]> {
   } catch {
     /* Fall back to the plain read below. */
   }
-  try {
-    const rows = typeof w.fetchWorks === 'function' ? await w.fetchWorks() : null
-    return Array.isArray(rows) ? rows : []
-  } catch {
-    return []
+  // The classic reader also returns [] for an HTTP or transport failure.
+  const errorOwner = {}
+  const rows = await w.fetchWorks?.({ errorOwner })
+  if (window.prksConsumeApiError?.(errorOwner)) return null
+  return Array.isArray(rows) ? rows : null
+}
+
+async function retryList(event: MouseEvent): Promise<void> {
+  if (retrying.value || !listFailed.value || openerMovedOn()) return
+  const mine = opening
+  const trigger = event.currentTarget
+  retrying.value = true
+  const list = await listWorks()
+  if (mine !== opening || openerMovedOn()) return
+  retrying.value = false
+  listFailed.value = list === null
+  works.value = list ?? []
+  await nextTick()
+  if (mine !== opening) return
+  const field = document.getElementById(SEARCH_ID)
+  if (document.activeElement === field) renderTargets()
+  else if (document.activeElement === document.body || document.activeElement === trigger) {
+    if (list) focusInitial()
+    else if (trigger instanceof HTMLElement) trigger.focus()
   }
 }
 
@@ -321,11 +353,16 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   notice.value = ''
   busy.value = false
   targets.hideNow()
+  works.value = []
+  targetRows.value = []
+  retrying.value = false
+  listFailed.value = false
   const list = await listWorks()
   if (mine !== opening || !stillOpening()) return
-  works.value = list
+  listFailed.value = list === null
+  works.value = list ?? []
   if (!target || target.id === source.value?.id) return
-  const row = list.find((work) => String(work.id) === target.id)
+  const row = works.value.find((work) => String(work.id) === target.id)
   setFieldValue(SEARCH_ID, String(row?.title || target.title || '') || target.id)
   quietFocus = true
   void loadPreview(target.id)
@@ -361,6 +398,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  opening += 1
   if (window.prksOpenWorkMerge === openFor) delete window.prksOpenWorkMerge
 })
 
@@ -397,6 +435,7 @@ defineExpose({ openFor, prepare, loadPreview })
           type="text"
           class="tag-add-shell__input"
           :placeholder="t('workMerge.search')"
+          :aria-describedby="listFailed && !preview && !loading ? 'work-merge-read-error' : undefined"
           autocomplete="off"
           :readonly="busy"
           @focus="onSearchFocus"
@@ -409,7 +448,7 @@ defineExpose({ openFor, prepare, loadPreview })
         class="combobox-results combobox-results--tag-panel"
         :class="{ hidden: targets.hidden.value, 'is-open': targets.open.value }"
       >
-        <div v-if="targetRows.length === 0" class="result-item no-results">{{ t('workMerge.noResults') }}</div>
+        <div v-if="!listFailed && targetRows.length === 0" class="result-item no-results">{{ t('workMerge.noResults') }}</div>
         <div
           v-for="row in targetRows"
           :key="row.key"
@@ -424,6 +463,13 @@ defineExpose({ openFor, prepare, loadPreview })
       </div>
     </div>
 
+    <p class="prks-sr-only" role="status">{{ readStatus }}</p>
+    <div v-if="listFailed && !preview && !loading" class="prks-work-merge__retry">
+      <PrksInlineMessage id="work-merge-read-error" tone="error">{{ readStatus }}</PrksInlineMessage>
+      <PrksButton icon="rotate-ccw" data-prks-role="merge-retry" :busy="retrying" @click="retryList">
+        {{ t('common.action.retry') }}
+      </PrksButton>
+    </div>
     <PrksInlineMessage v-if="loading">{{ t('workMerge.reading') }}</PrksInlineMessage>
     <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
 

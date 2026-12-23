@@ -55,11 +55,48 @@ function mountPanel<T>(component: T): VueWrapper {
   return wrapper
 }
 
+it('requires a file, then clears the verified selection and returns focus to Choose file', async () => {
+  window.prksStageBackup = async () => ({ token: 't1', summary: { works: 3 } })
+  const wrapper = mountPanel(SettingsBackup)
+  const input = wrapper.get('#prks-backup-file-input')
+  const verify = wrapper.get('#prks-backup-verify-btn')
+  expect(verify.attributes('disabled')).toBeDefined()
+  Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'research.zip')] })
+  await input.trigger('change')
+  await verify.trigger('click')
+  await flushPromises()
+  expect(wrapper.get('#prks-backup-file-label').text()).toBe('research.zip')
+  expect(wrapper.get('#prks-backup-verified-panel').classes('hidden')).toBe(false)
+  expect(wrapper.get('#prks-backup-summary').attributes('role')).toBe('list')
+  expect(restoreSession.staged).toBe(true)
+  await wrapper.get('#prks-backup-clear-btn').trigger('click')
+  expect(document.activeElement?.id).toBe('prks-backup-choose-btn')
+  expect(verify.attributes('disabled')).toBeDefined()
+  expect(wrapper.get('#prks-backup-verified-panel').classes('hidden')).toBe(true)
+  expect(restoreSession.staged).toBe(false)
+  expect(wrapper.get('#prks-backup-summary').text()).toBe('')
+  expect(wrapper.get('#prks-backup-restore-status').text()).toBe('')
+})
+
+it('keeps Restore unavailable if verification returns no staged token', async () => {
+  window.prksStageBackup = async () => ({ token: '', summary: {} })
+  const wrapper = mountPanel(SettingsBackup)
+  const input = wrapper.get('#prks-backup-file-input')
+  Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'library.zip')] })
+  await input.trigger('change')
+  await wrapper.get('#prks-backup-verify-btn').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('#prks-backup-verified-panel').classes('hidden')).toBe(true)
+  expect(restoreSession.staged).toBe(false)
+  expect(wrapper.get('#prks-backup-restore-status').text()).toContain('could not be verified')
+})
+
 it('repaints a verified backup summary after a language change', async () => {
   window.prksStageBackup = async () => ({ token: 't1', summary: { works: 3 } })
   const wrapper = mountPanel(SettingsBackup)
   const input = wrapper.get('#prks-backup-file-input').element
   Object.defineProperty(input, 'files', { value: [new File(['x'], 'b.zip')] })
+  await wrapper.get('#prks-backup-file-input').trigger('change')
   await wrapper.get('#prks-backup-verify-btn').trigger('click')
   await flushPromises()
   expect(wrapper.get('#prks-backup-verified-panel').text()).toContain('Works: 3')
@@ -72,6 +109,7 @@ it('repaints local unavailable messages after a language change', async () => {
   const backup = mountPanel(SettingsBackup)
   const input = backup.get('#prks-backup-file-input').element
   Object.defineProperty(input, 'files', { value: [new File(['x'], 'b.zip')] })
+  await backup.get('#prks-backup-file-input').trigger('change')
   await backup.get('#prks-backup-verify-btn').trigger('click')
   const maintenance = mountPanel(SettingsMaintenance)
   await maintenance.get('#prks-reindex-pdf-text-btn').trigger('click')
@@ -233,6 +271,7 @@ it.each([
   const wrapper = mountPanel(SettingsBackup)
   const input = wrapper.get('#prks-backup-file-input').element
   Object.defineProperty(input, 'files', { value: [new File(['x'], 'b.zip')] })
+  await wrapper.get('#prks-backup-file-input').trigger('change')
   await wrapper.get('#prks-backup-verify-btn').trigger('click')
   await flushPromises()
   const dialog = mountPanel(RestoreConfirmForm)
@@ -310,6 +349,7 @@ it.each([
   const wrapper = mountPanel(SettingsBackup)
   const input = wrapper.get('#prks-backup-file-input').element
   Object.defineProperty(input, 'files', { value: [new File(['x'], 'b.zip')] })
+  await wrapper.get('#prks-backup-file-input').trigger('change')
   await wrapper.get('#prks-backup-verify-btn').trigger('click')
   await flushPromises()
   const dialog = mountPanel(RestoreConfirmForm)

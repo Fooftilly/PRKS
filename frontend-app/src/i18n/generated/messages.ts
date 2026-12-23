@@ -1298,6 +1298,7 @@ export interface MessageParams {
   'passages.capture.projectsUnavailable': never
   'passages.capture.refused': never
   'passages.capture.toProject': never
+  'passages.checking': never
   'passages.copyNamed': { name: string | number }
   'passages.copyQuote': never
   'passages.correct': never
@@ -1312,8 +1313,10 @@ export interface MessageParams {
   'passages.deleteDialog.messageLinksUnknown': { quote: string | number }
   'passages.deleteDialog.title': never
   'passages.deleteNamed': { name: string | number }
+  'passages.deleting': never
   'passages.discardBody': never
   'passages.discardTitle': never
+  'passages.discarding': never
   'passages.filterPlaceholder': never
   'passages.find': never
   'passages.goTo': never
@@ -1485,6 +1488,7 @@ export interface MessageParams {
   'performance.copied': never
   'performance.copy': never
   'performance.copyFailed': never
+  'performance.fewer': never
   'performance.hours': { h: string | number }
   'performance.hoursMinutes': { h: string | number; m: string | number }
   'performance.loadError': never
@@ -1497,6 +1501,7 @@ export interface MessageParams {
   'performance.resetting': never
   'performance.routes': never
   'performance.seconds': { n: string | number }
+  'performance.showAll': { total: string | number }
   'performance.span.backupCreate': never
   'performance.span.gzip': never
   'performance.span.jsonEncode': never
@@ -1696,6 +1701,7 @@ export interface MessageParams {
   'playlists.detail.titleRequired': never
   'playlists.detail.unavailable': never
   'playlists.detail.urlPlaceholder': never
+  'playlists.detail.videoAction': { action: string | number; position: string | number; title: string | number }
   'playlists.detail.videoTitle': never
   'playlists.detail.videosUnavailable': never
   'playlists.error.add': never
@@ -2168,6 +2174,7 @@ export interface MessageParams {
   'settings.account.tooMany': never
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never
+  'settings.backup.clearFile': never
   'settings.backup.createHeading': never
   'settings.backup.createHint': never
   'settings.backup.download': never
@@ -2213,16 +2220,19 @@ export interface MessageParams {
   'settings.category.members': never
   'settings.category.reading': never
   'settings.category.storage': never
+  'settings.deployment.allCount': { total: string | number }
   'settings.deployment.allDefault': never
   'settings.deployment.apiHeading': never
   'settings.deployment.apiHint': never
   'settings.deployment.apiLink': never
   'settings.deployment.checkHint': { command: string | number }
+  'settings.deployment.filter': never
   'settings.deployment.heading': never
   'settings.deployment.hint': { envFile: string | number }
   'settings.deployment.loadFailed': never
   'settings.deployment.loading': never
   'settings.deployment.ownerOnly': never
+  'settings.deployment.setCount': { total: string | number }
   'settings.deployment.someSet': { count: number; total: string | number }
   'settings.deployment.source.default': never
   'settings.deployment.source.environment': never
@@ -2291,9 +2301,11 @@ export interface MessageParams {
   'settings.export.title': never
   'settings.findSetting': never
   'settings.general.appearance': never
+  'settings.general.author.failed': never
   'settings.general.author.heading': never
   'settings.general.author.hint': never
   'settings.general.author.label': never
+  'settings.general.author.saved': never
   'settings.general.chooseTheme': never
   'settings.general.help.heading': never
   'settings.general.help.hints': never
@@ -2336,6 +2348,7 @@ export interface MessageParams {
   'settings.members.add': never
   'settings.members.addHeading': never
   'settings.members.addHint': never
+  'settings.members.applyRole': never
   'settings.members.cancel': never
   'settings.members.codeHint': { action: string | number; name: string | number; time: string | number }
   'settings.members.codeLabel': never
@@ -2365,6 +2378,7 @@ export interface MessageParams {
   'settings.members.membershipChanged': never
   'settings.members.modeFailed': never
   'settings.members.nameInvalid': never
+  'settings.members.namedAction': { action: string | number; name: string | number }
   'settings.members.newSetupCode': never
   'settings.members.noSessions': never
   'settings.members.notFound': never
@@ -3345,6 +3359,7 @@ export interface MessageParams {
   'workMerge.label.reminders': never
   'workMerge.label.researchNotes': never
   'workMerge.label.status': never
+  'workMerge.listFailed': never
   'workMerge.merge': never
   'workMerge.merging': never
   'workMerge.noResults': never
