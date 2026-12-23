@@ -190,16 +190,17 @@ async function remove(): Promise<void> {
         <PrksButton
           v-if="pageOpens"
           icon="book-open"
-          :compact-label="t('passages.goTo')"
           variant="ghost"
           size="sm"
           :aria-label="t('passages.goToNamed', { name: passageNamed })"
           data-prks-role="project-link-show-page"
           @click="openPage"
-        />
+        >
+          {{ t('passages.goTo') }}
+        </PrksButton>
         <PrksButton icon="pencil" :compact-label="t('common.action.edit')" v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit" />
         <PrksButton
-          icon="unlink"
+          icon="x"
           :compact-label="t('projects.link.remove')"
           variant="quiet-danger"
           size="sm"

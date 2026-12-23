@@ -10119,6 +10119,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     }
     #work-modal .prks-file-create-folder.prks-btn--compact {
         width: 44px;
+        min-height: 44px;
     }
 }
 #work-modal #work-folder-search:focus {

@@ -245,6 +245,36 @@ describe('create form keyboard completion', () => {
     expect(input('folder-parent-id').value).toBe('survey')
   })
 
+  it('keeps a picked parent when its field opens again and another folder has the same title', async () => {
+    install()
+    const w = stubs()
+    w.fetchFolders = async () => [
+      { id: 'top', title: 'Survey' },
+      { id: 'west', title: 'West' },
+      { id: 'survey', title: 'Survey', parent_id: 'west' },
+    ]
+    await window.prksRefreshFolderModalValidation?.()
+    show('folder-modal')
+    const search = input('folder-parent-search')
+    type(search, 'Survey')
+    await flush()
+    key(search, 'ArrowDown')
+    key(search, 'ArrowDown')
+    await flush()
+    key(search, 'Enter')
+    await flush()
+    expect(input('folder-parent-id').value).toBe('survey')
+    search.blur()
+    search.focus()
+    search.click()
+    await flush()
+    const first = document.querySelector('#folder-parent-results .result-item')
+    expect(first?.querySelector('.prks-parent-option__path')?.textContent).toBe('West')
+    key(search, 'Enter')
+    await flush()
+    expect(input('folder-parent-id').value).toBe('survey')
+  })
+
   it('picks a parent folder with ArrowDown and Enter, and refuses an unpicked query (#467)', async () => {
     install()
     const w = stubs()
