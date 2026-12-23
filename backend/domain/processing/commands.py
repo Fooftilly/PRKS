@@ -11,6 +11,7 @@ authorized and fenced by maintenance and the epoch. Refusals are
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, TypeVar
@@ -23,7 +24,10 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.objects import ingest, lifecycle, malware_scan
 from backend.domain.objects.lifecycle import ObjectMissing
 from backend.domain.processing import imports, items, uploads
+from backend.runtime.log_safety import safe_error_type
 from backend.storage.objects import StorageBackend
+
+LOGGER = logging.getLogger("prks.processing")
 
 T = TypeVar("T")
 
@@ -146,9 +150,9 @@ def import_many(db: Database, ctx: RequestContext, storage: StorageBackend,
                 item_ids: Sequence[str]) -> list[ItemResult]:
     """Import each item in its own transaction, in the order given; a result per item.
 
-    One item's failure never affects another's: each refusal or database
-    error is reported for its item and the batch goes on. An id given twice is
-    imported once and answered twice (the second as a replay).
+    One item's failure never affects another's: each refusal, database error
+    or storage read error is reported for its item and the batch goes on. An
+    id given twice is imported once and answered twice (the second as a replay).
     """
     results: list[ItemResult] = []
     for item_id in item_ids:
@@ -168,6 +172,10 @@ def import_many(db: Database, ctx: RequestContext, storage: StorageBackend,
             # A refused write or an exhausted retry: the item's own failure.
             record_privilege_refusal(exc, ctx.user_id, ctx.library_id)
             results.append(ItemResult(item_id, code=exc.code, message=exc.message))
+        except OSError as exc:
+            # The import's only file access is the stat that adopts the item's object.
+            LOGGER.warning("processing_import_storage_failed error_type=%s", safe_error_type(exc))
+            results.append(ItemResult(item_id, code="PROCESSING_OBJECT_UNREADABLE"))
         else:
             results.append(ItemResult(item_id, work_id=done.work_id, created=done.created))
     return results

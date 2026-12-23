@@ -15,7 +15,7 @@ While a thread is open, these jobs wait:
 | Deployment validation | Docker runtime smoke, PostgreSQL Compose acceptance | `Deployment validation gate` |
 | E2E Classic Production Distribution Gate | Docker build modes, service worker upgrade and rollback, packaged plan, shards and smoke | none (the workflow is advisory: its jobs show as skipped and its run fails at **Review-aware CI**) |
 
-These always run: Ruff, Pyright, ESLint, the Vue checks, workflow lint, CodeQL, zizmor, SonarCloud, dependency review, Integration freshness and Mergify Merge Protections. The cheap plan jobs (docs-only scope, E2E plan, deployment scope) also run.
+These always run: Ruff, Pyright, ESLint, the Vue checks, workflow lint, CodeQL (for the languages the change can affect), zizmor, SonarCloud, dependency review, Integration freshness and Mergify Merge Protections. The cheap plan jobs (docs-only scope, E2E plan, deployment scope) also run.
 
 This rule is separate from the docs-only skip and from the affected-test selection. Each decides on its own, and a deferral never changes their result.
 

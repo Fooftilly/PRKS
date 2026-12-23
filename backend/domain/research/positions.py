@@ -28,6 +28,7 @@ from typing import Any, LiteralString, Optional
 import backend.domain.research.constraints  # noqa: F401  (registers the lane's constraints)
 from backend.domain.research import position_rules as rules
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.research.rules import ResearchError
 
@@ -206,8 +207,6 @@ def set_field(scope: LibraryScope, position_id: str, field: str, value: Any) -> 
 def apply_field_operation(scope: LibraryScope, position_id: str, field: str, value: str,
                           base_revision: int) -> tuple[int, dict[str, Any]]:
     """``SET_POSITION_FIELD``'s ``apply_field``: SQLite's decision table, result for result."""
-    from backend.domain.works import metadata_rules as meta
-
     desired = rules.canonical_wire(field, value)
     result: dict[str, Any] = {"position_id": position_id, "field": field}
     if not lock(scope, position_id):
@@ -219,14 +218,10 @@ def apply_field_operation(scope: LibraryScope, position_id: str, field: str, val
     fields = _fields(scope, position_id)
     assert fields is not None
     current = fields[field]
-    if base_revision > revision:
-        result.update(code="FUTURE_REVISION", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 400, meta.fit_terminal_result(result, current, desired)
-    if base_revision < revision and current != desired:
-        result.update(code="REVISION_CONFLICT", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 409, meta.fit_terminal_result(result, current, desired)
+    refused = field_revisions.refusal(result, base_revision=base_revision, revision=revision,
+                                      current=current, desired=desired)
+    if refused is not None:
+        return refused
     changed, after = set_field(scope, position_id, field, desired)
     result.update(code="ACKNOWLEDGED", server_revision=after, changed=changed, value_omitted=True)
     return 200, result
