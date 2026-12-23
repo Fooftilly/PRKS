@@ -187,6 +187,52 @@ class BrowseOfflineTests(unittest.TestCase):
 
     # ---- cached rendering ---------------------------------------------------
 
+    def test_bulk_tags_fit_above_a_panned_keyboard(self):
+        from backend.domain.organization import tag_commands
+        from backend.storage.config import StorageConfig
+        from tests.acting_context import current_context
+
+        def seed(root):
+            ids = _seed_bulk_selection(root)
+            db = open_library(StorageConfig.for_testing(root))
+            for index in range(12):
+                tag_commands.create(db.database, current_context(), f"Habitat {index}", "#4868a0")
+            return ids
+
+        _, page, _, _ = self.start(seed)
+        page.set_viewport_size({"width": 320, "height": 720})
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator(".work-card__checkbox:visible").first.check()
+        page.locator('[data-bulk-open="tags"]').click()
+        panel = page.locator(".prks-bulk-sheet__panel")
+        panel.get_by_role("checkbox").first.check()
+        panel.get_by_role("searchbox").fill("habitat")
+        self.assertTrue(panel.evaluate("""panel => {
+            const viewport = window.visualViewport;
+            try {
+                Object.defineProperty(viewport, 'height', {value: 380, configurable: true});
+                viewport.dispatchEvent(new Event('resize'));
+                Object.defineProperty(viewport, 'offsetTop', {value: 48, configurable: true});
+                viewport.dispatchEvent(new Event('scroll'));
+                const list = panel.querySelector('.prks-bulk-choice-list');
+                list.scrollTop = list.scrollHeight;
+                const visible = el => {
+                    const rect = el.getBoundingClientRect();
+                    return rect.top >= 48 && rect.bottom <= 428;
+                };
+                return list.scrollTop > 0 && list.clientHeight >= 44 && visible(list.lastElementChild)
+                    && visible(panel.querySelector('[data-bulk-search]'))
+                    && visible(panel.querySelector('[data-bulk-apply]'))
+                    && panel.scrollHeight <= panel.clientHeight;
+            } finally {
+                delete viewport.height;
+                delete viewport.offsetTop;
+                viewport.dispatchEvent(new Event('resize'));
+            }
+        }"""))
+        self.assertTrue(panel.locator("[data-bulk-apply]").is_enabled())
+
     def test_bulk_controls_keep_local_digits_and_tablet_touch_targets(self):
         server = AppServer(seed_fn=_seed_bulk_selection)
         self.addCleanup(server.stop_later)
@@ -233,9 +279,83 @@ class BrowseOfflineTests(unittest.TestCase):
         sizes = bar.locator("button:visible").evaluate_all(
             "buttons => buttons.map(b => [b.offsetWidth, b.offsetHeight])"
         )
-        self.assertEqual(len(sizes), 7)
+        self.assertEqual(len(sizes), 8)
         for width, height in sizes:
             self.assertGreaterEqual(min(width, height), 44)
+
+    def test_bulk_folder_search_prioritizes_names_and_confirms_the_full_path(self):
+        from backend.domain.organization import folder_commands
+        from backend.storage.config import StorageConfig
+        from tests.acting_context import current_context
+
+        def seed(root):
+            ids = _seed_bulk_selection(root)
+            db = open_library(StorageConfig.for_testing(root))
+            ctx = current_context()
+            folder_commands.create(db.database, ctx, "Annual marsh survey", "", None)
+            parent = folder_commands.create(db.database, ctx, "West", "", None)
+            marsh = folder_commands.create(db.database, ctx, "Marsh", "", parent)
+            folder_commands.create(db.database, ctx, "Tides", "", marsh)
+            folder_commands.create(db.database, ctx, "Marsh birds", "", None)
+            return ids
+
+        _, page, _, _ = self.start(seed)
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator(".work-card__checkbox:visible").first.check()
+        page.locator('[data-bulk-open="folder"]').click()
+        sheet = page.locator("#prks-bulk-sheet")
+        search = sheet.get_by_role("searchbox")
+        search.fill("marsh")
+        names = sheet.locator("label:visible .prks-bulk-folder-label")
+        self.assertEqual(names.all_text_contents(), ["Marsh", "Marsh birds", "Annual marsh survey", "Tides"])
+        search.press("ArrowDown")
+        self.assertTrue(sheet.get_by_role("radio").first.evaluate("el => el === document.activeElement"))
+        self.assertTrue(sheet.locator("[data-bulk-apply]").is_disabled())
+        page.keyboard.press("Space")
+        self.assertIn("West → Marsh", sheet.locator(".prks-bulk-sheet__confirm").inner_text())
+        search.fill("west → marsh → tides")
+        self.assertEqual(names.all_text_contents(), ["Tides"])
+        self.assertTrue(sheet.locator("[data-bulk-apply]").is_disabled())
+        search.fill("")
+        self.assertEqual(names.nth(1).inner_text(), "Annual marsh survey")
+
+    def test_bulk_tag_alias_focus_and_selected_review(self):
+        from backend.domain.organization import tag_commands
+        from backend.storage.config import StorageConfig
+        from tests.acting_context import current_context
+
+        def seed(root):
+            ids = _seed_bulk_selection(root)
+            db = open_library(StorageConfig.for_testing(root))
+            ctx = current_context()
+            tag_commands.create(db.database, ctx, "Annual marsh habitat survey", "#4868a0")
+            tid = tag_commands.create(db.database, ctx, "Wetlands", "#4868a0")["id"]
+            tag_commands.add_alias(db.database, ctx, tid, "Marsh habitat")
+            ids["wetlands"] = tid
+            return ids
+
+        server, page, _, _ = self.start(seed)
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator(".work-card__checkbox:visible").first.check()
+        page.locator('[data-bulk-open="tags"]').click()
+        sheet = page.locator("#prks-bulk-sheet")
+        search = sheet.get_by_role("searchbox")
+        search.fill("MARSH   habitat")
+        match = sheet.get_by_role("checkbox").first
+        self.assertEqual(match.get_attribute("value"), server.ids["wetlands"])
+        self.assertEqual(sheet.locator("label:visible [data-tag-alias]").first.inner_text(), "Marsh habitat")
+        search.press("ArrowDown")
+        page.keyboard.press("Space")
+        self.assertTrue(match.is_checked())
+        self.assertTrue(match.evaluate("el => el === document.activeElement"))
+        search.fill("annual")
+        sheet.get_by_role("checkbox").check()
+        sheet.locator("[data-bulk-review]").click()
+        self.assertEqual(sheet.get_by_role("checkbox", checked=True).count(), 2)
+        self.assertTrue(sheet.get_by_role("checkbox", name="Wetlands", exact=True).is_checked())
+        self.assertTrue(sheet.locator("[data-bulk-apply]").is_enabled())
 
     def test_bulk_choice_search_uses_cached_paths_and_keeps_checked_tags(self):
         server, page, context, _c = self.start()
@@ -305,6 +425,91 @@ class BrowseOfflineTests(unittest.TestCase):
         page.keyboard.press("Shift+Tab")
         self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
         self.assertNotIn("/api/works/bulk", seen)
+
+    @staticmethod
+    def seed_survey_folder(root):
+        from backend.domain.organization import folder_commands
+        from backend.storage.config import StorageConfig
+        from tests import works_fixtures
+        from tests.acting_context import current_context
+
+        db = open_library(StorageConfig.for_testing(root))
+        ctx = current_context()
+        folder = folder_commands.create(db.database, ctx, "Coast", "", None)
+        works = []
+        for number in range(7):
+            work = works_fixtures.add_work(db.database, ctx, db.storage, f"Survey {number}")
+            folder_commands.file_work(db.database, ctx, folder, work)
+            works.append(work)
+        return {"folder": folder, "works": works}
+
+    def test_bulk_review_keeps_hidden_files_visible_and_changes_only_selection(self):
+        server, page, _, _ = self.start(self.seed_survey_folder)
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids["folder"])
+        page.locator(".prks-work-select-btn:visible").first.click()
+        page.locator("[data-bulk-select-all]").click()
+        page.locator(".folder-file-search").fill("Survey 1")
+        review = page.locator('[data-bulk-open="review"]')
+        visible = review.locator("[data-bulk-number]").inner_text()
+        named = page.get_by_role("button", name=review.locator("[data-bulk-count]").text_content(), exact=True)
+        self.assertEqual(named.count(), 1)
+        self.assertTrue(named.evaluate("el => el.matches('[data-bulk-open=\"review\"]')"))
+        self.assertIn(visible, review.locator("[data-bulk-count]").text_content())
+        self.assertEqual(review.get_attribute("title"), "Review 7 files")
+        sheet = page.locator("#prks-bulk-sheet")
+        seen = self.all_paths(page)
+        review.click()
+        self.assertEqual(sheet.locator(".prks-bulk-file__note").count(), 6)
+        sheet.get_by_role("checkbox", name="Survey 0").uncheck()
+        page.keyboard.press("Escape")
+        self.assertTrue(review.evaluate("el => el === document.activeElement"))
+        self.assertEqual(len(page.evaluate("prksWorkSelectionGetIds()")), 7)
+
+        review.press("Enter")
+        search = sheet.get_by_role("searchbox")
+        search.fill("survey 0")
+        sheet.get_by_role("checkbox").uncheck()
+        search.fill("survey 1")
+        self.assertTrue(sheet.get_by_role("checkbox").is_checked())
+        sheet.get_by_role("button", name="Keep 6 files").click()
+        self.assertEqual(set(page.evaluate("prksWorkSelectionGetIds()")), set(server.ids["works"][1:]))
+        page.locator(".folder-file-search").fill("")
+        self.assertEqual(page.locator(".work-card__checkbox:checked").count(), 6)
+        page.locator('[data-bulk-open="status"]').click()
+        sheet.get_by_role("button", name="Completed").click()
+        self.assertIn("6 files", sheet.locator(".prks-bulk-sheet__confirm").inner_text())
+        self.assertNotIn("/api/works/bulk", seen)
+
+    def test_bulk_review_calls_a_file_hidden_only_when_no_pane_shows_it(self):
+        server, page, _, _ = self.start(self.seed_survey_folder)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids["folder"])
+        page.locator(".prks-tile--main .folder-file-search").wait_for()
+        page.evaluate("id => prksNavigate('#/folders/' + id, { target: 'tile' })", server.ids["folder"])
+        page.locator(".prks-tile--secondary .folder-file-search").fill("Survey 1")
+        page.locator(".prks-tile--main .prks-work-select-btn").click()
+        page.locator("[data-bulk-select-all]").click()
+        review = page.locator('[data-bulk-open="review"]')
+        sheet = page.locator("#prks-bulk-sheet")
+
+        review.click()
+        sheet.get_by_role("checkbox", name="Survey 0").wait_for()
+        self.assertEqual(sheet.locator(".prks-bulk-file__note").count(), 0)
+        page.keyboard.press("Escape")
+
+        page.locator(".prks-tile--main .folder-file-search").fill("Survey 1")
+        review.click()
+        sheet.get_by_role("checkbox", name="Survey 0").wait_for()
+        self.assertEqual(sheet.locator(".prks-bulk-file__note").count(), 6)
+        page.keyboard.press("Escape")
+
+        def checkbox(tile):
+            card = page.locator(tile + " .project-card--work-card", has_text="Survey 1")
+            return card.locator(".work-card__checkbox")
+
+        checkbox(".prks-tile--main").uncheck()
+        self.assertFalse(checkbox(".prks-tile--secondary").is_checked())
 
     def test_progress_shortcuts_follow_main_pane_width(self):
         server, page, _context, _collector = self.start(seed=_seed_bulk_selection)

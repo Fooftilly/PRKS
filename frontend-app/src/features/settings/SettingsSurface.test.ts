@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount, type VueWrapper } from '@vue/test-utils'
@@ -328,6 +329,86 @@ describe('Settings surface', () => {
     expect(document.activeElement).toBe(document.querySelector('[data-prks-theme="dark"]'))
     expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true')
     expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('disambiguates repeated setting names by the displayed subsection or category', async () => {
+    installMatchMedia(true)
+    const wrapper = mountSurface()
+    await nextTick()
+    const input = wrapper.get('.prks-settings-search input')
+    await input.setValue('current password')
+    expect(wrapper.findAll('.prks-settings-results button')).toHaveLength(2)
+    await input.setValue('sessions password')
+    const results = wrapper.findAll('.prks-settings-results button')
+    expect(results).toHaveLength(1)
+    expect(results[0].get('.prks-settings-result__section').text()).toBe('Signed-in sessions')
+    await input.setValue('account current')
+    expect(wrapper.findAll('.prks-settings-results button')).toHaveLength(2)
+  })
+
+  it('combines category and setting terms and targets the preference without toggling it', async () => {
+    installMatchMedia(true)
+    const wrapper = mountSurface()
+    await nextTick()
+    const toggle = document.getElementById('prks-setting-pdf-remember-page')!
+    const before = toggle.getAttribute('aria-checked')
+    const input = wrapper.get('.prks-settings-search input')
+    await input.setValue('  FILE    reading  ')
+    const results = wrapper.findAll('.prks-settings-results button')
+    expect(results).toHaveLength(1)
+    expect(results[0].get('.prks-settings-result__section').text()).toBe('Reading & layout')
+    await input.trigger('keydown', { key: 'Enter' })
+    await nextTick()
+    expect(document.activeElement).toBe(toggle)
+    expect(toggle.getAttribute('aria-checked')).toBe(before)
+  })
+
+  it('moves through results, clears from the list, and returns focus to the search box', async () => {
+    installMatchMedia(true)
+    const wrapper = mountSurface()
+    await nextTick()
+    const input = wrapper.get<HTMLInputElement>('.prks-settings-search input')
+    await input.setValue('file')
+    const results = wrapper.findAll('.prks-settings-results button')
+    expect(results.length).toBeGreaterThan(1)
+    await input.trigger('keydown', { key: 'ArrowDown', isComposing: true })
+    expect(document.activeElement).not.toBe(results[0].element)
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(results[0].element)
+    await results[0].trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(results[1].element)
+    await results[1].trigger('keydown', { key: 'Escape' })
+    expect(input.element.value).toBe('')
+    expect(document.activeElement).toBe(input.element)
+    expect(wrapper.find('.prks-settings-results').exists()).toBe(false)
+  })
+
+  it('announces no matches through one status that stays mounted', async () => {
+    installMatchMedia(true)
+    const wrapper = mountSurface()
+    await nextTick()
+    const status = wrapper.get('.prks-settings-search [role="status"]').element
+    expect(status.textContent).toBe('')
+    await wrapper.get('.prks-settings-search input').setValue('zz no such setting')
+    expect(wrapper.get('.prks-settings-search [role="status"]').element).toBe(status)
+    expect(status.textContent).not.toBe('')
+    expect(wrapper.find('.prks-settings-results').exists()).toBe(false)
+  })
+
+  it('finds a theme by its option and strips scope badges from setting names', async () => {
+    installMatchMedia(true)
+    const wrapper = mountSurface()
+    await nextTick()
+    const input = wrapper.get('.prks-settings-search input')
+    await input.setValue('dark')
+    expect(wrapper.get('.prks-settings-results button').text()).toContain('Appearance')
+    await input.setValue('annotation author')
+    const first = wrapper.get('.prks-settings-result__text')
+    expect(first.text()).toContain('Annotation author')
+    expect(first.text()).not.toContain('Library-wide')
+    await wrapper.get('.prks-settings-search .prks-icon-btn').trigger('click')
+    expect(document.activeElement).toBe(input.element)
+    expect(wrapper.find('.prks-settings-results').exists()).toBe(false)
   })
 
   it('finds an inactive preference without changing it or remounting the backup panel', async () => {
