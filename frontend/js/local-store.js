@@ -732,9 +732,49 @@
 
     /** @returns {IDBFactory | null} */
     function defaultIndexedDB() {
-        if (typeof indexedDB !== 'undefined') return indexedDB;
-        if (root && root.indexedDB) return root.indexedDB;
+        // Reading indexedDB throws SecurityError where the browser denies storage.
+        try {
+            if (typeof indexedDB !== 'undefined') return indexedDB;
+            if (root && root.indexedDB) return root.indexedDB;
+        } catch (_e) {
+            /* denied: the same as no factory */
+        }
         return null;
+    }
+
+    /**
+     * Whether this browser can open an IndexedDB database at all. A factory
+     * that exists can still refuse every open (storage blocked by the user or
+     * a policy), so the probe opens a database of its own and deletes it.
+     * @param {IDBFactory | null} [factory]
+     * @returns {Promise<boolean>}
+     */
+    function indexedDBUsable(factory = defaultIndexedDB()) {
+        if (!factory) return Promise.resolve(false);
+        const idb = factory;
+        return new Promise(function (resolve) {
+            const name = 'prks-feature-probe';
+            /** @type {IDBOpenDBRequest} */
+            let request;
+            try {
+                request = idb.open(name, 1);
+            } catch (_e) {
+                resolve(false);
+                return;
+            }
+            request.onsuccess = function () {
+                request.result.close();
+                try {
+                    idb.deleteDatabase(name);
+                } catch (_e) {
+                    /* the probe database is empty; a leftover costs nothing */
+                }
+                resolve(true);
+            };
+            request.onerror = function () {
+                resolve(false);
+            };
+        });
     }
 
     /** @returns {number} */
@@ -8170,6 +8210,7 @@
         PRKS_LOCAL_WORK_FIELD_VALUE_BYTES: WORK_FIELD_VALUE_BYTES,
         PRKS_LOCAL_FIELD_LIMITS: FIELD_LIMITS,
         prksServerRuleRefusal: serverRuleRefusal,
+        prksIndexedDBUsable: indexedDBUsable,
         PRKS_LOCAL_PORTRAIT_NETWORKS: Object.freeze({ ipv4: PORTRAIT_IPV4, ipv6: PORTRAIT_IPV6 }),
     };
 
