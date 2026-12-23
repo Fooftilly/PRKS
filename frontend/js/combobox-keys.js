@@ -137,11 +137,15 @@
             paint();
         });
         rowsObserver.observe(results, { childList: true });
+        let wasOpen = prksComboboxPanelIsOpen(results);
         const openObserver = new MutationObserver(() => {
             const open = prksComboboxPanelIsOpen(results);
+            const closed = wasOpen && !open;
+            wasOpen = open;
             input.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (!open) {
-                highlightOnRender = false;
+                // A tag panel's collapse ends after it closed: an ArrowDown pressed meanwhile stays pending.
+                if (closed) highlightOnRender = false;
                 pointer = '';
                 if (active !== -1) {
                     active = -1;
@@ -191,7 +195,10 @@
         const onKeydown = (e) => {
             if (e.isComposing) return;
             if (e.key === 'Escape') {
-                if (!prksComboboxPanelIsOpen(results)) return;
+                if (!prksComboboxPanelIsOpen(results)) {
+                    highlightOnRender = false;
+                    return;
+                }
                 e.preventDefault();
                 e.stopPropagation();
                 hideList();
@@ -228,6 +235,11 @@
             const list = items();
             let pick = active >= 0 ? list[active] : null;
             if (!pick && String(input.value || '').trim()) {
+                if (options && options.allowDefault && !options.allowDefault()) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
                 pick =
                     list.find((el) => !el.classList.contains('result-item--create')) ||
                     (enterCreates ? list.find((el) => el.classList.contains('result-item--create')) : null) ||
@@ -239,6 +251,11 @@
             pick.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
         };
         input.addEventListener('keydown', onKeydown);
+        // An ArrowDown waiting for rows belongs to this focus; a later focus starts without it.
+        const onBlur = () => {
+            highlightOnRender = false;
+        };
+        input.addEventListener('blur', onBlur);
         paint();
         let bound = true;
         return function unbind() {
@@ -249,6 +266,7 @@
             input.removeEventListener('input', onTyped, true);
             results.removeEventListener('mousemove', onHover);
             input.removeEventListener('keydown', onKeydown);
+            input.removeEventListener('blur', onBlur);
             if (sessions.get(input) === session) sessions.delete(input);
             delete input.dataset.prksKeysBound;
         };
