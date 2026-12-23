@@ -418,7 +418,7 @@ describe('Research Projects session', () => {
     await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
 
     const writeText = vi.fn(async () => undefined)
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    vi.stubGlobal('prksCopyTextToClipboard', writeText)
     ;(stranded.querySelector('[data-prks-role="project-stranded-copy"]') as HTMLButtonElement).click()
     await flush()
     expect(writeText).toHaveBeenCalledWith('Locator:\np. 12\n\nYour note:\nMy unsaved reading.')

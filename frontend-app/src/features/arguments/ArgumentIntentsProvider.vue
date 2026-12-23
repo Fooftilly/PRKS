@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { detailEditOwnerKey } from '../detail-edit-leave'
 import { computed, provide } from 'vue'
 import { argumentDomScope, argumentDomScopeKey } from './dom-scope'
 import { argumentIntentsKey, browserArgumentIntents, type ArgumentIntentOwner } from './intents'
@@ -7,6 +8,8 @@ const props = defineProps<{
   owner: ArgumentIntentOwner
   generation: number
 }>()
+
+provide(detailEditOwnerKey, props.owner)
 
 const current = computed(() => browserArgumentIntents(props.owner, props.generation))
 

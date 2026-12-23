@@ -484,7 +484,9 @@ describe('create form keyboard completion', () => {
     key(input('person-fname'), 'Enter')
     await flush()
     expect(created).toEqual([])
-    expect(alerts.at(-1)).toContain('Last name is required.')
+    expect(alerts).toEqual([])
+    expect(document.activeElement).toBe(input('person-lname'))
+    expect(input('person-lname').getAttribute('aria-invalid')).toBe('true')
 
     input('person-lname').value = 'Lovelace'
     key(input('person-lname'), 'Enter')

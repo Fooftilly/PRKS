@@ -1,4 +1,6 @@
 import '../../../../frontend/js/research-links.js'
+import { assessDetailEditLeave } from '../detail-edit-leave'
+import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import { nextTick } from 'vue'
 import { dismissRouteSurface } from '../../route-surface/lifecycle'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -348,6 +350,81 @@ describe('Person Groups session', () => {
     expect(paneHost.querySelector('.group-sidebar-pane--edit')).toBeNull()
   })
 
+  it('guards typed group changes and picked parents only while they differ from the opening', async () => {
+    const pane = owner('group')
+    pane.ui.personGroupEditing = true
+    pane.ui.personGroupEditSession = 1
+    const el = host()
+    const group = { id: 'G1', name: 'Branch', description: 'Original', parent: null, children: [], members: [] }
+    pane.getEntity = () => group
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('prksConfirmUnsavedRouteLeave', confirm)
+    const paint = (generation: number) => presentPersonGroupDetail({
+      owner: pane, host: el, group, editing: true, generation,
+    })
+    paint(1)
+    await flushView()
+    expect(await assessDetailEditLeave(pane)).toBeNull()
+    const description = el.querySelector<HTMLTextAreaElement>('#gd-description')!
+    description.value = 'New description'
+    description.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(pageLeaveGuard().held()).toContain('detail-edit:group')
+    expect(await assessDetailEditLeave(pane)).toMatchObject({ status: 'rejected-unsaved-edit' })
+    description.value = 'Original'
+    description.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(pageLeaveGuard().held()).not.toContain('detail-edit:group')
+    const parent = el.querySelector<HTMLInputElement>('[data-gd-parent-search]')!
+    el.querySelector<HTMLInputElement>('[data-gd-parent-id]')!.value = 'G2'
+    parent.value = 'Parent'
+    parent.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(pageLeaveGuard().held()).toContain('detail-edit:group')
+    pageLeaveGuard().releaseTab('group')
+    paint(2)
+    await flushView()
+    expect(pageLeaveGuard().held()).toContain('detail-edit:group')
+    expect(parent.value).toBe('Parent')
+    el.querySelector<HTMLButtonElement>('.group-sidebar__clear')!.click()
+    expect(await assessDetailEditLeave(pane)).toBeNull()
+    expect(pageLeaveGuard().held()).not.toContain('detail-edit:group')
+    parent.value = 'Unsaved parent'
+    parent.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(pageLeaveGuard().held()).toContain('detail-edit:group')
+    dismissRouteSurface(pane)
+    expect(pageLeaveGuard().held()).not.toContain('detail-edit:group')
+    expect(await assessDetailEditLeave(pane)).toBeNull()
+  })
+
+  it('asks before Manage members ends a changed group edit', async () => {
+    const toggled: Array<string | undefined> = []
+    vi.stubGlobal('prksTogglePersonGroupMembersEdit', (target?: { tabId?: string }) => {
+      toggled.push(target?.tabId)
+    })
+    const answers = [false, true]
+    const confirm = vi.fn(async () => answers.shift())
+    vi.stubGlobal('prksConfirmUnsavedRouteLeave', confirm)
+    const pane = owner('group')
+    pane.ui.personGroupEditing = true
+    pane.ui.personGroupEditSession = 1
+    const group = { id: 'G1', name: 'Branch', description: 'Original', parent: null, children: [], members: [] }
+    pane.getEntity = () => group
+    const el = host()
+    presentPersonGroupDetail({ owner: pane, host: el, group, editing: true, generation: 1 })
+    await flushView()
+    const description = el.querySelector<HTMLTextAreaElement>('#gd-description')!
+    description.value = 'New description'
+    description.dispatchEvent(new Event('input', { bubbles: true }))
+    const members = el.querySelector<HTMLButtonElement>('[data-prks-group-members-toggle]')!
+    members.click()
+    await flushView()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(toggled).toEqual([])
+    expect(el.querySelector<HTMLTextAreaElement>('#gd-description')?.value).toBe('New description')
+    members.click()
+    await flushView()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(toggled).toEqual(['group'])
+  })
+
   it('reopens an edit from the new baseline instead of a canceled draft', async () => {
     const pane = owner('main')
     pane.ui.personGroupEditing = true
@@ -466,6 +543,35 @@ describe('Person Groups session', () => {
     members?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(closed).toEqual(['origin'])
     expect(toggled).toEqual(['origin'])
+  })
+
+  it('shows a missing name beside the field without saving', async () => {
+    const save = vi.fn()
+    vi.stubGlobal('savePersonGroupEditor', save)
+    const pane = owner('main')
+    pane.ui.personGroupEditing = true
+    pane.ui.personGroupEditSession = 1
+    pane.ui.personGroupFieldBaseline = { groupId: 'G1', name: 'Branch', description: '', parent_id: '', parent_name: '' }
+    pane.getEntity = () => ({ id: 'G1', name: 'Branch' })
+    const paneHost = host()
+    const detail = { id: 'G1', name: 'Branch', description: '', parent: null, children: [], members: [] }
+    presentPersonGroupDetail({ owner: pane, host: paneHost, group: detail, editing: true, generation: 4 })
+    await flushView()
+    const name = paneHost.querySelector<HTMLInputElement>('#gd-name')!
+    name.value = '   '
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    ;(paneHost.querySelector('#gd-save-btn') as HTMLButtonElement).click()
+    await flushView()
+    expect(save).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(name)
+    expect(name.getAttribute('aria-invalid')).toBe('true')
+    expect(paneHost.querySelector('#gd-name-error')?.textContent).toBe('Name is required.')
+    expect(name.getAttribute('aria-describedby')).toContain('gd-name-error')
+    expect(paneHost.querySelector('[data-prks-edit-status]')).toBeNull()
+    name.value = 'Branch'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushView()
+    expect(name.hasAttribute('aria-invalid')).toBe(false)
   })
 
   it('shows a refused Save inline and keeps the editor open', async () => {

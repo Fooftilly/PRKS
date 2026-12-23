@@ -6,6 +6,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
+import { keptCollectionFilter } from '../../route-surface/kept-filter'
 import RecentRoute from './RecentRoute.vue'
 import { buildRecentProjection, type RecentProjection } from './projection'
 import type { RecentRouteInstance } from './route'
@@ -48,6 +49,7 @@ export function presentRecent(input: RecentPresentInput): void {
     ownsMainShell: input.shell !== false,
     generation: input.generation,
   }
+  const kept = keptCollectionFilter(input.owner, route.canonicalHash)
   presentRouteSurface({
     owner: input.owner,
     host: input.host,
@@ -58,7 +60,7 @@ export function presentRecent(input: RecentPresentInput): void {
         offlineCached,
         generation,
       })
-      return createVNode(RecentRoute, { projection })
+      return createVNode(RecentRoute, { projection, kept })
     },
   })
 }

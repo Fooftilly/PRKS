@@ -77,6 +77,25 @@ class ModalLifecycleTests(unittest.TestCase):
     def _assert_focus(self, page, expression, message):
         self.assertTrue(_active_matches(page, expression), message)
 
+    def test_document_type_keyboard_review_and_selection(self):
+        page = self._start()
+        page.locator('#prks-ribbon-new-file').click()
+        _wait_baseline(page, 'work-modal')
+        trigger = page.locator('#work-doc-type-trigger')
+        page.get_by_role('button', name='Document type Article', exact=True).wait_for()
+        trigger.press('ArrowDown')
+        page.locator('#work-doc-type-listbox [aria-selected=true]:focus').wait_for()
+        page.keyboard.press('ArrowDown')
+        self.assertEqual(page.locator('#work-doc-type').input_value(), 'article')
+        page.keyboard.press('Enter')
+        page.get_by_role('button', name='Document type Book', exact=True).wait_for()
+        self.assertTrue(trigger.evaluate("button => button === document.activeElement"))
+        trigger.press('ArrowUp')
+        page.keyboard.press('Home')
+        page.keyboard.press('Escape')
+        self.assertEqual(page.locator('#work-doc-type').input_value(), 'book')
+        self.assertTrue(trigger.evaluate("button => button === document.activeElement"))
+
     def test_pristine_escape_closes_and_restores_focus(self):
         page = self._start()
 
@@ -453,11 +472,11 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator("#person-lname").fill("Ada")
         page.locator("#person-birth-date").fill("not-a-date")
         page.locator("#save-person-btn").click()
-        page.locator("#prks-modal-confirm:not(.hidden)").wait_for()
-        self.assertEqual(page.locator("#prks-modal-confirm-title").inner_text(), "Validation")
-        self.assertTrue(_modal_open(page, "person-modal"))
-        page.keyboard.press("Escape")
-        page.locator("#prks-modal-confirm").wait_for(state="hidden")
+        page.locator("#person-birth-date-error").wait_for()
+        self.assertTrue(page.locator("#person-birth-date").evaluate(
+            "field => field === document.activeElement && field.getAttribute('aria-invalid') === 'true'"
+        ))
+        self.assertFalse(page.locator("#prks-modal-confirm").is_visible())
         self.assertTrue(_modal_open(page, "person-modal"))
         self.assertEqual(page.locator("#person-lname").input_value(), "Ada")
         page.keyboard.press("Escape")
@@ -476,6 +495,7 @@ class ModalLifecycleTests(unittest.TestCase):
         self.assertEqual(page.locator("#person-fname").input_value(), "")
         self.assertEqual(page.locator("#person-lname").input_value(), "")
         self.assertEqual(page.locator("#person-birth-date").input_value(), "")
+        self.assertEqual(page.locator("#person-birth-date-error").count(), 0)
         page.keyboard.press("Escape")
         page.locator("#person-modal").wait_for(state="hidden")
 

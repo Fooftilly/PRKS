@@ -544,7 +544,6 @@ process.stdout.write(JSON.stringify({ ok: true }));
 
 _PROFILE_SAVE_SETUP = (
     "const PRKS_PERSON_PROFILE_FIELDS = ['first_name','last_name','aliases','about','image_url','link_wikipedia','link_stanford_encyclopedia','link_iep','links_other','birth_date','death_date'];",
-    "const PERSON_DATE_HELP = 'date';",
     "const parsePersonBirthDeathField = (value) => String(value || '');",
     "globalThis.window = globalThis;",
     "window.prksSyncReconcile = require(%s);" % json.dumps(str(FRONTEND / "sync-reconcile.js")),

@@ -23,8 +23,10 @@ onMounted(() => {
 
 <template>
   <div class="doc-meta-card prks-private-notes-card">
-    <h3 class="prks-private-notes-card__head">
-      <span class="prks-private-notes-card__head-text">{{ t('work.surface.reminders') }}</span>
+    <div class="prks-private-notes-card__head">
+      <h3 class="prks-private-notes-card__head-text">
+        <label :for="`prks-private-notes-work-${workId}`">{{ t('work.surface.reminders') }}</label>
+      </h3>
       <button
         type="button"
         class="prks-hint-btn prks-private-notes-card__hint-btn"
@@ -33,7 +35,13 @@ onMounted(() => {
         aria-expanded="false"
         aria-controls="prks-hint-popover"
       >?</button>
-    </h3>
+      <p
+        :id="`prks-private-notes-status-work-${workId}`"
+        class="meta-row prks-private-notes-status"
+        role="status"
+        aria-atomic="true"
+      ></p>
+    </div>
     <EditorRecoveryNotice
       :view="recoveryView"
       subject="reminders"
@@ -50,10 +58,5 @@ onMounted(() => {
       :data-prks-notes-id="workId"
       :placeholder="t('work.surface.remindersPlaceholder')"
     ></textarea>
-    <p
-      :id="`prks-private-notes-status-work-${workId}`"
-      class="meta-row prks-private-notes-status"
-      aria-live="polite"
-    ></p>
   </div>
 </template>

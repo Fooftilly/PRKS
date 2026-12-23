@@ -15,6 +15,7 @@ import { argumentDomScopeKey } from './dom-scope'
 import { argumentIntentsKey } from './intents'
 import { useArgumentPendingAction } from './pending-action'
 import { defaultArgumentVerdict } from './match'
+import { detailEditOwnerKey, useDetailEditLeave } from '../detail-edit-leave'
 import { researchMarkdownHtml } from './markdown'
 import {
   argumentEditorDraftFromForm,
@@ -34,6 +35,7 @@ const MUTATION_ROLE = 'argument-mutation-control'
 
 const props = defineProps<{
   projection: ArgumentDetailProjection
+  internalRefresh?: boolean
 }>()
 
 const intents = inject(argumentIntentsKey)
@@ -50,6 +52,14 @@ const sourceSection = ref<HTMLElement | null>(null)
 const draft = ref<ArgumentEditorForm | null>(null)
 /* The base the open editor's form was built on, pinned when Edit opened it. */
 let editSession: ArgumentEditSession | null = null
+// Compare the editable fields with what Edit opened, never a refreshed record or row keys.
+const opening = ref('')
+const changed = computed(() => !!draft.value &&
+  JSON.stringify(argumentEditorDraftFromForm(draft.value)) !== opening.value)
+const owner = inject(detailEditOwnerKey, null)
+const { sync: syncLeave } = useDetailEditLeave('argumentEditing', () => changed.value,
+  () => t('arguments.detail.discardEdits', { name: argument.value?.name ?? '' }))
+watch(changed, syncLeave, { flush: 'sync' })
 const nextRowKey = createEditorRowKeys()
 const { actionBusy, actionBlocked, withBusy } = useArgumentPendingAction()
 
@@ -89,6 +99,7 @@ function targetKind(row: { type: string; kind?: string }): string {
 function leaveEdit(): void {
   editing.value = false
   draft.value = null
+  opening.value = ''
   editSession = null
   intents?.cancelEdit()
 }
@@ -131,6 +142,7 @@ async function onEdit(): Promise<void> {
     const session = await intents.enterEdit(current.id, argumentEditorDraftFromForm(form))
     if (!session || props.projection.generation !== generation || argument.value?.id !== current.id) return
     editSession = session
+    opening.value = JSON.stringify(argumentEditorDraftFromForm(form))
     draft.value = form
     editing.value = true
   })
@@ -150,6 +162,7 @@ async function onSave(): Promise<void> {
     if (ok && argument.value?.id === current.id) {
       editing.value = false
       draft.value = null
+      opening.value = ''
       editSession = null
     }
   })
@@ -261,8 +274,15 @@ function repaintSource(row: ArgumentEditorSourceRow): void {
 }
 
 watch(
-  () => props.projection.generation,
+  [() => props.projection.generation, () => argument.value?.id],
   () => {
+    // beginRoute clears the tab's flags and unload holds even for a retained
+    // refresh. Keep the original revision pin with a changed, same-record form.
+    if (props.internalRefresh && ready.value && editSession && editSession.argument_id === argument.value?.id && changed.value) {
+      if (owner?.ui) owner.ui.argumentEditing = true
+      syncLeave()
+      return
+    }
     leaveEdit()
   },
 )

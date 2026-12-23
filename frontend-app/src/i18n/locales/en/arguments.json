@@ -39,6 +39,7 @@
     }
   },
   "detail": {
+    "discardEdits": "Your edits to “{{name}}”, including sources and changes under “Responds to”, will be discarded.",
     "sectionCount": "{{section}} {{count}}",
     "unavailable": "Argument or Stance not available offline",
     "notFound": "Argument not found.",
