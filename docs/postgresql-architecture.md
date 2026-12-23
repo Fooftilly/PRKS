@@ -1953,13 +1953,18 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   claims objects that no catalogue row references and that are older than a
   grace period (24 h default), so an ordinary write is not claimed; a write
   that stalls past the grace period is caught by its adoption check above
-  rather than by age. It
-  runs on demand and weekly, in bounded passes that resume after a cursor:
-  each pass reads a namespace with one `list_keys` call that holds at most
-  a page of names. The week counts from the last completed cycle, the
-  succeeded pass that reached the end of the listing; a cycle cut short by
-  a failed pass starts again at the next idle tick. It never deletes directly, it only records claims, and claims are
-  settled by the usual three-valued check.
+  rather than by age. It runs on demand and weekly, in bounded passes that
+  resume after a cursor: each pass reads a namespace with one `list_keys` call
+  that holds at most a page of names. The week counts from the end of the last
+  cycle, the succeeded pass that reached the end of the listing and left no
+  revisit; a cycle cut short by a failed pass starts again at the next idle
+  tick. A key whose metadata read fails is not a missing key: the sweep never
+  claims it, examines the later keys, and revisits up to 100 such keys by name
+  after 10 minutes, 1 hour, 6 hours and 24 hours. A cycle that still has an
+  unreadable key then ends with `complete: false` in its job progress, and the
+  next weekly cycle examines the key again. A namespace that cannot be listed
+  or read fails the pass. The sweep never deletes directly, it only records
+  claims, and claims are settled by the usual three-valued check.
 - **Cleanup scheduling**: the releasing command enqueues `objects.cleanup`
   (deduplicated); each worker's idle tick enqueues it when a claim is due
   (never attempted, or attempted at least 10 minutes ago) and no cleanup
@@ -2464,6 +2469,8 @@ its revision, then writes the draft, roles and tags and increments
 `POST /api/processing-items/import` for a list): one command per item, each
 in its own SERIALIZABLE transaction with the usual retry, so one item's
 failure never affects another's and a batch answers with a result per item.
+In a batch, a filesystem error while the item's object is checked is that
+item's `PROCESSING_OBJECT_UNREADABLE`; the item stays `ready` for a retry.
 
 1. Lock the item. If it is `imported`, create nothing: answer with its
    `imported_work_id`, or with `IMPORTED_WORK_DELETED` when that Work was

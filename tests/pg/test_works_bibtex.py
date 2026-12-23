@@ -363,6 +363,12 @@ class AnswerTests(BibtexTestCase):
             return "".join((f"@{entry_type}{{UnknownUnknownYear,\n  title = {{{title}}},\n", *lines, "}"))
 
         fields = ("  publisher = {P},\n", "  journal = {J},\n")
+        by_type = {
+            **dict.fromkeys(("inbook", "incollection", "inproceedings"),
+                            ("  publisher = {P},\n", "  booktitle = {J},\n")),
+            **dict.fromkeys(("mastersthesis", "phdthesis", "techreport"),
+                            ("  institution = {P},\n", "  journal = {J},\n")),
+        }
         accessed = "  urldate = {2001-02-03},\n"
         for doc_type, entry_type in (*((t, t) for t in DOC_TYPES), ("Book", "book"), (" ONLINE ", "online"),
                                      ("thesis", "misc"), ("", "misc")):
@@ -370,7 +376,8 @@ class AnswerTests(BibtexTestCase):
                 work = self.work(f"Type {doc_type!r}", doc_type=doc_type, journal="J", publisher="P")
                 self.accessed_on(work, "2001-02-03")
                 urldate = (accessed,) if entry_type == "online" else ()
-                self.assertEqual(self.bibtex(work), entry(entry_type, f"Type {doc_type!r}", *fields, *urldate))
+                self.assertEqual(self.bibtex(work), entry(entry_type, f"Type {doc_type!r}",
+                                                          *by_type.get(entry_type, fields), *urldate))
         inferred = self.work("Inferred")
         for patch, lines in (({"doc_type": "online"}, ()), ({"journal": "J"}, fields[1:]),
                              ({"publisher": "P"}, fields)):
@@ -465,6 +472,15 @@ class AnswerTests(BibtexTestCase):
                 else:
                     self.assertNotIn("  note = ", single)
         self.assertEqual([self.stored_doi(work) for work in works], stored_before)
+
+    def test_csl_json_carries_the_bare_doi_and_leaves_the_stored_one(self) -> None:
+        cases = (("https://doi.org/10.1000/xyz", "10.1000/xyz"), ("doi:10.1000/a_{b}", "10.1000/a_{b}"),
+                 ("not a doi", None))
+        works = [self.work(f"DOI {index}", doi=stored) for index, (stored, _) in enumerate(cases)]
+        items = work_commands.citations(self.db, self.ctx, {"work_ids": works, "format": "csl-json"})["items"]
+        self.assertEqual([item.get("DOI") for item in items], [doi for _, doi in cases])
+        self.assertEqual([[row["doi"] for row in self.stored_doi(work)] for work in works],
+                         [[stored] for stored, _ in cases])
 
     def stored_doi(self, work: str) -> Any:
         return self.sql("SELECT m.doi FROM prks.manifestations m WHERE m.library_id = %s AND m.work_id = %s",

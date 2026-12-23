@@ -23,8 +23,9 @@
 #   scripts/dev-postgres stop     # stop the container, keep its data
 #   scripts/dev-postgres reset    # delete the container and its data volume
 #
-# After `reset`, also delete data_testing/: the root is paired with the
-# database that was deleted, so PRKS refuses to start on it. To empty the
+# After `reset` succeeds, also delete data_testing/: the root is paired with the
+# database that was deleted, so PRKS refuses to start on it. When `reset` fails,
+# it exits 1 and names the step: fix the cause and run it again. To empty the
 # testing database and data_testing/ together and keep the container, run
 # `python prks_app.py --testing --reset-db` instead.
 set -euo pipefail
@@ -40,6 +41,11 @@ if ! command -v docker >/dev/null 2>&1; then
   echo "dev-postgres: Docker is required (or set PRKS_DATABASE_URL to a PostgreSQL 18 database you created)." >&2
   exit 2
 fi
+
+reset_failed() {
+  echo "dev-postgres: reset failed: could not $1." >&2
+  exit 1
+}
 
 case "${1:-start}" in
   start)
@@ -87,8 +93,16 @@ case "${1:-start}" in
     docker stop "$CONTAINER" >/dev/null 2>&1 || true
     ;;
   reset)
-    docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-    docker volume rm "$VOLUME" >/dev/null 2>&1 || true
+    # Look first, so that only an absent resource is skipped and Docker's own
+    # error reaches stderr for every other failure.
+    container="$(docker ps -aq --filter "name=^${CONTAINER}$")" || reset_failed "look up container $CONTAINER"
+    if [[ -n "$container" ]]; then
+      docker rm -f "$CONTAINER" >/dev/null || reset_failed "remove container $CONTAINER"
+    fi
+    volumes="$(docker volume ls -q)" || reset_failed "look up volume $VOLUME"
+    if grep -Fxq -- "$VOLUME" <<<"$volumes"; then
+      docker volume rm "$VOLUME" >/dev/null || reset_failed "remove volume $VOLUME"
+    fi
     echo "dev-postgres: deleted. Delete data_testing/ too before the next --testing start."
     ;;
   *)

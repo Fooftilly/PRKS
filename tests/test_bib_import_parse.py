@@ -211,6 +211,80 @@ class BibtexTests(unittest.TestCase):
         master = only(parse_bibtex("@thesis{k, title={T}, type={Master's thesis}}"))
         self.assertEqual((master.fields["doc_type"], master.skipped), ("mastersthesis", ()))
 
+    def test_a_thesis_type_key_or_text_chooses_the_thesis_kind(self) -> None:
+        for written, doc_type in (("mathesis", "mastersthesis"), (" MAthesis ", "mastersthesis"),
+                                  ("phdthesis", "phdthesis"), ("PhD thesis", "phdthesis"),
+                                  ("Master's thesis", "mastersthesis"), ("Habilitation", "phdthesis"),
+                                  ("", "phdthesis")):
+            with self.subTest(written=written):
+                entry = only(parse_bibtex(f"@thesis{{k, title={{T}}, type={{{written}}}}}"))
+                self.assertEqual((entry.fields["doc_type"], entry.skipped), (doc_type, ()))
+
+    def test_type_specific_fields_survive_import_export_import(self) -> None:
+        for written, doc_type, source, exported_name, work_field in (
+            ("article", "article", "journaltitle", "journal", "journal"),
+            ("article", "article", "journal", "journal", "journal"),
+            ("inbook", "inbook", "booktitle", "booktitle", "journal"),
+            ("incollection", "incollection", "booktitle", "booktitle", "journal"),
+            ("inproceedings", "inproceedings", "booktitle", "booktitle", "journal"),
+            ("conference", "inproceedings", "booktitle", "booktitle", "journal"),
+            ("mastersthesis", "mastersthesis", "school", "institution", "publisher"),
+            ("phdthesis", "phdthesis", "school", "institution", "publisher"),
+            ("phdthesis", "phdthesis", "institution", "institution", "publisher"),
+            ("techreport", "techreport", "institution", "institution", "publisher"),
+            ("report", "techreport", "institution", "institution", "publisher"),
+            ("book", "book", "publisher", "publisher", "publisher"),
+        ):
+            with self.subTest(written=written, source=source):
+                first = only(parse_bibtex(f"@{written}{{k, title={{T}}, {source}={{Arts \\& {{Letters}} 5\\%}}}}"))
+                self.assertEqual((first.fields, first.skipped),
+                                 ({"title": "T", work_field: "Arts & Letters 5%", "doc_type": doc_type}, ()))
+                exported = format_bibtex(first.fields, [], {}, video=False)
+                self.assertEqual(re.findall(r"^@(\w+)|^  (\w+) = (.*),$", exported, re.MULTILINE),
+                                 [(doc_type, "", ""), ("", "title", "{T}"),
+                                  ("", exported_name, r"{Arts \& Letters 5\%}")])
+                again = only(parse_bibtex(exported))
+                self.assertEqual((again.fields, again.skipped), (first.fields, ()))
+
+    def test_the_field_of_the_entry_type_wins_and_the_others_are_skipped(self) -> None:
+        for entry_type, work_field, order in (
+            ("article", "journal", ("journal", "journaltitle", "booktitle")),
+            ("misc", "journal", ("journal", "journaltitle", "booktitle")),
+            ("inbook", "journal", ("booktitle", "journal", "journaltitle")),
+            ("incollection", "journal", ("booktitle", "journal", "journaltitle")),
+            ("inproceedings", "journal", ("booktitle", "journal", "journaltitle")),
+            ("mastersthesis", "publisher", ("institution", "school", "publisher")),
+            ("phdthesis", "publisher", ("institution", "school", "publisher")),
+            ("techreport", "publisher", ("institution", "school", "publisher")),
+            ("article", "issue", ("number", "issue")),
+            ("book", "location", ("location", "address")),
+        ):
+            for first in range(len(order)):
+                present = order[first:]
+                for names in (present, present[::-1]):
+                    with self.subTest(entry_type=entry_type, names=names):
+                        body = ", ".join(f"{name}={{{name} value}}" for name in names)
+                        entry = only(parse_bibtex(f"@{entry_type}{{k, title={{T}}, {body}}}"))
+                        self.assertEqual(entry.fields[work_field], f"{present[0]} value")
+                        self.assertEqual(entry.skipped, tuple(sorted(present[1:])))
+
+    def test_an_empty_field_does_not_displace_one_with_a_value(self) -> None:
+        for entry_type, work_field, empty, filled in (
+            ("inproceedings", "journal", "booktitle", "journal"),
+            ("phdthesis", "publisher", "institution", "publisher"),
+            ("article", "journal", "journal", "journaltitle"),
+            ("article", "issue", "number", "issue"),
+            ("book", "location", "location", "address"),
+        ):
+            with self.subTest(entry_type=entry_type, empty=empty):
+                entry = only(parse_bibtex(f"@{entry_type}{{k, title={{T}}, {empty}={{}}, {filled}={{V}}}}"))
+                self.assertEqual((entry.fields[work_field], entry.skipped), ("V", ()))
+
+    def test_an_institution_is_skipped_where_the_type_has_no_place_for_it(self) -> None:
+        entry = only(parse_bibtex("@book{k, title={T}, institution={I}, school={S}}"))
+        self.assertEqual((entry.fields, entry.skipped),
+                         ({"title": "T", "doc_type": "book"}, ("institution", "school")))
+
     def test_tex_accents_and_symbols(self) -> None:
         for written, text in (
             ("{\\'e}", "é"), ("\\'{e}", "é"), ("\\v{s}", "š"), ("\\c c", "ç"),

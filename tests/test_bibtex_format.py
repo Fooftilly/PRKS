@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+import re
 import unittest
 
 from backend.domain.works import bibtex_format
 from backend.domain.works.bibtex_format import format_bibtex
+from backend.domain.works.metadata_rules import DOC_TYPES
 from tests.bibtex_entry import assert_one_bibtex_entry
 
 
@@ -151,6 +153,31 @@ class UrlTests(EntryTestCase):
     def test_existing_percent_escapes_and_url_syntax_stay(self) -> None:
         stored = "https://e.x/a%20b_c?q=1&r=%7B#f"
         self.assertEqual(self.url(f"  {stored} "), [f"  url = {{{stored}}},"])
+
+
+class TypeFieldTests(EntryTestCase):
+    """The container and the issuing body go into the field each entry type defines."""
+
+    CONTAINER = {"inbook": "booktitle", "incollection": "booktitle", "inproceedings": "booktitle"}
+    ISSUER = {"mastersthesis": "institution", "phdthesis": "institution", "techreport": "institution"}
+
+    def test_each_type_writes_its_own_container_and_issuer_fields(self) -> None:
+        for doc_type in DOC_TYPES:
+            with self.subTest(doc_type=doc_type):
+                text = self.entry({"doc_type": doc_type, "journal": "C & {D}", "publisher": "50% P_1"})
+                written = {name: value for name, value in re.findall(r"^  (\w+) = \{(.*)\},$", text, re.MULTILINE)
+                           if name not in ("title", "year")}
+                self.assertEqual(written, {self.CONTAINER.get(doc_type, "journal"): r"C \& \{D\}",
+                                           self.ISSUER.get(doc_type, "publisher"): r"50\% P\_1"})
+
+    def test_the_journal_and_publisher_toggles_govern_the_type_specific_fields(self) -> None:
+        for doc_type, toggle, name in (("inproceedings", "journal", "booktitle"),
+                                       ("phdthesis", "publisher", "institution")):
+            with self.subTest(doc_type=doc_type):
+                work = {"doc_type": doc_type, "journal": "C", "publisher": "P"}
+                self.assertEqual(len(field_lines(self.entry(work), name)), 1)
+                off = self.entry(work, {toggle: False})
+                self.assertEqual(field_lines(off, name) + field_lines(off, toggle), [])
 
 
 if __name__ == "__main__":

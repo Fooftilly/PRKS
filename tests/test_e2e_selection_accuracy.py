@@ -127,9 +127,14 @@ def _deferred(name: str, failed_step: str = "Defer expensive tests") -> dict[str
 
 class ReviewDeferredTests(unittest.TestCase):
     def test_a_deferral_fails_the_gate_and_summary_only_at_the_deferral_step(self):
-        self.assertTrue(acc.review_deferred([
+        self.assertTrue(acc.held_back([
             _deferred("Review-aware CI"), _job("E2E plan", "success"), _job("E2E (1/8)", "skipped"),
             _deferred("Full E2E gate")]))
+
+    def test_a_run_held_by_a_failed_test_gate_is_held_back(self):
+        self.assertTrue(acc.held_back([
+            _job("Review-aware CI", "success"), _job("E2E plan", "success"), _deferred("Wait for Test Gate"),
+            _job("E2E (1/8)", "skipped"), _deferred("Full E2E gate")]))
 
     def test_any_other_failure_is_not_a_deferral(self):
         plan, skipped = _job("E2E plan", "success"), _job("E2E (1/8)", "skipped")
@@ -147,7 +152,7 @@ class ReviewDeferredTests(unittest.TestCase):
             [plan, skipped, _deferred("Full E2E gate")],
         ):
             with self.subTest(jobs=[(j["name"], j["conclusion"]) for j in jobs]):
-                self.assertFalse(acc.review_deferred(jobs))
+                self.assertFalse(acc.held_back(jobs))
 
 
 class _Api:
@@ -308,12 +313,13 @@ class CollectTests(unittest.TestCase):
             r"GET actions/workflows/e2e-selection-shadow\.yml/runs.*": {"workflow_runs": [{"id": 50, "head_sha": "a" * 40}]},
             r"GET actions/workflows/e2e-gate\.yml/runs.*": {"workflow_runs": [_run("failure")]},
             r"GET actions/runs/50/artifacts.*": {"artifacts": [{"id": 5, "name": "e2e-selection-shadow"}]},
+            r"GET actions/runs/[0-9]+/jobs.*": {"jobs": [_job("E2E (1/8)", "failure")]},
         })
         rows = acc.collect(api, {5: _zip("e2e-selection-shadow.json", {"plan": {"mode": "<b>"}})}.__getitem__,
                            7, dt.datetime(2026, 11, 21, tzinfo=dt.timezone.utc))
         self.assertEqual(rows[0]["status"], "unreadable shadow report (ValueError)")
         # No selection to compare with: the gate's failure logs are not fetched.
-        self.assertFalse(any("actions/runs/7/" in path for _m, path, _b in api.calls))
+        self.assertFalse(any("actions/runs/7/artifacts" in path for _m, path, _b in api.calls))
 
     def test_a_refused_download_is_one_row_and_the_summary_counts_it(self):
         api = _Api({
@@ -325,6 +331,7 @@ class CollectTests(unittest.TestCase):
             r"GET actions/runs/51/artifacts.*": {"artifacts": [{"id": 6, "name": "e2e-selection-shadow"}]},
             r"GET actions/runs/8/artifacts.*": {"artifacts": [_artifact(2, "e2e-shard-2-of-8-log")]},
             r"GET actions/runs/8/jobs.*": {"jobs": [_job("E2E (2/8)", "failure")]},
+            r"GET actions/runs/[0-9]+/jobs.*": {"jobs": [_job("E2E (1/8)", "failure")]},
         })
         refused = urllib.error.HTTPError("https://storage", 503, "Egress is over the account limit.",
                                          email.message.Message(), None)
@@ -374,11 +381,37 @@ class CollectTests(unittest.TestCase):
         rows = acc.collect(api, {5: _zip("e2e-selection-shadow.json", _raw("full"))}.__getitem__,
                            7, dt.datetime(2026, 11, 21, tzinfo=dt.timezone.utc))
         self.assertEqual([(r["run_id"], r["status"]) for r in rows],
-                         [(7, "deferred by review-aware CI, no tests ran"), (8, "failed, test IDs incomplete")])
+                         [(7, "held back, no tests ran"), (8, "failed, test IDs incomplete")])
         summary = acc.summary_comment(rows, 7, "u")
-        self.assertIn("review-aware CI held back (no tests ran, not compared): 1", summary)
+        self.assertIn("held back (no tests ran, not compared): 1", summary)
         self.assertIn("whose failed tests are not all known: 1", summary)
         self.assertIn("with a coverage-map selection: 1 ", summary)
+
+
+    def test_a_hold_counts_without_a_map_selection(self):
+        held = [_job("Review-aware CI", "success"), _deferred("Wait for Test Gate"), _job("E2E (1/8)", "skipped"),
+                _deferred("Full E2E gate")]
+        no_map = _zip("e2e-selection-shadow.json", {**_raw("full"), "shadow": None})
+
+        def refused(artifact_id: int) -> bytes:
+            raise OSError("down")
+
+        for download, shadow_runs, refusals in (
+            ({5: no_map}.__getitem__, [{"id": 50, "head_sha": "a" * 40}], 0),
+            (refused, [{"id": 50, "head_sha": "a" * 40}], 1),
+            (refused, [], 0),
+        ):
+            with self.subTest(shadow_runs=shadow_runs, refusals=refusals):
+                api = _Api({
+                    r"GET actions/workflows/e2e-selection-shadow\.yml/runs.*": {"workflow_runs": shadow_runs},
+                    r"GET actions/workflows/e2e-gate\.yml/runs.*": {"workflow_runs": [_run("failure")]},
+                    r"GET actions/runs/50/artifacts.*": {"artifacts": [{"id": 5, "name": "e2e-selection-shadow"}]},
+                    r"GET actions/runs/7/jobs.*": {"jobs": held},
+                })
+                rows = acc.collect(api, download, 7, dt.datetime(2026, 11, 21, tzinfo=dt.timezone.utc))
+                summary = acc.summary_comment(rows, 7, "u")
+                self.assertIn("held back (no tests ran, not compared): 1", summary)
+                self.assertEqual(f"did not let this run download: {refusals}" in summary, bool(refusals))
 
 
 class ReportTests(unittest.TestCase):

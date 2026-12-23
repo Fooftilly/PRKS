@@ -29,6 +29,7 @@ from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStor
 from backend.api_contract import processing_items as contract
 from backend.library import PostgresLibrary
 from tests.narrowing import require
+from tests.pg.harness import fixture_rows
 from tests.pg.http_fixtures import HttpAuthTestCase, Response
 from tests.test_malware_scan import StubScanner
 
@@ -516,6 +517,34 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         for body in ({}, {"item_ids": []}, {"item_ids": [1]}, {"item_ids": ["x"] * 501}):
             with self.subTest(body=str(body)[:40]):
                 self.refused(self.send("POST", "/api/processing-items/import", body), 400, "VALIDATION_ERROR")
+
+    def test_a_storage_error_on_one_item_leaves_the_batch_its_results(self) -> None:
+        ids = [self.upload(pdf(label))["id"] for label in ("a", "b", "c")]
+        before = self.ok(self.get(f"/api/processing-items/{ids[1]}"))
+        (row,) = fixture_rows(self.db, "SELECT object_locator FROM prks.processing_items WHERE id = %s", (ids[1],))
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, row["object_locator"])
+        real = LocalFilesystemStorage.stat
+
+        def stat(storage: LocalFilesystemStorage, asked: StorageKey) -> Any:
+            if asked == key:
+                raise PermissionError(13, "Permission denied", "/private/root/secret.pdf")
+            return real(storage, asked)
+
+        with mock.patch.object(LocalFilesystemStorage, "stat", stat):
+            results = self.ok(self.send("POST", "/api/processing-items/import", {"item_ids": ids}))["results"]
+        self.assertEqual([(one["item_id"], one["ok"], one["created"]) for one in results],
+                         [(ids[0], True, True), (ids[1], False, False), (ids[2], True, True)])
+        self.assertEqual(results[1], {
+            "item_id": ids[1], "ok": False, "work_id": None, "created": False,
+            "code": "PROCESSING_OBJECT_UNREADABLE",
+            "message": "The item's stored file could not be read. Import it again later.", "item": None})
+        self.assertEqual(self.ok(self.get(f"/api/processing-items/{ids[1]}")), before)
+
+        again = self.ok(self.send("POST", "/api/processing-items/import", {"item_ids": ids}))["results"]
+        self.assertEqual([(one["ok"], one["created"]) for one in again], [(True, False), (True, True), (True, False)])
+        self.assertEqual([again[0]["work_id"], again[2]["work_id"]], [results[0]["work_id"], results[2]["work_id"]])
+        (works,) = fixture_rows(self.db, "SELECT count(*) AS n FROM prks.works")
+        self.assertEqual(works["n"], 3)
 
 
 class AccessTests(ProcessingHttpTestCase):
