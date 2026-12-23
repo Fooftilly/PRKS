@@ -142,6 +142,84 @@ describe('Search route bridge', () => {
     expect(navigate).toHaveBeenLastCalledWith('#/search?q=cities&author=Jacobs&publisher=Vintage', { tabId: 'main' })
   })
 
+  it('keeps an empty search ready for input and ignores blank, repeated and composing submits', async () => {
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    presentSearch({ owner: pane, host: el, request: {}, rows: [], generation: 1 })
+    expect(el.querySelector('h2')?.textContent).toBe('Search')
+    expect(el.querySelector('.prks-inline-message')).toBeNull()
+    const input = el.querySelector<HTMLInputElement>('#search-q-input')!
+    const submit = el.querySelector<HTMLButtonElement>('#search-run-btn')!
+    expect(submit.disabled).toBe(true)
+    const type = (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+    }
+    const enter = (options: KeyboardEventInit) =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ...options }))
+    type('  ')
+    enter({})
+    type('marsh')
+    await nextTick()
+    expect(submit.disabled).toBe(false)
+    enter({ isComposing: true })
+    enter({ repeat: true })
+    expect(navigate).not.toHaveBeenCalled()
+    enter({})
+    expect(navigate).toHaveBeenCalledWith('#/search?q=marsh', { tabId: 'main' })
+  })
+
+  it('offers just one way to clear a single query and restores focus after resetting edits', async () => {
+    const pane = owner('other')
+    pane.state.generation = 2
+    const el = host()
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    presentSearch({ owner: pane, host: el, request: { any: 1, q: 'marsh' }, rows: [], generation: 2 })
+    expect(el.querySelector('[data-search-clear]')).toBeNull()
+    expect(el.querySelector('[data-search-broaden]')).toBeNull()
+    const input = el.querySelector<HTMLInputElement>('#search-any-input')!
+    input.value = 'birds'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(el.querySelector('[data-search-remove]')).toBeNull()
+    el.querySelector<HTMLButtonElement>('[data-search-reset]')!.click()
+    await nextTick()
+    await nextTick()
+    expect(input.value).toBe('marsh')
+    expect(document.activeElement).toBe(input)
+    expect(navigate).not.toHaveBeenCalled()
+    el.querySelector<HTMLButtonElement>('[data-search-remove="q"]')!.click()
+    expect(navigate).toHaveBeenCalledWith('#/search', { tabId: 'other' })
+  })
+
+  it('retries empty advanced results across all fields only for an unchanged, current search', async () => {
+    const pane = owner('other')
+    pane.state.generation = 1
+    const el = host()
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const request = { q: 'salt marsh', author: 'Kovac', publisher: 'Coastal' }
+    presentSearch({ owner: pane, host: el, request, rows: [], generation: 1 })
+    const retry = () => el.querySelector<HTMLButtonElement>('[data-search-broaden]')
+    expect(retry()?.textContent).toContain('salt marsh')
+    retry()!.click()
+    expect(navigate).toHaveBeenCalledWith('#/search?any=1&q=salt+marsh', { tabId: 'other' })
+    const input = el.querySelector<HTMLInputElement>('#search-author-input')!
+    input.value = 'New author'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(retry()).toBeNull()
+    el.querySelector<HTMLButtonElement>('[data-search-reset]')!.click()
+    await nextTick()
+    pane.state.generation = 2
+    retry()!.click()
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
   it('shows applied criteria as chips that remove one filter, clear all or reset a draft', async () => {
     const pane = owner('main')
     pane.state.generation = 1
@@ -169,19 +247,23 @@ describe('Search route bridge', () => {
     await nextTick()
     expect(chip('q')!.disabled).toBe(true)
     expect(el.querySelector('[data-search-clear]')).toBeNull()
-    const reset = [...el.querySelectorAll<HTMLButtonElement>('.search-criteria button')]
-      .find((b) => b.textContent?.trim() === 'Reset draft')!
+    const reset = el.querySelector<HTMLButtonElement>('[data-search-reset]')!
+    expect(reset.textContent).toContain('Reset draft')
+    expect(reset.classList.contains('prks-btn--compact')).toBe(false)
     reset.click()
     await nextTick()
     expect(author.value).toBe('Jacobs')
     expect(chip('q')!.disabled).toBe(false)
 
     navigate.mockClear()
-    el.querySelector<HTMLButtonElement>('[data-search-clear]')!.click()
+    const clear = el.querySelector<HTMLButtonElement>('[data-search-clear]')!
+    expect(clear.textContent).toContain('Clear all')
+    expect(clear.classList.contains('prks-btn--compact')).toBe(false)
+    clear.click()
     expect(navigate).toHaveBeenCalledWith('#/search', { tabId: 'main' })
   })
 
-  it('shows a removable chip for a keyword-only or all-fields search but not for a tag', async () => {
+  it('keeps a named clear action on a query heading but not on a tag', async () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate
     const pane = owner('main')

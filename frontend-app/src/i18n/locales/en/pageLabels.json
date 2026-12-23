@@ -21,6 +21,7 @@
   "startHint": "A number from 1 to {{max}}",
   "removeRange": "Remove the range from PDF page {{page}}",
   "preview": "Preview",
+  "firstError": "Go to first error",
   "fixRanges": "Correct the ranges to see the labels.",
   "duplicates": "Some labels are on more than one page. The reader asks which page you mean.",
   "usePdf": "Use the labels of the uploaded PDF",

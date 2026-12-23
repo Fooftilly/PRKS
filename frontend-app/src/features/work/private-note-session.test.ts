@@ -404,7 +404,9 @@ describe('work private notes session', () => {
     anchor.dataset.prksRole = 'work-private-notes-anchor'
     panel.appendChild(anchor)
     expect(panelWindow.prksVuePresentWorkPrivateNotes(ownerA, 'work-a')).toBe(true)
-    expect(anchor.querySelector('textarea')).toBeTruthy()
+    const textarea = anchor.querySelector('textarea')!
+    expect(textarea.labels?.[0].textContent).toBe('Reminders')
+    expect(anchor.querySelector('[role="status"]')?.id).toBe('prks-private-notes-status-work-work-a')
     panel.removeChild(anchor)
     expect(anchor.isConnected).toBe(false)
     panelWindow.prksVueDismissWorkPrivateNotes()

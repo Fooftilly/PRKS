@@ -148,10 +148,16 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         header = page.locator(".prks-tile--main .page-header--search")
         self.assertTrue(header.evaluate("el => el.scrollWidth <= el.clientWidth"))
         self.assertGreaterEqual(header.locator(".prks-page-title").evaluate("el => el.offsetWidth"), 240)
-        query_chip = header.locator('[data-search-remove="q"]')
-        self.assertTrue(query_chip.is_visible())
-        self.assertEqual(query_chip.locator(".search-criteria__value").inner_text(), "Related")
-        self.assertTrue(query_chip.evaluate("el => el.getBoundingClientRect().right <= innerWidth"))
+        clear = header.locator('[data-search-remove="q"]')
+        self.assertTrue(clear.is_visible())
+        self.assertIn("Related", clear.get_attribute("title"))
+        self.assertTrue(clear.evaluate("el => el.getBoundingClientRect().right <= innerWidth"))
+        self.assertEqual(header.locator(".search-criteria__value, [data-search-clear]").count(), 0)
+        self.assertTrue(header.evaluate("""el => {
+            const title = el.querySelector('h2').getBoundingClientRect()
+            const clear = el.querySelector('[data-search-remove]').getBoundingClientRect()
+            return title.right <= clear.left && title.top < clear.bottom && clear.top < title.bottom
+        }"""))
         header.locator("#search-q-input").fill("Related Work")
         header.locator("#search-author-input").fill("Unsubmitted")
         for name in ("All fields", "Advanced"):

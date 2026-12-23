@@ -8,9 +8,12 @@ import { fieldValue, setFieldValue } from './dom'
 import { createPersonSaveGate } from './person-save'
 import { serverRuleRefusal } from './server-rules'
 import { createPersonDurably, finishPersonCreate, type PersonPayload } from './submit'
-import { createSubmitKeyHandler, focusField, focusInitialField } from './keyboard'
+import { createSubmitKeyHandler, focusInvalidField, focusInitialField } from './keyboard'
 
 const personBusy = ref(false)
+const missingLastName = ref(false)
+const invalidBirth = ref(false)
+const invalidDeath = ref(false)
 const imageError = ref<string | null>(null)
 const links = ref<HTMLDetailsElement | null>(null)
 const linksFilled = ref(0)
@@ -22,7 +25,6 @@ const gate = createPersonSaveGate()
 
 interface PersonWindow {
   parsePersonBirthDeathField?: (text: string) => string | null
-  PERSON_DATE_HELP?: string
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   syncPersonAliasesFromNames?: () => void
 }
@@ -32,7 +34,13 @@ function runtime(): PersonWindow {
 }
 
 function onNameInput(): void {
+  if (missingLastName.value) missingLastName.value = !fieldValue('person-lname').trim()
   runtime().syncPersonAliasesFromNames?.()
+}
+
+function checkDate(field: 'birth' | 'death'): void {
+  const invalid = field === 'birth' ? invalidBirth : invalidDeath
+  if (invalid.value) invalid.value = runtime().parsePersonBirthDeathField?.(fieldValue(`person-${field}-date`)) === null
 }
 
 function checkImage(): void {
@@ -52,7 +60,7 @@ function readPayload(): PersonPayload | null {
   const death = parse(fieldValue('person-death-date'))
   if (death === null) return null
   const lastName = fieldValue('person-lname')
-  if (!lastName) return null
+  if (!lastName.trim()) return null
   return {
     first_name: fieldValue('person-fname'),
     last_name: lastName,
@@ -71,32 +79,19 @@ function readPayload(): PersonPayload | null {
 async function onSave(): Promise<void> {
   const w = runtime()
   const parse = w.parsePersonBirthDeathField
-  const help = w.PERSON_DATE_HELP || ''
   if (typeof parse !== 'function') {
     await w.prksAlertMessage?.(t('createForms.person.saveFailed'), t('common.dialogTitle.couldNotSave'))
     return
   }
-  const birth = parse(fieldValue('person-birth-date'))
-  if (birth === null) {
-    await w.prksAlertMessage?.(t('createForms.person.birthInvalid', { help }), t('common.dialogTitle.validation'))
-    return
-  }
-  const death = parse(fieldValue('person-death-date'))
-  if (death === null) {
-    await w.prksAlertMessage?.(t('createForms.person.deathInvalid', { help }), t('common.dialogTitle.validation'))
-    return
-  }
-  if (!fieldValue('person-lname')) {
-    await w.prksAlertMessage?.(t('createForms.person.lastNameRequired'), t('common.dialogTitle.validation'))
-    return
-  }
+  missingLastName.value = !fieldValue('person-lname').trim()
+  invalidBirth.value = parse(fieldValue('person-birth-date')) === null
+  invalidDeath.value = parse(fieldValue('person-death-date')) === null
   checkImage()
-  if (imageError.value) {
-    if (links.value) links.value.open = true
-    focusField('person-image-url')
-    document.getElementById('person-image-url')?.scrollIntoView?.({ block: 'center' })
-    return
-  }
+  if (imageError.value && links.value) links.value.open = true
+  if (missingLastName.value) return focusInvalidField('person-lname')
+  if (invalidBirth.value) return focusInvalidField('person-birth-date')
+  if (invalidDeath.value) return focusInvalidField('person-death-date')
+  if (imageError.value) return focusInvalidField('person-image-url')
   await gate.save({
     modal: () => {
       const el = document.getElementById('person-modal')
@@ -150,6 +145,9 @@ function resetForOpening(): void {
   // New opening: allow a fresh Save. An older in-flight create keeps its own
   // opening token and must not clear this busy flag when it settles.
   personBusy.value = false
+  missingLastName.value = false
+  invalidBirth.value = false
+  invalidDeath.value = false
   imageError.value = null
 }
 
@@ -174,12 +172,14 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
           @input="onNameInput"
         >
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.lastName')" for-id="person-lname">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.lastName')" for-id="person-lname"
+        :error="missingLastName ? t('createForms.person.lastNameRequired') : null">
         <input
           id="person-lname"
           type="text"
           aria-required="true"
           :aria-labelledby="labelledBy"
+          :aria-invalid="missingLastName || undefined"
           :aria-describedby="describedBy"
           @input="onNameInput"
         >
@@ -204,21 +204,27 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
       ></textarea>
     </PrksField>
     <div class="form-grid-2">
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.birthDate')" for-id="person-birth-date" also-described-by="person-date-help">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.birthDate')" for-id="person-birth-date" also-described-by="person-date-help"
+        :error="invalidBirth ? t('createForms.person.birthInvalid') : null">
         <input
           id="person-birth-date"
           type="text"
           autocomplete="off"
           :aria-labelledby="labelledBy"
+          :aria-invalid="invalidBirth || undefined"
+          @input="checkDate('birth')"
           :aria-describedby="describedBy"
         >
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.deathDate')" for-id="person-death-date" also-described-by="person-date-help">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.deathDate')" for-id="person-death-date" also-described-by="person-date-help"
+        :error="invalidDeath ? t('createForms.person.deathInvalid') : null">
         <input
           id="person-death-date"
           type="text"
           autocomplete="off"
           :aria-labelledby="labelledBy"
+          :aria-invalid="invalidDeath || undefined"
+          @input="checkDate('death')"
           :aria-describedby="describedBy"
         >
       </PrksField>
@@ -306,6 +312,19 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
 </template>
 
 <style scoped>
+/* Paired controls share a baseline even when one label or error wraps. */
+@supports (grid-template-rows: subgrid) {
+  .form-grid-2 > .prks-field {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    align-self: stretch;
+  }
+  .form-grid-2 :deep(.prks-field__label) {
+    align-self: end;
+  }
+}
+
 .person-links summary {
   padding: var(--space-md);
   min-height: 44px;

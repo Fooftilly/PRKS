@@ -12,7 +12,7 @@ import { usePendingAction } from '../../route-surface/pending-action'
 import { registerPublishersAliasCloser } from './closers'
 import type { PublishersIntents } from './intents'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
-import { filterNames } from '../name-filter'
+import { directoryMatches } from '../name-filter'
 import type { PublisherRow } from './projection'
 import { usePublishersCatalog } from './usePublishersCatalog'
 
@@ -27,7 +27,7 @@ const rootEl = ref<HTMLElement | null>(null)
 const newNameInput = ref<HTMLInputElement | null>(null)
 const draftName = ref('')
 const filter = ref('')
-const results = computed(() => filterNames(rows.value, filter.value))
+const results = computed(() => directoryMatches(rows.value, filter.value))
 const aliasPublisherId = ref<string | null>(null)
 const aliasDraft = ref('')
 const aliasTrigger = ref<HTMLElement | null>(null)
@@ -42,8 +42,8 @@ const aliasPublisher = computed(() => rows.value.find((row) => row.id === aliasP
 let unregisterAlias: (() => void) | null = null
 
 function openMatch(): void {
-  const { needle, matches } = results.value
-  if (needle && matches.length === 1) props.intents.openPublisher(matches[0].row.name)
+  const { target } = results.value
+  if (target) props.intents.openPublisher(target.name)
 }
 
 function aliasEditButton(publisherId: string): HTMLElement | null {
@@ -273,6 +273,7 @@ onUnmounted(() => {
           :data-prks-route="row.searchHash"
           data-prks-middleclick-nav="1"
           :data-publisher-nav="row.encodedName"
+          :data-name-target="results.target?.id === row.id || undefined"
           :aria-label="t('publishers.viewFiles', { name: row.name })"
           :aria-description="matchedAlias ? t('aliases.matchedAlias', { alias: matchedAlias }) : undefined"
           @keydown="onRowKeydown(row, $event)"

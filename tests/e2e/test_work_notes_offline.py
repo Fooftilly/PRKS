@@ -174,6 +174,9 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         work = server.ids['work_a']
         selector = '#prks-private-notes-work-' + work
         page.locator(selector).wait_for()
+        self.assertEqual(page.get_by_role('textbox', name='Reminders', exact=True).get_attribute('id'),
+                         'prks-private-notes-work-' + work)
+        self.assertEqual(page.locator('[data-prks-role="editor-status"]').get_attribute('role'), 'status')
         self.offline(page, context)
         self.set_notes(page, 'Research B')
         page.locator(selector).fill('Remind me: [[concept:Should Not Exist]].')
@@ -386,6 +389,55 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         field.blur()
         self.assertEqual(self.saved_reminders(page, server, work, 'Other device wrote C'),
                          'Other device wrote C, then this device')
+
+    def test_save_lines_show_refusals_in_danger_and_conflicts_calmly(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        page.locator('#prks-private-notes-work-' + work).wait_for()
+        page.locator('.document-view--work .work-editor-status').wait_for(state='attached')
+        shown = page.evaluate(
+            """id => {
+                const probe = document.createElement('span')
+                document.body.append(probe)
+                const token = name => {
+                    probe.style.color = 'var(' + name + ')'
+                    return getComputedStyle(probe).color
+                }
+                const tokens = {
+                    danger: token('--text-danger'),
+                    warning: token('--text-warning'),
+                    secondary: token('--text-secondary'),
+                    tertiary: token('--text-tertiary'),
+                }
+                probe.remove()
+                const line = (el, paint, key) => {
+                    paint(el, key)
+                    const dot = getComputedStyle(el, '::before')
+                    return {
+                        text: getComputedStyle(el).color,
+                        dot: dot.content === 'none' ? null : dot.backgroundColor,
+                    }
+                }
+                const reminders = document.getElementById('prks-private-notes-status-work-' + id)
+                const research = document.querySelector('.document-view--work .work-editor-status')
+                const shown = { tokens }
+                for (const key of ['saved', 'drafting', 'conflict', 'refused', 'failed']) {
+                    shown[key] = line(reminders, prksPrivateNotesPaintStatus, 'notes.reminders.' + key)
+                }
+                for (const key of ['conflict', 'refused']) {
+                    shown['work.' + key] = line(research, prksSetResearchNotesStatusKey, 'work.notes.' + key)
+                }
+                return shown
+            }""",
+            work,
+        )
+        tokens = shown['tokens']
+        self.assertEqual(shown['saved'], {'text': tokens['tertiary'], 'dot': None})
+        self.assertEqual(shown['drafting'], {'text': tokens['tertiary'], 'dot': None})
+        self.assertEqual(shown['conflict'], {'text': tokens['secondary'], 'dot': tokens['warning']})
+        for key in ('refused', 'failed', 'work.refused'):
+            self.assertEqual(shown[key], {'text': tokens['danger'], 'dot': tokens['danger']}, key)
+        self.assertEqual(shown['work.conflict'], {'text': tokens['secondary'], 'dot': tokens['warning']})
 
     def test_discarding_a_reminders_conflict_shows_the_newer_note_in_the_open_field(self):
         """#466: Discard left the refused Reminders text in the open field."""

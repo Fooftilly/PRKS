@@ -1528,7 +1528,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             const materializeFailed = durable && !!syncState.lastError && !localSaveFailed;
 
             let tone = 'saved';
-            let label = 'Saved';
+            let label;
             if (conflicts.length) {
                 tone = 'conflict';
                 label = 'Conflict';
@@ -1587,11 +1587,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (durable) {
                 tone = 'saved';
                 const t = prksFormatSyncClock(syncState.lastSuccessAt);
-                label = t ? ('Saved · PDF updated ' + t) : 'Saved';
+                label = t ? prksI18n.t('work.annotations.pdfUpdatedAt', { time: t }) : prksI18n.t('work.annotations.saved');
             } else {
                 tone = 'saved';
                 const t = prksFormatSyncClock(syncState.lastSuccessAt);
-                label = t ? ('PDF annotations saved at ' + t) : 'PDF annotations saved';
+                label = t ? prksI18n.t('work.annotations.savedAt', { time: t }) : prksI18n.t('work.annotations.saved');
             }
 
             paintSyncLabel(el, tone, label);
