@@ -360,6 +360,22 @@
                     <span class="prks-connectivity-indicator__icon" aria-hidden="true">&#128246;</span>
                     <span>Reconnecting&hellip;</span>
                 </span>
+                <div class="prks-feature-notices" role="status" data-gallery-example="feature-notices">
+                    <button type="button" class="prks-feature-notices__button" aria-expanded="true">
+                        <span class="prks-connectivity-indicator prks-feature-notice" data-prks-missing-feature="indexeddb">
+                            <span class="prks-connectivity-indicator__icon" aria-hidden="true"><i data-lucide="hard-drive" class="prks-icon prks-icon--sm"></i></span>
+                            <span class="prks-feature-notice__label">Edits cannot be saved</span>
+                        </span>
+                        <span class="prks-connectivity-indicator prks-feature-notice" data-prks-missing-feature="service-worker">
+                            <span class="prks-connectivity-indicator__icon" aria-hidden="true"><i data-lucide="cloud-off" class="prks-icon prks-icon--sm"></i></span>
+                            <span class="prks-feature-notice__label">Opens online only</span>
+                        </span>
+                    </button>
+                </div>
+                <div class="prks-feature-notice__detail" data-gallery-example="feature-notice-detail">
+                    <p>This browser cannot use IndexedDB, so PRKS cannot keep changes on this device. You can read your Library, but edits that PRKS keeps on this device first cannot be saved.</p>
+                    <p>PRKS could not start its service worker in this browser, so PRKS cannot open while the server is unreachable.</p>
+                </div>
                 <div class="prks-offline-banner" data-prks-role="offline-gallery-banner">
                     <span class="prks-offline-banner__icon" aria-hidden="true">&#128246;</span>
                     <span>Offline &middot; cached 18:42</span>

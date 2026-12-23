@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+  PopoverContent,
+  PopoverPortal,
+  PopoverRoot,
+  PopoverTrigger,
+} from 'reka-ui'
 import PrksButton from '../components/PrksButton.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
 import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, RESEARCH_LINKS, ORGANIZE_LINKS, navLinkLabel } from './catalog'
-import type { CreateAction } from './chrome'
+import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
 
 const chrome = useAppChrome()
@@ -24,6 +34,13 @@ const online = computed(() => {
 })
 const connectivityLabel = computed(() =>
   chrome.value.connectivity === 'reconnecting' ? t('shell.ribbon.reconnecting') : t('shell.ribbon.offline'),
+)
+const FEATURE_NOTICES = [
+  { feature: 'indexeddb', icon: 'hard-drive', labelKey: 'shell.ribbon.noIndexedDB', detailKey: 'shell.ribbon.noIndexedDBDetail' },
+  { feature: 'service-worker', icon: 'cloud-off', labelKey: 'shell.ribbon.noServiceWorker', detailKey: 'shell.ribbon.noServiceWorkerDetail' },
+] as const satisfies readonly { feature: MissingBrowserFeature; icon: string; labelKey: string; detailKey: string }[]
+const featureNotices = computed(() =>
+  FEATURE_NOTICES.filter((notice) => (chrome.value.missingFeatures || []).includes(notice.feature)),
 )
 const syncQueue = computed(() => chrome.value.syncQueue)
 const syncVisible = computed(() => {
@@ -245,6 +262,37 @@ function openSyncDiagnostics(): void {
         <ShellIcon name="wifi-off" size="sm" />
       </span>
       <span class="prks-connectivity-indicator__label" id="prks-connectivity-indicator-label">{{ connectivityLabel }}</span>
+    </div>
+    <div class="prks-feature-notices" role="status">
+      <PopoverRoot v-if="featureNotices.length">
+        <PopoverTrigger as-child>
+          <button type="button" class="prks-feature-notices__button">
+            <span
+              v-for="notice in featureNotices"
+              :key="notice.feature"
+              class="prks-connectivity-indicator prks-feature-notice"
+              :data-prks-missing-feature="notice.feature"
+            >
+              <span class="prks-connectivity-indicator__icon" aria-hidden="true">
+                <ShellIcon :name="notice.icon" size="sm" />
+              </span>
+              <span class="prks-feature-notice__label">{{ t(notice.labelKey) }}</span>
+              <span class="prks-sr-only">{{ t(notice.detailKey) }}</span>
+            </span>
+          </button>
+        </PopoverTrigger>
+        <PopoverPortal>
+          <PopoverContent
+            class="prks-feature-notice__detail"
+            side="bottom"
+            align="end"
+            :side-offset="4"
+            :collision-padding="8"
+          >
+            <p v-for="notice in featureNotices" :key="notice.feature">{{ t(notice.detailKey) }}</p>
+          </PopoverContent>
+        </PopoverPortal>
+      </PopoverRoot>
     </div>
     <button
       type="button"

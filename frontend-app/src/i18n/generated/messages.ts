@@ -2627,6 +2627,10 @@ export interface MessageParams {
   'shell.ribbon.more': never
   'shell.ribbon.moreCreate': never
   'shell.ribbon.newFile': never
+  'shell.ribbon.noIndexedDB': never
+  'shell.ribbon.noIndexedDBDetail': never
+  'shell.ribbon.noServiceWorker': never
+  'shell.ribbon.noServiceWorkerDetail': never
   'shell.ribbon.offline': never
   'shell.ribbon.openDetails': never
   'shell.ribbon.openDiagnostics': never

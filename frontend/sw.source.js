@@ -1173,6 +1173,15 @@
     function attachServiceWorkerListeners(scope) {
         if (!scope || typeof scope.addEventListener !== 'function') return;
 
+        // Reading the IndexedDB factory throws SecurityError where the browser denies storage; that is no factory.
+        function scopeIndexedDB() {
+            try {
+                return scope.indexedDB || null;
+            } catch (_e) {
+                return null;
+            }
+        }
+
         const origin = (scope.location && scope.location.origin) || '';
         function liveClientIds(type) {
             if (!scope.clients || typeof scope.clients.matchAll !== 'function') return Promise.resolve(new Set());
@@ -1202,17 +1211,20 @@
         function bindingWritten(clientId) {
             (bindWaiters.get(clientId) || []).slice().forEach(function (settle) { settle(); });
         }
-        function selectNow(clientId, strict) {
-            return Promise.all([readScopeState(scope.indexedDB), liveClientIds('window')]).then(function (parts) {
+        function selectNow(idbFactory, clientId, strict) {
+            return Promise.all([readScopeState(idbFactory), liveClientIds('window')]).then(function (parts) {
                 return { state: parts[0], live: parts[1], name: selectPdfCacheName(parts[0], clientId, parts[1], strict) };
             });
         }
         const pdfCacheName = function (clientId, strict) {
-            return selectNow(clientId, strict).then(function (first) {
+            const idbFactory = scopeIndexedDB();
+            // Without a factory no page can bind, so waiting would only delay the network read.
+            if (!idbFactory) return Promise.resolve(null);
+            return selectNow(idbFactory, clientId, strict).then(function (first) {
                 const unboundPage = !!clientId && first.live.has(clientId) && !first.state.bindings.has(clientId);
                 if (!unboundPage) return first.name;
                 return waitForBinding(clientId).then(function () {
-                    return selectNow(clientId, strict).then(function (again) { return again.name; });
+                    return selectNow(idbFactory, clientId, strict).then(function (again) { return again.name; });
                 });
             });
         };
@@ -1313,7 +1325,7 @@
             if (data && data.type === SCOPE_BIND_MESSAGE) {
                 const retired = data.retired === true;
                 const bind = liveClientIds('all').then(function (live) {
-                    return writeClientBinding(scope.indexedDB, sourceId, data.key, data.epoch, retired, live);
+                    return writeClientBinding(scopeIndexedDB(), sourceId, data.key, data.epoch, retired, live);
                 }).then(function (written) {
                     bindingWritten(sourceId);
                     // A page of a newer Library epoch: its scope's caches of

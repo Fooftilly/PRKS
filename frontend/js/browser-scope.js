@@ -115,8 +115,13 @@
     }
 
     function defaultIndexedDB() {
-        if (typeof indexedDB !== 'undefined') return indexedDB;
-        if (root && root.indexedDB) return root.indexedDB;
+        // Reading indexedDB throws SecurityError where the browser denies storage.
+        try {
+            if (typeof indexedDB !== 'undefined') return indexedDB;
+            if (root && root.indexedDB) return root.indexedDB;
+        } catch (_e) {
+            /* denied: the same as no factory */
+        }
         return null;
     }
 
@@ -768,7 +773,12 @@
         } catch (_e) {
             channel = null;
         }
-        const serviceWorker = root.navigator && root.navigator.serviceWorker ? root.navigator.serviceWorker : null;
+        let serviceWorker = null;
+        try {
+            serviceWorker = (root.navigator && root.navigator.serviceWorker) || null;
+        } catch (_e) {
+            // A browser that denies site storage can throw SecurityError here; the page then runs without one.
+        }
         root.prksBrowserScope = createPrksBrowserScope({ channel: channel, serviceWorker: serviceWorker });
         watchLifecycle(root.prksBrowserScope, root, root.document);
         // Bind at once, so the service worker knows this page before it asks
