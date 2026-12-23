@@ -969,6 +969,18 @@ Promise.resolve()
             root.prksOpenCommandPalette();
         }
         root.prksCloseCommandPalette();
+        const persons = root.fetchPersons;
+        root.fetchPersons = function () {
+            return Promise.resolve(['Adams', 'Baker', 'Clark', 'Davis'].map(function (last, i) {
+                return { id: 'P-J' + i, first_name: 'Jordan', last_name: last };
+            }).concat([{ id: 'P-JO', first_name: 'Jordan', last_name: '' }]));
+        };
+        root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('Jordan');
+        await new Promise(function (r) { setTimeout(r, 0); });
+        assertEq('an exact person after the person limit leads', ids()[0], 'open-person-P-JO');
+        root.fetchPersons = persons;
+        root.prksCloseCommandPalette();
         delete root.fetchConcepts;
         root.prksOpenCommandPalette();
         root.prksCommandPaletteSetQuery('adorno');
