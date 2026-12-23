@@ -69,7 +69,11 @@ describe('Add to Project from the reader', () => {
     expect(queue.rows).toHaveLength(0)
     const first = host.querySelector('.choice-row')!
     expect(first.textContent).toContain('What is late style?')
-    first.querySelectorAll('button')[1].click()
+    const actions = first.querySelector('[role="group"]')!
+    expect(actions.getAttribute('aria-label')).toBe('What is late style?')
+    const buttons = [...actions.querySelectorAll('button')]
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(['Related', 'Supports', 'Contrary', 'Answer'])
+    buttons[1].click()
     dispose?.()
     await expect(pending).resolves.toBe('linked')
     expect(queue.last('CREATE_PROJECT_LINK').payload).toMatchObject({ project_id: 'RP-1', question_id: 'RQ-1', role: 'supports' })

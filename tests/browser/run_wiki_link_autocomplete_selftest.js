@@ -15,7 +15,11 @@
  */
 
 global.window = global;
-const { prksGetWikiLinkAutocompleteContext: contextOf } = require('../../frontend/js/components/works.js');
+require('../../frontend/js/research-links.js');
+const {
+    prksGetWikiLinkAutocompleteContext: contextOf,
+    prksFilterWorksForWikiHint: worksFor,
+} = require('../../frontend/js/components/works.js');
 
 /* Minimal CodeMirror stand-in: one line, cursor at `ch`. */
 class FakeCM {
@@ -117,6 +121,14 @@ record(
     longCtx === null && elapsed < 1500,
     'ctx=' + JSON.stringify(longCtx) + ' elapsed=' + elapsed + 'ms'
 );
+
+const prefixed = Array.from({ length: 60 }, (_, i) => ({ title: 'Marsh study ' + i }));
+const hinted = worksFor(prefixed.concat({ title: 'Marsh' }), 'MARSH');
+record('an exact Work title leads past the hint cap', hinted.length === 50 && hinted[0].title === 'Marsh',
+    'first=' + (hinted[0] && hinted[0].title) + ' count=' + hinted.length);
+const folded = worksFor([{ title: 'Am Strassenbau' }, { title: 'Strassenbau' }, { title: 'Straße' }], 'strasse')
+    .map((work) => work.title).join('|');
+record('Work hints fold case and ß, then rank exact, prefix, contains', folded === 'Straße|Strassenbau|Am Strassenbau', folded);
 
 rows.forEach(function (r) {
     console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + (r.detail ? ' ' + r.detail : ''));

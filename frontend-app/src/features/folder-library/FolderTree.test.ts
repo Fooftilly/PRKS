@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -28,12 +29,17 @@ describe('FolderTree presentation', () => {
     const row = wrapper.get('.prks-folder-tree__row[data-folder-id="parent"]')
     expect(row.attributes('aria-expanded')).toBe('false')
     expect(wrapper.get('.prks-folder-tree__branch').classes()).toContain('is-collapsed')
+    const branch = wrapper.get('.prks-folder-tree__branch')
+    expect(branch.attributes('inert')).toBeDefined()
+    expect(branch.get('.prks-folder-tree__row').attributes('aria-expanded')).toBeUndefined()
+    expect(branch.get('a .prks-folder-tree__meta').text()).toBe('2 files')
     expect(wrapper.get('.prks-folder-tree__link').attributes('href')).toBe('#/folders/parent')
     await wrapper.get('.prks-folder-tree__toggle').trigger('click')
     expect(toggled).toEqual(['parent'])
     await wrapper.setProps({ expandedIds: new Set(['parent']) })
     await nextTick()
     expect(wrapper.get('.prks-folder-tree__row[data-folder-id="parent"]').attributes('aria-expanded')).toBe('true')
+    expect(branch.attributes('inert')).toBeUndefined()
     expect(wrapper.get('.prks-folder-tree__branch').classes()).not.toContain('is-collapsed')
   })
 

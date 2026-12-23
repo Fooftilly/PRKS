@@ -59,6 +59,11 @@ class OverviewPrimitivesTests(unittest.TestCase):
             ".prks-nav-attention",
         ):
             self.assertIn(cls, css)
+        self.assertRegex(
+            css,
+            r"\.prks-page-summary,\s*\.prks-scope-line,\s*\.prks-rel-summary,\s*\.prks-state-summary\s*\{[^}]*"
+            r"color: var\(--text-secondary\)",
+        )
         self.assertIn('id="summaries"', gallery)
         self.assertIn("prks-page-summary", gallery)
         self.assertIn("overview-primitives.js", _read(_INDEX))

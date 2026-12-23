@@ -548,7 +548,7 @@ Orientation belongs in the main column when it matters — not only in the right
 | Class / helper | Role |
 | --- | --- |
 | `.prks-page-summary` / `prksPageSummaryHtml` | Optional page-header summary under the title (library glance, entity counts). |
-| `.prks-scope-line` / Vue `PrksScopeLine` | Collection filter/result scope (“12 of 48 matching”, “128 People”). |
+| `.prks-scope-line` / Vue `PrksScopeLine` | Collection filter/result scope (“12 of 48 matching”, “128 People”). Its `role="status"` element stays mounted and takes no space while empty, so the first count is announced. |
 | `.prks-rel-summary` / Vue `PrksRelSummary` on research details and the Work header (same-app links only) | Relationship strip near entity identity (folder · people · tags · parents). |
 | `.prks-state-summary` / `prksStateSummaryHtml` | Compact Details/state strip (status · type · N tags) before card stacks. |
 | `.prks-nav-attention` / `prksNavAttentionBadgeHtml` | Restrained nav attention count (Processing inbox, queued sync). Icon or label context + count; color alone is never enough. |

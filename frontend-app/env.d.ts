@@ -721,7 +721,6 @@ interface PrksClassicGlobals {
   prksGetFocusedTabContext?: () => unknown
   prksGetMainTabContext?: unknown
   prksGetTabContext?: unknown
-  prksGroupRowLabel?: unknown
   prksHasPendingWorkAnnotationSync?: (ctx?: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksIsAbortError?: unknown
   prksIsSmallScreen?: unknown
