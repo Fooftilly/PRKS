@@ -146,6 +146,20 @@ _HELD_RECOVERY_ACCESS = """
 """
 
 
+# Lists every sync send made once the page's scope is retired, its retirement handlers included.
+_RECORD_SENDS_ONCE_RETIRED = """
+    () => {
+        window.__sentOnceRetired = [];
+        const send = window.fetch;
+        window.fetch = function (input) {
+            const url = String((input && input.url) || input);
+            if (prksBrowserScope.isRetired() && url.endsWith('/api/sync/operations')) window.__sentOnceRetired.push(url);
+            return send.apply(this, arguments);
+        };
+    }
+"""
+
+
 _SERVER_SESSION = "async () => (await fetch('/api/session', { cache: 'no-store' })).status"
 
 
@@ -302,9 +316,8 @@ class BrowserScopeTests(unittest.TestCase):
         self.sign_in(OWNER_LOGIN)
         first = self.open_page()
         op_id = self.queue_one_attempted_open(first)
-        second = self.open_page()
-        sent = self.sends(second)
-        self.release_sync(first)
+        second = self.open_page(before_load=self.hold_sync)
+        second.evaluate(_RECORD_SENDS_ONCE_RETIRED)
 
         first.locator("#prks-sign-out-btn").click()
         first.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
@@ -327,7 +340,8 @@ class BrowserScopeTests(unittest.TestCase):
                 }"""
             )
             self.assertEqual(refused, "unavailable", "a signed-out page must not read the account's queue")
-        self.assertEqual(sent, [], "nothing may be sent after an explicit sign-out")
+        self.assertEqual(second.evaluate("() => window.__sentOnceRetired"), [],
+                         "nothing may be sent after an explicit sign-out")
         first.close()
         second.close()
 

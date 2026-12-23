@@ -132,6 +132,31 @@ class CslFormatTests(unittest.TestCase):
         self.assertEqual((cited["title"], cited["publisher"], cited["volume"]), ("Title", "P", "4"))
         self.assertNotIn("title", format_csl("W-2", {"title": "  "}, [], video=False))
 
+    def test_a_stored_doi_becomes_its_bare_name(self):
+        for stored, doi in (
+            ("10.1234/abc", "10.1234/abc"),
+            (" 10.1234/AbC ", "10.1234/AbC"),
+            ("doi:10.1234/abc", "10.1234/abc"),
+            ("DOI: 10.1234/abc", "10.1234/abc"),
+            ("https://doi.org/10.1234/abc", "10.1234/abc"),
+            ("http://dx.doi.org/10.1234/abc", "10.1234/abc"),
+            ("https://doi.org/10.1234/a%23b", "10.1234/a#b"),
+            ("10.1234/a%23b", "10.1234/a%23b"),
+            # BibTeX's doi cannot hold these characters; CSL's DOI can.
+            ("10.1234/a_{b}\\c", "10.1234/a_{b}\\c"),
+        ):
+            with self.subTest(stored=stored):
+                work = {"doi": stored}
+                self.assertEqual(format_csl("W-1", work, [], video=False)["DOI"], doi)
+                self.assertEqual(work, {"doi": stored})
+
+    def test_a_value_that_names_no_doi_is_left_out(self):
+        for stored in (None, "", "  ", "not a doi", "10.1234/a b", "10.1234", "doi:", "https://doi.org/",
+                       "https://doi.org/10.1234/abc?x=1", "https://doi.org/10.1234/a%zz",
+                       "https://example.org/10.1234/abc"):
+            with self.subTest(stored=stored):
+                self.assertEqual(item({"doi": stored}), item())
+
     def test_accessed_is_the_stored_access_date_only_beside_a_url(self):
         edited = "2026-11-21T10:00:00Z"
         self.assertEqual(item({"source_url": "https://e.x", "urldate": "2019-05-06", "updated_at": edited})["accessed"],
