@@ -10,8 +10,11 @@ from pathlib import Path
 
 import yaml
 
+from scripts.ci import codeql_scope
+
 ROOT = Path(__file__).resolve().parents[1]
 CODEQL = ROOT / ".github/workflows/codeql.yml"
+ANALYSE_CONDITION = "${{ !contains(fromJSON(needs.scope.outputs.skip || '[]'), matrix.language) }}"
 EXPECTED_STEPS = (
     ("Checkout repository", "actions/checkout"),
     ("Initialize CodeQL", "github/codeql-action/init"),
@@ -34,7 +37,8 @@ class CodeQLCIContractTests(unittest.TestCase):
         job = workflow["jobs"]["analyze"]
         self.assertEqual(job["name"], "Analyze ($" + "{{ matrix.language }})")
         self.assertEqual(job["runs-on"], "ubuntu-latest")
-        self.assertNotIn("if", job)
+        # A matrix job that is skipped reports none of the required names.
+        self.assertEqual(job["if"], "${{ !cancelled() }}")
         self.assertEqual(job["permissions"]["security-events"], "write")
         self.assertIs(job["strategy"]["fail-fast"], False)
         matrix = job["strategy"]["matrix"]["include"]
@@ -51,7 +55,7 @@ class CodeQLCIContractTests(unittest.TestCase):
         self.assertEqual([step.get("name") for step in steps],
                          [name for name, _action in EXPECTED_STEPS])
         for step, (name, action) in zip(steps, EXPECTED_STEPS, strict=True):
-            self.assertNotIn("if", step, name)
+            self.assertEqual(step["if"], ANALYSE_CONDITION, name)
             self.assertNotIn("run", step, name)
             self.assertRegex(step["uses"], rf"^{re.escape(action)}@[0-9a-f]{{40}}$", name)
         self.assertIs(steps[0]["with"]["persist-credentials"], False)
@@ -71,7 +75,7 @@ class CodeQLCIContractTests(unittest.TestCase):
 
     def test_quoted_job_condition_is_rejected(self) -> None:
         source = CODEQL.read_text(encoding="utf-8")
-        mutated = source.replace("    runs-on:", '    "if": false\n    runs-on:', 1)
+        mutated = source.replace("    if: ${{ !cancelled() }}\n", '    "if": false\n', 1)
         self.assertNotEqual(source, mutated)
         with self.assertRaises(AssertionError):
             self._assert_required_context(yaml.safe_load(mutated))
@@ -79,7 +83,7 @@ class CodeQLCIContractTests(unittest.TestCase):
     def test_quoted_step_condition_is_rejected(self) -> None:
         source = CODEQL.read_text(encoding="utf-8")
         mutated = source.replace(
-            "      - name: Perform CodeQL Analysis\n",
+            f"      - name: Perform CodeQL Analysis\n        if: {ANALYSE_CONDITION}\n",
             '      - name: Perform CodeQL Analysis\n        "if": false\n',
             1,
         )
@@ -87,6 +91,18 @@ class CodeQLCIContractTests(unittest.TestCase):
         workflow = yaml.safe_load(mutated)
         with self.assertRaises(AssertionError):
             self._assert_pinned_steps(workflow)
+
+    def test_the_scope_job_runs_the_base_commits_classifier_with_no_write_access(self) -> None:
+        jobs = yaml.safe_load(CODEQL.read_text(encoding="utf-8"))["jobs"]
+        scope = jobs["scope"]
+        self.assertEqual(scope["permissions"], {"contents": "read"})
+        # Scheduled and manual runs have no scope, so they analyse every language.
+        self.assertEqual(scope["if"], "github.event_name == 'pull_request'")
+        self.assertEqual(jobs["analyze"]["needs"], "scope")
+        self.assertIs(scope["steps"][0]["with"]["persist-credentials"], False)
+        self.assertIn('python3 -I "$base_tree/scripts/ci/codeql_scope.py" --base "$BASE"', scope["steps"][1]["run"])
+        self.assertEqual(
+            {row["language"] for row in jobs["analyze"]["strategy"]["matrix"]["include"]}, set(codeql_scope.UNREAD))
 
     def test_workflow_path_filter_is_rejected(self) -> None:
         workflow = yaml.safe_load(CODEQL.read_text(encoding="utf-8"))
