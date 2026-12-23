@@ -5,6 +5,7 @@ import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksCollectionFilter from '../../components/PrksCollectionFilter.vue'
 import { useCollectionFilter } from '../../components/use-collection-filter'
+import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
@@ -13,11 +14,12 @@ import { typeFileCountLabel, type TypeDetailProjection } from './projection'
 
 const props = defineProps<{
   projection: TypeDetailProjection
+  kept?: KeptFilter
 }>()
 
 const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
-const { query, matching } = useCollectionFilter(rows, () => props.projection.docType)
+const { query, matching } = useCollectionFilter(rows, () => props.projection.docType, props.kept)
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')

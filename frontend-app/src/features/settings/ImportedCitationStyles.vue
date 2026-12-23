@@ -32,6 +32,7 @@ import { settingsActiveCategory, settingsOpenCount } from './navigation'
 import { onSettingsClosed } from './onSettingsClosed'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
+import { retryWithFocus } from './retryFocus'
 
 defineProps<{ selected?: string }>()
 const emit = defineEmits<{
@@ -316,7 +317,7 @@ watch(settingsActiveCategory, (category) => {
         icon="refresh-cw"
         data-prks-role="retry-citation-style-import"
         :disabled="busy"
-        @click="retry"
+        @click="retryWithFocus($event, retry)"
       >{{ t('settings.export.imported.retry') }}</PrksButton>
       <PrksDisclosureButton
         variant="ghost"

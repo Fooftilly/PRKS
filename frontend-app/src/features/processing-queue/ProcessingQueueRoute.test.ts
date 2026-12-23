@@ -69,10 +69,11 @@ describe('Processing queue page', () => {
     const remove = wrapper.get('[data-processing-remove]')
     await remove.trigger('click')
     await flushPromises()
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
-      title: expect.stringContaining('a.pdf'),
-      message: expect.stringContaining('unsaved edits'),
-    }))
+    expect(confirm).toHaveBeenCalledWith({
+      title: 'Delete “a.pdf”?',
+      message: 'This permanently deletes the queued PDF and its draft, including your unsaved edits.',
+      confirmLabel: 'Delete queued PDF',
+    })
     expect(api.remove).not.toHaveBeenCalled()
     expect(title.element.value).toBe('Revised')
     await remove.trigger('click')
@@ -392,7 +393,7 @@ describe('Processing queue page', () => {
       expect(wrapper.get('[data-processing-upload]').attributes('title')).toBe('Upload PDFs')
       expect(wrapper.get('[data-processing-preview]').attributes('title')).toBe('Preview')
       expect(wrapper.get('[data-processing-save]').attributes('title')).toBe('Save draft')
-      expect(wrapper.get('[data-processing-remove]').attributes('title')).toBe('Remove')
+      expect(wrapper.get('[data-processing-remove]').attributes('title')).toBe('Delete')
       expect(fields(wrapper)).toHaveLength(7)
       // Each draft control is a shared PrksField, named by its label.
       for (const field of fields(wrapper)) {

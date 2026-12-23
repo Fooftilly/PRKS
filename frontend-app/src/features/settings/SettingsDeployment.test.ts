@@ -5,6 +5,7 @@ import { parseDeploymentSettings } from '../../api/deployment-settings'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, openSettingsToLastCategory, resetSettingsNavigationForTests } from './navigation'
 import SettingsDeployment from './SettingsDeployment.vue'
+import { settingsPanelHost } from './test-support/panel'
 
 const BODY = {
   settings: [
@@ -32,8 +33,9 @@ function answer(status: number, body: unknown): ReturnType<typeof vi.fn> {
   return fetchMock
 }
 
-function mountPanel(): VueWrapper {
+function mountPanel(attach = false): VueWrapper {
   const wrapper = mount(SettingsDeployment, {
+    attachTo: attach ? settingsPanelHost() : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
@@ -81,6 +83,24 @@ describe('SettingsDeployment', () => {
     await flushPromises()
     expect(wrapper.find('#prks-api-docs-link').exists()).toBe(true)
     expect(wrapper.findAll('[data-prks-setting]')).toHaveLength(3)
+  })
+
+  it('keeps keyboard focus in the section when Refresh or Try again disappears', async () => {
+    answer(200, BODY)
+    activateSettingsCategory('deployment')
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    answer(403, { error: 'refused' })
+    const refresh = wrapper.get('#prks-deployment-refresh').element as HTMLButtonElement
+    refresh.focus()
+    refresh.click()
+    await flushPromises()
+    const retry = wrapper.get('.prks-form-actions button').element as HTMLButtonElement
+    expect(document.activeElement).toBe(retry)
+    answer(200, BODY)
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('prks-deployment-all')
   })
 
   it('lists each setting read-only, with its source', async () => {

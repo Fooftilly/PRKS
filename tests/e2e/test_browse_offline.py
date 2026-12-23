@@ -428,30 +428,37 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertTrue(panel.evaluate("el => el.contains(document.activeElement)"))
         self.assertNotIn("/api/works/bulk", seen)
 
-    def test_bulk_review_keeps_hidden_files_visible_and_changes_only_selection(self):
+    @staticmethod
+    def seed_survey_folder(root):
         from backend.domain.organization import folder_commands
         from backend.storage.config import StorageConfig
         from tests import works_fixtures
         from tests.acting_context import current_context
 
-        def seed(root):
-            db = open_library(StorageConfig.for_testing(root))
-            ctx = current_context()
-            folder = folder_commands.create(db.database, ctx, "Coast", "", None)
-            works = []
-            for number in range(7):
-                work = works_fixtures.add_work(db.database, ctx, db.storage, f"Survey {number}")
-                folder_commands.file_work(db.database, ctx, folder, work)
-                works.append(work)
-            return {"folder": folder, "works": works}
+        db = open_library(StorageConfig.for_testing(root))
+        ctx = current_context()
+        folder = folder_commands.create(db.database, ctx, "Coast", "", None)
+        works = []
+        for number in range(7):
+            work = works_fixtures.add_work(db.database, ctx, db.storage, f"Survey {number}")
+            folder_commands.file_work(db.database, ctx, folder, work)
+            works.append(work)
+        return {"folder": folder, "works": works}
 
-        server, page, _, _ = self.start(seed)
+    def test_bulk_review_keeps_hidden_files_visible_and_changes_only_selection(self):
+        server, page, _, _ = self.start(self.seed_survey_folder)
         page.set_viewport_size({"width": 320, "height": 720})
         page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids["folder"])
         page.locator(".prks-work-select-btn:visible").first.click()
         page.locator("[data-bulk-select-all]").click()
         page.locator(".folder-file-search").fill("Survey 1")
         review = page.locator('[data-bulk-open="review"]')
+        visible = review.locator("[data-bulk-number]").inner_text()
+        named = page.get_by_role("button", name=review.locator("[data-bulk-count]").text_content(), exact=True)
+        self.assertEqual(named.count(), 1)
+        self.assertTrue(named.evaluate("el => el.matches('[data-bulk-open=\"review\"]')"))
+        self.assertIn(visible, review.locator("[data-bulk-count]").text_content())
+        self.assertEqual(review.get_attribute("title"), "Review 7 files")
         sheet = page.locator("#prks-bulk-sheet")
         seen = self.all_paths(page)
         review.click()
@@ -475,6 +482,36 @@ class BrowseOfflineTests(unittest.TestCase):
         sheet.get_by_role("button", name="Completed").click()
         self.assertIn("6 files", sheet.locator(".prks-bulk-sheet__confirm").inner_text())
         self.assertNotIn("/api/works/bulk", seen)
+
+    def test_bulk_review_calls_a_file_hidden_only_when_no_pane_shows_it(self):
+        server, page, _, _ = self.start(self.seed_survey_folder)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids["folder"])
+        page.locator(".prks-tile--main .folder-file-search").wait_for()
+        page.evaluate("id => prksNavigate('#/folders/' + id, { target: 'tile' })", server.ids["folder"])
+        page.locator(".prks-tile--secondary .folder-file-search").fill("Survey 1")
+        page.locator(".prks-tile--main .prks-work-select-btn").click()
+        page.locator("[data-bulk-select-all]").click()
+        review = page.locator('[data-bulk-open="review"]')
+        sheet = page.locator("#prks-bulk-sheet")
+
+        review.click()
+        sheet.get_by_role("checkbox", name="Survey 0").wait_for()
+        self.assertEqual(sheet.locator(".prks-bulk-file__note").count(), 0)
+        page.keyboard.press("Escape")
+
+        page.locator(".prks-tile--main .folder-file-search").fill("Survey 1")
+        review.click()
+        sheet.get_by_role("checkbox", name="Survey 0").wait_for()
+        self.assertEqual(sheet.locator(".prks-bulk-file__note").count(), 6)
+        page.keyboard.press("Escape")
+
+        def checkbox(tile):
+            card = page.locator(tile + " .project-card--work-card", has_text="Survey 1")
+            return card.locator(".work-card__checkbox")
+
+        checkbox(".prks-tile--main").uncheck()
+        self.assertFalse(checkbox(".prks-tile--secondary").is_checked())
 
     def test_progress_shortcuts_follow_main_pane_width(self):
         server, page, _context, _collector = self.start(seed=_seed_bulk_selection)

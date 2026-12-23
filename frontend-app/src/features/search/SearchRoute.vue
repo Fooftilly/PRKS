@@ -147,9 +147,8 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           variant="ghost"
           :disabled="busy"
           data-search-reset
-          :compact-label="t('search.resetDraft')"
           @click="restoreDraft"
-        />
+        >{{ t('search.resetDraft') }}</PrksButton>
         <PrksButton
           v-else-if="criteria.length > 1"
           icon="eraser"
@@ -157,9 +156,8 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           variant="ghost"
           :disabled="busy"
           data-search-clear
-          :compact-label="t('search.clearAll')"
           @click="removeCriterion()"
-        />
+        >{{ t('search.clearAll') }}</PrksButton>
         <PrksButton
           v-else-if="request.q && !request.tag"
           icon="x"
@@ -293,6 +291,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 <style scoped>
 .search-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-xs);
   min-width: 0;
@@ -306,7 +305,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 @container search-view (max-width: 35rem) {
   .search-heading .prks-page-title:not(.prks-sr-only) { flex: 1; }
 }
-.search-heading > .prks-btn:has(svg) {
+.search-heading > .prks-btn--compact {
   flex: none;
   min-width: var(--control-height-md);
   min-height: var(--control-height-md);
@@ -325,9 +324,9 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   gap: var(--space-xs);
   padding-inline: var(--space-xs);
 }
-.search-heading > .prks-btn:not(:has(svg)) {
+.search-heading > .prks-btn:not(.prks-btn--compact) {
   min-width: 0;
-  max-width: 50%;
+  max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
 }

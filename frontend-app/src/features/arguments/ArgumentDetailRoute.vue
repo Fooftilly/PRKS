@@ -57,7 +57,7 @@ const opening = ref('')
 const changed = computed(() => !!draft.value &&
   JSON.stringify(argumentEditorDraftFromForm(draft.value)) !== opening.value)
 const owner = inject(detailEditOwnerKey, null)
-const syncLeave = useDetailEditLeave('argumentEditing', () => changed.value,
+const { sync: syncLeave } = useDetailEditLeave('argumentEditing', () => changed.value,
   () => t('arguments.detail.discardEdits', { name: argument.value?.name ?? '' }))
 watch(changed, syncLeave, { flush: 'sync' })
 const nextRowKey = createEditorRowKeys()

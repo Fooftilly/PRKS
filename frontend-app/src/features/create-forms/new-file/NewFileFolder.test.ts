@@ -52,6 +52,18 @@ describe('New File destination', () => {
     expect(wrapper.vm.isCommitted()).toBe(true)
   })
 
+  it('finds a nested folder by its full path', async () => {
+    const { search, id, results } = setup([
+      { id: 'coast', title: 'Coast' },
+      { id: 'survey', title: 'Survey', parent_id: 'coast' },
+    ])
+    await search.setValue('coast → SURVEY')
+    expect(results()[0].get('strong').text()).toBe('Survey')
+    expect(results()[0].get('.prks-parent-option__path').text()).toBe('Coast')
+    await results()[0].trigger('mousedown')
+    expect(id.element.value).toBe('survey')
+  })
+
   it('browses alternatives with the inherited folder first and reopens after a pick', async () => {
     const { wrapper, search, id, results } = setup([
       { id: 'coast', title: 'Coast' },
@@ -97,6 +109,20 @@ describe('New File destination', () => {
     expect(id.element.value).toBe('new')
     expect(search.element.value).toBe('Shore')
     expect(button().exists()).toBe(false)
+  })
+
+  it('returns keyboard focus to the Folder field after a quick-create', async () => {
+    vi.stubGlobal('createFolder', vi.fn().mockResolvedValue('new'))
+    vi.stubGlobal('fetchFolders', async () => [{ id: 'new', title: 'Shore' }])
+    const { wrapper, search, id } = setup([{ id: 'coast', title: 'Coast' }])
+    await search.setValue('Shore')
+    const button = wrapper.get<HTMLButtonElement>('.prks-file-create-folder')
+    button.element.focus()
+    await button.trigger('click')
+    await flushPromises()
+    expect(id.element.value).toBe('new')
+    expect(wrapper.find('.prks-file-create-folder').exists()).toBe(false)
+    expect(document.activeElement).toBe(search.element)
   })
 
   it('does not let a pending folder create replace a newer choice', async () => {

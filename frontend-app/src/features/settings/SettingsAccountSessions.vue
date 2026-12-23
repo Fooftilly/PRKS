@@ -17,6 +17,7 @@ import { prksQueryKeys } from '../../query/keys'
 import { rereadOnReturn } from './accountRefresh'
 import { onSettingsClosed } from './onSettingsClosed'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { retryWithFocus } from './retryFocus'
 
 /**
  * Signed-in sessions (#1783): the user's live sessions, signing one out or
@@ -157,7 +158,7 @@ async function signOutHere(): Promise<void> {
     </div>
     <template v-if="list.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('settings.account.sessionsFailed') }}</PrksInlineMessage>
-      <PrksButton variant="secondary" @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+      <PrksButton variant="secondary" @click="retryWithFocus($event, list.refetch)">{{ t('settings.account.retry') }}</PrksButton>
     </template>
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">
       {{ t('settings.account.sessionsLoading') }}

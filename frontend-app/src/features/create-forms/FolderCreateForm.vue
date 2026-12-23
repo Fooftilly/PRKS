@@ -76,7 +76,7 @@ function applyChrome(): void {
 
 function renderParents(): void {
   parentRows.value = parentOptions(folders, fieldValue('folder-parent-search'), folder =>
-    String(folder.title || t('createForms.folder.fallbackName')),
+    String(folder.title || t('createForms.folder.fallbackName')), { pickedId: fieldValue('folder-parent-id') },
   )
   showParent()
   markComboboxRendered('folder-parent-search', nextTick())
@@ -297,7 +297,8 @@ onBeforeUnmount(() => {
       v-slot="{ labelledBy, describedBy }"
       :label="t('createForms.folder.parent')"
       for-id="folder-parent-search"
-      :help="parentPath || t('createForms.folder.parentHelp')"
+      :help="t('createForms.folder.parentHelp')"
+      :also-described-by="parentPath ? 'folder-parent-place' : undefined"
       :error="parentError"
     >
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
@@ -344,6 +345,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+      <p v-if="parentPath" id="folder-parent-place" class="prks-field__help">{{ t('createForms.parent.place', { path: parentPath }) }}</p>
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"

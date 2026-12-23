@@ -55,7 +55,7 @@ function runtime(): GroupWindow {
 
 function renderParents(): void {
   const typed = fieldValue('group-parent-search').trim()
-  const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''))
+  const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''), { pickedId: fieldValue('group-parent-id') })
   const exact = !!typed && !!rows[0] && nameFilterKey(rows[0].name) === nameFilterKey(typed)
   if (typed && !exact && !loading.value) rows.unshift({ name: typed, create: true })
   parentRows.value = rows
@@ -280,7 +280,8 @@ useDialogLifecycle({
       v-slot="{ labelledBy, describedBy }"
       :label="t('createForms.group.parent')"
       for-id="group-parent-search"
-      :help="parentPath || t('createForms.group.parentHelp')"
+      :help="t('createForms.group.parentHelp')"
+      :also-described-by="parentPath ? 'group-parent-place' : undefined"
       :error="parentError"
     >
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
@@ -332,6 +333,7 @@ useDialogLifecycle({
           </div>
         </div>
       </div>
+      <p v-if="parentPath" id="group-parent-place" class="prks-field__help">{{ t('createForms.parent.place', { path: parentPath }) }}</p>
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"

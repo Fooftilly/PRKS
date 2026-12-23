@@ -51,14 +51,17 @@ export function rankByNameThenPath<T>(
   return tiers.flat().slice(0, limit)
 }
 
-/** Apply the display limit after ranking. */
+/** Apply the display limit after ranking.
+ * Titles repeat under different parents, so the picked row leads: Enter keeps it. */
 export function parentOptions<T extends HierarchyRow>(
   rows: readonly T[],
   query: string,
   nameOf: (row: T) => string,
-  limit = 80,
+  { limit = 80, pickedId }: { limit?: number; pickedId?: string } = {},
 ): ParentOption<T>[] {
   const byId = new Map(rows.map(row => [row.id, row]))
   const options = rows.map(item => ({ item, name: nameOf(item), path: ancestorPath(item, byId, nameOf) }))
-  return rankByNameThenPath(options, query, option => option.name, option => option.path, limit)
+  const ranked = rankByNameThenPath(options, query, option => option.name, option => option.path)
+  const picked = pickedId ? ranked.find(option => option.item.id === pickedId) : undefined
+  return (picked ? [picked, ...ranked.filter(option => option !== picked)] : ranked).slice(0, limit)
 }

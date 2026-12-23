@@ -5,6 +5,7 @@ import { dialogsClosed } from '../../modal/dialogs'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
 import SettingsAccount from './SettingsAccount.vue'
+import { settingsPanelHost } from './test-support/panel'
 
 const SESSION = { auth_mode: 'session' }
 const CURRENT = 'the current long passphrase'
@@ -43,9 +44,10 @@ function answers(change: Answer, session: unknown = SESSION): ReturnType<typeof 
   return fetchMock
 }
 
-async function mountPanel(): Promise<VueWrapper> {
+async function mountPanel(attach = false): Promise<VueWrapper> {
   activateSettingsCategory('account')
   const wrapper = mount(SettingsAccount, {
+    attachTo: attach ? settingsPanelHost() : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
@@ -112,6 +114,17 @@ describe('SettingsAccount', () => {
     await wrapper.get('#prks-account-retry').trigger('click')
     await flushPromises()
     expect(wrapper.find('#prks-account-current').exists()).toBe(true)
+  })
+
+  it('moves keyboard focus from Retry to the password form once the account loads', async () => {
+    answers({ status: 200, body: {} }, {})
+    const wrapper = await mountPanel(true)
+    answers({ status: 200, body: {} })
+    const retry = wrapper.get('#prks-account-retry').element as HTMLButtonElement
+    retry.focus()
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('prks-account-current')
   })
 
   it('clears on close and ignores a late password change in the next opening', async () => {

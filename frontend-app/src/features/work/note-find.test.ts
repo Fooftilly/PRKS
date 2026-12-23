@@ -61,6 +61,23 @@ describe('Find in Research Notes', () => {
     pane.unmount()
   })
 
+  it('opens on the outline for a tap and on the search field for a mouse click on a touch laptop', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse') }))
+    const { pane } = note('## Shore\nLow tide')
+    const trigger = pane.get('[data-notes-find-open]')
+    await trigger.trigger('pointerdown', { pointerType: 'mouse' })
+    await trigger.trigger('click', { detail: 1 })
+    await nextTick()
+    expect(document.activeElement).toBe(pane.get('input').element)
+    await trigger.trigger('click', { detail: 1 })
+    await trigger.trigger('pointerdown', { pointerType: 'touch' })
+    await trigger.trigger('click', { detail: 1 })
+    await nextTick()
+    expect(document.activeElement).toBe(pane.get('[data-note-outline]').element)
+    pane.unmount()
+    vi.unstubAllGlobals()
+  })
+
   it('switches between outline and search and returns focus on cancel', async () => {
     const { pane, cm, clear } = note('## Shore\nLow tide')
     const trigger = pane.get('[data-notes-find-open]')
@@ -156,7 +173,7 @@ describe('Find in Research Notes on a touch screen', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 
   it('fits the notes pane above the keyboard that the Find field opens', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(any-pointer: coarse)' }))
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
     const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run))
     const flushFrames = () => { for (const run of frames.splice(0)) run(0) }

@@ -468,6 +468,7 @@ export interface MessageParams {
   'createForms.newFile.videoDate': never
   'createForms.newFile.volume': never
   'createForms.newFile.year': never
+  'createForms.parent.place': { path: string | number }
   'createForms.people.allRoles': { name: string | number }
   'createForms.people.allRolesUnnamed': never
   'createForms.people.alreadyAs': { name: string | number; role: string | number }
@@ -1807,6 +1808,11 @@ export interface MessageParams {
   'processing.queue.added': never
   'processing.queue.alreadyQueued': never
   'processing.queue.andMore': never
+  'processing.queue.deleteConfirm': never
+  'processing.queue.deleteDirty': never
+  'processing.queue.deleteFailed': never
+  'processing.queue.deleteMessage': never
+  'processing.queue.deleteTitle': { file: string | number }
   'processing.queue.drop': never
   'processing.queue.empty': never
   'processing.queue.find': never
@@ -1831,11 +1837,6 @@ export interface MessageParams {
   'processing.queue.position': { current: string | number; total: string | number }
   'processing.queue.previous': never
   'processing.queue.queuedFiles': { count: string | number }
-  'processing.queue.removeConfirm': never
-  'processing.queue.removeDirty': never
-  'processing.queue.removeFailed': never
-  'processing.queue.removeMessage': never
-  'processing.queue.removeTitle': { file: string | number }
   'processing.queue.review': { count: string | number }
   'processing.queue.reviewFile': { file: string | number }
   'processing.queue.sameFileAs': never

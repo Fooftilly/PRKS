@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
@@ -295,5 +296,36 @@ describe('File types route bridge', () => {
       generation: 1,
     })
     expect(el.querySelector('.types-page__empty')?.textContent).toBe('No files in this type yet.')
+  })
+})
+
+describe('File type filter across a route refresh', () => {
+  const rows = [{ id: 'a', title: 'Alpine survey' }, { id: 'b', title: 'Coastal notes' }]
+  const filter = (el: HTMLElement) => el.querySelector<HTMLInputElement>('.prks-collection-filter input')
+  function paint(pane: object, generation: number): HTMLElement {
+    // Like the coordinator, a refresh of this feature paints into a fresh host.
+    document.body.innerHTML = ''
+    const el = host()
+    presentTypeDetail({ owner: pane, host: el, docType: 'article', label: 'Article', rows, generation })
+    return el
+  }
+
+  it('keeps the filter text when the same type is painted again and drops it after another route', async () => {
+    stubBadge()
+    const pane = owner()
+    let el = paint(pane, 1)
+    const input = filter(el)!
+    input.value = 'alpine'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    el = paint(pane, 2)
+    await nextTick()
+    expect(filter(el)?.value).toBe('alpine')
+    const shown = [...el.querySelectorAll<HTMLElement>('[data-work-id]')].filter(card => card.closest<HTMLElement>('[style*="display: none"]') == null)
+    expect(shown.map(card => card.dataset.workId)).toEqual(['a'])
+    presentTypesIndex({ owner: pane, host: host(), rows: [{ value: 'article', label: 'Article', count: 2 }], generation: 3 })
+    el = paint(pane, 4)
+    await nextTick()
+    expect(filter(el)?.value).toBe('')
   })
 })

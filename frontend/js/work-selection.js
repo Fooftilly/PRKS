@@ -210,10 +210,8 @@
         const bar = els.bar;
         if (bar) {
             const review = bar.querySelector('[data-bulk-open="review"]');
-            if (review) {
-                review.title = T('bulk.review', { files: filesText(n) });
-                review.setAttribute('aria-label', review.title);
-            }
+            // The visible count names the button; the action is its description.
+            if (review) review.title = T('bulk.review', { files: filesText(n) });
             const selectAll = bar.querySelector('[data-bulk-select-all]');
             const clear = bar.querySelector('[data-bulk-clear]');
             if (selectAll) selectAll.disabled = state.submitting;
@@ -438,11 +436,9 @@
         if (on) state.ids.add(wid);
         else state.ids.delete(wid);
         const host = pageContent();
-        const card =
-            host && host.querySelector
-                ? host.querySelector('.project-card--work-card[data-work-id="' + cssEscape(wid) + '"]')
-                : null;
-        if (card) decorateCard(card);
+        if (host && host.querySelectorAll) {
+            host.querySelectorAll('.project-card--work-card[data-work-id="' + cssEscape(wid) + '"]').forEach(decorateCard);
+        }
         syncCountUi();
         updateSheetConfirm();
     }
@@ -979,12 +975,20 @@
     // Review a snapshot without mutating the live selection until the user confirms.
     // Read the existing card text so this works offline and across all browse routes.
     function renderSelectionReview(parts) {
-        const cards = new Map(workCards(true).map(card => [card.getAttribute('data-work-id'), card]));
+        // The same Work can have a card in several panes: a shown copy wins.
+        const cards = new Map();
+        const shown = new Set();
+        for (const card of workCards(true)) {
+            const id = card.getAttribute('data-work-id');
+            if (shown.has(id)) continue;
+            cards.set(id, card);
+            if (isCardVisible(card)) shown.add(id);
+        }
         const rows = selectedIds().map(id => {
             const card = cards.get(id);
             const title = card ? cardTitle(card) : id;
             const meta = card?.querySelector('.work-card__meta')?.textContent.trim();
-            const note = !card ? T('bulk.unavailableFile') : !isCardVisible(card) ? T('bulk.hiddenFile') : '';
+            const note = !card ? T('bulk.unavailableFile') : !shown.has(id) ? T('bulk.hiddenFile') : '';
             return '<label class="prks-bulk-choice prks-bulk-file">' +
                 '<input type="checkbox" name="prks-bulk-file" value="' + esc(id) + '" checked>' +
                 '<span><span class="prks-bulk-file__name">' + esc(title) + '</span>' +
