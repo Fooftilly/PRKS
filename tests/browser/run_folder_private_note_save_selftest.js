@@ -16,6 +16,7 @@ const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/folder-state.js");
+globalThis.prksNoteSave = require("../../frontend/js/note-save.js");
 
 const FOLDER = "F-00000000000000000000000000000001";
 let sequence = 0;

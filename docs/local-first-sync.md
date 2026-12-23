@@ -1462,7 +1462,8 @@ identity leaves no intent at all. A row that has been attempted might already be
 ledgered, so it stays immutable and the save refuses with `scope_busy`.
 
 `saveWorkNote()` replaces each lone surrogate with U+FFFD before it queues the
-text, because the server refuses one. A refused note is a conflict like any
+text, because the server refuses one. `saveFolderPrivateNoteDurably()` does the
+same for Folder Reminders. A refused note is a conflict like any
 other: a newer edit waits in its editor until the user discards the refused note
 in Diagnostics, because another pane may hold the refused text.
 

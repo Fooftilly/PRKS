@@ -703,14 +703,11 @@ describe('Work Reminders sequences', () => {
   })
 
   it('#2071 shows a refused surrogate reminder as refused, and the server note after its discard', async () => {
-    ctx = await openWork()
     sync.foreign(OPERATION, WORK, 'call back \ud83d')
     const refused = liveRows().at(-1)!
     refused.status = 'conflict'
     Object.assign(refused, { server_result: { code: 'INVALID_ENVELOPE' } })
-    ctx!.beginRoute({ name: 'work', params: { workId: WORK } })
-    ctx!.setEntity('work', work(WORK))
-    bindField(ctx!, WORK)
+    ctx = await openWork()
     await settle()
     expect(observe().status).toMatch(/^Not saved: the server refused/)
 

@@ -65,7 +65,7 @@ function check(save: NoteSave): NoteSave {
 }
 
 /**
- * The text an edit or a save holds: the Work note queue replaces a lone
+ * The text an edit or a save holds: the note queues replace a lone
  * surrogate with U+FFFD too. Loaded text stays as it is, because a refused
  * row is recognised by its exact text.
  */
