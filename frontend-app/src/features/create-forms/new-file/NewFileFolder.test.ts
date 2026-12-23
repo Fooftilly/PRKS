@@ -52,6 +52,18 @@ describe('New File destination', () => {
     expect(wrapper.vm.isCommitted()).toBe(true)
   })
 
+  it('finds a nested folder by its full path', async () => {
+    const { search, id, results } = setup([
+      { id: 'coast', title: 'Coast' },
+      { id: 'survey', title: 'Survey', parent_id: 'coast' },
+    ])
+    await search.setValue('coast → SURVEY')
+    expect(results()[0].get('strong').text()).toBe('Survey')
+    expect(results()[0].get('.prks-parent-option__path').text()).toBe('Coast')
+    await results()[0].trigger('mousedown')
+    expect(id.element.value).toBe('survey')
+  })
+
   it('browses alternatives with the inherited folder first and reopens after a pick', async () => {
     const { wrapper, search, id, results } = setup([
       { id: 'coast', title: 'Coast' },
