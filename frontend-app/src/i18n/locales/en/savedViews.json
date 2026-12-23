@@ -1,5 +1,7 @@
 {
   "title": "Saved Views",
+  "filter": "Filter by name or search criteria",
+  "noMatch": "No Saved Views match this filter.",
   "one": "Saved View",
   "openAsSearch": "Open as Search",
   "deleteView": "Delete Saved View",

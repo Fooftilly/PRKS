@@ -264,6 +264,30 @@ body {
     overflow: hidden;
 }
 
+/* First Tab bypasses the shell without reserving toolbar space. */
+#prks-skip-content {
+    position: fixed;
+    z-index: var(--z-overlay);
+    top: calc(env(safe-area-inset-top, 0px) + var(--space-sm));
+    inset-inline-start: var(--space-sm);
+    max-width: calc(100% - 2 * var(--space-sm));
+    white-space: normal;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    #prks-skip-content { min-height: 44px; }
+}
+
+#prks-skip-content:not(:focus) {
+    clip-path: inset(50%);
+    pointer-events: none;
+}
+
+.prks-tab-root[tabindex="-1"]:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
 #app-container {
     display: flex;
     width: 100%;
@@ -3814,6 +3838,34 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     }
 }
 
+/* Keep the tab's actual Back destination alongside the directory shortcut. */
+.types-page--detail .prks-work-browse-header.page-header > .prks-nav-back {
+    flex: 0 1 auto;
+    overflow-wrap: anywhere;
+}
+
+.types-page--detail .types-page__index-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-height: var(--control-height-md);
+    margin-inline-start: auto;
+    overflow-wrap: anywhere;
+}
+
+.types-page--detail .prks-nav-back[href="#/types"] ~ .types-page__index-link {
+    display: none;
+}
+
+.types-page--detail .page-header > a:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .types-page--detail .page-header > a { min-height: 44px; }
+}
+
 .types-page__list {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
@@ -3880,6 +3932,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     align-items: flex-start;
 }
 
+.saved-views-page__header .page-header__title-row,
 .tags-page__header .page-header__title-row,
 .publishers-page__header .page-header__title-row {
     align-self: center;
@@ -3901,12 +3954,18 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     display: inline-flex;
 }
 
+.saved-views-page__header .prks-scope-line,
 .tags-page__header .prks-scope-line,
 .publishers-page__header .prks-scope-line {
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
+.saved-views-page__header .prks-name-filter :focus-visible {
+    outline-offset: -2px;
+}
+
+.saved-views-page__header .prks-name-filter,
 .tags-page__header .prks-name-filter,
 .publishers-page__filter,
 .publishers-page__add {
@@ -4059,18 +4118,22 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 
 @media (any-pointer: coarse), (max-width: 900px) {
+    .saved-views-page__header .prks-icon-btn,
+    .saved-views-page__header .prks-input,
     .tags-page .prks-icon-btn,
     .tags-page .prks-btn,
     .tags-page .prks-input {
         min-height: 44px;
     }
 
+    .saved-views-page__header .prks-icon-btn,
     .tags-page .prks-icon-btn {
         min-width: 44px;
     }
 }
 
 @container prks-main (min-width: 560px) {
+    .saved-views-page__header .prks-name-filter,
     .tags-page__header .prks-name-filter {
         max-width: 28rem;
     }
@@ -8849,7 +8912,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .modal--settings {
     width: 860px !important;
     max-width: 94vw;
-    max-height: 90vh;
+    top: calc(var(--prks-dialog-top, 0px) + var(--prks-dialog-height, 100dvh) / 2);
+    max-height: min(90dvh, var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
     overflow: hidden;
 }
 .modal--settings:not(.hidden) {
@@ -8868,21 +8932,83 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     min-height: 0;
 }
 .prks-settings-search {
+    display: flex;
+    flex-direction: column;
+    flex: none;
     padding: var(--space-sm) var(--space-md);
     border-bottom: 1px solid var(--border);
 }
 
+.prks-settings-search .prks-name-filter {
+    flex: none;
+}
+
+.prks-settings-search :focus-visible {
+    outline-offset: -2px;
+}
+
 .prks-settings-results {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
     overflow: auto;
-    max-height: 30dvh;
+    overscroll-behavior: contain;
+    margin-top: var(--space-xs);
+    max-height: min(22rem, 40dvh, max(56px, var(--prks-dialog-height, 100dvh) - 14rem));
 }
 
 .prks-settings-results .prks-btn {
     justify-content: flex-start;
+    gap: var(--space-md);
+    padding: var(--space-sm);
     white-space: normal;
+    overflow-wrap: anywhere;
     text-align: start;
     height: auto;
+}
+
+.prks-settings-results .prks-btn:focus-visible {
+    background: var(--surface-selected);
+}
+
+.prks-settings-result__text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    color: var(--text-primary);
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+}
+
+.prks-settings-result__section {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: normal;
+}
+
+.prks-settings-search__status {
+    margin: var(--space-xs) 0 0;
+}
+
+.prks-settings-search__status:empty {
+    margin: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-settings-search .prks-input,
+    .prks-settings-results .prks-btn {
+        min-height: 44px;
+    }
+
+    .prks-settings-search .prks-input {
+        font-size: max(1rem, 16px);
+    }
+
+    .prks-settings-search .prks-icon-btn {
+        min-width: 44px;
+        min-height: 44px;
+    }
 }
 
 .prks-settings-workspace {
@@ -16710,6 +16836,53 @@ body.prks-bulk-selection-active #main-content {
 
 .prks-bulk-toolbar [data-bulk-number] { display: none; }
 
+.prks-bulk-toolbar .prks-btn.prks-bulk-toolbar__count:not(:disabled) {
+    gap: var(--space-xs);
+    padding-inline: var(--space-xs);
+    font-variant-numeric: tabular-nums;
+    background: var(--surface-selected);
+    color: var(--text-primary);
+    border-color: var(--border);
+}
+
+.prks-bulk-toolbar .prks-btn.prks-bulk-toolbar__count:not(:disabled):hover {
+    border-color: var(--accent);
+}
+
+.prks-bulk-file__name,
+.prks-bulk-file__meta,
+.prks-bulk-file__note {
+    display: block;
+}
+
+.prks-bulk-file__name {
+    font-weight: var(--weight-semibold);
+}
+
+.prks-bulk-file__meta,
+.prks-bulk-file__note {
+    font-size: var(--text-sm);
+    font-weight: normal;
+    color: var(--text-secondary);
+}
+
+.prks-bulk-file__note {
+    font-weight: var(--weight-semibold);
+}
+
+.prks-bulk-files .prks-bulk-file:has(input:checked) {
+    background: var(--surface);
+}
+
+.prks-bulk-files .prks-bulk-file:hover,
+.prks-bulk-files .prks-bulk-file:has(input:not(:checked)) {
+    background: var(--surface-muted);
+}
+
+.prks-bulk-file:has(input:not(:checked)) .prks-bulk-file__name {
+    text-decoration: line-through;
+}
+
 .prks-bulk-toolbar .prks-btn {
     min-width: var(--control-height-md);
     min-height: var(--control-height-md);
@@ -16730,7 +16903,9 @@ body.prks-bulk-selection-active #main-content {
 
 .prks-bulk-sheet {
     position: fixed;
-    inset: 0;
+    inset: var(--prks-dialog-top, 0px) 0 auto;
+    height: var(--prks-dialog-height, 100dvh);
+    container: bulk-sheet / size;
     z-index: var(--z-modal);
     padding: var(--space-xl);
     box-sizing: border-box;
@@ -16753,7 +16928,7 @@ body.prks-bulk-selection-active #main-content {
     z-index: 1;
     width: 100%;
     max-width: 32rem;
-    max-height: min(44rem, 100dvh - 2 * var(--space-xl));
+    max-height: min(44rem, 100%);
     overflow: auto;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
@@ -16851,6 +17026,66 @@ body.prks-bulk-selection-active #main-content {
     height: min(32dvh, 17rem);
 }
 
+/* Keep search, confirmation and Apply in view as the keyboard opens.
+   Below one usable row, let the entire panel scroll instead. */
+@container bulk-sheet (min-height: 300px) {
+    .prks-bulk-sheet__panel:has(.prks-bulk-choice-list) {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .prks-bulk-sheet__body:has(.prks-bulk-choice-list) {
+        display: contents;
+    }
+
+    .prks-bulk-sheet__panel > *,
+    .prks-bulk-sheet__body > :not(.prks-bulk-choice-list) {
+        flex: none;
+    }
+
+    .prks-bulk-choice-list {
+        min-height: 46px;
+    }
+}
+
+@container bulk-sheet (max-height: 525px) {
+    .prks-bulk-sheet .prks-bulk-sheet__panel {
+        padding: var(--space-sm) var(--space-md);
+    }
+
+    .prks-bulk-sheet__title,
+    .prks-bulk-tag-op {
+        margin-bottom: var(--space-xs);
+    }
+
+    .prks-bulk-results {
+        margin-block: var(--space-xs);
+    }
+
+    .prks-bulk-sheet__confirm,
+    .prks-bulk-sheet__actions {
+        margin-block: var(--space-xs) 0;
+    }
+}
+
+@container bulk-sheet (max-height: 299px) {
+    .prks-bulk-sheet .prks-bulk-choice-list {
+        height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-bulk-tag-op .prks-segmented__btn {
+        min-height: 44px;
+    }
+
+    .prks-bulk-search .tag-add-shell__input {
+        font-size: max(1rem, 16px);
+    }
+}
+
 .prks-bulk-sheet .prks-segmented--status .prks-segmented__btn {
     flex: 1 1 7.5rem;
     min-height: 44px;
@@ -16867,6 +17102,18 @@ body.prks-bulk-selection-active #main-content {
     padding: var(--space-sm);
     cursor: pointer;
     font-size: var(--text-md);
+}
+
+.prks-bulk-choice .prks-bulk-folder-label,
+.prks-bulk-tag-label:has(+ [data-tag-alias]:not(:empty)) {
+    font-weight: var(--weight-semibold);
+}
+
+.prks-bulk-choice-detail {
+    display: block;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: normal;
 }
 
 .prks-bulk-choice[hidden] {
@@ -16965,7 +17212,7 @@ body.prks-bulk-selection-active #main-content {
         white-space: normal;
     }
 
-    @media (max-width: 369px) {
+    @media (max-width: 389px) {
         .prks-bulk-toolbar {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));

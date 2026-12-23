@@ -124,8 +124,10 @@
         bar.setAttribute('role', 'toolbar');
         bar.setAttribute('aria-label', T('bulk.toolbar'));
         bar.innerHTML =
-            '<span class="prks-bulk-toolbar__count"><span data-bulk-count></span>' +
-            '<span data-bulk-number aria-hidden="true"></span></span>' +
+            '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm prks-bulk-toolbar__count" ' +
+            'data-bulk-open="review" aria-haspopup="dialog">' +
+            '<span data-bulk-count></span><span data-bulk-number aria-hidden="true"></span>' +
+            (root.prksIcon?.('chevronUp', { size: 'sm' }) || '') + '</button>' +
             '<div class="prks-bulk-toolbar__actions">' +
             selectionAction('data-bulk-open="status"', 'circle-check', T('bulk.status')) +
             selectionAction('data-bulk-open="folder"', 'folder', T('bulk.folder')) +
@@ -203,6 +205,9 @@
         }
         const bar = els.bar;
         if (bar) {
+            const review = bar.querySelector('[data-bulk-open="review"]');
+            // The visible count names the button; the action is its description.
+            if (review) review.title = T('bulk.review', { files: filesText(n) });
             const selectAll = bar.querySelector('[data-bulk-select-all]');
             const clear = bar.querySelector('[data-bulk-clear]');
             if (selectAll) selectAll.disabled = state.submitting;
@@ -380,7 +385,8 @@
             '#prks-bulk-toolbar [data-bulk-open="' + cssEscape(state.sheetKind) + '"]'
         );
         closeSheet();
-        if (opener) opener.focus();
+        if (opener?.disabled) document.querySelector('#prks-bulk-toolbar [data-bulk-select-all]')?.focus();
+        else if (opener) opener.focus();
     }
 
     function closeSheet() {
@@ -426,11 +432,9 @@
         if (on) state.ids.add(wid);
         else state.ids.delete(wid);
         const host = pageContent();
-        const card =
-            host && host.querySelector
-                ? host.querySelector('.project-card--work-card[data-work-id="' + cssEscape(wid) + '"]')
-                : null;
-        if (card) decorateCard(card);
+        if (host && host.querySelectorAll) {
+            host.querySelectorAll('.project-card--work-card[data-work-id="' + cssEscape(wid) + '"]').forEach(decorateCard);
+        }
         syncCountUi();
         updateSheetConfirm();
     }
@@ -614,10 +618,7 @@
         const sheet = document.getElementById('prks-bulk-sheet');
         const radio = sheet && sheet.querySelector('input[name="prks-bulk-folder"]:checked');
         if (!radio) return '';
-        const lab = radio.closest('label');
-        return lab && lab.querySelector('.prks-bulk-folder-label')
-            ? String(lab.querySelector('.prks-bulk-folder-label').textContent || '').trim()
-            : '';
+        return radio.getAttribute('data-folder-path') || '';
     }
 
     function selectedTagIds() {
@@ -635,6 +636,7 @@
 
     function canApplySheet() {
         if (state.ids.size === 0 || searchRefreshPending()) return false;
+        if (state.sheetKind === 'review') return true;
         if (state.sheetKind === 'status') return !!selectedStatus();
         if (state.sheetKind === 'folder') {
             return state.catalogueReady && selectedFolderId() !== undefined;
@@ -713,12 +715,29 @@
                       return f.title || T('bulk.folder');
                   };
         return rows
-            .map((f) => ({ id: f.id, label: labelFn(f), title: f.title || T('bulk.folder') }))
+            .map(f => ({
+                id: f.id, label: labelFn(f), title: f.title || T('bulk.folder'),
+                parent: byId.has(f.parent_id) ? labelFn(byId.get(f.parent_id)) : '',
+            }))
             .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
     }
 
+    function choiceKey(text) {
+        return root.prksNameFilterKey(text);
+    }
+
+    function nameRank(name, query) {
+        if (name === query) return 0;
+        if (name.startsWith(query)) return 1;
+        return name.includes(query) ? 2 : 3;
+    }
+
     function choiceSearch(folders) {
-        const label = esc(T(folders ? 'folders.library.searchFolders' : 'tags.searchTags'));
+        return choiceSearchField(T(folders ? 'folders.library.searchFolders' : 'tags.searchTags'), !folders);
+    }
+
+    function choiceSearchField(placeholder, reviewTags = false) {
+        const label = esc(placeholder);
         const icon = typeof root.prksTagSearchIconHtml === 'function' ? root.prksTagSearchIconHtml() : '';
         return '<div class="tag-add-shell tag-add-shell--flush prks-bulk-search">' +
             '<div class="tag-add-shell__field">' + icon +
@@ -727,13 +746,13 @@
             '<button type="button" class="tag-add-shell__clear" aria-label="' + esc(T('common.clearSearch')) +
             '" data-bulk-reset hidden>&times;</button></div></div>' +
             '<div class="prks-bulk-results"><span role="status" data-bulk-results></span>' +
-            (folders ? '' : '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-review></button>') +
+            (!reviewTags ? '' : '<button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" data-bulk-review></button>') +
             '</div>';
     }
 
     // The catalog belongs to this opening only. Keep the original inputs so
     // selected tags survive a new query and the existing payload stays authoritative.
-    function bindChoiceSearch(parts, folders) {
+    function bindChoiceSearch(parts, folders, rows) {
         const body = parts.body;
         const search = body.querySelector('[data-bulk-search]');
         if (!search) return;
@@ -741,23 +760,57 @@
         const review = body.querySelector('[data-bulk-review]');
         const results = body.querySelector('[data-bulk-results]');
         const list = body.querySelector('.prks-bulk-choice-list');
-        const choices = Array.from(list.querySelectorAll('label'), label => ({
-            label, input: label.querySelector('input'), text: label.textContent.toLocaleLowerCase(),
-        }));
+        const aliasesByTag = new Map();
+        if (!folders) {
+            for (const tag of rows) {
+                const names = Array.isArray(tag.aliases) ? tag.aliases : [];
+                aliasesByTag.set(String(tag.id), names.map(text => ({ text, key: choiceKey(text) })));
+            }
+        }
+        const choices = Array.from(list.querySelectorAll('label'), label => {
+            const input = label.querySelector('input');
+            const name = choiceKey(label.querySelector('.prks-bulk-folder-label, .prks-bulk-tag-label')?.textContent || label.textContent);
+            const path = choiceKey(input.getAttribute('data-folder-path') || '');
+            const aliases = aliasesByTag.get(input.value) || [];
+            const detail = label.querySelector('[data-tag-alias]');
+            return { label, input, name, path, aliases, detail };
+        });
         let selectedOnly = false;
 
         function filter() {
-            const query = search.value.trim().toLocaleLowerCase();
+            const query = choiceKey(search.value);
             const hasTags = review && choices.some(choice => choice.input.checked);
             if (!hasTags) selectedOnly = false;
+            const visible = [];
             let matches = 0;
-            for (const { label, input, text } of choices) {
+            for (const choice of choices) {
+                const { label, input, name, path } = choice;
                 const unfile = folders && input.value === '';
-                const shown = selectedOnly ? input.checked : !query || (!unfile && text.includes(query));
+                let rank = query ? nameRank(name, query) : 0;
+                let hint = '';
+                for (const alias of choice.aliases) {
+                    if (!rank) break;
+                    const aliasRank = nameRank(alias.key, query);
+                    if (aliasRank < rank) {
+                        rank = aliasRank;
+                        hint = alias.text;
+                    }
+                }
+                if (choice.detail && choice.detail.textContent !== hint) choice.detail.textContent = hint;
+                const shown = selectedOnly ? input.checked : !query || (!unfile && (rank < 3 || path.includes(query)));
                 label.hidden = !shown;
                 // A hidden destination must never remain actionable.
                 if (folders && !shown) input.checked = false;
                 if (shown && !unfile) matches++;
+                if (shown) visible.push({ label, rank });
+            }
+            // Move only out-of-order rows so checking a tag keeps focus.
+            visible.sort((a, b) => a.rank - b.rank);
+            let cursor = list.firstElementChild;
+            for (const { label } of visible) {
+                while (cursor?.hidden) cursor = cursor.nextElementSibling;
+                if (label === cursor) cursor = cursor.nextElementSibling;
+                else list.insertBefore(label, cursor);
             }
             reset.hidden = !search.value;
             if (review) {
@@ -776,6 +829,13 @@
             filter();
         }
         search.addEventListener('input', showMatches);
+        search.addEventListener('keydown', event => {
+            if (event.key !== 'ArrowDown' || event.isComposing || !search.value.trim()) return;
+            const first = list.querySelector('label:not([hidden]) input');
+            if (!first) return;
+            event.preventDefault();
+            first.focus();
+        });
         reset.addEventListener('click', () => {
             search.value = '';
             showMatches();
@@ -807,9 +867,9 @@
         rows.forEach((f) => {
             html +=
                 '<label class="prks-bulk-choice"><input type="radio" name="prks-bulk-folder" value="' +
-                esc(f.id) +
-                '"><span class="prks-bulk-folder-label">' +
-                esc(f.label) +
+                esc(f.id) + '" data-folder-path="' + esc(f.label) +
+                '"><span><span class="prks-bulk-folder-label">' + esc(f.title) + '</span>' +
+                (f.parent ? '<span class="prks-bulk-choice-detail">' + esc(f.parent) + '</span>' : '') +
                 '</span></label>';
         });
         return (rows.length ? choiceSearch(true) : '') + '<div class="prks-bulk-choice-list">' + html + '</div>';
@@ -833,9 +893,8 @@
             html +=
                 '<label class="prks-bulk-choice"><input type="checkbox" name="prks-bulk-tag" value="' +
                 esc(t.id) +
-                '"><span>' +
-                esc(t.name || T('bulk.tag')) +
-                '</span></label>';
+                '"><span><span class="prks-bulk-tag-label">' + esc(t.name || T('bulk.tag')) + '</span>' +
+                '<span class="prks-bulk-choice-detail" data-tag-alias></span></span></label>';
         });
         html += '</div>';
         return html;
@@ -906,6 +965,67 @@
         }
     }
 
+    // Review a snapshot without mutating the live selection until the user confirms.
+    // Read the existing card text so this works offline and across all browse routes.
+    function renderSelectionReview(parts) {
+        // The same Work can have a card in several panes: a shown copy wins.
+        const cards = new Map();
+        const shown = new Set();
+        for (const card of workCards(true)) {
+            const id = card.getAttribute('data-work-id');
+            if (shown.has(id)) continue;
+            cards.set(id, card);
+            if (isCardVisible(card)) shown.add(id);
+        }
+        const rows = selectedIds().map(id => {
+            const card = cards.get(id);
+            const title = card ? cardTitle(card) : id;
+            const meta = card?.querySelector('.work-card__meta')?.textContent.trim();
+            const note = !card ? T('bulk.unavailableFile') : !shown.has(id) ? T('bulk.hiddenFile') : '';
+            return '<label class="prks-bulk-choice prks-bulk-file">' +
+                '<input type="checkbox" name="prks-bulk-file" value="' + esc(id) + '" checked>' +
+                '<span><span class="prks-bulk-file__name">' + esc(title) + '</span>' +
+                (meta ? '<span class="prks-bulk-file__meta">' + esc(meta) + '</span>' : '') +
+                (note ? '<span class="prks-bulk-file__note">' + esc(note) + '</span>' : '') +
+                '</span></label>';
+        });
+        parts.title.textContent = T('bulk.selectedFiles');
+        parts.body.innerHTML = (rows.length > 5 ? choiceSearchField(T('bulk.findFiles')) : '') +
+            '<div class="prks-bulk-choice-list prks-bulk-files">' + rows.join('') + '</div>';
+        const search = parts.body.querySelector('[data-bulk-search]');
+        if (!search) return;
+        const reset = parts.body.querySelector('[data-bulk-reset]');
+        const results = parts.body.querySelector('[data-bulk-results]');
+        const list = parts.body.querySelector('.prks-bulk-files');
+        const key = text => root.prksNameFilterKey(text);
+        const choices = Array.from(list.children, label => ({
+            label, text: key(Array.from(label.querySelectorAll('.prks-bulk-file__name, .prks-bulk-file__meta'),
+                el => el.textContent).join(' ')),
+        }));
+        function filter() {
+            const query = key(search.value);
+            let matches = 0;
+            for (const { label, text } of choices) {
+                label.hidden = !text.includes(query);
+                if (!label.hidden) matches++;
+            }
+            list.scrollTop = 0;
+            results.textContent = matches ? filesText(matches) : T('folders.recent.noMatch');
+            reset.hidden = !search.value;
+        }
+        search.addEventListener('input', filter);
+        reset.addEventListener('click', () => {
+            search.value = '';
+            filter();
+            search.focus();
+        });
+        filter();
+    }
+
+    function reviewExclusions() {
+        return document.querySelectorAll('#prks-bulk-sheet input[name="prks-bulk-file"]:not(:checked)');
+    }
+
     async function openSheet(kind) {
         if (searchRefreshPending()) return;
         if (!state.active) return;
@@ -927,7 +1047,10 @@
             return;
         }
         if (parts.apply) parts.apply.hidden = false;
-        if (kind === 'status') {
+        if (kind === 'review') {
+            renderSelectionReview(parts);
+            if (parts.title.focus) parts.title.focus();
+        } else if (kind === 'status') {
             parts.title.textContent = T('bulk.setProgress');
             parts.body.innerHTML = renderStatusBody();
             if (parts.title.focus) parts.title.focus();
@@ -963,7 +1086,7 @@
                 : '';
             parts.body.innerHTML = note +
                 (folders ? renderFolderBody(result.rows) : renderTagsBody(result.rows));
-            bindChoiceSearch(parts, folders);
+            bindChoiceSearch(parts, folders, result.rows);
         }
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(parts.sheet);
         updateSheetConfirm();
@@ -1027,7 +1150,7 @@
         if (!state.sheetKind) return;
         const t = e.target;
         if (!t) return;
-        if (t.name === 'prks-bulk-folder') updateSheetConfirm();
+        if (t.name === 'prks-bulk-folder' || t.name === 'prks-bulk-file') updateSheetConfirm();
     }
 
     function buildPayload() {
@@ -1046,6 +1169,10 @@
     }
 
     function applyIdleLabel() {
+        if (state.sheetKind === 'review') {
+            const kept = state.ids.size - reviewExclusions().length;
+            return kept > 0 ? T('bulk.keepFiles', { files: filesText(kept) }) : T('bulk.clearSelection');
+        }
         if (state.sheetKind === 'status') {
             const n = state.ids.size;
             const status = selectedStatus();
@@ -1133,6 +1260,14 @@
 
     async function submitSheet() {
         if (state.submitting || !canApplySheet()) return;
+        if (state.sheetKind === 'review') {
+            // Only subtract. A route refresh can prune IDs while the dialog is open.
+            reviewExclusions().forEach(input => state.ids.delete(input.value));
+            decorateAll();
+            syncCountUi();
+            dismissSheet();
+            return;
+        }
         const payload = buildPayload();
         if (!payload) return;
         return runBulkPayload(payload);
@@ -1156,10 +1291,14 @@
             if (route.name === 'search' && contentDiv === (root.prksGetMainTabContext?.()?.root || pageContent())) {
                 const current = new Set(Array.from(contentDiv.querySelectorAll('.project-card--work-card[data-work-id]'),
                     (card) => card.getAttribute('data-work-id')));
+                const previousSize = state.ids.size;
                 for (const id of state.ids) {
                     if (!current.has(id)) state.ids.delete(id);
                 }
-                updateSheetConfirm();
+                if (state.sheetKind === 'review' && previousSize !== state.ids.size) {
+                    syncCountUi();
+                    dismissSheet();
+                } else updateSheetConfirm();
             }
             decorateAll();
             setToolbarVisible(true);
