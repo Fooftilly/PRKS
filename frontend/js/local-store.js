@@ -1154,7 +1154,7 @@
         group: { name: bytesRule(200, true), description: bytesRule(2000) },
         tag: { name: bytesRule(200, true) },
         concept: { name: nameRule(160, 'nfc-words'), description: textRule(100000, true) },
-        'concept-field': { description: textRule(100000, false) },
+        'concept-field': { description: textRule(100000, true) },
         position: { name: nameRule(240, 'words'), description: textRule(100000, true) },
         argument: { name: nameRule(200, 'words'), main_text: textRule(100000, true) },
         project: {
