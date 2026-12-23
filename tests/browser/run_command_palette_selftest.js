@@ -979,6 +979,14 @@ Promise.resolve()
         root.prksCommandPaletteSetQuery('Jordan');
         await new Promise(function (r) { setTimeout(r, 0); });
         assertEq('an exact person after the person limit leads', ids()[0], 'open-person-P-JO');
+        root.prksCloseCommandPalette();
+        root.fetchPersons = function () {
+            return Promise.resolve([{ id: 'P-SS', first_name: 'Straße', last_name: '' }]);
+        };
+        root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('STRASSE');
+        await new Promise(function (r) { setTimeout(r, 0); });
+        assertEq('a name matches a query that folds to it', ids()[0], 'open-person-P-SS');
         root.fetchPersons = persons;
         root.prksCloseCommandPalette();
         delete root.fetchConcepts;
