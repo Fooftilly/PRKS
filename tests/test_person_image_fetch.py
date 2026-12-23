@@ -540,6 +540,36 @@ class TestPinnedFetch(unittest.TestCase):
         self.assertIn("Accept-Encoding: identity", sent)
         self.assertNotIn("example.com", sock.connected_to)
 
+    def test_an_address_family_without_a_socket_falls_through_to_the_next(self):
+        png = _png_bytes()
+        body = _http_bytes(
+            headers=[("Content-Type", "image/png"), ("Content-Length", str(len(png)))],
+            body=png,
+        )
+        v4 = ("8.8.8.8", 443)
+        info = [
+            (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("2001:4860:4860::8888", 443, 0, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", v4),
+        ]
+        created = []
+
+        def fake_socket(family, type=socket.SOCK_STREAM, proto=0, fileno=None):
+            if family == socket.AF_INET6:
+                raise OSError("address family not supported")
+            sock = FakeSocket(body)
+            created.append(sock)
+            return sock
+
+        with patch("backend.media.person_image._getaddrinfo", return_value=info):
+            with patch("backend.media.person_image._create_socket", fake_socket):
+                with patch(
+                    "backend.media.person_image.ssl.create_default_context",
+                    return_value=FakeSSLContext(),
+                ):
+                    result = fetch_and_prepare("https://example.com/a.png")
+        self.assertIsNotNone(result)
+        self.assertEqual([s.connected_to for s in created], [v4])
+
     def test_tls_minimum_is_a_floor_and_never_lowers_a_stricter_default(self):
         """The wrapper states TLS 1.2 as a minimum, not as a pin. Assigning it
         unconditionally would downgrade a future interpreter whose own default

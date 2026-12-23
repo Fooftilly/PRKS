@@ -555,7 +555,10 @@ def _fetch_via_record(
     fam, typ, proto, _canon, sockaddr = record
     if not remaining(deadline):
         return "connect_fail", None
-    sock = _create_socket(fam, typ, proto)
+    try:
+        sock = _create_socket(fam, typ, proto)
+    except OSError:
+        return "connect_fail", None
     watchdog = SocketDeadlineWatchdog(deadline)
     if not watchdog.arm(sock):
         close_socket(sock)
