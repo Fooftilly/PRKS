@@ -180,10 +180,10 @@ function prksAbortFallback(error) {
 }
 
 /** Parse JSON body when response is OK; otherwise return fallback (same shape callers expect). */
-async function prksParseJsonResponse(res, fallback, context = 'request', owner) {
+async function prksParseJsonResponse(res, fallback, context = 'request', owner, refusal = null) {
     const requestId = (res && res.headers && res.headers.get('X-Request-ID')) || '';
     if (!res.ok) {
-        prksSetApiError(context, `Request failed (${res.status})`, requestId, owner, res.status);
+        prksSetApiError(context, refusal || `Request failed (${res.status})`, requestId, owner, res.status);
         prksReportClientError({
             kind: 'api_http_error',
             source: prksApiErrorSource(context),
@@ -473,12 +473,7 @@ async function fetchSearch(query, tagName, options = {}) {
         }
         const url = '/api/search?' + params.toString();
         const res = await prksRequest(url, { signal: signal });
-        const refusal = await prksSearchRefusal(res);
-        if (refusal) {
-            prksSetApiError('search', refusal, '', errorOwner, res.status);
-            return [];
-        }
-        const data = await prksParseJsonResponse(res, [], 'search', errorOwner);
+        const data = await prksParseJsonResponse(res, [], 'search', errorOwner, await prksSearchRefusal(res));
         return Array.isArray(data) ? data : [];
     } catch (e) {
         if (prksAbortFallback(e)) return [];

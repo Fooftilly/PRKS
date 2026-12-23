@@ -1563,10 +1563,14 @@ async function testApiWarningOwnership() {
 async function testSearchRefusalMessage() {
     const apiSrc = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');
     let answer = null;
+    const reports = [];
     const sandbox = {
         window: null, globalThis: null, console, URL, URLSearchParams, Response, Map, WeakMap, Date, setTimeout, clearTimeout,
         prksI18n: { t: key => key },
-        fetch: () => Promise.resolve(jsonResponse({ ok: true })),
+        fetch: (url, init) => {
+            if (url === '/api/client-errors') reports.push(JSON.parse(init.body));
+            return Promise.resolve(jsonResponse({ ok: true }));
+        },
         prksRequest: () => Promise.resolve(answer || jsonResponse({})),
         prksIsAbortError: () => false,
     };
@@ -1586,6 +1590,8 @@ async function testSearchRefusalMessage() {
         record('a refused search says why: ' + expected,
             rows.length === 0 && !!error && error.message === expected && error.status === 400, JSON.stringify(error));
     }
+    record('a refused search is reported for diagnostics',
+        reports.length === 1 && reports[0].kind === 'api_http_error' && reports[0].http_status === 400, JSON.stringify(reports));
 }
 
 async function testSettingsReadRetry() {
