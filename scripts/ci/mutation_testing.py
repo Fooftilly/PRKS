@@ -9,8 +9,9 @@ either a missing assertion or a redundant line of code. Each target in
 :data:`TARGETS` names the modules to mutate and the fast, database-free tests
 that cover them.
 
-The run never touches the checkout. It copies the tracked files into a
-temporary workspace, writes mutmut's ``[mutmut]`` configuration there (mutmut
+The run never touches the checkout. It copies the tracked files (and, for a
+target with ``frontend_build``, the outputs of ``scripts/build_frontend.py``)
+into a temporary workspace, writes mutmut's ``[mutmut]`` configuration there (mutmut
 reads only ``setup.cfg`` or ``pyproject.toml``), and runs with the
 ``mutation`` Hypothesis profile: derandomized, so a survivor is reproducible,
 and without the health check that mutmut's repeated in-process runs trip.
@@ -133,6 +134,8 @@ class Target:
     # Tests that run a module as a subprocess: mutmut's trampolines only work
     # in-process, so these cannot judge a mutant and would fail the clean run.
     deselect: tuple[str, ...] = ()
+    # The tests load files that Git ignores and scripts/build_frontend.py writes.
+    frontend_build: bool = False
 
     @property
     def stryker(self) -> bool:
@@ -167,6 +170,7 @@ TARGETS: dict[str, Target] = {
     "research-markup": Target(
         mutate=("backend/domain/research/research_markup.py",),
         tests=("tests/test_research_markup.py", "tests/test_research_markup_differential.py"),
+        frontend_build=True,
     ),
     "csl-format": Target(
         mutate=("backend/domain/works/csl_format.py",),
@@ -183,6 +187,7 @@ TARGETS: dict[str, Target] = {
             "frontend-app/src/sync/reconcile.order.test.ts",
             "frontend-app/src/sync/reconcile.property.test.ts",
         ),
+        frontend_build=True,
     ),
     "ts-note-save": Target(
         mutate=("frontend-app/src/lifecycle/note-save.ts",),
@@ -265,8 +270,28 @@ def vitest_mutation_config(target: Target) -> str:
     )
 
 
+def _copy_frontend_build(root: Path, workspace: Path) -> None:
+    """Copy the declared outputs of a valid frontend build into ``workspace``."""
+    # The scope and report jobs import this module without a build to check.
+    from scripts import build_frontend
+
+    problems = build_frontend.check(root)
+    if problems:
+        raise ValueError("\n".join([
+            "the frontend build is missing, stale or changed:", *problems, "run python scripts/build_frontend.py"]))
+    for name in build_frontend.build_outputs():
+        if name == build_frontend.STAMP:
+            continue  # it describes the checkout, and the workspace changes frontend-app
+        source, dest = root / name, workspace / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, dest)
+        else:
+            shutil.copy2(source, dest)
+
+
 def prepare_workspace(root: Path, target: Target, workspace: Path) -> None:
-    """Copy the tracked tree into ``workspace`` and write the runner's config."""
+    """Copy the files ``target`` needs into ``workspace`` and write the runner's config."""
     tracked = _tracked(root)
     for name in target.mutate + target.tests:
         if name not in tracked:
@@ -283,6 +308,8 @@ def prepare_workspace(root: Path, target: Target, workspace: Path) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, dest)
         top_level.add(top)
+    if target.frontend_build:
+        _copy_frontend_build(root, workspace)
     if target.stryker:
         app = workspace / _APP
         (app / "stryker.config.json").write_text(json.dumps(stryker_config(target), indent=2), encoding="utf-8")
