@@ -363,6 +363,12 @@ class AnswerTests(BibtexTestCase):
             return "".join((f"@{entry_type}{{UnknownUnknownYear,\n  title = {{{title}}},\n", *lines, "}"))
 
         fields = ("  publisher = {P},\n", "  journal = {J},\n")
+        by_type = {
+            **dict.fromkeys(("inbook", "incollection", "inproceedings"),
+                            ("  publisher = {P},\n", "  booktitle = {J},\n")),
+            **dict.fromkeys(("mastersthesis", "phdthesis", "techreport"),
+                            ("  institution = {P},\n", "  journal = {J},\n")),
+        }
         accessed = "  urldate = {2001-02-03},\n"
         for doc_type, entry_type in (*((t, t) for t in DOC_TYPES), ("Book", "book"), (" ONLINE ", "online"),
                                      ("thesis", "misc"), ("", "misc")):
@@ -370,7 +376,8 @@ class AnswerTests(BibtexTestCase):
                 work = self.work(f"Type {doc_type!r}", doc_type=doc_type, journal="J", publisher="P")
                 self.accessed_on(work, "2001-02-03")
                 urldate = (accessed,) if entry_type == "online" else ()
-                self.assertEqual(self.bibtex(work), entry(entry_type, f"Type {doc_type!r}", *fields, *urldate))
+                self.assertEqual(self.bibtex(work), entry(entry_type, f"Type {doc_type!r}",
+                                                          *by_type.get(entry_type, fields), *urldate))
         inferred = self.work("Inferred")
         for patch, lines in (({"doc_type": "online"}, ()), ({"journal": "J"}, fields[1:]),
                              ({"publisher": "P"}, fields)):
