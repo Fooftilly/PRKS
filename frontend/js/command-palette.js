@@ -708,15 +708,20 @@
     }
 
     function entityRows(list, q, kind, labelFn, hashFn, icon, limit) {
+        const nameKey = root.prksNameFilterKey(q);
         const ranked = [];
         for (let i = 0; i < list.length; i++) {
             const item = list[i];
             if (!item || !item.id) continue;
-            const score = bestScore(labelFn(item), q);
+            const labels = labelFn(item);
+            const score = bestScore(labels, q);
             if (score <= 0) continue;
-            ranked.push({ item: item, score: score, index: i });
+            const label = labels[0] || String(item.title || item.name || item.id);
+            ranked.push({ item: item, label: label, exact: root.prksNameFilterKey(label) === nameKey, score: score, index: i });
         }
+        // An exact display name must survive the per-kind limit so it can lead the results.
         ranked.sort(function (a, b) {
+            if (a.exact !== b.exact) return a.exact ? -1 : 1;
             if (b.score !== a.score) return b.score - a.score;
             return a.index - b.index;
         });
@@ -724,13 +729,12 @@
         const n = Math.min(limit, ranked.length);
         for (let i = 0; i < n; i++) {
             const item = ranked[i].item;
-            const labels = labelFn(item);
             out.push({
                 id: 'open-' + kind + '-' + item.id,
                 kind: 'open',
                 entity: kind,
                 entityId: item.id,
-                label: labels[0] || String(item.title || item.name || item.id),
+                label: ranked[i].label,
                 subtitle: kind === 'work' ? workSubtitle(item) : '',
                 icon: icon,
                 hash: hashFn(item),
