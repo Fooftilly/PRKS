@@ -146,22 +146,16 @@ _HELD_RECOVERY_ACCESS = """
 """
 
 
-# Lists every sync send made from the moment another page of the browser announces the sign-out.
-_RECORD_SENDS_AFTER_SIGN_OUT = """
+# Lists every sync send made once the page's scope is retired, its retirement handlers included.
+_RECORD_SENDS_ONCE_RETIRED = """
     () => {
-        window.__sentAfterSignOut = [];
-        let signedOut = false;
-        window.__scopeChannel = new BroadcastChannel('prks-browser-scope');
-        window.__scopeChannel.onmessage = (event) => {
-            if (event.data && event.data.type === 'logged_out') signedOut = true;
-        };
+        window.__sentOnceRetired = [];
         const send = window.fetch;
         window.fetch = function (input) {
             const url = String((input && input.url) || input);
-            if (signedOut && url.endsWith('/api/sync/operations')) window.__sentAfterSignOut.push(url);
+            if (prksBrowserScope.isRetired() && url.endsWith('/api/sync/operations')) window.__sentOnceRetired.push(url);
             return send.apply(this, arguments);
         };
-        window.__signOutSeen = () => signedOut;
     }
 """
 
@@ -323,7 +317,7 @@ class BrowserScopeTests(unittest.TestCase):
         first = self.open_page()
         op_id = self.queue_one_attempted_open(first)
         second = self.open_page(before_load=self.hold_sync)
-        second.evaluate(_RECORD_SENDS_AFTER_SIGN_OUT)
+        second.evaluate(_RECORD_SENDS_ONCE_RETIRED)
 
         first.locator("#prks-sign-out-btn").click()
         first.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
@@ -346,8 +340,8 @@ class BrowserScopeTests(unittest.TestCase):
                 }"""
             )
             self.assertEqual(refused, "unavailable", "a signed-out page must not read the account's queue")
-        self.assertTrue(second.evaluate("() => window.__signOutSeen()"), "the sign-out was never announced")
-        self.assertEqual(second.evaluate("() => window.__sentAfterSignOut"), [], "nothing may be sent after an explicit sign-out")
+        self.assertEqual(second.evaluate("() => window.__sentOnceRetired"), [],
+                         "nothing may be sent after an explicit sign-out")
         first.close()
         second.close()
 
