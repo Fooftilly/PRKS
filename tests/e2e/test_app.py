@@ -18069,6 +18069,8 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         # The create action must not take a column from the results.
         right = action.evaluate("el => el.getBoundingClientRect().right")
         self.assertGreaterEqual(row.evaluate("el => el.getBoundingClientRect().right"), right - 1)
+        # Layout size: the opening modal may still be scaled.
+        self.assertGreaterEqual(action.evaluate("el => Math.min(el.offsetWidth, el.offsetHeight)"), 44)
         search.press("Enter")
         self._wait_work_modal_folder(page, folder_id, "Survey methods")
         self.assertFalse(action.is_visible())
