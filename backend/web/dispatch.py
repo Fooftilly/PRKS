@@ -199,10 +199,11 @@ def decode_json(payload: bytes | bytearray) -> Any:
 def read_json_body(request: Request, session: Optional[ValidSession] = None) -> tuple[Any, bool]:
     """``(document, absent)``: the request's JSON body, read once.
 
-    ``absent`` when no ``Content-Length`` or an empty body was sent. Raises
-    :class:`BodyRefused` for a missing or other media type (415), a bad or
-    too large ``Content-Length`` (400/413), a failed or timed-out read, or a
-    body that is not JSON (400). The whole read has an absolute deadline, so
+    ``absent`` when neither ``Content-Length`` nor ``Transfer-Encoding`` was
+    sent, or ``Content-Length`` is 0. Raises :class:`BodyRefused` for a
+    missing or other media type (415), ``Transfer-Encoding`` (411), a bad or
+    too large ``Content-Length`` (400/413), a failed or timed-out read, a
+    body shorter than its length, or a body that is not JSON (400). The whole read has an absolute deadline, so
     individually timely fragments cannot retain a request worker forever.
     """
     types = request.headers.get_all("Content-Type")
@@ -211,6 +212,9 @@ def read_json_body(request: Request, session: Optional[ValidSession] = None) -> 
                     safe_log_id(request.request_id))
         body_refused(request, session=session, reason="unsupported_media_type")
         raise BodyRefused(_bare_json(415, {"error": "unsupported_media_type"}))
+    if request.headers.get_all("Transfer-Encoding"):
+        body_refused(request, session=session, reason="length_required")
+        raise BodyRefused(_bare_json(411, {"error": "length_required"}))
     raw_length = request.headers.get("Content-Length")
     if raw_length is None:
         return {}, True
@@ -224,6 +228,8 @@ def read_json_body(request: Request, session: Optional[ValidSession] = None) -> 
     if content_length > MAX_JSON_BODY_BYTES:
         body_refused(request, session=session, reason="request_too_large")
         raise BodyRefused(_bare_json(413, {"error": "request_too_large"}))
+    if content_length == 0:
+        return {}, True
     try:
         timed = TimedBody(request.body, content_length)
         payload = bytearray()
@@ -234,8 +240,8 @@ def read_json_body(request: Request, session: Optional[ValidSession] = None) -> 
             payload.extend(chunk)
     except Exception:
         _invalid_request("request_read_failed")
-    if not payload:
-        return {}, True
+    if len(payload) < content_length:
+        _invalid_request("request_read_failed")
     try:
         return decode_json(payload), False
     except ValueError:
