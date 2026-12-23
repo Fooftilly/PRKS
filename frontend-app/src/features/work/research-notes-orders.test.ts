@@ -635,6 +635,26 @@ describe('Research Notes defect sequences', () => {
     await EVENTS.reload.run(w)
     expect(observe().status).toBe(REFUSED_OTHER)
   })
+  it('#2071 shows a newer note after a save whose text was repaired', async () => {
+    const w = await runOrder(fixed([]))
+    const editor = liveEditor()!
+    w.typed = editor.text = 'call back \ud83d tomorrow'
+    editor.handlers.get('change')!()
+    await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
+    await settle()
+    ackRow(sync.rows()[0]!.op_id)
+    await settle()
+    expect(server.text).toBe('call back \ufffd tomorrow')
+    await routeTo(ctx!, WORK)
+
+    await routeTo(ctx!, OTHER_WORK)
+    server.text = 'newer note from another device'
+    server.revision = ++revision
+    await routeTo(ctx!, WORK)
+    await settle()
+    expect(liveEditor()!.text).toBe('newer note from another device')
+    expect(await reviewBodies()).toEqual([])
+  })
   // An unreadable queue proves nothing: the warning stays until a read succeeds.
   it('#609 keeps the warning while the queue cannot be read', async () => {
     const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))

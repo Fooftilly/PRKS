@@ -391,6 +391,7 @@
         function saving(entry, text) {
             const r = recovery();
             if (!r || !entry || !entry.recovery) return;
+            text = root.prksNoteSave.noteText(text);
             try {
                 pipeline(entry, { state: 'saving', saving: { textLength: text.length, textFingerprint: print(r.api, text) } });
             } catch (_e) { /* recovery is best-effort beside the save path */ }
@@ -410,6 +411,7 @@
         function queued(entry, opId, generation, text, base) {
             const r = recovery();
             if (!r || !entry || !entry.recovery || !opId) return;
+            text = root.prksNoteSave.noteText(text);
             try {
                 entry.recoveryQueued = { opId: opId, generation: generation, text: text };
                 const own = {
@@ -451,10 +453,11 @@
                 if (K.unchanged(result) && saved && entry.state === 'committed' &&
                     entry.editGeneration === saved.generation && K.paintable(owner, id)) {
                     const slot = observedBase(owner);
-                    if (slot && slot.source === 'server' && slot.value === K.stored(saved.text)) {
+                    const text = root.prksNoteSave.noteText(saved.text);
+                    if (slot && slot.source === 'server' && slot.value === K.stored(text)) {
                         /* No queued row will acknowledge it, so repaint here: a warning
                          * shown while recovery storage failed goes once the text is clean. */
-                        void entry.recovery.acknowledged(saved.generation, saved.text).then(function () {
+                        void entry.recovery.acknowledged(saved.generation, text).then(function () {
                             if (entry.recovery && entry.recovery.state() !== 'unprotected') entry.recoveryUnprotectedCode = null;
                             publishFor(entry);
                         }).catch(function () {});

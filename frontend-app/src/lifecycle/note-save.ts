@@ -64,9 +64,14 @@ function check(save: NoteSave): NoteSave {
   return save
 }
 
+/** The durable queue replaces a lone surrogate with U+FFFD, so the session does too: both hold one text. */
+export function noteText(text: string): string {
+  return String(text).replace(/\p{Surrogate}/gu, '\ufffd')
+}
+
 export function createNoteSave(text: string): NoteSave {
   return {
-    text: String(text),
+    text: noteText(text),
     state: 'committed',
     editGeneration: 0,
     latestSaveToken: 0,
@@ -78,7 +83,7 @@ export function createNoteSave(text: string): NoteSave {
 /** The person typed `text`. */
 export function editNote(save: NoteSave, text: string): number {
   check(save)
-  save.text = String(text)
+  save.text = noteText(text)
   save.editGeneration += 1
   save.state = 'drafting'
   return save.editGeneration
@@ -91,7 +96,7 @@ export function editNote(save: NoteSave, text: string): number {
 export function restoreNote(save: NoteSave, text: string, generation: number, state: 'drafting' | 'blocked'): void {
   check(save)
   if (state !== 'drafting' && state !== 'blocked') throw new TypeError('a restored note is drafting or blocked')
-  save.text = String(text)
+  save.text = noteText(text)
   save.editGeneration = Math.max(count(generation, 'generation'), save.editGeneration)
   save.state = state
 }
@@ -105,8 +110,8 @@ export function continueEdits(save: NoteSave, generation: number): void {
 /** A save of `text`, the newest edit. Returns its token. */
 export function beginSave(save: NoteSave, text: string): number {
   check(save)
-  if (String(text) !== save.text) save.editGeneration += 1
-  save.text = String(text)
+  if (noteText(text) !== save.text) save.editGeneration += 1
+  save.text = noteText(text)
   save.latestSaveToken += 1
   save.latestSaveEditGeneration = save.editGeneration
   save.state = 'saving'
@@ -149,7 +154,7 @@ export function handOffNoteSave(from: NoteSave): NoteSave {
  */
 export function adoptConfirmed(save: NoteSave, text: string): boolean {
   check(save)
-  if (saveInFlight(save) || save.text !== String(text)) return false
+  if (saveInFlight(save) || save.text !== noteText(text)) return false
   save.state = 'committed'
   return true
 }
