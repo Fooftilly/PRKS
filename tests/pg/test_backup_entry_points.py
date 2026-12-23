@@ -280,6 +280,37 @@ class BackupJobTests(BackupTestCase):
                              "ON CONFLICT (library_id, user_id) DO UPDATE SET role = 'owner'",
                              (library, owner))
 
+    def test_a_refused_backup_whose_archive_cannot_be_removed_stays_refused_and_is_never_offered(self) -> None:
+        directory = backup_jobs.archive_dir(self.storage.root)
+        self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
+        run = self.claim_backup_job()
+        refused = backup.BackupFailed("originator_refused", "refused")
+        unlink = os.unlink
+
+        def undeletable_archive(path: str) -> None:
+            if os.path.dirname(path) == directory:
+                raise OSError(errno.EROFS, "Read-only file system", path)
+            unlink(path)
+
+        # The second check runs in the publish transaction, once the archive is complete.
+        with mock.patch.object(backup, "_check_originator", side_effect=[None, refused]), \
+                mock.patch.object(backup.os, "unlink", side_effect=undeletable_archive), \
+                mock.patch.object(backup_jobs.security_events, "record") as record, \
+                self.assertLogs(backup_jobs.LOGGER, "WARNING"), \
+                self.assertRaises(backup.BackupFailed) as caught:
+            self.lane.backup(run)
+        self.assertIs(caught.exception, refused)
+        self.assertEqual([call for call in record.call_args_list if call.args[0] is Event.BACKUP_CREATE], [
+            mock.call(Event.BACKUP_CREATE, SecurityOutcome.REFUSED, reason="originator_refused",
+                      actor=self.actor.context.user_id, library=self.actor.library_id)])
+        (failed,) = self.runs()
+        self.assertEqual((failed["state"], failed["error_code"]), ("failed", "originator_refused"))
+        self.assertEqual(os.listdir(directory), [f"{failed['id']}.prks-backup"])
+        self.assertIsNone(
+            backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, failed["id"]))
+        self.lane.tick(self.db)
+        self.assertEqual(os.listdir(directory), [])
+
     def test_a_backup_job_without_an_originator_runs_nothing(self) -> None:
         self.assertIsNotNone(backup_jobs.request_backup(self.db, self.actor.context))
         self.sql("UPDATE prks.jobs SET created_by = NULL")
@@ -688,6 +719,23 @@ class AdminBackupRestoreTests(RootPairingTestCase):
         self.assertNotIn("/secret/path", err)
         self.assertEqual(os.listdir(backup_jobs.restore_dir(self.root)), [])
         self.assertEqual(self.sql("SELECT count(*) FROM prks.restore_runs")[0][0], 0)
+
+    def test_a_failed_backup_whose_archive_cannot_be_removed_prints_its_own_refusal(self) -> None:
+        unlink = os.unlink
+
+        def undeletable_archive(path: str) -> None:
+            if os.path.dirname(path) == os.path.realpath(self.out):
+                raise PermissionError(errno.EACCES, "Permission denied", path)
+            unlink(path)
+
+        with mock.patch.object(backup, "_verify_archive", side_effect=backup.BackupFailed("verify", "Not readable.")), \
+                mock.patch.object(backup.os, "unlink", side_effect=undeletable_archive), \
+                self.assertLogs(backup_jobs.LOGGER, "WARNING"):
+            code, out, err = self.run_cli("backup", "--library", self.boot.library_id, "--out", self.out)
+        self.assertEqual((code, out, err.strip()), (admin.EXIT_REFUSED, "", "backup: Not readable."))
+        self.assertEqual(self.events, [(Event.BACKUP_CREATE, SecurityOutcome.FAILURE, "verify", self.boot.library_id,
+                                        None)])
+        self.assertEqual(self.sql("SELECT state, error_code FROM prks.backup_runs"), [("failed", "verify")])
 
     def test_backup_refuses_the_directories_the_worker_sweeps(self) -> None:
         for managed in (backup_jobs.archive_dir(self.root), backup_jobs.restore_dir(self.root),
