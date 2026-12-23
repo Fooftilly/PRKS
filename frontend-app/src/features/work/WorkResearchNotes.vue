@@ -24,9 +24,11 @@ const recoveryView = computed(() => (props.recovery ? props.recovery.value : nul
 
 const finding = shallowRef<NoteEditor | null>(null)
 const browseFirst = ref(false)
+let findPointer = ''
 function toggleFind(event: MouseEvent) {
-  // Leave room for the outline when the user taps Find on a touch screen.
-  browseFirst.value = event.detail > 0 && !!window.matchMedia?.('(any-pointer: coarse)').matches
+  // A finger or pen opens on the outline, so no keyboard covers it. A mouse on a touch laptop types.
+  browseFirst.value = event.detail > 0 && (findPointer === 'touch' || findPointer === 'pen')
+  findPointer = ''
   finding.value = finding.value ? null : props.currentEditor()
 }
 const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
@@ -245,6 +247,7 @@ onBeforeUnmount(() => {
           :label="findLabel"
           :title="findLabel"
           :aria-expanded="!!finding"
+          @pointerdown="findPointer = $event.pointerType"
           @click="toggleFind"
         >
           <PrksIcon :name="finding ? 'x' : 'search'" size="nav" />
