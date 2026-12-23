@@ -1,6 +1,6 @@
 // Run immediately to prevent theme flashing
 (function() {
-    const savedTheme = localStorage.getItem('prks-theme') || 'system';
+    const savedTheme = prksReadStoredTheme();
     if (savedTheme !== 'system') {
         document.documentElement.setAttribute('data-theme', savedTheme);
     }
@@ -107,13 +107,56 @@ function prksNudgeWaitingServiceWorker(registration, schedule = setTimeout) {
     if (registration.waiting) watch();
 }
 
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').then(prksNudgeWaitingServiceWorker).catch((err) => {
-            console.warn('PRKS service worker registration failed:', err);
+/** Browser features from docs/https.md ("Browser features") that this browser lacks, for the shell's notices. */
+const __prksMissingBrowserFeatures = new Set();
+
+function prksNoteMissingBrowserFeature(feature) {
+    if (__prksMissingBrowserFeatures.has(feature)) return;
+    __prksMissingBrowserFeatures.add(feature);
+    if (typeof prksNoteShellChrome === 'function') {
+        prksNoteShellChrome({ missingFeatures: Array.from(__prksMissingBrowserFeatures).sort((a, b) => a.localeCompare(b)) });
+    }
+}
+
+let __prksIndexedDBCheck = null;
+
+/** Probes IndexedDB once; the top bar notice and Settings → Diagnostics share the answer. */
+function prksCheckIndexedDB() {
+    if (!__prksIndexedDBCheck) {
+        __prksIndexedDBCheck = prksIndexedDBUsable().then((usable) => {
+            if (!usable) prksNoteMissingBrowserFeature('indexeddb');
         });
+    }
+    return __prksIndexedDBCheck;
+}
+
+/** A first install that fails leaves no worker; a failed update keeps the active one. */
+function prksWatchFirstServiceWorker(registration) {
+    const worker = registration.installing;
+    if (registration.active || !worker) return;
+    worker.addEventListener('statechange', () => {
+        // The redundant statechange can fire while registration.installing still names this worker.
+        const replaced = registration.installing && registration.installing !== worker;
+        if (worker.state === 'redundant' && !registration.active && !replaced && !registration.waiting) {
+            prksNoteMissingBrowserFeature('service-worker');
+        }
     });
 }
+
+window.addEventListener('load', () => {
+    if ('serviceWorker' in navigator) {
+        Promise.resolve().then(() => navigator.serviceWorker.register('/sw.js')).then((registration) => {
+            prksWatchFirstServiceWorker(registration);
+            prksNudgeWaitingServiceWorker(registration);
+        }).catch((err) => {
+            console.warn('PRKS service worker registration failed:', err);
+            prksNoteMissingBrowserFeature('service-worker');
+        });
+    } else {
+        prksNoteMissingBrowserFeature('service-worker');
+    }
+    void prksCheckIndexedDB();
+});
 
 function initPrksGlobalErrorReporting() {
     if (window.__prksGlobalErrorReportingBound) return;
@@ -773,7 +816,7 @@ function prksSyncThemeColor() {
 if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onScheme = () => {
-        if ((localStorage.getItem('prks-theme') || 'system') === 'system') prksSyncThemeColor();
+        if (prksReadStoredTheme() === 'system') prksSyncThemeColor();
     };
     if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onScheme);
     else if (typeof mq.addListener === 'function') mq.addListener(onScheme);
@@ -2521,7 +2564,17 @@ async function prksLoadOfflineCacheStatus() {
         cache = prksI18n.t('settings.offlineCache.loadFailed');
     }
     if (!summaryEl || !active()) return;
-    summaryEl.textContent = cache;
+    await prksCheckIndexedDB();
+    if (!active()) return;
+    // The same sentences as the top bar notices, so both say what this browser cannot do.
+    const workerNote = __prksMissingBrowserFeatures.has('service-worker')
+        ? ' ' + prksI18n.t('shell.ribbon.noServiceWorkerDetail')
+        : '';
+    if (__prksMissingBrowserFeatures.has('indexeddb')) {
+        summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + workerNote;
+        return;
+    }
+    summaryEl.textContent = cache + workerNote;
     // Unsynced changes live in the durable queue, not in the disposable
     // cache, so they are listed whatever happened to the cache read.
     if (typeof prksSyncDiagnostics !== 'function') return;

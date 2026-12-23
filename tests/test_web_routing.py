@@ -305,6 +305,19 @@ class JsonBodyTests(unittest.TestCase):
         read_json_object(request)
         self.assertEqual((request.data, request.json_absent), ({}, True))
 
+    def test_no_length_and_no_transfer_encoding_is_an_empty_object(self) -> None:
+        request = Request("POST", "/api/x", "", Headers([("Content-Type", "application/json")]), App())
+        read_json_object(request)
+        self.assertEqual((request.data, request.json_absent), ({}, True))
+
+    def test_a_body_shorter_than_its_length_is_400(self) -> None:
+        headers = Headers([("Content-Type", "application/json"), ("Content-Length", "30")])
+        for chunks in ([], [b'{"a": 1}'], [b'{"a"', b": 1}"]):
+            with self.subTest(chunks=list(chunks)):
+                request = Request("POST", "/api/x", "", headers, App(), body=_FragmentedBody(chunks))
+                self.assertEqual(self.refusal(request),
+                                 (400, b'{"error": "request_read_failed", "code": "invalid_request"}'))
+
     def test_json_that_is_not_an_object_is_400(self) -> None:
         for payload in (b"[]", b"null", b'"a"', b"1"):
             with self.subTest(payload=payload):

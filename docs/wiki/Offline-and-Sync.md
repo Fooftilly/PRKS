@@ -40,6 +40,15 @@ Normal online `/api` requests pass through a short-lived in-memory request coord
 
 Keeping these mechanisms conceptually separate prevents a common architecture error: treating a cache hit as proof that a mutation is durable.
 
+## Browsers without a service worker or IndexedDB
+
+PRKS checks both features when a page loads. A missing feature shows a notice in the top bar. On a phone the notice shows only its icon; tap it to read what it means. Settings → Diagnostics shows the same text.
+
+- **Opens online only**: PRKS could not start its service worker. The browser lacks one, refused the registration, failed the first install, or the page is not in a secure context (HTTPS or `localhost`). PRKS cannot open while the server is unreachable. A page that is already open still keeps the PDFs it saves itself for offline annotation. Nothing else depends on the service worker.
+- **Edits cannot be saved**: the browser cannot use IndexedDB. You can read your Library. Edits that PRKS keeps on this device first cannot be saved. Named workspaces do not show and cannot be saved; they come back when the browser allows IndexedDB again. The current layout still saves itself, unless the browser also blocks local storage; then layout and display preferences reset on each load, and reading still works.
+
+The [HTTPS guide](https://github.com/Fooftilly/PRKS/blob/master/docs/https.md#browser-features) lists every browser feature PRKS uses.
+
 ## Reachability
 
 PRKS judges server reachability from actual request/probe results rather than trusting `navigator.onLine`. Any real HTTP response means the server was reachable; transport failure means it was not.

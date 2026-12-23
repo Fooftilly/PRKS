@@ -2212,12 +2212,12 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
 
     if (prksWorkNotesMobileSideActive(ctx)) {
         const storageKeyW = 'prks.workNotesSideWidth.' + workId;
-        const initialW = prksWorkNotesPreferredWidth(ws, localStorage.getItem(storageKeyW));
+        const initialW = prksWorkNotesPreferredWidth(ws, prksReadWorkLayoutPref(storageKeyW));
         const clampW = prksClampWorkNotesSideWidth(ws, handle, initialW);
         ws.style.setProperty('--work-notes-width', clampW + 'px');
     } else {
         const storageKeyH = 'prks.workNotesHeight.' + workId;
-        const savedH = localStorage.getItem(storageKeyH);
+        const savedH = prksReadWorkLayoutPref(storageKeyH);
         let initialH = 320;
         if (savedH) {
             const n = parseInt(savedH, 10);
@@ -2242,6 +2242,21 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
             _mde.codemirror.refresh();
         }
     });
+}
+
+// A browser that denies site storage throws on any localStorage access; the layout then keeps its defaults.
+function prksReadWorkLayoutPref(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch (_e) {
+        return null;
+    }
+}
+
+function prksWriteWorkLayoutPref(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch (_e) {}
 }
 
 window.prksReapplyWorkNotesSplitLayout = prksReapplyWorkNotesSplitLayout;
@@ -2281,13 +2296,13 @@ function setupWorkNotesSplitResize(ctx, workId) {
     const storageKeyH = 'prks.workNotesHeight.' + workId;
     const storageKeyW = 'prks.workNotesSideWidth.' + workId;
 
-    const savedH = localStorage.getItem(storageKeyH);
+    const savedH = prksReadWorkLayoutPref(storageKeyH);
     let initialH = 320;
     if (savedH) {
         const n = parseInt(savedH, 10);
         if (!Number.isNaN(n) && n >= 160 && n <= 900) initialH = n;
     }
-    const initialW = prksWorkNotesPreferredWidth(ws, localStorage.getItem(storageKeyW));
+    const initialW = prksWorkNotesPreferredWidth(ws, prksReadWorkLayoutPref(storageKeyW));
 
     if (prksWorkNotesMobileSideActive(ctx)) {
         ws.style.setProperty('--work-notes-width', prksClampWorkNotesSideWidth(ws, handle, initialW) + 'px');
@@ -2362,11 +2377,11 @@ function setupWorkNotesSplitResize(ctx, workId) {
             if (side) {
                 const raw = ws.style.getPropertyValue('--work-notes-width').trim();
                 const w = parseInt(raw, 10);
-                if (!Number.isNaN(w)) localStorage.setItem(storageKeyW, String(w));
+                if (!Number.isNaN(w)) prksWriteWorkLayoutPref(storageKeyW, String(w));
             } else {
                 const raw = ws.style.getPropertyValue('--work-notes-height').trim();
                 const h = parseInt(raw, 10);
-                if (!Number.isNaN(h)) localStorage.setItem(storageKeyH, String(h));
+                if (!Number.isNaN(h)) prksWriteWorkLayoutPref(storageKeyH, String(h));
             }
             refreshNotesEditor();
         }
@@ -2390,7 +2405,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
                 const delta = e.key === 'ArrowLeft' ? step : -step;
                 const next = prksClampWorkNotesSideWidth(ws, handle, cur + delta);
                 ws.style.setProperty('--work-notes-width', next + 'px');
-                localStorage.setItem(storageKeyW, String(next));
+                prksWriteWorkLayoutPref(storageKeyW, String(next));
                 prksSyncWorkNotesSplitAria(ws, handle, side);
                 refreshNotesEditor();
             }
@@ -2402,7 +2417,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
                 const delta = e.key === 'ArrowUp' ? step : -step;
                 const next = prksClampWorkNotesHeight(ws, handle, cur + delta);
                 ws.style.setProperty('--work-notes-height', next + 'px');
-                localStorage.setItem(storageKeyH, String(next));
+                prksWriteWorkLayoutPref(storageKeyH, String(next));
                 prksSyncWorkNotesSplitAria(ws, handle, side);
                 refreshNotesEditor();
             }
@@ -2493,7 +2508,7 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
 
     function setCollapsed(collapsed) {
         ws.classList.toggle('work-workspace--notes-collapsed', collapsed);
-        localStorage.setItem(storageKey, collapsed ? '1' : '0');
+        prksWriteWorkLayoutPref(storageKey, collapsed ? '1' : '0');
         if (typeof prksReapplyWorkNotesSplitLayout === 'function') {
             prksReapplyWorkNotesSplitLayout(ctx);
         }

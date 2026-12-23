@@ -306,7 +306,7 @@
   },
   "categories": "Settings categories",
   "offlineCache": {
-    "unavailable": "Offline cache is unavailable in this browser. PRKS still works normally online.",
+    "unavailable": "The offline cache is unavailable.",
     "summary": "Cached items: {{items}} · PDFs: {{pdfs}} · Total browser storage for PRKS: about {{storage}}.",
     "unsynchronized": "Unsynced: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}).",
     "dropped": "Open events dropped this session: {{count}}.",
