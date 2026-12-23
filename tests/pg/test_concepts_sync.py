@@ -230,6 +230,8 @@ class RetiredSqliteCoverageTests(ConceptSyncTestCase):
                 ("INVALID_ENVELOPE", self.identity_op(emergence, "Emergence", ["Bell\x07 Curve"], 0)),
                 *(("INVALID_ENVELOPE", self.field_op(emergence, "x", 0, bad)) for bad in ("name", "aliases", "parents", "id")),
                 ("INVALID_ENVELOPE", self.field_op(emergence, "x" * (CONCEPT_DEFINITION_MAX + 1), 0)),
+                *(("INVALID_ENVELOPE", self.field_op(emergence, f"form{bad}feed", 0))
+                  for bad in ("\x01", "\x08", "\x0b", "\x0c", "\x1b", "\x7f")),
                 ("INVALID_ENVELOPE", self.parents_op(emergence, [generate("C") for _ in range(MAX_PARENTS + 1)], 0)),
                 ("INVALID_BASE_REVISION", self.identity_op(emergence, "Other", [], 0) | {"base_revision": None}),
                 ("INVALID_BASE_REVISION", self.envelope("DELETE_CONCEPT", emergence, {}, 0)),
@@ -418,8 +420,7 @@ class AnswerTests(AnswerAssertions, ConceptSyncTestCase):
                 (other, 0, (409, {**clash, "code": "REVISION_CONFLICT"})),
                 (other, 5, (400, {**clash, "code": "FUTURE_REVISION"})),
                 ({"field": "name", "value": "X"}, 1, _INVALID),
-                ({"field": "description", "value": "\x07"}, 1,
-                 (409, {"code": "ENTITY_NOT_FOUND", "concept_id": "<C Ethics>", "field": "description"})),
+                ({"field": "description", "value": "\x07"}, 1, _INVALID),
                 (field, None, _NO_BASE)):
             with self.subTest(payload=payload, base=base):
                 self.assertEqual(self.op("SET_CONCEPT_FIELD", concept_id, payload, base), expected)
