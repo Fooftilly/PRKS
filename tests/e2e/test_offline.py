@@ -1382,7 +1382,7 @@ class OfflineFoundationTests(unittest.TestCase):
         notice = page.locator('[data-prks-missing-feature="indexeddb"]')
         notice.wait_for()
         self.assertEqual(notice.locator(".prks-feature-notice__label").inner_text(), "Edits cannot be saved")
-        self.assertIn("You can read your Library", notice.get_attribute("title") or "")
+        self.assertIn("You can read your Library", notice.locator(".prks-sr-only").text_content() or "")
         if worker_denied:
             page.locator('[data-prks-missing-feature="service-worker"]').wait_for()
         else:
@@ -1469,7 +1469,8 @@ class OfflineFoundationTests(unittest.TestCase):
         self.assertTrue(layout["newFile"], layout)
 
     def test_feature_notices_and_reconnecting_leave_new_file_tappable_on_a_phone(self):
-        """On a 320 px phone both notices and Reconnecting show as icons; New File stays whole and tappable."""
+        """On a 320 px phone both notices and Reconnecting show as icons; New File stays whole and tappable,
+        and a tap on a notice shows the sentences."""
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
@@ -1511,6 +1512,27 @@ class OfflineFoundationTests(unittest.TestCase):
         self.assertTrue(layout["tappable"], layout)
         # Only the icon shows, but the live status still reads out its text.
         self.assertIn("Reconnecting…", page.locator("#prks-connectivity-indicator").aria_snapshot())
+
+        # A tap on an icon-only notice shows every notice's sentence.
+        button = page.locator(".prks-feature-notices__button")
+        box = button.bounding_box()
+        assert box is not None
+        self.assertGreaterEqual(min(box["width"], box["height"]), 44, box)
+        for feature in ("service-worker", "indexeddb"):
+            notice = page.locator('[data-prks-missing-feature="%s"]' % feature)
+            self.assertFalse(notice.locator(".prks-feature-notice__label").is_visible())
+            notice.tap()
+            detail = page.locator(".prks-feature-notice__detail")
+            detail.wait_for(state="visible")
+            text = detail.inner_text()
+            self.assertIn("PRKS could not start its service worker in this browser", text)
+            self.assertIn("This browser cannot use IndexedDB", text)
+            shown = detail.bounding_box()
+            assert shown is not None
+            self.assertGreaterEqual(shown["x"], 0, shown)
+            self.assertLessEqual(shown["x"] + shown["width"], 320, shown)
+            page.keyboard.press("Escape")
+            detail.wait_for(state="detached")
 
     def test_research_notes_stay_editable_immediately_when_offline(self):
         """Reopening a cached Work offline must leave Research Notes editable

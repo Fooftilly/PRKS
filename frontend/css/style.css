@@ -2648,6 +2648,68 @@ body.prks-workspace-dragging * {
     opacity: 0.85;
 }
 
+.prks-feature-notices {
+    display: inline-flex;
+    align-items: center;
+}
+
+.prks-feature-notices:empty {
+    display: none;
+}
+
+/* One control opens every notice's full sentence, because a narrow column shows only the icons. */
+.prks-feature-notices__button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-xs);
+    margin: 0 var(--space-xs) 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-round);
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.prks-feature-notices__button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+.prks-feature-notices__button .prks-feature-notice {
+    margin-right: 0;
+}
+
+@media (any-pointer: coarse) {
+    .prks-feature-notices__button {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+.prks-feature-notice__detail {
+    z-index: var(--z-dropdown);
+    max-width: min(20rem, calc(100vw - 16px));
+    padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sm);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+}
+
+.prks-feature-notice__detail p {
+    margin: 0;
+}
+
+.prks-feature-notice__detail p + p {
+    margin-top: var(--space-sm);
+}
+
 /* A missing browser feature stays for the whole visit; in a narrow main column only its icon shows.
  * Beside such a notice the connection status shows its icon only too, so New File keeps its room;
  * its label stays in the accessibility tree because the pill is a live status. */

@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
+import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+  PopoverContent,
+  PopoverPortal,
+  PopoverRoot,
+  PopoverTrigger,
+} from 'reka-ui'
 import PrksButton from '../components/PrksButton.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
@@ -253,19 +263,36 @@ function openSyncDiagnostics(): void {
       </span>
       <span class="prks-connectivity-indicator__label" id="prks-connectivity-indicator-label">{{ connectivityLabel }}</span>
     </div>
-    <div
-      v-for="notice in featureNotices"
-      :key="notice.feature"
-      class="prks-connectivity-indicator prks-feature-notice"
-      :data-prks-missing-feature="notice.feature"
-      role="status"
-      :title="t(notice.detailKey)"
-    >
-      <span class="prks-connectivity-indicator__icon" aria-hidden="true">
-        <ShellIcon :name="notice.icon" size="sm" />
-      </span>
-      <span class="prks-feature-notice__label">{{ t(notice.labelKey) }}</span>
-      <span class="prks-sr-only">{{ t(notice.detailKey) }}</span>
+    <div class="prks-feature-notices" role="status">
+      <PopoverRoot v-if="featureNotices.length">
+        <PopoverTrigger as-child>
+          <button type="button" class="prks-feature-notices__button">
+            <span
+              v-for="notice in featureNotices"
+              :key="notice.feature"
+              class="prks-connectivity-indicator prks-feature-notice"
+              :data-prks-missing-feature="notice.feature"
+            >
+              <span class="prks-connectivity-indicator__icon" aria-hidden="true">
+                <ShellIcon :name="notice.icon" size="sm" />
+              </span>
+              <span class="prks-feature-notice__label">{{ t(notice.labelKey) }}</span>
+              <span class="prks-sr-only">{{ t(notice.detailKey) }}</span>
+            </span>
+          </button>
+        </PopoverTrigger>
+        <PopoverPortal>
+          <PopoverContent
+            class="prks-feature-notice__detail"
+            side="bottom"
+            align="end"
+            :side-offset="4"
+            :collision-padding="8"
+          >
+            <p v-for="notice in featureNotices" :key="notice.feature">{{ t(notice.detailKey) }}</p>
+          </PopoverContent>
+        </PopoverPortal>
+      </PopoverRoot>
     </div>
     <button
       type="button"

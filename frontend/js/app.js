@@ -2527,8 +2527,12 @@ async function prksLoadOfflineCacheStatus() {
         if (typeof prksOfflineDiagnostics !== 'function') throw new Error('Offline cache unavailable.');
         const diag = await prksOfflineDiagnostics();
         if (!summaryEl) return;
+        // The same sentences as the top bar notices, so both say what this browser cannot do.
+        const workerNote = __prksMissingBrowserFeatures.has('service-worker')
+            ? ' ' + prksI18n.t('shell.ribbon.noServiceWorkerDetail')
+            : '';
         if (!diag.available) {
-            summaryEl.textContent = prksI18n.t('settings.offlineCache.unavailable');
+            summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + workerNote;
             return;
         }
         // navigator.storage.estimate() reports usage for the WHOLE origin
@@ -2539,7 +2543,7 @@ async function prksLoadOfflineCacheStatus() {
             items: String((diag.entityCount || 0) + (diag.listCount || 0)),
             pdfs: String(diag.pdfCount || 0),
             storage: diag.approxBytes != null ? prksFormatBytesApprox(diag.approxBytes) : '—',
-        });
+        }) + workerNote;
         if (typeof prksSyncDiagnostics === 'function') {
             const sync = await prksSyncDiagnostics();
             summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.unsynchronized', {

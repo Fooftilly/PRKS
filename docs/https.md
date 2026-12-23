@@ -324,4 +324,6 @@ service worker API but denies access to it, refuses the registration, or fails
 the first install, counts as without it. A failed update keeps the active worker, so it shows no
 notice. A browser whose IndexedDB refuses to open a database, or denies access
 to it, counts as without IndexedDB. The notices stay
-until the page loads again; they never block reading.
+until the page loads again; they never block reading. A narrow window shows
+only the icon of each notice. A tap, a click or the keyboard on the notices
+opens their full sentences, and Settings → Diagnostics shows the same sentences.
