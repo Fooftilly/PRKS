@@ -5506,10 +5506,11 @@ function renderWorkMetaTab(work, mode = 'view') {
             <div class="card-heading-row card-heading-row--wrap"><h3>${escapeHtml(prksI18n.t('work.panel.tags'))}</h3>${managingTags ? prksWorkSectionAction('view', 'check', prksI18n.t('work.panel.done'), 'back-tags') : prksWorkSectionAction('tags', 'tag', prksI18n.t('work.panel.manageTags'), 'tags')}</div>
             <div id="work-tags-list" class="tag-cloud work-tags-list">${renderWorkTagsChips(work, { editable: managingTags })}</div>
             ${managingTags ? `<p class="tag-add-field__caption">${escapeHtml(prksI18n.t('common.addTag'))}</p>
-            <div class="tag-add-shell combobox-container">
+            <div class="tag-add-shell combobox-container prks-panel-tag-picker">
                 <div class="tag-add-shell__field">
-                    ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
+                    ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
                     <input type="text" id="work-tag-search" disabled class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('work.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
+                    <button type="button" class="tag-add-shell__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}" title="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                 </div>
                 <div id="work-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>` : ''}
@@ -5617,10 +5618,11 @@ function renderFolderDetailsPanel(folder) {
             <h3>${escapeHtml(prksI18n.t('folders.panel.tags'))}</h3>
             <div id="folder-panel-tags-list" class="tag-cloud work-tags-list">${renderFolderTagsChipsHtml(folder)}</div>
             <p class="tag-add-field__caption">${escapeHtml(prksI18n.t('common.addTag'))}</p>
-            <div class="tag-add-shell combobox-container">
+            <div class="tag-add-shell combobox-container prks-panel-tag-picker">
                 <div class="tag-add-shell__field">
-                    ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : '<span class="tag-add-shell__icon"></span>'}
+                    ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
                     <input type="text" id="folder-tag-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
+                    <button type="button" class="tag-add-shell__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}" title="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                 </div>
                 <div id="folder-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>
             </div>
@@ -5712,6 +5714,7 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
             const active = l === sel ? ' prks-segmented__btn--active' : '';
             // role=radio requires aria-checked (not aria-pressed).
             const checked = l === sel ? 'true' : 'false';
+            const tab = l === sel ? '0' : '-1';
             if (withRoleIcons) {
                 const iconFn = typeof prksRoleTypeIconHtml === 'function' ? prksRoleTypeIconHtml : null;
                 const shortFn = typeof prksRoleTypeShortLabel === 'function' ? prksRoleTypeShortLabel : null;
@@ -5719,7 +5722,7 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
                 const iconHtml = iconFn
                     ? `<span class="prks-segmented__btn-icon">${iconFn(l, { size: 'sm' })}</span>`
                     : '';
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}">${iconHtml}<span class="prks-segmented__btn-label">${escapeHtml(label)}</span></button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" tabindex="${tab}" role="radio" aria-label="${prksEscapeAttr(l)}">${iconHtml}<span class="prks-segmented__btn-label">${escapeHtml(label)}</span></button>`;
             }
             const titleAttr = variant === 'status' ? ` title="${prksEscapeAttr(l)}"` : '';
             if (variant === 'status') {
@@ -5730,12 +5733,12 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
                 const iconWrap = statusIcon
                     ? `<span class="prks-segmented__btn-icon">${statusIcon}</span>`
                     : '';
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(l)}"${titleAttr}>${iconWrap}<span class="prks-segmented__btn-label">${escapeHtml(l)}</span></button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" tabindex="${tab}" role="radio" aria-label="${prksEscapeAttr(l)}"${titleAttr}>${iconWrap}<span class="prks-segmented__btn-label">${escapeHtml(l)}</span></button>`;
             }
             if (icons && icons[l] && typeof prksIcon === 'function') {
-                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span>${opts.showLabels ? '<span class="prks-segmented__btn-label">' + escapeHtml(shown(l)) + '</span>' : ''}</button>`;
+                return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" tabindex="${tab}" role="radio" aria-label="${prksEscapeAttr(shown(l))}" title="${prksEscapeAttr(shown(l))}"><span class="prks-segmented__btn-icon">${prksIcon(icons[l], { size: 'sm' })}</span>${opts.showLabels ? '<span class="prks-segmented__btn-label">' + escapeHtml(shown(l)) + '</span>' : ''}</button>`;
             }
-            return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" role="radio"${titleAttr}>${escapeHtml(shown(l))}</button>`;
+            return `<button type="button" class="prks-segmented__btn${active}" data-value="${prksEscapeAttr(l)}" aria-checked="${checked}" tabindex="${tab}" role="radio"${titleAttr}>${escapeHtml(shown(l))}</button>`;
         })
         .join('');
     let wrapMod = variant === 'status' ? ' prks-segmented-wrap--status-row' : '';
@@ -5754,22 +5757,51 @@ function prksSegmentedControlHtml(hiddenId, ariaLabel, labels, selectedValue, va
   </div>`;
 }
 
-function prksBindSegmentedHidden(hiddenId) {
-    const hidden = document.getElementById(hiddenId);
+function prksSegmentedSelect(seg, btn) {
+    seg.querySelectorAll('.prks-segmented__btn').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('prks-segmented__btn--active', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+    });
+}
+
+/* Radio group keys: one Tab stop, arrows move focus and choose, as a click does. */
+function prksSegmentedKeydown(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const btn = event.target instanceof Element ? event.target.closest('.prks-segmented__btn') : null;
+    if (!btn || btn.disabled) return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll('.prks-segmented__btn'));
+    const index = buttons.indexOf(btn);
+    const count = buttons.length;
+    let next;
+    switch (event.key) {
+        case 'ArrowLeft':
+        case 'ArrowUp': next = (index + count - 1) % count; break;
+        case 'ArrowRight':
+        case 'ArrowDown': next = (index + 1) % count; break;
+        case 'Home': next = 0; break;
+        case 'End': next = count - 1; break;
+        default: return;
+    }
+    event.preventDefault();
+    buttons[next].focus();
+    buttons[next].click();
+}
+
+/* Takes the hidden input itself where tiled panes repeat its id. */
+function prksBindSegmentedHidden(hiddenOrId) {
+    const hidden = typeof hiddenOrId === 'string' ? document.getElementById(hiddenOrId) : hiddenOrId;
     if (!hidden || hidden.dataset.prksSegBound === '1') return;
     const wrap = hidden.closest('.prks-segmented-wrap');
     const seg = wrap && wrap.querySelector('.prks-segmented');
     if (!seg) return;
     hidden.dataset.prksSegBound = '1';
+    seg.addEventListener('keydown', prksSegmentedKeydown);
     seg.querySelectorAll('.prks-segmented__btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-            const v = btn.getAttribute('data-value') || '';
-            hidden.value = v;
-            seg.querySelectorAll('.prks-segmented__btn').forEach((b) => {
-                const on = b === btn;
-                b.classList.toggle('prks-segmented__btn--active', on);
-                b.setAttribute('aria-checked', on ? 'true' : 'false');
-            });
+            hidden.value = btn.getAttribute('data-value') || '';
+            prksSegmentedSelect(seg, btn);
         });
     });
 }
@@ -5965,28 +5997,152 @@ function prksTagAliasesList(tag) {
 
 /* Tag names and aliases share one identity namespace on the server, so every
  * tag picker matches them through the same folded key. */
-function prksTagNameKeys(tag) {
-    return [tag.name, ...prksTagAliasesList(tag)].map((value) => prksNameFilterKey(String(value || '')));
+function prksTagKey(value) {
+    return prksNameFilterKey(String(value || ''));
 }
 
 function prksTagMatchesQuery(tag, query) {
-    const key = prksNameFilterKey(query || '');
-    return !key || prksTagNameKeys(tag).some((name) => name.includes(key));
+    const key = prksTagKey(query);
+    return !key || prksTagKey(tag.name).includes(key) ||
+        prksTagAliasesList(tag).some(alias => prksTagKey(alias).includes(key));
 }
 
 function prksTagExactMatch(tag, query) {
-    const key = prksNameFilterKey(query || '');
-    return !!key && prksTagNameKeys(tag).includes(key);
+    const key = prksTagKey(query);
+    return !!key && (prksTagKey(tag.name) === key ||
+        prksTagAliasesList(tag).some(alias => prksTagKey(alias) === key));
 }
 
-/** Dropdown label: highlight alias → canonical when the query matches an alias. */
+/** Show the matching alias alongside the canonical name. */
 function prksTagComboboxLabel(tag, query) {
     const name = tag.name || '';
-    const key = prksNameFilterKey(query || '');
-    if (!key) return name;
-    const hit = prksTagAliasesList(tag).find((a) => prksNameFilterKey(String(a || '')).includes(key));
-    if (hit) return String(hit) + ' → ' + name;
-    return name;
+    const key = prksTagKey(query);
+    if (!key || prksTagKey(name) === key) return name;
+    const aliases = prksTagAliasesList(tag);
+    const hit = aliases.find(alias => prksTagKey(alias) === key) ||
+        aliases.find(alias => prksTagKey(alias).includes(key));
+    return hit ? String(hit) + ' → ' + name : name;
+}
+
+/** Rank the owner's effective catalogue before applying the display limit.
+ * An already assigned exact name also rules out creating a duplicate. */
+function prksPanelTagChoices(catalog, assigned, query) {
+    const key = prksTagKey(query);
+    const groups = [[], [], [], [], []];
+    let create = !!key;
+    for (const tag of catalog) {
+        if (!key) {
+            if (!assigned.has(tag.id)) groups[0].push(tag);
+            if (groups[0].length === 40) break;
+            continue;
+        }
+        const name = prksTagKey(tag.name);
+        const aliases = prksTagAliasesList(tag).map(prksTagKey);
+        const exactAlias = aliases.includes(key);
+        if (name === key || exactAlias) create = false;
+        else if (assigned.has(tag.id)) continue;
+        if (name === key) groups[0].push(tag);
+        else if (exactAlias) groups[1].push(tag);
+        else if (name.startsWith(key)) groups[2].push(tag);
+        else if (name.includes(key)) groups[3].push(tag);
+        else if (aliases.some(alias => alias.includes(key))) groups[4].push(tag);
+    }
+    return { matches: groups.flat().slice(0, 40), create };
+}
+
+function prksBindPanelTagPicker(input, results, owner) {
+    const clear = input.parentElement?.querySelector?.('.tag-add-shell__clear');
+    let allowDefault = false;
+    let request = 0;
+    let blurTimer;
+    function dismiss() {
+        request++;
+        clearTimeout(blurTimer);
+        prksHideInlineComboboxResults(results);
+    }
+    async function dropdown() {
+        clearTimeout(blurTimer);
+        const ticket = ++request;
+        if (!owner.active() || input.disabled) return;
+        const value = input.value.trim();
+        const current = () => ticket === request && owner.active() && !input.disabled && input.value.trim() === value;
+        const data = await owner.choices();
+        if (!current() || !data) return;
+        const { catalog, assigned } = data;
+        const { matches, create } = prksPanelTagChoices(catalog, assigned, value);
+        // An unavailable exact match must not turn Enter into a different
+        // assignment. A deliberate arrow or pointer choice can still pick it.
+        const disabled = tag => assigned.has(tag.id) || owner.blocked(tag.id);
+        allowDefault = create || !matches.length || !disabled(matches[0]);
+        const first = value && allowDefault && matches.find(tag => !disabled(tag));
+        results.replaceChildren();
+        function item(text, action, inactive, icon, enter) {
+            const div = document.createElement('div');
+            div.className = 'result-item' + (icon === 'plus' ? ' result-item--create' : '');
+            const label = document.createElement('span');
+            label.textContent = text;
+            div.appendChild(label);
+            if (typeof prksIcon === 'function') {
+                div.insertAdjacentHTML('afterbegin', prksIcon(icon));
+                if (enter) div.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm', className: 'prks-tag-enter' }));
+            }
+            if (inactive) div.setAttribute('aria-disabled', 'true');
+            else div.onmousedown = ev => {
+                if (ev.button !== 0) return;
+                ev.preventDefault();
+                if (!current()) return;
+                dismiss();
+                void action();
+            };
+            results.appendChild(div);
+        }
+        if (create) {
+            item(prksI18n.t('sync.tagEditor.create', { name: value }), () => owner.create(value), false, 'plus', !first);
+        }
+        for (const tag of matches) {
+            const icon = assigned.has(tag.id) ? 'check' : 'tag';
+            item(prksTagComboboxLabel(tag, value), () => owner.pick(tag.id), disabled(tag), icon, tag === first);
+        }
+        if (results.childElementCount) {
+            if (typeof prksRefreshIcons === 'function') prksRefreshIcons(results);
+            prksShowInlineComboboxResults(input, results);
+        } else dismiss();
+    }
+    input.onfocus = input.oninput = () => void dropdown();
+    input.onmousedown = () => {
+        if (document.activeElement === input && !results.classList.contains('is-open')) void dropdown();
+    };
+    input.onblur = () => {
+        request++;
+        clearTimeout(blurTimer);
+        blurTimer = setTimeout(dismiss, 200);
+    };
+    if (clear) {
+        clear.onmousedown = event => event.preventDefault();
+        clear.onclick = () => {
+            if (input.disabled || !owner.active()) return;
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.focus();
+        };
+    }
+    // An open list closes through the shared keys; this also drops one still loading.
+    input.onkeydown = event => {
+        if (event.key === 'Escape' && !event.isComposing) request++;
+    };
+    const unbind = window.prksBindComboboxKeys?.(input, results, {
+        enterCreates: true,
+        allowDefault: () => allowDefault,
+        onOpen: dropdown,
+        onEscape: dismiss,
+    });
+    return () => {
+        request++;
+        clearTimeout(blurTimer);
+        unbind?.();
+        input.onfocus = input.oninput = input.onblur = input.onmousedown = input.onkeydown = null;
+        if (clear) clear.onmousedown = clear.onclick = null;
+    };
 }
 
 /** Action phrases that cached callers still send. */
