@@ -7342,14 +7342,9 @@
                     throw localStoreError('stale_handoff', 'The original reminder save is no longer cancelable.');
                 }
                 if (existing) {
-                    /* The server never ran a note whose content it refused:
-                     * the user's edit replaces it. */
-                    const refused = existing.status === STATUS_CONFLICT && !!existing.server_result &&
-                        existing.server_result.code === 'INVALID_ENVELOPE' && existing.payload.text !== text;
-                    if (!refused && (existing.status !== STATUS_PENDING || existing.attempt_count > 0)) {
+                    if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                         throw localStoreError('scope_busy', 'Note is syncing or needs resolution.');
                     }
-                    if (refused) request.conflictsChanged();
                     if (existing.payload.text === text) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }

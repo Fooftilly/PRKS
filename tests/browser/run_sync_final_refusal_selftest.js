@@ -118,24 +118,21 @@ const tests = {
         assert.equal(await byId(q.store, later), undefined);
     },
 
-    async refused_note_can_be_edited_or_discarded() {
+    async an_edit_of_a_refused_note_waits_for_the_discard_and_then_syncs() {
         for (const operation of [RESEARCH, PRIVATE]) {
             const q = queue(server);
             const stuck = await queueRaw(q.store, operation, 'W-1', HALF);
             await q.wake(10);
-            let told = 0;
-            q.store.onConflictsChanged(() => { told += 1; });
-            const edited = await q.store.saveWorkNote('W-1', operation, HALF + ' tomorrow', base);
-            assert.equal(told, 1, 'other tabs learn the conflict is gone');
+            // The edit may come from another pane, which does not show the refused text.
+            const edit = () => q.store.saveWorkNote('W-1', operation, HALF + ' tomorrow', base);
+            await assert.rejects(edit(), error => error.prksLocalStoreCode === 'scope_busy');
+            assert.equal((await byId(q.store, stuck)).payload.text, HALF, 'only the user ends the refused note');
+            await q.store.resolveConflict(stuck.op_id, false);
+            assert.equal(await byId(q.store, stuck), undefined);
+            const edited = await edit();
             assert.equal(edited.payload.text, 'call back \ufffd tomorrow');
-            assert.equal(await byId(q.store, stuck), undefined, 'the edit replaces the refused note');
             await q.wake(10);
             assert.equal(await byId(q.store, edited), undefined, 'the edit is acknowledged');
-
-            const other = await queueRaw(q.store, operation, 'W-3', HALF);
-            await q.wake(10);
-            await q.store.resolveConflict(other.op_id, false);
-            assert.equal(await byId(q.store, other), undefined);
         }
     },
 

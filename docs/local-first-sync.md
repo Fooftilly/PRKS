@@ -1461,10 +1461,10 @@ only a NEVER SENT row may be rewritten, and editing back to the acknowledged
 identity leaves no intent at all. A row that has been attempted might already be
 ledgered, so it stays immutable and the save refuses with `scope_busy`.
 
-A note differs in two points. `saveWorkNote()` replaces each lone surrogate with
-U+FFFD before it queues the text, because the server refuses one. A note that
-the server refused as `INVALID_ENVELOPE` never ran and was never ledgered, so a
-save with other text replaces that conflict. Discard in Diagnostics also ends it.
+`saveWorkNote()` replaces each lone surrogate with U+FFFD before it queues the
+text, because the server refuses one. A refused note is a conflict like any
+other: a newer edit waits in its editor until the user discards the refused note
+in Diagnostics, because another pane may hold the refused text.
 
 `scope_busy` refuses the write; it does not record the newer intent anywhere.
 The editor that asked keeps it. A whole-document note must not turn the refusal
