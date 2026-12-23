@@ -211,8 +211,13 @@ for a free slot, but only inside its own total deadline. When the deadline
 passes first, nothing is sent (`outbound.Busy`) and the request fails like
 an unreachable service. Requests that send or wait, of all services
 together, hold at most three in four of the HTTP threads
-(`outbound.share_workers`, 12 of the default 16). A request past that share
-is refused at once, so the other threads stay free for the rest of PRKS.
+(`outbound.Share`, 12 of the default 16). A request to a route that exists
+to fetch (`Route.fetches`: the image routes and the DOI and ISBN lookup)
+waits for a place of the share in the server's queue before it takes a
+thread. So a burst, such as a page with many figures, waits without holding
+a thread, and the queue bound (`QUEUE_PER_THREAD`) limits it. Any other
+request that sends (Work creation with YouTube oEmbed) takes a place at once
+or is refused. The other threads stay free for the rest of PRKS.
 Name lookup (at most `outbound.RESOLVING` at once) and every connection
 attempt count against the same total deadline. No outbound HTTP request is retried: the person
 repeats the action. Every client closes its connection after one answer
@@ -226,7 +231,7 @@ accept. No request carries a cookie, a credential or a PRKS header.
 | --- | --- | --- | --- | --- | --- |
 | Crossref, Open Library | 4 each (`lookup.CONCURRENCY`) | 8 s | 2 MiB | `502 LOOKUP_UNAVAILABLE`; nothing is written | None |
 | YouTube oEmbed | 4 | 6 s | 64 KiB | The Work is created without the autofilled fields | None |
-| Remote images (portraits, thumbnails, figures) | 8 | 6 s, then the transcode child's own limits (TB10) | 8 MiB, 25 megapixels | The image route answers `404`; the page shows no image; the next view tries again | None |
+| Remote images (portraits, thumbnails, figures) | 8 | 6 s, then the transcode child's own limits (TB10) | 8 MiB, 25 megapixels | A burst waits in the server's queue for a place of the share; past the queue bound the server answers `503` with `Retry-After`. A failed fetch answers `404` and saves nothing; the page shows no image until it builds the view again | None |
 | clamd | One connection per running scan: the HTTP threads (`PRKS_HTTP_THREADS`) and one thread per job worker bound it; clamd queues past its own `MaxThreads` | `PRKS_CLAMD_TIMEOUT_SECONDS` (120 s) for lookup, connection, TLS and answer | 4 KiB reply | `unavailable` or `failed`; `PRKS_MALWARE_SCAN` decides (`docs/malware-scanning.md`) | An upload: none. A page-label job: the job's backoff |
 | PostgreSQL | `PRKS_DB_POOL_MAX` per web process, 4 per worker | 10 s pool wait, 30 s statement, 5 s lock | — | `503` (`docs/postgresql-architecture.md` §4.3) | SERIALIZABLE retries and jobs with exponential backoff (§4.3, §12) |
 
@@ -457,7 +462,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-OUT-1 | E, I | SSRF to internal addresses through a user URL | Public unicast check, pinned address, no redirects, HTTPS only. Any public host is allowed (E8) | `tests/test_person_image_fetch.py` | Mitigated | |
 | T-OUT-2 | I | Library URL set by an editor is fetched for every reader | Only URLs that Library content names; readers never write | Review | Mitigated | |
 | T-OUT-3 | D | Fixed provider answers with redirects or an endless body | One client for lookup and oEmbed (`outbound.fetch`): no redirects, body bound, total deadline | `tests/test_outbound.py` | Mitigated | |
-| T-OUT-5 | D | Many slow outbound requests hold every request thread | A slot limit per service, waits only inside the request's deadline; requests that send or wait hold at most three in four of the HTTP threads; name lookup and connection attempts inside the same deadline (§5.2) | `tests/test_outbound.py` `SlotTests`, `DeadlineTests` | Mitigated | |
+| T-OUT-5 | D | Many slow outbound requests hold every request thread | A slot limit per service, waits only inside the request's deadline; requests that send or wait hold at most three in four of the HTTP threads, and a fetching route's request waits for its place before it takes a thread; name lookup and connection attempts inside the same deadline (§5.2) | `tests/test_outbound.py` `SlotTests`, `ShareTests`, `DeadlineTests`; `tests/test_web_asgi.py` `test_fetching_requests_wait_for_the_outbound_share_without_holding_a_thread`; `tests/pg/test_server_api_remote_images.py` `test_a_burst_of_figures_past_the_outbound_share_loads_every_one` | Mitigated | |
 | T-OUT-4 | E, I | Web ingestion fetches arbitrary pages and runs extraction code | Must reuse the `person_image.py` boundary (user URLs) and its slot and URL rules, and an isolated extractor | Planned | #1705, #1706 |
 
 ### 6.9 Background jobs and automation

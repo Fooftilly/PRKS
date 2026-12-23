@@ -96,7 +96,7 @@ def remote_image(req: Request) -> Response:
 
 
 ROUTES = (
-    route("GET", PATH, remote_image, contract=Operation(
+    route("GET", PATH, remote_image, fetches=True, contract=Operation(
         "getRemoteImage", "The Library's saved copy of a remote image it names", "remote-images",
         {200: ok(BINARY, "The image.", media_type=("image/jpeg", "image/webp"),
                  headers={**ATTACHMENT, "ETag": Header("The saved copy's SHA-256, when saved.")}),

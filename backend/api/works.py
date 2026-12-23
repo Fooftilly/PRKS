@@ -662,7 +662,7 @@ ROUTES = (
          413: error("The file is too large or holds too many entries.")},
         request=body(ImportRequest),
         description="The file is read again; the chosen entries are created in one transaction.")),
-    route("POST", COLLECTION + "/lookup", lookup, outcome=Outcome.NO_EFFECT, contract=Operation(
+    route("POST", COLLECTION + "/lookup", lookup, outcome=Outcome.NO_EFFECT, fetches=True, contract=Operation(
         "lookupWorkMetadata", "Look up a DOI at Crossref or an ISBN at Open Library", _TAG,
         {200: ok(LookupResult, "The record as Work fields, for the person to review. Nothing was saved."),
          400: error("Not a DOI or not one ISBN (LOOKUP_INVALID), or no kind and value."),

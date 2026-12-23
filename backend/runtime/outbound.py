@@ -11,6 +11,8 @@ lists each service with its numbers.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import http.client
 import socket
 import ssl
@@ -19,8 +21,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Callable, Optional
 
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_context, remaining
@@ -38,18 +42,92 @@ class Busy(OSError):
     """No slot was free for the request: nothing was sent."""
 
 
-def share_workers(http_threads: int) -> None:
+class Share:
+    """The HTTP threads that outbound requests may hold, sending or waiting.
+
+    A request thread takes a place at once or not at all
+    (:meth:`take_now`), so waiting never holds a thread. The server awaits a
+    place for a fetching route's request before it gives that request a
+    thread (:meth:`take`); the place then covers every outbound request the
+    request sends (:func:`holding_share`).
+    """
+
+    def __init__(self, size: int) -> None:
+        self._lock = threading.Lock()
+        self._free = size
+        self._waiting: deque[tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]] = deque()
+
+    def take_now(self) -> bool:
+        with self._lock:
+            if not self._free:
+                return False
+            self._free -= 1
+            return True
+
+    async def take(self) -> None:
+        """Wait for a place, first come first served; a cancelled wait holds none."""
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if self._free:
+                self._free -= 1
+                return
+            place: asyncio.Future[None] = loop.create_future()
+            self._waiting.append((loop, place))
+        try:
+            await place
+        except asyncio.CancelledError:
+            with self._lock, contextlib.suppress(ValueError):
+                self._waiting.remove((loop, place))
+            if place.done() and not place.cancelled():
+                self.give()  # handed over as the wait was cancelled
+            raise
+
+    def give(self) -> None:
+        """Return a place: to the first waiting request, else to the free places. Any thread may call it."""
+        with self._lock:
+            if not self._waiting:
+                self._free += 1
+                return
+            loop, place = self._waiting.popleft()
+        try:
+            loop.call_soon_threadsafe(self._hand, place)
+        except RuntimeError:  # that request's loop has closed
+            self.give()
+
+    def _hand(self, place: "asyncio.Future[None]") -> None:
+        if place.done():  # cancelled before the place reached it
+            self.give()
+        else:
+            place.set_result(None)
+
+
+_holding = ContextVar("prks_outbound_holding_share", default=False)
+_share: Share
+
+
+def share_workers(http_threads: int) -> Share:
     """Let outbound requests, sending or waiting, hold at most three in four of the ``http_threads``.
 
     Called once at server start; the rest of the threads stay free for
     requests that send nothing outbound.
     """
-    global _held
-    _held = threading.BoundedSemaphore(max(1, http_threads * 3 // 4))
+    global _share
+    _share = Share(max(1, http_threads * 3 // 4))
+    return _share
 
 
 # The default PRKS_HTTP_THREADS, until a server shares its own.
 share_workers(16)
+
+
+@contextmanager
+def holding_share() -> Iterator[None]:
+    """The current request holds a place of the share already, so its outbound requests take none."""
+    token = _holding.set(True)
+    try:
+        yield
+    finally:
+        _holding.reset(token)
 
 
 class Service:
@@ -70,11 +148,12 @@ class Service:
     def slot(self, deadline: float) -> Iterator[None]:
         """Hold one of the service's slots; wait for a free one only until ``deadline``.
 
-        A request first takes a share of the HTTP threads (:func:`share_workers`)
-        and never waits for it, so waiting requests cannot hold every thread.
+        A request that holds no place of the share (:class:`Share`) takes one
+        first and never waits for it, so waiting requests cannot hold every
+        thread.
         """
-        held = _held
-        if not held.acquire(blocking=False):
+        share = None if _holding.get() else _share
+        if share is not None and not share.take_now():
             raise Busy("outbound requests hold their share of the HTTP threads")
         try:
             left = remaining(deadline)
@@ -85,7 +164,8 @@ class Service:
             finally:
                 self._slots.release()
         finally:
-            held.release()
+            if share is not None:
+                share.give()
 
 
 def resolve(host: str, port: int, deadline: float, getaddrinfo: Callable[..., Any] = socket.getaddrinfo) -> Any:

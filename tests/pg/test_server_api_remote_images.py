@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import threading
+import time
 from io import BytesIO
 from unittest import mock
 from urllib.parse import quote
@@ -30,12 +32,16 @@ FIGURE = "https://figures.example/graph.png"
 _FETCH = "backend.api.remote_images.fetch_and_prepare"
 
 
-def picture(color: tuple[int, int, int] = (120, 80, 200)) -> PortraitImage:
+def png(color: tuple[int, int, int] = (120, 80, 200)) -> bytes:
     from PIL import Image
 
     buf = BytesIO()
     Image.new("RGB", (64, 32), color).save(buf, format="PNG")
-    encoded = decode_and_transcode(buf.getvalue())
+    return buf.getvalue()
+
+
+def picture(color: tuple[int, int, int] = (120, 80, 200)) -> PortraitImage:
+    encoded = decode_and_transcode(png(color))
     assert encoded is not None
     return PortraitImage(*encoded)
 
@@ -94,6 +100,32 @@ class RemoteImageRouteTests(ServerApiTestCase):
         with mock.patch(_FETCH, side_effect=AssertionError("must not fetch")):
             self.assertEqual(self.image(plain).status, 404)
         self.assertEqual(self.saved(), set())
+
+    def test_a_burst_of_figures_past_the_outbound_share_loads_every_one(self) -> None:
+        # 4 threads: fetches may hold 3. The page asks for all 8 figures at once.
+        figures = [f"https://figures.example/{n}.png" for n in range(8)]
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s",
+                 ("\n".join(f"![{n}]({url})" for n, url in enumerate(figures)), self.work_id))
+        self.serve(threads=4)
+        body = png()
+
+        def network(url: str, deadline: float) -> tuple[bytes, str]:
+            time.sleep(0.15)
+            return body, "image/png"
+
+        statuses: dict[str, int] = {}
+
+        def view(url: str) -> None:
+            statuses[url] = self.image(url).status
+
+        with mock.patch("backend.media.person_image._fetch_pinned", network):
+            pages = [threading.Thread(target=view, args=(url,)) for url in figures]
+            for page in pages:
+                page.start()
+            for page in pages:
+                page.join(30)
+        self.assertEqual(statuses, dict.fromkeys(figures, 200))
+        self.assertEqual(self.saved(), set(figures))
 
     def test_a_figure_in_a_note_is_saved(self) -> None:
         with mock.patch(_FETCH, return_value=self.picture):

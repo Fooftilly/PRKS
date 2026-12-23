@@ -7,6 +7,7 @@ plain-HTTP server, and its TLS handshake does nothing.
 from __future__ import annotations
 
 import ast
+import asyncio
 import http.client
 import io
 import socket
@@ -426,6 +427,58 @@ class SlotTests(unittest.TestCase):
             self.assertEqual(outbound.fetch(third, "https://provider.example/x"), b"{}")
 
 
+class ShareTests(unittest.TestCase):
+    def test_a_waiting_request_gets_the_place_a_request_thread_gives_back(self) -> None:
+        share = outbound.Share(1)
+        self.assertTrue(share.take_now())
+
+        async def wait() -> bool:
+            waiter = asyncio.ensure_future(share.take())
+            await asyncio.sleep(0.05)
+            waiting = not waiter.done()
+            giver = threading.Thread(target=share.give)
+            giver.start()
+            await asyncio.wait_for(waiter, 5)
+            giver.join(5)
+            return waiting
+
+        self.assertTrue(asyncio.run(wait()))
+        self.assertFalse(share.take_now())
+        share.give()
+        self.assertTrue(share.take_now())
+
+    def test_a_cancelled_wait_holds_no_place(self) -> None:
+        share = outbound.Share(1)
+        self.assertTrue(share.take_now())
+
+        async def cancel(handed: bool) -> None:
+            waiter = asyncio.ensure_future(share.take())
+            await asyncio.sleep(0)
+            if handed:
+                share.give()  # the place is on its way to the waiter
+            waiter.cancel()
+            await asyncio.gather(waiter, return_exceptions=True)
+            await asyncio.sleep(0)
+
+        asyncio.run(cancel(handed=False))
+        share.give()
+        self.assertTrue(share.take_now())
+        asyncio.run(cancel(handed=True))
+        self.assertTrue(share.take_now())
+        self.assertFalse(share.take_now())
+
+    def test_a_request_that_holds_its_place_takes_none_for_its_fetches(self) -> None:
+        share = outbound.share_workers(4)
+        self.addCleanup(outbound.share_workers, 16)
+        while share.take_now():
+            pass
+        service = _service(concurrency=1)
+        with outbound.holding_share(), service.slot(time.monotonic() + 1):
+            pass
+        with self.assertRaises(outbound.Busy), service.slot(time.monotonic() + 1):
+            pass
+
+
 class OembedTests(unittest.TestCase):
     URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
@@ -469,6 +522,15 @@ def _http_clients(source: str) -> set[str]:
 
 
 class OutboundOwnerTests(unittest.TestCase):
+    def test_the_routes_that_exist_to_fetch_wait_for_the_share(self) -> None:
+        from backend.web.app import served_routes
+
+        self.assertEqual({(one.method, one.pattern) for one in served_routes().routes if one.fetches}, {
+            ("GET", "/api/remote-images"),
+            ("GET", "/api/persons/{person_id}/profile-image"),
+            ("POST", "/api/works/lookup"),
+        })
+
     def test_only_the_two_outbound_clients_open_http_connections(self) -> None:
         """A new outbound feature uses ``outbound.fetch`` or the image client, never its own HTTP client."""
         owners = {}
