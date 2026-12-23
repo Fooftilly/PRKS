@@ -95,7 +95,11 @@ not a JSON object answers
 text that is not JSON (including `NaN`, `Infinity`, numbers past the float
 range and lone surrogates) answers `400 {"error": "invalid_json", "code":
 "invalid_request"}`; a missing or other media type is 415 and a body past the
-limit 413, as before. No body is `{}`. `tests/pg/test_http_route_table.py`
+limit 413, as before. A body sent with `Transfer-Encoding` is
+`411 {"error": "length_required"}`: PRKS does not read chunked JSON. A body
+that ends before its `Content-Length` is `400 {"error": "request_read_failed",
+"code": "invalid_request"}`. No body (`Content-Length: 0`, or neither header)
+is `{}`. `tests/pg/test_http_route_table.py`
 walks the route table and sends each JSON route these bodies, so a new route
 is covered without being listed.
 
