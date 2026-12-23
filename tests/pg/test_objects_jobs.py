@@ -12,6 +12,8 @@ connections or with hooks in the storage backend, never with sleeps.
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import os
 import tempfile
 import threading
@@ -19,12 +21,13 @@ import time
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
+from unittest import mock
 
 import psycopg
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import jobs, lifecycle
-from backend.domain.objects.lifecycle import Settled
+from backend.domain.objects.lifecycle import Settled, StoredObject
 from backend.jobs import prune, queue
 from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.runner import JobRun, Outcome, run_job
@@ -420,6 +423,265 @@ class SweepPassTests(ObjectJobsTestCase):
                 run = self.claimed(jobs.SWEEP_KIND)
                 with self.assertRaises(ValueError):
                     jobs.sweep_pass(run, self.objects, grace=NO_GRACE)
+                queue.complete(self.db, run.job)
+        self.assertEqual(self.claims(), {})
+
+
+class UnreadableKeyTests(ObjectJobsTestCase):
+    """A stored key whose ``lstat`` fails, driven through ``run_job`` one key per pass."""
+
+    BATCH = 1
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.registry = HandlerRegistry()
+        self.registry.register(jobs.CLEANUP_KIND, self.maintenance.cleanup)
+        self.registry.register(jobs.SWEEP_KIND, lambda run: jobs.sweep_pass(run, self.objects, batch=self.BATCH))
+        self.unreadable: set[str] = set()  # paths, or a directory with a trailing separator for all in it
+        real_lstat = os.lstat
+
+        def lstat(path: Any, **kwargs: Any) -> os.stat_result:
+            if path in self.unreadable or os.path.dirname(os.fspath(path)) + os.sep in self.unreadable:
+                raise PermissionError(errno.EACCES, "injected", path)
+            return real_lstat(path, **kwargs)
+
+        patcher = mock.patch.object(os, "lstat", lstat)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def path_of(self, stored: StorageKey) -> str:
+        with self.objects.local_path(stored) as path:
+            return path
+
+    def old(self, count: int) -> list[StorageKey]:
+        made = self.orphans(count)
+        self.age(*made)
+        return made
+
+    def reference(self, stored: StorageKey) -> None:
+        self.work_with(StoredObject(stored, 5, hashlib.sha256(b"bytes").hexdigest()))
+        self.age(stored)
+
+    def run_ready(self, kind: str = jobs.SWEEP_KIND) -> list[Outcome]:
+        """Run the jobs of ``kind`` that are due now, continuations included; their outcomes."""
+        outcomes: list[Outcome] = []
+        while True:
+            self.sql("DELETE FROM prks.jobs WHERE kind <> %s", (kind,))
+            job = queue.claim(self.db, "objects-test", lease=LEASE)
+            if job is None:
+                return outcomes
+            outcomes.append(run_job(self.db, job, registry=self.registry, lease=LEASE))
+            self.assertLess(len(outcomes), 50, "a sweep that never ends")
+
+    def make_due(self) -> None:
+        self.sql("UPDATE prks.jobs SET run_after = now() WHERE state = 'queued'")
+
+    def last_progress(self) -> dict[str, Any]:
+        return self.sql("SELECT progress FROM prks.jobs WHERE kind = %s AND state = 'succeeded' "
+                        "ORDER BY finished_at DESC, id DESC LIMIT 1", (jobs.SWEEP_KIND,))[0]["progress"]
+
+    def queued_sweeps(self) -> list[dict[str, Any]]:
+        return self.sql("SELECT payload, extract(epoch FROM run_after - now())::float8 AS wait FROM prks.jobs "
+                        "WHERE kind = %s AND state = 'queued'", (jobs.SWEEP_KIND,))
+
+    def test_an_unreadable_key_does_not_keep_the_sweep_from_later_orphans(self) -> None:
+        bad, live, orphan = self.old(3)
+        self.reference(live)
+        self.unreadable = {self.path_of(bad)}
+        self.assertEqual(self.enqueue(jobs.schedule), [jobs.SWEEP_KIND])
+        with self.assertLogs("prks.objects", "WARNING") as logs:
+            outcomes = self.run_ready()
+        self.assertEqual(set(self.claims()), {orphan.name}, "the later orphan only, never the unreadable key")
+        self.assertEqual(outcomes, [Outcome.SUCCEEDED] * 3)
+        self.assertNotIn(bad.name, "".join(logs.output))
+        progress = self.last_progress()
+        self.assertEqual(progress["unreadable"], 1)
+        self.assertNotIn("complete", progress, "the cycle still owes the unreadable key")
+        [revisit] = self.queued_sweeps()
+        self.assertEqual(revisit["payload"], {"revisit": 1, "unreadable": [[bad.namespace, bad.name]]})
+        self.assertGreater(revisit["wait"], jobs.REVISIT_AFTER[0].total_seconds() - 60)
+        self.assertNotIn(jobs.SWEEP_KIND, self.enqueue(jobs.schedule), "no rescan while a revisit waits")
+
+        self.make_due()  # still unreadable: a later revisit, and no listing
+        with mock.patch.object(self.objects, "list_keys", side_effect=AssertionError("a revisit lists nothing")), \
+                self.assertLogs("prks.objects", "WARNING"):
+            self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED])
+        [revisit] = self.queued_sweeps()
+        self.assertEqual(revisit["payload"]["revisit"], 2)
+        self.assertGreater(revisit["wait"], jobs.REVISIT_AFTER[1].total_seconds() - 60)
+        self.assertEqual(set(self.claims()), {orphan.name})
+
+        self.unreadable.clear()
+        self.make_due()
+        self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED])
+        self.assertEqual(self.last_progress(), {"examined": 1, "claimed": 1, "unreadable": 0, "complete": True})
+        self.assertEqual(set(self.claims()), {bad.name, orphan.name})
+        self.assertTrue(all(self.exists(stored) for stored in (bad, live, orphan)), "a sweep deletes nothing")
+        self.assertEqual(self.enqueue(jobs.schedule), [jobs.CLEANUP_KIND], "the cycle completed")
+        self.assertEqual(self.run_ready(jobs.CLEANUP_KIND), [Outcome.SUCCEEDED])
+        self.assertEqual([self.exists(stored) for stored in (bad, live, orphan)], [False, True, False])
+        with self.objects.open_read(live) as handle:
+            self.assertEqual(handle.read(), b"bytes")
+
+    def test_a_revisited_key_that_is_gone_or_referenced_is_not_claimed(self) -> None:
+        for case in ("missing", "referenced", "young"):
+            with self.subTest(case=case):
+                [bad] = self.old(1)
+                path = self.path_of(bad)
+                self.unreadable = {path}
+                self.enqueue(jobs.enqueue_sweep)
+                with self.assertLogs("prks.objects", "WARNING"):
+                    self.run_ready()
+                self.unreadable.clear()
+                if case == "missing":
+                    os.remove(path)
+                elif case == "referenced":
+                    self.reference(bad)
+                else:
+                    self.age(bad, days=0)
+                self.make_due()
+                self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED])
+                self.assertEqual(self.claims(), {})
+                self.assertIs(self.last_progress()["complete"], True)
+                self.assertEqual(self.exists(bad), case != "missing")
+
+    def test_a_key_that_stays_unreadable_ends_the_cycle_incomplete_until_the_next_one(self) -> None:
+        [bad] = self.old(1)
+        self.unreadable = {self.path_of(bad)}
+        self.enqueue(jobs.enqueue_sweep)
+        with self.assertLogs("prks.objects", "WARNING"):
+            self.run_ready()
+            for _ in jobs.REVISIT_AFTER:
+                self.assertNotIn("complete", self.last_progress())
+                self.make_due()
+                self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED])
+        self.assertEqual(self.last_progress(), {"examined": 1, "claimed": 0, "unreadable": 1, "complete": False})
+        self.assertEqual(self.queued_sweeps(), [])
+        self.assertEqual(self.claims(), {})
+        self.assertEqual(self.enqueue(jobs.schedule), [], "no rescan at the next tick")
+        self.sql("UPDATE prks.jobs SET finished_at = now() - interval '8 days'")
+        self.assertEqual(self.enqueue(jobs.schedule), [jobs.SWEEP_KIND])
+        self.unreadable.clear()
+        self.run_ready()
+        self.assertEqual(set(self.claims()), {bad.name})
+
+    def test_keys_past_the_revisit_limit_are_counted_and_later_orphans_still_claimed(self) -> None:
+        self.BATCH = 2
+        made = self.old(5)
+        self.unreadable = {self.path_of(stored) for stored in made[:4]}
+        self.enqueue(jobs.enqueue_sweep)
+        with self.assertLogs("prks.objects", "WARNING"):
+            self.run_ready()
+        self.assertEqual(set(self.claims()), {made[4].name})
+        self.assertEqual(self.last_progress()["unreadable"], 4)
+        [revisit] = self.queued_sweeps()
+        self.assertEqual(revisit["payload"], {
+            "revisit": 1, "unreadable": [[stored.namespace, stored.name] for stored in made[:2]], "untracked": 2})
+        self.unreadable.clear()
+        self.make_due()
+        with self.assertLogs("prks.objects", "WARNING"):
+            self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED])
+        self.assertEqual(self.last_progress(), {"examined": 2, "claimed": 2, "unreadable": 2, "complete": False})
+
+    def test_an_unreadable_namespace_fails_the_pass_and_moves_no_cursor(self) -> None:
+        made = self.old(3)
+        self.unreadable = {os.path.dirname(self.path_of(made[0])) + os.sep}
+        self.enqueue(jobs.enqueue_sweep)
+        self.assertEqual(self.run_ready(), [Outcome.RETRYING])
+        [row] = self.sql("SELECT payload, state, last_error, progress FROM prks.jobs")
+        self.assertEqual((row["payload"], row["state"], row["last_error"]), ({}, "queued", "PermissionError"))
+        self.assertNotIn("complete", row["progress"] or {})
+        self.assertEqual(self.claims(), {})
+        self.unreadable.clear()
+        self.make_due()
+        self.run_ready()
+        self.assertEqual(set(self.claims()), {stored.name for stored in made})
+
+    def test_a_namespace_that_fails_during_a_revisit_fails_the_revisit(self) -> None:
+        [bad] = self.old(1)
+        self.unreadable = {self.path_of(bad)}
+        self.enqueue(jobs.enqueue_sweep)
+        with self.assertLogs("prks.objects", "WARNING"):
+            self.run_ready()
+        self.unreadable = {os.path.dirname(next(iter(self.unreadable))) + os.sep}
+        self.make_due()
+        self.assertEqual(self.run_ready(), [Outcome.RETRYING])
+        self.assertEqual(self.queued_sweeps()[0]["payload"]["revisit"], 1)
+
+    def test_a_failed_listing_fails_the_pass(self) -> None:
+        self.old(1)
+        self.enqueue(jobs.enqueue_sweep)
+        with mock.patch.object(os, "scandir", side_effect=OSError(errno.EIO, "injected")):
+            self.assertEqual(self.run_ready(), [Outcome.RETRYING])
+        self.assertEqual([row["payload"] for row in self.queued_sweeps()], [{}])
+        self.assertEqual(self.claims(), {})
+
+    def test_a_run_that_lost_its_lease_queues_no_continuation_and_no_revisit(self) -> None:
+        real_stat = self.objects.stat
+
+        def stat(stored: StorageKey) -> Any:
+            self.sql("UPDATE prks.jobs SET locked_until = now() - interval '1 second' WHERE state = 'running'")
+            return real_stat(stored)
+
+        for count, what in ((2, "continuation"), (1, "revisit")):
+            with self.subTest(what=what):
+                made = self.old(count)
+                self.unreadable = {self.path_of(made[0])}
+                self.enqueue(jobs.enqueue_sweep)
+                run = self.claimed(jobs.SWEEP_KIND)
+                with mock.patch.object(self.objects, "stat", stat), self.assertRaises(queue.LeaseLost):
+                    jobs.sweep_pass(run, self.objects, batch=1)
+                self.assertEqual(self.queued_sweeps(), [])
+                self.assertEqual(self.claims(), {})
+                self.sql("DELETE FROM prks.jobs")
+                self.unreadable.clear()
+                for stored in made:
+                    self.objects.delete(stored)
+
+    def test_a_whole_sweep_beside_a_waiting_revisit_queues_its_own_revisit(self) -> None:
+        self.BATCH = 1000
+        bad, later = self.old(2)
+        self.unreadable = {self.path_of(bad)}
+        self.enqueue(jobs.enqueue_sweep)
+        with self.assertLogs("prks.objects", "WARNING"):
+            self.run_ready()
+            self.sql("DELETE FROM prks.object_cleanup_claims")
+            self.unreadable = {self.path_of(later)}
+            self.assertIsNotNone(self.enqueue(jobs.enqueue_sweep), "a restore asks for a whole sweep")
+            self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED])
+        self.assertNotIn("complete", self.last_progress())
+        self.assertEqual(sorted(row["payload"]["unreadable"] for row in self.queued_sweeps()),
+                         [[[bad.namespace, bad.name]], [[later.namespace, later.name]]])
+        self.unreadable.clear()
+        self.make_due()
+        self.assertEqual(self.run_ready(), [Outcome.SUCCEEDED] * 2)
+        self.assertEqual(set(self.claims()), {bad.name, later.name})
+
+    def test_a_reclaimed_pass_queues_its_revisit_once(self) -> None:
+        [bad] = self.old(1)
+        self.unreadable = {self.path_of(bad)}
+        self.enqueue(jobs.enqueue_sweep)
+        run = self.claimed(jobs.SWEEP_KIND)
+        with self.assertLogs("prks.objects", "WARNING"):
+            jobs.sweep_pass(run, self.objects)
+            jobs.sweep_pass(run, self.objects)
+        self.assertEqual(len(self.queued_sweeps()), 1)
+
+    def test_a_malformed_revisit_fails_before_any_claim(self) -> None:
+        [stored] = self.old(1)
+        good = [stored.namespace, stored.name]
+        for payload in ({"revisit": 1}, {"revisit": 0, "unreadable": [good]}, {"revisit": True, "unreadable": [good]},
+                        {"revisit": len(jobs.REVISIT_AFTER) + 1, "unreadable": [good]},
+                        {"revisit": 1, "unreadable": [good, [good[0], "../x"]]},
+                        {"revisit": 1, "unreadable": [["elsewhere", "a.pdf"]]},
+                        {"revisit": 1, "unreadable": [good] * (jobs.REVISIT_LIMIT + 1)},
+                        {"revisit": 1, "unreadable": [good], "untracked": -1},
+                        {"revisit": 1, "unreadable": [good], "after": "a.pdf"}, {"unreadable": [good]}):
+            with self.subTest(payload=payload):
+                self.enqueue(lambda tx, payload=payload: queue.enqueue(tx, jobs.SWEEP_KIND, payload))
+                run = self.claimed(jobs.SWEEP_KIND)
+                with self.assertRaises(ValueError):
+                    jobs.sweep_pass(run, self.objects)
                 queue.complete(self.db, run.job)
         self.assertEqual(self.claims(), {})
 
