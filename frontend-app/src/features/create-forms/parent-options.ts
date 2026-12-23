@@ -29,24 +29,27 @@ export function ancestorPath<T extends HierarchyRow>(
   return parents.reverse().join(' → ')
 }
 
-/** Keep catalogue order within each tier and apply the display limit after ranking. */
+/** Keep catalogue order within each tier and apply the display limit after ranking.
+ * Titles repeat under different parents, so the picked row leads: Enter keeps it. */
 export function parentOptions<T extends HierarchyRow>(
   rows: readonly T[],
   query: string,
   nameOf: (row: T) => string,
-  limit = 80,
+  { limit = 80, pickedId }: { limit?: number; pickedId?: string } = {},
 ): ParentOption<T>[] {
   const needle = query.trim() ? nameFilterKey(query) : ''
   const byId = new Map(rows.map(row => [row.id, row]))
   const tiers: ParentOption<T>[][] = [[], [], [], []]
+  let picked: ParentOption<T> | undefined
   for (const item of rows) {
     const name = nameOf(item)
     const path = ancestorPath(item, byId, nameOf)
     const option = { item, name, path }
     const rank = needle ? nameRank(nameFilterKey(name), needle) : 0
-    if (rank < 3) tiers[rank].push(option)
-    else if (path && nameFilterKey(path).includes(needle)) tiers[3].push(option)
-    if (tiers[0].length === limit) break
+    const tier = rank < 3 ? rank : path && nameFilterKey(path).includes(needle) ? 3 : -1
+    if (tier < 0) continue
+    if (pickedId && item.id === pickedId) picked = option
+    else if (tiers[0].length < limit) tiers[tier].push(option)
   }
-  return tiers.flat().slice(0, limit)
+  return (picked ? [picked, ...tiers.flat()] : tiers.flat()).slice(0, limit)
 }
