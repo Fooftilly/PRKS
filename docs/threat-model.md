@@ -394,6 +394,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-OFF-2 | E | Replay of a queued operation after the user lost access | Server authorizes each replay as a new request (`library_command`); ledger idempotency | `tests/pg/test_cross_library_sync.py`, `tests/pg/sync_ledger_cases.py` (#1464) | Mitigated | |
 | T-OFF-3 | T | Cross-account adoption of pending operations or drafts | Store scope key; no automatic adoption | `frontend/AGENTS.md` "Offline / PWA" tests | Mitigated | #1784 (review) |
 | T-OFF-4 | I | Browser HTTP cache keeps private responses after sign-out | Every private answer is `no-store`, so the browser HTTP cache keeps none. The service worker's account-scoped copies are T-OFF-1 | `tests/test_web_routing.py` | Mitigated | |
+| T-OFF-5 | D | A browser without a service worker or a usable IndexedDB loses offline access or edits without telling the user | `docs/https.md` ("Browser features") states the behaviour without each feature; the page checks both on load and shows a lasting top-bar notice for each missing one; a tap, a click or the keyboard opens the full sentences, and Settings → Diagnostics repeats them (ASVS 3.1.1, 3.7.5) | `tests/browser/run_sw_selftest.js`, `frontend-app/src/app-shell/chrome.test.ts`, `tests/e2e/test_offline.py` (`test_feature_notices_and_reconnecting_leave_new_file_tappable_on_a_phone`, `test_diagnostics_keeps_unsent_changes_when_only_the_offline_cache_fails`) | Mitigated | |
 
 ### 6.6 PDF, images, uploads and archives (TB3, TB4)
 

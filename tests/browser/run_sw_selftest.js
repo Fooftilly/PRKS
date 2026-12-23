@@ -1180,6 +1180,62 @@ async function run() {
         );
     }
 
+    /* ---- a denied IndexedDB getter in the worker: PDF and figure reads still reach the server ---- */
+    {
+        const listeners = {};
+        const fetched = [];
+        const cacheStorage = makeFakeCacheStorage();
+        const scope = {
+            location: { origin: 'https://prks.example' },
+            caches: cacheStorage,
+            clients: { matchAll: function () { return Promise.resolve([{ id: 'page-1' }]); } },
+            addEventListener: function (type, fn) { listeners[type] = fn; },
+            fetch: function (input) {
+                fetched.push(typeof input === 'string' ? input : input.url);
+                return Promise.resolve(new Response('bytes', { status: 200 }));
+            },
+        };
+        Object.defineProperty(scope, 'indexedDB', { get: function () { throw new Error('SecurityError'); } });
+        sw.attachServiceWorkerListeners(scope);
+        async function read(url) {
+            let answer = null;
+            listeners.fetch({
+                request: fakeRequest({ url: url }),
+                clientId: 'page-1',
+                respondWith: function (p) { answer = p; },
+                waitUntil: function () {},
+            });
+            assert('the worker answers ' + url, !!answer);
+            return (await answer).status;
+        }
+        const pdf = 'https://prks.example/api/assets/AS-abc/content?v=0a1b';
+        const figure = 'https://prks.example/api/remote-images?url=https%3A%2F%2Fimg.example%2Fa.png&figure=1';
+        assert('the figure URL is a note figure', sw.isRemoteFigureRequest('/api/remote-images', figure.slice(figure.indexOf('?'))));
+        let bound = null;
+        listeners.message({
+            source: { id: 'page-1' },
+            data: { type: sw.PRKS_SW_SCOPE_BIND_MESSAGE, key: 'k', epoch: 'e' },
+            waitUntil: function (p) { bound = p; },
+        });
+        assert('a bind message with storage denied keeps the worker alive until it settles', !!bound);
+        await bound;
+        const realSetTimeout = global.setTimeout;
+        const delays = [];
+        global.setTimeout = function (fn, ms) {
+            delays.push(ms);
+            return realSetTimeout(fn, ms);
+        };
+        try {
+            assertEq('a managed PDF read reaches the server with storage denied', await read(pdf), 200);
+            assertEq('a note-figure read reaches the server with storage denied', await read(figure), 200);
+        } finally {
+            global.setTimeout = realSetTimeout;
+        }
+        assertEq('no read waits for a binding that cannot be stored', delays.length, 0);
+        assertEq('both reads went to the network', fetched.filter(function (u) { return u === pdf || u === figure; }).length, 2);
+        assertEq('no scoped cache was opened', (await cacheStorage.keys()).filter(function (n) { return n.indexOf('prks-pdf') === 0; }).length, 0);
+    }
+
     /* ---- a waiting worker asked again skips waiting again ---- */
     {
         const listeners = {};
@@ -1288,12 +1344,133 @@ async function run() {
     assert('sw.js has no localStorage', src.indexOf('localStorage') === -1);
     // IndexedDB only for the scope database: read the page's record, keep each
     // page's binding. No domain data.
-    assertEq('sw.js reaches IndexedDB twice, read and bind', src.split('scope.indexedDB').length - 1, 2);
+    assertEq('sw.js names the global IndexedDB factory once', src.split('indexedDB').length - 1, 1);
+    assert('that one name is the guarded scope read', src.indexOf('scope.indexedDB') !== -1);
+    assertEq('sw.js reaches IndexedDB twice, select and bind', src.split('scopeIndexedDB()').length - 1, 3);
     assertEq('sw.js opens only the scope database', src.split('idbFactory.open(').length - 1, 1);
     assert('the one open names the scope database at the page version',
         src.indexOf('idbFactory.open(SCOPE_POINTER_DB, SCOPE_POINTER_DB_VERSION)') !== -1);
     assert('sw.js never writes the scope record', !/objectStore\(SCOPE_POINTER_STORE\)\.(put|add|delete|clear)/.test(src));
     assert('sw.js fetch handler comments out generic /api passthrough', src.indexOf("notably /api/... JSON -- passes straight through") !== -1);
+
+    /* ---- app.js names the browser features it lacks to the shell ---- */
+    {
+        const vm = require('vm');
+        const localStore = require(path.join(rootDir, 'frontend/js/local-store.js'));
+        const appSrc = require('fs').readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
+        const start = appSrc.indexOf('const __prksMissingBrowserFeatures');
+        const load = appSrc.indexOf("window.addEventListener('load', () => {", start);
+        assert('app.js probes the features once, on load', start >= 0 && load > start &&
+            appSrc.indexOf("window.addEventListener('load'", load + 1) < 0);
+        const code = appSrc.slice(start, appSrc.indexOf('\n});\n', load) + 4);
+
+        function probeFactory(outcome) {
+            const opened = [];
+            const deleted = [];
+            return {
+                opened: opened,
+                deleted: deleted,
+                open: function (name) {
+                    if (outcome === 'throws') throw new Error('SecurityError');
+                    opened.push(name);
+                    const request = {};
+                    setTimeout(function () {
+                        if (outcome === 'ok') {
+                            request.result = { close: function () {} };
+                            request.onsuccess();
+                        } else {
+                            request.onerror();
+                        }
+                    }, 0);
+                    return request;
+                },
+                deleteDatabase: function (name) { deleted.push(name); },
+            };
+        }
+
+        async function missing(options) {
+            const notes = [];
+            let onLoad = null;
+            const stateListeners = [];
+            const installing = {
+                state: 'installing',
+                addEventListener: function (type, fn) { if (type === 'statechange') stateListeners.push(fn); },
+            };
+            const registration = {
+                active: options.install === 'update fails' ? { state: 'activated' } : null,
+                installing: options.install ? installing : null,
+                waiting: null,
+            };
+            const navigator = options.worker === 'absent' ? {} : {
+                serviceWorker: {
+                    register: function () {
+                        if (options.worker === 'throws') throw new TypeError('register throws');
+                        return options.worker === 'refused' ? Promise.reject(new Error('refused')) : Promise.resolve(registration);
+                    },
+                },
+            };
+            const ctx = {
+                navigator: navigator,
+                console: { warn: function () {} },
+                prksNudgeWaitingServiceWorker: function () {},
+                prksIndexedDBUsable: function () { return localStore.prksIndexedDBUsable(options.factory || null); },
+                prksNoteShellChrome: function (patch) { notes.push(patch.missingFeatures); },
+                window: { addEventListener: function (type, fn) { if (type === 'load') onLoad = fn; } },
+                setTimeout: setTimeout,
+                Promise: Promise,
+            };
+            vm.createContext(ctx);
+            vm.runInContext(code, ctx);
+            onLoad();
+            await new Promise(function (resolve) { setTimeout(resolve, 10); });
+            if (options.install) {
+                // The Install algorithm queues the redundant statechange before it clears
+                // registration.installing; 'cleared first' covers the other order.
+                installing.state = 'redundant';
+                if (options.order === 'cleared first') registration.installing = null;
+                if (options.order === 'replaced') registration.installing = { state: 'installing' };
+                stateListeners.forEach(function (fn) { fn(); });
+                if (options.order !== 'replaced') registration.installing = null;
+            }
+            return notes.length ? notes[notes.length - 1].join(',') : '';
+        }
+
+        const usable = probeFactory('ok');
+        assertEq('a full browser names nothing', await missing({ worker: 'ok', factory: usable }), '');
+        assertEq('the probe deletes its own database', usable.deleted.join(), usable.opened.join());
+        assertEq('no service worker API', await missing({ worker: 'absent', factory: probeFactory('ok') }),
+            'service-worker');
+        assertEq('a refused registration', await missing({ worker: 'refused', factory: probeFactory('ok') }),
+            'service-worker');
+        assertEq('a registration that throws at once', await missing({ worker: 'throws', factory: probeFactory('error') }),
+            'indexeddb,service-worker');
+        assertEq('no IndexedDB factory', await missing({ worker: 'ok' }), 'indexeddb');
+        assertEq('IndexedDB that refuses to open', await missing({ worker: 'ok', factory: probeFactory('error') }),
+            'indexeddb');
+        assertEq('IndexedDB that throws on open', await missing({ worker: 'ok', factory: probeFactory('throws') }),
+            'indexeddb');
+        assertEq('both missing', await missing({ worker: 'absent', factory: probeFactory('error') }),
+            'indexeddb,service-worker');
+        assertEq('a first install that fails', await missing({ worker: 'ok', install: 'first fails', factory: probeFactory('ok') }),
+            'service-worker');
+        assertEq('a first install that fails, installing cleared first',
+            await missing({ worker: 'ok', install: 'first fails', order: 'cleared first', factory: probeFactory('ok') }),
+            'service-worker');
+        assertEq('a failed first install with a newer one installing waits for that one',
+            await missing({ worker: 'ok', install: 'first fails', order: 'replaced', factory: probeFactory('ok') }), '');
+        assertEq('a failed update keeps the active worker',
+            await missing({ worker: 'ok', install: 'update fails', factory: probeFactory('ok') }), '');
+
+        Object.defineProperty(globalThis, 'indexedDB', {
+            configurable: true,
+            get: function () { throw new Error('SecurityError'); },
+        });
+        try {
+            assertEq('a denied indexedDB property counts as none', await localStore.prksIndexedDBUsable(), false);
+        } finally {
+            delete globalThis.indexedDB;
+        }
+    }
 
     if (failed) {
         console.log(failed + ' failed, ' + passed + ' passed');
