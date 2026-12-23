@@ -41,7 +41,7 @@ function render(): void {
   // while letting the user browse alternatives without erasing the selection.
   const current = isCommitted() ? fieldValue('work-folder-id') : null
   const query = current == null ? fieldValue('work-folder-search') : ''
-  const options = parentOptions(catalogue, query, folderName, catalogue.length)
+  const options = parentOptions(catalogue, query, folderName, { limit: catalogue.length })
   const selected = options.findIndex(row => row.item.id === current)
   if (selected > 0) options.unshift(...options.splice(selected, 1))
   currentRow.value = current

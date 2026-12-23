@@ -14,5 +14,18 @@ describe('parentOptions', () => {
     expect(names('STRASSEN')).toEqual(['Straßenbau', 'Notes'])
     expect(names('archive')).toEqual(['Archive', 'Straßenbau', 'Notes'])
     expect(names('NOTES')).toEqual(['Notes'])
+    expect(names('archive → straßenbau → notes')).toEqual(['Notes'])
+  })
+
+  it('lists the picked row first so a repeated title keeps the pick', () => {
+    const twins = [
+      { id: 'top', title: 'Survey', parent_id: null },
+      { id: 'west', title: 'West', parent_id: null },
+      { id: 'survey', title: 'Survey', parent_id: 'west' },
+    ]
+    const ids = (picked?: string) => parentOptions(twins, 'Survey', row => row.title, { pickedId: picked }).map(option => option.item.id)
+    expect(ids()).toEqual(['top', 'survey'])
+    expect(ids('survey')).toEqual(['survey', 'top'])
+    expect(ids('west')).toEqual(['top', 'survey'])
   })
 })

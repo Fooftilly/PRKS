@@ -55,7 +55,7 @@ function runtime(): GroupWindow {
 
 function renderParents(): void {
   const typed = fieldValue('group-parent-search').trim()
-  const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''))
+  const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''), { pickedId: fieldValue('group-parent-id') })
   const exact = !!typed && !!rows[0] && nameFilterKey(rows[0].name) === nameFilterKey(typed)
   if (typed && !exact && !loading.value) rows.unshift({ name: typed, create: true })
   parentRows.value = rows
