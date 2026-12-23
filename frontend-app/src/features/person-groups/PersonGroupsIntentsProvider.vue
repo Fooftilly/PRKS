@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { detailEditOwnerKey } from '../detail-edit-leave'
 import { computed, provide } from 'vue'
 import { browserPersonGroupIntents, personGroupIntentsKey, type PersonGroupIntentOwner } from './intents'
 
@@ -6,6 +7,8 @@ const props = defineProps<{
   owner: PersonGroupIntentOwner
   generation: number
 }>()
+
+provide(detailEditOwnerKey, props.owner)
 
 const current = computed(() => browserPersonGroupIntents(props.owner))
 

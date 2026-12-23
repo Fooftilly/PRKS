@@ -236,6 +236,24 @@ describe('Publishers route surface', () => {
     expect(navigate).toHaveBeenCalledWith('#/search?publisher=%C3%89ditions%20du%20Seuil', undefined)
   })
 
+  it('opens the canonical publisher for an exact alias ahead of partial hits', async () => {
+    fakeServer([
+      { ...CUP, name: 'Annual Straße Verlag notes' },
+      { ...OUP, name: 'Éditions du Seuil', aliases: ['Straße Verlag'] },
+    ])
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const el = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    await flush()
+    typeInto(el, '#publishers-page-filter', 'STRASSE   VERLAG')
+    await nextTick()
+    expect(aliasIds(el)).toEqual(['p1', 'p2'])
+    expect(el.querySelector('[data-name-target]')?.textContent).toContain('Straße Verlag')
+    el.querySelector('#publishers-page-filter')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(navigate).toHaveBeenCalledWith('#/search?publisher=%C3%89ditions%20du%20Seuil', undefined)
+  })
+
   it('keeps editing after removing the matching alias and returns focus to the filter', async () => {
     fakeServer([OUP, CUP])
     const el = host()

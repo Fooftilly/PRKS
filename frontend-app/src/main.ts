@@ -14,6 +14,7 @@ import { registerResearchGraphBridge } from './features/research-graph/session'
 import { registerSavedViewsBridge } from './features/saved-views/session'
 import { registerProjectsBridge } from './features/projects/session'
 import { registerSearchBridge } from './features/search/session'
+import { registerDetailEditLeave } from './features/detail-edit-leave'
 import { registerArgumentsBridge } from './features/arguments/session'
 import { registerPeopleBridge } from './features/people/session'
 import { registerPersonGroupsBridge } from './features/person-groups/session'
@@ -68,6 +69,7 @@ registerSavedViewsBridge(window)
 registerProjectsBridge(window)
 registerPositionsBridge(window)
 registerArgumentsBridge(window)
+registerDetailEditLeave(window)
 registerPlaylistsBridge(window)
 registerPeopleBridge(window)
 registerPersonGroupsBridge(window)

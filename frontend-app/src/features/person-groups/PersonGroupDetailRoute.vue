@@ -17,6 +17,7 @@ import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { useDetailEditLeave } from '../detail-edit-leave'
 import { personGroupIntentsKey, type PersonGroupSaveResult } from './intents'
 import { usePersonGroupPendingAction } from './pending-action'
 import type { PersonGroupDetailProjection } from './projection'
@@ -39,10 +40,16 @@ const unavailable = computed(() => props.projection.availability === 'unavailabl
 const notFound = computed(() => !unavailable.value && (props.projection.availability === 'not-found' || !group.value))
 const description = computed(() => group.value?.description.trim() || '')
 
+const nameMissing = ref(false)
 watch([() => group.value?.id || '', editing], () => {
   resetPending()
   status.value = null
+  nameMissing.value = false
 })
+
+function onNameInput(event: Event): void {
+  if (nameMissing.value) nameMissing.value = !(event.target as HTMLInputElement).value.trim()
+}
 const parentHint = computed(() =>
   typeof window.prksHintBtnHtml === 'function'
     ? window.prksHintBtnHtml('group-edit-parent', t('personGroups.detail.parentHint'), 'group-sidebar__hint-btn')
@@ -68,6 +75,7 @@ function clearParent(): void {
   if (!input) return
   resetParentId()
   input.value = ''
+  syncLeave()
   if (input.matches(':focus')) input.dispatchEvent(new Event('input', { bubbles: true }))
   else input.focus()
 }
@@ -103,6 +111,19 @@ function readDraft(root: HTMLElement): PersonGroupFieldDraft {
   }
 }
 
+function fieldsChanged(): boolean {
+  const baseline = fieldBaseline.value
+  if (!editing.value || !rootEl.value || !baseline) return false
+  const current = readDraft(rootEl.value)
+  return current.name !== baseline.name.trim() || current.description !== baseline.description ||
+    current.parent_id !== baseline.parent_id ||
+    (!current.parent_id && current.parent_name.trim() !== baseline.parent_name.trim())
+}
+
+const leave = useDetailEditLeave('personGroupEditing', fieldsChanged,
+  () => t('personGroups.detail.discardEdits', { name: group.value?.name ?? '' }))
+const syncLeave = leave.sync
+
 function viewStill(groupId: string, session: number): boolean {
   return group.value?.id === groupId && (intents?.editSession() ?? 0) === session && props.projection.editing
 }
@@ -119,6 +140,16 @@ async function onSave(): Promise<void> {
   if (!root || !current || !baseline || !intents) return
   const session = intents.editSession()
   const draft = readDraft(root)
+  nameMissing.value = !draft.name
+  if (nameMissing.value) {
+    status.value = null
+    await nextTick()
+    if (!viewStill(current.id, session)) return
+    const name = root.querySelector<HTMLInputElement>('#gd-name')
+    name?.focus({ preventScroll: true })
+    name?.closest('.prks-field')?.scrollIntoView?.({ block: 'center' })
+    return
+  }
   await withBusy('save', async () => {
     status.value = null
     const result = await intents.save(current.id, draft, baseline, session)
@@ -179,6 +210,8 @@ watch([() => group.value?.id, () => group.value?.members.length], ([id], [previo
 
 async function onToggleMembers(): Promise<void> {
   const opening = !membersEditing.value
+  // Opening members ends the group edit.
+  if (opening && leave.dirty() && !(await leave.confirmDiscard())) return
   intents?.toggleMembers()
   if (opening) {
     await nextTick()
@@ -218,6 +251,7 @@ function stampEditor(): void {
     const remove = editor.querySelector('#gd-delete-btn')
     if (remove instanceof HTMLButtonElement) remove.onclick = () => { void onDelete() }
   }
+  syncLeave()
   intents?.bindChrome()
 }
 
@@ -268,13 +302,14 @@ onUpdated(stampEditor)
         :class="{ 'is-group-members-editing': membersEditing }"
       >
         <div class="doc-content">
-          <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit" @focusin="revealAboveStickyActions">
+          <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit" @input="syncLeave" @change="syncLeave" @focusin="revealAboveStickyActions">
             <h3 class="group-sidebar__title">{{ t('personGroups.detail.edit') }}</h3>
             <div class="form-pane group-sidebar-form">
               <section class="group-sidebar-form__section">
                 <h4>{{ t('personGroups.detail.identity') }}</h4>
-                <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="gd-name">
-                  <input id="gd-name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+                <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="gd-name"
+                  :error="nameMissing ? t('personGroups.save.nameRequired') : null">
+                  <input id="gd-name" type="text" aria-required="true" :aria-invalid="nameMissing || undefined" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @input="onNameInput" />
                 </PrksField>
               </section>
               <section class="group-sidebar-form__section">

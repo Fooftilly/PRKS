@@ -60,6 +60,8 @@
     "noWorks": "This person is not linked to any files.",
     "unlink": "Remove link to {{title}} ({{role}})",
     "lastNameRequired": "Last name is required.",
+    "birthInvalid": "Enter a valid birth date.",
+    "deathInvalid": "Enter a valid date of death.",
     "couldNotSave": "Could not save this profile.",
     "born": "Born {{date}}",
     "died": "Died {{date}}"

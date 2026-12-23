@@ -7,6 +7,7 @@ import ProcessingQueueRoute from './ProcessingQueueRoute.vue'
 import { ProcessingQueue, type ProcessingQueueApi } from './queue'
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   document.body.innerHTML = ''
 })
 
@@ -35,6 +36,89 @@ function fields(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('Processing queue page', () => {
+  it('selects and clears idle cards while another card is saving', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: [processingItemRow({ id: 'a' }), processingItemRow({ id: 'b' })], nextCursor: null,
+    })
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    queue.state.busy.set('a', 'save')
+    await flushPromises()
+    const selectAll = wrapper.get('[data-processing-select-all]')
+    expect(selectAll.attributes('disabled')).toBeUndefined()
+    await selectAll.setValue(true)
+    expect([...queue.state.selected]).toEqual(['b'])
+    await selectAll.setValue(false)
+    expect(queue.state.selected.size).toBe(0)
+    wrapper.unmount()
+  })
+
+  it('names the queued PDF and preserves the unsaved draft on cancel', async () => {
+    const { api } = deferredImports()
+    const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    vi.stubGlobal('prksConfirmDestructive', confirm)
+    const wrapper = mount(ProcessingQueueRoute, {
+      props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] },
+    })
+    await flushPromises()
+    const title = wrapper.get<HTMLInputElement>('[data-field="title"]')
+    await title.setValue('Revised')
+    const remove = wrapper.get('[data-processing-remove]')
+    await remove.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledWith({
+      title: 'Delete “a.pdf”?',
+      message: 'This permanently deletes the queued PDF and its draft, including your unsaved edits.',
+      confirmLabel: 'Delete queued PDF',
+    })
+    expect(api.remove).not.toHaveBeenCalled()
+    expect(title.element.value).toBe('Revised')
+    await remove.trigger('click')
+    await flushPromises()
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith('a')
+    wrapper.unmount()
+  })
+
+  it('removes the reviewed file when a refresh replaces its row during the confirmation', async () => {
+    const { api } = deferredImports()
+    let answer: (yes: boolean) => void = () => {}
+    vi.stubGlobal('prksConfirmDestructive', () => new Promise<boolean>((resolve) => { answer = resolve }))
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    await wrapper.get('[data-processing-remove]').trigger('click')
+    queue.state.items.splice(0, 1, { ...queue.state.items[0]!, revision: queue.state.items[0]!.revision + 1 })
+    await flushPromises()
+    answer(true)
+    await flushPromises()
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith('a')
+    wrapper.unmount()
+  })
+
+  it('closes a hidden preview without dropping edits', async () => {
+    const { api } = deferredImports()
+    const destroy = vi.fn()
+    vi.stubGlobal('prksMountPdfPreview', async () => ({ destroy }))
+    vi.mocked(api.list).mockResolvedValue({
+      items: [processingItemRow({ id: 'a' }), processingItemRow({ id: 'b' })], nextCursor: null,
+    })
+    const wrapper = mount(ProcessingQueueRoute, {
+      props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] },
+    })
+    await flushPromises()
+    const title = wrapper.get<HTMLInputElement>('[data-field="title"]')
+    await title.setValue('Revised')
+    await wrapper.get('[data-processing-preview]').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.processing-review__row button')[1]!.trigger('click')
+    await flushPromises()
+    expect(destroy).toHaveBeenCalledOnce()
+    expect(title.element.value).toBe('Revised')
+    wrapper.unmount()
+  })
+
   it('steps through drafts independently of selection and keeps the next file after removal', async () => {
     const { api } = deferredImports()
     vi.mocked(api.list).mockResolvedValue({
@@ -124,16 +208,17 @@ describe('Processing queue page', () => {
       await view.get('[data-processing-import-selected]').trigger('click')
       const back = view.get<HTMLButtonElement>('[data-processing-previous]').element
       const next = view.get<HTMLButtonElement>('[data-processing-next]').element
-      const selectAll = view.get<HTMLInputElement>('[data-processing-select-all]').element
+      const upload = view.get<HTMLButtonElement>('[data-processing-upload]').element
+      expect(view.get<HTMLInputElement>('[data-processing-select-all]').element.disabled).toBe(true)
       next.focus()
       next.click()
       await flushPromises()
       expect(view.get('[aria-current="true"]').text()).toContain('b.pdf')
-      if (!focusNext) selectAll.focus()
+      if (!focusNext) upload.focus()
       finish()
       await flushPromises()
       expect(next.disabled).toBe(true)
-      expect(document.activeElement).toBe(focusNext ? back : selectAll)
+      expect(document.activeElement).toBe(focusNext ? back : upload)
       view.unmount()
     }
   })
@@ -306,7 +391,7 @@ describe('Processing queue page', () => {
       expect(wrapper.get('[data-processing-upload]').attributes('title')).toBe('Upload PDFs')
       expect(wrapper.get('[data-processing-preview]').attributes('title')).toBe('Preview')
       expect(wrapper.get('[data-processing-save]').attributes('title')).toBe('Save draft')
-      expect(wrapper.get('[data-processing-remove]').attributes('title')).toBe('Remove')
+      expect(wrapper.get('[data-processing-remove]').attributes('title')).toBe('Delete')
       expect(fields(wrapper)).toHaveLength(7)
       // Each draft control is a shared PrksField, named by its label.
       for (const field of fields(wrapper)) {
@@ -323,6 +408,13 @@ describe('Processing queue page', () => {
         await wrapper.find('[data-processing-import-selected]').trigger('click')
       }
       await flushPromises()
+      expect(wrapper.get('[data-processing-import]').attributes('aria-busy')).toBe('true')
+      expect(wrapper.get('[data-processing-save]').attributes('aria-busy')).toBeUndefined()
+      expect(wrapper.get('[data-processing-remove]').attributes('aria-busy')).toBeUndefined()
+      if (mode !== 'single') {
+        expect(wrapper.get('[data-processing-import-selected]').text()).toBe('Importing…')
+        expect(wrapper.get('[data-processing-select-all]').attributes('disabled')).toBeDefined()
+      }
       // Sent, not answered: no edit can be typed that the import would discard.
       expect(fields(wrapper).every((field) => field.attributes('disabled') !== undefined)).toBe(true)
 

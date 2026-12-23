@@ -35,3 +35,25 @@ export function filterNames<Row extends IndexedName>(rows: readonly Row[], query
   }
   return { needle, matches }
 }
+
+/** Only aliases identify the same record. A playlist description, for example,
+ * should never win an exact-name shortcut. Keep ties in the directory's order. */
+export function directoryMatches<Row extends IndexedName>(rows: readonly Row[], query: string, excludeId?: string) {
+  const { needle, matches } = filterNames(rows, query, excludeId)
+  if (!needle) return { needle, matches, target: undefined }
+
+  const tiers: (typeof matches)[] = [[], [], []]
+  for (const match of matches) {
+    const { row } = match
+    const name = nameRank(row.nameKey, needle)
+    const aliasRanks = row.aliasKeys.map(key => nameRank(key, needle))
+    const alias = Math.min(3, ...aliasRanks)
+    if (name <= alias) tiers[name].push({ row })
+    else if (alias < 2) tiers[alias].push({ row, matchedAlias: row.aliases[aliasRanks.indexOf(alias)] })
+    else tiers[2].push(match)
+  }
+
+  const [exact] = tiers
+  const target = exact.length === 1 ? exact[0].row : matches.length === 1 ? matches[0].row : undefined
+  return { needle, matches: tiers.flat(), target }
+}

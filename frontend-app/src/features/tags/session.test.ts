@@ -161,6 +161,60 @@ describe('Tags route bridge', () => {
     expect(el.querySelectorAll('[data-tag-nav]')).toHaveLength(2)
   })
 
+  it('prioritizes whole aliases, leaving ambiguous prefixes and exact ties to the user', async () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const el = host()
+    const partial = { ...BETA, id: 't3', name: 'Annual Latin notes', aliases: [] }
+    const prefix = { ...BETA, id: 't4', name: 'Latin texts', aliases: [] }
+    const tags = [partial, prefix, ALPHA]
+    presentTags({ owner: owner(), host: el, tags, generation: 1 })
+    const input = filterBy(el, 'lat')
+    const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await nextTick()
+    expect(el.querySelector('[data-tag-nav]')?.textContent).toContain('Latin texts')
+    expect(el.querySelector('[data-name-target]')).toBeNull()
+    enter()
+    expect(navigate).not.toHaveBeenCalled()
+    filterBy(el, 'LATIN')
+    await nextTick()
+    expect(el.querySelector('[data-tag-nav]')?.textContent).toContain('Alpha')
+    expect(el.querySelector('[data-name-target]')?.textContent).toContain('Latin')
+    enter()
+    expect(navigate).toHaveBeenCalledTimes(1)
+
+    const other = host()
+    presentTags({ owner: owner(), host: other, tags: [...tags, { ...BETA, name: 'Latin' }], generation: 2 })
+    const tied = filterBy(other, 'latin')
+    await nextTick()
+    expect(other.querySelector('[data-name-target]')).toBeNull()
+    tied.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(navigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires an explicit merge choice until the alias matches exactly', async () => {
+    const el = host()
+    const merge = vi.fn()
+    window.prksTagsMerge = merge
+    const partial = { ...BETA, id: 't3', name: 'Annual Latin notes', aliases: [] }
+    presentTags({ owner: owner(), host: el, tags: [partial, ALPHA, BETA], generation: 1 })
+    el.querySelector<HTMLButtonElement>('[data-tag-merge="t2"]')!.click()
+    await nextTick()
+    const input = filterBy(el, 'lat', '#tags-page-merge-filter')
+    await nextTick()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await nextTick()
+    expect(el.querySelectorAll('[data-tag-merge-pick]')).toHaveLength(2)
+    expect(el.querySelector('#tags-page-merge-confirm-text')).toBeNull()
+    filterBy(el, 'latin', '#tags-page-merge-filter')
+    await nextTick()
+    expect(el.querySelector('[data-tag-merge-pick]')?.getAttribute('data-tag-merge-pick')).toBe('t1')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await nextTick()
+    expect(document.activeElement).toBe(el.querySelector('#tags-page-merge-confirm-text'))
+    expect(merge).not.toHaveBeenCalled()
+  })
+
   it('preserves a filter through alias refresh and resets it on a new route generation', async () => {
     const pane = owner()
     const el = host()

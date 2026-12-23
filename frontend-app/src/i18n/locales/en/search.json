@@ -18,6 +18,7 @@
   "search": "Search",
   "result_one": "result",
   "result_other": "results",
+  "tryAll": "Search all fields for “{{q}}”",
   "noResults": "No results found matching your query.",
   "noTaggedFiles": "No files have this tag yet.",
   "title": {

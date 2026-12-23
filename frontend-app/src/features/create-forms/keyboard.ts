@@ -1,3 +1,5 @@
+import { nextTick } from 'vue'
+
 /**
  * Keyboard completion for the create forms (#603, #589).
  *
@@ -44,6 +46,17 @@ export function focusField(id: string): void {
   } catch {
     el.focus()
   }
+}
+
+/** Wait for the error and its description before focusing the field.
+ * Scroll the label and message into the dialog's visible area together. */
+export async function focusInvalidField(id: string): Promise<void> {
+  await nextTick()
+  const field = document.getElementById(id)
+  if (!field || field.closest('.modal.hidden')) return
+  focusField(id)
+  const target = field.closest('.prks-field') ?? field
+  target.scrollIntoView?.({ block: 'center', inline: 'nearest' })
 }
 
 /**

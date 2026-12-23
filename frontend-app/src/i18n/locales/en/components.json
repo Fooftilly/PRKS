@@ -24,6 +24,7 @@
     "unavailable": "Not available offline"
   },
   "workCard": {
+    "filter": "Filter these files…",
     "untitled": "Untitled",
     "previewOffline": "Preview not available offline",
     "noVideoPreview": "No video preview",

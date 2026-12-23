@@ -38,6 +38,7 @@
     "createRow": "Create group \"{{name}}\"",
     "save": "Create group",
     "creating": "Creating…",
+    "name": "Name (required)",
     "nameRequired": "Group name is required.",
     "parentNotPicked": "Pick a parent group from the list, or clear this field.",
     "createFailed": "Could not create group."
@@ -60,8 +61,8 @@
   "person": {
     "linksSummary": "Portrait and reference links",
     "saveFailed": "Could not save this person locally. Please retry.",
-    "birthInvalid": "Birth:\n{{help}}",
-    "deathInvalid": "Date of death:\n{{help}}",
+    "birthInvalid": "Enter a valid birth date.",
+    "deathInvalid": "Enter a valid date of death.",
     "lastNameRequired": "Last name is required.",
     "firstName": "First name",
     "lastName": "Last name (required)",

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useCopyFeedback } from '../copy-feedback'
 import PrksButton from '../../components/PrksButton.vue'
 import { t } from '../../i18n'
 import { excerpt } from './model'
@@ -29,30 +30,11 @@ const fullHit = computed(() => {
 })
 const truncatedHit = computed(() => hit.value && hit.value.before + hit.value.text + hit.value.after !== props.quote)
 const expanded = ref(false)
-const copied = ref<boolean | null>(null)
-let timer: number | undefined
-let attempt = 0
+const { copyText, message: copyMessage } = useCopyFeedback()
 
-async function copyQuote(): Promise<void> {
-  const current = ++attempt
-  window.clearTimeout(timer)
-  copied.value = null
-  try {
-    if (!window.prksCopyTextToClipboard) throw new Error('clipboard unavailable')
-    await window.prksCopyTextToClipboard(props.quote)
-    if (current !== attempt) return
-    copied.value = true
-  } catch {
-    if (current !== attempt) return
-    copied.value = false
-  }
-  timer = window.setTimeout(() => { copied.value = null }, 3000)
+function copyQuote(): Promise<void> {
+  return copyText('quote', props.quote)
 }
-
-onBeforeUnmount(() => {
-  attempt++
-  window.clearTimeout(timer)
-})
 </script>
 
 <template>
@@ -79,9 +61,7 @@ onBeforeUnmount(() => {
       <template v-if="hit">{{ hit.before }}<mark>{{ hit.text }}</mark>{{ hit.after }}</template>
       <template v-else>{{ preview }}</template>
     </blockquote>
-    <span aria-live="polite" class="meta-row">{{
-      copied === null ? '' : copied ? t('common.status.copied') : t('common.status.copyFailed')
-    }}</span>
+    <span aria-live="polite" class="meta-row">{{ copyMessage }}</span>
   </div>
 </template>
 

@@ -6,6 +6,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import type { KeptFilter } from '../../route-surface/kept-filter'
 import SearchResultsCollection from '../search/SearchResultsCollection.vue'
 import type { SavedViewIntents } from './intents'
 import { savedViewSummary, type SavedViewDetailProjection } from './projection'
@@ -13,6 +14,7 @@ import { savedViewSummary, type SavedViewDetailProjection } from './projection'
 const props = defineProps<{
   projection: SavedViewDetailProjection
   intents: SavedViewIntents
+  kept?: KeptFilter
 }>()
 
 const { actionBusy, withBusy } = usePendingAction()
@@ -83,7 +85,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <PrksInlineMessage v-if="deleteError()" tone="error" status data-sv-delete-error>
       {{ deleteError() }}
     </PrksInlineMessage>
-    <SearchResultsCollection :projection="projection.results" />
+    <SearchResultsCollection :projection="projection.results" :filter-scope="view.id" :kept="kept" />
   </div>
   <div v-else-if="projection.availability === 'error'" data-prks-saved-view-load-error>
     <div class="prks-page-header page-header">
