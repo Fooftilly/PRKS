@@ -64,14 +64,18 @@ function check(save: NoteSave): NoteSave {
   return save
 }
 
-/** The durable queue replaces a lone surrogate with U+FFFD, so the session does too: both hold one text. */
+/**
+ * The text an edit or a save holds: the Work note queue replaces a lone
+ * surrogate with U+FFFD too. Loaded text stays as it is, because a refused
+ * row is recognised by its exact text.
+ */
 export function noteText(text: string): string {
   return String(text).replace(/\p{Surrogate}/gu, '\ufffd')
 }
 
 export function createNoteSave(text: string): NoteSave {
   return {
-    text: noteText(text),
+    text: String(text),
     state: 'committed',
     editGeneration: 0,
     latestSaveToken: 0,

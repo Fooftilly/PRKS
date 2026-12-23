@@ -702,6 +702,27 @@ describe('Work Reminders sequences', () => {
     checkClaims(w, 'remount over a stale overlay')
   })
 
+  it('#2071 shows a refused surrogate reminder as refused, and the server note after its discard', async () => {
+    ctx = await openWork()
+    sync.foreign(OPERATION, WORK, 'call back \ud83d')
+    const refused = liveRows().at(-1)!
+    refused.status = 'conflict'
+    Object.assign(refused, { server_result: { code: 'INVALID_ENVELOPE' } })
+    ctx!.beginRoute({ name: 'work', params: { workId: WORK } })
+    ctx!.setEntity('work', work(WORK))
+    bindField(ctx!, WORK)
+    await settle()
+    expect(observe().status).toMatch(/^Not saved: the server refused/)
+
+    const rows = sync.rows()
+    rows.splice(rows.indexOf(refused), 1)
+    ;(win.prksWorkPrivateNoteConflictDiscarded as (op: NoteRow) => void)(refused)
+    sync.changed()
+    await settle()
+    while (heldReads.length) await EVENTS.read.run({ typed: SAVED, conflicted: false, review: [], words: 0, trace: [] })
+    expect(observe().field).toBe(SAVED)
+  })
+
   // #1583: a field bound again on unsaved text arms the ordinary save.
   it('#1583 arms the save of an unsaved edit after a same-Work refresh', () =>
     runOrder(fixed(['edit', 'owner-replaced'])))

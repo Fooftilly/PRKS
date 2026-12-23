@@ -2017,7 +2017,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
          * not a newer save has since taken over the session's status. */
         if (saved && saved.code === 'saved' && token > (transient.ownQueuedToken || 0)) {
             transient.ownQueuedToken = token;
-            transient.ownQueuedText = content;
+            transient.ownQueuedText = window.prksNoteSave.noteText(content);
             transient.ownQueuedBase = usedBase;
             prksResearchRecoveryQueued(transient, saved.opId, savedGeneration, content, usedBase);
         }
