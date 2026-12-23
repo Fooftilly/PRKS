@@ -152,6 +152,7 @@ describe('Research Projects session', () => {
       }],
     }
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    vi.stubGlobal('prksIcon', (name: string) => `<svg data-icon="${name}"></svg>`)
     const el = host()
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
     await flush()
@@ -160,7 +161,9 @@ describe('Research Projects session', () => {
     expect(row.querySelector('.prks-project-link__title')?.textContent).toBe('Unnamed person')
     expect(row.querySelector('.prks-project-link__kind')).toBeNull()
     expect(row.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Unnamed person')
-    expect(row.querySelector('[data-prks-role="project-link-remove"]')?.getAttribute('title')).toBe('Remove link')
+    const remove = row.querySelector('[data-prks-role="project-link-remove"]')!
+    expect(remove.getAttribute('title')).toBe('Remove link')
+    expect(remove.querySelector('[data-icon]')?.getAttribute('data-icon')).toBe('x')
   })
 
   it('tells why a title or question of spaces only is not saved', async () => {
@@ -651,6 +654,8 @@ describe('Research Projects session', () => {
     const opens = el.querySelectorAll<HTMLButtonElement>('[data-prks-role="project-link-show-page"]')
     expect(opens).toHaveLength(1)
     expect(opens[0].closest('[data-prks-project-link]')?.getAttribute('data-prks-project-link')).toBe('RL-PS-1')
+    expect(opens[0].textContent?.trim()).toBe('Go to page')
+    expect(opens[0].classList).not.toContain('prks-btn--compact')
     opens[0].click()
     expect(window.prksOpenPassagePage).toHaveBeenCalledWith('W-7', 'AS-1', 4, { source_sha256: 'hash-1' })
   })

@@ -5,6 +5,7 @@ import { dialogsClosed } from '../../modal/dialogs'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
 import SettingsAccountSessions from './SettingsAccountSessions.vue'
+import { settingsPanelHost } from './test-support/panel'
 
 const CURRENT = 'the current long passphrase'
 const ROWS = [
@@ -39,10 +40,11 @@ function ends(fetchMock: ReturnType<typeof vi.fn>): unknown[] {
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
 }
 
-async function mountPanel(): Promise<VueWrapper> {
+async function mountPanel(attach = false): Promise<VueWrapper> {
   activateSettingsCategory('account')
   const wrapper = mount(SettingsAccountSessions, {
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+    ...(attach ? { attachTo: settingsPanelHost() } : {}),
   })
   mounted.push(wrapper)
   await flushPromises()
@@ -80,6 +82,25 @@ describe('SettingsAccountSessions', () => {
       expect(wrapper.find('#prks-account-end-others').exists()).toBe(true)
     }
     expect(ends(fetchMock)).toEqual([])
+  })
+
+  it('moves focus from a Retry that loaded the list into the list, not to Sign out', async () => {
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      reads += 1
+      const ok = reads > 1
+      return new Response(JSON.stringify(ok ? { sessions: ROWS } : { error: 'unavailable' }), {
+        status: ok ? 200 : 503, headers: { 'Content-Type': 'application/json' },
+      })
+    }))
+    const wrapper = await mountPanel(true)
+    await vi.waitFor(() => expect(wrapper.find('.prks-inline-message--error').exists()).toBe(true))
+    const retry = wrapper.findAll('button').find(button => button.text() === 'Try again')!
+    ;(retry.element as HTMLButtonElement).focus()
+    await retry.trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('#prks-account-sessions').exists()).toBe(true))
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('prks-account-end-bbbb')
   })
 
   it('lists the sessions and marks this browser', async () => {

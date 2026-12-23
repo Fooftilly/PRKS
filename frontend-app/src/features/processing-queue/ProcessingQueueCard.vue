@@ -327,11 +327,11 @@ watch(draft, () => {
           @click="togglePreview"
         />
         <PrksButton variant="quiet-danger" :icon="action === 'remove' ? 'clock' : 'trash'"
-          :compact-label="action === 'remove' ? t('common.status.removing') : t('common.action.remove')"
+          :compact-label="action === 'remove' ? t('common.status.deleting') : t('common.action.delete')"
           :disabled="busy" :busy="action === 'remove'" data-processing-remove @click="emit('remove')" />
       </div>
       <p class="meta-row" role="status" data-processing-save-status>
-        <template v-if="action === 'remove'">{{ t('common.status.removing') }}</template>
+        <template v-if="action === 'remove'">{{ t('common.status.deleting') }}</template>
         <template v-else-if="saveStatus === 'saving'">{{ t('processing.card.saving') }}</template>
         <template v-else-if="dirty">{{ t('processing.card.unsaved') }}</template>
         <template v-else-if="saveStatus === 'saved'">{{ t('processing.card.saved') }}</template>

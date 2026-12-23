@@ -30,14 +30,14 @@ describe('local file filters', () => {
     expect(view.findAll(card).filter(item => item.isVisible()).map(item => item.text())).toEqual([
       expect.stringContaining('Marsh habitats'),
     ])
-    expect(view.get('.prks-collection-filter__count').text()).toBe('1 / 3')
+    const status = view.get('.prks-collection-filter .prks-scope-line[role="status"]').element
+    expect(status.textContent).toBe('1 of 3 matching')
     await input.setValue('unknown')
     expect(view.text()).toContain('No files match your search.')
-    const status = view.get('.prks-collection-filter [role="status"]').element
-    expect(status.textContent).toBe('No files match your search.')
+    expect(status.textContent).toBe('0 of 3 matching')
     await input.setValue('marsh')
     expect(view.get('.prks-collection-filter [role="status"]').element).toBe(status)
-    expect(status.textContent).not.toBe('')
+    expect(status.textContent).toBe('2 of 3 matching')
     await input.trigger('keydown', { key: 'Escape' })
     expect(status.textContent).toBe('')
     expect(view.get(card).element).toBe(first.element)

@@ -1799,6 +1799,11 @@ export interface MessageParams {
   'processing.queue.added': never
   'processing.queue.alreadyQueued': never
   'processing.queue.andMore': never
+  'processing.queue.deleteConfirm': never
+  'processing.queue.deleteDirty': never
+  'processing.queue.deleteFailed': never
+  'processing.queue.deleteMessage': never
+  'processing.queue.deleteTitle': { file: string | number }
   'processing.queue.drop': never
   'processing.queue.empty': never
   'processing.queue.importFailed': never
@@ -1815,11 +1820,6 @@ export interface MessageParams {
   'processing.queue.pickerLabel': never
   'processing.queue.position': { current: string | number; total: string | number }
   'processing.queue.previous': never
-  'processing.queue.removeConfirm': never
-  'processing.queue.removeDirty': never
-  'processing.queue.removeFailed': never
-  'processing.queue.removeMessage': never
-  'processing.queue.removeTitle': { file: string | number }
   'processing.queue.sameFileAs': never
   'processing.queue.saveFailed': never
   'processing.queue.selectAll': never

@@ -249,13 +249,17 @@ describe('Search route bridge', () => {
     expect(el.querySelector('[data-search-clear]')).toBeNull()
     const reset = el.querySelector<HTMLButtonElement>('[data-search-reset]')!
     expect(reset.textContent).toContain('Reset draft')
+    expect(reset.classList.contains('prks-btn--compact')).toBe(false)
     reset.click()
     await nextTick()
     expect(author.value).toBe('Jacobs')
     expect(chip('q')!.disabled).toBe(false)
 
     navigate.mockClear()
-    el.querySelector<HTMLButtonElement>('[data-search-clear]')!.click()
+    const clear = el.querySelector<HTMLButtonElement>('[data-search-clear]')!
+    expect(clear.textContent).toContain('Clear all')
+    expect(clear.classList.contains('prks-btn--compact')).toBe(false)
+    clear.click()
     expect(navigate).toHaveBeenCalledWith('#/search', { tabId: 'main' })
   })
 
