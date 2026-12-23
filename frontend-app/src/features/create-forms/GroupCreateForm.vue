@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import ParentOptionLabel from './ParentOptionLabel.vue'
+import { parentOptions, type ParentOption } from './parent-options'
+import { nameFilterKey } from '../name-filter'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -24,20 +28,16 @@ interface GroupRow {
 
 interface GroupWindow {
   prksEnsureAllGroupsCache?: () => Promise<GroupRow[] | null>
-  prksGroupRowLabel?: (group: GroupRow, all: GroupRow[]) => string
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
 }
 
-interface ParentRow {
-  id: string
-  label: string
-  /** The explicit `Create group "…"` row: its label is the new parent's name. */
-  create?: boolean
-}
+type ParentRow = (ParentOption<GroupRow> & { create?: false }) | { create: true; name: string }
 
-
+const loading = ref(false)
+let catalogueEpoch = 0
 const groupBusy = ref(false)
 const parentRows = ref<ParentRow[]>([])
+const parentPath = ref('')
 const parentError = ref<string | null>(null)
 const nameError = ref<string | null>(null)
 const descriptionError = ref<string | null>(null)
@@ -53,25 +53,11 @@ function runtime(): GroupWindow {
   return window as unknown as GroupWindow
 }
 
-function rowLabel(group: GroupRow): string {
-  const label = runtime().prksGroupRowLabel
-  if (typeof label === 'function') return label(group, groups)
-  return String(group.name || '')
-}
-
 function renderParents(): void {
-  const query = fieldValue('group-parent-search').trim().toLowerCase()
-  const filtered = groups.filter((group) => {
-    const label = rowLabel(group).toLowerCase()
-    return !query || label.includes(query) || String(group.name || '').toLowerCase().includes(query)
-  })
   const typed = fieldValue('group-parent-search').trim()
-  const rows: ParentRow[] = filtered.slice(0, 80).map((group) => ({
-    id: String(group.id || ''),
-    label: rowLabel(group),
-  }))
-  const exact = groups.some((group) => String(group.name || '').trim().toLowerCase() === query)
-  if (typed && !exact) rows.unshift({ id: '', label: typed, create: true })
+  const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''), { pickedId: fieldValue('group-parent-id') })
+  const exact = !!typed && !!rows[0] && nameFilterKey(rows[0].name) === nameFilterKey(typed)
+  if (typed && !exact && !loading.value) rows.unshift({ name: typed, create: true })
   parentRows.value = rows
   showParent()
   markComboboxRendered('group-parent-search', nextTick())
@@ -92,9 +78,28 @@ function bindParentKeys(): void {
 }
 
 onMounted(bindParentKeys)
-onBeforeUnmount(cancelBlurCollapse)
+onBeforeUnmount(() => {
+  catalogueEpoch += 1
+  cancelBlurCollapse()
+})
 
-async function prepare(): Promise<void> {
+async function loadGroups(): Promise<void> {
+  const epoch = ++catalogueEpoch
+  loading.value = true
+  try {
+    const rows = await runtime().prksEnsureAllGroupsCache?.()
+    if (epoch === catalogueEpoch && Array.isArray(rows)) groups = rows
+  } catch {
+    // Keep the last known groups available when a refresh fails.
+  } finally {
+    if (epoch === catalogueEpoch) {
+      loading.value = false
+      if (parentOpen.value && blurTimer == null) renderParents()
+    }
+  }
+}
+
+function prepare(): void {
   setFieldValue('group-parent-search', '')
   setFieldValue('group-parent-id', '')
   parentCreateName = ''
@@ -103,33 +108,26 @@ async function prepare(): Promise<void> {
   // New opening: allow a fresh Create. An older in-flight save keeps its own
   // opening token and must not clear this busy flag when it settles.
   groupBusy.value = false
-  try {
-    const rows = await runtime().prksEnsureAllGroupsCache?.()
-    groups = Array.isArray(rows) ? rows : []
-  } catch {
-    groups = []
-  }
+  groups = []
+  void loadGroups()
 }
 
 function onParentFocus(): void {
   cancelBlurCollapse()
   bindParentKeys()
-  const load = runtime().prksEnsureAllGroupsCache?.()
-  if (!load) {
-    renderParents()
-    return
-  }
-  // A failed catalogue read still shows the list, from the groups already known.
-  void load.then(
-    (rows) => {
-      if (Array.isArray(rows)) groups = rows
-      renderParents()
-    },
-    () => renderParents(),
-  )
+  if (!loading.value) void loadGroups()
+  renderParents()
+}
+
+function clearParent(): void {
+  cancelBlurCollapse()
+  setFieldValue('group-parent-search', '')
+  focusField('group-parent-search')
+  onParentInput()
 }
 
 function onParentInput(): void {
+  parentPath.value = ''
   setFieldValue('group-parent-id', '')
   parentCreateName = ''
   parentError.value = null
@@ -156,9 +154,10 @@ function onParentBlur(): void {
 }
 
 function pickParent(row: ParentRow): void {
-  setFieldValue('group-parent-id', row.id)
-  setFieldValue('group-parent-search', row.label)
-  parentCreateName = row.create ? row.label : ''
+  setFieldValue('group-parent-id', row.create ? '' : String(row.item.id || ''))
+  setFieldValue('group-parent-search', row.name)
+  parentPath.value = row.create ? '' : row.path
+  parentCreateName = row.create ? row.name : ''
   parentError.value = null
   hideParentNow()
 }
@@ -233,6 +232,9 @@ function focusInitial(): void {
 
 /** A closed dialog drops its draft, so the next New Group starts blank (#373). */
 function resetFields(): void {
+  parentPath.value = ''
+  catalogueEpoch += 1
+  cancelBlurCollapse()
   setFieldValue('group-name', '')
   setFieldValue('group-description', '')
   setFieldValue('group-parent-search', '')
@@ -255,9 +257,7 @@ function closeParentList(): boolean {
 // The groups catalogue loads in the background: the dialog is usable at once,
 // and the parent list fills when it arrives.
 useDialogLifecycle({
-  opened: () => {
-    void prepare()
-  },
+  opened: prepare,
   focusInitial,
   closed: resetFields,
   dismissInnerLayer: closeParentList,
@@ -283,6 +283,7 @@ useDialogLifecycle({
       :label="t('createForms.group.parent')"
       for-id="group-parent-search"
       :help="t('createForms.group.parentHelp')"
+      :also-described-by="parentPath ? 'group-parent-place' : undefined"
       :error="parentError"
     >
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
@@ -299,9 +300,18 @@ useDialogLifecycle({
             :aria-describedby="describedBy"
             :aria-invalid="parentError ? 'true' : undefined"
             @focus="onParentFocus"
+            @click="!parentOpen && onParentFocus()"
             @input="onParentInput"
             @blur="onParentBlur"
           >
+          <PrksButton
+            class="prks-parent-clear"
+            variant="ghost"
+            icon="x"
+            :compact-label="t('createForms.group.clearParent')"
+            @mousedown.prevent
+            @click="clearParent"
+          />
         </div>
         <input id="group-parent-id" type="hidden">
         <div
@@ -309,16 +319,23 @@ useDialogLifecycle({
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: parentHidden, 'is-open': parentOpen }"
         >
-          <div v-if="parentRows.length === 0" class="result-item no-results">{{ t('createForms.group.noResults') }}</div>
+          <div v-if="parentRows.length === 0" class="result-item no-results">{{ loading ? t('common.status.loading') : t('createForms.group.noResults') }}</div>
           <div
             v-for="row in parentRows"
-            :key="row.create ? `create:${row.label}` : row.id"
+            :key="row.create ? `create:${row.name}` : row.item.id"
             class="result-item"
             :class="{ 'result-item--create': row.create }"
             @mousedown.left.prevent="pickParent(row)"
-          >{{ row.create ? t('createForms.group.createRow', { name: row.label }) : row.label }}</div>
+          >
+            <span v-if="row.create" class="prks-parent-option">
+              <PrksIcon name="plus" size="nav" />
+              <span>{{ t('createForms.group.createRow', { name: row.name }) }}</span>
+            </span>
+            <ParentOptionLabel v-else :name="row.name" :path="row.path" icon="users" />
+          </div>
         </div>
       </div>
+      <p v-if="parentPath" id="group-parent-place" class="prks-field__help">{{ t('createForms.parent.place', { path: parentPath }) }}</p>
     </PrksField>
     <PrksField
       v-slot="{ labelledBy, describedBy }"

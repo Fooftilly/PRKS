@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
+import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import localStoreSource from '../../../../frontend/js/local-store.js?raw'
 import { CREATE_FORM_MODAL_IDS } from './types'
@@ -30,7 +31,6 @@ interface StubWindow {
   prksTakePersonIndexCreateTabId?: () => string
   syncPersonAliasesFromNames?: () => void
   prksEnsureAllGroupsCache?: () => Promise<Array<{ id: string; name: string }>>
-  prksGroupRowLabel?: (group: { name?: string }, all: unknown[]) => string
   prksResolvePersonGroupParent?: (parentId: string, parentName: string, selfId: null) => Promise<string>
   prksCreatePersonGroupDurably?: (body: { name: string }) => Promise<{ entity_id?: string }>
   prksTakePersonGroupCreateNavigation?: () => { mode: string; tabId?: string }
@@ -82,7 +82,6 @@ describe('create form host', () => {
     delete w.prksTakePersonIndexCreateTabId
     delete w.syncPersonAliasesFromNames
     delete w.prksEnsureAllGroupsCache
-    delete w.prksGroupRowLabel
     delete w.prksResolvePersonGroupParent
     delete w.prksCreatePersonGroupDurably
     delete w.prksTakePersonGroupCreateNavigation
