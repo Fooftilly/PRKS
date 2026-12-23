@@ -159,6 +159,27 @@ class JudgeTests(unittest.TestCase):
                 self.assertEqual(verdict.state, "failure")
                 self.assertIn(".github/workflows/", verdict.description)
 
+    def test_the_codeql_scope_relates_to_every_change(self):
+        for scope in fresh.CODEQL_SCOPE:
+            for other in ("frontend/css/style.css", "frontend/icon.svg", "scripts/x.py"):
+                for theirs, ours in (([scope], [other]), ([other], [scope])):
+                    with self.subTest(theirs=theirs, ours=ours):
+                        verdict = _judge(theirs, ours)
+                        self.assertEqual(verdict.state, "failure")
+                        self.assertIn(scope, verdict.description)
+
+    def test_the_codeql_scope_names_the_classifier_and_its_imports(self):
+        entry = "scripts/ci/codeql_scope.py"
+        found, new = {entry}, [entry]
+        while new:
+            path = new.pop()
+            text = (ROOT / path).read_text(encoding="utf-8")
+            reached = fresh.imports(path, text, lambda name: (ROOT / name).is_file()) - found
+            found |= reached
+            new += reached
+        self.assertEqual(set(fresh.CODEQL_SCOPE), {path for path in found if not path.endswith("/__init__.py")})
+        self.assertIn(entry, (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8"))
+
     def test_an_unreadable_file_is_an_error(self):
         def unreadable(path):
             raise Unreadable(path)
