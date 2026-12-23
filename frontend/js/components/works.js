@@ -1345,6 +1345,55 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     'prks-notes-help': 'circle-help',
 };
 
+// EasyMDE gives every tool tabindex=-1. Keep one entry point per pane and
+// delegate activation to the original buttons, including their mutation locks.
+function prksNotesToolbarTabStop(toolbar, preferred) {
+    const buttons = Array.from(toolbar.querySelectorAll('button'));
+    // EasyMDE blocks pointer events in Preview. Mirror that state for keyboard
+    // users without overwriting the editor's independent write restrictions.
+    const preview = toolbar.classList.contains('disabled-for-preview');
+    for (const button of buttons) button.inert = preview && !button.classList.contains('no-disable');
+    const available = buttons.filter((button) => !button.disabled && !button.inert);
+    const focused = buttons.find((button) => button === document.activeElement);
+    const current = available.includes(preferred) ? preferred : available.find((button) => button.tabIndex === 0) || available[0];
+    for (const button of buttons) button.tabIndex = button === current ? 0 : -1;
+    // A tool that locks under focus would drop focus to the page.
+    if (focused && current && !available.includes(focused)) current.focus();
+}
+
+function prksBindNotesToolbar(toolbar) {
+    if (!toolbar) return;
+    toolbar.setAttribute('role', 'toolbar');
+    toolbar.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
+    toolbar.setAttribute('data-i18n-attr', 'aria-label:work.surface.researchNotes');
+    prksNotesToolbarTabStop(toolbar);
+    toolbar.addEventListener('focusin', (event) => prksNotesToolbarTabStop(toolbar, event.target));
+    toolbar.addEventListener('keydown', (event) => {
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.defaultPrevented) return;
+        const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+        if (!keys.includes(event.key)) return;
+        const buttons = Array.from(toolbar.querySelectorAll('button')).filter((button) => !button.disabled && !button.inert && button.getClientRects().length);
+        const index = buttons.indexOf(event.target);
+        if (index < 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        let next = event.key === 'Home' ? 0 : buttons.length - 1;
+        if (event.key.startsWith('Arrow')) {
+            const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+            next = (index + direction + buttons.length) % buttons.length;
+            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                const peer = buttons.findIndex((button) => button !== event.target && button.offsetLeft === event.target.offsetLeft);
+                if (peer !== -1) next = peer;
+            }
+        }
+        prksNotesToolbarTabStop(toolbar, buttons[next]);
+        buttons[next].focus();
+    });
+    const observer = new MutationObserver(() => prksNotesToolbarTabStop(toolbar));
+    observer.observe(toolbar, { attributes: true, attributeFilter: ['class'] });
+    return observer;
+}
+
 function prksPaintEasyMDEToolbarIcons(toolbar) {
     if (!toolbar) return;
     toolbar.querySelectorAll('button').forEach((btn) => {
@@ -1533,6 +1582,7 @@ function initEasyMDE(ctx, work, ticket) {
         get drafting() { return this.saveView().drafting; },
         get saveError() { return this.saveView().error; },
         destroy: function () {
+            workNotes.toolbarObserver?.disconnect();
             try {
                 const cm = easyMDE.codemirror;
                 const handler = easyMDE.__notesChangeHandler;
@@ -1603,6 +1653,7 @@ function initEasyMDE(ctx, work, ticket) {
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     prksPaintEasyMDEToolbarIcons(toolbarHost);
+    workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
     if (wrap) {
@@ -2082,6 +2133,7 @@ function prksSetEasyMDEToolbarMutationEnabled(ctx, enabled) {
         if (enabled) btn.removeAttribute('aria-disabled');
         else btn.setAttribute('aria-disabled', 'true');
     });
+    prksNotesToolbarTabStop(toolbar);
 }
 
 function prksDestroyWorkNotesEditor(ctx) {
@@ -2115,7 +2167,7 @@ function prksWorkNotesEditor(ctx) {
 function prksSyncWorkNotesSplitAria(ws, handle, side) {
     if (!ws || !handle) return;
     const vertical = side != null ? side : ws.classList.contains('work-workspace--side');
-    const min = 160;
+    const min = vertical ? prksClampWorkNotesSideWidth(ws, handle, 0) : 160;
     const max = vertical
         ? prksClampWorkNotesSideWidth(ws, handle, Number.MAX_SAFE_INTEGER)
         : prksClampWorkNotesHeight(ws, handle, Number.MAX_SAFE_INTEGER);
@@ -2159,12 +2211,7 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
 
     if (prksWorkNotesMobileSideActive(ctx)) {
         const storageKeyW = 'prks.workNotesSideWidth.' + workId;
-        const savedW = localStorage.getItem(storageKeyW);
-        let initialW = 280;
-        if (savedW) {
-            const n = parseInt(savedW, 10);
-            if (!Number.isNaN(n) && n >= 160 && n <= 600) initialW = n;
-        }
+        const initialW = prksWorkNotesPreferredWidth(ws, localStorage.getItem(storageKeyW));
         const clampW = prksClampWorkNotesSideWidth(ws, handle, initialW);
         ws.style.setProperty('--work-notes-width', clampW + 'px');
     } else {
@@ -2207,12 +2254,20 @@ function prksClampWorkNotesHeight(ws, handle, px) {
     return Math.max(minNotes, Math.min(maxH, px));
 }
 
+// Use the workspace, not the browser width. An explicit narrow sidecar
+// still needs space for the document, including on phones.
+function prksWorkNotesPreferredWidth(ws, saved) {
+    const width = parseInt(saved, 10);
+    if (Number.isFinite(width) && width >= 160 && width <= 600) return width;
+    return Math.max(280, Math.min(420, Math.round(ws.clientWidth * 0.38)));
+}
+
 function prksClampWorkNotesSideWidth(ws, handle, px) {
     const rect = ws.getBoundingClientRect();
     const handleW = handle.offsetWidth || 16;
     const minPdf = 120;
-    const minNotes = 160;
-    const maxW = Math.max(minNotes, rect.width - minPdf - handleW);
+    const maxW = Math.max(160, Math.min(600, rect.width - minPdf - handleW));
+    const minNotes = Math.min(256, Math.max(160, Math.floor(rect.width * 0.4)));
     return Math.max(minNotes, Math.min(maxW, px));
 }
 
@@ -2231,12 +2286,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
         const n = parseInt(savedH, 10);
         if (!Number.isNaN(n) && n >= 160 && n <= 900) initialH = n;
     }
-    const savedW = localStorage.getItem(storageKeyW);
-    let initialW = 280;
-    if (savedW) {
-        const n = parseInt(savedW, 10);
-        if (!Number.isNaN(n) && n >= 160 && n <= 600) initialW = n;
-    }
+    const initialW = prksWorkNotesPreferredWidth(ws, localStorage.getItem(storageKeyW));
 
     if (prksWorkNotesMobileSideActive(ctx)) {
         ws.style.setProperty('--work-notes-width', prksClampWorkNotesSideWidth(ws, handle, initialW) + 'px');
@@ -2259,8 +2309,9 @@ function setupWorkNotesSplitResize(ctx, workId) {
         }
     }
 
+    const collapsed = () => ws.classList.contains('work-workspace--notes-collapsed');
     handle.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || collapsed()) return;
         e.preventDefault();
         e.stopPropagation();
         const side = ws.classList.contains('work-workspace--side');
@@ -2277,7 +2328,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
         } catch (_err) {}
 
         function onMove(ev) {
-            if (!dragging) return;
+            if (!dragging || collapsed()) return;
             ev.preventDefault();
             if (side) {
                 const delta = ev.clientX - startX;
@@ -2306,6 +2357,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
                     handle.releasePointerCapture(pointerId);
                 }
             } catch (_err2) {}
+            if (collapsed()) return;
             if (side) {
                 const raw = ws.style.getPropertyValue('--work-notes-width').trim();
                 const w = parseInt(raw, 10);
@@ -2326,6 +2378,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
     });
 
     handle.addEventListener('keydown', (e) => {
+        if (collapsed()) return;
         const step = e.shiftKey ? 24 : 10;
         const side = ws.classList.contains('work-workspace--side');
         if (side) {

@@ -473,6 +473,15 @@ class AnswerTests(BibtexTestCase):
                     self.assertNotIn("  note = ", single)
         self.assertEqual([self.stored_doi(work) for work in works], stored_before)
 
+    def test_csl_json_carries_the_bare_doi_and_leaves_the_stored_one(self) -> None:
+        cases = (("https://doi.org/10.1000/xyz", "10.1000/xyz"), ("doi:10.1000/a_{b}", "10.1000/a_{b}"),
+                 ("not a doi", None))
+        works = [self.work(f"DOI {index}", doi=stored) for index, (stored, _) in enumerate(cases)]
+        items = work_commands.citations(self.db, self.ctx, {"work_ids": works, "format": "csl-json"})["items"]
+        self.assertEqual([item.get("DOI") for item in items], [doi for _, doi in cases])
+        self.assertEqual([[row["doi"] for row in self.stored_doi(work)] for work in works],
+                         [[stored] for stored, _ in cases])
+
     def stored_doi(self, work: str) -> Any:
         return self.sql("SELECT m.doi FROM prks.manifestations m WHERE m.library_id = %s AND m.work_id = %s",
                         (self.actor.library_id, work))

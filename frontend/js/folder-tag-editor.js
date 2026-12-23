@@ -263,61 +263,29 @@
         const input = document.getElementById('folder-tag-search');
         const results = document.getElementById('folder-tag-search-results');
         if (!input || !results) return;
-        async function dropdown() {
-            if (!owns(ctx, state) || input.disabled) return;
+        async function choices() {
             if (state.catalogGeneration !== root.prksOfflineDomainGeneration('tags')) await prepare(ctx, state);
-            if (!owns(ctx, state) || !state.catalog) return;
-            /* The vocabulary overlay is applied HERE rather than trusted from
-             * the last prepare. A Tag created or deleted on this device changes
-             * nothing canonical, so the tags domain generation does not move --
-             * and a picker that still offered a Tag with a pending deletion
-             * would only produce an operation the server refuses. */
+            if (!owns(ctx, state) || !state.catalog) return null;
+            // Reapply local creates and deletions on every open, even when
+            // no canonical generation changed. Use one snapshot for both lists.
+            const pending = await vocabularyOperations();
+            if (!owns(ctx, state)) return null;
             const catalog = typeof root.prksEffectiveTagCatalogue === 'function'
-                ? root.prksEffectiveTagCatalogue(state.catalog, await vocabularyOperations())
-                : state.catalog;
-            if (!owns(ctx, state)) return;
-            const value = input.value.trim(); const query = value.toLowerCase();
-            const tags = root.prksEffectiveTagChips
-                ? root.prksEffectiveTagChips(
-                    root.prksEffectiveFolderTags(ctx.getEntity('folder'), state.operations),
-                    await vocabularyOperations())
-                : root.prksEffectiveFolderTags(ctx.getEntity('folder'), state.operations);
-            const assigned = new Set(tags.map(t => t.id));
-            results.innerHTML = '';
-            const available = catalog.filter(t => !assigned.has(t.id));
-            function item(text, action, disabled, modifier) {
-                const div = document.createElement('div');
-                div.className = 'result-item' + (modifier ? ' ' + modifier : ''); div.textContent = text;
-                if (disabled) div.setAttribute('aria-disabled', 'true');
-                else div.onmousedown = ev => { if (ev.button !== 0) return; ev.preventDefault(); void action(); };
-                results.appendChild(div);
-            }
-            if (value && !catalog.some(t => root.prksTagExactMatch(t, query))) {
-                /* The shared create affordance every other PRKS combobox uses,
-                 * with or without a server: the Tag's id is minted on this
-                 * device, so it is a real Tag the moment it is written, and the
-                 * attachment that follows is ordered behind its creation. */
-                item(root.prksI18n.t('sync.tagEditor.create', { name: value }),
-                    () => root.prksSubmitNewTag('folder', state.folderId, value, ctx, input),
-                    false, 'result-item--create');
-            }
-            available.filter(t => root.prksTagMatchesQuery(t, query)).slice(0, 40).forEach(tag => {
-                item(root.prksTagComboboxLabel(tag, query), () => edit(ctx, tag.id, true), blocked(state, tag.id));
-            });
-            if (results.childElementCount) root.prksShowInlineComboboxResults(input, results);
-            else root.prksHideInlineComboboxResults(results);
+                ? root.prksEffectiveTagCatalogue(state.catalog, pending) : state.catalog;
+            const effective = root.prksEffectiveFolderTags(ctx.getEntity('folder'), state.operations);
+            const tags = root.prksEffectiveTagChips ? root.prksEffectiveTagChips(effective, pending) : effective;
+            return { catalog, assigned: new Set(tags.map(tag => tag.id)) };
         }
-        input.onfocus = () => void dropdown(); input.oninput = () => void dropdown();
-        input.onblur = () => setTimeout(() => root.prksHideInlineComboboxResults(results), 200);
-        if (typeof root.prksBindComboboxKeys === 'function') {
-            panelBinding = {
-                state,
-                unbind: root.prksBindComboboxKeys(input, results, {
-                    enterCreates: true,
-                    onEscape: function () { root.prksHideInlineComboboxResults(results); },
-                }),
-            };
-        }
+        panelBinding = {
+            state,
+            unbind: root.prksBindPanelTagPicker(input, results, {
+                active: () => owns(ctx, state),
+                choices,
+                blocked: id => blocked(state, id),
+                pick: id => edit(ctx, id, true),
+                create: value => root.prksSubmitNewTag('folder', state.folderId, value, ctx, input),
+            }),
+        };
     }
     function mount(ctx, folderId) {
         if (!ctx || !root.prksSync) return;

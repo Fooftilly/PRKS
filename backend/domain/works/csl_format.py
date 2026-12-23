@@ -22,10 +22,12 @@ Field mapping, from the record's names to CSL 1.0.2 variables:
 - ``published_date`` (``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD``), else
   ``year`` (a year, a range of years, or an ISO month or date), gives ``issued``.
 - ``journal`` is the ``container-title``; ``publisher``, ``location``,
-  ``edition``, ``volume``, ``issue``, ``pages``, ``isbn``, ``doi``,
-  ``source_url`` and ``abstract`` map one to one. ``accessed`` is the
-  ``urldate`` (a full ``YYYY-MM-DD`` date) whenever there is a URL, as BibTeX's
-  ``urldate`` is.
+  ``edition``, ``volume``, ``issue``, ``pages``, ``isbn``, ``source_url``
+  and ``abstract`` map one to one.
+- ``doi`` gives ``DOI`` as the bare DOI name, because styles add the resolver
+  or ``doi:`` prefix themselves; a value that names no valid DOI is left out.
+- ``accessed`` is the ``urldate`` (a full ``YYYY-MM-DD`` date) whenever there
+  is a URL, as BibTeX's ``urldate`` is.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ import calendar
 import re
 from typing import Any, Optional
 
+from backend.domain.works.identifiers import DOI_RE, doi_name
 from backend.domain.works.rules import normalize_doc_type
 
 #: BibLaTeX entry type (``metadata_rules.DOC_TYPES``) -> CSL item type.
@@ -150,6 +153,12 @@ def _issued(work: dict[str, Any]) -> Optional[dict[str, Any]]:
     return _year_field(year)
 
 
+def _doi(value: Any) -> str:
+    """The bare DOI a stored value names, or ``""`` when it names no valid one."""
+    name = doi_name(_text(value))
+    return name if name is not None and DOI_RE.fullmatch(name) else ""
+
+
 def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], *,
                video: bool) -> dict[str, Any]:
     """One CSL-JSON item from a citation record and its credits.
@@ -191,7 +200,7 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
         ("issue", _text(work.get("issue"))),
         ("page", _text(work.get("pages")).replace("--", "-")),
         ("ISBN", _text(work.get("isbn"))),
-        ("DOI", _text(work.get("doi"))),
+        ("DOI", _doi(work.get("doi"))),
         ("URL", _text(work.get("source_url"))),
         ("abstract", _text(work.get("abstract"))),
     ):
