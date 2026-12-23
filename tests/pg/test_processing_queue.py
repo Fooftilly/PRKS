@@ -727,6 +727,59 @@ class ImportTests(QueueTestCase):
         self.assertEqual(require(self.get(failing["id"]))["status"], "ready")
         self.assertEqual(self.count("works"), 2)
 
+    def failing_stat(self, item_id: str, error: Exception) -> Any:
+        """Storage whose ``stat`` raises ``error`` for the item's key alone."""
+        key = StorageKey(NAMESPACE_ASSET_OBJECTS, self.row(item_id)["object_locator"])
+        real = LocalFilesystemStorage.stat
+
+        def stat(storage: LocalFilesystemStorage, asked: StorageKey) -> Any:
+            if asked == key:
+                raise error
+            return real(storage, asked)
+
+        return mock.patch.object(LocalFilesystemStorage, "stat", stat)
+
+    def test_a_storage_error_fails_only_its_item_and_a_retry_imports_it(self) -> None:
+        first, failing, last = self.ready(), self.ready(), self.ready()
+        self.edit(failing["id"], 0, {"title": "Kept"})
+        before, row = self.get(failing["id"]), self.row(failing["id"])
+        ids = [first["id"], failing["id"], last["id"]]
+        denied = PermissionError(13, "Permission denied", "/private/root/secret.pdf")
+        with self.failing_stat(failing["id"], denied), self.assertLogs("prks.processing", "WARNING") as logs:
+            results = commands.import_many(self.db, self.actor.context, self.objects, ids)
+        self.assertEqual([(result.item_id, result.code, result.created) for result in results],
+                         [(first["id"], None, True), (failing["id"], "PROCESSING_OBJECT_UNREADABLE", False),
+                          (last["id"], None, True)])
+        self.assertEqual((results[1].work_id, results[1].message), (None, None))
+        self.assertEqual([record.getMessage() for record in logs.records],
+                         ["processing_import_storage_failed error_type=PermissionError"])
+        self.assertIsNone(logs.records[0].exc_info)
+        self.assertEqual((self.get(failing["id"]), self.row(failing["id"])), (before, row))
+        self.assertIn(row["object_locator"], self.names())
+        self.assertEqual(self.claims(), set())
+        self.assertEqual((self.count("works"), self.count("assets")), (2, 2))
+
+        again = commands.import_many(self.db, self.actor.context, self.objects, ids)
+        self.assertEqual([(result.code, result.created) for result in again],
+                         [(None, False), (None, True), (None, False)])
+        self.assertEqual([again[0].work_id, again[2].work_id], [results[0].work_id, results[2].work_id])
+        self.assertEqual(len({result.work_id for result in again}), 3)
+        self.assertEqual((self.count("works"), self.count("assets")), (3, 3))
+        self.assertEqual(self.asset_of(require(again[1].work_id))["storage_locator"], row["object_locator"])
+
+    def test_a_single_import_and_an_unexpected_batch_error_still_raise(self) -> None:
+        first, failing, last = self.ready(), self.ready(), self.ready()
+        with self.failing_stat(failing["id"], PermissionError(13, "Permission denied")):
+            with self.assertRaises(PermissionError):
+                self.import_(failing["id"])
+        with self.failing_stat(failing["id"], RuntimeError("a defect")):
+            with self.assertRaises(RuntimeError):
+                commands.import_many(self.db, self.actor.context, self.objects,
+                                     [first["id"], failing["id"], last["id"]])
+        self.assertEqual([require(self.get(one["id"]))["status"] for one in (first, failing, last)],
+                         ["imported", "ready", "ready"])
+        self.assertEqual(self.count("works"), 1)
+
     def test_a_work_merge_points_the_items_its_source_was_imported_from_at_the_target(self) -> None:
         source = self.import_(self.ready()["id"]).work_id
         target = self.import_(self.ready()["id"]).work_id

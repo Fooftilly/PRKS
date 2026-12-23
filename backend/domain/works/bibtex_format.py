@@ -20,6 +20,11 @@ from typing import Any, Dict, List, Optional
 from backend.domain.works.identifiers import DOI_RE, doi_name
 from backend.domain.works.rules import normalize_doc_type
 
+# Types whose container (the Work's ``journal``) is a book or proceedings title.
+BOOKTITLE_TYPES = frozenset({"inbook", "incollection", "inproceedings"})
+# Types whose issuing body (the Work's ``publisher``) is an institution.
+INSTITUTION_TYPES = frozenset({"mastersthesis", "phdthesis", "techreport"})
+
 # Characters a BibTeX entry key may keep: Unicode word characters, "-", "."
 # and ":". Everything else either ends the key or is read as entry structure.
 _CITE_KEY_UNSAFE_RE = re.compile(r"[^\w\-.:]")
@@ -235,7 +240,9 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     ``work`` is the Work-shaped citation record (``citation_record``),
     ``roles`` the citation Manifestation's credits as Person rows with
     ``role_type`` and ``credit_name``, in role order, and
-    ``export_fields`` the Library's ``bibtex_export_fields`` profile.
+    ``export_fields`` the Library's ``bibtex_export_fields`` profile. Its
+    ``journal`` key also governs ``booktitle``, and ``publisher`` also
+    governs ``institution``.
 
     ``video`` is True when the citation Manifestation's primary Asset is
     an external stream: the stored source identity, not an inference from
@@ -326,14 +333,16 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     if year and _export("year"):
         bibtex += f"  year = {{{esc(year)}}},\n"
     if work.get('publisher') and _export("publisher"):
-        bibtex += f"  publisher = {{{esc(work['publisher'])}}},\n"
+        issuer_field = "institution" if entry_type in INSTITUTION_TYPES else "publisher"
+        bibtex += f"  {issuer_field} = {{{esc(work['publisher'])}}},\n"
     places = _biblatex_places(work.get("location"))
     if places and _export("location"):
         bibtex += f"  location = {{{' and '.join(_bibtex_place(place) for place in places)}}},\n"
     if work.get('edition') and _export("edition"):
         bibtex += f"  edition = {{{esc(work['edition'])}}},\n"
     if work.get('journal') and _export("journal"):
-        bibtex += f"  journal = {{{esc(work['journal'])}}},\n"
+        container_field = "booktitle" if entry_type in BOOKTITLE_TYPES else "journal"
+        bibtex += f"  {container_field} = {{{esc(work['journal'])}}},\n"
     if work.get('volume') and _export("volume"):
         bibtex += f"  volume = {{{esc(work['volume'])}}},\n"
     if work.get('issue') and _export("number"):

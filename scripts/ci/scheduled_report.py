@@ -329,8 +329,11 @@ class MutationResult:
 
     @property
     def complete(self) -> bool:
-        """False for a planted run in which a defect gave no result: its counts are partial."""
-        return not any(self.stats.get(key, 0) for key in _NOT_RESULTS)
+        """False for a planted run in which a defect gave no result: its counts are partial.
+
+        A mutant that times out is a result: the runner hands over only complete mutant runs.
+        """
+        return not self.selection or not any(self.stats.get(key, 0) for key in _NOT_RESULTS)
 
 
 def parse_result(text: str) -> MutationResult:
@@ -1620,7 +1623,7 @@ CI_BODY = (
     "the advisory jobs on master, and CI timing against an accepted reference "
     "(see the performance monitoring guide in docs).\n\n"
     "A superseded run (cancelled because a newer run started in its concurrency group) is the expected cost "
-    "of fast feedback, not a failure. A deferred run held its tests while review threads were open. "
+    "of fast feedback, not a failure. A deferred run held its tests while review threads were open or after Test Gate failed. "
     "A new comment, which does notify, appears only for a new "
     "advisory finding, a workflow that newly fails on master, or a confirmed slowdown." + _FOOTER
 )

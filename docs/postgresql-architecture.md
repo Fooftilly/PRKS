@@ -441,6 +441,7 @@ owner or a guard changes.
 | Discard of a durable operation | `offline-runtime.js` `discardOperation` (`prksOfflineDiscardOperation`): one rule per durable operation type in `DISCARD_CONSEQUENCES`; an unknown type is refused | Sync diagnostics, the Work metadata, source and Tag editors, the Folder Tag editor, the PDF annotation conflict row, refused Passage captures and refused Research Project changes resolve through `sync-runtime.js` `resolveConflict(op, 'apply' \| 'discard' \| 'adopted')`, which runs the discard rule on the stored conflict inside the queue transaction that removes it | `tests/test_frontend_discard_owner.py` (one rule per queued type; only the sync runtime calls the queue's resolver; the rule runs inside the removing transaction; no surface names the discard or a cache mark; `'adopted'` only after a reconciliation; negative cases); `run_discard_consequences_selftest.js` (discard before removal, refused discard keeps the row, a discard that loses to another tab stales nothing) | Adequate |
 | Edit-base pins in the cache | `offline-runtime.js` `cacheEditBase` and `cacheOrderBase` (read side) and the field ACK reconcilers (ACK side); merge rules in `reconcile.ts` (`editBaseAfterRead`, `orderBaseAfterRead`, `acknowledgeEditBase`) | `argument-`, `position-`, `person-group-` and `playlist-state.js` call `prksOfflineCacheEditBase` / `prksOfflineCacheOrderBase` | `tests/test_frontend_offline_store_owner.py` (no generic merge on the page, with a negative case); Vitest rule cases; `run_ack_projection_write_selftest.js` | Adequate |
 | Server sync ledger | `backend/sync/protocol.py`; one handler per family calls the domain | none | Import Linter `sync-above-domain`; ledger outcome tests (#1464) | Adequate |
+| Field revision decision | `backend/domain/field_revisions.py` `refusal`: a pure rule, no database. It answers `FUTURE_REVISION` (400) or `REVISION_CONFLICT` (409), fitted by `fit_terminal_result`, or lets the edit continue | `apply_field_operation` of Arguments, Concepts, Positions, Folders, Playlists and Person Groups. Each caller keeps its validation, locks, transaction, revision reads and writes, acknowledgement and other refusals. A Work metadata, Person or Work source field reports another conflict shape, and list, membership and link operations compare other state: those decide in their own modules | `tests/test_field_revisions.py` (decision table; no caller decides a revision itself, with a negative case); `tests/pg/test_sync_field_revisions.py` (every caller, with a concurrent edit) | Adequate for these six |
 | Mutation outcome by request key | `backend/domain/request_outcomes.py` | keyed routes through `dispatch.run_keyed` | pinned `UNPROTECTED`/`KEYED` route sets in `tests/test_web_routing.py` | Partly done (#822) |
 | PDF annotation rows | `backend/domain/annotations/store.py` (+ `materialize.py`) | HTTP, sync handler `pdf_annotation.py` | Import Linter; PG race tests | Adequate on the server |
 | PDF annotation client state | `frontend/js/pdf-annotation-state.js`: set revisions and the export claim (`runtime.annotationRevisions`); the confirmed set (`annotationCache`, `annotationState`) through `prksApplyPdfAnnotationAckToLiveRuntimes`, `prksAdoptPdfAnnotationSnapshot`, `prksAdoptServerPdfAnnotation` and `prksBindPdfAnnotationDocument`; `store.savePdfAnnotation` | viewer events in `works-pdf.js`; every save goes through the durable queue, and without writable IndexedDB markup is read-only | `tests/test_frontend_pdf_annotation_sync.py` (no write of the revisions or the confirmed set outside the owner, no full-set POST from the page, with negative cases); `reconcile.annotations.test.ts` | Open: viewer events, one export coordinator (#1677) |
@@ -1953,13 +1954,18 @@ Every managed file goes through `StorageBackend` (#311 Phase B).
   claims objects that no catalogue row references and that are older than a
   grace period (24 h default), so an ordinary write is not claimed; a write
   that stalls past the grace period is caught by its adoption check above
-  rather than by age. It
-  runs on demand and weekly, in bounded passes that resume after a cursor:
-  each pass reads a namespace with one `list_keys` call that holds at most
-  a page of names. The week counts from the last completed cycle, the
-  succeeded pass that reached the end of the listing; a cycle cut short by
-  a failed pass starts again at the next idle tick. It never deletes directly, it only records claims, and claims are
-  settled by the usual three-valued check.
+  rather than by age. It runs on demand and weekly, in bounded passes that
+  resume after a cursor: each pass reads a namespace with one `list_keys` call
+  that holds at most a page of names. The week counts from the end of the last
+  cycle, the succeeded pass that reached the end of the listing and left no
+  revisit; a cycle cut short by a failed pass starts again at the next idle
+  tick. A key whose metadata read fails is not a missing key: the sweep never
+  claims it, examines the later keys, and revisits up to 100 such keys by name
+  after 10 minutes, 1 hour, 6 hours and 24 hours. A cycle that still has an
+  unreadable key then ends with `complete: false` in its job progress, and the
+  next weekly cycle examines the key again. A namespace that cannot be listed
+  or read fails the pass. The sweep never deletes directly, it only records
+  claims, and claims are settled by the usual three-valued check.
 - **Cleanup scheduling**: the releasing command enqueues `objects.cleanup`
   (deduplicated); each worker's idle tick enqueues it when a claim is due
   (never attempted, or attempted at least 10 minutes ago) and no cleanup
@@ -2464,6 +2470,8 @@ its revision, then writes the draft, roles and tags and increments
 `POST /api/processing-items/import` for a list): one command per item, each
 in its own SERIALIZABLE transaction with the usual retry, so one item's
 failure never affects another's and a batch answers with a result per item.
+In a batch, a filesystem error while the item's object is checked is that
+item's `PROCESSING_OBJECT_UNREADABLE`; the item stays `ready` for a retry.
 
 1. Lock the item. If it is `imported`, create nothing: answer with its
    `imported_work_id`, or with `IMPORTED_WORK_DELETED` when that Work was

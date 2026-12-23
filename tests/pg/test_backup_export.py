@@ -11,6 +11,7 @@ maintenance, and the run row.
 from __future__ import annotations
 
 import csv
+import errno
 import hashlib
 import io
 import json
@@ -503,6 +504,60 @@ class RunTests(BackupTestCase):
                 self.backup()
         self.assertEqual(caught.exception.reason, "database")
         self.assertEqual(self.runs()[0]["error_code"], "database")
+
+    def test_a_failed_archive_removal_keeps_the_failure_that_ended_the_backup(self) -> None:
+        self.create(self.put())
+        refused = BackupFailed("originator_refused", "refused")
+        crash = RuntimeError("synthetic")
+        cases: list[tuple[Exception, str, Optional[Exception]]] = [
+            (refused, "originator_refused", refused),
+            (OSError(errno.ENOSPC, "No space left on device"), "io", None),
+            (psycopg.errors.QueryCanceled("synthetic"), "database", None),
+            (crash, "internal", crash),
+        ]
+        unlink = os.unlink
+
+        def undeletable_archive(path: str) -> None:
+            if os.path.dirname(path) == self.out:
+                raise PermissionError(errno.EACCES, "Permission denied", path)
+            unlink(path)
+
+        for first, reason, same in cases:
+            with self.subTest(reason=reason):
+                self.sql("DELETE FROM prks.backup_runs")
+                with mock.patch.object(backup.os, "unlink", side_effect=undeletable_archive), \
+                        self.assertLogs("prks", "WARNING") as logs:
+                    with self.assertRaises(Exception) as caught:
+                        self.backup(hooks={backup.PHASE_VERIFY: mock.Mock(side_effect=first)})
+                    if same is not None:
+                        self.assertIs(caught.exception, same)
+                    else:
+                        self.assertIsInstance(caught.exception, BackupFailed)
+                        self.assertEqual(getattr(caught.exception, "reason", None), reason)
+                        self.assertIs(caught.exception.__cause__, first)
+                (run,) = self.runs()
+                self.assertEqual((run["state"], run["error_code"], run["archive_sha256"]), ("failed", reason, None))
+                self.assertEqual(logs.output, ["WARNING:prks.maintenance:backup_archive_remove_failed "
+                                               "error_type=PermissionError"])
+                self.assertIsNone(logs.records[0].exc_info)
+                self.assertEqual(os.listdir(self.out), [f"{run['id']}.prks-backup"])
+                unlink(os.path.join(self.out, f"{run['id']}.prks-backup"))
+
+    def test_a_failed_backup_removes_its_archive_or_finds_none_without_a_warning(self) -> None:
+        def remove_archive() -> None:
+            (name,) = os.listdir(self.out)
+            os.unlink(os.path.join(self.out, name))
+            raise BackupFailed("verify", "synthetic")
+
+        for name, hook in (("present", mock.Mock(side_effect=BackupFailed("verify", "synthetic"))),
+                           ("missing", remove_archive)):
+            with self.subTest(archive=name):
+                self.sql("DELETE FROM prks.backup_runs")
+                with self.assertNoLogs("prks", "WARNING"), self.assertRaises(BackupFailed) as caught:
+                    self.backup(hooks={backup.PHASE_VERIFY: hook})
+                self.assertEqual(caught.exception.reason, "verify")
+                self.assertEqual([(r["state"], r["error_code"]) for r in self.runs()], [("failed", "verify")])
+                self.assertEqual(os.listdir(self.out), [])
 
     def test_unknown_library_ids_are_refused(self) -> None:
         with self.assertRaises(ValueError):
