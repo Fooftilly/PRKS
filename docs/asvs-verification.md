@@ -190,7 +190,7 @@ conditions start Remaining with their disposition (§1.3).
 | 1.3.9 | 2 | N/A | No memcache | | |
 | 1.3.10 | 2 | Verified (review) | Logging uses `%` arguments; no format string comes from input | | |
 | 1.3.11 | 2 | N/A | PRKS sends no mail | | |
-| 1.3.12 | 3 | Verified | CodeQL `security-extended` (`py/redos`, `py/polynomial-redos`, `js/redos`, `js/polynomial-redos`) on every PR (`.github/workflows/codeql.yml`); no regular expression is built from input (1.2.9) |  |  |
+| 1.3.12 | 3 | Verified | CodeQL `security-extended` (`py/redos`, `py/polynomial-redos`, `js/redos`, `js/polynomial-redos`) on every PR that changes the language's files, and nightly on master (`.github/workflows/codeql.yml`); no regular expression is built from input (1.2.9) |  |  |
 | 1.4.1 | 2 | Partial | Python and TypeScript are memory safe. MuPDF, qpdf and Pillow (C and C++) parse untrusted files only in restricted children: Landlock, seccomp, resource limits, minimal environment, fail closed (`backend/runtime/restricted_process.py`, TM TB10). `tests/test_restricted_process.py` | The parsers themselves stay memory-unsafe code; confinement limits what an overflow can reach, it does not prevent one | #1785 |
 | 1.4.2 | 2 | Verified | Integer bounds at the boundary: JSON numbers finite, `Content-Length` 19 digits, epoch 1 to `bigint` max (`request_context.parse_epoch`). `tests/pg/test_http_request_fuzz_regressions.py` | | |
 | 1.4.3 | 2 | N/A | Managed runtimes; native libraries are covered by 1.4.1 | | |
