@@ -85,7 +85,7 @@ function prksSafeWorkThumbSrc(raw) {
     try {
         const u = new URL(remote);
         const proto = String(u.protocol || '').toLowerCase();
-        if (proto !== 'https:') return '';
+        if (proto !== 'http:' && proto !== 'https:') return '';
         if (u.username || u.password) return '';
         // Load it as PRKS's saved copy, the URL exactly as the Work stores it
         // (the server matches it to thumb_url) and only as an encoded query

@@ -96,10 +96,20 @@ class RemoteImageRouteTests(ServerApiTestCase):
 
     def test_a_plain_http_figure_the_library_names_is_never_fetched(self) -> None:
         plain = "http://figures.example/graph.png"
-        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s", (f"![graph]({plain})", self.work_id))
+        kept = "http://figures.example/kept.png"
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s",
+                 (f"![graph]({plain}) ![kept]({kept})", self.work_id))
+        # A copy saved before PRKS fetched only https.
+        from backend.domain.objects import remote_images
+
+        objects = LocalFilesystemStorage.for_config(require(self.storage))
+        with self.acting():
+            remote_images.save(self.facade.database, current_context(), objects, kept, lambda url: self.picture)
         with mock.patch(_FETCH, side_effect=AssertionError("must not fetch")):
             self.assertEqual(self.image(plain).status, 404)
-        self.assertEqual(self.saved(), set())
+            served = self.image(kept)
+        self.assertEqual((served.status, served.raw), (200, self.picture.body))
+        self.assertEqual(self.saved(), {kept})
 
     def test_a_burst_of_figures_past_the_outbound_share_loads_every_one(self) -> None:
         # 4 threads: fetches may hold 3. The page asks for all 8 figures at once.

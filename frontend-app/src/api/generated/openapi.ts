@@ -16737,7 +16737,7 @@ export interface operations {
     getRemoteImage: {
         parameters: {
             query: {
-                /** @description The image's https URL as the Library names it. */
+                /** @description The image's URL as the Library names it: https, or http for a copy saved from one. */
                 url: string;
             };
             header?: {
@@ -16774,7 +16774,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description A URL the Library does not name, not a public https URL, a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE). */
+            /** @description A URL the Library does not name, a miss that is not a public https URL, a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE). */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -1,8 +1,9 @@
 """Saved remote images HTTP controller (#1351).
 
-``GET /api/remote-images?url=<https URL>`` serves the Library's saved copy
+``GET /api/remote-images?url=<URL>`` serves the Library's saved copy
 of a remote image its content names: a video File's thumbnail or a figure in
-a note. The page loads every such image from here, never from the other
+a note. A copy saved from an ``http`` URL is served; PRKS fetches only
+``https``. The page loads every such image from here, never from the other
 site (CSP ``img-src 'self'``).
 
 On a miss an editor fetches the URL and saves the copy in one command, at
@@ -12,8 +13,9 @@ as the portrait route does. Only a request the PRKS page sent
 nothing. A miss fetches only for a request the browser marks as sent by the
 PRKS page or the user (``same-origin`` or ``none``). A reader never writes
 (§9.4): its miss, a ``none`` miss, and a fill a restore fenced, serve the
-fetched bytes uncached. A URL the Library does not name, one PRKS never fetches (not a public https URL), another sender's
-miss, and a fetch that fails are ``404``. The commands are
+fetched bytes uncached. A URL the Library does not name, a miss PRKS never
+fetches (not a public https URL), another sender's miss, and a fetch that
+fails are ``404``. The commands are
 ``backend.domain.objects.remote_images``.
 """
 
@@ -69,6 +71,8 @@ def remote_image(req: Request) -> Response:
     cached = remote_images.saved(database, ctx, store, url)
     if cached is not None:
         return _saved(req, cached)
+    if not remote_images.fetchable(url):
+        return _unavailable(req)
     if not req.page_or_user_fetch():
         # Only the PRKS page or the user may make PRKS fetch, even uncached.
         return _unavailable(req)
@@ -101,9 +105,10 @@ ROUTES = (
         {200: ok(BINARY, "The image.", media_type=("image/jpeg", "image/webp"),
                  headers={**ATTACHMENT, "ETag": Header("The saved copy's SHA-256, when saved.")}),
          304: Reply("The client holds the saved copy's bytes.", headers={"ETag": Header("Its SHA-256.")}),
-         404: error("A URL the Library does not name, not a public https URL, a miss from another sender, "
-                    "or a failed fetch (IMAGE_NOT_AVAILABLE).")},
-        params=(Param("url", required=True, description="The image's https URL as the Library names it."),
+         404: error("A URL the Library does not name, a miss that is not a public https URL, a miss from "
+                    "another sender, or a failed fetch (IMAGE_NOT_AVAILABLE).")},
+        params=(Param("url", required=True, description="The image's URL as the Library names it: https, or http "
+                      "for a copy saved from one."),
                 IF_NONE_MATCH),
         description="A miss fetches only for a request from the PRKS page or the user (`Sec-Fetch-Site: "
                     "same-origin` or `none`); any other miss is a 404 and fetches nothing. An editor's same-origin "

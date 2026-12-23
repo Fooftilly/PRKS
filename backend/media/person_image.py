@@ -90,10 +90,12 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
         raise OSError("portrait fetch socket must be pinned before HTTP")
 
 
-def normalize_person_image_url(value) -> str:
+def normalize_person_image_url(value, *, plain_http: bool = False) -> str:
     """Strip outer whitespace, validate, preserve path/query bytes.
 
-    Empty/whitespace → "". Does not reserialize path or query.
+    Empty/whitespace → "". Does not reserialize path or query. PRKS fetches
+    only ``https``; ``plain_http`` also takes an ``http`` URL (port 80), the
+    name of a copy saved before that rule.
     """
     if value is None:
         return ""
@@ -106,9 +108,14 @@ def normalize_person_image_url(value) -> str:
         raise PersonImageUrlError("Invalid image_url")
     if any(ch.isspace() for ch in trimmed):
         raise PersonImageUrlError("Invalid image_url")
-    if not trimmed.lower().startswith("https://"):
+    lowered = trimmed.lower()
+    if lowered.startswith("https://"):
+        rest = trimmed[8:]
+    elif plain_http and lowered.startswith("http://"):
+        rest = trimmed[7:]
+    else:
         raise PersonImageUrlError("Invalid image_url")
-    authority = _authority_prefix(trimmed[8:])
+    authority = _authority_prefix(rest)
     if "\\" in authority:
         raise PersonImageUrlError("Invalid image_url")
     try:
@@ -116,7 +123,7 @@ def normalize_person_image_url(value) -> str:
     except ValueError as e:
         raise PersonImageUrlError("Invalid image_url") from e
     scheme = (parsed.scheme or "").lower()
-    if scheme != "https" or not outbound.url_fits(trimmed):
+    if scheme not in ("https", "http") or not outbound.url_fits(trimmed):
         raise PersonImageUrlError("Invalid image_url")
     if parsed.fragment or "#" in trimmed:
         raise PersonImageUrlError("Invalid image_url")
@@ -133,7 +140,7 @@ def normalize_person_image_url(value) -> str:
         port = parsed.port
     except ValueError as e:
         raise PersonImageUrlError("Invalid image_url") from e
-    if port not in (None, 443):
+    if port not in (None, 443 if scheme == "https" else 80):
         raise PersonImageUrlError("Invalid image_url")
     literal = _try_ip_address(host)
     if literal is not None:

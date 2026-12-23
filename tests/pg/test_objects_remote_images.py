@@ -274,12 +274,16 @@ class SaveTests(RemoteImageTestCase):
                 self.sql("INSERT INTO prks.remote_images (library_id, source_url, locator, sha256, byte_size)"
                          " VALUES (%s, %s, %s, %s, %s)", (lib, url, locator, digest, size))
 
-    def test_only_public_https_urls_are_saved(self) -> None:
+    def test_only_public_http_urls_name_a_copy_and_only_https_ones_are_fetched(self) -> None:
+        plain = FIGURE.replace("https://", "http://", 1)
         for value in ("", "  ", "javascript:alert(1)", "data:image/png;base64,AAAA", "https://127.0.0.1/x.png",
-                      FIGURE.replace("https://", "http://", 1),
+                      "http://127.0.0.1/x.png", "http://example.org:443/x.png", "https://example.org:80/x.png",
                       "https://user:pw@example.org/x.png", "https://example.org/" + "a" * 2100, None, 7):
             self.assertIsNone(remote_images.normalize_url(value), value)
         self.assertEqual(remote_images.normalize_url(" " + FIGURE + " "), FIGURE)
+        self.assertEqual(remote_images.normalize_url(plain), plain)
+        self.assertTrue(remote_images.fetchable(FIGURE))
+        self.assertFalse(remote_images.fetchable(plain))
 
 
 class AccessTests(RemoteImageTestCase):
