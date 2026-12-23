@@ -4871,6 +4871,50 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         warning.wait_for()
         self._wait_caret_above_the_keyboard(page, 160)
 
+    def test_find_keeps_its_match_in_view_above_the_keyboard(self):
+        _server, page, _collector = self._touch_work_page()
+        page.set_viewport_size({"width": 390, "height": 844})
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").wait_for()
+        page.evaluate("""() => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const lines = Array.from({length: 150}, (_, i) => 'Shore line ' + (i + 1));
+            lines[0] = '# Survey';
+            lines[119] = 'Kelp forest';
+            cm.setValue(lines.join('\\n'));
+            cm.setCursor(0, 0);
+        }""")
+        page.locator("[data-notes-find-open]").tap()
+        page.wait_for_selector("[data-notes-find] [data-note-outline]:focus")
+        field = page.locator("[data-notes-find] input")
+        field.tap()
+        # The keyboard opens for the field, after Find.
+        self._set_visible_height(page, 420)
+        match_shown = """() => {
+            const hit = document.querySelector('.work-notes-editor-wrap .CodeMirror .notes-find-hit');
+            const shown = document.querySelector('.work-notes-editor-wrap .CodeMirror-scroll').getBoundingClientRect();
+            if (!hit) return false;
+            const box = hit.getBoundingClientRect();
+            return box.top >= shown.top && box.bottom <= shown.bottom;
+        }"""
+        field.press("k")
+        page.wait_for_selector("[data-notes-find] [role='status']:text-is('1 of 1')")
+        page.wait_for_function(match_shown)
+        self._set_visible_height(page, 380)
+        page.wait_for_function(match_shown)
+
+    def _set_visible_height(self, page, height):
+        page.evaluate("""height => {
+            const v = window.visualViewport;
+            Object.defineProperty(v, 'height', {value: height, configurable: true});
+            v.dispatchEvent(new Event('resize'));
+        }""", height)
+        page.wait_for_function("""height => {
+            const pane = document.querySelector('.work-notes-pane[data-notes-keyboard]');
+            return pane && pane.style.getPropertyValue('--notes-height') === height + 'px';
+        }""", arg=height)
+
     def test_an_annotation_conflict_waits_below_the_keyboard_frame(self):
         from backend.domain.annotations import annotation_commands
         from tests.e2e.library_store import library_for

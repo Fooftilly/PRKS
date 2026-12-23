@@ -346,6 +346,7 @@ class DesignSystemContractTests(unittest.TestCase):
             ".prks-settings-nav__item.is-active {",
             ".prks-command-palette__option.is-active {",
             ".prks-kind-toggle__btn.is-active {",
+            ".prks-work-merge__option:has(:checked) {",
             ".research-graph__find-hit.is-active {",
             ".prks-workspace-overview__row.is-focused {",
             ".prks-playlist-item__row:has(.prks-playlist-item__body--rename, .prks-playlist-item__progress) {",
@@ -356,6 +357,7 @@ class DesignSystemContractTests(unittest.TestCase):
             body = parts[1].split("}", 1)[0]
             self.assertIn("var(--surface-selected)", body, selector)
             self.assertNotIn("var(--accent)", body, selector)
+            self.assertNotIn("var(--accent-text)", body, selector)
             self.assertNotIn("inset 3px", body, selector)
             self.assertNotIn("inset 0 -2px 0 0", body, selector)
 

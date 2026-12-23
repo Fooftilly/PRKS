@@ -12027,7 +12027,7 @@ textarea[data-prks-autosize="1"] {
 }
 .prks-work-merge__option:has(:checked) {
     background: var(--surface-selected);
-    border-color: var(--accent-text);
+    border-color: var(--border-strong);
 }
 @media (max-width: 900px), (any-pointer: coarse) {
     .prks-work-merge__option { min-height: 44px; }
