@@ -59,7 +59,7 @@ serializes.
 There is one document (#1431). A route's contract is declared once, on its
 route row, so a route and its description cannot drift apart. The builder
 adds the refusals every route of a kind shares (`components.responses`): the
-JSON body gate (400 `invalid_request`, 413, 415) for a JSON route, and
+JSON body gate (400 `invalid_request`, 411, 413, 415) for a JSON route, and
 admission (401, 403, 503; for a mutation admission holds to the Library
 epoch, `backend.api.session.epoch_fenced`, also 400 `LIBRARY_EPOCH_REQUIRED`,
 409 `LIBRARY_EPOCH_CHANGED` and 503 `MAINTENANCE`, which only that path
