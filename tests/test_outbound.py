@@ -324,12 +324,13 @@ class DeadlineTests(unittest.TestCase):
 
 
 class SlotTests(unittest.TestCase):
-    def test_a_full_service_waits_until_the_deadline_then_sends_nothing(self) -> None:
-        service = _service(concurrency=1, timeout_seconds=0.3)
+    def test_a_full_service_waits_until_the_slot_wait_bound_then_sends_nothing(self) -> None:
+        service = _service(concurrency=1)
         held, release = threading.Event(), threading.Event()
+        self.enterContext(mock.patch.object(outbound, "SLOT_WAIT_SECONDS", 0.3))
 
         def hold() -> None:
-            with service.slot(time.monotonic() + 10):
+            with service.slot():
                 held.set()
                 release.wait(10)
 
@@ -352,7 +353,7 @@ class SlotTests(unittest.TestCase):
         held, release = threading.Event(), threading.Event()
 
         def hold() -> None:
-            with service.slot(time.monotonic() + 10):
+            with service.slot():
                 held.set()
                 release.wait(10)
 
@@ -363,6 +364,23 @@ class SlotTests(unittest.TestCase):
         server = LocalServer(self, _answer("200 OK", b"{}"))
         with _reaching(server):
             self.assertEqual(outbound.fetch(service, "https://provider.example/x"), b"{}")
+        holder.join(5)
+
+    def test_the_deadline_starts_when_the_slot_is_held(self) -> None:
+        service = _service(concurrency=1, timeout_seconds=0.5)
+        held, release = threading.Event(), threading.Event()
+
+        def hold() -> None:
+            with service.slot():
+                held.set()
+                release.wait(10)
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        self.assertTrue(held.wait(5))
+        threading.Timer(0.6, release.set).start()
+        with service.slot() as deadline:
+            self.assertGreater(deadline - time.monotonic(), 0.4)
         holder.join(5)
 
     def test_a_failed_request_gives_its_slot_back(self) -> None:
@@ -379,7 +397,8 @@ class SlotTests(unittest.TestCase):
     def test_a_full_image_service_fetches_nothing(self) -> None:
         images = outbound.Service("Remote images", timeout_seconds=0.2, max_answer_bytes=1024, concurrency=1,
                                   accept="image/*", user_agent="PRKS test")
-        with images.slot(time.monotonic() + 10), mock.patch.object(person_image, "IMAGES", images), \
+        with mock.patch.object(outbound, "SLOT_WAIT_SECONDS", 0.2), images.slot(), \
+                mock.patch.object(person_image, "IMAGES", images), \
                 mock.patch.object(person_image, "_getaddrinfo") as resolve, \
                 mock.patch.object(person_image, "_create_socket") as create:
             self.assertIsNone(person_image.fetch_and_prepare("https://example.com/a.jpg"))
@@ -395,13 +414,13 @@ class SlotTests(unittest.TestCase):
         holding = threading.Semaphore(0)
 
         def hold(service: outbound.Service) -> None:
-            with service.slot(time.monotonic() + 10):
+            with service.slot():
                 holding.release()
                 release.wait(10)
 
         def wait_for(service: outbound.Service) -> None:
             holding.release()
-            with service.slot(time.monotonic() + 10):
+            with service.slot():
                 pass
 
         threads = [threading.Thread(target=hold, args=(first,), daemon=True),
@@ -473,9 +492,9 @@ class ShareTests(unittest.TestCase):
         while share.take_now():
             pass
         service = _service(concurrency=1)
-        with outbound.holding_share(), service.slot(time.monotonic() + 1):
+        with outbound.holding_share(), service.slot():
             pass
-        with self.assertRaises(outbound.Busy), service.slot(time.monotonic() + 1):
+        with self.assertRaises(outbound.Busy), service.slot():
             pass
 
 

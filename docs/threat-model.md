@@ -207,9 +207,11 @@ feature uses one of the two clients.
 
 Each HTTP service has its own slots per process (`outbound.Service`). A
 request takes a slot before it resolves or connects. At the limit it waits
-for a free slot, but only inside its own total deadline. When the deadline
-passes first, nothing is sent (`outbound.Busy`) and the request fails like
-an unreachable service. Requests that send or wait, of all services
+for a free slot, at most `outbound.SLOT_WAIT_SECONDS` (30 s). When that
+wait ends first, nothing is sent (`outbound.Busy`) and the request fails
+like an unreachable service. The total deadline starts once the request
+holds its slot, so a request that waited behind slow or dead hosts still
+gets its whole time. Requests that send or wait, of all services
 together, hold at most three in four of the HTTP threads
 (`outbound.Share`, 12 of the default 16). A request to a route that exists
 to fetch (`Route.fetches`: the image routes and the DOI and ISBN lookup)
@@ -462,7 +464,7 @@ exception on a recorded date), **Planned** (feature not built).
 | T-OUT-1 | E, I | SSRF to internal addresses through a user URL | Public unicast check, pinned address, no redirects, HTTPS only. Any public host is allowed (E8) | `tests/test_person_image_fetch.py` | Mitigated | |
 | T-OUT-2 | I | Library URL set by an editor is fetched for every reader | Only URLs that Library content names; readers never write | Review | Mitigated | |
 | T-OUT-3 | D | Fixed provider answers with redirects or an endless body | One client for lookup and oEmbed (`outbound.fetch`): no redirects, body bound, total deadline | `tests/test_outbound.py` | Mitigated | |
-| T-OUT-5 | D | Many slow outbound requests hold every request thread | A slot limit per service, waits only inside the request's deadline; requests that send or wait hold at most three in four of the HTTP threads, and a fetching route's request waits for its place before it takes a thread; name lookup and connection attempts inside the same deadline (§5.2) | `tests/test_outbound.py` `SlotTests`, `ShareTests`, `DeadlineTests`; `tests/test_web_asgi.py` `test_fetching_requests_wait_for_the_outbound_share_without_holding_a_thread`; `tests/pg/test_server_api_remote_images.py` `test_a_burst_of_figures_past_the_outbound_share_loads_every_one` | Mitigated | |
+| T-OUT-5 | D | Many slow outbound requests hold every request thread | A slot limit per service, a bounded wait for a slot (`SLOT_WAIT_SECONDS`), and a total deadline that starts once the slot is held; requests that send or wait hold at most three in four of the HTTP threads, and a fetching route's request waits for its place before it takes a thread; name lookup and connection attempts inside the same deadline (§5.2) | `tests/test_outbound.py` `SlotTests`, `ShareTests`, `DeadlineTests`; `tests/test_web_asgi.py` `test_fetching_requests_wait_for_the_outbound_share_without_holding_a_thread`; `tests/pg/test_server_api_remote_images.py` `test_a_burst_of_figures_past_the_outbound_share_loads_every_one`, `test_a_figure_after_more_dead_hosts_than_slots_still_loads` | Mitigated | |
 | T-OUT-4 | E, I | Web ingestion fetches arbitrary pages and runs extraction code | Must reuse the `person_image.py` boundary (user URLs) and its slot and URL rules, and an isolated extractor | Planned | #1705, #1706 |
 
 ### 6.9 Background jobs and automation

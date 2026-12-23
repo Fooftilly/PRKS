@@ -19,7 +19,9 @@ from unittest import mock
 from urllib.parse import quote
 
 from backend.domain.maintenance import backup, restore
+from backend.media import person_image
 from backend.media.person_image import PortraitImage, decode_and_transcode
+from backend.runtime import outbound
 from backend.storage.objects import NAMESPACE_REMOTE_IMAGES, LocalFilesystemStorage, StorageKey
 from tests.narrowing import require
 from tests.pg.http_fixtures import NOT_PAGE_OR_USER_FETCHES
@@ -136,6 +138,43 @@ class RemoteImageRouteTests(ServerApiTestCase):
                 page.join(30)
         self.assertEqual(statuses, dict.fromkeys(figures, 200))
         self.assertEqual(self.saved(), set(figures))
+
+    def test_a_figure_after_more_dead_hosts_than_slots_still_loads(self) -> None:
+        # Two image slots; the dead hosts use their whole deadline.
+        dead = [f"https://dead{n}.example/x.png" for n in range(2)]
+        healthy = "https://figures.example/after.png"
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s",
+                 (" ".join(f"![]({url})" for url in (*dead, healthy)), self.work_id))
+        images = outbound.Service("Remote images", timeout_seconds=0.8, max_answer_bytes=1 << 20, concurrency=2,
+                                  accept="image/*", user_agent="PRKS test")
+        body = png()
+        waiting = threading.Semaphore(0)
+
+        def network(url: str, deadline: float) -> tuple[bytes, str] | None:
+            if url in dead:
+                waiting.release()
+                time.sleep(max(0.0, deadline - time.monotonic()))
+                return None
+            time.sleep(0.1)
+            return (body, "image/png") if time.monotonic() < deadline else None
+
+        statuses: dict[str, int] = {}
+
+        def view(url: str) -> None:
+            statuses[url] = self.image(url).status
+
+        with mock.patch.object(person_image, "IMAGES", images), \
+                mock.patch.object(person_image, "_fetch_pinned", network):
+            pages = [threading.Thread(target=view, args=(url,)) for url in dead]
+            for page in pages:
+                page.start()
+            for _ in dead:  # both slots are held by dead hosts
+                self.assertTrue(waiting.acquire(timeout=10))
+            view(healthy)
+            for page in pages:
+                page.join(30)
+        self.assertEqual(statuses, {**dict.fromkeys(dead, 404), healthy: 200})
+        self.assertEqual(self.saved(), {healthy})
 
     def test_a_figure_in_a_note_is_saved(self) -> None:
         with mock.patch(_FETCH, return_value=self.picture):

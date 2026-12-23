@@ -32,6 +32,9 @@ from backend.runtime.socket_deadline import SocketDeadlineWatchdog, client_tls_c
 #: The longest URL PRKS sends, in UTF-8 bytes. Common servers and proxies
 #: accept a request line of 8 KiB; this stays well under it.
 MAX_URL_BYTES = 2048
+#: The longest wait for a service's slot. Only requests inside the share
+#: (:class:`Share`) wait, so the share, not this bound, caps the threads that wait.
+SLOT_WAIT_SECONDS = 30
 #: Name lookups that may run at once; a lookup past its request's deadline keeps its place until it returns.
 RESOLVING = 8
 
@@ -145,10 +148,12 @@ class Service:
         self._slots = threading.BoundedSemaphore(concurrency)
 
     @contextmanager
-    def slot(self, deadline: float) -> Iterator[None]:
-        """Hold one of the service's slots; wait for a free one only until ``deadline``.
+    def slot(self) -> Iterator[float]:
+        """Hold one of the service's slots, waiting at most :data:`SLOT_WAIT_SECONDS`; yield the request's deadline.
 
-        A request that holds no place of the share (:class:`Share`) takes one
+        The deadline (``timeout_seconds``) starts once the slot is held, so a
+        request that waited behind slow hosts still gets its whole time. A
+        request that holds no place of the share (:class:`Share`) takes one
         first and never waits for it, so waiting requests cannot hold every
         thread.
         """
@@ -156,11 +161,10 @@ class Service:
         if share is not None and not share.take_now():
             raise Busy("outbound requests hold their share of the HTTP threads")
         try:
-            left = remaining(deadline)
-            if left is None or not self._slots.acquire(timeout=left):
+            if not self._slots.acquire(timeout=SLOT_WAIT_SECONDS):
                 raise Busy(f"{self.name} has no free slot")
             try:
-                yield
+                yield time.monotonic() + self.timeout_seconds
             finally:
                 self._slots.release()
         finally:
@@ -290,8 +294,7 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
     if parts.scheme != "https" or parts.hostname not in service.hosts or parts.port not in (None, 443) \
             or parts.username is not None or not url_fits(url):
         raise ValueError(f"not a {service.name} URL")
-    deadline = time.monotonic() + service.timeout_seconds
-    with service.slot(deadline):
+    with service.slot() as deadline:
         watchdog = SocketDeadlineWatchdog(deadline)
         opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
         request = urllib.request.Request(url, headers={"User-Agent": service.user_agent, "Accept": service.accept})

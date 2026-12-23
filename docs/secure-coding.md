@@ -196,9 +196,11 @@ its own tests, and names it in this table.
   `person_image.py` client.
 - Every outbound request MUST have a total deadline, a maximum body size, an
   allowed content type, a slot of its service, and a URL of at most
-  `outbound.MAX_URL_BYTES` bytes. The deadline MUST also bound name lookup
-  and every connection attempt. A request MUST NOT wait for a slot past the
-  HTTP threads' outbound share (`outbound.Share`). A route that exists to
+  `outbound.MAX_URL_BYTES` bytes. The deadline MUST start once the request
+  holds its slot, and MUST also bound name lookup and every connection
+  attempt. The wait for a slot MUST be bounded (`outbound.SLOT_WAIT_SECONDS`),
+  and a request MUST NOT wait for a slot past the HTTP threads' outbound
+  share (`outbound.Share`). A route that exists to
   fetch MUST set `fetches=True`, so its request waits for a share place
   before it takes a thread. A request MUST NOT be retried automatically, and
   MUST NOT carry a cookie or a credential.

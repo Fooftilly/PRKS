@@ -593,9 +593,8 @@ def _fetch_via_record(
 
 
 def _fetch_remote_response(url: str) -> tuple[bytes, str | None] | None:
-    deadline = time.monotonic() + IMAGES.timeout_seconds
     try:
-        with IMAGES.slot(deadline):
+        with IMAGES.slot() as deadline:
             return _fetch_pinned(url, deadline)
     except outbound.Busy:
         return None
