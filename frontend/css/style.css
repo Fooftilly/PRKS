@@ -2687,10 +2687,12 @@ body.prks-workspace-dragging * {
     margin-right: 0;
 }
 
+/* The tap area overhangs the top bar's padding, so the bar keeps its height. */
 @media (any-pointer: coarse) {
     .prks-feature-notices__button {
         min-width: 44px;
         min-height: 44px;
+        margin-block: -6px;
     }
 }
 

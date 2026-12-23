@@ -945,7 +945,7 @@ Application operational states:
 | warning | used | warning + text |
 | offline | used | calm, not destructive; icon + “Offline” (`.prks-connectivity-indicator`) |
 | stale | used | visible but calm; cached data remains readable (`.prks-offline-banner`, “Offline · cached 18:42”) |
-| feature missing | used | the offline pill's look, one per feature, in the top bar for the whole visit: “Opens online only” (no service worker), “Edits cannot be saved” (no IndexedDB); the notices share one button that opens a popover with the full sentence of each, which is also its screen-reader text and the Settings → Diagnostics text; at least 44px tap area under `(any-pointer: coarse)`; icon-only in a narrow main column (see Documented exceptions) (`.prks-feature-notice`, `docs/https.md` “Browser features”, gallery “Offline / PWA”) |
+| feature missing | used | the offline pill's look, one per feature, in the top bar for the whole visit: “Opens online only” (no service worker), “Edits cannot be saved” (no IndexedDB); the notices share one button that opens a popover with the full sentence of each, which is also its screen-reader text and the Settings → Diagnostics text; at least 44px tap area under `(any-pointer: coarse)` that overhangs the top bar padding, so the bar keeps its height; icon-only in a narrow main column (see Documented exceptions) (`.prks-feature-notice`, `docs/https.md` “Browser features”, gallery “Offline / PWA”) |
 | queued | used | not styled like error; “N changes queued” / “Waiting to sync” |
 | syncing | used | “Checking…” / “Syncing…” |
 | conflict | used | warning/danger with icon + “Conflict” |

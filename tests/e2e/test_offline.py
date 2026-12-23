@@ -1518,6 +1518,24 @@ class OfflineFoundationTests(unittest.TestCase):
         box = button.bounding_box()
         assert box is not None
         self.assertGreaterEqual(min(box["width"], box["height"]), 44, box)
+        # The tap area must not make the top bar taller, or the page below moves when a touch pointer appears.
+        for width in (320, 1280):
+            page.set_viewport_size({"width": width, "height": 760})
+            bar = page.evaluate(
+                """() => {
+                    const ribbon = document.getElementById('prks-top-ribbon');
+                    const notices = document.querySelector('.prks-feature-notices');
+                    const r = ribbon.getBoundingClientRect();
+                    const b = notices.firstElementChild.getBoundingClientRect();
+                    notices.style.display = 'none';
+                    const without = ribbon.getBoundingClientRect().height;
+                    notices.style.display = '';
+                    return { height: r.height, without, inside: b.top >= r.top && b.bottom <= r.bottom };
+                }"""
+            )
+            self.assertEqual(bar["height"], bar["without"], (width, bar))
+            self.assertTrue(bar["inside"], (width, bar))
+        page.set_viewport_size({"width": 320, "height": 760})
         for feature in ("service-worker", "indexeddb"):
             notice = page.locator('[data-prks-missing-feature="%s"]' % feature)
             self.assertFalse(notice.locator(".prks-feature-notice__label").is_visible())
