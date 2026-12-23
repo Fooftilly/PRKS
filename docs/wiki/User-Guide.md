@@ -164,7 +164,7 @@ In **Settings > General**, choose a theme or language with one click. Search for
 
 Tap anywhere in a switch row to change it, or focus the row and press Space. In **Settings > Reading & layout**, choose whether to reopen each PDF at its last page, use mobile navigation or show notes beside a PDF in narrow stacked views. These choices apply to this device.
 
-In **Settings > Export**, tap a field name to include it in or omit it from copied BibTeX. The count above the fields updates as you go. These choices apply across the library and leave the saved metadata intact.
+In **Settings > Export**, tap a field name to include it in or omit it from copied BibTeX. **Journal** also controls the book or proceedings title (`booktitle`) of a chapter or paper, and **Publisher** also controls the `institution` of a thesis or report. The count above the fields updates as you go. These choices apply across the library and leave the saved metadata intact.
 
 ## Command palette reference
 

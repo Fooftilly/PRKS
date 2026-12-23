@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import '../../../frontend/js/research-links.js'
 import uiSource from '../../../frontend/js/ui.js?raw'
 
@@ -27,6 +27,7 @@ beforeAll(async () => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   document.body.innerHTML = ''
 })
 
@@ -93,6 +94,24 @@ describe('panel tag picker keyboard choice', () => {
     expect(box.results.querySelector('.result-item--active')).toBeNull()
     key(box.input, 'Enter')
     expect(box.picked).toEqual([])
+  })
+
+  it('an ArrowDown pressed while an escaped list still collapses highlights the reopened list', async () => {
+    const box = picker()
+    box.input.focus()
+    box.input.value = 'marsh'
+    box.input.dispatchEvent(new Event('input', { bubbles: true }))
+    await box.release()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    key(box.input, 'Escape')
+    await Promise.resolve()
+    expect(box.open()).toBe(false)
+    key(box.input, 'ArrowDown')
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    await box.release()
+    expect(box.open()).toBe(true)
+    expect(box.results.querySelector('.result-item--active')?.textContent).toBe('Annual marsh survey')
   })
 
   it('Escape while the list loads keeps it closed', async () => {

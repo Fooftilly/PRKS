@@ -22,6 +22,14 @@ name it cannot hold is skipped, not stored wrongly: a corporate name
 John``) or a name holding ``;``. A ``%`` outside a value starts a comment
 that runs to the end of its line.
 
+When several BibTeX fields give one Work field, the first with a value is kept
+and the others are skipped. ``journal`` reads ``booktitle``, ``journal``,
+``journaltitle`` in a part of a book or proceedings, and ``journal``,
+``journaltitle``, ``booktitle`` in every other type. ``publisher`` reads
+``institution``, ``school``, ``publisher`` in a thesis or report, and only
+``publisher`` in every other type. ``issue`` reads ``number``, ``issue``, and
+``location`` reads ``location``, ``address``.
+
 Both readers are pure: no store, no network.
 """
 
@@ -35,6 +43,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from backend.domain.works import metadata_rules
+from backend.domain.works.bibtex_format import BOOKTITLE_TYPES, INSTITUTION_TYPES
 from backend.domain.works.identifiers import isbn_keys
 
 #: The Work fields an entry may set.
@@ -450,12 +459,16 @@ _BIB_DOC_TYPES = {
 }
 _BIB_TEXT_FIELDS = {
     "title": "title", "year": "year", "publisher": "publisher",
-    "edition": "edition", "journal": "journal", "journaltitle": "journal", "volume": "volume",
+    "institution": "publisher", "school": "publisher",
+    "edition": "edition", "journal": "journal", "journaltitle": "journal", "booktitle": "journal",
+    "volume": "volume",
     "number": "issue", "issue": "issue", "pages": "pages", "isbn": "isbn", "urldate": "urldate",
     "abstract": "abstract",
 }
-# Earlier names win when an entry has several for one Work field.
-_BIB_PRIORITY = ("journal", "journaltitle", "booktitle", "number", "issue", "location", "address")
+# Earlier names win when an entry has several non-empty ones for one Work field.
+_BIB_PRIORITY = ("journal", "journaltitle", "booktitle", "institution", "school", "publisher",
+                 "number", "issue", "location", "address")
+_BIB_BOOKTITLE_PRIORITY = ("booktitle", *(name for name in _BIB_PRIORITY if name != "booktitle"))
 _BUILTIN_STRINGS = {name: str(index) for name, index in _MONTHS.items() if len(name) == 3}
 
 
@@ -605,7 +618,9 @@ class _BibReader:
 def _bib_doc_type(entry_type: str, thesis_type: str) -> str:
     kind = entry_type.lower()
     if kind == "thesis":
-        return "mastersthesis" if "master" in thesis_type.lower() else "phdthesis"
+        # "mathesis" is BibLaTeX's own key for a Master's thesis.
+        written = thesis_type.strip().lower()
+        return "mastersthesis" if written == "mathesis" or "master" in written else "phdthesis"
     return metadata_rules.normalize_doc_type(_BIB_DOC_TYPES.get(kind, kind))
 
 
@@ -635,6 +650,8 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
         if name in seen:
             raise _Failure(f"The {name} field appears twice.", pos)
         seen[name] = raw
+    doc_type = _bib_doc_type(entry_type, _tex_text(seen.get("type", ""), keep_paragraphs=False))
+    priority = _BIB_BOOKTITLE_PRIORITY if doc_type in BOOKTITLE_TYPES else _BIB_PRIORITY
     fields: dict[str, str] = {}
     skipped: list[str] = []
     used: set[str] = set()
@@ -645,12 +662,12 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
             return _SPACE_RE.sub(" ", seen[name]).strip()
         return _tex_text(seen[name], keep_paragraphs=name == "abstract")
 
-    for name in [n for n in _BIB_PRIORITY if n in seen] + [n for n in seen if n not in _BIB_PRIORITY]:
+    for name in [n for n in priority if n in seen] + [n for n in seen if n not in priority]:
         target = _BIB_TEXT_FIELDS.get(name)
-        if name == "booktitle":
-            target = "journal"
+        if name in ("institution", "school") and doc_type not in INSTITUTION_TYPES:
+            continue
         if name in ("location", "address"):
-            if "location" in fields:
+            if fields.get("location"):
                 skipped.append(name)
                 continue
             used.add(name)
@@ -677,7 +694,7 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
         if name == "doi":
             fields["doi"] = text(name)
             continue
-        if target is None or target in fields:
+        if target is None or fields.get(target):
             continue
         fields[target] = text(name)
     if "date" in seen:
@@ -703,7 +720,7 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
             fields["year"] = date
     if entry_type.lower() == "thesis" and "type" in seen:
         used.add("type")
-    fields["doc_type"] = _bib_doc_type(entry_type, _tex_text(seen.get("type", ""), keep_paragraphs=False))
+    fields["doc_type"] = doc_type
     skipped.extend(name for name in seen if name not in used)
     return fields, skipped
 

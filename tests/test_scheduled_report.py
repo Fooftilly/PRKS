@@ -401,6 +401,19 @@ class MutationReportTests(unittest.TestCase):
                          "pg-planted-high-risk: survivors up 1 -> 2")
         self.assertNotIn("**Incomplete run:**", sticky())
 
+    def test_a_mutant_that_times_out_leaves_the_run_complete(self):
+        def timed_out(survived: int) -> MutationResult:
+            return report.parse_result(json.dumps({
+                "target": "research-markup",
+                "stats": {"total": 10, "killed": 8 - survived, "survived": survived, "timeout": 2, "no_tests": 0},
+                "survivors_by_function": [["backend.x.x_f", survived]]}))
+
+        gh = FakeGitHub()
+        number = report.ensure_mutation_issue(gh)
+        self.assertEqual(report.report_mutation(gh, number, timed_out(1), URL), "research-markup: 1 survivors")
+        self.assertEqual(report.report_mutation(gh, number, timed_out(3), URL),
+                         "research-markup: survivors up 1 -> 3")
+
     def test_an_incomplete_first_planted_run_sets_no_baseline(self):
         result = report.parse_result(json.dumps({
             "target": "pg-planted", "kind": "planted", "set": "all", "seconds": 60,

@@ -491,10 +491,7 @@
     }
 
     function normalizeQuery(raw) {
-        return String(raw || '')
-            .trim()
-            .toLowerCase()
-            .replace(/\s+/g, ' ');
+        return root.prksNameFilterKey(String(raw || ''));
     }
 
     function scoreText(text, q) {
@@ -708,7 +705,6 @@
     }
 
     function entityRows(list, q, kind, labelFn, hashFn, icon, limit) {
-        const nameKey = root.prksNameFilterKey(q);
         const ranked = [];
         for (let i = 0; i < list.length; i++) {
             const item = list[i];
@@ -717,7 +713,7 @@
             const score = bestScore(labels, q);
             if (score <= 0) continue;
             const label = labels[0] || String(item.title || item.name || item.id);
-            ranked.push({ item: item, label: label, exact: root.prksNameFilterKey(label) === nameKey, score: score, index: i });
+            ranked.push({ item: item, label: label, exact: normalizeQuery(label) === q, score: score, index: i });
         }
         // An exact display name must survive the per-kind limit so it can lead the results.
         ranked.sort(function (a, b) {
@@ -1263,9 +1259,8 @@
         // before applying the shared cap, keeping source order within each group.
         const exact = [];
         const related = [];
-        const nameKey = root.prksNameFilterKey(state.query);
         for (const row of entities) {
-            if (root.prksNameFilterKey(row.label) === nameKey) exact.push(row);
+            if (normalizeQuery(row.label) === q) exact.push(row);
             else related.push(row);
         }
         take(exact, budget);

@@ -55,9 +55,9 @@ from __future__ import annotations
 from typing import Any, LiteralString, Optional, Sequence
 
 from backend.domain.organization import playlist_rules as rules
-from backend.domain.works import metadata_rules as meta
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import links
+from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.organization.playlist_rules import PlaylistRuleError
 
@@ -301,14 +301,10 @@ def apply_field_operation(scope: LibraryScope, playlist_id: str, field: str, val
     scope_id = rules.scope_key(playlist_id, field)
     revision = revisions.read(scope, FIELD_SCOPE_TYPE, [scope_id])[scope_id]
     current = _current_field(scope, playlist_id, field) or ""
-    if base_revision > revision:
-        result.update(code="FUTURE_REVISION", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 400, meta.fit_terminal_result(result, current, desired)
-    if base_revision < revision and current != desired:
-        result.update(code="REVISION_CONFLICT", current_revision=revision,
-                      current_value=current, requested_value=desired)
-        return 409, meta.fit_terminal_result(result, current, desired)
+    refused = field_revisions.refusal(result, base_revision=base_revision, revision=revision,
+                                      current=current, desired=desired)
+    if refused is not None:
+        return refused
     changed, after = set_field(scope, playlist_id, field, desired)
     result.update(code="ACKNOWLEDGED", server_revision=after, changed=changed, value_omitted=True)
     return 200, result
