@@ -1050,6 +1050,42 @@ describe('Passages in the Work panel', () => {
     expect(view.get('[role="status"]').text()).toBe('The Passage was not deleted.')
   })
 
+  it('locks competing writes from the link count through deletion and identifies only the active action', async () => {
+    world([row({ title: 'Old', corrected_by: ['PS-2'] }), row({ id: 'PS-2', title: 'Other' })])
+    let counted!: (count: number) => void
+    let removed!: () => void
+    vi.mocked(countLinkingProjects).mockReturnValueOnce(new Promise((resolve) => { counted = resolve }))
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksDeletePassageDurably = vi.fn(() => new Promise<null>((resolve) => { removed = () => resolve(null) }))
+    const view = open()
+    await flushPromises()
+    const remove = view.get('button[aria-label="Delete Old"]')
+    const other = view.get('button[aria-label="Delete Other"]')
+    const links = view.get('[data-prks-role="work-passage-move-links"]')
+    const announced = () => view.findAll('[role="status"]').at(-1)!.text()
+    expect(announced()).toBe('')
+    await remove.trigger('click')
+    expect(view.text()).toContain('Checking project links')
+    expect(announced()).toBe('Checking project links…')
+    expect(remove.attributes('aria-busy')).toBe('true')
+    expect(other.attributes('disabled')).toBeDefined()
+    expect(links.attributes('aria-busy')).toBeUndefined()
+    expect(links.attributes('disabled')).toBeDefined()
+    expect(view.get('[aria-label="Capture Other again"]').attributes('disabled')).toBeDefined()
+    await other.trigger('click')
+    expect(window.prksConfirmDestructive).not.toHaveBeenCalled()
+    counted(2)
+    await flushPromises()
+    expect(window.prksConfirmDestructive).toHaveBeenCalledTimes(1)
+    expect(view.text()).toContain('Deleting passage')
+    expect(announced()).toBe('Deleting passage…')
+    expect(other.attributes('disabled')).toBeDefined()
+    removed()
+    await flushPromises()
+    expect(announced()).toBe('')
+    expect(other.attributes('disabled')).toBeUndefined()
+  })
+
   it('says how many Research Projects lose their links when the Passage is deleted', async () => {
     world([row()])
     const asked: string[] = []
@@ -1231,7 +1267,10 @@ describe('Passages in the Work panel', () => {
       vi.mocked(passageLinks).mockResolvedValueOnce([reference('RL-1', 'Benjamin'), reference('RL-2', 'Hannah')])
       vi.mocked(moveLinksToCorrection).mockRejectedValueOnce(Object.assign(
         new Error('This Research Project is being deleted, so it cannot be moved.'), { prksLocalStoreCode: 'entity_deleted' }))
-      await action.trigger('click')
+      // The open chooser replaces the row's tools until it is cancelled.
+      expect(view.find('[data-prks-role="work-passage-move-links"]').exists()).toBe(false)
+      await view.get('[data-prks-role="work-passage-move-cancel"]').trigger('click')
+      await view.get('[data-prks-role="work-passage-move-links"]').trigger('click')
       await flushPromises()
       for (const input of view.findAll('[data-prks-role="work-passage-move-choice"] input')) await input.setValue(true)
       await view.get('[data-prks-role="work-passage-move-confirm"]').trigger('click')

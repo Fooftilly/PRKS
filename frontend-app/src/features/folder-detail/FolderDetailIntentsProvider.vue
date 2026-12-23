@@ -16,7 +16,7 @@ const current = computed(() => browserFolderDetailIntents(props.owner, props.gen
 provide(folderDetailIntentsKey, {
   owner: () => current.value.owner(),
   remove: (folderId) => current.value.remove(folderId),
-  createChild: (folder) => current.value.createChild(folder),
+  createChild: (folder, opener) => current.value.createChild(folder, opener),
   readExpanded: () => current.value.readExpanded(),
   writeExpanded: (ids) => current.value.writeExpanded(ids),
 })

@@ -23,6 +23,7 @@ export type SavedViewActionOutcome =
   | { status: 'error'; message: LiveText }
 
 export interface SavedViewIntents {
+  retryDetail(viewId: string): Promise<void>
   /** Detail. Opens the shared modal with this owner's record. */
   edit(view: SavedViewRecord): void
   /** Detail. Confirms, deletes, then sends this owner back to `#/views`. */
@@ -109,6 +110,13 @@ export function browserSavedViewIntents(
   }
 
   return {
+    async retryDetail(viewId) {
+      // A failed read has no entity. The original pane must still own the route.
+      if (!viewId || !owner?.isCurrent?.(generation)) return
+      const route = owner.lastResolvedRoute || owner.route
+      if (route?.name !== 'saved-view-detail') return
+      await window.prksNavigate?.(`#/views/${encodeURIComponent(viewId)}`, { tabId: owner.tabId, replace: true })
+    },
     edit(view) {
       if (!ownsView(owner, generation, view.id)) return
       window.prksOpenSavedViewModal?.({

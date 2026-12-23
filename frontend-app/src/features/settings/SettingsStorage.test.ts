@@ -6,6 +6,7 @@ import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, openSettingsToLastCategory, resetSettingsNavigationForTests } from './navigation'
 import SettingsStorage from './SettingsStorage.vue'
 import { formatStorageBytes, storageRows } from './storage-labels'
+import { settingsPanelHost } from './test-support/panel'
 
 const BODY = {
   root: { configured: '/srv/prks-link', resolved: '/mnt/disk/prks', source: 'env', editable_in_app: false },
@@ -46,8 +47,9 @@ function answer(status: number, body: unknown): ReturnType<typeof vi.fn> {
   return fetchMock
 }
 
-function mountPanel(): VueWrapper {
+function mountPanel(attach = false): VueWrapper {
   const wrapper = mount(SettingsStorage, {
+    attachTo: attach ? settingsPanelHost() : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
@@ -80,6 +82,39 @@ describe('SettingsStorage', () => {
     expect(wrapper.findAll('input, select, textarea')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('Save')
     expect(wrapper.text()).not.toContain('missing from the folder')
+  })
+
+  it('puts warnings before the locations and clears them when Check again returns healthy data', async () => {
+    answer(200, { ...BODY, objects: { ...BODY.objects, missing: 1 } })
+    activateSettingsCategory('storage')
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.findAll('.prks-storage-warning, #prks-storage-locations')[0].classes()).toContain('prks-storage-warning')
+    const fetchMock = answer(200, BODY)
+    await wrapper.get('#prks-storage-refresh').trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.prks-storage-warning').exists()).toBe(false)
+    expect(wrapper.get('[data-prks-storage="missing"] dd').text()).toBe('0')
+  })
+
+  it('keeps keyboard focus in the panel when Check again or Try again disappears', async () => {
+    answer(200, BODY)
+    activateSettingsCategory('storage')
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    answer(500, {})
+    const refresh = wrapper.get('#prks-storage-refresh').element as HTMLButtonElement
+    refresh.focus()
+    refresh.click()
+    await flushPromises()
+    const retry = wrapper.get('.prks-form-actions button').element as HTMLButtonElement
+    expect(document.activeElement).toBe(retry)
+    answer(200, BODY)
+    retry.click()
+    await flushPromises()
+    // Check again comes back before the place Try again had, so focus stays on the panel.
+    expect(document.activeElement).toBe(document.querySelector('[role="tabpanel"]'))
   })
 
   it('warns about missing files and a network filesystem', async () => {

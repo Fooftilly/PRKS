@@ -297,6 +297,48 @@ async function onSave(): Promise<void> {
   })
 }
 
+function videoAction(action: string, item: PlaylistWorkItem, index: number): string {
+  return t('playlists.detail.videoAction', { action, position: index + 1, title: workTitleText(item.title) })
+}
+
+function videoProgress(id: string): string {
+  if (actionBusy(`remove:${id}`)) return t('common.status.removing')
+  if (actionBusy(`rename:${id}`)) return t('playlists.detail.renaming')
+  if (actionBusy(reorderKey(id, -1)) || actionBusy(reorderKey(id, 1)) || actionBusy(`move:${id}`)) return t('playlists.detail.reordering')
+  return ''
+}
+
+const progress = computed(() => {
+  for (const item of playlist.value?.items ?? []) {
+    const text = videoProgress(item.id)
+    if (text) return text
+  }
+  return ''
+})
+
+function videoRow(id: string): HTMLElement | undefined {
+  const rows = rootEl.value?.querySelectorAll<HTMLElement>('[data-playlist-video]')
+  return Array.from(rows ?? []).find((row) => row.dataset.playlistVideo === id)
+}
+
+// A native button loses focus when disabled. Only follow the edit if this row owned
+// focus and the user has not picked another control while the write was pending.
+function rememberFocus(id: string) {
+  const identity = viewIdentity()
+  const held = videoRow(id)?.contains(document.activeElement)
+  return async (target: string | undefined) => {
+    if (!held) return
+    await nextTick()
+    if (!editing.value || !viewStill(identity) || !rootEl.value?.isConnected || document.activeElement !== document.body) return
+    const row = target && videoRow(target)
+    if (!row) {
+      addSearch.value?.focus()
+      return
+    }
+    row.querySelector<HTMLElement>('[data-pl-rename]:enabled, .prks-playlist-item__rename-input')?.focus()
+  }
+}
+
 async function showPosition(id: string, index: number): Promise<void> {
   moving.value = { id, position: index + 1 }
   await nextTick()
@@ -380,11 +422,17 @@ async function onRemoveWork(workId: string): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity) return
+  const index = current.items.findIndex((item) => item.id === workId)
+  if (index < 0) return
+  const restore = rememberFocus(workId)
   await withBusy(`remove:${workId}`, async () => {
     const result = await intents?.removeWork(current.id, workId)
     if (!viewStill(identity)) return
     report(result, 'Remove')
   })
+  const items = playlist.value?.items ?? []
+  const remaining = items.find((item) => item.id === workId) ?? items[Math.min(index, items.length - 1)]
+  await restore(remaining?.id)
 }
 
 async function onAdd(workId: string): Promise<void> {
@@ -431,17 +479,20 @@ async function onBeginRename(item: PlaylistWorkItem): Promise<void> {
 
 function onCancelRename(workId: string): void {
   const current = playlist.value
-  if (!current) return
+  if (!current || actionBusy(`rename:${workId}`)) return
+  const restore = rememberFocus(workId)
   const next = { ...renaming.value }
   delete next[workId]
   renaming.value = next
   intents?.cancelRename(current.id, workId)
+  void restore(workId)
 }
 
 async function onSaveRename(workId: string): Promise<void> {
   const current = playlist.value
   const identity = viewIdentity()
   if (!current || !identity) return
+  const restore = rememberFocus(workId)
   const title = renaming.value[workId] || ''
   await withBusy(`rename:${workId}`, async () => {
     const result = await intents?.saveWorkTitle(current.id, workId, title)
@@ -454,6 +505,15 @@ async function onSaveRename(workId: string): Promise<void> {
     delete next[workId]
     renaming.value = next
   })
+  await restore(workId)
+}
+
+function renameKey(event: KeyboardEvent, id: string): void {
+  if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.key === 'Escape') onCancelRename(id)
+  else if (!event.repeat) void onSaveRename(id)
 }
 
 function onDelete(): void {
@@ -733,12 +793,14 @@ function onAddFocusOut(event: FocusEvent): void {
         <p id="prks-playlist-add-status" class="meta-row meta-row--spaced" aria-live="polite">{{ typeof addStatus === 'function' ? addStatus() : addStatus }}</p>
       </div>
       <div class="list-view prks-playlist-detail__list">
+        <p class="prks-sr-only" role="status">{{ editing ? progress : '' }}</p>
         <p v-if="playlist.items.length && !visibleItems.length" class="meta-row prks-playlist-detail__empty">{{ t('playlists.detail.noVideos') }}</p>
         <template v-else-if="playlist.items.length">
           <div
             v-for="{ item, index } in visibleItems"
             :key="item.id"
             class="prks-playlist-item"
+            :data-playlist-video="item.id"
           >
             <div class="prks-playlist-item__row">
               <span class="prks-playlist-item__number">{{ index + 1 }}</span>
@@ -752,8 +814,10 @@ function onAddFocusOut(event: FocusEvent): void {
                   type="text"
                   :readonly="actionBusy(`rename:${item.id}`)"
                   class="prks-playlist-item__rename-input"
+                  enterkeyhint="done"
                   autocomplete="off"
-                  :aria-label="t('playlists.detail.videoTitle')"
+                  :aria-label="videoAction(t('playlists.detail.videoTitle'), item, index)"
+                  @keydown="renameKey($event, item.id)"
                 >
                 <div class="meta-row">{{ item.subtitle }}</div>
               </div>
@@ -775,31 +839,31 @@ function onAddFocusOut(event: FocusEvent): void {
               </div>
               <div v-if="editing" class="prks-playlist-item__actions">
                 <PrksButton
+                  v-if="!isRenaming(item.id)"
                   size="sm"
                   :data-pl-up="item.id"
                   :busy="actionBusy(reorderKey(item.id, -1))"
                   :disabled="index === 0 || actionBlocked(reorderKey(item.id, -1))"
-                  :busy-label="t('playlists.detail.reordering')"
                   :title="t('playlists.detail.moveUp')"
-                  :aria-label="actionBusy(reorderKey(item.id, -1)) ? t('playlists.detail.reordering') : t('playlists.detail.moveUp')"
+                  :aria-label="videoAction(actionBusy(reorderKey(item.id, -1)) ? t('playlists.detail.reordering') : t('playlists.detail.moveUp'), item, index)"
                   @click="onReorder(item.id, -1)"
                 >
-                  <PrksIcon name="arrowUp" size="nav" />
+                  <PrksIcon :name="actionBusy(reorderKey(item.id, -1)) ? 'clock' : 'arrowUp'" size="nav" />
                 </PrksButton>
                 <PrksButton
+                  v-if="!isRenaming(item.id)"
                   size="sm"
                   :data-pl-down="item.id"
                   :busy="actionBusy(reorderKey(item.id, 1))"
                   :disabled="index === playlist.items.length - 1 || actionBlocked(reorderKey(item.id, 1))"
-                  :busy-label="t('playlists.detail.reordering')"
                   :title="t('playlists.detail.moveDown')"
-                  :aria-label="actionBusy(reorderKey(item.id, 1)) ? t('playlists.detail.reordering') : t('playlists.detail.moveDown')"
+                  :aria-label="videoAction(actionBusy(reorderKey(item.id, 1)) ? t('playlists.detail.reordering') : t('playlists.detail.moveDown'), item, index)"
                   @click="onReorder(item.id, 1)"
                 >
-                  <PrksIcon name="arrowDown" size="nav" />
+                  <PrksIcon :name="actionBusy(reorderKey(item.id, 1)) ? 'clock' : 'arrowDown'" size="nav" />
                 </PrksButton>
                 <PrksButton
-                  v-if="playlist.items.length > 2"
+                  v-if="playlist.items.length > 2 && !isRenaming(item.id)"
                   size="sm"
                   icon="list-ordered"
                   :data-pl-move="item.id"
@@ -807,6 +871,7 @@ function onAddFocusOut(event: FocusEvent): void {
                   :disabled="actionBlocked(`move:${item.id}`)"
                   :busy-label="t('playlists.detail.reordering')"
                   :compact-label="t('playlists.detail.moveTo')"
+                  :aria-label="videoAction(t('playlists.detail.moveTo'), item, index)"
                   :aria-expanded="moving?.id === item.id"
                   @click="moving?.id === item.id ? closePosition() : showPosition(item.id, index)"
                 />
@@ -817,12 +882,11 @@ function onAddFocusOut(event: FocusEvent): void {
                     :data-pl-rename-save="item.id"
                     :busy="actionBusy(`rename:${item.id}`)"
                     :disabled="actionBlocked(`rename:${item.id}`)"
-                    :busy-label="t('playlists.detail.renaming')"
                     :title="t('playlists.detail.saveTitle')"
-                    :aria-label="actionBusy(`rename:${item.id}`) ? t('playlists.detail.renaming') : t('playlists.detail.saveTitle')"
+                    :aria-label="videoAction(actionBusy(`rename:${item.id}`) ? t('playlists.detail.renaming') : t('playlists.detail.saveTitle'), item, index)"
                     @click="onSaveRename(item.id)"
                   >
-                    <PrksIcon name="check" size="nav" />
+                    <PrksIcon :name="actionBusy(`rename:${item.id}`) ? 'clock' : 'check'" size="nav" />
                   </PrksButton>
                   <button
                     type="button"
@@ -830,7 +894,7 @@ function onAddFocusOut(event: FocusEvent): void {
                     :data-pl-rename-cancel="item.id"
                     :disabled="actionBusy(`rename:${item.id}`)"
                     :title="t('playlists.detail.cancelRename')"
-                    :aria-label="t('playlists.detail.cancelRename')"
+                    :aria-label="videoAction(t('playlists.detail.cancelRename'), item, index)"
                     @click="onCancelRename(item.id)"
                   >
                     <PrksIcon name="x" size="nav" />
@@ -841,25 +905,29 @@ function onAddFocusOut(event: FocusEvent): void {
                   type="button"
                   class="prks-btn prks-btn--secondary prks-btn--sm"
                   :data-pl-rename="item.id"
+                  :disabled="actionBlocked(`rename:${item.id}`)"
                   :title="t('playlists.detail.renameTitle')"
-                  :aria-label="t('playlists.detail.renameTitle')"
+                  :aria-label="videoAction(t('playlists.detail.renameTitle'), item, index)"
                   @click="onBeginRename(item)"
                 >
                   <PrksIcon name="pencil" size="nav" />
                 </button>
                 <PrksButton
+                  v-if="!isRenaming(item.id)"
                   size="sm"
                   variant="quiet-danger"
                   :data-pl-remove="item.id"
                   :busy="actionBusy(`remove:${item.id}`)"
                   :disabled="actionBlocked(`remove:${item.id}`)"
-                  :busy-label="t('common.status.removing')"
                   :title="t('playlists.detail.removeItem')"
-                  :aria-label="actionBusy(`remove:${item.id}`) ? t('common.status.removing') : t('playlists.detail.removeItem')"
+                  :aria-label="videoAction(actionBusy(`remove:${item.id}`) ? t('common.status.removing') : t('playlists.detail.removeItem'), item, index)"
                   @click="onRemoveWork(item.id)"
                 >
-                  <PrksIcon name="list-minus" size="nav" />
+                  <PrksIcon :name="actionBusy(`remove:${item.id}`) ? 'clock' : 'list-minus'" size="nav" />
                 </PrksButton>
+              </div>
+              <div v-if="editing && videoProgress(item.id)" class="prks-playlist-item__progress meta-row" aria-hidden="true">
+                {{ videoProgress(item.id) }}
               </div>
             </div>
             <form
