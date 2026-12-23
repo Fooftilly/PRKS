@@ -393,15 +393,16 @@ useWorkCardCollection(worksHost, {
           <section class="person-edit-section" aria-labelledby="person-edit-dates-heading">
             <h4 id="person-edit-dates-heading">{{ t('people.detail.dates') }}</h4>
             <div class="form-grid-2 form-grid-2--compact">
-              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.birthDate')" for-id="pd-birth-date"
+              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.birthDate')" for-id="pd-birth-date" also-described-by="pd-date-help"
                 :error="invalidBirth ? t('people.detail.birthInvalid') : null">
                 <input id="pd-birth-date" v-model="draft.birth_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off" :aria-invalid="invalidBirth || undefined" :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
               </PrksField>
-              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.deathDate')" for-id="pd-death-date"
+              <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.deathDate')" for-id="pd-death-date" also-described-by="pd-date-help"
                 :error="invalidDeath ? t('people.detail.deathInvalid') : null">
                 <input id="pd-death-date" v-model="draft.death_date" type="text" :placeholder="t('people.detail.datePlaceholder')" autocomplete="off" :aria-invalid="invalidDeath || undefined" :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
               </PrksField>
             </div>
+            <p id="pd-date-help" class="prks-field__help">{{ t('createForms.person.dateHelp') }}</p>
           </section>
           <section class="person-edit-section person-edit-groups" aria-labelledby="person-edit-groups-heading">
             <div class="person-edit-groups__header">

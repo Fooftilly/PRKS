@@ -419,6 +419,36 @@ class DesignSystemContractTests(unittest.TestCase):
         self.assertNotIn("font-awesome", index)
         self.assertNotIn("fontawesome", index)
 
+    def test_the_open_notes_header_grid_has_one_owner(self):
+        css = _read(_CSS)
+        selector = ".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {"
+        self.assertEqual(css.count(selector), 1)
+        self.assertNotIn(
+            ".work-workspace:not(.work-workspace--notes-collapsed) .work-editor-status:not(:empty) {\n    margin-block",
+            css,
+        )
+
+    def test_notes_save_lines_stay_quiet_and_mark_conflicts_calmly(self):
+        css = _read(_CSS)
+        quiet = _group(
+            r"\.prks-private-notes-card \.prks-private-notes-status \{([^}]*)\}", css, "Reminders save line"
+        )
+        self.assertIn("font-size: var(--text-2xs);", quiet)
+        self.assertIn("color: var(--text-tertiary);", quiet)
+        self.assertNotIn("3px solid var(--danger)", css[css.index(".prks-private-notes-card .prks-private-notes-status {"):])
+        danger = _group(
+            r"((?:[^{}]*notes\.reminders[^{}]*|[^{}]*work\.notes[^{}]*))\{\s*color: var\(--text-danger\);",
+            css,
+            "Notes refusal colour rule",
+        )
+        self.assertNotIn("conflict", danger)
+        self.assertRegex(
+            css,
+            r'\.prks-private-notes-status\[data-i18n="notes\.reminders\.conflict"\]::before,\s*'
+            r'\.document-view--work \.work-editor-status\[data-i18n="work\.notes\.conflict"\]::before \{\s*'
+            r"background: var\(--text-warning\);",
+        )
+
     def test_easymde_link_url_and_quote_text_meets_aa_contrast(self):
         css = _read(_CSS)
         rule = _group(

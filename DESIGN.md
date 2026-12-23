@@ -573,15 +573,15 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 ### Work-card metadata hierarchy
 
-`PrksWorkCard` (`frontend-app/src/components/PrksWorkCard.vue`) is the single shared Work-card renderer across Recent, Progress, Search, Saved View detail, Person profiles, Type detail, Folder detail, and Folder Library Recently Added. Do not fork it into per-context components; vary presentation through its `options` (`subtitle`, `thumbPage`, `hideDocTypeBadge`, `suppressThumbnail`). File filters over cards (My Progress, Folder detail, Recently Added, Person files) use `workCardMatchesFilter` with a `nameFilterKey` query, so they fold text like every name filter. My Progress and Folder detail hide non-matching cards but keep them mounted, so selection survives filtering. Classic `work-cards.js` keeps shared thumbnail, preview, and browse-mode helpers used by that Vue card.
+`PrksWorkCard` (`frontend-app/src/components/PrksWorkCard.vue`) is the single shared Work-card renderer across Recent, Progress, Search, Saved View detail, Person profiles, Type detail, Folder detail, and Folder Library Recently Added. Do not fork it into per-context components; vary presentation through its `options` (`subtitle`, `thumbPage`, `hideDocTypeBadge`, `suppressThumbnail`). File filters over cards (My Progress, Folder detail, Recently Added, Person files) use `workCardMatchesFilter` with a `nameFilterKey` query, so they fold text like every name filter. My Progress and Folder detail hide non-matching cards but keep them mounted, so selection survives filtering. Recent, File type detail and Saved View detail use `PrksCollectionFilter` the same way: a `PrksNameFilter`, then its count as a `PrksScopeLine` beside it (“2 of 3 matching”). With no match, `No files match your search.` shows below. Search results outside a Saved View have no local filter. Classic `work-cards.js` keeps shared thumbnail, preview, and browse-mode helpers used by that Vue card.
 
 **Work browse density** is one global client preference (`localStorage` `prks.ui.workBrowseMode`: `cards` | `list`, default `cards`). Collection chrome hosts a compact Cards | List segmented control. Layout switches via a parent class on `.work-browse-collection` (`--cards` / `--list`) — never a per-route card fork, and never a refetch. Cards remain the default for visual ID; list mode is a dense research-library row (small thumb, fuller title/meta).
 
 **Library browse headers** keep Cards, List and Select together in Recently Opened, My Progress and File type results. The heading, count or type can wrap independently. In a narrow pane, use labelled icons with a heavier stroke on the active layout. In the File types directory, each type is one full-row link with a readable name, the existing document color swatch, an aligned file count and a chevron. Let long names wrap.
 
-**All tags** keeps the color and relative usage of each tag in its leading bar. File and folder counts sit next to the name. The pencil and merge controls stay in separate columns with 44 px touch targets. Add columns of tags as the pane widens. When the unfiltered directory has six or more tags, a Frequent group first lists up to three tags used more than once, most used first. Every other tag appears once below it in the catalog order. A name or alias filter shows one flat list in the catalog order. The directory and merge picker share the Publishers filter. A target selection always leads to a separate confirmation.
+**All tags** keeps the color and relative usage of each tag in its leading bar. File and folder counts sit next to the name. The pencil and merge controls stay in separate columns with 44 px touch targets. Add columns of tags as the pane widens. When the unfiltered directory has six or more tags, a Frequent group first lists up to three tags used more than once, most used first. Every other tag appears once below it in the catalog order. A name or alias filter shows one flat list. Exact names and aliases come first, then names and aliases that start with the text, then other matches. Ties keep the catalog order. Enter opens the one exact match, or the only match, and does nothing when the choice is ambiguous. The directory and merge picker share the Publishers filter; in the merge picker Enter picks that tag as the target. A target selection always leads to a separate confirmation.
 
-**Publishers** keeps the local name and alias filter separate from Add. Show the matching alias below the name when it explains a result. The name opens files. Keep the pencil in a separate column so names and counts wrap clear of its 44 px touch target. Keep confirmed deletion inside the alias editor.
+**Publishers** keeps the local name and alias filter separate from Add. Its filter orders matches and handles Enter as **All tags** describes. Show the matching alias below the name when it explains a result. The name opens files. Keep the pencil in a separate column so names and counts wrap clear of its 44 px touch target. Keep confirmed deletion inside the alias editor.
 
 **Search results** keep the result count with Cards, List, Save View and Select. On a narrow pane, give the heading its own line. Keep All fields and Advanced available as direct buttons. Switching modes preserves the draft until submission. Save View uses the displayed results. A tag search keeps its tag heading and has no free-text form.
 
@@ -958,7 +958,11 @@ An editor shows a refused Save or Delete in its own status region below its
 actions (`PrksEditStatus`), never in a modal alert. A `conflict` (another edit
 or delete got there first) is calm message text led by the `.prks-op-conflict`
 dot and “Conflict”. Any other refusal is danger text led by the danger dot and
-“Error”.
+“Error”. The Research Notes and Reminders save lines repaint their message from
+its catalog key, and that message already starts with “Not saved:”, so the dot
+alone leads it there: a conflict stays calm text after the conflict dot, and a
+refused or failed save is danger text after the danger dot. The Reminders
+line keeps Saved and Drafting in its quiet tertiary text.
 The region stays mounted as a polite live region and is cleared when the
 editor opens again or the next Save starts. The Person Group and Playlist
 editors use it. When Edit itself cannot open, the same line shows under the

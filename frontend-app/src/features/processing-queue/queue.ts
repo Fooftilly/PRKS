@@ -107,7 +107,7 @@ const LOAD_FAILURE = (): string => t('processing.queue.loadFailed')
 const UPLOAD_FAILURE = (): string => t('processing.queue.uploadFailed')
 const SAVE_FAILURE = (): string => t('processing.queue.saveFailed')
 const IMPORT_FAILURE = (): string => t('processing.queue.importFailed')
-const REMOVE_FAILURE = (): string => t('processing.queue.removeFailed')
+const REMOVE_FAILURE = (): string => t('processing.queue.deleteFailed')
 /** The server's per-request import limit (`MAX_BATCH` in backend/api/processing.py). */
 export const PROCESSING_IMPORT_BATCH_LIMIT = 500
 /** Reads a write overtook before the queue keeps its own painted state. */
