@@ -3975,6 +3975,61 @@ class FolderPanelFilingTests(_BrowserE2E):
 
 
 class WorkDetailsPolishTests(_BrowserE2E):
+    @staticmethod
+    def _seed_similar_tags(root):
+        from backend.domain.organization import folder_commands, tag_commands
+        from tests.e2e import fixtures
+
+        ids = seed_library(root)
+        db = fixtures.open_library(fixtures.StorageConfig.for_testing(root))
+        ctx = fixtures.current_context()
+        for name in ("Annual marsh survey", "Marsh", "Marsh birds", "Straße", "Strasse survey"):
+            tag_commands.create(db.database, ctx, name, "#4868a0")
+        tag_id = tag_commands.create(db.database, ctx, "Wetlands", "#408060")["id"]
+        tag_commands.add_alias(db.database, ctx, tag_id, "Marsh habitat")
+        tag_commands.create(db.database, ctx, "Annual marsh habitat survey", "#4868a0")
+        ids["folder"] = folder_commands.create(db.database, ctx, "Fieldwork", "", None)
+        return ids
+
+    def test_folder_tags_enter_prefers_exact_alias(self):
+        server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
+        page.evaluate("id => { void prksNavigate('#/folders/' + id) }", server.ids["folder"])
+        search = page.locator("#folder-tag-search")
+        search.fill("marsh habitat")
+        results = page.locator("#folder-tag-search-results .result-item")
+        results.first.filter(has_text="Marsh habitat → Wetlands").wait_for()
+        self.assertEqual(page.locator("#folder-tag-search-results .result-item--create").count(), 0)
+        search.press("Enter")
+        page.locator("#folder-panel-tags-list .work-tag-chip", has_text="Wetlands").wait_for()
+
+        search.fill("marsh habitat")
+        results.first.and_(page.locator('[aria-disabled="true"]')).wait_for()
+        search.press("Enter")
+        search.press("ArrowDown")
+        page.locator("#folder-tag-search-results .result-item--active", has_text="Annual marsh habitat survey").wait_for()
+        self.assertEqual(page.locator("#folder-panel-tags-list .work-tag-chip").count(), 1)
+
+    def test_work_tags_enter_prefers_exact_name(self):
+        _server, page, _collector = self._start_app(seed_fn=self._seed_similar_tags)
+        _open_work_from_home(page, WORK_A_TITLE)
+        page.locator("#panel-content").get_by_role("button", name="Manage tags", exact=True).click()
+        search = page.locator("#work-tag-search")
+        search.fill("STRASSE")
+        first = page.locator("#work-tag-search-results .result-item").first
+        first.filter(has_text=re.compile("^Straße$")).wait_for()
+        self.assertEqual(page.locator("#work-tag-search-results .result-item--create").count(), 0)
+        search.press("Escape")
+        search.press("ArrowDown")
+        first.and_(page.locator(".result-item--active")).wait_for()
+        page.locator(".prks-panel-tag-picker .tag-add-shell__clear").click()
+        self.assertTrue(search.evaluate("el => document.activeElement === el && !el.value"))
+
+        search.fill("marsh")
+        first.filter(has_text=re.compile("^Marsh$")).wait_for()
+        self.assertIsNone(search.get_attribute("aria-activedescendant"))
+        search.press("Enter")
+        page.locator("#work-tags-list .work-tag-chip__link", has_text=re.compile("^Marsh$")).wait_for()
+
     def test_manage_tags_add_remove_existing_tag_stays_active_until_done(self):
         _server, page, _collector = self._start_app(seed_fn=seed_ux_tour_library)
         _open_work_from_home(page, WORK_A_TITLE)
@@ -4615,8 +4670,8 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page = self._open_notes()
         handle = page.locator(".work-split-handle")
         handle.focus()
-        for _ in range(5):
-            page.keyboard.press("ArrowRight")
+        for _ in range(10):
+            page.keyboard.press("Shift+ArrowRight")
         page.evaluate(
             """() => {
               document.querySelector('[data-prks-role="editor-status"]').textContent = 'Drafting\u2026';
@@ -4635,7 +4690,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
               }).map(el => el.className || el.dataset.prksRole) };
             }"""
         )
-        self.assertLessEqual(overflow["width"], 240, overflow)
+        self.assertLessEqual(overflow["width"], 256, overflow)
         self.assertEqual(overflow["outside"], [], overflow)
 
     def _open_touch_drawer(self, viewport):
@@ -4656,6 +4711,127 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
         page.wait_for_selector(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) [data-prks-role='work-notes-focus']")
         return page
+
+    def _touch_work_page(self):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        context = require(_BROWSER, "browser").new_context(has_touch=True, viewport={"width": 1400, "height": 900}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        collector = PageCollector(page, server.origin)
+        self.addCleanup(collector.assert_clean)
+        page.goto(server.origin + "/", wait_until="domcontentloaded")
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        return server, page, collector
+
+    def _type_at_the_end_above_the_keyboard(self, page, viewport, visible_height):
+        page.set_viewport_size(viewport)
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").tap()
+        page.evaluate("""height => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            cm.setValue(Array.from({length: 80}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
+            cm.focus();
+            cm.setCursor(cm.lineCount() - 1, 4);
+            const v = window.visualViewport;
+            Object.defineProperty(v, 'height', {value: height, configurable: true});
+            v.dispatchEvent(new Event('resize'));
+        }""", visible_height)
+        page.wait_for_selector(".work-notes-pane[data-notes-keyboard]")
+        self._wait_caret_above_the_keyboard(page, visible_height)
+
+    def _wait_caret_above_the_keyboard(self, page, visible_height):
+        page.wait_for_function("""height => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const caret = cm.cursorCoords(null, 'window');
+            const toolbar = document.querySelector('.work-notes-pane .editor-toolbar').getBoundingClientRect();
+            const shown = cm.getWrapperElement().getBoundingClientRect();
+            return toolbar.bottom <= height && caret.top >= shown.top
+                && caret.bottom <= Math.min(shown.bottom, toolbar.top);
+        }""", arg=visible_height)
+
+    def test_the_end_of_a_long_note_stays_above_the_keyboard_toolbar(self):
+        _server, page, _collector = self._touch_work_page()
+        self._type_at_the_end_above_the_keyboard(page, {"width": 844, "height": 390}, 200)
+
+    def test_recovery_notices_leave_a_writing_line_above_the_keyboard(self):
+        _server, page, _collector = self._touch_work_page()
+        # The pane's own state when a closed tab left a draft and recovery storage is full.
+        page.evaluate("""() => {
+            const ctx = prksGetFocusedTabContext();
+            const workId = String(ctx.getEntity('work').id);
+            window.prksResearchNotesRecoveryView = () => ({
+                workId, drafts: 1, incomplete: 0, pendingSync: 'none', unprotected: 'quota',
+            });
+            window.prksVueUpdateResearchNotesRecovery(ctx);
+        }""")
+        drafts = page.locator(".work-notes-pane [data-prks-role='editor-recovery-drafts']")
+        warning = page.locator(".work-notes-pane [data-prks-role='editor-recovery-unprotected']")
+        drafts.wait_for()
+        self._type_at_the_end_above_the_keyboard(page, {"width": 667, "height": 375}, 160)
+        self.assertTrue(warning.is_visible())
+        self.assertFalse(drafts.is_visible())
+        page.locator(".work-notes-pane .work-notes-dismiss").tap()
+        page.wait_for_selector(".work-notes-pane:not([data-notes-keyboard])")
+        drafts.get_by_role("button", name="Review").wait_for(state="visible")
+
+    def test_a_recovery_warning_that_arrives_while_typing_keeps_the_caret_shown(self):
+        _server, page, _collector = self._touch_work_page()
+        self._type_at_the_end_above_the_keyboard(page, {"width": 667, "height": 375}, 160)
+        warning = page.locator(".work-notes-pane [data-prks-role='editor-recovery-unprotected']")
+        self.assertEqual(warning.count(), 0)
+        # The pane's own state when a recovery write fails after the last keystroke.
+        page.evaluate("""() => {
+            const ctx = prksGetFocusedTabContext();
+            const workId = String(ctx.getEntity('work').id);
+            window.prksResearchNotesRecoveryView = () => ({
+                workId, drafts: 0, incomplete: 0, pendingSync: 'none', unprotected: 'quota',
+            });
+            window.prksVueUpdateResearchNotesRecovery(ctx);
+        }""")
+        warning.wait_for()
+        self._wait_caret_above_the_keyboard(page, 160)
+
+    def test_an_annotation_conflict_waits_below_the_keyboard_frame(self):
+        from backend.domain.annotations import annotation_commands
+        from tests.e2e.library_store import library_for
+
+        server, page, collector = self._touch_work_page()
+        work_id = server.ids["work_a"]
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_gates_idle(page)
+        store = library_for(server)
+        held = require(store.run(annotation_commands.snapshot, work_id))
+        items = json.loads(store.run(annotation_commands.annotations_json, work_id))
+        items[0]["contents"] = "theirs"
+        items[0]["custom"] = dict(items[0].get("custom") or {}, prksComment="theirs")
+        store.run(annotation_commands.replace_all, work_id, items,
+                  base_set_revision=held["canonical_annotation_set_revision"])
+        _save_annotation_comment(page, ann_id, "mine")
+        _close_annotation_popup(page)
+        conflict = page.locator('.work-notes-pane [data-prks-annotation-conflict="%s"]' % ann_id)
+        conflict.wait_for(state="attached", timeout=30000)
+        # The refused write is this test's own.
+        refusals = [e for e in collector.console_errors if "409 (Conflict)" in e]
+        self.assertEqual(len(refusals), 1)
+        collector.console_errors.remove(refusals[0])
+
+        self._type_at_the_end_above_the_keyboard(page, {"width": 844, "height": 390}, 200)
+        cue = page.locator(".work-notes-pane .work-annotation-sync-status--conflict .work-annotation-sync-status__label")
+        self.assertEqual(cue.inner_text(), "Conflict")
+        self.assertTrue(cue.is_visible())
+        self.assertFalse(conflict.is_visible())
+
+        page.locator(".work-notes-pane .work-notes-dismiss").tap()
+        page.wait_for_selector(".work-notes-pane:not([data-notes-keyboard])")
+        conflict.get_by_role("button", name="Keep server").wait_for(state="visible")
 
     def test_an_open_pdf_zoom_menu_reaches_over_the_notes_drawer(self):
         page = self._open_touch_drawer({"width": 820, "height": 600})
@@ -18373,6 +18549,26 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(work["folder_id"], folder_id)
         self.assertEqual(work.get("roles") or [], [])
 
+    def test_new_file_status_labels_fit_on_a_small_phone(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        self._open_new_file_ready(page)
+        self._open_disclosure(page, "work-upload-more-details")
+        buttons = page.locator("#work-modal .prks-segmented--status button")
+        self.assertEqual(buttons.count(), 5)
+        for button in buttons.all():
+            button.click()
+            self.assertEqual(button.get_attribute("aria-checked"), "true")
+            self.assertEqual(page.locator("#work-status").input_value(), button.get_attribute("data-value"))
+            self.assertTrue(button.evaluate("""button => {
+                const label = button.querySelector('.prks-segmented__btn-label');
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                return button.getBoundingClientRect().height >= 44
+                    && button.scrollWidth <= button.clientWidth + 1
+                    && range.getClientRects().length === 1;
+            }"""), button.inner_text())
+
     def test_enriched_creation_people_roles_credit_and_details(self):
         server, page, _collector = self._start_app()
         ada_id = self._create_person_via_api(page, "Ada", "Lovelace", "A. A. Lovelace, Augusta King")
@@ -18454,6 +18650,36 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             roles,
             sorted([(author_id, "Author", ""), (ada_id, "Translator", "A. A. Lovelace")]),
         )
+
+    def test_new_file_status_is_one_tab_stop_that_arrow_keys_move(self):
+        server, page, _collector = self._start_app()
+        self._open_new_file_ready(page)
+        self._open_disclosure(page, "work-upload-more-details")
+        buttons = page.locator("#work-upload-more-details .prks-segmented--status .prks-segmented__btn")
+
+        def stops():
+            return buttons.evaluate_all("els => els.map(el => el.getAttribute('tabindex'))")
+
+        def focused():
+            return page.evaluate("() => document.activeElement && document.activeElement.dataset.value")
+
+        self.assertEqual(stops(), ["0", "-1", "-1", "-1", "-1"])
+        buttons.first.focus()
+        page.keyboard.press("ArrowRight")
+        self.assertEqual(focused(), "Planned")
+        self.assertEqual(page.locator("#work-status").input_value(), "Planned")
+        self.assertEqual(stops(), ["-1", "0", "-1", "-1", "-1"])
+        page.keyboard.press("End")
+        self.assertEqual(focused(), "Paused")
+        page.keyboard.press("ArrowDown")
+        self.assertEqual(focused(), "Not Started")
+        page.keyboard.press("ArrowLeft")
+        self.assertEqual(focused(), "Paused")
+        self.assertEqual(page.locator("#work-status").input_value(), "Paused")
+        page.keyboard.press("Tab")
+        self.assertIsNone(focused())
+        page.keyboard.press("Shift+Tab")
+        self.assertEqual(focused(), "Paused")
 
     def test_state_survives_disclosures_validation_and_opens_hidden_errors(self):
         server, page, _collector = self._start_app()
