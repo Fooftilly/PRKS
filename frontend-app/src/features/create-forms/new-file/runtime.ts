@@ -74,7 +74,6 @@ export interface NewFileWindow {
   allPersons?: PersonRow[]
   prksSetPersonCatalogue?: (persons: PersonRow[]) => void
   // Row labels and matching shared with the other pickers
-  prksFolderRowLabeler?: (all: FolderRow[]) => (folder: FolderRow) => string
   personMatchesComboboxQuery?: (person: PersonRow, query: string) => boolean
   formatPersonComboboxSubtitle?: (person: PersonRow) => string
   prksTagMatchesQuery?: (tag: TagRow, query: string) => boolean

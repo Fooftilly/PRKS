@@ -115,7 +115,9 @@ class ArgumentsVueContracts(unittest.TestCase):
         self.assertIn(':for="`prks-arg-verdict-${row.rowKey}`"', detail)
         self.assertIn(':id="`prks-arg-verdict-${row.rowKey}`"', detail)
         self.assertIn(">Verdict</label>", detail)
-        targets = detail[detail.index('id="prks-arg-targets"') : detail.index('id="prks-arg-add-target"')]
+        targets = detail[detail.index('id="prks-arg-targets"') : detail.index('id="prks-arg-add-source"')]
+        self.assertIn('data-pick="target"', targets)
+        self.assertIn('data-field="verdict"', targets)
         self.assertNotIn("PrksField", targets)
         self.assertIn('aria-label="Verdict"', detail)
         self.assertIn('busy-label="Saving…"', detail)

@@ -4074,8 +4074,46 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     width: min(440px, 92vw);
 }
 
-.tags-page-merge-modal__body {
+.tags-page-merge-modal .modal-header {
+    padding: var(--space-xs) var(--space-md);
+}
+
+.tags-page-merge-modal .tags-page-merge-modal__body {
+    padding: var(--space-md);
     overflow-wrap: anywhere;
+}
+
+.tags-page-merge-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.tags-page-merge-usage {
+    max-width: 42%;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-normal);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+
+.tags-page-merge-summary {
+    border-inline-start: 3px solid var(--tag-accent);
+    padding-inline-start: var(--space-sm);
+    margin-block-end: var(--space-md);
+}
+
+.tags-page-merge-summary dt,
+.tags-page-merge-confirm-text p {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.tags-page-merge-summary dd {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-sm);
+    margin: 0;
 }
 
 .tags-page-merge-source-label {
@@ -4117,9 +4155,9 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     width: 100%;
     height: auto;
     min-height: 44px;
-    padding-block: var(--space-xs);
+    padding: var(--space-xs) var(--space-sm);
     justify-content: space-between;
-    text-align: left;
+    text-align: start;
     border-left-width: 3px;
     border-left-style: solid;
     border-left-color: var(--tag-accent, var(--accent));
@@ -9860,6 +9898,68 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 #work-modal.modal--create-file .modal-body--scroll button:focus {
     scroll-margin-bottom: var(--space-lg);
 }
+#work-modal #work-folder-search {
+    border: 0;
+    padding: 0;
+    background: transparent;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    #work-modal #work-folder-search {
+        font-size: max(1rem, 16px);
+    }
+}
+/* Only the input row shares space with the compact action. */
+#work-modal .prks-file-destination {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+#work-modal .prks-file-destination > :is(#folder-results, .prks-file-create-folder:not(.prks-btn--compact)) {
+    grid-column: 1 / -1;
+}
+#work-modal .prks-file-create-folder.prks-btn--compact {
+    width: var(--control-height-md);
+    min-height: var(--control-height-md);
+    padding: 0;
+    color: var(--accent-text);
+    background: var(--surface-muted);
+}
+#work-modal .prks-file-create-folder.prks-btn--compact:is(:hover, :focus-visible) {
+    background: var(--surface-selected);
+}
+#work-modal .prks-file-create-folder:not(.prks-btn--compact) {
+    justify-content: flex-start;
+    width: 100%;
+    padding: var(--space-sm) var(--space-md);
+    border-top: 1px solid var(--border);
+    color: var(--accent-text);
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    #work-modal .prks-file-create-folder {
+        min-height: 44px;
+    }
+    #work-modal .prks-file-create-folder.prks-btn--compact {
+        width: 44px;
+        min-height: 44px;
+    }
+}
+#work-modal #work-folder-search:focus {
+    scroll-margin-bottom: 7rem;
+}
+#work-folder-path {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+#folder-results .result-item[aria-current="true"] {
+    justify-content: space-between;
+    gap: var(--space-sm);
+}
+#folder-results .result-item[aria-current="true"] > :last-child {
+    color: var(--accent-text);
+    flex: none;
+}
 #work-modal.modal--create-file .form-pane {
     overflow: visible;
     max-height: none;
@@ -10427,14 +10527,16 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     align-items: end;
 }
 .modal--create-record .form-grid-2 > .prks-field__help { grid-column: 1 / -1; }
-.modal--create-record .result-item:has(.prks-parent-option) {
+.modal--create-record .result-item:has(.prks-parent-option),
+#folder-results .result-item:has(.prks-parent-option) {
     display: flex;
     align-items: center;
     padding-block: var(--space-sm);
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {
-    .modal--create-record .result-item:has(.prks-parent-option) { min-height: 44px; }
+    .modal--create-record .result-item:has(.prks-parent-option),
+    #folder-results .result-item:has(.prks-parent-option) { min-height: 44px; }
 }
 
 .prks-parent-option {
@@ -11169,6 +11271,18 @@ textarea[data-prks-autosize="1"] {
 }
 .prks-page-labels__here, .prks-page-labels__empty { margin: 0; font-size: var(--text-md); }
 .prks-page-labels__empty { color: var(--text-secondary); }
+.prks-page-labels__here {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs);
+    overflow-wrap: anywhere;
+}
+.prks-page-labels__here .prks-btn { margin-inline-start: auto; }
+.prks-page-labels__ranges .prks-page-labels__range[aria-current] {
+    border-color: var(--border-strong);
+    background: var(--surface-selected);
+}
 .prks-page-labels__actions, .prks-page-labels__reset { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 .prks-page-labels__ranges { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
 .prks-page-labels__range {
@@ -11197,7 +11311,33 @@ textarea[data-prks-autosize="1"] {
 .prks-page-labels .prks-page-labels__remove { width: 44px; height: 44px; padding: 0; }
 .prks-page-labels__row-error { grid-column: 1 / -1; margin: 0; }
 .prks-page-labels__preview h4 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); }
-.prks-page-labels__preview ul { margin: 0 0 var(--space-xs); padding-left: 1.2em; max-height: 10rem; overflow: auto; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.prks-page-labels__preview ul {
+    margin: 0;
+    padding: var(--space-xs);
+    list-style: none;
+    max-height: 14rem;
+    overflow: auto;
+    scroll-padding: var(--space-xs);
+    font-variant-numeric: tabular-nums;
+}
+.prks-page-labels__preview li + li { border-top: 1px solid var(--border); }
+.prks-page-labels__preview li > span {
+    display: block;
+    padding: var(--space-sm);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+.prks-page-labels__preview .prks-btn {
+    justify-content: flex-start;
+    width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-page-labels__preview .prks-btn { min-height: 44px; }
+}
 .prks-page-labels__duplicate { display: block; overflow-wrap: anywhere; }
 .prks-page-labels__detail { display: block; margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
 @media (max-width: 640px) {
@@ -14029,8 +14169,7 @@ button.prks-research-row {
     padding: var(--space-xs) 0;
 }
 
-.prks-project-question__head,
-.prks-project-link__head {
+.prks-project-question__head {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -14084,6 +14223,40 @@ button.prks-research-row {
     gap: var(--space-xs);
 }
 
+.prks-project-link {
+    container: project-link / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-xs);
+}
+
+.prks-project-link + .prks-project-link {
+    border-block-start: 1px solid var(--border);
+    padding-block-start: var(--space-sm);
+}
+
+.prks-project-link__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-sm);
+    align-items: start;
+}
+
+.prks-project-link__identity {
+    display: grid;
+    gap: var(--space-xs);
+    align-self: center;
+    overflow-wrap: anywhere;
+}
+
+.prks-project-link__actions {
+    justify-content: flex-end;
+}
+
+@container project-link (max-width: 15rem) {
+    .prks-project-link__head { grid-template-columns: minmax(0, 1fr); }
+}
+
 .prks-project-link__title {
     color: var(--text-primary);
     font-weight: var(--weight-semibold);
@@ -14099,8 +14272,7 @@ a.prks-project-link__title:focus-visible {
 }
 
 .prks-project-link__kind {
-    flex: 1 1 auto;
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
     font-size: var(--text-sm);
 }
 

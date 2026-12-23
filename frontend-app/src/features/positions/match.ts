@@ -1,3 +1,4 @@
+import { rankNames } from '../../research-index/rankNames'
 import { nameFilterKey } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import type { PositionIndexItem } from './types'
@@ -15,7 +16,7 @@ export function filterPositionIndexItems(
   query: string | null | undefined,
 ): PositionIndexItem[] {
   if (!query) return items.slice()
-  return items.filter((item) => matchPositionIndexItem(item, query))
+  return rankNames(items.filter((item) => matchPositionIndexItem(item, query)), query)
 }
 
 /** Visible description excerpt. Matches the legacy 159-char clip plus ellipsis. */
