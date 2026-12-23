@@ -131,7 +131,7 @@ class OpenApiDocumentTests(unittest.TestCase):
             op = self.document["paths"][openapi_path(one.pattern)][one.method.lower()]
             with self.subTest(route=f"{one.method} {one.pattern}"):
                 self.assertIn("application/json", op["requestBody"]["content"])
-                self.assertTrue({"400", "413", "415"} <= set(op["responses"]))
+                self.assertTrue({"400", "411", "413", "415"} <= set(op["responses"]))
 
     def test_an_api_route_documents_admission(self) -> None:
         for (method, path), op in _operations(self.document).items():

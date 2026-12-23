@@ -12,7 +12,7 @@ The builder adds the answers every route of a kind can send, so routes
 declare only their own:
 
 - a JSON body route: ``400 invalid_request`` (not one JSON object),
-  ``413 request_too_large`` and ``415 unsupported_media_type``
+  ``411 length_required`` (sent with ``Transfer-Encoding``), ``413 request_too_large`` and ``415 unsupported_media_type``
   (``backend.web.dispatch.read_json_body``);
 - an ``/api/`` route: admission (``backend/api/session.py``): ``401``
   without a live session, ``403`` without the capability or from another
@@ -45,6 +45,7 @@ HTTPS_SIGN_IN_SCHEME = "httpsSignIn"
 # The answers every route of a kind can send: components.responses.
 _SHARED: dict[str, str] = {
     "InvalidRequest": "The body is not one JSON object, or not JSON (invalid_request).",
+    "LengthRequired": "The body was sent with Transfer-Encoding, not Content-Length (length_required).",
     "RequestTooLarge": "The body is larger than the JSON body limit (request_too_large).",
     "UnsupportedMediaType": "No or another Content-Type than application/json (unsupported_media_type).",
     "NotAuthenticated": "No live session (not_authenticated).",
@@ -168,7 +169,7 @@ def _shared_for(route: Any, admission: bool) -> dict[str, str]:
             shared["503"] = "UnavailableOrMaintenance"
     if route.body_kind is Body.JSON:
         bad = "BadRequest" if shared.get("400") == "EpochRequired" else "InvalidRequest"
-        shared.update({"400": bad, "413": "RequestTooLarge", "415": "UnsupportedMediaType"})
+        shared.update({"400": bad, "411": "LengthRequired", "413": "RequestTooLarge", "415": "UnsupportedMediaType"})
     return shared
 
 

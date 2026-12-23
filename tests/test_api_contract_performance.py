@@ -101,7 +101,7 @@ class PerformanceDiagnosticsContractTests(unittest.TestCase):
         self.assertFalse(body_schema.get("properties"))
         self.assertFalse(body_schema.get("required"))
         error_ref = {"$ref": "#/components/schemas/ApiErrorEnvelope"}
-        for status in ("400", "413", "415"):
+        for status in ("400", "411", "413", "415"):
             response = operation["responses"][status]
             if "$ref" in response:  # a refusal every JSON route shares
                 response = document["components"]["responses"][response["$ref"].rsplit("/", 1)[1]]
