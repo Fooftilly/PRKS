@@ -212,7 +212,12 @@ export async function mountWorkDetail(
         const wsEarly = contentDiv.querySelector('.work-workspace')
         if (wsEarly) {
           const key = 'prks.workNotesCollapsed.' + String(current.id ?? '')
-          const saved = localStorage.getItem(key)
+          let saved: string | null = null
+          try {
+            saved = localStorage.getItem(key)
+          } catch {
+            // A browser that denies site storage throws here; the notes pane keeps its default.
+          }
           const small = classic('prksIsSmallScreen')
           const defaultCollapsed = saved == null && !!small && small() === true
           if (saved === '1' || defaultCollapsed) wsEarly.classList.add('work-workspace--notes-collapsed')
