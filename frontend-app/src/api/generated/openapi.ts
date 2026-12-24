@@ -17213,7 +17213,7 @@ export interface operations {
                 author?: string;
                 /** @description A publisher name. */
                 publisher?: string;
-                /** @description Keywords. */
+                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. */
                 q?: string;
                 /** @description A Tag name. */
                 tag?: string;
@@ -17231,6 +17231,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkSummary"][];
+                };
+            };
+            /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             401: components["responses"]["NotAuthenticated"];
