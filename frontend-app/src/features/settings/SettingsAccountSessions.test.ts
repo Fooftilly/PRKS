@@ -202,6 +202,24 @@ describe('SettingsAccountSessions', () => {
     expect(reload).toHaveBeenCalledOnce()
   })
 
+  it('keeps the data only while the device is still trusted when Sign out is pressed', async () => {
+    answers({ status: 200, body: {} })
+    const signOut = vi.fn(async (_options?: { removeData?: boolean }) => undefined)
+    let trusted = true
+    vi.stubGlobal('prksBrowserScope', { signOut, resolve: async () => ({}), trustedDevice: async () => trusted })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    const wrapper = await mountPanel(true)
+    trusted = false
+    await wrapper.get('#prks-account-sign-out').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-device-trust]').attributes('data-trust')).toBe('shared')
+    expect(wrapper.find('#prks-account-sign-out').exists()).toBe(false)
+    expect(document.activeElement?.id).toBe('prks-account-remove-data')
+  })
+
   it('offers a shared device only the sign-out that removes its data', async () => {
     answers({ status: 200, body: {} })
     const signOut = vi.fn(async (_options?: { removeData?: boolean }) => ({ removal: { removed: true, kept: [] } }))

@@ -608,7 +608,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | --- | --- | --- | --- |
 | E1 | 3.3.1, 3.3.3, 12.2.1 | Allow plain HTTP and non-`Secure`, unprefixed cookies on a verified loopback-only direct run (D1, D2). **Accepted 2026-12-10 by the maintainer** (§4.1). Docker Compose (D3) is not covered: it serves HTTPS | Enforced at start and per request (§4.1) |
 | E2 | 3.4.1 (`includeSubDomains`) | Withdrawn: the maintainer chose to send `includeSubDomains` (2026-12-18, #1786). 3.4.1 is Partial (accepted exception) for E20 | |
-| E3 | 14.3.1, 14.3.3 | On a device the user marks as trusted at sign-in, keep the offline Library copy, pending operations and drafts after sign-out, and open them without a connection. **Accepted 2026-12-24 by the maintainer** (§4.1) | Shared device by default; store scoping by instance, user, Library; removal at sign-out and session end on a shared device (#1784) |
+| E3 | 14.3.1, 14.3.3 | On a device the user marks as trusted at sign-in, keep the offline Library copy, pending operations and drafts after sign-out, and open them without a connection while the account is signed in. **Accepted 2026-12-24 by the maintainer** (§4.1) | Shared device by default; store scoping by instance, user, Library; removal at sign-out and session end on a shared device (#1784) |
 | E4 | 3.5.3 | Withdrawn: the two GET routes fill the image cache only for a `Sec-Fetch-Site: same-origin` request (2026-12-18, #1786); 3.5.3 is Verified | |
 | E5 | 14.1.2 (encryption at rest) | No application-level encryption of the database, data root or backups | Operator disk and volume encryption; owner-only backups |
 | E6 | 12.3.1, 12.3.2 | Plain or unverified database connection to the Compose service `db`, a loopback address or a Unix socket. **Accepted 2026-12-14 by the maintainer** (§4.1) | `db` not published, on its own bridge network; SCRAM password from a secrets file; every other host refused without `sslmode=verify-full` |
@@ -896,7 +896,9 @@ terms and the address of a remote image may travel in a query string
 **E3, rows 14.3.1 and 14.3.3** (accepted by the maintainer, 2026-12-24,
 #1784): on a device the person marks as trusted, PRKS keeps the account's
 offline Library copy, PDF caches, layouts, pending operations and recovery
-drafts after sign-out, and opens them without a connection.
+drafts after sign-out, and opens them without a connection while the
+account is signed in. After a sign-out, the account opens again only after
+a sign-in that reaches the server.
 
 - Scope: the browser profile where the person ticked **Trusted device** in
   the sign-in dialog for that account. The choice is per account and per
@@ -911,8 +913,11 @@ drafts after sign-out, and opens them without a connection.
   silently); a start that finds nobody signed in removes the caches and
   layouts of every shared account; an offline start opens no account
   (`browser-scope.js` "Device trust"). The choice is recorded only for the
-  account the sign-in answer names; an account with no choice recorded is
-  shared. On every device: stores named per
+  account the sign-in answer names, also when the session read after it
+  fails. A shared choice whose answer did not arrive is held: the next
+  confirmed start records it, and no account opens offline before that.
+  An account with no choice recorded is shared. Settings reads the choice
+  again before a sign-out that keeps the data. On every device: stores named per
   account, so another account never opens them (T-OFF-3); every private
   answer `no-store` (14.3.2); Settings > Account shows the device mode and
   offers **Sign out and remove this account's data**; the owner can sign a

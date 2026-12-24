@@ -184,7 +184,7 @@ class BrowserScopeTests(unittest.TestCase):
         self.work_id = self.server.ids["work_a"]
         self.context = _BROWSER.new_context(viewport={"width": 1400, "height": 900}, service_workers="block")
         self.addCleanup(self.context.close)
-        self.trust_next_page = False
+        self.trust_next_page = None
 
     # --- helpers -------------------------------------------------------------
 
@@ -193,7 +193,7 @@ class BrowserScopeTests(unittest.TestCase):
         response = sign_in(self.context.request, self.server.origin, self.server.library, login)
         self.assertEqual(response.status, 200, response.text())
         self.assertTrue(response.json()["signed_in"])
-        self.trust_next_page = trusted
+        self.trust_next_page = response.json() if trusted else None
 
     def expire_session(self):
         """The session ends without this browser signing out (as on expiry)."""
@@ -206,13 +206,10 @@ class BrowserScopeTests(unittest.TestCase):
             before_load(page)
         page.goto(self.server.origin + "/" + route, wait_until="domcontentloaded")
         if self.trust_next_page:
-            self.trust_next_page = False
+            answer, self.trust_next_page = self.trust_next_page, None
             page.wait_for_function("() => !!window.prksBrowserScope")
             page.evaluate(
-                """async () => {
-                    const response = await fetch('/api/session', { credentials: 'same-origin' });
-                    await prksBrowserScope.confirmSession({ trusted: true, signedIn: await response.json() });
-                }"""
+                "(answer) => prksBrowserScope.confirmSession({ trusted: true, signedIn: answer })", answer
             )
             page.reload(wait_until="domcontentloaded")
         # A page that restored another account's layout reloads once.

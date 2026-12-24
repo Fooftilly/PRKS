@@ -354,7 +354,7 @@
     "endFailed": "PRKS could not sign the session out. Try again.",
     "sessionsPassword": "Current password",
     "device": {
-      "trusted": "This browser is a trusted device for your account. It keeps the account's offline copy after you sign out and opens it without a connection.",
+      "trusted": "This browser is a trusted device for your account. It opens the account's offline copy without a connection while you are signed in, and keeps it after you sign out. After a sign-out, sign in with a connection to open it again.",
       "shared": "This browser is a shared device. Signing out removes this account's data from it, and the Library opens here only while PRKS answers. To change this, sign out and sign in again with Trusted device on or off."
     },
     "removeData": {

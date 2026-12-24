@@ -147,6 +147,16 @@ async function signOutHere(): Promise<void> {
   formError.value = ''
   signingOut.value = true
   try {
+    // A sign-in in another tab can have made this a shared device since Settings opened.
+    const current = await deviceTrust()
+    if (current !== 'trusted') {
+      trustRead++
+      trust.value = current
+      signingOut.value = false
+      await nextTick()
+      document.getElementById('prks-account-remove-data')?.focus()
+      return
+    }
     if (!(await signOutThisBrowser())) signingOut.value = false
   } catch {
     formError.value = t('shell.signOut.failed')

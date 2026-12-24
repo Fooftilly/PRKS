@@ -43,8 +43,8 @@
  * Device trust (#1784). Each account that signs in here is recorded as a
  * trusted or a shared device (`device:<scope key>` in the record's database;
  * no record is shared). The sign-in dialog records the choice for the
- * account it signed in (`confirmSession`); loopback-owner mode has no sign-in
- * and is trusted. On a shared device:
+ * account its answer names (`confirmSession`); loopback-owner mode has no
+ * sign-in and is trusted. On a shared device:
  *   - an offline start opens nothing (above);
  *   - the caller of `signOut()` asks for `{ removeData: true }`;
  *   - a start that finds nobody signed in removes the caches and layouts of
@@ -105,6 +105,9 @@
     // `device:<scope key>`: whether this browser keeps that account's data (a trusted device). No record is a
     // shared device.
     const DEVICE_PREFIX = 'device:';
+    // A shared choice made at a sign-in whose answer did not name the account: the next confirmed start
+    // records it for the account it finds, and until then no account opens offline.
+    const HELD_SHARED_KEY = 'held_shared';
     const SESSION_TIMEOUT_MS = 10000;
     const LIFECYCLE_MIN_INTERVAL_MS = 2000;
     const LIFECYCLE_POLL_MS = 60000;
@@ -585,25 +588,34 @@
                     store.put({ key: DEVICE_PREFIX + key, scopeKey: key, trusted: trusted === true });
                 });
             },
-            /** True only when scope `key` was recorded as a trusted device. */
+            /** True only when scope `key` was recorded as a trusted device and no shared choice is held. */
             trusted: function (key) {
                 return withStore('readonly', function (store, done) {
                     const get = store.get(DEVICE_PREFIX + key);
-                    get.onsuccess = function () { done(!!get.result && get.result.trusted === true); };
+                    const held = store.get(HELD_SHARED_KEY);
+                    held.onsuccess = function () {
+                        done(!held.result && !!get.result && get.result.trusted === true);
+                    };
                 });
             },
             /**
              * Like `trusted`, but records a shared device for an account with no choice recorded, so the
-             * cleanup at a later signed-out start finds it.
+             * cleanup at a later signed-out start finds it. A held shared choice is recorded for `key`.
              */
             trustOrShared: function (key) {
                 return withStore('readwrite', function (store, done) {
                     const get = store.get(DEVICE_PREFIX + key);
-                    get.onsuccess = function () {
-                        if (!get.result) store.put({ key: DEVICE_PREFIX + key, scopeKey: key, trusted: false });
-                        done(!!get.result && get.result.trusted === true);
+                    const held = store.get(HELD_SHARED_KEY);
+                    held.onsuccess = function () {
+                        const shared = !get.result || !!held.result;
+                        if (held.result) store.delete(HELD_SHARED_KEY);
+                        if (shared) store.put({ key: DEVICE_PREFIX + key, scopeKey: key, trusted: false });
+                        done(!shared && get.result.trusted === true);
                     };
                 });
+            },
+            holdShared: function () {
+                return withStore('readwrite', function (store) { store.put({ key: HELD_SHARED_KEY }); });
             },
             /** Accounts with no choice recorded are not listed: `trustOrShared` records one at each confirmed start. */
             sharedScopes: function () {
@@ -1045,21 +1057,23 @@
         }
 
         /**
-         * One session read, recorded, for a page about to reload after a
-         * sign-in: the reload then names its stores for the account that
-         * signed in (`prksLastConfirmedScopeKey()`). `choice.signedIn` is
-         * the sign-in answer's body; `choice.trusted` is recorded only for the
-         * account it names, and only when the session read names the same
-         * one (another tab can sign in meanwhile). Anything else records
-         * nothing, so the account counts as shared. Never rejects.
+         * For a page about to reload after a sign-in: records the device
+         * choice, then one session read, recorded, so the reload names its
+         * stores for the account that signed in (`prksLastConfirmedScopeKey()`).
+         * `choice.signedIn` is the sign-in answer's body. The choice is
+         * recorded for the account its `session` names, whatever the session
+         * read finds. Without a named account, a shared choice is held for the
+         * next confirmed start and a trusted one records nothing, so the
+         * account counts as shared. Never rejects.
          */
         function confirmSession(choice) {
             const trusted = !!choice && choice.trusted === true;
-            const signedIn = choice ? scopeFromSession(choice.signedIn) : null;
-            return readSession().then(function (answer) {
-                if (!answer || answer.kind !== 'session' || !signedIn || answer.scope.key !== signedIn.key) return;
-                return pointer.setDevice(answer.scope.key, trusted);
-            }).then(function () {}, function () {});
+            const answer = choice && choice.signedIn;
+            const signedIn = answer && typeof answer === 'object' ? scopeFromSession(answer.session) : null;
+            const recorded = signedIn ? pointer.setDevice(signedIn.key, trusted)
+                : trusted ? Promise.resolve() : pointer.holdShared();
+            return recorded.catch(function () {}).then(function () { return readSession(); })
+                .then(function () {}, function () {});
         }
 
         return {
