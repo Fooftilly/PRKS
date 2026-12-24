@@ -275,10 +275,15 @@ function removalOf(result: unknown): BrowserDataRemoval {
   return { removed: false, kept: [] }
 }
 
-/** True when everything unsent now was in `seen`, or `seen` could not be read (the user agreed to delete the unknown). */
+/**
+ * True when everything unsent now was in `seen`. Where `seen` could not be read, the user agreed to delete
+ * the unknown only while it stays unknown: once readable, any unsent item is shown before it is deleted.
+ */
 export function unsentCovered(seen: UnsentWork, now: UnsentWork): boolean {
   const covered = (before: string[] | null, after: string[] | null) =>
-    before === null || (after !== null && after.every((id) => before.includes(id)))
+    before === null
+      ? after === null || after.length === 0
+      : after !== null && after.every((id) => before.includes(id))
   return covered(seen.changes, now.changes) && covered(seen.drafts, now.drafts)
 }
 

@@ -26,7 +26,7 @@ const unknown = computed(() => unsent.value.changes === null || unsent.value.dra
 const changes = computed(() => unsent.value.changes?.length ?? 0)
 const drafts = computed(() => unsent.value.drafts?.length ?? 0)
 const holdsUnsent = computed(() => unknown.value || changes.value + drafts.value > 0)
-/** Unsent work appeared after the question opened; the user sees the new counts and confirms again. */
+/** Unsent work appeared, or became readable, after the question opened; the user sees the new counts and confirms again. */
 const grew = ref(false)
 
 watch(step, (value) => emit('busy', value === 'checking' || value === 'removing'))
