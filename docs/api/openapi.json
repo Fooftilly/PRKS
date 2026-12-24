@@ -4328,6 +4328,7 @@
         "tags": [
           "diagnostics"
         ],
+        "description": "Library owner only.",
         "responses": {
           "200": {
             "description": "Aggregate in-process measurements.",

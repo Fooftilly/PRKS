@@ -226,7 +226,16 @@
         };
         const older = replaced.knownAbsent;
         const newer = merged.knownAbsent;
-        if (older || newer) merged.knownAbsent = () => Object.assign({}, read(older), read(newer));
+        if (older || newer) {
+            // Ids are member text: a plain `{}` would take `__proto__` as its prototype and lose that id.
+            merged.knownAbsent = () => {
+                const out = Object.create(null);
+                for (const known of [read(older), read(newer)]) {
+                    for (const id of Object.keys(known)) out[id] = known[id];
+                }
+                return out;
+            };
+        }
         const olderHold = replaced.holdIds;
         const newerHold = merged.holdIds;
         if (olderHold || newerHold) {

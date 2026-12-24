@@ -164,12 +164,35 @@ its own tests, and names it in this table.
 - Validate input at the boundary against the route's typed contract
   (`backend/api_contract/`) and the family's `*_rules.py`: type, length,
   range, enumeration and format. Refuse what does not match. Do not repair
-  it silently.
+  it silently. A boolean MUST NOT pass where a number is expected.
+- An XML parser MUST refuse a document type or entity declaration before it
+  parses (`custom_citation_styles.check_style`), and MUST NOT resolve an
+  external entity.
+- JavaScript MUST compare with `===` and `!==`; `== null` is the one loose
+  comparison allowed. A lookup table keyed by member text (a title, a name,
+  an alias, a tag, a client-made id) MUST be a `Map` or an
+  `Object.create(null)` object, read by own key. Code MUST NOT merge an outside object deeply into another, and
+  MUST NOT change a built-in prototype. ESLint enforces `eqeqeq`,
+  `no-proto`, `no-extend-native` and `no-prototype-builtins` in both trees.
 - Text MUST be escaped for its output context. HTML from user content MUST
   pass the canonical sanitizer. A new `v-html` or `innerHTML` slot MUST take
   only icon markup from code, or sanitizer output.
+- `tests/test_frontend_html_sinks.py` lists every HTML sink in the shipped
+  frontend (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`,
+  `createContextualFragment`, `parseFromString`, `srcdoc`, `v-html`, and an
+  EasyMDE editor, whose preview is HTML), with what it takes. An unlisted sink fails the test. The legacy builders that
+  escape each value (`escaped`) MUST NOT grow. When you edit one, escape
+  every value you add to it. Icon and badge helpers (`prksIcon`) MUST take
+  only code values. A caller of an option that carries markup
+  (`messageHtml`, `extraHtml`) MUST pass markup from code; the test lists
+  each caller.
 - URLs from users MUST be limited to the allowed schemes of the sanitizer
-  (`http`, `https`, `mailto` for links).
+  (`http`, `https`, `mailto` for links). An `href` or `src` from data MUST go
+  through a scheme check (`safeHttpUrl` in `panel-read.ts`, `httpUrl` in
+  `people/projection.ts`, `safeLink` in `video-embed.ts`, `prksSafeHttpUrl`
+  in `ui.js`, `safeHttpUrl` in `people.js`, `prksSafeWorkThumbSrc`). An
+  internal link from data MUST pass `safeInternalHref`. An id in an app
+  route MUST go through `encodeURIComponent`.
 
 ### 4.4 Files, uploads, archives and paths
 

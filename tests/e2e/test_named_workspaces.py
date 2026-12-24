@@ -410,14 +410,14 @@ _COUNT_WRITES = """() => {
     window.__prksWrites = 0;
     const create = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (stores, mode) {
-        if (mode === 'readwrite' && this.name === 'prks-workspaces-v1') window.__prksWrites += 1;
+        if (mode === 'readwrite' && this.name.startsWith('prks-workspaces-v1:')) window.__prksWrites += 1;
         return create.apply(this, arguments);
     };
 }"""
 
-_RECORD = """async (name) => {
+_RECORD = """async ([name, database]) => {
     const all = await new Promise((resolve, reject) => {
-        const request = indexedDB.open('prks-workspaces-v1');
+        const request = indexedDB.open(database);
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
             const db = request.result;
@@ -446,6 +446,9 @@ class WorkspacePagesTests(unittest.TestCase):
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         self.server = server
         self.context = context
+        page.wait_for_function("() => window.__prksWorkspaceScopeSettled === true")
+        # The profile's named workspace database: its name carries the account's scope key.
+        self.database = page.evaluate("() => 'prks-workspaces-v1:' + window.prksLastConfirmedScopeKey()")
         return page
 
     def other_page(self, route="#/folders"):
@@ -479,13 +482,13 @@ class WorkspacePagesTests(unittest.TestCase):
         return result["workspace"]["id"]
 
     def record(self, page, name):
-        return page.evaluate(_RECORD, name)
+        return page.evaluate(_RECORD, [name, self.database])
 
     def hold(self):
         """A same-origin page without the app, so it neither restores nor writes a workspace."""
         holder = self.context.new_page()
         holder.goto(self.server.origin + "/js/workspace-model.js")
-        holder.evaluate(_HOLD, "prks-workspaces-v1")
+        holder.evaluate(_HOLD, self.database)
         return holder
 
     @contextlib.contextmanager
@@ -553,11 +556,10 @@ class WorkspacePagesTests(unittest.TestCase):
         page.wait_for_function("() => window.prksActiveNamedWorkspaceId() === null")
         self.assertIsNone(self.record(page, "Gamma"))
 
-    def test_change_left_by_a_closed_page_and_legacy_records(self):
+    def test_change_left_by_a_closed_page(self):
         page = self.start()
         work_a = "#/works/" + self.server.ids["work_a"]
         work_b = "#/works/" + self.server.ids["work_b"]
-        person = "#/people/" + self.server.ids["person"]
 
         # The page closes before its transaction runs: the next page applies the change it left.
         self.navigate(page, work_a)
@@ -577,43 +579,6 @@ class WorkspacePagesTests(unittest.TestCase):
                 "prks.workspace.unsaved.v1:",
             ),
             0,
-        )
-
-        # Records an earlier version kept in localStorage move into the database on the next start.
-        reopened.evaluate(
-            """([person, at]) => {
-                const layout = (title) => ({
-                    version: 1,
-                    tabs: [{ id: 'tab-1', route: person, title: title }],
-                    mainTabId: 'tab-1',
-                    secondaryTree: null,
-                    mode: 'stacked',
-                    mainSplitRatio: 0.58,
-                });
-                localStorage.setItem('prks.workspace.named.v1:ws-legacy1', JSON.stringify({
-                    version: 1, id: 'ws-legacy1', name: 'Legacy', savedAt: at, workspace: layout('old'),
-                }));
-                localStorage.setItem('prks.workspace.pending.v1:ws-legacy1', JSON.stringify({
-                    version: 1, id: 'ws-legacy1', archives: 0, at: at + 1000, workspace: layout('owed'),
-                }));
-            }""",
-            [person, 1700000000000],
-        )
-        migrated = self.other_page(work_b)
-        self.assertEqual(self.record(migrated, "Legacy"), {"archived": False, "archives": 0, "routes": [person]})
-        self.assertTrue(self.listed(migrated, "Legacy"))
-        self.assertEqual(
-            migrated.evaluate(
-                """() => Object.keys(localStorage).filter((k) =>
-                    k.startsWith('prks.workspace.named.v1:') || k.startsWith('prks.workspace.pending.v1:')).length"""
-            ),
-            0,
-        )
-        self.assertEqual(
-            migrated.evaluate(
-                "async () => (await window.prksReadNamedWorkspace('ws-legacy1')).workspace.tabs[0].title"
-            ),
-            "owed",
         )
 
 

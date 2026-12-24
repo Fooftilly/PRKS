@@ -320,6 +320,8 @@ There is no remote telemetry. `POST /api/client-errors` is same-application meta
 
 Use **Settings → Performance diagnostics** to see what is slow in this PRKS process.
 
+Only the Library owner can see, copy and reset the report, including the client request coordinator counters. An editor or a reader sees only the message "Only the Library owner can see the server's performance measurements."
+
 Measurements live only in memory. They reset when PRKS restarts or when you click **Reset**. They are not written to disk, not included in backups, and contain aggregate operational metadata only: safe route templates, HTTP method/status, durations, counts, and response sizes. They never include search terms, query strings, request bodies, titles, notes, filenames, paths, SQL, or person names. The same Settings page also shows Client request coordinator counters (in-flight occupancy, retries, dedupe joins, burst-cache hits). Those are memory-only too and never include URLs, query strings, bodies, or entity ids. A copied report is safe to paste into a bug report.
 
 The table lists API routes with:

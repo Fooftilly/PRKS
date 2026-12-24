@@ -78,6 +78,16 @@ describe('People projections', () => {
     expect(person?.referenceCount).toBe(2)
   })
 
+  it('gives a link only for an http or https address', () => {
+    const person = personDetailFromRow({
+      ...ada,
+      link_wikipedia: 'javascript:alert(1)',
+      link_iep: ' HTTPS://example.test/iep ',
+      links_other: ['[Run](javascript:alert(1))', 'data:text/html,x', 'vbscript:x', 'http://example.test/a'].join('\n'),
+    })
+    expect(person?.links.map((link) => link.href)).toEqual(['HTTPS://example.test/iep', 'http://example.test/a'])
+  })
+
   it('does not turn a missing person into unavailable', () => {
     const missing = buildPersonDetailProjection({ availability: 'ready', person: null, personId: 'gone' })
     expect(missing.availability).toBe('not-found')
