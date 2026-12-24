@@ -13,6 +13,7 @@ afterEach(() => {
 
 interface Browser {
   operations?: unknown[] | Error | (() => unknown[])
+  restored?: unknown[] | Error | (() => unknown[])
   inventory?: Record<string, unknown> | Error | null
   removal?: { removed: boolean; kept: string[] }
   leaves?: boolean
@@ -31,6 +32,11 @@ function browser(options: Browser = {}) {
         if (options.operations instanceof Error) throw options.operations
         if (typeof options.operations === 'function') return options.operations()
         return options.operations ?? []
+      },
+      listRestored: async () => {
+        if (options.restored instanceof Error) throw options.restored
+        if (typeof options.restored === 'function') return options.restored()
+        return options.restored ?? []
       },
     },
   })
@@ -87,8 +93,16 @@ describe('SettingsRemoveBrowserData', () => {
     expect(signOut).not.toHaveBeenCalled()
   })
 
+  it('counts the changes kept for review after a restore as unsent', async () => {
+    browser({ operations: [{ op_id: 'o1', status: 'pending' }], restored: [{ op_id: 'r1', status: 'pending' }] })
+    const wrapper = await ask()
+    expect(wrapper.get('[data-remove-data-changes]').text()).toBe('2 changes were not sent to the server yet.')
+    expect(wrapper.get('#prks-account-remove-data-confirm').text()).toBe('Delete unsent work and sign out')
+  })
+
   it.each([
     ['the queue cannot be read', { operations: new Error('denied') }],
+    ['the restored changes cannot be read', { restored: new Error('denied') }],
     ['recovery storage is unavailable', { inventory: { ...EMPTY, storage: 'unavailable' } }],
     ['localStorage cannot be listed', { inventory: { ...EMPTY, emergencyStorage: 'unavailable' } }],
     ['a queued change has no id', { operations: [{ status: 'pending' }] }],
@@ -124,6 +138,19 @@ describe('SettingsRemoveBrowserData', () => {
     await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
     await flushPromises()
     expect(signOut).toHaveBeenCalledWith({ removeData: true })
+  })
+
+  it('asks again when a change kept for review after a restore appeared after the question opened', async () => {
+    let restored: unknown[] = []
+    const { signOut } = browser({ restored: () => restored, leaves: true })
+    const wrapper = await ask()
+    expect(wrapper.find('[data-remove-data-changes]').exists()).toBe(false)
+    restored = [{ op_id: 'r1', status: 'pending' }]
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-remove-data-grew]').exists()).toBe(true)
+    expect(wrapper.get('[data-remove-data-changes]').text()).toBe('1 change was not sent to the server yet.')
   })
 
   it('removes when the unsent work shown was sent meanwhile', async () => {

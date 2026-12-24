@@ -1625,9 +1625,14 @@ account's queued intents or recovered drafts to another. Recommendation:
   (`prksEditorRecovery.storedNames`, `prksWorkspaceStoredNames`). The names
   come from their owners, never from a match on the key. A missing owner,
   a database another tab keeps open, or a failed call is reported as kept,
-  never as removed. Before it, Settings shows the counts of unsent changes
-  and recovery copies (unknown counts as unsent), so the user sends, copies
-  or deletes them on purpose.
+  never as removed. This page's recovery writers stop first
+  (`prksEditorRecovery.retirement`); while one still retries, recovery is
+  kept. Recovery writers of other tabs retire on the broadcast and are not
+  waited for, so a write one of them retries after the removal can store
+  its copy again. Before it, Settings shows the counts of unsent changes
+  (queued, and kept for review after a restore) and recovery copies
+  (unknown counts as unsent), so the user sends, copies or deletes them on
+  purpose.
 - **Pre-0.8 data in the browser.** Pre-1.0 PRKS keeps no compatibility with
   unscoped browser data (#629): the 0.8 client never
   reads `prks-local-v1`, `prks-offline-v1`, `prks-pdf-v1` or

@@ -306,20 +306,28 @@ export async function signOutAndRemoveData(seen: UnsentWork): Promise<SignOutRem
   return outcome
 }
 
+/** Op ids of unsent queue rows, or null when a row cannot be read. */
+function pendingIds(rows: unknown, prefix: string): string[] | null {
+  if (!Array.isArray(rows)) return null
+  const ids: string[] = []
+  for (const op of rows) {
+    const row = op && typeof op === 'object' ? (op as { status?: unknown; op_id?: unknown }) : null
+    if (row?.status === 'acknowledged') continue
+    if (typeof row?.op_id !== 'string') return null
+    ids.push(prefix + row.op_id)
+  }
+  return ids
+}
+
+/** Queued changes, and changes kept for review after a restore: both exist only in this browser. */
 async function unsentChanges(): Promise<string[] | null> {
   const store = window.prksSync?.store
-  if (!store?.listOperations) return null
+  if (!store?.listOperations || !store.listRestored) return null
   try {
-    const rows: unknown = await store.listOperations()
-    if (!Array.isArray(rows)) return null
-    const ids: string[] = []
-    for (const op of rows) {
-      const row = op && typeof op === 'object' ? (op as { status?: unknown; op_id?: unknown }) : null
-      if (row?.status === 'acknowledged') continue
-      if (typeof row?.op_id !== 'string') return null
-      ids.push(row.op_id)
-    }
-    return ids
+    const [queued, restored] = await Promise.all([store.listOperations(), store.listRestored()])
+    const a = pendingIds(queued, '')
+    const b = pendingIds(restored, 'restored:')
+    return a && b ? [...a, ...b] : null
   } catch {
     return null
   }

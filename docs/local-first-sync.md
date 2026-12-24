@@ -157,7 +157,12 @@ The coordinator names no family: adding one is a registration.
   Another account signed in: the page retires. A retired
   page's stores close and refuse reads and writes, the runtime holds for the
   life of the page, nothing is deleted, and a reload binds whoever is signed
-  in. Admission refusals of a sent operation (401, 403, 400
+  in. Only **Sign out and remove this account's data** (Settings > Account)
+  deletes: after the user confirmed the shown counts of queued changes,
+  changes kept for review after a restore and recovery copies, and after the
+  sign-out retired the scope, `prksRemoveScopeStores` deletes every store of
+  that scope (§10.3 of `postgresql-architecture.md`). Work that appeared
+  after the question opened asks again first. Admission refusals of a sent operation (401, 403, 400
   `LIBRARY_EPOCH_REQUIRED`, 409 `LIBRARY_EPOCH_CHANGED`) were never
   executed, so they hold the row as pending with the attempt count from
   before the send (a never-sent row stays editable) and are never settled,
