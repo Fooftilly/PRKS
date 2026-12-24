@@ -218,7 +218,7 @@ async function pageCacheKeepsItsAccount() {
         open: async name => ({ put: async (key, response) => { written.push([name, key, await response.text()]); } }),
     } });
     try {
-        for (const session of ['other', 'signed_out', 'unreachable', null]) {
+        for (const session of ['changed', 'signed_out', 'logged_out', 'unbound', 'unreachable', null]) {
             window.prksBrowserScope = session && { verify: async () => session };
             assert.equal(await cacheBytes('/api/assets/AS-1/content', body), false, 'session ' + session);
         }

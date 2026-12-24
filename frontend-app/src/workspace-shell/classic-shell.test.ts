@@ -64,11 +64,16 @@ describe('a link in the page', () => {
 
   it.each([['click', 0], ['auxclick', 1]])('that its component disabled is left to that component (%s)', async (type, button) => {
     const before = page.prksWorkspaceSnapshot().tabs
-    const own = vi.fn((event: Event) => event.preventDefault())
+    const own = vi.fn((event: Event) => {
+      const alreadyCanceled = event.defaultPrevented
+      event.preventDefault()
+      return alreadyCanceled
+    })
     const disabled = link('aria-disabled="true"')
     disabled.addEventListener(type, own)
     press(disabled, type, button)
     expect(own).toHaveBeenCalledOnce()
+    expect(own).toHaveReturnedWith(false)
     await settled()
     expect(page.prksWorkspaceSnapshot().tabs).toEqual(before)
   })
