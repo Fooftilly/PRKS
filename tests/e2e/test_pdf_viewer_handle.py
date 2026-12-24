@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import unittest
 
+from playwright.sync_api import expect
+
 from tests.e2e.fixtures import WORK_A_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
@@ -627,6 +629,62 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
         self.assertEqual(
             _saved_annotations(page, "kind-change"), [(1, "Underline", "Reader")]
         )
+
+
+class PdfViewerLockTests(_HandleE2E):
+    def test_a_locked_viewer_drops_its_tool_and_takes_no_tool_undo_or_redo(self):
+        server, page, _collector = self._start_app()
+        page.evaluate(
+            """async (workId) => {
+                const work = await (await fetch('/api/works/' + workId)).json();
+                const { createPrksPdfViewer } = await import('/js/pdf-viewer-runtime.js');
+                const target = document.createElement('div');
+                target.id = 'lock-test';
+                target.style.cssText = 'position:fixed;inset:0;z-index:9999';
+                document.body.append(target);
+                const viewer = await createPrksPdfViewer({ target, src: work.file_path, mode: 'work' });
+                await viewer.whenAnnotationsLoaded();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                for (const id of ['first', 'second']) {
+                    await viewer.createAnnotation(0, { id, type: 9, pageIndex: 0, rect, segmentRects: [rect], color: '#ffcd45' });
+                }
+                const locked = (act) => {
+                    viewer.setMutationEnabled(false);
+                    act();
+                    viewer.setMutationEnabled(true);
+                };
+                window.__lock = { viewer, locked };
+            }""",
+            server.ids["work_a"],
+        )
+
+        def wait_for_highlights(count):
+            page.wait_for_function(
+                "(count) => window.__lock.viewer.getAnnotations().length === count", arg=count, timeout=10000
+            )
+
+        highlight = page.locator("#lock-test").get_by_role("button", name="Highlight", exact=True)
+        page.evaluate("() => window.__lock.viewer.activateMarkupTool('highlight')")
+        expect(highlight).to_have_attribute("aria-pressed", "true")
+        page.evaluate("() => window.__lock.locked(() => {})")
+        expect(highlight).to_have_attribute("aria-pressed", "false")
+        page.evaluate("() => window.__lock.locked(() => window.__lock.viewer.activateMarkupTool('highlight'))")
+        expect(highlight).to_have_attribute("aria-pressed", "false")
+
+        def step(call, count):
+            page.evaluate("() => { const { viewer, locked } = window.__lock; %s }" % call)
+            wait_for_highlights(count)
+
+        # A delete by the user is one step of the history. The opposite step shows how far the history had moved.
+        step("viewer.deleteAnnotation('first');", 1)
+        step("viewer.deleteAnnotation('second');", 0)
+        step("locked(() => viewer.undo()); viewer.undo();", 1)
+        step("viewer.redo();", 0)
+        step("viewer.undo();", 1)
+        step("viewer.undo();", 2)
+        step("locked(() => viewer.redo()); viewer.redo();", 1)
+        step("viewer.undo();", 2)
+        page.evaluate("() => window.__lock.viewer.destroy()")
 
 
 def _saved_document(page, viewer="window.__kindChange.v"):
