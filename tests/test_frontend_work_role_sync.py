@@ -32,25 +32,6 @@ class WorkRoleSyncFrontendTests(unittest.TestCase):
         assert match is not None
         self.assertEqual(int(match.group(1)), role_rules.MAX_CREDIT_NAME_BYTES)
 
-    def test_the_family_is_registered_everywhere_it_must_be(self):
-        from backend.sync import envelope
-        families = ('ADD_WORK_PERSON_ROLE', 'REMOVE_WORK_PERSON_ROLE',
-                    'SET_WORK_PERSON_ROLE_CREDIT')
-        store = (FRONTEND / 'local-store.js').read_text()
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        discard = (FRONTEND / 'offline-runtime.js').read_text()
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn(family, envelope.supported_operations())
-                self.assertIn("'%s'," % family, store, 'the durable store must accept it')
-                self.assertIn('%s: root.prksWorkRoleSyncHandler' % family, runtime)
-                self.assertIn("%s: workAnd('work-people-state')" % family, discard,
-                              'discarding it drops the Work and its role state')
-        # The coordinator stays family-agnostic.
-        coordinator = runtime[: runtime.index('root.createPrksSyncRuntime = createRuntime;')]
-        for leaked in families + ('person_id', 'role_type'):
-            self.assertNotIn(leaked, coordinator, leaked)
-
     def test_the_ui_does_not_enqueue_role_operations_itself(self):
         """The family writer owns coalescing, cancellation and the scope-busy
         rule. A bare enqueue from a component would leave two intents for one

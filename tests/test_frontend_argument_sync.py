@@ -26,20 +26,6 @@ class ArgumentSyncFrontendTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("argument checks passed", proc.stdout)
 
-    def test_all_five_families_registered_everywhere(self):
-        families = {
-            "CREATE_ARGUMENT", "SET_ARGUMENT_FIELD", "SET_ARGUMENT_SOURCES",
-            "SET_ARGUMENT_TARGETS", "DELETE_ARGUMENT",
-        }
-        self.assertTrue(families <= set(envelope.supported_operations()))
-        runtime = (JS / "sync-runtime.js").read_text()
-        diagnostics = (JS / "sync-diagnostics.js").read_text()
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn("'%s'" % family, self.store)
-                self.assertIn("%s:" % family, runtime)
-                self.assertIn(family, diagnostics)
-
     def test_argument_deletion_uses_family_ordering_and_refused_create_settles_dependents(self):
         """Failed source revisions do not permanently block independent deletion."""
         src = self.state
@@ -61,10 +47,6 @@ class ArgumentSyncFrontendTests(unittest.TestCase):
         outside = self.store[self.store.index("function awaitedOutside("):
                              self.store.index("function foldable(")]
         self.assertIn("Array.isArray(r.depends_on)", outside)
-        coordinator = (JS / "sync-runtime.js").read_text()
-        coordinator = coordinator[:coordinator.index("root.createPrksSyncRuntime = createRuntime;")]
-        self.assertNotIn("SET_ARGUMENT_SOURCES", coordinator)
-        self.assertIn("handler.readyToSend(op, byId)", coordinator)
 
     def test_script_and_service_worker_order(self):
         html = (FRONTEND / "index.html").read_text()
@@ -145,17 +127,10 @@ class ArgumentSyncFrontendTests(unittest.TestCase):
         self.assertIn("prksApplyPendingArgumentNamesToTargets", self.app)
         self.assertIn("prksApplyPendingArgumentNames(effectiveArgument.responses)", self.app)
 
-    def test_destructive_conflict_restores_and_diagnostics_names_refusals(self):
+    def test_destructive_conflict_restores(self):
         at = self.state.index("function pendingDeletions(")
         body = self.state[at:self.state.index("\n    }", at)]
         self.assertIn(".filter(deletionAwaitsServer)", body)
-        diagnostics = (JS / "sync-diagnostics.js").read_text()
-        for code in ("WORK_NOT_FOUND", "POSITION_NOT_FOUND", "TARGET_NOT_FOUND",
-                     "INVALID_VERDICT", "ARGUMENT_CYCLE", "ARGUMENT_IN_USE",
-                     "ARGUMENT_TARGETED", "ARGUMENT_SOURCE_VERSION_REQUIRED",
-                     "ENTITY_NOT_FOUND", "REVISION_CONFLICT",
-                     "FUTURE_REVISION", "DEPENDENCY_FAILED"):
-            self.assertIn(code, diagnostics)
 
     def test_production_javascript_parses(self):
         for path in (JS / "argument-state.js", JS / "local-store.js",

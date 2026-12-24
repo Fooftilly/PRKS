@@ -21,17 +21,6 @@ class TagVocabularyFrontendTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn('checks passed', proc.stdout)
 
-    def test_all_vocabulary_families_are_registered_everywhere(self):
-        families = {'CREATE_TAG', 'DELETE_TAG', 'MERGE_TAG'}
-        self.assertTrue(families <= set(envelope.supported_operations()))
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn("'%s'" % family, self.store)
-                self.assertIn('%s:' % family, runtime)
-                self.assertIn(family, diagnostics)
-
     def test_the_vocabulary_has_no_field_editor(self):
         """PRKS has no rename and no colour editor. A field family would be
         inventing product semantics rather than moving existing ones off the

@@ -28,7 +28,7 @@ require("../../frontend/js/concept-state.js");
 globalThis.window = globalThis;
 {
     const { loadFrontendFunctions } = require("./lib/top_level_function.js");
-    loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
+    loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone", "prksHydratePendingWorkMetadata"]);
     loadFrontendFunctions("js/api.js", [
         "prksConceptSaveMessage",
         "prksConceptBaseUnavailable",
@@ -663,8 +663,9 @@ async function aPendingRenameReachesEverySurfaceThatNamesIt() {
     assert.deepEqual(vocabulary[0].aliases, ["Emergence"],
         "the alias set travels with the name, because it is the same decision");
 
-    /* And the synchronous map every chip renders from. */
-    await globalThis.prksRefreshPendingConceptNames();
+    /* A route fills the map that chips render from before it paints. */
+    globalThis.prksRefreshPendingWorkMetadata = async () => {};
+    await globalThis.prksHydratePendingWorkMetadata();
     const chips = globalThis.prksApplyPendingConceptNames([{ id: id, name: "Emergence" }]);
     assert.equal(chips[0].name, "Emergent behaviour");
 }
@@ -931,6 +932,55 @@ async function aSentParentAssignmentIsWaitedForRatherThanRewritten() {
         "so the deletion is ordered behind it instead");
 }
 
+async function aDeletionWaitsForWhatMayAlreadyBeSent() {
+    const store = newStore();
+    const id = "C-" + "6".repeat(31) + "1";
+    const [field] = await store.saveConceptFields(id, { description: "On the wire" }, fieldBase(0));
+    await store.updateOperationSyncState(field.op_id, { status: "syncing" });
+    const parents = await store.setConceptParents(id, ["C-" + "7".repeat(32)], parentsBase([], 0));
+
+    const deletion = await store.deleteConcept(id);
+    const left = await store.listOperations();
+    assert.deepEqual(left.map(row => row.operation).sort(), ["DELETE_CONCEPT", "SET_CONCEPT_FIELD"],
+        "only the change that never left is cancelled");
+    assert.equal(left.some(row => row.op_id === parents.op_id), false);
+    assert.deepEqual(deletion.depends_on, [field.op_id]);
+}
+
+/* A Graph snapshot is what the server computed. A rename corrects the label of
+ * the node it holds. A creation only makes the snapshot stale. */
+async function aGraphSnapshotIsCorrectedNeverExtended() {
+    const id = "C-" + "3".repeat(32), absent = "C-" + "3".repeat(31) + "4";
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
+        indexedDB: createFakeIndexedDBFactory() }));
+    const node = (type, record_id, label) => ({ id: type + ":" + record_id, type, record_id, label });
+    const nodes = () => [node("concept", id, "Systems"), node("argument", id, "Same id, other type")];
+    for (const kind of ["research-graph-core", "research-graph-people"]) {
+        await cache.putEntity(kind, "snapshot", { nodes: nodes(), edges: [] });
+    }
+    const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder: readOrder.syncOrder,
+        prksRequest: async () => { throw new Error("no reads in this scenario"); } });
+    const rename = (concept_id, name) => offline.reconcileConceptIdentity(
+        { code: "ACKNOWLEDGED", concept_id, changed: true, server_revision: 1, name, aliases: [] },
+        readOrder.operation({ entity_id: concept_id, payload: { name, aliases: [] } }));
+    const held = async kind => ((await cache.getEntity(kind, "snapshot")) || { value: null }).value;
+
+    assert.equal(await rename(id, "Emergence"), true);
+    assert.equal(await rename(absent, "Unknown to the snapshot"), true);
+    for (const kind of ["research-graph-core", "research-graph-people"]) {
+        assert.deepEqual((await held(kind)).nodes,
+            [node("concept", id, "Emergence"), node("argument", id, "Same id, other type")]);
+    }
+
+    await cache.putList("concepts:index", []);
+    const created = "C-" + "3".repeat(31) + "5";
+    assert.equal(await offline.reconcileCreatedConcept({ code: "ACKNOWLEDGED", concept_id: created, changed: true,
+        concept: { id: created, name: "New", description: "" } },
+    readOrder.operation({ entity_id: created, payload: { name: "New", description: "" } })), true);
+    await settle();
+    assert.equal(await held("research-graph-core"), null, "the snapshot was computed before the Concept existed");
+}
+
 async function deletingAConceptCreatedHereFoldsItAway() {
     const store = newStore();
     const created = await store.createConcept({ name: "Typed by accident" });
@@ -1033,6 +1083,11 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
     assert.equal(await globalThis.prksAcknowledgedConceptIdentity("C-UNKNOWN", ops), null,
         "guessing a revision would silently overwrite another device");
+    assert.equal(await globalThis.prksAcknowledgedConceptParents("C-UNKNOWN", ops), null);
+    assert.equal(await globalThis.prksAcknowledgedConceptFields("C-UNKNOWN", ops), null);
+
+    globalThis.prksOfflineReadEntity = async () => { throw new Error("cache read failed"); };
+    assert.equal(await globalThis.prksAcknowledgedConceptIdentity("C-UNKNOWN", ops), null);
     assert.equal(await globalThis.prksAcknowledgedConceptParents("C-UNKNOWN", ops), null);
     assert.equal(await globalThis.prksAcknowledgedConceptFields("C-UNKNOWN", ops), null);
 }
@@ -1415,6 +1470,8 @@ async function main() {
     await deletingAParentKeepsTheOtherParentsOfAPendingSet();
     await aParentSetStuckBehindARefusedCreationDoesNotHoldADeletion();
     await aSentParentAssignmentIsWaitedForRatherThanRewritten();
+    await aDeletionWaitsForWhatMayAlreadyBeSent();
+    await aGraphSnapshotIsCorrectedNeverExtended();
     await deletingAConceptCreatedHereFoldsItAway();
     await aPendingDeletionIsATombstone();
     await aRefusedDeletionStopsHidingTheConcept();

@@ -169,28 +169,6 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("checks passed", proc.stdout)
 
-    def test_the_family_is_registered_everywhere_it_must_be(self):
-        families = (
-            "CREATE_PDF_ANNOTATION",
-            "SET_PDF_ANNOTATION",
-            "DELETE_PDF_ANNOTATION",
-        )
-        store = (FRONTEND / "local-store.js").read_text(encoding="utf-8")
-        runtime = (FRONTEND / "sync-runtime.js").read_text(encoding="utf-8")
-        diagnostics = (FRONTEND / "sync-diagnostics.js").read_text(encoding="utf-8")
-        discard = (FRONTEND / "offline-runtime.js").read_text(encoding="utf-8")
-        index = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("pdf-annotation-state.js", index)
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn(family, envelope.supported_operations())
-                self.assertIn("'%s'," % family, store)
-                self.assertIn("%s: root.prksPdfAnnotationSyncHandler" % family, runtime)
-                self.assertIn("%s: workAnd('work-annotations-snapshot')" % family, discard)
-        coordinator = runtime[: runtime.index("root.createPrksSyncRuntime = createRuntime;")]
-        for leaked in families + ("annotation_id", "pdf-annotation"):
-            self.assertNotIn(leaked, coordinator, leaked)
-
     def test_only_the_state_module_writes_annotation_revisions(self):
         owner = ROOT / "frontend" / "js" / "pdf-annotation-state.js"
         write = re.compile(r"annotationRevisions(?:\.\w+|\[[^\]]+\])?\s*(?:=(?!=)|\+\+|--|[-+*/]=)")

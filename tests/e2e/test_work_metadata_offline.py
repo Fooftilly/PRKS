@@ -5,7 +5,7 @@ import unittest
 from urllib.parse import quote
 
 from tests.e2e import test_offline as o
-from tests.e2e.fixtures import PERSON_DISPLAY, WORK_A_TITLE, WORK_B_TITLE, seed_library
+from tests.e2e.fixtures import PERSON_DISPLAY, WORK_A_TITLE, WORK_B_TITLE, seed_folders_library, seed_library
 from tests.e2e.harness import (
     AppServer,
     ChromiumHolder,
@@ -52,10 +52,10 @@ def tearDownModule():
 
 
 class OfflineWorkMetadataTests(unittest.TestCase):
-    def start(self):
+    def start(self, seed_fn=seed_library):
         tid = self.id()
         e2e_diag("START", tid)
-        server = AppServer(seed_fn=seed_library)
+        server = AppServer(seed_fn=seed_fn)
         self.addCleanup(lambda: e2e_diag("SERVER_STOPPED", tid))
         self.addCleanup(server.stop_later)
         server.start()
@@ -718,34 +718,43 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertNotIn(work, self.filter_recently_added(page, '1970'),
                          'the value it replaced stops matching')
 
-    def test_the_year_overlay_survives_a_reload_on_an_embedded_summary(self):
-        """A reload empties the in-page overlay map. Opening a cached Person
-        profile directly then has to hydrate it from durable storage BEFORE
-        rendering -- otherwise the card shows the value the user replaced and
-        silently corrects itself only when some other surface reads the
-        queue."""
-        server, page, context = self.start()
-        work, person = server.ids['work_a'], server.ids['person']
-        self.seed_dates(server, page)
-        o._open_person(page, person)
-        page.wait_for_selector('[data-work-id="%s"]' % work)
-        o._wait_entity_cached(page, 'person', person)
-
+    def test_every_page_reads_the_waiting_change_itself_after_a_reload(self):
+        """A reload empties the overlay map of the page, so the page that opens
+        first has to read the queue before it paints. Without that it shows the
+        value the user replaced until some other page reads the queue."""
+        server, page, context = self.start(seed_folders_library)
+        work = server.ids['work_a']
+        renamed = 'A Rename Read After Reload'
+        routes = {
+            '#/people/' + quote(server.ids['person'], safe=''): ('person', server.ids['person']),
+            '#/playlists/' + quote(server.ids['playlist_a'], safe=''): ('playlist', server.ids['playlist_a']),
+            '#/folders/' + quote(server.ids['folder_parent'], safe=''): ('folder', server.ids['folder_parent']),
+            '#/types/book': None,
+            '#/recent': None,
+            self.PROGRESS: None,
+        }
+        page.evaluate("async ids => { await addWorkToPlaylist(ids.playlist_a, ids.work_a); }", server.ids)
+        wait_for_async(
+            page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)",
+            timeout=30000, message='the playlist never reached the server')
+        self.warm_browse(page)
+        for route, entity in routes.items():
+            if entity:
+                self.navigate(page, route)
+                o._wait_entity_cached(page, *entity)
         o._open_work_from_home(page, WORK_A_TITLE)
         self.edit(page)
         self.offline(page, context)
-        self.field(page, 'year', '2026')
+        self.field(page, 'title', renamed)
         self.save(page)
         self.pending(page, 1)
 
-        page.reload()
-        page.wait_for_selector('#sidebar')
-        o._open_person(page, person)
-        page.wait_for_selector('[data-work-id="%s"]' % work)
-        page.wait_for_function("""id => {
-            const el = document.querySelector('[data-work-id="' + id + '"] .work-card__meta');
-            return !!el && el.textContent.indexOf('2026') !== -1;
-        }""", arg=work)
+        for route in routes:
+            with self.subTest(route=route):
+                self.navigate(page, route)
+                page.reload()
+                o._wait_content_contains(page, renamed)
+                self.assertEqual(page.locator('#page-content', has_text=WORK_A_TITLE).count(), 0)
         self.pending(page, 1)
 
     def test_acknowledgement_patches_every_cached_representation(self):

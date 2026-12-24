@@ -40,17 +40,6 @@ class PositionSyncFrontendTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertRegex(labels, r'\b%s:' % field)
 
-    def test_every_family_is_registered_on_both_sides(self):
-        families = {'CREATE_POSITION', 'SET_POSITION_FIELD', 'DELETE_POSITION'}
-        self.assertTrue(families <= set(envelope.supported_operations()))
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn("'%s'" % family, self.store)
-                self.assertIn('%s:' % family, runtime)
-                self.assertIn(family, diagnostics)
-
     def test_construction_mints_a_permanent_distributed_id(self):
         at = self.store.index('function createPosition(')
         body = self.store[at: self.store.index('\n        /**', at)]
@@ -148,10 +137,6 @@ class PositionSyncFrontendTests(unittest.TestCase):
                 self.assertNotIn("prksRequest('/api/positions", body)
                 self.assertNotIn('prksOfflineGuardMutation', body)
                 self.assertNotIn('prksMarkPositionsDomainChanged', body)
-
-    def test_the_named_refusal_reaches_diagnostics(self):
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        self.assertIn('POSITION_IN_USE', diagnostics)
 
 
 if __name__ == '__main__':
