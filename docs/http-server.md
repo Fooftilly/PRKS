@@ -23,11 +23,13 @@ image fetch, metadata lookup) is also bounded per session
 (`backend.web.session_share`). One session runs at most half the threads, two to six (a
 browser's connections to one host), of image fetches and of thumbnails, and two
 searches and two lookups at a time; the others wait, without a thread, in the
-order they came. Most thumbnails are cached reads, so two slow renders do not
-hold the rest of the page. A lookup has its own cost, and image fetches hold at
-most half the threads, so with 4 or more threads a page's slow remote images
-never delay it. With 3 threads or fewer the outbound share (three quarters of
-the threads) has no place left for it. One session may hold every
+order they came. Most thumbnails are cached reads, so with 6 or more threads two slow renders
+do not hold the rest of the page; with fewer, the lane has two places and they
+do. A lookup has its own cost, and one session's image fetches hold at most
+half the threads, so with 4 or more threads they leave a place in the outbound
+share (three quarters of the threads) for its lookup. Other sessions' fetches
+can still fill the share, and then the lookup waits in it. With 3 threads or
+fewer one session's images can fill the share. One session may hold every
 place of the server (threads plus waiting requests) with costly requests,
 except a reserve for other sessions: a quarter of the places, at least two
 (`session_bound`; 7 of 9 at one thread, so a browser's six parallel
