@@ -229,6 +229,7 @@ class FailedReadTests(unittest.TestCase):
         self.materialize = materialize
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
         self.storage = LocalFilesystemStorage(tmp.name)
         self.key = StorageKey(NAMESPACE_ASSET_OBJECTS, "damaged.pdf")
         self.storage.put_new(self.key, lambda sink: sink.write(b"%PDF-1.7 damaged"))
@@ -289,6 +290,56 @@ class FailedReadTests(unittest.TestCase):
             first.join(5)
             second.join(5)
         self.assertEqual((read.call_count, answers), (1, [3, 3]))
+
+    def test_each_instance_over_one_root_shares_the_memory(self) -> None:
+        from backend.storage.objects import LocalFilesystemStorage
+
+        damaged = pdf_page_labels.PageLabelsUnreadable("damaged")
+        with mock.patch.object(pdf_page_labels, "read", side_effect=damaged) as read:
+            for _ in range(3):
+                with self.assertRaises(pdf_page_labels.PageLabelsUnreadable):
+                    self.materialize.read_upload(LocalFilesystemStorage(self.root), self.key)
+        self.assertEqual(read.call_count, 1)
+        self.materialize._UNREADABLE.clear()
+        with mock.patch.object(self.materialize, "MAX_HASHED_BYTES", 0), \
+                mock.patch.object(pdf_page_labels, "read", return_value=(3, [])) as read:
+            for _ in range(3):
+                self.assertEqual(self.materialize.read_upload(LocalFilesystemStorage(self.root), self.key)[0], 3)
+        self.assertEqual(read.call_count, 1)
+
+    def test_waiters_on_a_busy_read_fail_with_it_after_one_wait(self) -> None:
+        from backend.runtime.restricted_process import ChildBusy
+
+        started, release = threading.Event(), threading.Event()
+
+        def busy_read(_path: str) -> tuple[int, list[rules.PdfRule]]:
+            started.set()
+            release.wait(5)
+            raise ChildBusy("busy")
+
+        failures: list[BaseException] = []
+
+        def show() -> None:
+            try:
+                self.materialize.read_upload(self.storage, self.key)
+            except ChildBusy as exc:
+                failures.append(exc)
+
+        with mock.patch.object(pdf_page_labels, "read", side_effect=busy_read) as read:
+            first = threading.Thread(target=show)
+            first.start()
+            self.assertTrue(started.wait(5))
+            waiters = [threading.Thread(target=show) for _ in range(3)]
+            for waiter in waiters:
+                waiter.start()
+            for waiter in waiters:
+                waiter.join(0.1)
+            self.assertTrue(all(waiter.is_alive() for waiter in waiters))
+            release.set()
+            for thread in (first, *waiters):
+                thread.join(5)
+        self.assertEqual((read.call_count, len(failures), len({id(exc) for exc in failures})), (1, 4, 4))
+        self.assertEqual(self.reads(ChildBusy("busy"), 1), 1)
 
     def test_a_failure_is_remembered_for_its_store_only(self) -> None:
         from backend.storage.objects import LocalFilesystemStorage

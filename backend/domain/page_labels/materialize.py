@@ -57,6 +57,7 @@ from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun
 from backend.pdf import pdf_page_labels
 from backend.pdf.pdf_page_labels import PageLabelsTimeout, PageLabelsUnreadable
+from backend.runtime.restricted_process import ChildBusy, ProcessingUnavailable
 from backend.storage.objects import (
     IO_CHUNK_SIZE,
     NAMESPACE_ASSET_OBJECTS,
@@ -174,6 +175,9 @@ _LARGE: OrderedDict[tuple[StorageBackend, StorageKey, int, float], tuple[int, li
 # can come from load, so the next read tries again.
 _UNREADABLE: OrderedDict[tuple[StorageBackend, StorageKey], "_Unreadable"] = OrderedDict()
 _FLIGHTS: dict[tuple[StorageBackend, StorageKey], "_Flight"] = {}
+# A busy or unconfined host fails every waiter the same way; a waiter that
+# read again would only wait its turn for the same answer.
+_SHARED_FAILURES = (PageLabelsUnreadable, ChildBusy, ProcessingUnavailable)
 
 
 @dataclass(frozen=True)
@@ -187,7 +191,7 @@ class _Flight:
     def __init__(self) -> None:
         self.done = threading.Event()
         self.found: Optional[tuple[int, list[PdfRule]]] = None
-        self.failed: Optional[PageLabelsUnreadable] = None
+        self.failed: Optional[Exception] = None
 
 
 def _bounded(found: tuple[int, list[PdfRule]]) -> bool:
@@ -238,9 +242,9 @@ def _read(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]
         return _read(storage, key)
     try:
         flight.found = _read_object(storage, key)
-    except PageLabelsUnreadable as exc:
+    except _SHARED_FAILURES as exc:
         flight.failed = exc
-        if not isinstance(exc, PageLabelsTimeout):
+        if isinstance(exc, PageLabelsUnreadable) and not isinstance(exc, PageLabelsTimeout):
             _remember(_UNREADABLE, entry, _Unreadable(exc.args))
         raise
     finally:

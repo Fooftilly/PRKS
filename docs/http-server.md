@@ -27,7 +27,10 @@ searches and two lookups at a time; the others wait, without a thread, in the
 order they came. Passage routes and passage sync operations read page labels
 without a cost. The labels of one stored object, or its failure to open, come
 from one child, however large the file and however many requests ask at once
-(`page_labels.materialize._read`); a timeout is asked again. Most thumbnails are cached reads, so with 6 or more threads two slow renders
+(`page_labels.materialize._read`). This holds across requests because two
+storage instances over one root are the same store. Requests that wait for a
+shared read get its outcome, also a busy or unconfined host, after one wait.
+A timeout or a busy host is asked again by the next request. Most thumbnails are cached reads, so with 6 or more threads two slow renders
 do not hold the rest of the page; with fewer, the lane has two places and they
 do. A lookup has its own cost, and one session's image fetches hold at most
 half the threads, so with 4 or more threads they leave a place in the outbound
