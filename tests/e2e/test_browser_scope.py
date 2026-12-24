@@ -161,6 +161,14 @@ _RECORD_SENDS_ONCE_RETIRED = """
 """
 
 
+# sessionStorage names that hold text the person typed or routes the tab visited.
+_TAB_TEXT_NAMES = [
+    "prks-folder-library-filter",
+    "prks-folder-library-files-filter",
+    "prks-people-library-filter",
+    "prks.routeStates.v1",
+]
+
 _SERVER_SESSION = "async () => (await fetch('/api/session', { cache: 'no-store' })).status"
 
 
@@ -381,6 +389,11 @@ class BrowserScopeTests(unittest.TestCase):
         held = self.held_names(page, owner_key)
         self.assertEqual(len(held["databases"]), 4, held)
         self.assertTrue(held["caches"] and held["keys"], held)
+        # Filter text and visited routes live in the tab's sessionStorage, which the reload keeps.
+        page.evaluate(
+            """(names) => names.forEach((name) => sessionStorage.setItem(name, 'Confidential source'))""",
+            _TAB_TEXT_NAMES,
+        )
 
         page.locator("button.settings-btn").click()
         page.wait_for_selector("#settings-modal:not(.hidden)")
@@ -411,6 +424,11 @@ class BrowserScopeTests(unittest.TestCase):
                          "the owner's data must be gone from this browser")
         self.assertEqual(self.held_names(page, reader_key), reader_held, "another account's data must stay")
         self.assertIsNone(page.evaluate("() => prksLastConfirmedScopeKey()"))
+        self.assertEqual(
+            page.evaluate("(names) => names.filter((name) => sessionStorage.getItem(name) !== null)", _TAB_TEXT_NAMES),
+            [],
+            "the next account must not see the typed filters or visited routes",
+        )
 
     def test_expired_session_mid_queue_holds_then_delivers(self):
         self.sign_in(OWNER_LOGIN)

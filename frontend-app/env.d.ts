@@ -878,6 +878,7 @@ interface PrksVueGlobals {
   _personAliasesManual?: boolean
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
+  prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
   prksVueDismissRoute?: (owner: object) => void

@@ -251,6 +251,14 @@
         return mirror ? mirror.key : null;
     }
 
+    /**
+     * `{ key, at }` of the browser's last confirmed session, read synchronously, or null. `at` changes with
+     * each confirmation, so a reader can tell a later sign-in of the same account from the one it saw.
+     */
+    function lastConfirmedScope(storage) {
+        return readMirror(arguments.length ? storage : defaultStorage());
+    }
+
     function storeName(base, scope) {
         return base + ':' + scope.key;
     }
@@ -283,6 +291,8 @@
                 }
                 : null,
             workspaces: typeof root.prksWorkspaceStoredNames === 'function' ? { names: root.prksWorkspaceStoredNames } : null,
+            navigation: typeof root.prksNavigationStoredNames === 'function' ? { names: root.prksNavigationStoredNames } : null,
+            libraryFilters: typeof root.prksLibraryFilterStoredNames === 'function' ? { names: root.prksLibraryFilterStoredNames } : null,
         };
     }
 
@@ -1125,6 +1135,7 @@
         createPrksBrowserScope: createPrksBrowserScope,
         prksWatchBrowserScopeLifecycle: watchLifecycle,
         prksLastConfirmedScopeKey: lastConfirmedScopeKey,
+        prksLastConfirmedScope: lastConfirmedScope,
         PRKS_SCOPE_MIRROR_KEY: MIRROR_KEY,
         PRKS_SCOPE_BIND_MESSAGE: BIND_MESSAGE,
         PRKS_SCOPE_CLIENTS_STORE: CLIENTS_STORE,

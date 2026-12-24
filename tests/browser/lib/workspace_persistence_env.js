@@ -238,7 +238,7 @@ function createBus() {
 }
 
 /**
- * Runs the module in a fresh context. `env`: `{ storage, db, bus, now, trace, snapshot, globals, scope, databases }`.
+ * Runs the module in a fresh context. `env`: `{ storage, db, bus, now, trace, snapshot, globals, scope, scopeAt, databases }`.
  * `databases(name)` picks the database for the name the page opens; without it every name opens `db`.
  * Returns the context; `ctx.storage` is the page's storage view and `ctx.closePage(keepQueued)` ends it.
  * With `keepQueued`, transactions the page already queued still run, as one already started does.
@@ -267,8 +267,9 @@ function loadPage(env) {
         prksParseRoute: globalThis.prksParseRoute,
         prksEnglishRouteTitle: globalThis.prksEnglishRouteTitle,
         prksRouteSupportsTile: globalThis.prksRouteSupportsTile,
-        prksLastConfirmedScopeKey: function () {
-            return env.scope === undefined ? SCOPE : env.scope;
+        prksLastConfirmedScope: function () {
+            const key = env.scope === undefined ? SCOPE : env.scope;
+            return key ? { key: key, at: env.scopeAt === undefined ? 1 : env.scopeAt } : null;
         },
     };
     if (env.bus) {

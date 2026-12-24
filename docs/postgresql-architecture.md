@@ -1630,7 +1630,10 @@ account's queued intents or recovered drafts to another. Recommendation:
   The browser scope removes every store of the scope once the sign-out
   retired it (`prksRemoveScopeStores`): the queue and cache databases, the
   PDF caches of every epoch, and the names each other owner lists
-  (`prksEditorRecovery.storedNames`, `prksWorkspaceStoredNames`). The names
+  (`prksEditorRecovery.storedNames`, `prksWorkspaceStoredNames`), and the
+  tab's names that hold text the person typed or routes it visited
+  (`prksLibraryFilterStoredNames`, `prksNavigationStoredNames`): these are
+  named by no account, and the reload after a removal keeps the tab. The names
   come from their owners, never from a match on the key. A missing owner,
   a database another tab keeps open, or a failed call is reported as kept,
   never as removed. This page's recovery writers stop first
