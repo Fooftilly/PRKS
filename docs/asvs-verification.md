@@ -124,17 +124,17 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 48 | 95 | 40 | 183 |
-| Partial | 7 | 23 | 23 | 53 |
+| Verified | 48 | 97 | 40 | 185 |
+| Partial | 7 | 22 | 23 | 52 |
 | Missing | 1 | 1 | 8 | 10 |
 | N/A | 13 | 62 | 18 | 93 |
-| Not verified | 1 | 1 | 3 | 5 |
+| Not verified | 1 | 0 | 3 | 4 |
 | Planned | 0 | 1 | 0 | 1 |
 | **Total** | **70** | **183** | **92** | **345** |
 
-Verified includes 32 rows verified by review only, with no test (8 at
-L1, 14 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-143 are verified (80%). Of the 74
+Verified includes 33 rows verified by review only, with no test (7 at
+L1, 16 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
+145 are verified (81%). Of the 74
 applicable Level 3 rows, 40 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -194,7 +194,7 @@ conditions start Remaining with their disposition (§1.3).
 | 1.4.1 | 2 | Partial | Python and TypeScript are memory safe. MuPDF, qpdf and Pillow (C and C++) parse untrusted files only in restricted children: Landlock, seccomp, resource limits, minimal environment, fail closed (`backend/runtime/restricted_process.py`, TM TB10). `tests/test_restricted_process.py` | The parsers themselves stay memory-unsafe code; confinement limits what an overflow can reach, it does not prevent one | #1785 |
 | 1.4.2 | 2 | Verified | Integer bounds at the boundary: JSON numbers finite, `Content-Length` 19 digits, epoch 1 to `bigint` max (`request_context.parse_epoch`). `tests/pg/test_http_request_fuzz_regressions.py` | | |
 | 1.4.3 | 2 | N/A | Managed runtimes; native libraries are covered by 1.4.1 | | |
-| 1.5.1 | 1 | Verified (review) | CSL import refuses DTD declarations; stdlib `ElementTree` resolves no external entity (`custom_citation_styles.py`) | Add a negative test with an entity declaration | #1780 |
+| 1.5.1 | 1 | Verified | CSL import refuses any document type or entity declaration before the parser runs; stdlib `ElementTree` resolves no external entity (`custom_citation_styles.py`). `tests/test_csl_declarations.py` `test_every_declaration_is_refused_and_never_parsed` (external, parameter and nested entities; the parser is not called), `tests/pg/test_citation_styles_api.py` | | |
 | 1.5.2 | 2 | Verified | JSON only; no `pickle`, YAML or `marshal` on input; secret token types refuse pickling (`secret_tokens.py`) | | |
 | 1.5.3 | 3 | Partial | One URL parse is both checked and used for outbound images (`person_image.py` pins the address it validated). JSON: Python `json`, the browser and `jsonb` all keep the last of duplicate keys | **Adopt:** refuse a JSON object with a duplicate key at the boundary (`dispatch.decode_json`), so no component can read another value | #1780 |
 
@@ -549,8 +549,8 @@ added; reassess them then.
 | 15.3.2 | 2 | Verified | No outbound client follows a redirect: lookups and oEmbed (`outbound.fetch`, `tests/test_outbound.py` `test_a_redirect_is_not_followed`), portraits and saved remote images (`tests/test_person_image_fetch.py` `test_redirect_not_followed`, `test_public_redirect_not_followed`) | | |
 | 15.3.3 | 2 | Verified (review) | Request DTOs and `*_rules.py` name the fields each action may set; 239 contract schemas set `additionalProperties: false` | | |
 | 15.3.4 | 2 | Verified | Client address from `X-Forwarded-For` only through trusted proxies, walked from the right. `tests/pg/test_http_trust.py` | | |
-| 15.3.5 | 2 | Partial | Python contracts check types; Pyright typed slice | No `eqeqeq` ESLint rule in the legacy JS | #1780 |
-| 15.3.6 | 2 | Not verified | Payloads read through typed parsers; no audit of object merges in legacy JS | Audit `Object.assign`/spread of server or stored data into prototypes | #1780 |
+| 15.3.5 | 2 | Verified (review) | Strict equality in both JavaScript trees: ESLint `eqeqeq` (only `== null` kept, which matches `null` and `undefined` and nothing else) in `eslint.config.mjs` and `frontend-app/eslint.config.js`, a CI step; TypeScript `strict`; server rules refuse a boolean where a number is expected (`metadata_rules.py`, `processing/commands.py`, `projects/rules.py`); Pyright typed slice | | |
+| 15.3.6 | 2 | Verified (review) | Review of `frontend/js` and `frontend-app/src` (not vendor code, built bundles or tests): every `x[k] = …` write into a plain object (175), the computed keys in object literals, and `Object.assign` of outside data. Most keys are code constants, server ids or header names. No deep merge, and no nested write with a data key. Member text that names a key is kept off the prototype: Work titles for `[[…]]` links (null-prototype map, own-key read), concept names and aliases and argument ids (`Map`), PDF annotation tombstone ids (null-prototype object wherever the tombstone map is built: the ACK in `reconcile.ts` `tombstones()` and the merge of two passes), and annotation geometry keys (`__proto__` skipped). `tests/test_frontend_object_keys.py`, `tests/browser/run_pdf_annotation_reconcile_selftest.js` `aReplacedProjectionKeepsADeletionSeedNamedLikeAPrototypeKey`, `reconcile.annotations.test.ts` (deletion ACK of id `__proto__`). ESLint `no-proto`, `no-extend-native`, `no-prototype-builtins` in both trees (secure-coding §4.3) | | |
 | 15.3.7 | 2 | Verified | One source per parameter: JSON body, path params or query, never merged; duplicate security headers refused (`Host`, `Origin`, `Cookie`, epoch) | | |
 | 15.4.1 | 3 | Verified (review) | Process caches read by request threads have a lock each (`_DUMMY_LOCK`, `_SEMANTICS_GUARD`, `_READS_LOCK`, the child memory budget); registries are filled at import; shared state lives in PostgreSQL (PG13) |  |  |
 | 15.4.2 | 3 | Verified | Authorization runs in the transaction that acts, under row locks (`authorize`, `FOR SHARE`); files are published with `O_NOFOLLOW` and `fstat`. `tests/pg/test_authorization.py` `test_a_demotion_waits_for_an_authorized_write_in_flight`, `tests/pg/test_http_concurrency.py` |  |  |
@@ -979,7 +979,7 @@ implementation work.
 | 1 | Done: inventory and guard of HTML sinks (`tests/test_frontend_html_sinks.py`) and review of URL builders (1.1.2, 1.2.1, 1.2.2 Verified by review). Open: 3.2.2, the 61 legacy builders that escape text into HTML strings | 3.2.2 | #1780 | P3 |
 | 2 | Per-user bounds for expensive reads (search, thumbnails, fills, client error reports) | 2.4.1, 15.2.2 | #1780 | P2 |
 | 3 | Done: owner-only performance diagnostics; the restore upload limit refuses instead of falling back | 13.4.5, 16.5.3 | #1780 | P3 |
-| 4 | Negative test for a CSL file with an entity declaration; prototype-pollution and `eqeqeq` review of legacy JS | 1.5.1, 15.3.5, 15.3.6 | #1780 | P3 |
+| 4 | Done: negative test for a CSL file with an entity declaration; `eqeqeq` and prototype rules in both JavaScript trees; user-text maps without a prototype | 1.5.1, 15.3.5, 15.3.6 | #1780 | P3 |
 | 5 | Index of combined-field validation rules | 2.1.2 | #1780 | P3 |
 | 6 | Type check of every object that restore accepts, with a synthetic restore regression | 5.2.2 | #1780 | P2 |
 

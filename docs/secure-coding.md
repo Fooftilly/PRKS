@@ -163,7 +163,16 @@ its own tests, and names it in this table.
 - Validate input at the boundary against the route's typed contract
   (`backend/api_contract/`) and the family's `*_rules.py`: type, length,
   range, enumeration and format. Refuse what does not match. Do not repair
-  it silently.
+  it silently. A boolean MUST NOT pass where a number is expected.
+- An XML parser MUST refuse a document type or entity declaration before it
+  parses (`custom_citation_styles.check_style`), and MUST NOT resolve an
+  external entity.
+- JavaScript MUST compare with `===` and `!==`; `== null` is the one loose
+  comparison allowed. A lookup table keyed by member text (a title, a name,
+  an alias, a tag, a client-made id) MUST be a `Map` or an
+  `Object.create(null)` object, read by own key. Code MUST NOT merge an outside object deeply into another, and
+  MUST NOT change a built-in prototype. ESLint enforces `eqeqeq`,
+  `no-proto`, `no-extend-native` and `no-prototype-builtins` in both trees.
 - Text MUST be escaped for its output context. HTML from user content MUST
   pass the canonical sanitizer. A new `v-html` or `innerHTML` slot MUST take
   only icon markup from code, or sanitizer output.

@@ -315,20 +315,20 @@
         const renderPlain = typeof transformPlain === 'function'
             ? transformPlain : function (text) { return text; };
         const map = refs || {};
-        const concepts = {};
-        const argumentsMap = {};
+        const concepts = new Map();
+        const argumentsMap = new Map();
         (map.concepts || []).forEach(function (c) {
             if (c && c.id) {
-                concepts[normalizeConceptKey(c.name || '')] = c;
+                concepts.set(normalizeConceptKey(c.name || ''), c);
                 if (Array.isArray(c.aliases)) {
                     c.aliases.forEach(function (a) {
-                        concepts[normalizeConceptKey(a)] = c;
+                        concepts.set(normalizeConceptKey(a), c);
                     });
                 }
             }
         });
         (map.arguments || []).forEach(function (a) {
-            if (a && a.id) argumentsMap[a.id] = a;
+            if (a && a.id) argumentsMap.set(a.id, a);
         });
         const markup = parseResearchMarkup(plainText);
         const parts = [];
@@ -346,7 +346,7 @@
         events.forEach(function (ev) {
             parts.push(renderPlain(plainText.slice(cursor, ev.start)));
             if (ev.kind === 'concept') {
-                const rec = concepts[normalizeConceptKey(ev.ref.name)];
+                const rec = concepts.get(normalizeConceptKey(ev.ref.name));
                 if (rec && rec.id) {
                     parts.push(
                         '<a href="#/concepts/' +
@@ -362,7 +362,7 @@
                         : plainText.slice(ev.start, ev.end));
                 }
             } else {
-                const rec = argumentsMap[ev.ref.argumentId];
+                const rec = argumentsMap.get(ev.ref.argumentId);
                 if (rec && rec.id) {
                     const label = ev.ref.label || rec.name || rec.id;
                     parts.push(

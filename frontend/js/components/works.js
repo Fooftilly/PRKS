@@ -10,7 +10,7 @@ function prksEscapeHtmlLite(s) {
 }
 
 function prksBuildWorkTitleLowerToIdMap(works) {
-    const map = {};
+    const map = Object.create(null);
     const sorted = [...(works || [])].sort((a, b) => String(a.id).localeCompare(String(b.id)));
     for (const w of sorted) {
         const k = (w.title || '').trim().toLowerCase();
@@ -721,7 +721,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId) {
             target = label = trimmed;
         }
         const key = target.toLowerCase();
-        const id = map[key];
+        const id = Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
         if (!id) {
             return (
                 '<span class="wiki-link-unresolved" title="' + prksEscapeAttr(prksI18n.t('work.notes.unresolvedLink')) + '">' +

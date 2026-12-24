@@ -55,6 +55,11 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
       // Only application code, not the browser itself, must own resize events.
       'prks/no-synthetic-window-resize': 'error',
+      // `== null` is the one loose comparison kept: it matches null and undefined.
+      eqeqeq: ['error', 'always', { null: 'ignore' }],
+      'no-extend-native': 'error',
+      'no-proto': 'error',
+      'no-prototype-builtins': 'error',
     },
   },
   {
