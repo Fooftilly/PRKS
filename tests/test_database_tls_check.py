@@ -233,6 +233,22 @@ class DatabaseTlsCheckTests(unittest.TestCase):
                 self.connect(self.conninfo(_FakeServer(self, reply, cert, key, **bounds), root, extra))
                 self.assert_tls_event()
 
+    def test_an_abandoned_attempt_closes_its_socket(self) -> None:
+        connect_start = psycopg.pq.PGconn.connect_start
+        started: list[Any] = []
+
+        def recorded(conninfo: bytes) -> Any:
+            started.append(connect_start(conninfo))
+            return started[-1]
+
+        conninfo = self.conninfo(_FakeServer(self, None, self.cert, self.key), self.cert)
+        with mock.patch.object(tls_check.pq, "PGconn", SimpleNamespace(connect_start=recorded)):
+            attempt = tls_check._polled_connect(conninfo)
+            next(attempt)
+        self.assertNotEqual(started[0].status, psycopg.pq.ConnStatus.BAD)
+        attempt.close()
+        self.assertEqual(started[0].status, psycopg.pq.ConnStatus.BAD)
+
     def test_other_connection_failures_are_no_events(self) -> None:
         with socket.create_server(("127.0.0.1", 0)) as unused:
             closed_port = unused.getsockname()[1]

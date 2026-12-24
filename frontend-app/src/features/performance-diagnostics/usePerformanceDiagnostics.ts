@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import {
   getPerformanceDiagnostics,
   performanceDiagnosticsErrorMessage,
+  performanceDiagnosticsOwnerOnly,
   resetPerformanceDiagnostics,
 } from '../../api/performance-diagnostics'
 import { isAbortError } from '../../api/http'
@@ -14,8 +15,11 @@ import { readClientRequestSnapshot, resetClientRequestCoordinator, type ClientRe
 const LOAD_ERROR: LiveText = () => t('performance.loadError')
 const RESET_ERROR: LiveText = () => t('performance.resetError')
 
+const OWNER_ONLY: LiveText = () => t('performance.ownerOnly')
+
 /** The server's explanation as sent; otherwise `fallback`, resolved at render. */
 function failureText(error: unknown, fallback: LiveText): LiveText {
+  if (performanceDiagnosticsOwnerOnly(error)) return OWNER_ONLY
   const explained = performanceDiagnosticsErrorMessage(error, '')
   return explained ? () => explained : fallback
 }
