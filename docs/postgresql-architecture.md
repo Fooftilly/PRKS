@@ -1629,9 +1629,10 @@ account's queued intents or recovered drafts to another. Recommendation:
   (`device:<scope>`; no record is shared). Loopback-owner mode is trusted.
   On a shared device an offline start binds no scope, sign-out is the
   removal below, and a start whose session read answers 401 removes every
-  shared scope's offline cache, PDF caches and layouts
-  (`prksRemoveScopeStores` with `keepDurable`) and keeps its queue and
-  recovery copies; the record goes once nothing of that kind is kept.
+  shared scope's offline cache, PDF caches and autosaved layout
+  (`prksRemoveScopeStores` with `keepDurable`) and keeps its queue,
+  recovery copies and saved workspaces (an owner's `durableNames`); the
+  record goes once nothing of that kind is kept.
 - **Sign out and remove this account's data** (Settings > Account, #1784).
   The browser scope removes every store of the scope once the sign-out
   retired it (`prksRemoveScopeStores`): the queue and cache databases, the

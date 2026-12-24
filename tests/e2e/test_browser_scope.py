@@ -1360,6 +1360,8 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertIn("This is a shared device", ask.inner_text())
         self.assertEqual(page.locator("[data-remove-data-changes]").inner_text(),
                          "1 change was not sent to the server yet.")
+        self.assertEqual(page.locator("[data-remove-data-workspaces]").inner_text(),
+                         "1 saved workspace is kept only in this browser. PRKS has no copy of it on the server.")
         self.assertEqual(page.locator("[data-device-trust]").get_attribute("data-trust"), "shared")
         self.assertEqual(page.locator("#prks-account-sign-out").count(), 0, "a shared device has no sign-out that keeps data")
         self.assertEqual(page.evaluate(_SERVER_SESSION), 200, "nothing is signed out before the person confirms")
@@ -1370,7 +1372,7 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(self.held_names(page, key), {"databases": [], "caches": [], "keys": []},
                          "the account's data must be gone from this shared device")
 
-    def test_a_shared_device_whose_session_ended_keeps_only_the_unsent_work(self):
+    def test_a_shared_device_whose_session_ended_keeps_the_unsent_work_and_the_saved_workspaces(self):
         self.sign_in(OWNER_LOGIN, trusted=False)
         page = self.open_page()
         key = self.seed_account_data(page)
@@ -1391,14 +1393,19 @@ class BrowserScopeTests(unittest.TestCase):
             message="the shared account's caches stayed after its session ended",
         )
         held = self.held_names(page, key)
-        self.assertEqual(held["databases"], sorted(["prks-editor-recovery-v2:" + key, "prks-local-v2:" + key]), held)
-        self.assertFalse([name for name in held["keys"] if "workspace" in name], held)
+        self.assertEqual(held["databases"], sorted(["prks-editor-recovery-v2:" + key, "prks-local-v2:" + key,
+                                                    "prks-workspaces-v1:" + key]), held)
+        self.assertFalse([name for name in held["keys"]
+                          if name.startswith(("prks.workspace.v1:", "prks.workspace.active.v1:"))],
+                         "the autosaved layout goes: %s" % held)
         page.close()
 
-        # The same account signing in again still has its unsent change.
+        # The same account signing in again still has its unsent change and its saved workspace.
         self.sign_in(OWNER_LOGIN, trusted=False)
         page = self.open_page(before_load=self.hold_sync)
         self.assertEqual([r["op_id"] for r in page.evaluate(_OPS)], op_ids)
+        page.evaluate("() => prksWorkspacePersistenceReady()")
+        self.assertEqual(page.evaluate("() => prksListNamedWorkspaces().map((w) => w.name)"), ["Layout"])
 
     def test_without_a_session_recovery_stores_nothing(self):
         page = self.context.new_page()

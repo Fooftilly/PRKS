@@ -230,6 +230,7 @@ describe('SettingsAccountSessions', () => {
         inventory: async () => ({ storage: 'ok', emergencyStorage: 'ok', drafts: [], unreadable: [], emergency: [], unreadableEmergency: [] }),
       }),
     })
+    vi.stubGlobal('prksSavedWorkspaceIds', async () => [])
     const reload = vi.fn()
     vi.stubGlobal('location', { ...window.location, reload })
     const wrapper = await mountPanel()

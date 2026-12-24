@@ -1269,6 +1269,33 @@
         };
     }
 
+    /**
+     * The named workspaces of scope `key` and the changes pages left for them. The user saved them on purpose
+     * and the server has no copy, so a session that only ended keeps them; the autosaved layout goes.
+     */
+    function savedNames(key) {
+        return {
+            databases: [DB_NAME + ':' + key],
+            keys: [],
+            prefixes: [UNSAVED_KEY_PREFIX + ':' + key + ':'],
+        };
+    }
+
+    /** The id of every named workspace this page's scope holds, or null when the database cannot be read. */
+    async function prksSavedWorkspaceIds() {
+        try {
+            await start();
+            const rows = await run('readonly', function (t) {
+                return t.getAll('records');
+            });
+            return (rows || []).map(function (value, i) {
+                return value && typeof value.id === 'string' ? value.id : 'unreadable:' + i;
+            });
+        } catch (_e) {
+            return null;
+        }
+    }
+
     function forgetLeftScope() {
         try {
             if (root.sessionStorage) root.sessionStorage.removeItem(LEFT_SCOPE_KEY);
@@ -1802,8 +1829,10 @@
         prksActiveNamedWorkspaceId: prksActiveNamedWorkspaceId,
         prksSetActiveNamedWorkspace: prksSetActiveNamedWorkspace,
         prksSubscribeNamedWorkspaces: prksSubscribeNamedWorkspaces,
+        prksSavedWorkspaceIds: prksSavedWorkspaceIds,
         /* Only for removing a retired scope's stores (`browser-scope.js`). */
         prksWorkspaceStoredNames: storedNames,
+        prksWorkspaceSavedNames: savedNames,
         PRKS_WORKSPACE_PERSISTENCE_DEBOUNCE_MS: DEBOUNCE_MS,
     };
 

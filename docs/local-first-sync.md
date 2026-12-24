@@ -173,12 +173,15 @@ The coordinator names no family: adding one is a registration.
   tab, keeps that note. An offline start in such a tab shows the saved tabs until its
   session read fails, then reloads without them (a residual of exception E3
   in `docs/asvs-verification.md`). A start that finds nobody signed in
-  removes every shared account's caches and layouts, never its queue or
-  recovery copies.
+  removes every shared account's caches and autosaved layout, never its
+  queue, recovery copies or saved workspaces (the server has no copy of
+  them; they stay in the browser until that account signs in and signs
+  out).
   Otherwise only **Sign out and remove this account's data** (Settings >
   Account), which is the only sign-out on a shared device,
   deletes: after the user confirmed the shown counts of queued changes,
-  changes kept for review after a restore and recovery copies, and after the
+  changes kept for review after a restore, recovery copies and saved
+  workspaces, and after the
   sign-out retired the scope, `prksRemoveScopeStores` deletes every store of
   that scope (§10.3 of `postgresql-architecture.md`). Work that appeared
   after the question opened, or that could not be read then and is readable

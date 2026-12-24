@@ -9,15 +9,16 @@ import { activateSettingsCategory, settingsOpenCount, settingsSignOutRequested }
 /**
  * Sign out and remove this account's data from this browser (#1784). It asks first, inside the
  * section, and names what was not sent: removing deletes it, so the user sends, copies or
- * discards it on purpose. On a shared device (`shared`) this is the only sign-out: it asks only
- * when something was not sent, and also runs when the sign-out starts outside Settings.
+ * discards it on purpose. It names the saved workspaces too: the server has no copy of them. On a
+ * shared device (`shared`) this is the only sign-out: it asks only when something was not sent or
+ * a workspace is saved, and also runs when the sign-out starts outside Settings.
  */
 const props = defineProps<{ disabled?: boolean; shared?: boolean }>()
 const emit = defineEmits<{ busy: [busy: boolean] }>()
 
 type Step = 'idle' | 'checking' | 'asking' | 'removing' | 'kept'
 const step = ref<Step>('idle')
-const unsent = ref<UnsentWork>({ changes: [], drafts: [] })
+const unsent = ref<UnsentWork>({ changes: [], drafts: [], workspaces: [] })
 const failed = ref('')
 const confirmButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const openButton = ref<InstanceType<typeof PrksButton> | null>(null)
@@ -27,6 +28,10 @@ const unknown = computed(() => unsent.value.changes === null || unsent.value.dra
 const changes = computed(() => unsent.value.changes?.length ?? 0)
 const drafts = computed(() => unsent.value.drafts?.length ?? 0)
 const holdsUnsent = computed(() => unknown.value || changes.value + drafts.value > 0)
+const workspacesUnknown = computed(() => unsent.value.workspaces === null)
+const workspaces = computed(() => unsent.value.workspaces?.length ?? 0)
+const holdsWorkspaces = computed(() => workspacesUnknown.value || workspaces.value > 0)
+const asks = computed(() => holdsUnsent.value || holdsWorkspaces.value)
 /** Unsent work appeared, or became readable, after the question opened; the user sees the new counts and confirms again. */
 const grew = ref(false)
 
@@ -59,7 +64,7 @@ async function open(): Promise<void> {
   unsent.value = work
   step.value = 'asking'
   // Another tab can record this browser as trusted after the section read it: then it asks.
-  if (props.shared && !holdsUnsent.value && (await deviceTrust()) !== 'trusted') {
+  if (props.shared && !asks.value && (await deviceTrust()) !== 'trusted') {
     if (at !== asked || step.value !== 'asking') return
     await remove()
     return
@@ -143,6 +148,15 @@ function continueToSignIn(): void {
         <p v-if="unknown" class="prks-settings-hint" data-remove-data-unknown>{{ t('settings.account.removeData.unknown') }}</p>
         <p class="prks-settings-hint">{{ t('settings.account.removeData.deletes') }}</p>
       </template>
+      <template v-if="holdsWorkspaces">
+        <p v-if="workspaces" class="prks-settings-hint" data-remove-data-workspaces>
+          {{ t('settings.account.removeData.workspaces', { count: workspaces }) }}
+        </p>
+        <p v-if="workspacesUnknown" class="prks-settings-hint" data-remove-data-workspaces-unknown>
+          {{ t('settings.account.removeData.workspacesUnknown') }}
+        </p>
+        <p class="prks-settings-hint">{{ t('settings.account.removeData.deletesWorkspaces') }}</p>
+      </template>
       <PrksInlineMessage v-if="failed" tone="error" status>{{ failed }}</PrksInlineMessage>
       <div class="prks-form-actions">
         <PrksButton
@@ -153,7 +167,13 @@ function continueToSignIn(): void {
           :busy-label="t('settings.account.removeData.removing')"
           @click="remove"
         >
-          {{ holdsUnsent ? t('settings.account.removeData.confirmUnsent') : t('settings.account.removeData.confirm') }}
+          {{
+            holdsUnsent
+              ? t('settings.account.removeData.confirmUnsent')
+              : holdsWorkspaces
+                ? t('settings.account.removeData.confirmWorkspaces')
+                : t('settings.account.removeData.confirm')
+          }}
         </PrksButton>
         <PrksButton
           v-if="holdsUnsent"

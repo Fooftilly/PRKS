@@ -1549,6 +1549,13 @@ async function testRemoval() {
         record('the default owners include the tab\'s filters and visited routes',
             result.removed === true && b.session.getItem('prks-folder-library-filter') === null && b.session.getItem('prks.routeStates.v1') === null,
             JSON.stringify(result));
+        global.prksWorkspaceSavedNames = (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] });
+        const ended = await browser();
+        const kept = await scopeApi.prksRemoveScopeStores(KEY_A, env(ended, { owners: undefined, keepDurable: true }));
+        record('the default workspace owner keeps the named workspaces when a session only ended',
+            kept.removed === true && ended.idb.__databases.has('workspaces:' + KEY_A) && ended.local.getItem('workspace:' + KEY_A) === null,
+            JSON.stringify(kept));
+        delete global.prksWorkspaceSavedNames;
         delete global.prksLibraryFilterStoredNames;
         const missing = await scopeApi.prksRemoveScopeStores(KEY_A, env(await browser(), { owners: undefined }));
         record('a page without the filter owner reports it as kept', missing.kept.indexOf('libraryFilters') !== -1, JSON.stringify(missing));
@@ -1653,19 +1660,24 @@ async function testRemoval() {
             error && error.message === 'scope_changed' && posted.length === 0 && held(b, KEY_A).length === 4 && held(b, KEY_B).length === 4,
             error && error.message);
     }
-    const durableOwners = { recovery: Object.assign({ durable: true }, owners.recovery), workspaces: owners.workspaces };
+    const durableOwners = {
+        recovery: Object.assign({ durable: true }, owners.recovery),
+        workspaces: Object.assign({ durableNames: (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] }) }, owners.workspaces),
+    };
     const signedOut = () => status(401, { error: 'not_authenticated' });
     const settled = () => new Promise((r) => setTimeout(r, 20));
     const pdfOf = (b, key) => Array.from(b.caches.held).filter((name) => name.indexOf(key) !== -1);
     {
         const b = await browser();
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: durableOwners, keepDurable: true }));
-        record('a removal that keeps unsent work removes the caches and layouts',
-            result.removed === true && !b.idb.__databases.has('prks-offline-v3:' + KEY_A) && !b.idb.__databases.has('workspaces:' + KEY_A)
+        record('a removal that keeps unsent work removes the caches and the autosaved layout',
+            result.removed === true && !b.idb.__databases.has('prks-offline-v3:' + KEY_A)
             && b.local.getItem('workspace:' + KEY_A) === null && pdfOf(b, KEY_A).length === 0, JSON.stringify(result));
         record('and keeps the operation queue and the recovery drafts',
             b.idb.__databases.has('prks-local-v2:' + KEY_A) && b.idb.__databases.has('recovery:' + KEY_A)
             && b.local.getItem('recovery.copy.' + KEY_A + '.p1') === 'text');
+        record('and keeps the named workspaces with the changes left for them',
+            b.idb.__databases.has('workspaces:' + KEY_A) && b.local.getItem('workspace.unsaved:' + KEY_A + ':p1:1') === 'change');
     }
     {
         // Two accounts signed in here; the shared one's session ended without a sign-out.
@@ -1681,11 +1693,11 @@ async function testRemoval() {
             !b.idb.__databases.has('prks-offline-v3:' + KEY_A) && b.idb.__databases.has('workspaces:' + KEY_A));
         await page([signedOut()]).resolve();
         await settled();
-        record('a start with nobody signed in removes a shared account\'s caches and layouts',
-            !b.idb.__databases.has('workspaces:' + KEY_A) && b.local.getItem('workspace:' + KEY_A) === null && pdfOf(b, KEY_A).length === 0);
-        record('it keeps that account\'s unsent work',
+        record('a start with nobody signed in removes a shared account\'s caches and autosaved layout',
+            !b.idb.__databases.has('prks-offline-v3:' + KEY_A) && b.local.getItem('workspace:' + KEY_A) === null && pdfOf(b, KEY_A).length === 0);
+        record('it keeps that account\'s unsent work and named workspaces',
             b.idb.__databases.has('prks-local-v2:' + KEY_A) && b.idb.__databases.has('recovery:' + KEY_A)
-            && b.local.getItem('recovery.copy.' + KEY_A + '.p1') === 'text');
+            && b.local.getItem('recovery.copy.' + KEY_A + '.p1') === 'text' && b.idb.__databases.has('workspaces:' + KEY_A));
         record('it keeps a trusted account\'s data', held(b, KEY_B).length === 4 && pdfOf(b, KEY_B).length === 1);
         (await openDatabase(b.idb, 'prks-offline-v3:' + KEY_A)).close();
         await page([signedOut()]).resolve();

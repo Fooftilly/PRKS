@@ -51,10 +51,10 @@
  * sign-in and is trusted. On a shared device:
  *   - an offline start opens nothing (above);
  *   - the caller of `signOut()` asks for `{ removeData: true }`;
- *   - a start that finds nobody signed in removes the caches and layouts of
+ *   - a start that finds nobody signed in removes the caches and autosaved layouts of
  *     every shared account (`removeScopeStores` with `keepDurable`): its
- *     session ended without a sign-out. The operation queue and recovery
- *     drafts stay, unsent, for that account's next sign-in.
+ *     session ended without a sign-out. The operation queue, recovery
+ *     drafts and named workspaces stay for that account's next sign-in.
  *
  * Library content. A confirmed session answer (at start, or a later
  * same-scope `verify()`) also names which runtime
@@ -317,7 +317,12 @@
                     durable: true,
                 }
                 : null,
-            workspaces: typeof root.prksWorkspaceStoredNames === 'function' ? { names: root.prksWorkspaceStoredNames } : null,
+            workspaces: typeof root.prksWorkspaceStoredNames === 'function'
+                ? {
+                    names: root.prksWorkspaceStoredNames,
+                    durableNames: typeof root.prksWorkspaceSavedNames === 'function' ? root.prksWorkspaceSavedNames : null,
+                }
+                : null,
             navigation: typeof root.prksNavigationStoredNames === 'function' ? { names: root.prksNavigationStoredNames } : null,
             libraryFilters: typeof root.prksLibraryFilterStoredNames === 'function' ? { names: root.prksLibraryFilterStoredNames } : null,
         };
@@ -380,13 +385,28 @@
         });
     }
 
-    /** `{ names }` of an owner whose writers stopped, or null: its stores are then kept. */
-    function settledOwner(owner, key) {
+    /** `names` without the entries of `durable`. */
+    function withoutNames(names, durable) {
+        const keep = function (field) {
+            const left = durable[field] || [];
+            return (names[field] || []).filter(function (name) { return left.indexOf(name) === -1; });
+        };
+        return { databases: keep('databases'), keys: keep('keys'), prefixes: keep('prefixes') };
+    }
+
+    /**
+     * `{ names }` of an owner whose writers stopped, or null: its stores are then kept. With `keepDurable`, an
+     * owner's `durableNames(key)` stay.
+     */
+    function settledOwner(owner, key, keepDurable) {
         if (!owner || typeof owner.names !== 'function') return Promise.resolve(null);
         return Promise.resolve().then(function () {
             return typeof owner.settle === 'function' ? owner.settle() : 'closed';
         }).then(function (outcome) {
-            return outcome === 'pending' ? null : owner.names(key);
+            if (outcome === 'pending') return null;
+            const names = owner.names(key);
+            if (!keepDurable || typeof owner.durableNames !== 'function') return names;
+            return withoutNames(names, owner.durableNames(key));
         }).then(null, function () {
             return null;
         });
@@ -398,8 +418,9 @@
      * opens them again. Resolves `{ removed, kept }`: `kept` names what the browser may still hold. An owner
      * missing from the page, or whose writers did not stop, keeps its stores and is named in `kept`; so is
      * a refused storage or a failed call. A removal is never reported complete while it skipped data.
-     * With `env.keepDurable`, the stores that hold unsent work (the operation queue and every `durable`
-     * owner's) are left alone and are not named in `kept`: only the caches and layouts go.
+     * With `env.keepDurable`, the stores that hold what the user made and the server lacks (the operation
+     * queue, every `durable` owner's stores and every owner's `durableNames`) are left alone and are not
+     * named in `kept`: only the caches and the autosaved layouts go.
      */
     function removeScopeStores(key, env) {
         const e = env || {};
@@ -422,7 +443,7 @@
         });
         const ownerNames = Object.keys(owners);
         return Promise.all(ownerNames.map(function (owner) {
-            return settledOwner(owners[owner], key);
+            return settledOwner(owners[owner], key, !!e.keepDurable);
         })).then(function (lists) {
             lists.forEach(function (names, i) {
                 if (!names) {
@@ -866,8 +887,8 @@
 
         /**
          * Nobody is signed in: the session of every account that signed in here on a shared device ended,
-         * so their caches and layouts go. The operation queue and recovery drafts stay, unsent, until that
-         * account signs in again. A scope keeps its record until everything of that kind is gone, so the
+         * so their caches and autosaved layouts go. The operation queue, recovery drafts and named
+         * workspaces stay until that account signs in again. A scope keeps its record until everything of that kind is gone, so the
          * next start tries again.
          */
         function cleanSharedScopes() {

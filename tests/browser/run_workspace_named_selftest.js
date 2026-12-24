@@ -1350,6 +1350,26 @@ async function scopes() {
                 keys: ['prks.workspace.v1:' + env.SCOPE, 'prks.workspace.active.v1:' + env.SCOPE],
                 prefixes: ['prks.workspace.unsaved.v1:' + env.SCOPE + ':'],
             }));
+        assertEq('the names a session end keeps are the database and the unsaved changes, not the autosave',
+            JSON.stringify(page.prksWorkspaceSavedNames(env.SCOPE)), JSON.stringify({
+                databases: ['prks-workspaces-v1:' + env.SCOPE],
+                keys: [],
+                prefixes: ['prks.workspace.unsaved.v1:' + env.SCOPE + ':'],
+            }));
+    }
+    {
+        const w = profile();
+        const read = sessionRead();
+        const A = await w.open('a0', { pending: true, globals: { prksBrowserScope: read.scope } });
+        read.answer(env.SCOPE);
+        await env.settle();
+        await A.prksWorkspacePersistenceReady();
+        assertEq('a scope without named workspaces lists no saved id', JSON.stringify(await A.prksSavedWorkspaceIds()), '[]');
+        await edit(A, 'a1');
+        const id = await saved(A, 'Thesis', 'a1');
+        assertEq('the saved ids name each named workspace', JSON.stringify(await A.prksSavedWorkspaceIds()), JSON.stringify([id]));
+        read.retire();
+        assertEq('a retired scope cannot read them', await A.prksSavedWorkspaceIds(), null);
     }
     // The scope retires while an operation waits on its transaction: nothing after it reads or writes.
     async function retiringPage() {

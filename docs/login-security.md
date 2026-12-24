@@ -717,9 +717,10 @@ shared device keeps nothing of the account after
 sign-out: sign-out removes the account's offline copy, PDF caches, layouts,
 queue and recovery copies from the browser, after it shows the unsent work.
 It opens no account while PRKS does not answer, and the next start that
-finds nobody signed in removes the caches and layouts of an account whose
-session ended without a sign-out (its unsent work waits for that account's
-next sign-in). A trusted device keeps the account's data after sign-out and
+finds nobody signed in removes the caches and the autosaved layout of an
+account whose session ended without a sign-out. Its unsent work and its
+saved workspaces wait for that account's next sign-in: the server has no
+copy of them. A trusted device keeps the account's data after sign-out and
 opens it offline (accepted exception E3, `docs/asvs-verification.md`). For
 a lost trusted device, end its session from another browser (Settings >
 Account) or with `end-sessions` below: that stops sync, but the offline copy

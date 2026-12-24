@@ -23,6 +23,7 @@ interface Browser {
   removal?: { removed: boolean; kept: string[] }
   leaves?: boolean
   trusted?: boolean
+  workspaces?: string[] | null | (() => string[])
 }
 
 const EMPTY = { storage: 'ok', emergencyStorage: 'ok', drafts: [], unreadable: [], emergency: [], unreadableEmergency: [] }
@@ -54,6 +55,10 @@ function browser(options: Browser = {}) {
         return inventory
       },
     },
+  })
+  vi.stubGlobal('prksSavedWorkspaceIds', async () => {
+    if (typeof options.workspaces === 'function') return options.workspaces()
+    return options.workspaces === undefined ? [] : options.workspaces
   })
   if (options.leaves !== undefined) {
     vi.stubGlobal('prksWorkspaceLeaveAll', async (commit: () => Promise<boolean>) => options.leaves ? commit() : false)
@@ -144,6 +149,28 @@ describe('SettingsRemoveBrowserData', () => {
     await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
     await flushPromises()
     expect(signOut).toHaveBeenCalledWith({ removeData: true })
+  })
+
+  it('names the saved workspaces, which the server has no copy of', async () => {
+    const { signOut } = browser({ workspaces: ['w1', 'w2'] })
+    const wrapper = await ask()
+    expect(wrapper.get('[data-remove-data-workspaces]').text())
+      .toBe('2 saved workspaces are kept only in this browser. PRKS has no copy of them on the server.')
+    expect(wrapper.get('#prks-account-remove-data-confirm').text()).toBe('Delete saved workspaces and sign out')
+    expect(wrapper.find('#prks-account-remove-data-review').exists()).toBe(false)
+    expect(signOut).not.toHaveBeenCalled()
+  })
+
+  it('asks again when a workspace was saved after the question opened', async () => {
+    let saved = ['w1']
+    const { signOut } = browser({ workspaces: () => saved, leaves: true })
+    const wrapper = await ask()
+    saved = ['w1', 'w2']
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-remove-data-grew]').exists()).toBe(true)
+    expect(wrapper.get('[data-remove-data-workspaces]').text()).toContain('2 saved workspaces')
   })
 
   it('asks again when a change kept for review after a restore appeared after the question opened', async () => {
@@ -328,6 +355,27 @@ describe('SettingsRemoveBrowserData', () => {
       expect(wrapper.get('#prks-account-remove-data-ask').text()).toContain('This is a shared device')
       expect(wrapper.get('[data-remove-data-changes]').text()).toBe('1 change was not sent to the server yet.')
       expect(wrapper.get('#prks-account-remove-data-confirm').text()).toBe('Delete unsent work and sign out')
+    })
+
+    it('asks first when a workspace is saved, though nothing was sent', async () => {
+      const { signOut } = browser({ workspaces: ['w1'] })
+      const wrapper = mountShared()
+      await wrapper.get('#prks-account-remove-data').trigger('click')
+      await flushPromises()
+      expect(signOut).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-remove-data-workspaces]').text())
+        .toBe('1 saved workspace is kept only in this browser. PRKS has no copy of it on the server.')
+      expect(wrapper.find('[data-remove-data-changes]').exists()).toBe(false)
+    })
+
+    it('asks first when PRKS could not check for saved workspaces', async () => {
+      const { signOut } = browser({ workspaces: null })
+      const wrapper = mountShared()
+      await wrapper.get('#prks-account-remove-data').trigger('click')
+      await flushPromises()
+      expect(signOut).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-remove-data-workspaces-unknown]').text())
+        .toBe('PRKS could not check this browser for saved workspaces.')
     })
 
     it('asks first when PRKS could not check for unsent work', async () => {

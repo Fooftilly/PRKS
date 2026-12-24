@@ -2204,8 +2204,10 @@ export interface MessageParams {
   'settings.account.removeData.checking': never
   'settings.account.removeData.confirm': never
   'settings.account.removeData.confirmUnsent': never
+  'settings.account.removeData.confirmWorkspaces': never
   'settings.account.removeData.continue': never
   'settings.account.removeData.deletes': never
+  'settings.account.removeData.deletesWorkspaces': never
   'settings.account.removeData.drafts': { count: number }
   'settings.account.removeData.grew': never
   'settings.account.removeData.intro': never
@@ -2215,6 +2217,8 @@ export interface MessageParams {
   'settings.account.removeData.review': never
   'settings.account.removeData.sharedIntro': never
   'settings.account.removeData.unknown': never
+  'settings.account.removeData.workspaces': { count: number }
+  'settings.account.removeData.workspacesUnknown': never
   'settings.account.retry': never
   'settings.account.sessionGone': never
   'settings.account.sessionsFailed': never
