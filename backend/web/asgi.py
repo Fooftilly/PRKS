@@ -444,7 +444,7 @@ class PrksAsgiApp:
         # acquisitions are still pending.
         self._max_admitted = threads + threads * QUEUE_PER_THREAD
         self._admitted = 0
-        self._sessions = SessionShares(session_bound(self._max_admitted))
+        self._sessions = SessionShares(session_bound(self._max_admitted), threads)
         self._slots: Optional[asyncio.Semaphore] = None
         self._workers = _Workers()
 

@@ -20,10 +20,14 @@ and further requests get an immediate 503 with `Retry-After`. Compose passes
 
 A route with a `cost` (`backend.web.routing.Cost`: search, thumbnail render,
 image fetch, metadata lookup) is also bounded per session
-(`backend.web.session_share`). One session runs at most six image fetches (a
-browser's connections to one host) and two requests of each other cost at a
-time; the others wait, without a thread, in the order they came. A lookup
-has its own cost, so a page's slow remote images never delay it. One session may hold every
+(`backend.web.session_share`). One session runs at most half the threads, two to six (a
+browser's connections to one host), of image fetches and of thumbnails, and two
+searches and two lookups at a time; the others wait, without a thread, in the
+order they came. Most thumbnails are cached reads, so two slow renders do not
+hold the rest of the page. A lookup has its own cost, and image fetches hold at
+most half the threads, so with 4 or more threads a page's slow remote images
+never delay it. With 3 threads or fewer the outbound share (three quarters of
+the threads) has no place left for it. One session may hold every
 place of the server (threads plus waiting requests) with costly requests,
 except a reserve for other sessions: a quarter of the places, at least two
 (`session_bound`; 7 of 9 at one thread, so a browser's six parallel

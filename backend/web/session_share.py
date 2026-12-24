@@ -27,13 +27,22 @@ from backend.web.http import cookie_values
 from backend.web.routing import Cost
 
 RUNNING = 2
-# A page's remote images: as many as a browser opens HTTP/1.1 connections to one host.
-FETCH_RUNNING = 6
+# The connections a browser opens to one host over HTTP/1.1.
+BROWSER_CONNECTIONS = 6
 
 
-def running(cost: Cost) -> int:
-    """Requests of ``cost`` that one session runs at a time."""
-    return FETCH_RUNNING if cost is Cost.FETCH else RUNNING
+def running(cost: Cost, threads: int) -> int:
+    """Requests of ``cost`` that one session runs at a time on a server with ``threads``.
+
+    A page loads its remote images and thumbnails in parallel. Most
+    thumbnails are cached reads, and the restricted render slots bound the
+    renders, so two slow renders must not hold the page's other thumbnails.
+    Half the threads keep a place in the outbound share (three quarters of
+    the threads) for a lookup.
+    """
+    if cost is Cost.FETCH or cost is Cost.RENDER:
+        return min(BROWSER_CONNECTIONS, max(RUNNING, threads // 2))
+    return RUNNING
 
 # Places a session's costly requests leave for other sessions: a quarter of the server, at least this many.
 RESERVED = 2
@@ -104,8 +113,9 @@ class Lane:
 class SessionShares:
     """The lanes of every session with a costly request in the server."""
 
-    def __init__(self, waiting: int) -> None:
+    def __init__(self, waiting: int, threads: int) -> None:
         self._waiting = max(RUNNING, waiting)
+        self._threads = threads
         self._lanes: dict[tuple[str, Cost], Lane] = {}
         self._held: dict[str, int] = {}
 
@@ -117,7 +127,7 @@ class SessionShares:
         self._held[key] = held + 1
         lane = self._lanes.get((key, cost))
         if lane is None:
-            lane = self._lanes[(key, cost)] = Lane(running(cost))
+            lane = self._lanes[(key, cost)] = Lane(running(cost, self._threads))
         lane.members += 1
         return lane
 

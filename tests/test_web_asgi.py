@@ -755,9 +755,8 @@ const handlers = sw.createHandlers({
         self.assertEqual(admitted, 0)
         self.assertEqual(free, 3)
 
-    def test_a_lookup_runs_while_the_same_sessions_image_fetches_wait(self):
-        # 16 threads. One session sends eight image fetches, then a lookup: six images run, two wait,
-        # and the lookup runs at once.
+    def _hold_one_session(self, threads, routes, first, then):
+        """Session A sends ``first`` requests, then ``then``; the paths that run while all are held."""
         async def burst():
             release = asyncio.Event()
             served = []
@@ -775,10 +774,8 @@ const handlers = sw.createHandlers({
 
             server = mock.Mock()
             server.prks_app.auth = None
-            server.prks_app.routes = RouteTable([route("GET", "/api/image", mock.Mock(), fetches=True),
-                                                 route("GET", "/api/lookup", mock.Mock(), fetches=True,
-                                                       cost=Cost.LOOKUP)])
-            app = asgi.PrksAsgiApp(server, 16)
+            server.prks_app.routes = RouteTable(routes)
+            app = asgi.PrksAsgiApp(server, threads)
             self.addCleanup(asgi.outbound.share_workers, 16)
             app._serve = hold
 
@@ -787,18 +784,37 @@ const handlers = sw.createHandlers({
                          "headers": [(b"cookie", b"prks_session=A")]}
                 return asyncio.ensure_future(app(scope, receive, send))
 
-            calls = [call("/api/image") for _ in range(8)]
+            calls = [call(path) for path in first]
             await asyncio.sleep(0.1)
-            calls.append(call("/api/lookup"))
+            calls += [call(path) for path in then]
             await asyncio.sleep(0.1)
             seen = sorted(served)
             release.set()
             await asyncio.wait_for(asyncio.gather(*calls), 5)
             return seen, len(served)
 
-        seen, served = asyncio.run(burst())
-        self.assertEqual(seen, ["/api/image"] * 6 + ["/api/lookup"])
-        self.assertEqual(served, 9)
+        return asyncio.run(burst())
+
+    def test_a_lookup_runs_while_the_same_sessions_image_fetches_wait(self):
+        # One session sends eight image fetches, then a lookup. Its images take
+        # half the threads (at most six), so the outbound share keeps a place
+        # for the lookup.
+        routes = [route("GET", "/api/image", mock.Mock(), fetches=True),
+                  route("GET", "/api/lookup", mock.Mock(), fetches=True, cost=Cost.LOOKUP)]
+        for threads, images in ((4, 2), (8, 4), (9, 4), (16, 6)):
+            with self.subTest(threads=threads):
+                seen, served = self._hold_one_session(threads, routes, ["/api/image"] * 8, ["/api/lookup"])
+                self.assertEqual(seen, ["/api/image"] * images + ["/api/lookup"])
+                self.assertEqual(served, 9)
+
+    def test_cached_thumbnails_are_served_while_two_renders_of_the_session_run(self):
+        # 16 threads. Two slow renders hold their places; the page's next four
+        # thumbnails and an ordinary request still run.
+        routes = [route("GET", "/api/thumb", mock.Mock(), cost=Cost.RENDER),
+                  route("GET", "/api/works", mock.Mock())]
+        seen, served = self._hold_one_session(16, routes, ["/api/thumb"] * 2, ["/api/thumb"] * 4 + ["/api/works"])
+        self.assertEqual(seen, ["/api/thumb"] * 6 + ["/api/works"])
+        self.assertEqual(served, 7)
 
     def test_one_sessions_costly_burst_runs_two_at_a_time_and_leaves_threads_to_others(self):
         # 4 threads. Session A sends six searches, then session B one search

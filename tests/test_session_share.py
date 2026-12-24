@@ -8,7 +8,7 @@ import unittest
 from backend.api.diagnostics import ReportWindows
 from backend.api.session import cookie
 from backend.web.routing import Cost
-from backend.web.session_share import RUNNING, Lane, SessionShares, session_cookie_name, session_key
+from backend.web.session_share import RUNNING, Lane, SessionShares, running, session_cookie_name, session_key
 
 BARE = session_cookie_name(False)
 HOST = session_cookie_name(True)
@@ -99,7 +99,7 @@ class LaneTests(unittest.TestCase):
 
 class SessionSharesTests(unittest.TestCase):
     def test_a_session_has_at_most_waiting_costly_requests_across_costs(self) -> None:
-        shares = SessionShares(3)
+        shares = SessionShares(3, threads=16)
         entered = [shares.enter("a", Cost.SEARCH), shares.enter("a", Cost.RENDER), shares.enter("a", Cost.FETCH)]
         self.assertIsNone(shares.enter("a", Cost.SEARCH))
         self.assertIsNotNone(shares.enter("b", Cost.SEARCH))
@@ -108,6 +108,16 @@ class SessionSharesTests(unittest.TestCase):
             shares.leave("a", cost, lane)
         self.assertEqual(shares.lanes, 1)
         self.assertIsNotNone(shares.enter("a", Cost.SEARCH))
+
+
+    def test_image_fetches_and_thumbnails_get_half_the_threads_up_to_a_browsers_connections(self) -> None:
+        threads = (1, 2, 4, 8, 9, 12, 16, 64)
+        for cost in (Cost.FETCH, Cost.RENDER):
+            with self.subTest(cost=cost):
+                self.assertEqual([running(cost, n) for n in threads], [2, 2, 2, 4, 4, 6, 6, 6])
+        for cost in (Cost.SEARCH, Cost.LOOKUP):
+            with self.subTest(cost=cost):
+                self.assertEqual([running(cost, n) for n in threads], [2] * len(threads))
 
 
 class RouteCostTests(unittest.TestCase):
