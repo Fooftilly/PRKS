@@ -43,6 +43,7 @@ import shutil
 import tempfile
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass
 from typing import Callable, LiteralString, Optional, Sequence, TypeVar
 
 from backend.db.database import Transaction
@@ -55,6 +56,8 @@ from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun
 from backend.pdf import pdf_page_labels
+from backend.pdf.pdf_page_labels import PageLabelsTimeout, PageLabelsUnreadable
+from backend.runtime.restricted_process import ChildBusy, ProcessingUnavailable
 from backend.storage.objects import (
     IO_CHUNK_SIZE,
     NAMESPACE_ASSET_OBJECTS,
@@ -67,6 +70,8 @@ from backend.storage.objects import (
 )
 
 T = TypeVar("T")
+K = TypeVar("K")
+V = TypeVar("V")
 LOGGER = logging.getLogger("prks.objects")
 
 KIND = "pdf.page_labels"
@@ -161,6 +166,45 @@ MAX_CACHED_RULES = 1024
 # 0.75 ms per MiB, so a larger file is read without the cache.
 MAX_HASHED_BYTES = 64 * 1024 * 1024
 
+# A file too large to hash is named by its size and write time, as a thumbnail
+# copy is: without that every passage read of it starts a child.
+_LARGE: OrderedDict[tuple[StorageBackend, StorageKey, int, float], tuple[int, list[PdfRule]]] = OrderedDict()
+# A file PyMuPDF cannot open fails again on every read, and each read holds a
+# request thread and a child slot; nothing stores the failure with the Asset.
+# A key names one write-once object, so its failure is remembered. A timeout
+# can come from load, so the next read tries again.
+_UNREADABLE: OrderedDict[tuple[StorageBackend, StorageKey], "_Unreadable"] = OrderedDict()
+_FLIGHTS: dict[tuple[StorageBackend, StorageKey], "_Flight"] = {}
+# A busy or unconfined host fails every waiter the same way; a waiter that
+# read again would only wait its turn for the same answer.
+_SHARED_FAILURES = (PageLabelsUnreadable, ChildBusy, ProcessingUnavailable)
+
+
+@dataclass(frozen=True)
+class _Unreadable:
+    args: tuple[object, ...]
+
+
+class _Flight:
+    """One first read of a key; concurrent readers of the key wait for its outcome."""
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.found: Optional[tuple[int, list[PdfRule]]] = None
+        self.failed: Optional[Exception] = None
+
+
+def _bounded(found: tuple[int, list[PdfRule]]) -> bool:
+    return len(found[1]) <= MAX_CACHED_RULES and all(len(rule[2]) <= rules.MAX_PREFIX_CHARS for rule in found[1])
+
+
+def _remember(cache: OrderedDict[K, V], key: K, value: V) -> None:
+    with _READS_LOCK:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > MAX_CACHED_READS:
+            cache.popitem(last=False)
+
 
 def _sha256(path: str) -> str:
     digest = hashlib.sha256()
@@ -178,10 +222,52 @@ def _sha256(path: str) -> str:
 
 def _read(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]:
     """``pdf_page_labels.read`` of the object at ``key``."""
+    entry = (storage, key)
+    with _READS_LOCK:
+        failed = _UNREADABLE.get(entry)
+        flight = None if failed is not None else _FLIGHTS.get(entry)
+        leader = failed is None and flight is None
+        if flight is None and failed is None:
+            flight = _FLIGHTS[entry] = _Flight()
+    # Each raise adds its frames to the instance, so no instance is raised twice.
+    if failed is not None:
+        raise PageLabelsUnreadable(*failed.args)
+    assert flight is not None
+    if not leader:
+        flight.done.wait()
+        if flight.found is not None:
+            return flight.found[0], list(flight.found[1])
+        if flight.failed is not None:
+            raise type(flight.failed)(*flight.failed.args)
+        return _read(storage, key)
+    try:
+        flight.found = _read_object(storage, key)
+    except _SHARED_FAILURES as exc:
+        flight.failed = exc
+        if isinstance(exc, PageLabelsUnreadable) and not isinstance(exc, PageLabelsTimeout):
+            _remember(_UNREADABLE, entry, _Unreadable(exc.args))
+        raise
+    finally:
+        with _READS_LOCK:
+            del _FLIGHTS[entry]
+        flight.done.set()
+    return flight.found[0], list(flight.found[1])
+
+
+def _read_object(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]:
     info = storage.stat(key)
     if info is not None and info.size > MAX_HASHED_BYTES:
-        with readable_path(storage, key) as path:
-            return pdf_page_labels.read(path)
+        large = None if info.modified_at is None else (storage, key, info.size, info.modified_at)
+        with _READS_LOCK:
+            found = None if large is None else _LARGE.get(large)
+            if large is not None and found is not None:
+                _LARGE.move_to_end(large)
+        if found is None:
+            with readable_path(storage, key) as path:
+                found = pdf_page_labels.read(path)
+            if large is not None and _bounded(found):
+                _remember(_LARGE, large, found)
+        return found[0], list(found[1])
     with readable_path(storage, key) as path:
         sha256 = _sha256(path)
         with _READS_LOCK:
@@ -190,12 +276,8 @@ def _read(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]
                 _READS.move_to_end(sha256)
                 return found[0], list(found[1])
         found = pdf_page_labels.read(path)
-    if len(found[1]) <= MAX_CACHED_RULES and all(len(rule[2]) <= rules.MAX_PREFIX_CHARS for rule in found[1]):
-        with _READS_LOCK:
-            _READS[sha256] = found
-            _READS.move_to_end(sha256)
-            while len(_READS) > MAX_CACHED_READS:
-                _READS.popitem(last=False)
+    if _bounded(found):
+        _remember(_READS, sha256, found)
     return found[0], list(found[1])
 
 

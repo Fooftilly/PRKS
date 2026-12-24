@@ -166,9 +166,9 @@ class ArchiveLayoutTests(BackupTestCase):
         self.assertEqual(op["request_sha256"], "\\x" + hashlib.sha256(b"x").hexdigest())
 
     def test_only_this_librarys_rows_are_exported(self) -> None:
-        mine = self.create(self.put(b"mine"))
+        mine = self.create(self.put(b"%PDF-mine"))
         other = self.other_actor()
-        theirs = self.create(self.put(b"theirs"), ctx=other.context)
+        theirs = self.create(self.put(b"%PDF-theirs"), ctx=other.context)
         self.ledger_row(other)
         result = self.backup()
         self.assertEqual([w["id"] for w in self.rows(result, "db/works.csv")], [mine])
@@ -273,11 +273,11 @@ class ObjectSafetyTests(BackupTestCase):
             self.assert_failed("object_changed")
 
     def test_assets_sharing_an_object_must_record_the_same_contents(self) -> None:
-        for column, value in (("content_sha256", hashlib.sha256(b"%PDF stale").hexdigest()), ("byte_size", 1)):
+        for column, value in (("content_sha256", hashlib.sha256(b"%PDF-stale").hexdigest()), ("byte_size", 1)):
             for pick in ("min", "max"):  # whichever row the catalogue lists first
                 with self.subTest(column=column, stale=pick):
                     self.sql("DELETE FROM prks.backup_runs")
-                    obj = self.put(b"%PDF shared")
+                    obj = self.put(b"%PDF-shared")
                     first, second = self.create(obj), self.create(obj)
                     stale = min(first, second) if pick == "min" else max(first, second)
                     self.sql(f"UPDATE prks.assets SET {column} = %s WHERE work_id = %s", (value, stale))
@@ -286,7 +286,7 @@ class ObjectSafetyTests(BackupTestCase):
                              (obj.sha256 if column == "content_sha256" else obj.size, stale))
 
     def test_assets_sharing_an_object_with_agreeing_entries_back_up_once(self) -> None:
-        obj = self.put(b"%PDF shared")
+        obj = self.put(b"%PDF-shared")
         self.create(obj)
         self.create(obj)
         result = self.backup()
@@ -302,10 +302,10 @@ class ObjectSafetyTests(BackupTestCase):
         self.assert_failed("object_unreadable")
 
     def test_a_changed_pristine_source_fails_the_backup(self) -> None:
-        self.create(self.put(b"%PDF working"))
-        source = self.put(b"%PDF damaged")  # the source key now holds other bytes than the upload's
+        self.create(self.put(b"%PDF-working"))
+        source = self.put(b"%PDF-damaged")  # the source key now holds other bytes than the upload's
         self.sql("UPDATE prks.assets SET source_locator = %s, ingest_sha256 = %s",
-                 (source.key.name, hashlib.sha256(b"%PDF original").hexdigest()))
+                 (source.key.name, hashlib.sha256(b"%PDF-original").hexdigest()))
         self.assert_failed("object_changed")
 
     def test_a_disk_error_while_writing_is_a_backup_failure(self) -> None:
@@ -343,7 +343,7 @@ class ObjectSafetyTests(BackupTestCase):
         ])
 
     def test_verification_needs_no_free_space_for_the_archives_objects(self) -> None:
-        self.create(self.put(b"x" * 4096))
+        self.create(self.put(b"%PDF-" + b"x" * (4096 - 5)))
         full = os.statvfs_result((4096, 4096, 1, 1, 0, 1, 1, 1, 0, 255))  # no block free
         real = os.statvfs
 
@@ -375,7 +375,7 @@ class ObjectSafetyTests(BackupTestCase):
         self.assertEqual(complete, [True])
 
     def test_the_lease_is_renewed_while_one_large_member_streams(self) -> None:
-        self.create(self.put(b"x" * (backup.IO_CHUNK_SIZE * 8)))
+        self.create(self.put(b"%PDF-" + b"x" * (backup.IO_CHUNK_SIZE * 8 - 5)))
         ticks = iter(range(0, 10**9, 1000))  # every reading is a whole lease later
         renewed: list[float] = []
         real = backup._Lease.tick
@@ -449,11 +449,11 @@ class ExclusionTests(BackupTestCase):
         self.assertEqual(lifecycle.settle(self.db, self.objects, obj.key), lifecycle.Settled.REMOVED)
 
     def test_the_whole_archive_is_one_snapshot(self) -> None:
-        first = self.create(self.put(b"first"))
+        first = self.create(self.put(b"%PDF-first"))
         later: dict[str, str] = {}
 
         def write_meanwhile() -> None:
-            later["work"] = self.create(self.put(b"later"))
+            later["work"] = self.create(self.put(b"%PDF-later"))
 
         # The hook runs after the snapshot transaction's first statement, so
         # the snapshot is already taken when this Work commits.

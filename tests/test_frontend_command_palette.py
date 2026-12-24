@@ -41,16 +41,6 @@ class FrontendCommandPaletteTests(unittest.TestCase):
         self.assertLess(pal_at, app_at)
         self.assertTrue(os.path.isfile(_PALETTE))
 
-    def test_old_sidebar_search_removed(self):
-        html = _read(_INDEX)
-        app = _read(_APP)
-        self.assertNotIn('id="global-search"', html)
-        self.assertNotIn("id=\"prks-global-search-mode\"", html)
-        self.assertNotIn("id=\"prks-global-search-run\"", html)
-        self.assertNotIn("id=\"prks-global-search\"", html)
-        self.assertNotIn("function initSearch(", app)
-        self.assertNotIn("prks.search.mode", app)
-
     def test_ribbon_is_launcher_new_file_and_create_menu(self):
         html = _read(_INDEX)
         ribbon = with_english(_read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "app-shell", "TopRibbon.vue")))

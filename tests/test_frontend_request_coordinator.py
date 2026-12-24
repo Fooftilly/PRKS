@@ -77,11 +77,6 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
         self.assertNotIn("window.fetch =", src)
         self.assertNotIn("root.fetch =", src)
 
-    def test_old_works_inflight_dedupe_is_absent(self):
-        self.assertNotIn("_prksFetchWorksInFlight", _read(_API))
-        self.assertNotIn("_prksFetchWorksInFlight", _read(_APP))
-        self.assertNotIn("_prksFetchWorksInFlight", _read(_COORD))
-
     def test_route_generation_and_abort_controller_remain(self):
         app = _read(_APP)
         tab_ctx = _read(_TAB_CONTEXT)

@@ -752,6 +752,8 @@ class AnswerTests(AnswerAssertions, ResearchTestCase):
                  ("invalid_targets", "Duplicate Position target.", 400)),
                 ([target("position", _MISSING_POSITION, "holds")], ("position_not_found", "Position not found.", 404)),
                 ([target("argument", "A-x!", "holds")], ("invalid_targets", "Target Argument id is invalid.", 400)),
+                ([target("argument", base, "holds"), target("argument", base, "opposes")],
+                 ("invalid_targets", "Duplicate Argument target.", 400)),
                 ([target("argument", _MISSING_ARGUMENT, "holds")],
                  ("argument_not_found", "Target Argument not found.", 404)),
                 ([target("argument", reply, "holds")], cycle)):

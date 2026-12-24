@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 import psycopg
 
+from backend.api import diagnostics as diagnostics_api
 from backend.api import folders as folders_api
 from backend.api import playlists as playlists_api
 from backend.api import work_roles as work_roles_api
@@ -56,6 +57,17 @@ class RequestIdTests(ServerApiTestCase):
         self.assertTrue(body.get("request_id", "").strip())
         self.assertTrue(res.header("X-Request-ID")[0].strip())
         self.assertIn("error", self.refused(self.send("POST", "/api/client-errors", ["window_error"]), 400))
+
+    def test_an_account_over_its_report_window_gets_429_and_nothing_is_logged(self) -> None:
+        payload = {"kind": "window_error", "error_name": "TypeError"}
+        with mock.patch.object(diagnostics_api, "REPORTS", diagnostics_api.ReportWindows(limit=2, seconds=60)), \
+                self.assertLogs("prks.server", "ERROR") as logged:
+            self.ok(self.send("POST", "/api/client-errors", payload))
+            self.ok(self.send("POST", "/api/client-errors", payload))
+            res = self.send("POST", "/api/client-errors", payload)
+        self.assertEqual(self.refused(res, 429)["error"], "too_many_requests")
+        self.assertTrue(1 <= int(res.header("Retry-After")[0]) <= 60)
+        self.assertEqual(sum("client_error" in line for line in logged.output), 2)
 
 
 class SettingsTests(ServerApiTestCase):

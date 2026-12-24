@@ -70,6 +70,16 @@ class PageLabelHttpTests(ServerApiTestCase):
         refused = self.refused(self.put(work_id, {"base_revision": 0, "ranges": []}), 400)
         self.assertEqual(refused.get("code"), "PAGE_LABELS_UNREADABLE")
 
+    def test_an_unreadable_file_starts_one_child_however_many_requests_ask(self) -> None:
+        work_id = self.pdf_work(b"%PDF-1.4\nnot really a document")
+        for cache in (materialize._READS, materialize._UNREADABLE, materialize._LARGE):
+            cache.clear()
+        with mock.patch.object(materialize.pdf_page_labels, "read",
+                               wraps=materialize.pdf_page_labels.read) as read:
+            for _ in range(3):
+                self.assertIsNone(self.labels(work_id)["page_count"])
+        self.assertEqual(read.call_count, 1)
+
     def test_a_replacement_keeps_the_mapping_only_when_asked(self) -> None:
         work_id = self.pdf_work(pdf(6))
         self.ok(self.put(work_id, {"base_revision": 0, "ranges": [rule(2)]}))

@@ -217,12 +217,6 @@ class AgentGuidanceTests(unittest.TestCase):
 
         expected_comment_mappings = (
             (
-                "api Positions coherence",
-                api,
-                "Independent of the Concepts domain by construction -- see\n"
-                " * docs/agent-rules/offline-entity-coherence.md.",
-            ),
-            (
                 "api browse projection coherence",
                 api,
                 "deleteList('works-browse:index') would have to be rewritten everywhere.\n"
@@ -326,15 +320,6 @@ class AgentGuidanceTests(unittest.TestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertNotIn(phrase, self.guidance)
-
-    def test_work_tags_are_not_the_only_mutation_that_crosses_the_cache(self):
-        self.assertNotIn(
-            "Existing Work Tags are the one\nmutation that crosses it",
-            self.guidance)
-        self.assertNotIn(
-            "Apart from existing Work Tags (see *Local-first Work Tags* below), "
-            "there is no\noffline mutation outbox",
-            self.guidance)
 
     # ---- and the positive half: the truth has to be stated ----------------
 

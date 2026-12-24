@@ -43,7 +43,7 @@ from backend.api_contract.operation import revalidated as revalidated_read
 from backend.pdf.pdf_annotations import WorkAnnotationError
 from backend.pdf.work_pdf_replace import stale_materialization_body
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import Body, Outcome, route
+from backend.web.routing import Body, Cost, Outcome, route
 from backend.web.upload_body import (
     MAX_PDF_BYTES, PdfHeadRefused, TimedBody, UploadTimedOut, body_refused, pdf_content_length,
 )
@@ -260,7 +260,7 @@ ROUTES = (
          404: error("No such Work, or it has no managed PDF."),
          409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE).")},
         request=body(AdoptRequest))),
-    route("POST", _WORK + "/pdf", post_pdf, Body.STREAM, outcome=Outcome.UNPROTECTED, contract=Operation(
+    route("POST", _WORK + "/pdf", post_pdf, Body.STREAM, outcome=Outcome.UNPROTECTED, cost=Cost.RENDER, contract=Operation(
         "writeWorkPdf", "Replace a Work's PDF, or store its annotated rendering", _TAG,
         {200: ok(PdfWritten, "Stored; what the Asset now holds."),
          400: error("An invalid materialization revision, a keep_page_labels that is not true or false, a bad "

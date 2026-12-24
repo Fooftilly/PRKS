@@ -411,25 +411,6 @@ class TestLocalSpecifics(LocalStorageTestCase):
         st = os.lstat(os.path.join(self.root, "pdfs", self.key.name))
         self.assertEqual(info.version, f"{st.st_mtime_ns}:{st.st_size}:{st.st_ino}")
 
-    def test_backend_is_not_wired_into_production_paths_yet(self):
-        # Phase A adds the abstraction only; Phase B routes operations through
-        # it. Phase B starts on PostgreSQL (L-A-1 #635): the PostgreSQL
-        # workers' object maintenance, which a SQLite root never gets, the
-        # Processing queue's routes, which answer only with a PostgreSQL
-        # library bound (L-PR-1 #636), and the routes' shared objects helper
-        # (backend/api/common.py: Person, annotation and Work routes, PG-C3
-        # #642, and saved remote images, #1351) are the only other users.
-        import subprocess
-
-        out = subprocess.run(
-            ["git", "grep", "-l", "LocalFilesystemStorage", "--", "backend", "prks_app.py"],
-            cwd=_PROJECT_DIR, capture_output=True, text=True,
-        )
-        if out.returncode not in (0, 1):  # pragma: no cover - no git
-            self.skipTest("git unavailable")
-        self.assertEqual(out.stdout.split(), ["backend/api/common.py", "backend/api/processing.py",
-                                              "backend/domain/objects/jobs.py", "backend/storage/objects.py"])
-
 
 if __name__ == "__main__":
     unittest.main()

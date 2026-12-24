@@ -25,8 +25,7 @@ changed. Every title-editing surface therefore goes through the one helper
 `prksMarkWorkTitleChanged(workId)` (Work entity eviction *plus* Concepts-domain
 invalidation), never `prksOfflineMarkEntityChanged('work', …)` alone — the Work
 metadata editor and the Playlist inline video rename both do, and a new
-title-editing surface must too. `tests/test_frontend_offline_runtime.py` scans
-for Work-title PATCH sites that skip the helper. The policy is deliberately
+title-editing surface must too. The policy is deliberately
 conservative: a date-only metadata edit invalidates Concepts as well, rather
 than relying on a field diff.
 
@@ -63,7 +62,7 @@ invalidated after canonical success by:
 | Work title change (via `prksMarkWorkTitleChanged`) | `sources[].work_title` and `mentions[].title` |
 | successful Research Notes save | notes are the canonical source of `[[argument:…]]` mentions and `mention_count` |
 | Work deletion | drops `argument_sources` rows *and* that Work's note backlinks |
-| Work Author link/unlink/credit-name (via `prksMarkWorkAuthorDisplayChanged`) | `sources[].authors[]` carries person names and per-Work credit names |
+| Work Author link/unlink/credit-name (via `markWorkRoleDependenciesChanged`) | `sources[].authors[]` carries person names and per-Work credit names |
 | Person canonical-name change | those same author rows display `first_name`/`last_name` |
 
 Deliberately **not** invalidating Arguments: `createPosition` (a new Position
@@ -102,8 +101,7 @@ Role coherence is owned by one helper in the offline runtime,
 `markWorkRoleDependenciesChanged(roleType)`, which the role ACK reconciler
 calls on its own instance: People and Person Groups unconditionally, Arguments
 only for `Author`. `prksMarkWorkRoleChanged(workId, roleType)` in `api.js`
-delegates to it. The former `prksMarkWorkAuthorDisplayChanged` name survives
-purely as a delegate.
+delegates to it.
 
 Deliberately **not** invalidating People: creating an unassigned Group (it
 appears in no existing Person's read model, and the Person PATCH that later

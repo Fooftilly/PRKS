@@ -620,7 +620,62 @@ async function verifyReadThroughPassesTheCallersPolicy() {
         !(policies[1] && policies[1].offlineFallback), JSON.stringify(policies[1]));
 }
 
+/* A truncated 200 answer must not enter the cache: each browse page needs its
+ * own field, and a missing parent or folder is not a root one. */
+function verifyBrowseRowsNeedTheirOwnField() {
+    const names = ['prksHasUsableRowId', 'prksIsOptionalString', 'prksIsOptionalNonNegativeInteger',
+        'prksIsFolderCount', 'prksIsFolderParentId',
+        'prksIsFolderSummaryShape', 'prksIsWorkCardRowShape', 'prksIsBrowseFolderId', 'prksIsBrowseCardRowShape',
+        'prksIsWorksBrowseRowShape', 'prksIsRecentRowShape', 'prksIsRecentlyAddedRowShape'];
+    const shapes = new Function(names.map(name => productionFunction('frontend/js/app.js', name)).join('\n') +
+        '\nreturn {' + names.join(', ') + '};')();
+    const card = { id: 'W', title: 'T', status: 'Planned', doc_type: 'article' };
+    const rows = {
+        prksIsFolderSummaryShape: [{ id: 'F', title: 'T', parent_id: null, work_count: 0, child_count: 0 }, 'parent_id'],
+        prksIsWorksBrowseRowShape: [{ ...card, abstract_excerpt: '' }, 'abstract_excerpt'],
+        prksIsRecentRowShape: [{ ...card, last_opened_at: '2026-09-11 12:00:00' }, 'last_opened_at'],
+        prksIsRecentlyAddedRowShape: [{ ...card, created_at: '2026-09-11 12:00:00', folder_id: null },
+            'created_at', 'folder_id'],
+    };
+    for (const [shape, [row, ...required]] of Object.entries(rows)) {
+        assertEq(shape + ' accepts a complete row', shapes[shape](row), true);
+        for (const field of required) {
+            const { [field]: _dropped, ...rest } = row;
+            assertEq(shape + ' refuses a row without ' + field, shapes[shape](rest), false);
+        }
+    }
+}
+
+/* Recently added is the one list a confirmed-offline page shows without first
+ * trying the server. */
+async function verifyOnlyRecentlyAddedReadsTheCacheFirst() {
+    const store = makeFakeStore();
+    await store.putList('recently-added:index', [], '');
+    await store.putList('recent:index', [], '');
+    const requests = [];
+    const runtime = mod.createPrksOfflineRuntime({
+        prksRequest: path => { requests.push(path); return Promise.reject(new Error('offline')); },
+        store, setTimeout: noopSetTimeout, clearTimeout: noopClearTimeout,
+        window: null, caches: null, navigator: null,
+    });
+    runtime.noteRequestFailure();
+    const names = ['prksOfflineListFetch', 'prksOfflineBrowseFetch', 'prksOfflineRecentlyAddedFetch'];
+    const reads = new Function('prksOfflineReadList', 'PRKS_RECENTLY_ADDED_LIST_KEY', 'PRKS_RECENTLY_ADDED_DOMAIN',
+        'prksIsRecentlyAddedIndexShape',
+        names.map(name => productionFunction('frontend/js/app.js', name)).join('\n') +
+        '\nreturn {' + names.join(', ') + '};')(
+        runtime.readThroughList, 'recently-added:index', 'recently-added', Array.isArray);
+    const added = await reads.prksOfflineRecentlyAddedFetch();
+    assertEq('an offline Recently added comes from the cache', added.source, 'cache');
+    assertEq('an offline Recently added sends no request', requests.join(), '');
+    const recent = await reads.prksOfflineBrowseFetch('recent:index', 'recent', '/api/recent', Array.isArray);
+    assertEq('another offline browse list falls back to the cache', recent.source, 'cache');
+    assertEq('another browse list tries the server first', requests.join(), '/api/recent');
+}
+
 async function run() {
+    verifyBrowseRowsNeedTheirOwnField();
+    await verifyOnlyRecentlyAddedReadsTheCacheFirst();
     await verifyReadThroughPassesTheCallersPolicy();
     await verifyGroupParentReadKeepsItsRetries();
     await verifyCanonicalFolderFieldAcknowledgements();

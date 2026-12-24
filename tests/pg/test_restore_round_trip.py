@@ -63,8 +63,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
 
     def populate(self) -> dict[str, str]:
         lib = self.library
-        first = self.create(self.put(b"%PDF first"))
-        second = self.create(self.put(b"%PDF second"))
+        first = self.create(self.put(b"%PDF-first"))
+        second = self.create(self.put(b"%PDF-second"))
         # Works family: a second Manifestation with a relation, an identifier, a decision, a note.
         revision = _hex_id("MF")
         self.sql("INSERT INTO prks.manifestations (library_id, id, work_id) VALUES (%s, %s, %s)",
@@ -82,7 +82,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
                  "request_sha256, response) VALUES (%s, %s, %s, 'committed', 'POST /api/works/import', %s, %s)",
                  (self.actor.library_id, str(uuid.uuid4()), self.actor.user_id, "0" * 64,
                   f'{{"created": [{{"number": 1, "work_id": "{second}"}}]}}'))
-        gone = self.create(self.put(b"%PDF deleted"))
+        gone = self.create(self.put(b"%PDF-deleted"))
         work_commands.delete(lib.database, current_context(), gone)  # its object is claimed for cleanup
         self.sql("INSERT INTO prks.sync_work_lifecycle (library_id, work_id, state) VALUES (%s, %s, 'deleted')",
                  (self.actor.library_id, gone))
@@ -228,8 +228,8 @@ class EveryTableRoundTripTests(RestoreTestCase):
         self.assertIn(NAMESPACE_PORTRAITS, namespaces)
 
     def test_a_library_restored_after_a_merge_is_the_merged_one(self) -> None:
-        source = self.create(self.put(b"%PDF merged away"))
-        target = self.create(self.put(b"%PDF survivor"))
+        source = self.create(self.put(b"%PDF-merged away"))
+        target = self.create(self.put(b"%PDF-survivor"))
         tag = tag_commands.create(self.db, self.ctx, "Moved")["id"]
         tag_commands.tag_work(self.db, self.ctx, source, tag)
         annotation_commands.save(self.db, self.ctx, source, json.dumps([HIGHLIGHT]), base_set_revision=0)

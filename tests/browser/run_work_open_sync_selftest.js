@@ -8,10 +8,8 @@ const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 
-/* The browser supplies these from app.js, where they live beside every other
- * browse-row validator. `tests/test_frontend_work_open_sync.py` pins that they
- * exist and that work-open-state.js consults them rather than trusting cached
- * rows; here they stand in so the guarded paths actually execute. */
+/* The browser supplies these from app.js. `run_offline_runtime_selftest.js`
+ * tests the shipped ones. */
 globalThis.prksIsRecentRowShape = row => !!row && typeof row === 'object' &&
     typeof row.id === 'string' && !!row.id &&
     typeof row.last_opened_at === 'string' && !!row.last_opened_at.trim();
@@ -365,8 +363,34 @@ async function merge() {
     assert.equal(globalThis.prksMergeRecentOpen(rows, ack('W-B', 'x', row('W-OTHER', 'x'))), null);
 }
 
+/* ---- the page's call: an open that cannot be stored never stops the page ---- */
+async function pageOpen() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    let woken = 0;
+    globalThis.prksSync = { store, changed: () => { woken += 1; } };
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+        assert.equal(await globalThis.prksRecordWorkOpened({ id: 'W-1', title: 'Seen' }), true);
+        assert.equal(woken, 1, 'the coordinator learns of the event');
+        assert.equal((await store.listOperations())[0].entity_id, 'W-1');
+
+        assert.equal(await globalThis.prksRecordWorkOpened({ id: 'W-2', title: 'T'.repeat(5 * 1024 * 1024) }), true);
+        const large = (await store.listOperations()).find(op => op.entity_id === 'W-2');
+        assert(large, 'a snapshot that is too large costs the snapshot, not the event');
+
+        globalThis.prksSync.store = { recordWorkOpened: async () => { throw new Error('quota'); } };
+        assert.equal(await globalThis.prksRecordWorkOpened({ id: 'W-3' }), false, 'a failed write resolves');
+        assert.equal(woken, 2);
+    } finally {
+        console.warn = warn;
+        delete globalThis.prksSync;
+    }
+}
+
 async function main() {
     await recording();
+    await pageOpen();
     await overlay();
     await reload();
     await acknowledgement();

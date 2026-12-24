@@ -2082,6 +2082,14 @@ rows.
   manifest. Both `identities` entries and every `tables` and `objects`
   entry have their member, with the recorded row count and hash.
 
+**Object types.** Before R1 writes any object, every archive object must be
+the type its key declares, as PRKS writes it: an `asset-objects` name ends in
+`.pdf` and its bytes start with `%PDF-`; a `portraits` or `remote-images`
+name ends in `.webp` or `.jpg` and its bytes start with that format's
+signature. One mismatch refuses the restore (`object_type`). The check reads
+only each object's first bytes; the bytes are never decoded here, and a
+legitimate backup restores byte for byte.
+
 R1 extracts with exclusive create below the staging directory, so names
 that collide on a case-insensitive filesystem fail closed. R1 resolves
 every destination through the containment helper (`resolved_child_path`
