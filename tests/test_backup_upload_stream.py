@@ -26,6 +26,7 @@ apply_isolated_test_env(_PROJECT_DIR)
 
 import backend.domain.maintenance.upload as upload
 from backend.domain.maintenance.upload import RestoreError, backup_max_upload_bytes, stream_upload_to_file
+from backend.runtime.config_reference import problems
 
 
 class _Reader:
@@ -94,11 +95,16 @@ class StreamUploadTests(unittest.TestCase):
 
 class UploadLimitTests(unittest.TestCase):
     def test_the_limit_comes_from_the_environment_or_the_default(self):
-        for raw, expected in (("", upload.DEFAULT_MAX_UPLOAD_BYTES), ("12345", 12345),
-                              ("0", upload.DEFAULT_MAX_UPLOAD_BYTES), ("-5", upload.DEFAULT_MAX_UPLOAD_BYTES),
-                              ("lots", upload.DEFAULT_MAX_UPLOAD_BYTES), (" 77 ", 77)):
+        for raw, expected in (("", upload.DEFAULT_MAX_UPLOAD_BYTES), ("12345", 12345), (" 77 ", 77)):
             with self.subTest(raw=raw), patch.dict(os.environ, {"PRKS_BACKUP_MAX_UPLOAD_BYTES": raw}):
                 self.assertEqual(backup_max_upload_bytes(), expected)
+
+    def test_an_unusable_limit_is_refused_never_replaced_by_the_default(self):
+        for raw in ("0", "-5", "lots", "1e9"):
+            with self.subTest(raw=raw), patch.dict(os.environ, {"PRKS_BACKUP_MAX_UPLOAD_BYTES": raw}):
+                with self.assertRaises(ValueError):
+                    backup_max_upload_bytes()
+                self.assertTrue(problems({"PRKS_BACKUP_MAX_UPLOAD_BYTES": raw}))
 
 
 if __name__ == "__main__":
