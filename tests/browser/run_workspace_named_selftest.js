@@ -1367,7 +1367,14 @@ async function scopes() {
         assertEq('a scope without named workspaces lists no saved id', JSON.stringify(await A.prksSavedWorkspaceIds()), '[]');
         await edit(A, 'a1');
         const id = await saved(A, 'Thesis', 'a1');
-        assertEq('the saved ids name each named workspace', JSON.stringify(await A.prksSavedWorkspaceIds()), JSON.stringify([id]));
+        const marks = await A.prksSavedWorkspaceIds();
+        assert('the saved marks name each named workspace', marks.length === 1 && marks[0].includes(id));
+        A.live = layout('a2');
+        assert('the workspace is updated', (await A.prksSaveNamedWorkspace('', A.live, { id: id })).ok);
+        const updated = await A.prksSavedWorkspaceIds();
+        assert('an Update keeps the id and changes the mark', updated.length === 1 && updated[0] !== marks[0]);
+        assert('the workspace is renamed', (await A.prksRenameNamedWorkspace(id, 'Thesis 2')).ok);
+        assert('a rename changes the mark', (await A.prksSavedWorkspaceIds())[0] !== updated[0]);
         read.retire();
         assertEq('a retired scope cannot read them', await A.prksSavedWorkspaceIds(), null);
     }

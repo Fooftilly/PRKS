@@ -173,6 +173,17 @@ describe('SettingsRemoveBrowserData', () => {
     expect(wrapper.get('[data-remove-data-workspaces]').text()).toContain('2 saved workspaces')
   })
 
+  it('asks again when a saved workspace was updated after the question opened', async () => {
+    let saved = ['["w1",1,"layout a"]']
+    const { signOut } = browser({ workspaces: () => saved, leaves: true })
+    const wrapper = await ask()
+    saved = ['["w1",2,"layout b"]']
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-remove-data-grew]').exists()).toBe(true)
+  })
+
   it('asks again when a change kept for review after a restore appeared after the question opened', async () => {
     let restored: unknown[] = []
     const { signOut } = browser({ restored: () => restored, leaves: true })

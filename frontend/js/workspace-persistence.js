@@ -1281,15 +1281,21 @@
         };
     }
 
-    /** The id of every named workspace this page's scope holds, or null when the database cannot be read. */
+    /** One mark (id, revision and content) for each named workspace of this scope, or null when the database cannot be read. */
     async function prksSavedWorkspaceIds() {
         try {
             await start();
             const rows = await run('readonly', function (t) {
                 return t.getAll('records');
             });
+            /* A mark carries the content: an Update or a rename keeps the id, and the sign-out must ask again. */
             return (rows || []).map(function (value, i) {
-                return value && typeof value.id === 'string' ? value.id : 'unreadable:' + i;
+                try {
+                    return JSON.stringify(value && typeof value.id === 'string'
+                        ? [value.id, value.rev, value.record] : ['unreadable', i, value]);
+                } catch (_e) {
+                    return 'unreadable:' + i;
+                }
             });
         } catch (_e) {
             return null;
