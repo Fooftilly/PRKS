@@ -34,8 +34,6 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import quote, urlparse
-from urllib.request import Request as UrlRequest
-from urllib.request import urlopen
 
 from backend.domain.objects.content_url import parse_content_url
 from backend.domain.works import source_rules
@@ -76,7 +74,7 @@ from backend.api_contract.works import (
 from backend.domain.people.errors import MissingPersonError
 from backend.domain.works.rules import effective_source_kind
 from backend.runtime.log_safety import safe_error_type, safe_log_id, safe_log_label
-from backend.runtime import security_events
+from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event, Outcome as SecurityOutcome
 from backend.runtime.socket_deadline import certificate_refused
 from backend.web.dispatch import not_ported
@@ -181,6 +179,11 @@ def bibtex(req: Request) -> Response:
 # -- create -------------------------------------------------------------------------
 
 
+YOUTUBE_OEMBED = outbound.Service("YouTube oEmbed", hosts=("www.youtube.com",), timeout_seconds=6,
+                                  max_answer_bytes=64 * 1024, concurrency=4, accept="application/json",
+                                  user_agent="PRKS/1.0 (oEmbed metadata fetch)")
+
+
 def fetch_youtube_oembed(url: str) -> Optional[dict[str, Any]]:
     """Best-effort metadata for a supported YouTube URL via oEmbed (no API key).
 
@@ -196,16 +199,10 @@ def fetch_youtube_oembed(url: str) -> Optional[dict[str, Any]]:
             return None
         canonical_url = "https://www.youtube.com/watch?v=" + quote(video_id, safe="")
         oembed_url = "https://www.youtube.com/oembed?format=json&url=" + quote(canonical_url, safe="")
-        request = UrlRequest(
-            oembed_url,
-            headers={
-                "User-Agent": "PRKS/1.0 (oEmbed metadata fetch)",
-                "Accept": "application/json",
-            },
-        )
-        with urlopen(request, timeout=6) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-        data = json.loads(raw)
+        body = outbound.fetch(YOUTUBE_OEMBED, oembed_url)
+        if body is None:
+            return None
+        data = json.loads(body.decode("utf-8", errors="replace"))
         if not isinstance(data, dict):
             return None
         return data
@@ -665,7 +662,7 @@ ROUTES = (
          413: error("The file is too large or holds too many entries.")},
         request=body(ImportRequest),
         description="The file is read again; the chosen entries are created in one transaction.")),
-    route("POST", COLLECTION + "/lookup", lookup, outcome=Outcome.NO_EFFECT, contract=Operation(
+    route("POST", COLLECTION + "/lookup", lookup, outcome=Outcome.NO_EFFECT, fetches=True, contract=Operation(
         "lookupWorkMetadata", "Look up a DOI at Crossref or an ISBN at Open Library", _TAG,
         {200: ok(LookupResult, "The record as Work fields, for the person to review. Nothing was saved."),
          400: error("Not a DOI or not one ISBN (LOOKUP_INVALID), or no kind and value."),

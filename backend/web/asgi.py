@@ -46,8 +46,9 @@ import uvicorn
 from uvicorn.protocols.http.h11_impl import STATUS_PHRASES, H11Protocol
 
 from backend.web.app import App
-from backend.web.dispatch import HSTS_VALUE, begin, dispatch, finalize, finish, security_headers
+from backend.web.dispatch import HSTS_VALUE, begin, dispatch, fetches, finalize, finish, security_headers
 from backend.web.http import Headers, Request, Response, error_response
+from backend.runtime import outbound
 from backend.runtime.credential_expiry import SERVED_CERTIFICATE
 from backend.web.settings import served_tls_context
 from backend.runtime.log_safety import safe_error_type, safe_log_id
@@ -336,11 +337,10 @@ def _request(scope: Scope, app: App, bridge: _Bridge, receiver: _Receiver) -> Re
     headers = Headers(
         (name.decode("latin-1"), value.decode("latin-1")) for name, value in scope.get("headers", [])
     )
-    raw = scope.get("raw_path") or scope.get("path", "/").encode("utf-8")
     client = scope.get("client") or ("", 0)
     return Request(
-        method=str(scope.get("method", "GET")).upper(),
-        path=raw.decode("latin-1"),
+        method=_method(scope),
+        path=_path(scope),
         query_string=scope.get("query_string", b"").decode("latin-1"),
         headers=headers,
         app=app,
@@ -350,6 +350,15 @@ def _request(scope: Scope, app: App, bridge: _Bridge, receiver: _Receiver) -> Re
         peer=(str(client[0]), int(client[1])),
         body=_Body(bridge, receiver, _declared_length(headers)),
     )
+
+
+def _method(scope: Scope) -> str:
+    return str(scope.get("method", "GET")).upper()
+
+
+def _path(scope: Scope) -> str:
+    raw = scope.get("raw_path") or scope.get("path", "/").encode("utf-8")
+    return raw.decode("latin-1")
 
 
 def _head_refusal(request: Request, http_version: str) -> Optional[Response]:
@@ -427,6 +436,7 @@ class PrksAsgiApp:
     def __init__(self, server: "UvicornServing", threads: int) -> None:
         self._server = server
         self._threads = threads
+        self._share = outbound.share_workers(threads)
         # Requests running or waiting for a thread. Counted synchronously
         # before any await, so a burst cannot slip past the bound while slot
         # acquisitions are still pending.
@@ -449,6 +459,7 @@ class PrksAsgiApp:
             return  # lifespan is off; no WebSocket routes
         if self._slots is None:
             self._slots = asyncio.Semaphore(self._threads)
+        slots = self._slots
         if self._admitted >= self._max_admitted:
             await _send_busy(send, https=scope.get("scheme") == "https")
             return
@@ -469,37 +480,52 @@ class PrksAsgiApp:
                 failed = True
                 await _send_own_answer(send, 500, _FAILED_BODY, https=scope.get("scheme") == "https")
 
+        # A fetching request waits for its outbound place before it holds a
+        # thread, so a burst of fetches waits instead of failing.
+        share = self._share if fetches(self._server.prks_app.routes, _method(scope), _path(scope)) else None
         self._admitted += 1
-        # The receiver starts before the wait for a thread, so a client that
+        # The receiver starts before the waits for a place, so a client that
         # leaves while queued is seen (Uvicorn reports it only via receive())
         # and its request is dropped instead of run for nobody. Body messages
         # wait in the receiver's queue meanwhile; none is lost.
         receiver = _Receiver(receive)
         watch = asyncio.ensure_future(receiver.run())
-        acquired = False
+        shared = acquired = False
         try:
             try:
-                acquired = await self._acquire_unless_disconnected(receiver)
+                if share is not None:
+                    shared = await self._take_unless_disconnected(receiver, share.take, share.give)
+                    if not shared:
+                        return  # the client left while queued: nobody to answer
+                acquired = await self._take_unless_disconnected(receiver, slots.acquire, slots.release)
                 if not acquired:
-                    return  # the client left while queued: nobody to answer
+                    return
                 receiver.start_serving()
-                await self._serve(scope, receiver, tracked)
+                await self._serve(scope, receiver, tracked, shared)
             except BaseException:  # a stop past its grace, queued or running, or a thread that cannot start
                 await answer_failure()
                 raise
             finally:
                 if acquired:
-                    self._slots.release()
+                    slots.release()
+                if shared:
+                    assert share is not None
+                    share.give()
             await answer_failure()
         finally:
             self._admitted -= 1
             watch.cancel()
             receiver.gone.set()
 
-    async def _acquire_unless_disconnected(self, receiver: _Receiver) -> bool:
-        """Take a thread slot; False (holding none) if the client leaves first."""
-        assert self._slots is not None
-        acquire = asyncio.ensure_future(self._slots.acquire())
+    @staticmethod
+    async def _take_unless_disconnected(receiver: _Receiver, take: Callable[[], Awaitable[Any]],
+                                        give: Callable[[], None]) -> bool:
+        """Take a place with ``take``; False (holding none) if the client leaves first.
+
+        ``take`` hands back a place it was given when its wait is cancelled,
+        like ``asyncio.Semaphore.acquire``.
+        """
+        acquire = asyncio.ensure_future(take())
         left = asyncio.ensure_future(receiver.disconnected.wait())
         acquired = False
         try:
@@ -513,18 +539,18 @@ class PrksAsgiApp:
         finally:
             left.cancel()
             if not acquire.done():
-                acquire.cancel()  # Semaphore.acquire hands back a slot it was given
+                acquire.cancel()
             elif acquired and receiver.disconnected.is_set():
-                self._slots.release()  # acquired as the client left: run nothing
+                give()  # taken as the client left: run nothing
                 acquired = False
             elif not acquired and not acquire.cancelled() and acquire.exception() is None:
-                self._slots.release()  # this task was cancelled after the slot was taken
+                give()  # this task was cancelled after the place was taken
         return acquired
 
-    async def _serve(self, scope: Scope, receiver: _Receiver, send: Send) -> None:
+    async def _serve(self, scope: Scope, receiver: _Receiver, send: Send, shared: bool) -> None:
         loop = asyncio.get_running_loop()
         done: asyncio.Future[None] = loop.create_future()
-        self._workers.submit(lambda: self._run(loop, done, scope, receiver, send))
+        self._workers.submit(lambda: self._run(loop, done, scope, receiver, send, shared))
         await done
 
     def _run(
@@ -534,32 +560,34 @@ class PrksAsgiApp:
         scope: Scope,
         receiver: _Receiver,
         send: Send,
+        shared: bool,
     ) -> None:
         bridge = _Bridge(loop)
         request: Optional[Request] = None
         response: Optional[Response] = None
         try:
-            try:
-                request = _request(scope, self._server.prks_app, bridge, receiver)
-                begin(request)
+            with outbound.holding_share() if shared else contextlib.nullcontext():
                 try:
-                    response = _head_refusal(request, str(scope.get("http_version", "1.1"))) or dispatch(request)
-                    finalize(request, response)
-                    _Sender(bridge, send, receiver).respond(response, head_only=request.method == "HEAD")
+                    request = _request(scope, self._server.prks_app, bridge, receiver)
+                    begin(request)
+                    try:
+                        response = _head_refusal(request, str(scope.get("http_version", "1.1"))) or dispatch(request)
+                        finalize(request, response)
+                        _Sender(bridge, send, receiver).respond(response, head_only=request.method == "HEAD")
+                    finally:
+                        if response is not None and response.cleanup is not None:
+                            response.cleanup()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as exc:  # logged metadata-only, still in the request's scope; the connection closes
+                    LOGGER.error(
+                        "http_request_failed error_type=%s request_id=%s",
+                        safe_error_type(exc),
+                        safe_log_id(request.request_id if request is not None else ""),
+                    )
                 finally:
-                    if response is not None and response.cleanup is not None:
-                        response.cleanup()
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            except Exception as exc:  # logged metadata-only, still in the request's scope; the connection closes
-                LOGGER.error(
-                    "http_request_failed error_type=%s request_id=%s",
-                    safe_error_type(exc),
-                    safe_log_id(request.request_id if request is not None else ""),
-                )
-            finally:
-                if request is not None:
-                    finish(request)
+                    if request is not None:
+                        finish(request)
         finally:
             with contextlib.suppress(RuntimeError):  # the loop has closed
                 loop.call_soon_threadsafe(_resolve, done)

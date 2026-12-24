@@ -215,6 +215,9 @@
         var ownOrigin = window.location.origin + '/icons/icon-192.png';
         var absImg = asDom(sanitize('<img src="' + ownOrigin + '" alt="n">'));
         assert('keeps an absolute same-origin img src', absImg.querySelector('img').getAttribute('src') === ownOrigin);
+        var plainImg = asDom(sanitize('<img src="http://example.com/x.png" alt="n">'));
+        assert('an http img src asks PRKS for its saved copy',
+            plainImg.querySelector('img').getAttribute('src') === '/api/remote-images?url=' + encodeURIComponent('http://example.com/x.png') + '&figure=1');
         var credImg = asDom(sanitize('<img src="https://user:pw@example.com/x.png" alt="n">'));
         assert('strips an img src with credentials', !credImg.querySelector('img').getAttribute('src'));
         ['data:image/png,aaaa', 'blob:https://example.com/1', 'file:///x.png',

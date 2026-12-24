@@ -245,7 +245,7 @@ describe('create form host', () => {
     links.open = false
     await nextTick()
     expect(summary.textContent).toContain('1 set')
-    expect(document.getElementById('person-image-url-error')?.textContent).toContain('http:// or https://')
+    expect(document.getElementById('person-image-url-error')?.textContent).toContain('starts with https://')
     document.getElementById('save-person-btn')?.click()
     await flush()
     expect(persons).toBe(0)

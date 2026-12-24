@@ -72,6 +72,10 @@ URLS += [
     '\ufeffhttps://example.org/a', 'https://example.org/a\ufeff', '\x85https://example.org/a',
     'https://example.org/a\x85', '\u3000https://example.org/a\u2028', 'https://exa\u200ample.org/a',
     'https://example.org:' + '0' * 4297 + '443/a', 'https://example.org:' + '0' * 4298 + '443/a',
+    'https://example.org/' + 'a' * 2028, 'https://example.org/' + 'a' * 2029,
+    'https://example.org/' + '\u00fc' * 1014, 'https://example.org/' + '\u00fc' * 1015,
+    ' https://example.org/' + 'a' * 2028 + ' ', 'https://example.org/\ud800', 'https://example.org/\udc00a',
+    'https://example.org/\U0001f600',
 ]
 
 

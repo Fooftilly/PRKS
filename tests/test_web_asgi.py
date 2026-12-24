@@ -33,6 +33,7 @@ from backend.web import dispatch as dispatch_module  # noqa: E402
 from backend.web.app import FRONTEND_DIR, App  # noqa: E402
 from backend.web.http import Response  # noqa: E402
 from backend.web import asgi  # noqa: E402
+from backend.web.routing import RouteTable, route  # noqa: E402
 from backend.web.settings import (  # noqa: E402
     DEFAULT_THREADS,
     ENV_THREADS,
@@ -677,7 +678,7 @@ const handlers = sw.createHandlers({
             served = []
             statuses = []
 
-            async def hold(scope, receiver, send):
+            async def hold(scope, receiver, send, shared):
                 served.append(scope["path"])
                 await release.wait()
 
@@ -706,6 +707,49 @@ const handlers = sw.createHandlers({
         self.assertEqual(served, ["/burst", "/burst"])
         self.assertEqual(admitted, 0)
 
+    def test_fetching_requests_wait_for_the_outbound_share_without_holding_a_thread(self):
+        # 4 threads: outbound requests may hold 3. Six fetches arrive before
+        # one plain request; three fetches and the plain request run.
+        async def burst():
+            release = asyncio.Event()
+            served = []
+
+            async def hold(scope, receiver, send, shared):
+                served.append((scope["path"], shared))
+                await release.wait()
+
+            async def receive():
+                await asyncio.Event().wait()  # the client never sends or leaves
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                pass
+
+            server = mock.Mock()
+            server.prks_app.routes = RouteTable([route("GET", "/api/fetch", mock.Mock(), fetches=True),
+                                                 route("GET", "/api/plain", mock.Mock())])
+            app = asgi.PrksAsgiApp(server, 4)
+            self.addCleanup(asgi.outbound.share_workers, 16)
+            app._serve = hold
+            def call(path):
+                return asyncio.ensure_future(app({"type": "http", "method": "GET", "path": path}, receive, send))
+
+            calls = [call("/api/fetch") for _ in range(6)] + [call("/api/plain")]
+            await asyncio.sleep(0.2)
+            seen = sorted(served)
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*calls), 5)
+            free = 0
+            while app._share.take_now():
+                free += 1
+            return seen, sorted(served), app._admitted, free
+
+        seen, served, admitted, free = asyncio.run(burst())
+        self.assertEqual(seen, [("/api/fetch", True)] * 3 + [("/api/plain", False)])
+        self.assertEqual(served, [("/api/fetch", True)] * 6 + [("/api/plain", False)])
+        self.assertEqual(admitted, 0)
+        self.assertEqual(free, 3)
+
     def test_a_queued_request_whose_client_leaves_mid_body_never_runs(self):
         # Two body messages fill the one-slot queue; the disconnect behind
         # them must still be seen while the request waits for a thread.
@@ -713,7 +757,7 @@ const handlers = sw.createHandlers({
             release = asyncio.Event()
             served = []
 
-            async def hold(scope, receiver, send):
+            async def hold(scope, receiver, send, shared):
                 served.append(scope["path"])
                 if scope["path"] == "/first":
                     await release.wait()
@@ -765,7 +809,7 @@ const handlers = sw.createHandlers({
         release = asyncio.Event()
         bodies = []
 
-        async def hold(scope, receiver, send):
+        async def hold(scope, receiver, send, shared):
             if scope["path"] == "/first":
                 await release.wait()
                 return
@@ -808,7 +852,7 @@ const handlers = sw.createHandlers({
             release = asyncio.Event()
             served = []
 
-            async def hold(scope, receiver, send):
+            async def hold(scope, receiver, send, shared):
                 served.append(scope["path"])
                 if scope["path"] == "/first":
                     await release.wait()

@@ -7713,7 +7713,7 @@
             }
           },
           "400": {
-            "description": "An image_url that is not a public http(s) URL. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An image_url that is not a public https URL of at most 2048 bytes. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12382,7 +12382,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The image's http(s) URL as the Library names it."
+            "description": "The image's URL as the Library names it: https, or http for a copy saved from one."
           },
           {
             "name": "If-None-Match",
@@ -12446,7 +12446,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "A URL the Library does not name, not public http(s), a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE).",
+            "description": "A URL the Library does not name, a miss that is not a public https URL, a miss from another sender, or a failed fetch (IMAGE_NOT_AVAILABLE).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25254,7 +25254,7 @@
                 "type": "null"
               }
             ],
-            "description": "A public http(s) URL (else 400).",
+            "description": "A public https URL of at most 2048 bytes (else 400).",
             "title": "Image Url"
           },
           "link_wikipedia": {
@@ -26189,7 +26189,7 @@
                 "type": "null"
               }
             ],
-            "description": "A public http(s) URL (else 400).",
+            "description": "A public https URL of at most 2048 bytes (else 400).",
             "title": "Image Url"
           },
           "link_wikipedia": {

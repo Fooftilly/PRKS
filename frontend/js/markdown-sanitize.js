@@ -91,7 +91,7 @@
      * loaded as the Library's saved copy (GET /api/remote-images, #1351), never
      * from the other site. Returns that route for a public-looking http(s)
      * URL, the URL itself when it is this page's own origin, else ''. The
-     * server decides what it fetches.
+     * server decides what it serves and fetches (only https).
      */
     var PRKS_REMOTE_IMAGE_ROUTE = '/api/remote-images?url=';
 

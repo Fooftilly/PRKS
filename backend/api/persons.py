@@ -6,7 +6,7 @@ and, with ``group_ids``, the exact group set in the same transaction;
 DELETE one no role names), ``GET /api/persons/:id/profile-image`` (the cached portrait), and
 the Person merge (``POST /api/persons/:id/merge-preview``,
 ``POST /api/persons/:id/merge``).
-An ``image_url`` that is not a public http(s) URL is ``400 Invalid
+An ``image_url`` that is not a public https URL of at most 2048 bytes is ``400 Invalid
 image_url``; a domain refusal (``ValueError``) on PATCH is ``400``, on
 DELETE ``404`` (not found), ``409`` (linked Works) or ``400``.
 ``GET /api/persons/:id/group-state`` belongs to ``backend/api/person_groups.py``.
@@ -267,7 +267,7 @@ ROUTES = (
         "Every Person, by last name.")),
     route("POST", "/api/persons", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createPerson", "Create a Person", _TAG,
-        {200: ok(Created, "Created."), 400: error("An image_url that is not a public http(s) URL.")},
+        {200: ok(Created, "Created."), 400: error("An image_url that is not a public https URL of at most 2048 bytes.")},
         request=body(PersonCreateRequest, "Left out: an empty profile.", required=False))),
     route("GET", "/api/persons/{person_id}", detail, contract=Operation(
         "getPerson", "A Person with one Work row per credit and its groups", _TAG,
@@ -303,7 +303,7 @@ ROUTES = (
         request=body(PersonMergeRequest),
         description="One SERIALIZABLE transaction; nothing changes on a refusal. Pending operations "
                     "that name this Person are refused PERSON_MERGED.")),
-    route("GET", "/api/persons/{person_id}/profile-image", profile_image, contract=Operation(
+    route("GET", "/api/persons/{person_id}/profile-image", profile_image, fetches=True, contract=Operation(
         "getPersonProfileImage", "A Person's cached portrait, fetched on a miss", _TAG,
         {200: ok(BINARY, "The portrait.", media_type=("image/webp", "image/jpeg"), headers=ATTACHMENT),
          404: plain("No such Person, no image_url, a miss from another sender, or the image could not "

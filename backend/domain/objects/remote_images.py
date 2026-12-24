@@ -74,8 +74,6 @@ from backend.storage.objects import (
 
 # The longer edge of a saved copy: enough for a figure across a wide note.
 MAX_EDGE = 1600
-# The schema's bound on ``source_url``.
-MAX_URL_BYTES = 2048
 NOT_NAMED = "REMOTE_IMAGE_NOT_NAMED"
 PRUNE_KIND = "remote_images.prune"
 # How often a Library's saved copies are checked against its content.
@@ -175,20 +173,26 @@ class RemoteImage:
 
 
 def normalize_url(value: Any) -> Optional[str]:
-    """The source URL a copy is saved under, or None when PRKS never fetches it.
+    """The source URL a copy is saved under, or None when no copy can have it.
 
-    A public ``http``/``https`` URL (the portrait rules: no credentials, no
-    literal private or local address), at most :data:`MAX_URL_BYTES` bytes.
+    A public ``https`` or ``http`` URL (the portrait rules: no credentials,
+    no literal private or local address, at most ``outbound.MAX_URL_BYTES``
+    bytes, the schema's bound on ``source_url``). PRKS fetches only an
+    ``https`` one (:func:`fetchable`); a copy saved from ``http`` before that
+    rule is still served.
     """
     if not isinstance(value, str):
         return None
     try:
-        url = normalize_person_image_url(value)
+        url = normalize_person_image_url(value, plain_http=True)
     except PersonImageUrlError:
         return None
-    if not url or len(url.encode("utf-8")) > MAX_URL_BYTES:
-        return None
-    return url
+    return url or None
+
+
+def fetchable(url: str) -> bool:
+    """Whether PRKS may fetch ``url``, a :func:`normalize_url` result."""
+    return url[:8].lower() == "https://"
 
 
 def new_key(subtype: str) -> StorageKey:
