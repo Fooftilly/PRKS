@@ -508,6 +508,62 @@ async function metadataUseServerReplacesTheDraft() {
     }
 }
 
+/* A conflict may offer "Apply mine" only when the store will reapply that code. */
+async function reapplyIsOfferedOnlyWhenTheStoreReapplies() {
+    const registry = require(path.join(rootDir, 'frontend/js/local-store.js')).PRKS_LOCAL_REAPPLIABLE_RESULTS;
+    const editors = [
+        {
+            operation: 'SET_WORK_METADATA_FIELD', mount: prksMountWorkMetadataEditor,
+            operations: 'prksWorkMetadataFieldOperations', payload: { field: 'title', value: 'Mine' },
+            codes: ['REVISION_CONFLICT', 'FUTURE_REVISION', 'ENTITY_NOT_FOUND', 'WRONG_OPERATION_FOR_SOURCE'],
+        },
+        {
+            operation: 'SET_WORK_SOURCE', mount: prksMountWorkSourceEditor,
+            operations: 'prksWorkSourceOperations', payload: { source: { url: 'https://example.org/v' } },
+            codes: ['SOURCE_REVISION_CONFLICT', 'FUTURE_REVISION', 'ENTITY_NOT_FOUND',
+                'UNSUPPORTED_SOURCE_TRANSITION', 'INVALID_SOURCE_STATE'],
+        },
+    ];
+    const replaced = ['prksVueApplyWorkMetadataChrome', 'prksVueWorkMetadataEditorOwns',
+        'prksWorkMetadataGroupFields', 'prksWorkMetadataFieldOperations', 'prksWorkSourceOperations'];
+    const previous = replaced.map(function (name) { return global[name]; });
+    let painted = [];
+    global.prksVueApplyWorkMetadataChrome = function (_tab, _work, groups) { painted = groups; };
+    global.prksVueWorkMetadataEditorOwns = function () { return true; };
+    global.prksWorkMetadataGroupFields = function (group) { return group === 'identity' ? ['title'] : []; };
+    try {
+        for (const editor of editors) {
+            prksDestroyAllTabContexts();
+            hosts();
+            const ctx = mountTab('reapply');
+            armMetadataSession(ctx, 'work-reapply');
+            global[editor.operations] = function () {
+                return editor.codes.map(function (code) {
+                    return { op_id: code, status: 'conflict', operation: editor.operation, payload: editor.payload,
+                        server_result: { code: code, current_revision: 4, current_value: 'Theirs',
+                            current_preview: 'Theirs', current_bytes: 6 } };
+                });
+            };
+            painted = [];
+            editor.mount(ctx, 'work-reapply');
+            await flush();
+            const conflicts = [].concat.apply([], painted.map(function (group) { return group.conflicts; }));
+            assertEq(editor.operation + ' shows every conflict',
+                conflicts.map(function (c) { return c.opId; }).join(), editor.codes.join());
+            assertEq(editor.operation + ' offers to reapply what the store reapplies',
+                conflicts.filter(function (c) { return c.actions.some(function (a) { return a.apply; }); })
+                    .map(function (c) { return c.opId; }).join(),
+                registry[editor.operation].join());
+            assert(editor.operation + ' lets every conflict be discarded', conflicts.every(function (c) {
+                return c.actions.some(function (a) { return !a.apply; });
+            }));
+        }
+    } finally {
+        replaced.forEach(function (name, i) { global[name] = previous[i]; });
+        prksDestroyTabContext('reapply');
+    }
+}
+
 async function warmAcknowledgementSurvivesActivation() {
     const previousSnapshot = global.prksWorkspaceSnapshot;
     const previousHtml = global.buildWorkLinkedPersonsHtml;
@@ -1430,6 +1486,7 @@ async function main() {
         ctx.ui.workMetaEditSession += 1;
     });
     await metadataUseServerReplacesTheDraft();
+    await reapplyIsOfferedOnlyWhenTheStoreReapplies();
     await warmAcknowledgementSurvivesActivation();
 
     prksDestroyAllTabContexts();

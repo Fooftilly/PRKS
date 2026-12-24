@@ -1,6 +1,7 @@
 import '../../../../../frontend/js/research-links.js'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createNewFileState, NEW_FILE_STATE } from './state'
 import NewFileFolder from './NewFileFolder.vue'
 import type { FolderRow } from './runtime'
@@ -148,5 +149,18 @@ describe('New File destination', () => {
     await results()[0].trigger('mousedown')
     expect(id.element.value).toBe(real)
     expect(state.folderDefault.value).toBe(!real)
+  })
+
+  it('is a required field that shows its own error', async () => {
+    const { wrapper, state, search } = setup([])
+    expect(search.attributes('aria-required')).toBe('true')
+    state.errors.file = 'Another field'
+    await nextTick()
+    expect(search.attributes('aria-invalid')).toBeUndefined()
+    state.errors.folder = 'Choose a folder'
+    await nextTick()
+    expect(search.attributes('aria-invalid')).toBe('true')
+    expect(search.attributes('aria-describedby')?.split(' ')).toContain('work-folder-error')
+    expect(wrapper.get('#work-folder-error').text()).toBe('Choose a folder')
   })
 })
