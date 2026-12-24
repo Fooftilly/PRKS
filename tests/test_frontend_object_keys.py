@@ -10,8 +10,8 @@ _WORKS = os.path.join(_PROJECT_DIR, "frontend", "js", "components", "works.js")
 _RESEARCH_LINKS = os.path.join(_PROJECT_DIR, "frontend", "js", "research-links.js")
 _PDF_ANNOTATION_STATE = os.path.join(_PROJECT_DIR, "frontend", "js", "pdf-annotation-state.js")
 
-# Lookups fold case, so only lowercase inherited names can collide.
-_INHERITED = ("constructor", "__proto__", "__definegetter__")
+# Lookups fold case: these are the only lowercase names `Object.prototype` has.
+_INHERITED = ("constructor", "__proto__")
 
 
 def _node(script: str) -> str:
