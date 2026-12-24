@@ -1,6 +1,7 @@
 'use strict';
-/* An ACK reconciled by one offline runtime stales the domains of that runtime,
- * never those of the page's production runtime. */
+/* An ACK reconciled by one offline runtime changes exactly the domains whose
+ * pages show the change, in that runtime and never in the page's production
+ * runtime. */
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
@@ -10,12 +11,27 @@ const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js')
 const runtimeModule = require('../../frontend/js/offline-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/person-metadata-state.js');
+require('../../frontend/js/person-group-state.js');
 const readOrder = require('./lib/read_order.js');
 readOrder.install();
 
-const DOMAINS = ['people', 'person-groups', 'folders', 'works-browse', 'recent', 'recently-added',
-    'playlists', 'arguments', 'positions', 'concepts', 'tags',
-    'research-graph-core', 'research-graph-people'];
+/* domain: [entity kinds, list key] */
+const CACHED = {
+    people: ['person', 'people:index'],
+    'person-groups': ['person-group', 'person-groups:index'],
+    folders: ['folder', 'folders:index'],
+    'works-browse': [null, 'works-browse:index'],
+    recent: [null, 'recent:index'],
+    'recently-added': [null, 'recently-added:index'],
+    playlists: ['playlist', 'playlists:index'],
+    arguments: ['argument', 'arguments:index'],
+    positions: ['position', 'positions:index'],
+    concepts: ['concept', 'concepts:index'],
+    tags: [null, 'tags:index'],
+    'research-graph-core': ['research-graph-core', null],
+    'research-graph-people': ['research-graph-people', null],
+};
+const DOMAINS = Object.keys(CACHED);
 
 function setup() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
@@ -28,17 +44,77 @@ function setup() {
 const generations = read => Object.fromEntries(DOMAINS.map(domain => [domain, read(domain)]));
 const production = () => generations(runtimeModule.prksOfflineDomainGeneration);
 
+/** Every cached page, so a sweep that misses one leaves it behind. */
+async function seedEveryDomain(cache) {
+    for (const [kind, listKey] of Object.values(CACHED)) {
+        if (kind) await cache.putEntity(kind, 'ROW', { id: 'ROW' });
+        if (listKey) await cache.putList(listKey, [{ id: 'ROW' }]);
+    }
+}
+
+/** Domains with no cached page left. */
+async function emptied(cache) {
+    const gone = [];
+    for (const [domain, [kind, listKey]] of Object.entries(CACHED)) {
+        if ((!kind || !await cache.getEntity(kind, 'ROW')) &&
+            (!listKey || !await cache.getList(listKey))) gone.push(domain);
+    }
+    return gone;
+}
+
+const personField = (field, value) => async ({ cache, offline }) => {
+    await cache.putEntity('person', 'P', { id: 'P', [field]: 'before',
+        field_revisions: globalThis.prksNewPersonFieldRevisions() });
+    return offline.reconcilePersonField({ code: 'ACKNOWLEDGED', person_id: 'P', field, server_revision: 1 },
+        readOrder.operation({ payload: { field, value } }));
+};
+const groupField = (field, value) => ({ offline }) => offline.reconcilePersonGroupField({ code: 'ACKNOWLEDGED',
+    group_id: 'G', field, server_revision: 1, changed: true }, readOrder.operation({ payload: { field, value } }));
+
+/* `expect`: every domain whose pages the ACK patches or drops; a patch also
+ * outdates the reads that began before it.
+ * `sweeps`: the ACK patches nothing, so every page of the staled domains goes. */
 const CASES = [
     {
         name: 'Person display field',
-        expect: ['person-groups', 'research-graph-people', 'arguments', 'works-browse', 'recent',
+        expect: ['people', 'person-groups', 'research-graph-people', 'arguments', 'works-browse', 'recent',
             'recently-added', 'folders'],
-        run: async ({ cache, offline }) => {
-            await cache.putEntity('person', 'P', { id: 'P', first_name: 'Ada',
-                field_revisions: globalThis.prksNewPersonFieldRevisions() });
-            return offline.reconcilePersonField({ code: 'ACKNOWLEDGED', person_id: 'P', field: 'first_name',
-                server_revision: 1 }, readOrder.operation({ payload: { field: 'first_name', value: 'Ida' } }));
-        },
+        run: personField('first_name', 'Ida'),
+    },
+    {
+        name: 'Person field shown on no other page',
+        expect: ['people', 'person-groups'],
+        run: personField('about', 'after'),
+    },
+    {
+        name: 'Person delete',
+        expect: ['people', 'person-groups', 'research-graph-people'],
+        run: ({ offline }) => offline.reconcileDeletedPerson({ person_id: 'P' }),
+    },
+    {
+        name: 'Person Group create',
+        expect: ['person-groups'],
+        run: ({ offline }) => offline.reconcileCreatedPersonGroup({ group_id: 'G', group: { id: 'G', name: 'N' },
+            changed: true }, readOrder.operation()),
+    },
+    {
+        name: 'Person Group rename',
+        expect: ['people', 'person-groups'],
+        run: groupField('name', 'New'),
+        after: async cache => assert.equal(await cache.getEntity('person', 'ROW'), null,
+            'a cached Person shows the Group name'),
+    },
+    {
+        name: 'Person Group description',
+        expect: ['person-groups'],
+        run: groupField('description', 'New'),
+        after: async cache => assert(await cache.getEntity('person', 'ROW'), 'a cached Person does not show it'),
+    },
+    {
+        name: 'Position create',
+        expect: ['positions', 'research-graph-core'],
+        run: ({ offline }) => offline.reconcileCreatedPosition({ position_id: 'X', position: { id: 'X', name: 'N' },
+            changed: true }, readOrder.operation()),
     },
     {
         name: 'Work filing',
@@ -56,30 +132,42 @@ const CASES = [
     {
         name: 'Work Author role',
         expect: ['people', 'person-groups', 'arguments', 'folders', 'works-browse', 'recent',
-            'recently-added'],
+            'recently-added', 'playlists', 'research-graph-people'],
         run: ({ offline }) => offline.reconcileWorkRole({ work_id: 'W', person_id: 'P', role_type: 'Author',
             present: true, credit_name: '', server_revision: 1 }, readOrder.operation()),
     },
     {
         name: 'Work create',
         expect: ['works-browse', 'recently-added', 'folders', 'playlists', 'people', 'person-groups'],
+        sweeps: true,
         run: ({ offline }) => offline.reconcileCreatedWork({ work_id: 'W', playlist_id: 'L', role_count: 1 }),
+    },
+    {
+        name: 'Work delete',
+        expect: DOMAINS.filter(domain => domain !== 'positions' && domain !== 'tags'),
+        sweeps: true,
+        run: ({ offline }) => offline.reconcileDeletedWork({ work_id: 'W' }),
     },
 ];
 
 async function main() {
     for (const scenario of CASES) {
         const env = setup();
+        await seedEveryDomain(env.cache);
         const before = production();
         assert(await scenario.run(env), scenario.name + ': the ACK applies');
         const own = generations(env.offline.currentDomainGeneration);
-        for (const domain of scenario.expect) {
-            assert(own[domain] > 0, scenario.name + ': ' + domain + ' of the reconciling runtime is staled');
-        }
+        assert.deepEqual(DOMAINS.filter(domain => own[domain] > 0).sort(), [...scenario.expect].sort(),
+            scenario.name + ': the changed domains of the reconciling runtime');
         assert.deepEqual(production(), before, scenario.name + ': the production runtime is untouched');
         for (const domain of scenario.expect) {
             assert(await env.offline._domainCleanup(domain), scenario.name + ': ' + domain + ' sweep commits');
         }
+        if (scenario.sweeps) {
+            assert.deepEqual((await emptied(env.cache)).sort(), [...scenario.expect].sort(),
+                scenario.name + ': the pages that leave the cache');
+        }
+        if (scenario.after) await scenario.after(env.cache);
     }
     console.log('All ' + checks + ' offline instance domain mark checks passed');
 }

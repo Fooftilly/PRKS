@@ -26,6 +26,7 @@ afterEach(() => {
   delete window.prksBindPersonProfileDraft
   delete window.prksTabContextIsFocused
   delete window.prksIcon
+  delete window.prksInitLazyWorkThumbs
   delete window.prksOpenNewPersonModalFromPeoplePage
   sessionStorage.removeItem('prks-people-library-filter')
 })
@@ -358,6 +359,24 @@ describe('People route surface', () => {
     })
     expect(el.textContent).toContain('Person not found')
     expect(el.textContent).not.toContain('not available offline')
+  })
+
+  it('requests the portrait and thumbnails for a server read and none for a cached one', () => {
+    const person = {
+      ...ada,
+      image_url: 'https://example.test/ada.jpg',
+      works: [{ id: 'W1', title: 'Notes', role_type: 'Author', order_index: '0', file_path: '/api/assets/AS-w1-pdf/content' }],
+    }
+    const init = vi.fn()
+    window.prksInitLazyWorkThumbs = init
+    const images = [false, true].map((offlineCached) => {
+      init.mockClear()
+      const el = host()
+      presentPersonDetail({ owner: owner(), host: el, person, editing: false, offlineCached, generation: 1 })
+      const kinds = [...el.querySelectorAll('img')].map((img) => (img.classList.contains('person-portrait') ? 'portrait' : 'thumbnail'))
+      return { kinds, inits: init.mock.calls.length }
+    })
+    expect(images).toEqual([{ kinds: ['portrait', 'thumbnail'], inits: 1 }, { kinds: [], inits: 0 }])
   })
 
   it('saves only fields that differ from the edit baseline', async () => {

@@ -312,8 +312,8 @@ describe('saveNewFile', () => {
       doi: ' 10.1/x ',
       folderId: 'F-1',
     })
-    let marked = 0
-    const r = recorder({ markCreated: () => (marked += 1) }, input)
+    const marked: Array<{ people: boolean }> = []
+    const r = recorder({ markCreated: (changes) => marked.push(changes) }, input)
     await saveNewFile(r.deps)
     expect(r.requests.map((req) => `${req.method} ${req.url}`)).toEqual([
       'POST /api/processing-items',
@@ -332,7 +332,7 @@ describe('saveNewFile', () => {
     expect(body.target_folder_id).toBe('F-1')
     expect(body.author_text).toBe('')
     expect(r.requests[2].body).toEqual({ revision: 2, target_folder_id: 'F-1', person_ids: ['P1'], tag_ids: ['T1'] })
-    expect(marked).toBe(1)
+    expect(marked).toEqual([{ people: true }])
     expect(r.opened).toEqual(['W-PI-1'])
     expect(r.busy).toEqual([true, false])
   })
@@ -503,14 +503,15 @@ describe('saveNewFile', () => {
     await saveNewFile(busy.deps)
     expect(busy.status.at(-1)).toBe(PDF_UNCONFIRMED())
     expect(marked).toBe(2)
-    marked = 0
 
     // The import may have committed: cached Work lists must read again.
-    const dropped = recorder({ markCreated: () => (marked += 1) })
+    const droppedMarks: Array<{ people: boolean }> = []
+    const dropped = recorder({ markCreated: (changes) => droppedMarks.push(changes) },
+      draft({ roles: [{ person_id: 'P1', role_type: 'Author', credit_name: '' }] }))
     fakeQueue(dropped, (_method, url) => (url.endsWith('/import') ? Promise.reject(new Error('offline')) : null))
     await saveNewFile(dropped.deps)
     expect(dropped.status.at(-1)).toBe(PDF_UNCONFIRMED())
-    expect(marked).toBe(1)
+    expect(droppedMarks).toEqual([{ people: true }])
 
     const crashed = recorder()
     fakeQueue(crashed, (method) => (method === 'POST' ? Promise.resolve(json(500, { error: 'boom' })) : null))
