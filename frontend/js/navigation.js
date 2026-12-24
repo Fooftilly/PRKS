@@ -884,6 +884,10 @@
         prksIsRecognizedRoute: prksIsRecognizedRoute,
         prksValidateOriginRecord: prksValidateOriginRecord,
         prksRouteScrollElement: prksRouteScrollElement,
+        /** The tab's names that hold routes it visited (search text included): an account's removal clears them. */
+        prksNavigationStoredNames: function () {
+            return { keys: [PRKS_ROUTE_STATES_KEY] };
+        },
     };
 
     Object.keys(api).forEach(function (k) {

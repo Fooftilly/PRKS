@@ -194,7 +194,7 @@ export async function dismissAccountNotices(shown: readonly AccountNotice[]): Pr
 
 /** The part of `prksBrowserScope` that sign-out uses. */
 export interface BrowserScopeSignOut {
-  signOut?: () => Promise<unknown>
+  signOut?: (options?: { removeData?: boolean }) => Promise<unknown>
   authMode?: () => string | null
   resolve?: () => Promise<unknown>
   subscribe?: (listener: (event: { type?: string }) => void) => () => void
@@ -240,4 +240,124 @@ export async function signOutThisBrowser(): Promise<boolean> {
   const left = window.prksWorkspaceLeaveAll ? await window.prksWorkspaceLeaveAll(commit) : await commit()
   if (left) window.location.reload()
   return left
+}
+
+/** What a removal of this account's browser stores left: `kept` names what the browser may still hold. */
+export interface BrowserDataRemoval {
+  removed: boolean
+  kept: string[]
+}
+
+/**
+ * What this browser holds for the signed-in account that a removal deletes unsent, by identity and
+ * content: queued changes the server has not acknowledged and recovery copies of unsaved text. A queued
+ * change keeps its id when a later save merges into it, and a recovery copy keeps its id across edits, so
+ * each entry also names its content. Null where it could not be read: an unknown list is never an empty one.
+ */
+export interface UnsentWork {
+  changes: string[] | null
+  drafts: string[] | null
+}
+
+/** How a sign-out with removal ended. `changed`: unsent work appeared that the user did not see; nothing changed. */
+export type SignOutRemoval =
+  | { status: 'refused' }
+  | { status: 'changed'; unsent: UnsentWork }
+  | { status: 'done'; removal: BrowserDataRemoval }
+
+function removalOf(result: unknown): BrowserDataRemoval {
+  const removal = result && typeof result === 'object' ? (result as { removal?: unknown }).removal : null
+  if (removal && typeof removal === 'object') {
+    const r = removal as { removed?: unknown; kept?: unknown }
+    const kept = Array.isArray(r.kept) ? r.kept.filter((name): name is string => typeof name === 'string') : []
+    if (r.removed === true && kept.length === 0) return { removed: true, kept }
+    return { removed: false, kept }
+  }
+  return { removed: false, kept: [] }
+}
+
+/**
+ * True when everything unsent now was in `seen`. Where `seen` could not be read, the user agreed to delete
+ * the unknown only while it stays unknown: once readable, any unsent item is shown before it is deleted.
+ */
+export function unsentCovered(seen: UnsentWork, now: UnsentWork): boolean {
+  const covered = (before: string[] | null, after: string[] | null) =>
+    before === null
+      ? after === null || after.length === 0
+      : after !== null && after.every((id) => before.includes(id))
+  return covered(seen.changes, now.changes) && covered(seen.drafts, now.drafts)
+}
+
+/**
+ * Signs this browser out like `signOutThisBrowser`, then removes every store of the account from this
+ * browser. `seen` is the unsent work the user was shown (`readUnsentWork`). Once every tab agreed to
+ * leave, the unsent work is read again: work the user did not see ends the attempt with nothing changed.
+ * Reloads to the sign-in page once everything is removed; with a store kept, the page stays signed out.
+ */
+export async function signOutAndRemoveData(seen: UnsentWork): Promise<SignOutRemoval> {
+  const scope = browserScope()
+  if (!scope?.signOut) throw new PrksApiError(t('shell.signOut.failed'), 0, 'unavailable', null, true)
+  let outcome = { status: 'refused' } as SignOutRemoval
+  const commit = async () => {
+    const now = await readUnsentWork()
+    if (!unsentCovered(seen, now)) {
+      outcome = { status: 'changed', unsent: now }
+      return false
+    }
+    outcome = { status: 'done', removal: removalOf(await scope.signOut?.({ removeData: true })) }
+    return true
+  }
+  const left = window.prksWorkspaceLeaveAll ? await window.prksWorkspaceLeaveAll(commit) : await commit()
+  if (left && outcome.status === 'done' && outcome.removal.removed) window.location.reload()
+  return outcome
+}
+
+/** Unsent queue rows as op id and payload, or null when a row cannot be read. */
+function pendingIds(rows: unknown, prefix: string): string[] | null {
+  if (!Array.isArray(rows)) return null
+  const ids: string[] = []
+  for (const op of rows) {
+    const row = op && typeof op === 'object' ? (op as { status?: unknown; op_id?: unknown }) : null
+    if (row?.status === 'acknowledged') continue
+    if (typeof row?.op_id !== 'string') return null
+    ids.push(prefix + row.op_id + ':' + JSON.stringify((row as { payload?: unknown }).payload ?? null))
+  }
+  return ids
+}
+
+/** Queued changes, and changes kept for review after a restore: both exist only in this browser. */
+async function unsentChanges(): Promise<string[] | null> {
+  const store = window.prksSync?.store
+  if (!store?.listOperations || !store.listRestored) return null
+  try {
+    const [queued, restored] = await Promise.all([store.listOperations(), store.listRestored()])
+    const a = pendingIds(queued, '')
+    const b = pendingIds(restored, 'restored:')
+    return a && b ? [...a, ...b] : null
+  } catch {
+    return null
+  }
+}
+
+async function recoveryCopies(): Promise<string[] | null> {
+  const diagnostics = window.prksEditorRecovery?.diagnostics?.()
+  if (!diagnostics) return null
+  try {
+    const inventory = await diagnostics.inventory()
+    if (inventory.storage !== 'ok' || inventory.emergencyStorage !== 'ok') return null
+    return [
+      ...inventory.drafts.map((d) => ['draft', d.draftId, d.generation, d.bodyLength, d.updatedAt].join(':')),
+      ...inventory.unreadable.map((r, i) =>
+        r.snapshot !== null ? 'record:' + r.snapshot : ['record', r.draftId ?? String(i), r.updatedAt, r.bodyLength].join(':')),
+      ...inventory.emergency.map((e) => ['key', e.key, e.draftId, e.generation, e.bodyLength, e.at].join(':')),
+      ...inventory.unreadableEmergency.map((e) => ['raw', e.key, e.rawLength, e.raw].join(':')),
+    ]
+  } catch {
+    return null
+  }
+}
+
+export async function readUnsentWork(): Promise<UnsentWork> {
+  const [changes, drafts] = await Promise.all([unsentChanges(), recoveryCopies()])
+  return { changes, drafts }
 }

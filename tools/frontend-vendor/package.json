@@ -8,12 +8,12 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "citeproc": "2.4.63",
+    "citeproc": "2.5.0",
     "codemirror": "5.65.21",
     "dompurify": "3.5.1",
     "easymde": "2.21.0",
     "idb": "8.0.4",
-    "lucide": "1.86.0",
+    "lucide": "1.91.0",
     "swagger-ui-dist": "5.36.0"
   },
   "scarfSettings": {

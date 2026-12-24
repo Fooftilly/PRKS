@@ -1229,6 +1229,15 @@
         notifyNamed();
     }
 
+    /** The names this module stores under for scope `key`, for a removal of the scope's stores. */
+    function storedNames(key) {
+        return {
+            databases: [DB_NAME + ':' + key],
+            keys: [STORAGE_KEY + ':' + key, ACTIVE_KEY + ':' + key],
+            prefixes: [UNSAVED_KEY_PREFIX + ':' + key + ':'],
+        };
+    }
+
     function forgetLeftScope() {
         try {
             if (root.sessionStorage) root.sessionStorage.removeItem(LEFT_SCOPE_KEY);
@@ -1762,6 +1771,8 @@
         prksActiveNamedWorkspaceId: prksActiveNamedWorkspaceId,
         prksSetActiveNamedWorkspace: prksSetActiveNamedWorkspace,
         prksSubscribeNamedWorkspaces: prksSubscribeNamedWorkspaces,
+        /* Only for removing a retired scope's stores (`browser-scope.js`). */
+        prksWorkspaceStoredNames: storedNames,
         PRKS_WORKSPACE_PERSISTENCE_DEBOUNCE_MS: DEBOUNCE_MS,
     };
 

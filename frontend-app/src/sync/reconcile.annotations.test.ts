@@ -46,6 +46,18 @@ describe('PDF annotation ACKs', () => {
     expect(revived.annotations.map((row) => row.annotation_id)).toEqual(['A', 'B', 'C'])
   })
 
+  it('keeps the tombstone of an annotation id that names an Object.prototype member', () => {
+    const named = { items: [body('__proto__', 'x')], annotations: [{ annotation_id: '__proto__', revision: 2 }], known_absent: {} }
+    const deleted = applyAnnotationAck(named, { annotation_id: '__proto__', server_revision: 3, present: false })
+    expect(Object.keys(deleted.known_absent)).toEqual(['__proto__'])
+    expect(heldAnnotation(deleted, '__proto__')).toEqual({ revision: 3, present: false })
+    expect(heldAnnotation(set(), 'constructor')).toBeNull()
+    const stored = JSON.parse('{"__proto__": 3, "C": 7}') as Record<string, unknown>
+    const revived = applyAnnotationAck({ items: [], annotations: [], known_absent: stored },
+      { annotation_id: '__proto__', server_revision: 4, annotation: body('__proto__', 'y') })
+    expect(Object.keys(revived.known_absent)).toEqual(['C'])
+  })
+
   it('moves the set revision only over the next change it holds', () => {
     expect(annotationSetAfterAck(null, { annotation_id: 'A', server_revision: 1, canonical_annotation_set_revision: 9 })).toBe(9)
     expect(annotationSetAfterAck(4, { annotation_id: 'A', server_revision: 1, changed: true, canonical_annotation_set_revision: 5 })).toBe(5)
