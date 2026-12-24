@@ -3730,7 +3730,15 @@ function prksEnqueuePrivateNoteSave(family, editor) {
         String(session.ownerTabId) !== String(editor.ctx.tabId)) {
         return null;
     }
-    const content = editor.textarea && editor.textarea.isConnected ? String(editor.textarea.value) : String(session.text);
+    const field = editor.textarea && editor.textarea.isConnected ? editor.textarea : null;
+    const content = window.prksNoteSave.noteText(field ? field.value : session.text);
+    /* The field shows the text that is saved: later checks compare the two exactly. */
+    if (field && field.value !== content) {
+        const { selectionStart, selectionEnd } = field;
+        field.value = content;
+        field.setSelectionRange(selectionStart, selectionEnd);
+        editor.shownText = content;
+    }
     const token = window.prksNoteSave.beginSave(session, content);
     const savedGeneration = session.latestSaveEditGeneration;
     editor.dirty = false;

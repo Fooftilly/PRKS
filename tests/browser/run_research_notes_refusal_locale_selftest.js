@@ -13,6 +13,7 @@ globalThis.ResizeObserver = function () {
 };
 require(path.join(rootDir, 'frontend/js/i18n.js'));
 require(path.join(rootDir, 'frontend/js/i18n-english.js'));
+globalThis.prksNoteSave = require(path.join(rootDir, 'frontend/js/note-save.js'));
 require(path.join(rootDir, 'frontend/js/components/works.js'));
 
 let passed = 0;

@@ -13,6 +13,7 @@ const { pushCacheHook, unhookCache } = require('./lib/cache_faults.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/work-source-state.js');
+globalThis.prksNoteSave = require('../../frontend/js/note-save.js');
 require('../../frontend/js/work-notes-state.js');
 require('../../frontend/js/work-metadata-state.js');
 
