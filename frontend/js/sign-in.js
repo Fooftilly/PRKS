@@ -869,7 +869,10 @@
     if (root.document && root.prksBrowserScope) {
         const doc = root.document;
         const begin = function () {
-            startSignIn(root.prksBrowserScope, doc, function () { root.location.reload(); });
+            const scope = root.prksBrowserScope;
+            startSignIn(scope, doc, function () {
+                scope.confirmSession().then(function () { root.location.reload(); });
+            });
         };
         if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', begin);
         else begin();

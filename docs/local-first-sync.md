@@ -107,9 +107,16 @@ The coordinator names no family: adding one is a registration.
   service worker's page bindings, shared by every account in this browser),
   and the feature probe. At page load, before sign-in, the probe
   (`prksIndexedDBUsable`) opens an empty `prks-feature-probe` and deletes
-  it at once; nothing reads it. Named workspaces are outside this
-  subsystem: they have their own fixed-name `prks-workspaces-v1`
-  (`workspace-persistence.js`).
+  it at once; nothing reads it. Workspace layouts are outside this
+  subsystem (`workspace-persistence.js`) but follow the same scope: the
+  autosave `prks.workspace.v1:<scope>`, its link
+  `prks.workspace.active.v1:<scope>`, the closed-page changes
+  `prks.workspace.unsaved.v1:<scope>:<page>:<n>`, the named workspaces in
+  `prks-workspaces-v1:<scope>` and the channel `prks-workspaces:<scope>`.
+  At load the module names them from the last confirmed scope
+  (`prks.scope.v1`, a copy of the record's scope key that changes only
+  when a record write succeeds), and writes nothing until the session read confirms
+  that scope; another account or no session drops the restored layout.
 - **Managed PDFs per tab.** Each page tells the service worker which scope
   it is bound to (`prks-scope-bind`); the worker keeps one binding per
   client in `prks-browser-scope-v1` and serves or stores a page's PDFs only
@@ -412,6 +419,15 @@ the user to resolve instead. Self-dependency, duplicates, and non-UUID entries
 are `INVALID_ENVELOPE`. There is still no batch endpoint; one HTTP request is one
 operation. Hashes cover the normalized immutable semantic envelope, with sorted
 JSON keys and UTC timestamps.
+
+The dispatcher refuses a body it cannot take before any envelope exists, with
+400 and `code: "invalid_request"`. Its `error` says whether a retry can help:
+
+- `invalid_json`: PRKS read the body and cannot store it (a lone surrogate).
+  The answer is final. The coordinator settles the operation as
+  `INVALID_ENVELOPE` and the queue goes on.
+- Any other reason, such as `request_read_failed`: the operation stays pending
+  under its original ID and is retried.
 
 `base_revision` is structurally either a nonnegative safe integer or null, and
 **which one is legal is the family's decision**. A Work-Tag edit requires a
@@ -1451,6 +1467,12 @@ the user's own C then arrives stale — while the screen said C the whole time.
 only a NEVER SENT row may be rewritten, and editing back to the acknowledged
 identity leaves no intent at all. A row that has been attempted might already be
 ledgered, so it stays immutable and the save refuses with `scope_busy`.
+
+`saveWorkNote()` replaces each lone surrogate with U+FFFD before it queues the
+text, because the server refuses one. `saveFolderPrivateNoteDurably()` does the
+same for Folder Reminders. A refused note is a conflict like any
+other: a newer edit waits in its editor until the user discards the refused note
+in Diagnostics, because another pane may hold the refused text.
 
 `scope_busy` refuses the write; it does not record the newer intent anywhere.
 The editor that asked keeps it. A whole-document note must not turn the refusal

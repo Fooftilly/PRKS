@@ -970,6 +970,12 @@ would otherwise fail the command that saved it. The full text stays in
   never an edit in place, so the dictionary's rules name identifies the
   rules (§8.6). A database image without the named file fails the
   dictionary's first use loudly instead of folding with other rules.
+- **Limits.** A query holds at most 500 characters and 100 tokens, and
+  punctuation splits one token into at most 50 pieces. Past a limit,
+  `GET /api/search` answers `400` (`QUERY_TOO_LONG` or
+  `QUERY_TOO_COMPLEX`). PostgreSQL matches the pieces of a token as one
+  phrase, one stack level for each piece, and ranking weighs every found
+  Work against every token.
 - **Python only splits the query.** It splits on whitespace, `-` and `_`,
   drops empty pieces, and does nothing else: no `.lower()`, no NFC, no
   `\w` filter (Python's `\w` does not match combining marks, so filtering
@@ -1606,6 +1612,17 @@ account's queued intents or recovered drafts to another. Recommendation:
   them. A page binds its scope when its recovery runtime is created and keeps
   it for its life; without a confirmed scope recovery stores nothing (fail
   closed). On sign-out, expiry or an account switch, nothing is deleted.
+- **Workspace layouts** (`prks.workspace.v1:<scope>` and the other autosave
+  keys, `prks-workspaces-v1:<scope>`, channel `prks-workspaces:<scope>`): per
+  scope like recovery. The layout is restored while the page loads, before
+  the session read answers, so the name uses the last confirmed scope that
+  `browser-scope.js` copies to `localStorage` (`prksLastConfirmedScopeKey()`).
+  A page without one restores and stores nothing until it binds a scope.
+  Until the session read confirms the scope, a page writes nothing and opens
+  no database. A page that restored another account's layouts reloads once
+  it binds, and the reload in that tab does not restore that account again.
+  A retired scope stops every read and write (`workspace-persistence.js`,
+  DESIGN.md "Workspace persistence").
 - **Pre-0.8 data in the browser.** Pre-1.0 PRKS keeps no compatibility with
   unscoped browser data (#629): the 0.8 client never
   reads `prks-local-v1`, `prks-offline-v1`, `prks-pdf-v1` or

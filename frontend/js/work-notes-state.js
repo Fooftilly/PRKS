@@ -365,7 +365,8 @@
             const notes = ctx.getResource && ctx.getResource('workNotes');
             const mounted = !!(notes && notes.editor && String(notes.workId) === String(workId));
             if (mounted && (notes.drafting || notes.pendingSave ||
-                typeof notes.editor.value !== 'function' || notes.editor.value() !== shown ||
+                typeof notes.editor.value !== 'function' ||
+                root.prksNoteSave.noteText(notes.editor.value()) !== root.prksNoteSave.noteText(shown) ||
                 typeof root.prksResearchNotesApplyText !== 'function')) return null;
             /* Last, because it retires the tab's clean session for the old
              * text: a remount must not bring that text back over the body. */
@@ -506,7 +507,7 @@
         const notes = ctx.getResource && ctx.getResource('workNotes');
         return !!(notes && notes.editor && typeof notes.editor.value === 'function' &&
             String(notes.workId) === String(op.entity_id) && !notes.drafting && !notes.pendingSave &&
-            notes.editor.value() === noteText(op));
+            root.prksNoteSave.noteText(notes.editor.value()) === noteText(op));
     }
 
     const syncBoundOwners = new WeakSet();

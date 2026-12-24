@@ -1507,6 +1507,7 @@ export interface MessageParams {
   'performance.loading': never
   'performance.minutes': { n: string | number }
   'performance.noRequests': never
+  'performance.ownerOnly': never
   'performance.refreshing': never
   'performance.reset': never
   'performance.resetError': never
@@ -2166,6 +2167,8 @@ export interface MessageParams {
   'search.title.queryAuthorPublisher': { author: string | number; publisher: string | number; q: string | number }
   'search.title.queryPublisher': { publisher: string | number; q: string | number }
   'search.title.tag': { tag: string | number }
+  'search.tooComplex': never
+  'search.tooLong': never
   'search.tryAll': { q: string | number }
   'search.unsavable': never
   'settings.account.again': never
@@ -2985,6 +2988,7 @@ export interface MessageParams {
   'sync.refusal.ambiguousConcept': never
   'sync.refusal.argumentCycle': never
   'sync.refusal.argumentInUse': never
+  'sync.refusal.argumentSourceVersionRequired': never
   'sync.refusal.argumentTargeted': never
   'sync.refusal.concept.parentNotFound': never
   'sync.refusal.conceptCycle': never
