@@ -1,5 +1,5 @@
 <script setup lang="ts">
-type Variant = 'secondary'
+type Variant = 'secondary' | 'ghost'
 
 withDefaults(
   defineProps<{
@@ -25,7 +25,7 @@ function onClick(event: MouseEvent): void {
   <button
     type="button"
     class="prks-btn"
-    :class="{ 'prks-btn--secondary': variant === 'secondary' }"
+    :class="variant === 'ghost' ? 'prks-btn--ghost' : 'prks-btn--secondary'"
     :aria-expanded="expanded ? 'true' : 'false'"
     :aria-controls="controls || undefined"
     @click="onClick"

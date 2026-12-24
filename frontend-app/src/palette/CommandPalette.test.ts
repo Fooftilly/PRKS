@@ -418,6 +418,24 @@ describe('command palette dialog with the real engine', () => {
     expect(document.activeElement).toBe(input)
   })
 
+  it('leaves navigation, acceptance and cancellation to the composing input method', async () => {
+    await openFrom(launcher())
+    const input = document.getElementById('prks-command-palette-input')!
+    for (const key of ['ArrowDown', 'Enter', 'Escape']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, isComposing: true })
+      input.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    await settleFocus()
+    expect(window.prksCommandPaletteView?.().activeIndex).toBe(0)
+    expect(engine.prksCommandPaletteIsOpen?.()).toBe(true)
+    expect(document.activeElement).toBe(input)
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    await settleFocus()
+    expect(window.prksCommandPaletteView?.().activeIndex).toBe(1)
+  })
+
   it('Escape on the input closes through the engine and restores the opener', async () => {
     const opener = launcher()
     await openFrom(opener)

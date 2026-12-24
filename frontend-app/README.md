@@ -64,7 +64,7 @@ npm run build-storybook   # catalog only; gitignored storybook-static/
 | `src/components/PrksState.vue` | `.prks-state` for `loading` and `error` (`role="status"`, optional retry slot) and `empty` (no live role) |
 | `src/components/PrksStatusText.vue` | `.prks-settings-hint`, polite live region unless `live` is false |
 | `src/components/PrksSectionHeader.vue` | Settings `h5.prks-settings-section__title` |
-| `src/components/PrksDisclosureButton.vue` | Secondary button that owns `aria-expanded` / optional `aria-controls` |
+| `src/components/PrksDisclosureButton.vue` | Secondary (default) or ghost button that owns `aria-expanded` / optional `aria-controls` |
 | `src/components/PrksResearchRow.vue` | `.prks-list-row.prks-research-row` anchor with title/kind/meta |
 | `src/components/PrksResearchSectionHead.vue` | Research-entity section title, count, optional Edit |
 | `src/components/PrksScopeLine.vue` | `.prks-scope-line` collection counts |

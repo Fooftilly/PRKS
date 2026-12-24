@@ -52,6 +52,7 @@ interface PrksClassicGlobals {
   }
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
@@ -147,7 +148,6 @@ interface PrksClassicGlobals {
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   prksReindexPdfText?: () => Promise<Record<string, unknown>>
-  prksLinearizeExistingPdfs?: (unlinearizedOnly?: boolean) => Promise<Record<string, unknown>>
   prksRequestCoordinatorSnapshot?: () => {
     counts?: Record<string, unknown>
     current?: Record<string, unknown>

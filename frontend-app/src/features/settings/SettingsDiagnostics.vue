@@ -45,16 +45,19 @@ async function clearCache(): Promise<void> {
     </div>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-offline-heading">
-    <PrksSectionHeader id="prks-settings-offline-heading">
-      {{ t('settings.diagnostics.offline.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
-    </PrksSectionHeader>
-    <p class="prks-settings-hint">{{ t('settings.diagnostics.offline.hint') }}</p>
+    <div class="prks-sync-heading">
+      <PrksSectionHeader id="prks-settings-offline-heading" tabindex="-1">
+        {{ t('settings.diagnostics.offline.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.thisDevice') }}</span>
+      </PrksSectionHeader>
+      <PrksButton id="prks-offline-cache-refresh-btn" icon="refresh-cw"
+        :compact-label="t('settings.diagnostics.offline.refresh')" @click="refreshCache" />
+    </div>
     <!-- v-once: the classic offline reader writes this node and inserts the sync list beside it. -->
     <div v-once>
       <p id="prks-offline-cache-summary" class="prks-settings-hint" aria-live="polite">{{ t('settings.diagnostics.offline.loading') }}</p>
     </div>
+    <p class="prks-settings-hint">{{ t('settings.diagnostics.offline.hint') }}</p>
     <div class="prks-backup-restore-row">
-      <PrksButton id="prks-offline-cache-refresh-btn" @click="refreshCache">{{ t('settings.diagnostics.offline.refresh') }}</PrksButton>
       <PrksButton id="prks-offline-cache-clear-btn" :busy="clearing" :busy-label="t('settings.diagnostics.offline.clearing')" @click="clearCache">
         {{ t('settings.diagnostics.offline.clear') }}
       </PrksButton>

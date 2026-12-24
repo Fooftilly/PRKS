@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openSyncDiagnostics } from '../settings/open-sync-diagnostics'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -40,11 +41,6 @@ const lines = computed(() =>
 
 const more = computed(() => Math.max(0, refused.value.length - SHOWN))
 
-function openDiagnostics(): void {
-  window.openModal?.('settings-modal')
-  const diag = document.querySelector('[data-prks-settings-category="diagnostics"]')
-  if (diag instanceof HTMLElement) diag.click()
-}
 
 onMounted(() => {
   const sync = window.prksSync
@@ -75,7 +71,7 @@ onBeforeUnmount(() => {
       <PrksInlineMessage v-if="more" tone="error">
         {{ t('components.refusedChanges.more', { count: more }) }}
       </PrksInlineMessage>
-      <PrksButton size="sm" data-prks-role="refused-changes-review" @click="openDiagnostics">
+      <PrksButton size="sm" data-prks-role="refused-changes-review" @click="openSyncDiagnostics">
         {{ t('components.refusedChanges.review') }}
       </PrksButton>
     </template>

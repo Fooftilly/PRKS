@@ -1481,11 +1481,11 @@ class OfflineFoundationTests(unittest.TestCase):
         )
         self.assertEqual(page.locator('[data-prks-missing-feature="indexeddb"]').count(), 0)
 
-        summary = _diagnostics_summary(page, "Unsynchronized changes:")
+        summary = _diagnostics_summary(page, "Unsynced:")
         self.assertIn("The offline cache is unavailable.", summary)
         self.assertNotIn("IndexedDB", summary)
         self.assertNotIn("cannot be saved", summary)
-        self.assertRegex(summary, r"Unsynchronized changes: [1-9]")
+        self.assertRegex(summary, r"Unsynced: [1-9]")
 
     def test_feature_notices_keep_the_ribbon_controls_in_a_narrow_main_column(self):
         """Both notices leave search and New File usable beside the sidebar and Details."""

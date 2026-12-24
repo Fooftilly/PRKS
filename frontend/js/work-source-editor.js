@@ -105,14 +105,16 @@
 
     function sourceConflictDescriptor(op) {
         const result = op.server_result || {};
-        let text;
+        let text, comparison;
         if (result.code === 'SOURCE_REVISION_CONFLICT' || result.code === 'FUTURE_REVISION') {
             /* ONE question: which video should this file be? Never separate
              * questions about `provider` and `provider_id` -- nobody chose
              * those, they were derived from this very URL. */
-            text = T('sync.sourceEditor.differs', {
+            comparison = {
+                field: T('work.meta.videoSource'),
                 local: preview(op.payload.source.url), server: preview(result.current_preview),
-            });
+            };
+            text = T('sync.sourceEditor.differs', comparison);
         } else if (result.code === 'ENTITY_NOT_FOUND') {
             text = T('sync.sourceEditor.notFound');
         } else if (result.code === 'UNSUPPORTED_SOURCE_TRANSITION') {
@@ -126,7 +128,8 @@
             Number.isSafeInteger(result.current_revision);
         const actions = [{ label: reappliable ? T('sync.sourceEditor.useServer') : T('sync.sourceEditor.discard'), apply: false }];
         if (reappliable) actions.push({ label: T('sync.sourceEditor.apply'), apply: true });
-        return { opId: op.op_id, field: 'source_url', group: 'source', text: text, actions: actions };
+        return { opId: op.op_id, field: 'source_url', group: 'source', text: text, actions: actions,
+            comparison: reappliable ? comparison : undefined };
     }
 
     function conflictRow(ctx, state, op) {

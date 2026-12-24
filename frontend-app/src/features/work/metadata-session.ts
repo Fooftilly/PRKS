@@ -28,6 +28,14 @@ export interface WorkMetadataConflict {
   readonly group: string
   readonly text: string
   readonly actions: readonly WorkMetadataConflictAction[]
+  /** Only for two-way decisions. Byte-limited fields carry bounded previews. */
+  readonly comparison?: {
+    readonly field: string
+    readonly local: string
+    readonly server: string
+    readonly localSize?: string
+    readonly serverSize?: string
+  }
 }
 
 export interface WorkMetadataFieldChrome {

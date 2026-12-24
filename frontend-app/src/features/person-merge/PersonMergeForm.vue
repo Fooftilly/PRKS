@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { refreshProjects } from '../projects/records'
-import { projectHref } from '../projects/view'
+import { projectHref } from '../../routing/route-model'
 /**
  * Merge this Person into another (#807). ModalHost renders it as the body of
  * the `#person-merge-modal` ModalDialog; the Person profile's `Merge into…`
@@ -12,7 +12,9 @@ import { projectHref } from '../projects/view'
  */
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
+import { useMergeError } from '../merge-review/useMergeError'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -29,6 +31,7 @@ import { setFieldValue, fieldValue } from '../create-forms/dom'
 import { useInlineCombobox } from '../create-forms/new-file/combobox'
 import { nameFilterKey } from '../name-filter'
 import {
+  fieldLabel,
   mergeRefusalMessage,
   mergeSummary,
   personDetail,
@@ -63,7 +66,7 @@ function runtime(): MergeWindow {
 const source = ref<{ id: string, name: string } | null>(null)
 const people = ref<PersonMergeRow[]>([])
 const preview = ref<PersonMergePreview | null>(null)
-const error = ref('')
+const error = useMergeError(useTemplateRef<HTMLElement>('errorMessage'))
 const notice = ref('')
 /** The Research Project whose link notes refused the merge, while its error shows. */
 const blockingProject = ref<{ id: string, owner: PersonMergeOpener | null } | null>(null)
@@ -153,12 +156,32 @@ function pickTarget(row: TargetOption): void {
   void loadPreview(row.key)
 }
 
+async function changeTarget(): Promise<void> {
+  if (busy.value || !preview.value) return
+  clearPreview()
+  error.value = ''
+  notice.value = ''
+  setFieldValue(SEARCH_ID, '')
+  const mine = request
+  await nextTick()
+  if (mine === request && !openerMovedOn()) document.getElementById(SEARCH_ID)?.focus()
+}
+
 function onSearchInput(): void {
   if (busy.value) return
   clearPreview()
   error.value = ''
   notice.value = ''
   renderTargets()
+}
+
+function pairRow(person: PersonMergePreview['source']): { title: string, detail: string } {
+  const aliases = person.aliases ? t('personMerge.aliases', { aliases: person.aliases }) : ''
+  const sameName = preview.value?.source.name === preview.value?.target.name
+  return {
+    title: person.name || person.id,
+    detail: [aliases, sameName && person.name ? person.id : ''].filter(Boolean).join(' · '),
+  }
 }
 
 const summary = () => (preview.value ? mergeSummary(preview.value) : [])
@@ -320,11 +343,11 @@ defineExpose({ openFor, prepare, loadPreview })
 
 <template>
   <div class="form-pane prks-work-merge">
-    <I18nText tag="p" class="modal-helper" :keypath="preview ? 'personMerge.intro' : 'personMerge.pickSource'">
-      <template #person><strong>{{ source?.name || preview?.source.name || t('personMerge.thisPerson') }}</strong></template>
+    <I18nText v-if="!preview" tag="p" class="modal-helper" keypath="personMerge.pickSource">
+      <template #person><strong>{{ source?.name || t('personMerge.thisPerson') }}</strong></template>
     </I18nText>
-    <label for="person-merge-target-search">{{ t('personMerge.keep') }}</label>
-    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+    <label v-show="!preview" for="person-merge-target-search">{{ t('personMerge.keep') }}</label>
+    <div v-show="!preview" class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
         <input
@@ -367,18 +390,19 @@ defineExpose({ openFor, prepare, loadPreview })
     <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
 
     <template v-if="preview">
-      <dl class="prks-work-merge__pair" data-prks-role="person-merge-pair">
-        <dt>{{ t('personMerge.goesAway') }}</dt>
-        <dd data-merge-side="source">
-          <span class="prks-work-merge__label">{{ preview.source.name || preview.source.id }}</span>
-          <span v-if="preview.source.aliases" class="prks-work-merge__detail">{{ t('personMerge.aliases', { aliases: preview.source.aliases }) }}</span>
-        </dd>
-        <dt>{{ t('personMerge.kept') }}</dt>
-        <dd data-merge-side="target">
-          <span class="prks-work-merge__label">{{ preview.target.name || preview.target.id }}</span>
-          <span v-if="preview.target.aliases" class="prks-work-merge__detail">{{ t('personMerge.aliases', { aliases: preview.target.aliases }) }}</span>
-        </dd>
-      </dl>
+      <MergeReviewPair
+        data-prks-role="person-merge-pair"
+        :search-id="SEARCH_ID"
+        :target="pairRow(preview.target)"
+        :source="pairRow(preview.source)"
+        :busy="busy"
+        @change="changeTarget"
+      />
+      <div v-for="entry in preview.fields.dropped" :key="entry.field" class="merge-value-review" :data-merge-field="entry.field">
+        <strong>{{ fieldLabel(entry.field) }}</strong>
+        <div><span>{{ t('personMerge.keptValue') }}</span>{{ entry.kept }}</div>
+        <div><span>{{ t('personMerge.droppedValue') }}</span>{{ entry.value }}</div>
+      </div>
       <ul class="prks-work-merge__summary" data-prks-role="person-merge-summary">
         <li v-for="line in summary()" :key="line">{{ line }}</li>
       </ul>
@@ -386,6 +410,8 @@ defineExpose({ openFor, prepare, loadPreview })
 
     <p
       id="person-merge-error"
+      ref="errorMessage"
+      tabindex="-1"
       class="folder-field-error"
       :class="{ hidden: !error }"
       role="alert"
@@ -397,15 +423,16 @@ defineExpose({ openFor, prepare, loadPreview })
       data-prks-role="person-merge-open-project"
       @click="openBlockingProject"
     >{{ t('personMerge.openProject') }}</PrksButton>
-    <PrksButton
-      v-show="preview"
-      id="person-merge-confirm-btn"
-      variant="danger"
-      :busy="busy"
-      :busy-label="t('personMerge.merging')"
-      :disabled="!preview"
-      @click="onMerge"
-    >{{ t('personMerge.merge') }}</PrksButton>
+    <div v-show="preview" class="merge-review-actions">
+      <PrksButton
+        id="person-merge-confirm-btn"
+        variant="danger"
+        :busy="busy"
+        :busy-label="t('personMerge.merging')"
+        :disabled="!preview"
+        @click="onMerge"
+      >{{ t('personMerge.merge') }}</PrksButton>
+    </div>
   </div>
 </template>
 

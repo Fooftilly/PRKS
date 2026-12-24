@@ -1,3 +1,4 @@
+import { projectHref } from '../../routing/route-model'
 import { nameFilterKey, nameRank } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
@@ -66,13 +67,17 @@ export function linkRoleLabel(role: LinkRole): string {
   return t(LINK_ROLE_LABEL[role])
 }
 
+export function evidenceLabel(role: LinkRole): string {
+  if (role === 'supports') return t('projects.question.supporting')
+  if (role === 'contrary') return t('projects.question.contrary')
+  if (role === 'answer') return t('projects.question.answers')
+  return t('projects.question.related')
+}
+
 export function targetTypeLabel(type: LinkTargetType): string {
   return t(TARGET_TYPE_LABEL[type])
 }
 
-export function projectHref(projectId: string): string {
-  return `#/projects/${encodeURIComponent(projectId)}`
-}
 
 const TARGET_ROUTES: Record<Exclude<LinkTargetType, 'question' | 'passage'>, string> = {
   work: 'works',
@@ -91,18 +96,22 @@ export function linkLabel(link: Pick<ProjectLink, 'target'>): string {
 export function matchesProjectLink(link: ProjectLink, query: string): boolean {
   const needle = nameFilterKey(query.trim())
   if (!needle) return true
+  return projectLinkFields(link).some(value => value && nameFilterKey(value).includes(needle))
+}
+
+export function projectLinkFields(link: ProjectLink) {
   const passage = link.target.passage
   return [
     linkLabel(link), targetTypeLabel(link.target.type), link.locator, link.note,
     link.target.project_title, passage?.work_title, passage?.quote, passage?.page_label_start, passage?.page_label_end,
     passage && pageReference(passage),
-  ].some(value => value && nameFilterKey(value).includes(needle))
+  ] as const
 }
 
 /** Where a link's target opens. A linked question opens its Project. */
 export function linkTargetHref(link: Pick<ProjectLink, 'target'>): string {
   const { type, id, project_id: projectId } = link.target
-  if (type === 'question') return projectId ? projectHref(projectId) : ''
+  if (type === 'question') return projectId ? projectHref(projectId, { kind: 'question', id }) : ''
   if (type === 'passage') {
     const workId = link.target.passage?.work_id
     return workId ? `#/works/${encodeURIComponent(workId)}` : ''
@@ -215,9 +224,17 @@ export function movedOrder(siblings: readonly string[], id: string, step: -1 | 1
 type Fields = Record<string, unknown>
 
 /** The fields of `draft` that differ from the copy the editor opened on, and the `kept` fields of a recovered draft. */
-export function changedFields<T extends Fields>(draft: T, opened: T, kept: readonly string[] = []): Partial<T> {
+export function changedFields<T extends Fields>(
+  draft: T,
+  opened: T,
+  kept: readonly string[] = [],
+  keepSaved: Readonly<Record<string, boolean>> = {},
+): Partial<T> {
   const changed: Partial<T> = {}
   for (const key of Object.keys(opened) as (keyof T & string)[]) {
+    // Only the explicit Save passes this selection. Recovery and leave guards
+    // still own the entire draft until the save succeeds or the user cancels.
+    if (keepSaved[key]) continue
     if (draft[key] !== opened[key] || kept.includes(key)) changed[key] = draft[key]
   }
   return changed

@@ -366,6 +366,10 @@
         if (ctx && typeof ctx.isCurrent === 'function' && typeof generation === 'number' && !ctx.isCurrent(generation)) return null;
         if (!route || !prksIsRecognizedRoute(route)) return null;
 
+        // A saved offset must not override an explicit link or question jump
+        // on the next animation frame. Plain project URLs still restore.
+        if (route.name === 'project-detail' && route.params.destination) return null;
+
         const key = route.canonicalHash;
         let saved = null;
         if (ctx && ctx.navigation && ctx.navigation.routeStates && typeof ctx.navigation.routeStates.get === 'function') {

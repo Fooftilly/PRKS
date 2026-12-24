@@ -234,6 +234,10 @@ export interface MessageParams {
   'common.filterAll': never
   'common.kind.concept': never
   'common.kind.position': never
+  'common.mergeReview.change': never
+  'common.mergeReview.kept': never
+  'common.mergeReview.removed': never
+  'common.mergeReview.title': never
   'common.noResults': never
   'common.noTags': never
   'common.noneYet': never
@@ -1606,6 +1610,7 @@ export interface MessageParams {
   'personGroups.save.saveFailed': never
   'personGroups.save.scopeBusy': never
   'personMerge.aliases': { aliases: string | number }
+  'personMerge.droppedValue': never
   'personMerge.field.about': never
   'personMerge.field.birthDate': never
   'personMerge.field.deathDate': never
@@ -1616,10 +1621,8 @@ export interface MessageParams {
   'personMerge.field.linkStanford': never
   'personMerge.field.linkWikipedia': never
   'personMerge.field.linksOther': never
-  'personMerge.goesAway': never
-  'personMerge.intro': { person: string | number }
   'personMerge.keep': never
-  'personMerge.kept': never
+  'personMerge.keptValue': never
   'personMerge.listFailed': never
   'personMerge.loadFailed': never
   'personMerge.merge': never
@@ -1642,7 +1645,6 @@ export interface MessageParams {
   'personMerge.summary.aliases': { aliases: string | number }
   'personMerge.summary.credits': { count: number }
   'personMerge.summary.drafts': { count: number; target: string | number }
-  'personMerge.summary.dropped': { field: string | number; kept: string | number; target: string | number; value: string | number }
   'personMerge.summary.filled': { field: string | number; target: string | number; value: string | number }
   'personMerge.summary.groups': { groups: string | number }
   'personMerge.summary.links': { source: string | number; target: string | number }
@@ -1866,7 +1868,12 @@ export interface MessageParams {
   'projects.detail.state': never
   'projects.detail.title': never
   'projects.edit.clearedElsewhere': never
-  'projects.edit.savedElsewhere': { value: string | number }
+  'projects.edit.draft': never
+  'projects.edit.keepOnSave': never
+  'projects.edit.saved': never
+  'projects.edit.savedElsewhere': never
+  'projects.edit.showLess': never
+  'projects.edit.showMore': never
   'projects.edit.textRequired': never
   'projects.error.create': never
   'projects.error.delete': never
@@ -1874,6 +1881,14 @@ export interface MessageParams {
   'projects.error.refresh': never
   'projects.error.save': never
   'projects.error.unavailable': never
+  'projects.find.back': never
+  'projects.find.count': { count: number }
+  'projects.find.more': never
+  'projects.find.next': never
+  'projects.find.open': never
+  'projects.find.placeholder': never
+  'projects.find.position': { count: string | number; index: string | number }
+  'projects.find.previous': never
   'projects.index.create': never
   'projects.index.empty': never
   'projects.index.emptyHint': never
@@ -1944,6 +1959,7 @@ export interface MessageParams {
   'projects.recovered.resume': never
   'projects.recovered.tailMissing': never
   'projects.recovered.title': never
+  'projects.references.missing': never
   'projects.references.title': never
   'projects.refused.apply': never
   'projects.refused.title': never
@@ -2264,6 +2280,7 @@ export interface MessageParams {
   'settings.export.bibtex.hint': never
   'settings.export.bibtex.readFailed': never
   'settings.export.bibtex.reset': never
+  'settings.export.bibtex.resetShort': never
   'settings.export.bibtex.saveFailed': never
   'settings.export.bibtexSummary': { on: string | number; total: string | number }
   'settings.export.imported.confirmLabel': never
@@ -2275,6 +2292,7 @@ export interface MessageParams {
   'settings.export.imported.done': { title: string | number }
   'settings.export.imported.editor': never
   'settings.export.imported.fileLabel': never
+  'settings.export.imported.help': never
   'settings.export.imported.hint': { editor: string | number; repository: string | number }
   'settings.export.imported.import': never
   'settings.export.imported.importing': never
@@ -2282,6 +2300,7 @@ export interface MessageParams {
   'settings.export.imported.listFailed': never
   'settings.export.imported.notStored': { file: string | number }
   'settings.export.imported.notUtf8': never
+  'settings.export.imported.reload': never
   'settings.export.imported.repository': never
   'settings.export.imported.retry': never
   'settings.export.imported.tooLarge': never
@@ -2320,25 +2339,16 @@ export interface MessageParams {
   'settings.language.legend': never
   'settings.language.systemDefault': { language: string | number }
   'settings.maintenance.intro': never
-  'settings.maintenance.linearize.action': never
-  'settings.maintenance.linearize.busy': never
-  'settings.maintenance.linearize.done': { already: string | number; changed: string | number; failed: string | number; processed: string | number; skipped: string | number }
-  'settings.maintenance.linearize.error': never
   'settings.maintenance.linearize.heading': never
   'settings.maintenance.linearize.hint': never
   'settings.maintenance.linearize.unavailable': never
   'settings.maintenance.textIndex.action': never
   'settings.maintenance.textIndex.busy': never
-  'settings.maintenance.textIndex.current': { count: string | number }
-  'settings.maintenance.textIndex.done': { count: number }
-  'settings.maintenance.textIndex.doneWithParts': { count: number; parts: string | number }
-  'settings.maintenance.textIndex.empty': { count: string | number }
   'settings.maintenance.textIndex.error': never
-  'settings.maintenance.textIndex.failed': { count: string | number }
   'settings.maintenance.textIndex.heading': never
   'settings.maintenance.textIndex.hint': never
-  'settings.maintenance.textIndex.orphans': { count: number }
-  'settings.maintenance.textIndex.rebuilt': { count: string | number }
+  'settings.maintenance.textIndex.pending': never
+  'settings.maintenance.textIndex.queued': never
   'settings.maintenance.textIndex.unavailable': never
   'settings.maintenance.title': never
   'settings.members.accountDisabled': never
@@ -2407,6 +2417,7 @@ export interface MessageParams {
   'settings.offlineCache.summary': { items: string | number; pdfs: string | number; storage: string | number }
   'settings.offlineCache.unavailable': never
   'settings.offlineCache.unsynchronized': { conflicts: string | number; pending: string | number; syncing: string | number; total: string | number }
+  'settings.offlineCache.unsynchronizedFailed': never
   'settings.passkeys.add': never
   'settings.passkeys.addLost': never
   'settings.passkeys.added': { name: string | number }
@@ -2849,15 +2860,21 @@ export interface MessageParams {
   'sync.metadataEditor.badValue': never
   'sync.metadataEditor.busy': never
   'sync.metadataEditor.bytes': { count: number }
+  'sync.metadataEditor.comparison': { field: string | number }
   'sync.metadataEditor.conflict': never
+  'sync.metadataEditor.deviceLabel': never
   'sync.metadataEditor.differs': { field: string | number; local: string | number; server: string | number }
   'sync.metadataEditor.differsSized': { field: string | number; local: string | number; localSize: string | number; server: string | number; serverSize: string | number }
   'sync.metadataEditor.discardMine': never
+  'sync.metadataEditor.emptyValue': never
   'sync.metadataEditor.failedBib': never
   'sync.metadataEditor.failedIdentity': never
   'sync.metadataEditor.failedStatus': never
+  'sync.metadataEditor.nextConflict': { count: string | number }
   'sync.metadataEditor.notFound': never
+  'sync.metadataEditor.previewLabel': never
   'sync.metadataEditor.protocol': { code: string | number; field: string | number }
+  'sync.metadataEditor.serverLabel': never
   'sync.metadataEditor.stillSyncing': never
   'sync.metadataEditor.tooLong': { field: string | number; limit: string | number; size: string | number }
   'sync.metadataEditor.tooLongAbstract': never
@@ -3010,6 +3027,21 @@ export interface MessageParams {
   'sync.restored.discard': never
   'sync.restored.discardMessage': never
   'sync.restored.heading': { count: number }
+  'sync.review.apply': never
+  'sync.review.applyMessage': { field: string | number; id: string | number }
+  'sync.review.applyTitle': never
+  'sync.review.device': never
+  'sync.review.empty': never
+  'sync.review.failed': never
+  'sync.review.fileMerged': never
+  'sync.review.keep': never
+  'sync.review.keepMessage': { field: string | number; id: string | number }
+  'sync.review.keepTitle': never
+  'sync.review.keptFile': { id: string | number }
+  'sync.review.keptPerson': { id: string | number }
+  'sync.review.manual': never
+  'sync.review.personMerged': never
+  'sync.review.server': never
   'sync.roleEditor.conflict': never
   'sync.roleEditor.link': never
   'sync.roleEditor.unavailable': never
@@ -3243,6 +3275,7 @@ export interface MessageParams {
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
   'work.notes.argument': never
+  'work.notes.closeFind': never
   'work.notes.collapse': never
   'work.notes.collapseEditor': never
   'work.notes.collapsePanel': never
@@ -3254,12 +3287,20 @@ export interface MessageParams {
   'work.notes.expand': never
   'work.notes.expandEditor': never
   'work.notes.expandPanel': never
+  'work.notes.find': never
+  'work.notes.findPlaceholder': never
+  'work.notes.findPosition': { count: string | number; index: string | number }
+  'work.notes.goToMatch': never
+  'work.notes.headings': never
   'work.notes.helpFallback': never
   'work.notes.helpTitle': never
   'work.notes.helpTooltip': never
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
+  'work.notes.line': { number: string | number }
+  'work.notes.nextMatch': never
   'work.notes.pickerSearch': never
+  'work.notes.previousMatch': never
   'work.notes.refused': never
   'work.notes.resizeHeight': never
   'work.notes.resizeWidth': never
@@ -3342,15 +3383,12 @@ export interface MessageParams {
   'workMerge.excerpt': { count: string | number; shown: string | number; start: string | number }
   'workMerge.field.abstract': never
   'workMerge.field.title': never
-  'workMerge.goesAway': never
   'workMerge.inherit': { field: string | number; value: string | number }
-  'workMerge.intro': { file: string | number }
+  'workMerge.jump': never
   'workMerge.keep': never
   'workMerge.keepBoth': never
   'workMerge.keepBothDetail': never
   'workMerge.keepOwn': { field: string | number; value: string | number }
-  'workMerge.keepSide': { title: string | number }
-  'workMerge.kept': never
   'workMerge.label.authorText': never
   'workMerge.label.folder': never
   'workMerge.label.playlist': never
@@ -3362,10 +3400,10 @@ export interface MessageParams {
   'workMerge.merging': never
   'workMerge.noResults': never
   'workMerge.none': never
-  'workMerge.notesOf': { title: string | number }
   'workMerge.offlineCopy': never
   'workMerge.openProject': never
   'workMerge.pickSource': { file: string | number }
+  'workMerge.progress': { done: string | number; total: string | number }
   'workMerge.quoted': { value: string | number }
   'workMerge.reading': never
   'workMerge.refusal.blocked': never
@@ -3380,6 +3418,7 @@ export interface MessageParams {
   'workMerge.refusal.same': never
   'workMerge.search': never
   'workMerge.sourceNotes': never
+  'workMerge.sourceSide': never
   'workMerge.summary.argument': { id: string | number; name: string | number }
   'workMerge.summary.arguments': { count: number }
   'workMerge.summary.collapsedNoPages': { argument: string | number }
@@ -3391,8 +3430,9 @@ export interface MessageParams {
   'workMerge.summary.person': { name: string | number; role: string | number }
   'workMerge.summary.showsTarget': { field: string | number; value: string | number }
   'workMerge.summary.tags': { tags: string | number }
+  'workMerge.summary.withoutFiles': { target: string | number; versions: string | number }
   'workMerge.targetNotes': never
-  'workMerge.theTarget': never
+  'workMerge.targetSide': never
   'workMerge.thisFile': never
   'workMerge.title': never
   'workMerge.version': { id: string | number }

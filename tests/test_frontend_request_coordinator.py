@@ -237,7 +237,6 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
             "prksRequest('/api/tags'",
             "prksRequest('/api/settings'",
             "prksRequest('/api/works/reindex-pdf-text'",
-            "prksRequest('/api/works/linearize-existing-pdfs'",
             "prksRequest('/api/works/bulk'",
             "window.fetchConcepts = fetchConcepts",
             "window.fetchPositions = fetchPositions",

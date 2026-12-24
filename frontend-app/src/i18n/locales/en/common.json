@@ -94,5 +94,11 @@
   "addTag": "Add a tag",
   "noTags": "No tags yet.",
   "requestFailed": "PRKS could not complete the request.",
-  "unreadableAnswer": "PRKS answered in a form this page cannot read."
+  "unreadableAnswer": "PRKS answered in a form this page cannot read.",
+  "mergeReview": {
+    "title": "Merge preview",
+    "change": "Change target",
+    "kept": "Keep",
+    "removed": "Remove"
+  }
 }

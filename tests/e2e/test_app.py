@@ -4348,6 +4348,45 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector("[data-prks-role='work-notes-focus']")
         return page
 
+    def test_find_in_notes_moves_the_caret_after_a_match_and_escape_returns_to_find(self):
+        page = self._open_notes()
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              cm.setValue('# Shore\\nLow tide here\\n## Pools\\nHigh tide later');
+              cm.setCursor({ line: 0, ch: 0 });
+            }"""
+        )
+        opener = page.locator("[data-notes-find-open]")
+        opener.click()
+        page.wait_for_selector("[data-notes-find] input:focus")
+        self.assertEqual(page.locator("[data-note-outline] button").count(), 2)
+        field = page.locator("[data-notes-find] input")
+        status = "[data-notes-find] [role='status']"
+        field.fill("TIDE")
+        page.wait_for_function("s => document.querySelector(s)?.textContent === '1 of 2'", arg=status)
+        self.assertEqual(page.locator(".CodeMirror .notes-find-hit").inner_text(), "tide")
+        field.press("Enter")
+        page.wait_for_function("s => document.querySelector(s)?.textContent === '2 of 2'", arg=status)
+        page.locator("[data-notes-find] [data-go-to-match]").click()
+        page.wait_for_selector("[data-notes-find]", state="detached")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
+        self.assertEqual(
+            page.evaluate(
+                "() => { const cm = document.querySelector('.CodeMirror').CodeMirror; const at = cm.getCursor(); return [at.line, at.ch, cm.getSelection()]; }"
+            ),
+            [3, 9, ""],
+        )
+        opener.click()
+        page.wait_for_selector("[data-notes-find] input:focus")
+        field.press("Escape")
+        page.wait_for_selector("[data-notes-find]", state="detached")
+        page.wait_for_selector("[data-notes-find-open]:focus")
+        opener.click()
+        field.fill("tide")
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
+        page.wait_for_selector("[data-notes-find]", state="detached")
+
     def test_notes_only_keeps_the_visible_passage(self):
         page = self._open_notes()
         page.evaluate(
@@ -4830,6 +4869,81 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         }""")
         warning.wait_for()
         self._wait_caret_above_the_keyboard(page, 160)
+
+    def test_find_keeps_its_match_in_view_above_the_keyboard(self):
+        _server, page, _collector = self._touch_work_page()
+        page.set_viewport_size({"width": 390, "height": 844})
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").wait_for()
+        page.evaluate("""() => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            const lines = Array.from({length: 150}, (_, i) => 'Shore line ' + (i + 1));
+            lines[0] = '# Survey';
+            lines[119] = 'Kelp forest';
+            cm.setValue(lines.join('\\n'));
+            cm.setCursor(0, 0);
+        }""")
+        page.locator("[data-notes-find-open]").tap()
+        page.wait_for_selector("[data-notes-find] [data-note-outline]:focus")
+        field = page.locator("[data-notes-find] input")
+        field.tap()
+        # The keyboard opens for the field, after Find.
+        self._set_visible_height(page, 420)
+        match_shown = """() => {
+            const hit = document.querySelector('.work-notes-editor-wrap .CodeMirror .notes-find-hit');
+            const shown = document.querySelector('.work-notes-editor-wrap .CodeMirror-scroll').getBoundingClientRect();
+            if (!hit) return false;
+            const box = hit.getBoundingClientRect();
+            return box.top >= shown.top && box.bottom <= shown.bottom;
+        }"""
+        field.press("k")
+        page.wait_for_selector("[data-notes-find] [role='status']:text-is('1 of 1')")
+        page.wait_for_function(match_shown)
+        self._set_visible_height(page, 380)
+        page.wait_for_function(match_shown)
+
+    def test_closing_find_above_the_keyboard_restores_the_reading_position(self):
+        _server, page, _collector = self._touch_work_page()
+        page.set_viewport_size({"width": 390, "height": 844})
+        if page.locator(".work-workspace--notes-collapsed").count():
+            page.locator("[data-prks-role='work-notes-collapse-btn']").tap()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-editor-wrap .CodeMirror").wait_for()
+        page.evaluate("""() => {
+            const cm = document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror;
+            cm.setValue(Array.from({length: 150}, (_, i) => 'Shore line ' + (i + 1)).join('\\n'));
+            cm.setCursor(0, 0);
+        }""")
+        scroll_top = """() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+            resolve(document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.getScrollInfo().top))))"""
+        toggle = page.locator("[data-notes-find-open]")
+        for close in ("Escape", "Close"):
+            with self.subTest(close=close):
+                page.evaluate("""() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.scrollTo(null, 1000)""")
+                self.assertEqual(page.evaluate(scroll_top), 1000)
+                toggle.tap()
+                field = page.locator("[data-notes-find] input")
+                field.tap()
+                self._set_visible_height(page, 420)
+                if close == "Escape":
+                    field.press("Escape")
+                else:
+                    toggle.tap()
+                page.locator("[data-notes-find]").wait_for(state="detached")
+                self.assertEqual(page.evaluate(scroll_top), 1000)
+                self._set_visible_height(page, 380)
+                self.assertEqual(page.evaluate(scroll_top), 1000)
+
+    def _set_visible_height(self, page, height):
+        page.evaluate("""height => {
+            const v = window.visualViewport;
+            Object.defineProperty(v, 'height', {value: height, configurable: true});
+            v.dispatchEvent(new Event('resize'));
+        }""", height)
+        page.wait_for_function("""height => {
+            const pane = document.querySelector('.work-notes-pane[data-notes-keyboard]');
+            return pane && pane.style.getPropertyValue('--notes-height') === height + 'px';
+        }""", arg=height)
 
     def test_an_annotation_conflict_waits_below_the_keyboard_frame(self):
         from backend.domain.annotations import annotation_commands
