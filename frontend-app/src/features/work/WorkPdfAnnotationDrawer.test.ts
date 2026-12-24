@@ -54,6 +54,9 @@ function installDrawerLocales() {
 }
 
 afterEach(() => {
+  // jsdom queues its rendering update on the faked setTimeout; dropping that
+  // timer would stop every later requestAnimationFrame in this file.
+  if (vi.isFakeTimers()) vi.runOnlyPendingTimers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })

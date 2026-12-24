@@ -270,6 +270,31 @@ class FrontendResearchLinksTests(unittest.TestCase):
         self.assertIn(':count="argument.mentions.length"', args)
 
 
+    def test_a_wiki_link_keeps_the_work_id_inside_its_href(self):
+        src = _read(_WORKS)
+
+        def function(name):
+            start = src.index("function " + name + "(")
+            return src[start:src.index("\n}\n", start) + 3]
+
+        script = "\n".join([
+            "const window = {};",
+            "const prksI18n = { t: (key) => key };",
+            function("prksEscapeHtmlLite"),
+            function("prksEscapeAttr"),
+            function("prksReplaceWikiMarkersWithLinks"),
+            "process.stdout.write(prksReplaceWikiMarkersWithLinks(",
+            "  'See [[Odd|label]].', { odd: 'w\" data-x=\"1&#' }));",
+        ])
+        proc = subprocess.run(
+            ["node", "-e", script], cwd=_PROJECT_DIR, capture_output=True, text=True, timeout=60
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(
+            proc.stdout,
+            'See <a href="#/works/w%22%20data-x%3D%221%26%23" class="wiki-link-internal">label</a>.',
+        )
+
     def test_concept_create_flow_owner_scoping_selftest(self):
         proc = subprocess.run(
             ["node", _CREATE_FLOW_SELFTEST],

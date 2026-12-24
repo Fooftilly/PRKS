@@ -45,6 +45,11 @@ const bugRules = {
   "require-yield": "error",
   "use-isnan": "error",
   "valid-typeof": "error",
+  // `== null` is the one loose comparison kept: it matches null and undefined.
+  "eqeqeq": ["error", "always", { null: "ignore" }],
+  "no-extend-native": "error",
+  "no-proto": "error",
+  "no-prototype-builtins": "error",
 };
 
 export default [

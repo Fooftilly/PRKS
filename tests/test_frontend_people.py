@@ -219,6 +219,26 @@ process.stdout.write(JSON.stringify({ pristine, scalarDirty, restored, reordered
         self.assertTrue(result["added"])
 
 
+    def test_a_profile_link_keeps_only_an_http_or_https_address(self):
+        js = "\n".join(
+            (
+                _extract_function(_read(_PEOPLE), "safeHttpUrl"),
+                r"""
+const inputs = ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'vbscript:x',
+  '//example.test/a', 'example.test', '', ' HTTPS://example.test/a ', 'http://example.test/b'];
+process.stdout.write(JSON.stringify(inputs.map(safeHttpUrl)));
+""",
+            )
+        )
+        proc = subprocess.run(
+            ["node", "-e", js], capture_output=True, text=True, check=False, timeout=15
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(
+            json.loads(proc.stdout),
+            [None, None, None, None, None, None, None, "HTTPS://example.test/a", "http://example.test/b"],
+        )
+
 class PersonDuplicateCheckTests(unittest.TestCase):
     def test_new_person_and_quick_create_ask_before_a_same_name_person(self):
         proc = subprocess.run(

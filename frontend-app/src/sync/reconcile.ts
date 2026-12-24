@@ -772,8 +772,13 @@ function revisionRow(row: unknown): AnnotationRevisionRow | null {
   return id != null && isRevision(revision) ? { annotation_id: String(id), revision } : null
 }
 
+/** A null-prototype copy of the own keys, so an annotation id such as `__proto__` is an ordinary key. */
 function tombstones(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {}
+  const map: Record<string, unknown> = Object.create(null)
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [id, revision] of Object.entries(value)) map[id] = revision
+  }
+  return map
 }
 
 export function heldAnnotation(

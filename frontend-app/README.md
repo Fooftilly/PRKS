@@ -99,7 +99,7 @@ CI adds no story or accessibility runner: each Storybook option needs a browser 
 
 ### Vue/TypeScript ESLint
 
-`npm run lint` in `frontend-app` runs ESLint 10 with `eslint-plugin-vue` essential rules and `typescript-eslint` recommended, including the `eslintRecommended` core slice (`prefer-const`, `no-var`, and the rest), on both `.ts` and Vue `<script lang="ts">`. `vue-eslint-parser` is used for `.vue` only; plain `.ts` stays on the TypeScript parser. It is correctness-oriented, not a formatter. CI’s Vue job runs it. The repository-root `eslint.config.mjs` remains the legacy `frontend/**/*.js` bug-rule set. Generated OpenAPI types are ignored. `vue/no-v-html` is off because Lucide icon HTML and sanitizer-backed research markdown still use `v-html`. Narrow file comments document other exceptions.
+`npm run lint` in `frontend-app` runs ESLint 10 with `eslint-plugin-vue` essential rules and `typescript-eslint` recommended, including the `eslintRecommended` core slice (`prefer-const`, `no-var`, and the rest), on both `.ts` and Vue `<script lang="ts">`. `vue-eslint-parser` is used for `.vue` only; plain `.ts` stays on the TypeScript parser. It is correctness-oriented, not a formatter. CI’s Vue job runs it. The repository-root `eslint.config.mjs` remains the legacy `frontend/**/*.js` bug-rule set. Generated OpenAPI types are ignored. `vue/no-v-html` is off because Lucide icon HTML and sanitizer-backed research markdown still use `v-html`; `tests/test_frontend_html_sinks.py` lists each `v-html` slot by what it takes and fails on a new one. Narrow file comments document other exceptions.
 
 ### Knip
 
