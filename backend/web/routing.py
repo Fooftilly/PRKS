@@ -57,6 +57,8 @@ class Cost(enum.Enum):
     SEARCH = "search"
     RENDER = "render"
     FETCH = "fetch"
+    LOOKUP = "lookup"
+    """An outbound fetch that a person waits for: background image fetches never hold its places."""
 
 
 class Outcome(enum.Enum):

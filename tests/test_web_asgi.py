@@ -755,6 +755,51 @@ const handlers = sw.createHandlers({
         self.assertEqual(admitted, 0)
         self.assertEqual(free, 3)
 
+    def test_a_lookup_runs_while_the_same_sessions_image_fetches_wait(self):
+        # 16 threads. One session sends eight image fetches, then a lookup: six images run, two wait,
+        # and the lookup runs at once.
+        async def burst():
+            release = asyncio.Event()
+            served = []
+
+            async def hold(scope, receiver, send, shared):
+                served.append(scope["path"])
+                await release.wait()
+
+            async def receive():
+                await asyncio.Event().wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                pass
+
+            server = mock.Mock()
+            server.prks_app.auth = None
+            server.prks_app.routes = RouteTable([route("GET", "/api/image", mock.Mock(), fetches=True),
+                                                 route("GET", "/api/lookup", mock.Mock(), fetches=True,
+                                                       cost=Cost.LOOKUP)])
+            app = asgi.PrksAsgiApp(server, 16)
+            self.addCleanup(asgi.outbound.share_workers, 16)
+            app._serve = hold
+
+            def call(path):
+                scope = {"type": "http", "method": "GET", "path": path,
+                         "headers": [(b"cookie", b"prks_session=A")]}
+                return asyncio.ensure_future(app(scope, receive, send))
+
+            calls = [call("/api/image") for _ in range(8)]
+            await asyncio.sleep(0.1)
+            calls.append(call("/api/lookup"))
+            await asyncio.sleep(0.1)
+            seen = sorted(served)
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*calls), 5)
+            return seen, len(served)
+
+        seen, served = asyncio.run(burst())
+        self.assertEqual(seen, ["/api/image"] * 6 + ["/api/lookup"])
+        self.assertEqual(served, 9)
+
     def test_one_sessions_costly_burst_runs_two_at_a_time_and_leaves_threads_to_others(self):
         # 4 threads. Session A sends six searches, then session B one search
         # and one plain request: A runs two searches, B runs both of its.

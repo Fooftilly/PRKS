@@ -19,9 +19,11 @@ and further requests get an immediate 503 with `Retry-After`. Compose passes
 `PRKS_HTTP_THREADS` to `web`.
 
 A route with a `cost` (`backend.web.routing.Cost`: search, thumbnail render,
-outbound fetch) is also bounded per session (`backend.web.session_share`).
-One session runs at most two requests of each cost at a time; the others
-wait, without a thread, in the order they came. One session may hold every
+image fetch, metadata lookup) is also bounded per session
+(`backend.web.session_share`). One session runs at most six image fetches (a
+browser's connections to one host) and two requests of each other cost at a
+time; the others wait, without a thread, in the order they came. A lookup
+has its own cost, so a page's slow remote images never delay it. One session may hold every
 place of the server (threads plus waiting requests) with costly requests,
 except a reserve for other sessions: a quarter of the places, at least two
 (`session_bound`; 7 of 9 at one thread, so a browser's six parallel

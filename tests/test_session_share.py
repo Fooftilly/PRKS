@@ -120,7 +120,7 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
-            ("POST", "/api/works/lookup"): Cost.FETCH,
+            ("POST", "/api/works/lookup"): Cost.LOOKUP,
         })
 
 

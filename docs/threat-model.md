@@ -325,7 +325,7 @@ updates this table.
 | PDF thumbnail render | Web, on a cache miss | Scale clamp, 20 s, 2 GiB address space, 16 MiB image | MuPDF, Pillow | Restricted child (TB10); the web process only reads the image |
 | Remote image | Editor (fill), reader (uncached) | 8 MiB, 25 Mpx, 12 000 px edge, 20 s | Content type and Pillow format allowlist | Fetched by the web process; decoded and re-encoded to WebP or JPEG in a restricted child (TB10) |
 | Requests waiting for a thread | Anyone | `PRKS_HTTP_THREADS` x 8, then 503 | | `asgi.py` |
-| Search, thumbnail renders, outbound fetches | Reader, editor (fetches) | 2 running per session and cost (6 per session); a session holds the threads and waiting places with them except a reserve for other sessions (a quarter, at least two), then 429 | | `session_share.py`; per web process |
+| Search, thumbnail renders, image fetches, metadata lookups | Reader, editor (fetches) | Per session: 6 image fetches, 2 of each other cost (12 per session); a session holds the threads and waiting places with them except a reserve for other sessions (a quarter, at least two), then 429 | | `session_share.py`; per web process |
 | Browser error reports | Reader | 30 per account in 10 min, then 429, not logged | | `diagnostics.py`; per web process |
 | Login attempts | Anyone | 5 per account, 20 per address, 5 per device in 15 min | | `login_limiter.py` |
 

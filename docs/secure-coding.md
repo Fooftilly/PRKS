@@ -267,8 +267,10 @@ its own tests, and names it in this table.
   request thread.
 - A route that exists to do costly work in the request (search, a render, a
   fetch) MUST declare its `cost` (`backend.web.routing.Cost`). One session
-  then runs at most two requests of each cost at a time, and they wait for
-  their place before they take a thread.
+  then runs at most six image fetches and two requests of each other cost at
+  a time, and they wait for their place before they take a thread. A fetch
+  that a person waits for (a lookup) MUST have its own cost, so background
+  fetches cannot hold its places.
 
 ### 4.11 Concurrency, jobs and offline sync
 

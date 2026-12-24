@@ -1,9 +1,10 @@
 """Places for costly requests, per session (ASVS 2.4.1, 15.2.2; threat T-API-4).
 
 A route with a :class:`~backend.web.routing.Cost` (search, a thumbnail
-render, an outbound fetch) runs at most :data:`RUNNING` requests at a time
-for one session and cost. The others wait here, before the server gives
-them a thread, so one session's burst holds at most two threads per cost. A
+render, an outbound fetch, a lookup) runs at most :func:`running` requests
+at a time for one session and cost. The others wait here, before the server
+gives them a thread, so one session's burst holds a bounded number of
+threads per cost. A
 session also has at most ``waiting`` costly requests in the server at a
 time (:func:`session_bound`); one more gets 429 ``too_many_requests`` at once.
 
@@ -26,6 +27,14 @@ from backend.web.http import cookie_values
 from backend.web.routing import Cost
 
 RUNNING = 2
+# A page's remote images: as many as a browser opens HTTP/1.1 connections to one host.
+FETCH_RUNNING = 6
+
+
+def running(cost: Cost) -> int:
+    """Requests of ``cost`` that one session runs at a time."""
+    return FETCH_RUNNING if cost is Cost.FETCH else RUNNING
+
 # Places a session's costly requests leave for other sessions: a quarter of the server, at least this many.
 RESERVED = 2
 
@@ -59,11 +68,11 @@ def session_key(headers: list[tuple[bytes, bytes]], cookie_name: bytes) -> str:
 
 
 class Lane:
-    """The costly requests of one session and cost: :data:`RUNNING` hold a place, the rest wait in order."""
+    """The costly requests of one session and cost: ``places`` hold a place, the rest wait in order."""
 
-    def __init__(self) -> None:
+    def __init__(self, places: int = RUNNING) -> None:
         self.members = 0
-        self._free = RUNNING
+        self._free = places
         self._waiting: deque[asyncio.Future[None]] = deque()
 
     async def take(self) -> None:
@@ -106,7 +115,9 @@ class SessionShares:
         if held >= self._waiting:
             return None
         self._held[key] = held + 1
-        lane = self._lanes.setdefault((key, cost), Lane())
+        lane = self._lanes.get((key, cost))
+        if lane is None:
+            lane = self._lanes[(key, cost)] = Lane(running(cost))
         lane.members += 1
         return lane
 
