@@ -96,8 +96,8 @@ The coordinator names no family: adding one is a registration.
   that cannot be reached (network error, 502/503/504) reuses the last
   confirmed scope, recorded in `prks-browser-scope-v1` (ids only), only when
   that account's device record says trusted, so an offline reload on a trusted
-  device still opens that account's data and a shared device opens nothing
-  (see below); any other answer (401, 403,
+  device still opens that account's data and a shared device opens none
+  (see below for its saved tabs); any other answer (401, 403,
   404, a malformed body) gives no scope and forgets the record. The read
   goes through the request coordinator, never deduplicated, and is bounded
   (10 s): past the deadline it counts as unreachable and its late answer is
@@ -162,8 +162,12 @@ The coordinator names no family: adding one is a registration.
   life of the page, nothing is deleted, and a reload binds whoever is signed
   in. A shared device (the default; the sign-in dialog's **Trusted device**
   box records a trusted one, browser-scope.js "Device trust") opens no
-  account offline, and a start that finds nobody signed in removes every
-  shared account's caches and layouts, never its queue or recovery copies.
+  account offline: only the saved tabs of the last confirmed account show at
+  load, because layouts restore before the session read, and the page
+  reloads without them once that read fails (a residual of exception E3 in
+  `docs/asvs-verification.md`). A start that finds nobody signed in
+  removes every shared account's caches and layouts, never its queue or
+  recovery copies.
   Otherwise only **Sign out and remove this account's data** (Settings >
   Account), which is the only sign-out on a shared device,
   deletes: after the user confirmed the shown counts of queued changes,
