@@ -2779,7 +2779,7 @@ function prksRenderRouteLoading(contentDiv, hash) {
     const title = prksRouteTitleFromHash(hash);
     contentDiv.setAttribute('aria-busy', 'true');
     contentDiv.innerHTML = `
-        <div class="prks-page-header page-header"><h2 class="prks-page-title">${title}</h2></div>
+        <div class="prks-page-header page-header"><h2 class="prks-page-title">${prksEscapeHtmlLite(title)}</h2></div>
         <div class="prks-route-loading" role="status" aria-live="polite">
             <p class="meta-row">${prksEscapeHtmlLite(prksI18n.t('routes.loadingView'))}</p>
             <div class="prks-route-loading__bar"></div>

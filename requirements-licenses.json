@@ -8,18 +8,18 @@
     "click": {"version": "8.5.1", "license": "BSD-3-Clause", "evidence": "click-8.5.1.dist-info/licenses/LICENSE.txt"},
     "cryptography": {"version": "51.0.1", "license": "Apache-2.0 OR BSD-3-Clause", "evidence": "cryptography-51.0.1.dist-info/licenses/LICENSE", "note": "The wheel bundles OpenSSL under Apache-2.0: cryptography-51.0.1.dist-info/licenses/LICENSE.APACHE."},
     "fido2": {"version": "2.3.0", "license": "BSD-2-Clause AND Apache-2.0 AND MPL-2.0", "evidence": "fido2-2.3.0.dist-info/licenses/COPYING", "note": "fido2/hid/*.py are Apache-2.0 (COPYING.APLv2). The unmodified fido2/public_suffix_list.dat is MPL-2.0 (COPYING.MPLv2)."},
-    "flatbuffers": {"version": "25.12.19", "license": "Apache-2.0", "evidence": "https://github.com/google/flatbuffers/blob/v25.12.19/LICENSE", "note": "The wheel holds no license file."},
+    "flatbuffers": {"version": "26.12.11", "license": "Apache-2.0", "evidence": "flatbuffers-26.12.11.dist-info/licenses/LICENSE"},
     "h11": {"version": "0.16.0", "license": "MIT", "evidence": "h11-0.16.0.dist-info/licenses/LICENSE.txt"},
     "networkx": {"version": "3.7", "license": "BSD-3-Clause", "evidence": "networkx-3.7.dist-info/licenses/LICENSE.txt"},
     "numpy": {"version": "2.5.5", "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0", "evidence": "numpy-2.5.5.dist-info/licenses/LICENSE.txt", "note": "The same file lists the bundled OpenBLAS, LAPACK and libgfortran in numpy.libs."},
     "onnxruntime": {"version": "1.32.0", "license": "MIT", "evidence": "onnxruntime/LICENSE", "note": "Bundled third-party code: onnxruntime/ThirdPartyNotices.txt."},
     "packaging": {"version": "26.4", "license": "Apache-2.0 OR BSD-2-Clause", "evidence": "packaging-26.4.dist-info/licenses/LICENSE"},
     "pillow": {"version": "13.0.0", "license": "MIT-CMU", "evidence": "pillow-13.0.0.dist-info/licenses/LICENSE", "note": "The same file holds the notices of the libraries in pillow.libs."},
-    "protobuf": {"version": "7.36.2", "license": "BSD-3-Clause", "evidence": "protobuf-7.36.2.dist-info/LICENSE"},
+    "protobuf": {"version": "7.37.0", "license": "BSD-3-Clause", "evidence": "protobuf-7.37.0.dist-info/LICENSE"},
     "psutil": {"version": "7.2.2", "license": "BSD-3-Clause", "evidence": "psutil-7.2.2.dist-info/LICENSE"},
-    "psycopg": {"version": "3.3.9", "license": "LGPL-3.0-only", "evidence": "psycopg-3.3.9.dist-info/licenses/LICENSE.txt"},
-    "psycopg-binary": {"version": "3.3.9", "license": "LGPL-3.0-only", "evidence": "psycopg_binary-3.3.9.dist-info/licenses/LICENSE.txt", "note": "Bundled libpq and its dependencies keep their own licenses."},
-    "psycopg-pool": {"version": "3.3.3", "license": "LGPL-3.0-only", "evidence": "psycopg_pool-3.3.3.dist-info/licenses/LICENSE.txt"},
+    "psycopg": {"version": "3.3.10", "license": "LGPL-3.0-only", "evidence": "psycopg-3.3.10.dist-info/licenses/LICENSE.txt"},
+    "psycopg-binary": {"version": "3.3.10", "license": "LGPL-3.0-only", "evidence": "psycopg_binary-3.3.10.dist-info/licenses/LICENSE.txt", "note": "Bundled libpq and its dependencies keep their own licenses."},
+    "psycopg-pool": {"version": "3.3.4", "license": "LGPL-3.0-only", "evidence": "psycopg_pool-3.3.4.dist-info/licenses/LICENSE.txt"},
     "pycparser": {"version": "3.12", "license": "BSD-3-Clause", "evidence": "pycparser-3.12.dist-info/licenses/LICENSE"},
     "pydantic": {"version": "2.14.4", "license": "MIT", "evidence": "pydantic-2.14.4.dist-info/licenses/LICENSE"},
     "pydantic-core": {"version": "2.50.5", "license": "MIT", "evidence": "pydantic_core-2.50.5.dist-info/licenses/LICENSE"},
@@ -31,6 +31,6 @@
     "typing-extensions": {"version": "4.16.0", "license": "PSF-2.0", "evidence": "typing_extensions-4.16.0.dist-info/licenses/LICENSE"},
     "typing-inspection": {"version": "0.4.5", "license": "MIT", "evidence": "typing_inspection-0.4.5.dist-info/licenses/LICENSE"},
     "tzdata": {"version": "2026.6", "license": "Apache-2.0", "evidence": "tzdata-2026.6.dist-info/licenses/LICENSE"},
-    "uvicorn": {"version": "0.55.0", "license": "BSD-3-Clause", "evidence": "uvicorn-0.55.0.dist-info/licenses/LICENSE.md"}
+    "uvicorn": {"version": "0.56.0", "license": "BSD-3-Clause", "evidence": "uvicorn-0.56.0.dist-info/licenses/LICENSE.md"}
   }
 }

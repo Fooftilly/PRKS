@@ -424,6 +424,8 @@ interface PrksClassicGlobals {
     subscribe?: (listener: (event?: unknown) => void) => () => void
     store?: {
       listOperations?: () => Promise<unknown>
+      /** Changes kept for review after the Library was restored: never sent, kept until the user discards them. */
+      listRestored?: () => Promise<unknown>
     }
     /** Replaces or removes a refused operation; a discard stales its cache first. */
     resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
@@ -876,6 +878,7 @@ interface PrksVueGlobals {
   _personAliasesManual?: boolean
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
+  prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
   prksVueDismissRoute?: (owner: object) => void

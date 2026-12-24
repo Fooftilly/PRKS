@@ -1298,6 +1298,15 @@ async function scopes() {
         const result = await A.prksSaveNamedWorkspace('Later', layout('a3'));
         assertEq('and saves no named workspace', result.ok, false);
     }
+    {
+        const page = await profile().open('a0');
+        assertEq('the stored names cover the database, the autosave, its link and the unsaved changes',
+            JSON.stringify(page.prksWorkspaceStoredNames(env.SCOPE)), JSON.stringify({
+                databases: ['prks-workspaces-v1:' + env.SCOPE],
+                keys: ['prks.workspace.v1:' + env.SCOPE, 'prks.workspace.active.v1:' + env.SCOPE],
+                prefixes: ['prks.workspace.unsaved.v1:' + env.SCOPE + ':'],
+            }));
+    }
     // The scope retires while an operation waits on its transaction: nothing after it reads or writes.
     async function retiringPage() {
         const w = profile();

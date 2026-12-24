@@ -12,9 +12,8 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { peopleIntentsKey } from './intents'
 import { roleLabel as peopleRoleLabel, type PeopleIndexProjection } from './projection'
-import type { PersonIndexItem } from './types'
+import { PEOPLE_LIBRARY_FILTER_KEY as FILTER_KEY, type PersonIndexItem } from './types'
 
-const FILTER_KEY = 'prks-people-library-filter'
 
 const props = defineProps<{
   projection: PeopleIndexProjection

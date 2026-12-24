@@ -7,7 +7,7 @@
  * reads every kind through `diagnostics()` (slice 5).
  */
 import { createRecoveryDiagnostics, type RecoveryDiagnostics } from './editor-recovery/diagnostics'
-import { createEditorRecoveryRuntime, type EditorRecoveryRuntime } from './editor-recovery/runtime'
+import { createEditorRecoveryRuntime, type EditorRecoveryRuntime, type RetireOutcome } from './editor-recovery/runtime'
 import { isScopeKey, recoveryNames, type RecoveryNames } from './editor-recovery/schema'
 
 export * from './editor-recovery/schema'
@@ -123,6 +123,35 @@ export function runtime(): EditorRecoveryRuntime | null {
   watchScope(browserScope())
   pageRuntime = createEditorRecoveryRuntime({ names: recoveryNames(scopeKey), epoch: pageEpochOf(browserScope()) })
   return pageRuntime
+}
+
+/**
+ * Resolves once the page's recovery writers stopped after a retirement: `closed`, or `pending` while a
+ * write typed before it may still land (a removal of the scope's stores then keeps recovery's).
+ */
+export function retirement(): Promise<RetireOutcome> {
+  retirePage()
+  return pageRuntime ? pageRuntime.retire() : Promise.resolve('closed')
+}
+
+/**
+ * The names recovery stores under for scope `scopeKey` (`frontend/js/browser-scope.js` removes them):
+ * its database, and its localStorage and sessionStorage keys and key prefixes. Channels and locks
+ * hold no data.
+ */
+export function storedNames(scopeKey: string): { databases: string[]; keys: string[]; prefixes: string[] } {
+  const names = recoveryNames(scopeKey)
+  return {
+    databases: [names.dbName],
+    keys: [names.runtimeSessionKey, names.closedPagesSessionKey],
+    prefixes: [
+      names.emergencyPrefix,
+      names.reservationPrefix,
+      names.closedPagePrefix,
+      names.supersededPrefix,
+      names.deletedWorkPrefix,
+    ],
+  }
 }
 
 /** Settings → Diagnostics (#466 slice 5) over this page's runtime, or null without a scope. Starts nothing until it is asked to read. */

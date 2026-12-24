@@ -161,6 +161,14 @@ _RECORD_SENDS_ONCE_RETIRED = """
 """
 
 
+# sessionStorage names that hold text the person typed or routes the tab visited.
+_TAB_TEXT_NAMES = [
+    "prks-folder-library-filter",
+    "prks-folder-library-files-filter",
+    "prks-people-library-filter",
+    "prks.routeStates.v1",
+]
+
 _SERVER_SESSION = "async () => (await fetch('/api/session', { cache: 'no-store' })).status"
 
 
@@ -328,6 +336,86 @@ class BrowserScopeTests(unittest.TestCase):
             "async () => (await prksReadNamedWorkspace(prksListNamedWorkspaces()[0].id)).workspace.tabs"
             ".map((tab) => tab.route)")
         self.assertIn("#/works/" + self.work_id, routes)
+
+    def seed_account_data(self, page):
+        """A held queued change, a recovery draft, a saved layout and a PDF cache of the page's account."""
+        self.queue_one_attempted_open(page)
+        page.wait_for_function(_RECOVERY_READY)
+        self.assertEqual(page.evaluate(_SEED_DRAFT, {"workId": self.work_id, "body": "Draft text"})["outcome"], "ok")
+        self.assertTrue(page.evaluate(
+            "async () => (await prksSaveNamedWorkspace('Layout', prksWorkspaceSnapshot())).ok"))
+        page.evaluate("() => prksFlushWorkspacePersistence()")
+        key = page.evaluate("() => prksLastConfirmedScopeKey()")
+        page.evaluate("async (key) => { await caches.open('prks-pdf-v3:' + key + ':1'); }", key)
+        return key
+
+    def held_names(self, page, key):
+        """Every database, cache and localStorage name in this browser that carries scope `key`."""
+        return page.evaluate(
+            """async (key) => {
+                const carries = (name) => name.includes(key);
+                return {
+                    databases: (await indexedDB.databases()).map((d) => d.name).filter(carries).sort(),
+                    caches: (await caches.keys()).filter(carries).sort(),
+                    keys: Object.keys(localStorage).filter(carries).sort(),
+                };
+            }""",
+            key,
+        )
+
+    def test_sign_out_with_removal_deletes_this_accounts_data_and_keeps_anothers(self):
+        self.sign_in(READER)
+        page = self.open_page()
+        reader_key = self.seed_account_data(page)
+        reader_held = self.held_names(page, reader_key)
+        page.close()
+
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        owner_key = self.seed_account_data(page)
+        held = self.held_names(page, owner_key)
+        self.assertEqual(len(held["databases"]), 4, held)
+        self.assertTrue(held["caches"] and held["keys"], held)
+        # Filter text and visited routes live in the tab's sessionStorage, which the reload keeps.
+        page.evaluate(
+            """(names) => names.forEach((name) => sessionStorage.setItem(name, 'Confidential source'))""",
+            _TAB_TEXT_NAMES,
+        )
+
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.locator("#prks-settings-tab-account").click()
+        page.locator("#prks-account-remove-data").click()
+        ask = page.locator("#prks-account-remove-data-ask")
+        ask.wait_for(state="visible")
+        self.assertEqual(page.locator("[data-remove-data-changes]").inner_text(),
+                         "1 change was not sent to the server yet.")
+        self.assertTrue(page.locator("[data-remove-data-drafts]").is_visible())
+        confirm = page.locator("#prks-account-remove-data-confirm")
+        self.assertEqual(confirm.inner_text().strip(), "Delete unsent work and sign out")
+        self.assertTrue(confirm.evaluate("button => button === document.activeElement"))
+
+        # Cancel keeps everything.
+        page.keyboard.press("Escape")
+        page.locator("#prks-account-remove-data").wait_for(state="visible")
+        self.assertTrue(page.locator("#settings-modal").is_visible())
+        kept = self.held_names(page, owner_key)
+        self.assertEqual((kept["databases"], kept["caches"]), (held["databases"], held["caches"]))
+        self.assertTrue(kept["keys"], kept)
+
+        page.locator("#prks-account-remove-data").click()
+        confirm.click()
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 401, "the removal left the server session")
+        self.assertEqual(self.held_names(page, owner_key), {"databases": [], "caches": [], "keys": []},
+                         "the owner's data must be gone from this browser")
+        self.assertEqual(self.held_names(page, reader_key), reader_held, "another account's data must stay")
+        self.assertIsNone(page.evaluate("() => prksLastConfirmedScopeKey()"))
+        self.assertEqual(
+            page.evaluate("(names) => names.filter((name) => sessionStorage.getItem(name) !== null)", _TAB_TEXT_NAMES),
+            [],
+            "the next account must not see the typed filters or visited routes",
+        )
 
     def test_expired_session_mid_queue_holds_then_delivers(self):
         self.sign_in(OWNER_LOGIN)
