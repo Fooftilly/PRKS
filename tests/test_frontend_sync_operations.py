@@ -8,13 +8,13 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from backend.sync import envelope
+from backend.sync import envelope, protocol
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "js"
-DOMAIN = ROOT / "backend" / "domain"
 SYNCED_RECORDS = {
-    "arguments", "concepts", "folders", "passages", "person-groups", "persons", "playlists", "positions", "projects"}
+    "arguments", "concepts", "folders", "passages", "person-groups", "persons", "playlists", "positions", "projects",
+    "roles", "tags"}
 # The sign-out check, the refused-changes notice, new Passages and the PDF catch-up count or list the queue itself.
 QUEUE_READERS = [
     "frontend-app/src/api/account.ts",
@@ -22,24 +22,22 @@ QUEUE_READERS = [
     "frontend-app/src/features/refused-changes/RefusedChangesNotice.vue",
     "frontend/js/components/works-pdf.js",
 ]
-# Actions that do not go through the queue, such as tag aliases, bulk organize, publishers, saved views and new files.
-NEED_A_CONNECTION = [
-    "frontend-app/src/features/create-forms/NewFileForm.vue",
-    "frontend-app/src/features/create-forms/new-file/runtime.ts",
-    "frontend-app/src/features/publishers/intents.ts",
-    "frontend-app/src/features/saved-views/SavedViewForm.vue",
-    "frontend-app/src/features/saved-views/records.ts",
-    "frontend/js/api.js",
-    "frontend/js/components/people.js",
-    "frontend/js/components/tags.js",
-    "frontend/js/components/works-pdf.js",
-    "frontend/js/offline-runtime.js",
-    "frontend/js/ui.js",
-]
-# A constant or a result code, the first word of a rule's (code, message, status), and of a raised domain error.
-CODE = re.compile(r'"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"|\("([a-z_]+)",\s*f?"[^"]+",\s*[45]\d\d\)|Error\("([a-z_]+)",')
-# The Research Project operations answer the first two as ENTITY_NOT_FOUND, and the page never builds the rest.
-NOT_SENT = re.compile(r"NOT_FOUND|LINK_NOT_FOUND|NOTHING_TO_UPDATE|INVALID_\w+")
+# How often each file asks for a connection. No operation covers these actions: aliases of a Tag, relationships and merges
+# of People, bulk organize, publishers, saved views and new files with a PDF.
+NEED_A_CONNECTION = {
+    "frontend-app/src/features/create-forms/NewFileForm.vue": 1,
+    "frontend-app/src/features/create-forms/new-file/save.ts": 1,
+    "frontend-app/src/features/publishers/intents.ts": 2,
+    "frontend-app/src/features/saved-views/SavedViewForm.vue": 1,
+    "frontend-app/src/features/saved-views/records.ts": 1,
+    "frontend/js/api.js": 1,
+    "frontend/js/components/people.js": 3,
+    "frontend/js/components/tags.js": 2,
+    "frontend/js/components/works-pdf.js": 1,
+    "frontend/js/ui.js": 1,
+}
+ASKS_FOR_A_CONNECTION = re.compile(
+    r"(?<!function )\b(?:prksOfflineGuardMutation|prksPersonMutationBlocked|offlineBlocked|offlineRefused)(?:\?\.)?\(")
 
 
 def page_sources() -> list[Path]:
@@ -52,11 +50,6 @@ def files_with(name: str) -> list[str]:
     return sorted(path.relative_to(ROOT).as_posix() for path in page_sources() if name in path.read_text(encoding="utf-8"))
 
 
-def refusal_codes(package: Path) -> list[str]:
-    source = "\n".join(path.read_text(encoding="utf-8") for path in sorted(package.rglob("*.py")))
-    return sorted({"".join(words).upper() for words in CODE.findall(source)})
-
-
 def domain_words(source: str) -> set[str]:
     """The operations, revision refusals and cache reconcilers that JavaScript names outside its comments."""
     code = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
@@ -66,21 +59,19 @@ def domain_words(source: str) -> set[str]:
 
 def direct_writes(source: str) -> list[str]:
     """The HTTP writes that change a record which only a sync operation may change."""
-    writes = re.findall(r"""/api/([a-z-]+)(?:(?!/api/).){0,300}?\bmethod: *['"](POST|PUT|PATCH|DELETE)['"]""", source, re.S)
-    return [f"{method} /api/{records}" for records, method in writes
-            if records in SYNCED_RECORDS or (records, method) == ("works", "PATCH")]
+    writes = re.findall(
+        r"""/api/([a-z-]+)((?:(?!/api/).){0,300}?)\bmethod: *['"](POST|PUT|PATCH|DELETE)['"]""", source, re.S)
+    # A Tag alias has no operation: no cached page shows it.
+    return [f"{method} /api/{records}" for records, rest, method in writes
+            if (records in SYNCED_RECORDS and not (records == "tags" and "/aliases" in rest.split(",")[0]))
+            or (records, method) == ("works", "PATCH")]
 
 
 class SyncOperationTests(unittest.TestCase):
     def test_runtime_selftest(self) -> None:
-        codes = {
-            "projects": [code for code in refusal_codes(DOMAIN / "projects") if not NOT_SENT.fullmatch(code)],
-            "all": refusal_codes(DOMAIN),
-        }
-        for package, known in (("projects", "NOT_A_CORRECTION"), ("all", "CONCEPT_CYCLE"), ("all", "SOURCE_CHANGED")):
-            self.assertIn(known, codes[package])
+        refusals = {operation: sorted(protocol.refusals(operation)) for operation in protocol.supported_operations()}
         result = subprocess.run(
-            ["node", str(ROOT / "tests" / "browser" / "run_sync_operations_selftest.js"), json.dumps(codes)],
+            ["node", str(ROOT / "tests" / "browser" / "run_sync_operations_selftest.js"), json.dumps(refusals)],
             cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("sync operation checks passed", result.stdout)
@@ -103,8 +94,9 @@ class SyncOperationTests(unittest.TestCase):
         self.assertEqual(direct_writes("""
             prksRequest('/api/concepts/' + id, { method: 'PATCH', body });
             prksRequest(`/api/works/${id}`, { method: "PATCH" }); prksRequest('/api/works', { method: 'POST' });
-            prksRequest('/api/folders'); prksRequest('/api/tags', { method: 'POST' });"""),
-            ["PATCH /api/concepts", "PATCH /api/works"])
+            prksRequest('/api/folders'); prksRequest('/api/tags/' + id + '/aliases', { method: 'POST' });
+            fetch(`/api/persons`, {\n  method: "POST" }); prksRequest('/api/tags/' + id, { signal, method: 'DELETE' });"""),
+            ["PATCH /api/concepts", "PATCH /api/works", "POST /api/persons", "DELETE /api/tags"])
 
     def test_components_do_not_read_the_queue_of_operations(self) -> None:
         """The state modules overlay waiting changes on the records. A component that reads the queue itself is a second opinion."""
@@ -125,7 +117,9 @@ class SyncOperationTests(unittest.TestCase):
 
     def test_no_new_action_needs_a_connection(self) -> None:
         """A change that goes through the queue works offline, so it never asks for a connection."""
-        self.assertEqual(files_with("prksOfflineGuardMutation"), NEED_A_CONNECTION)
+        asks = {path.relative_to(ROOT).as_posix(): len(ASKS_FOR_A_CONNECTION.findall(path.read_text(encoding="utf-8")))
+                for path in page_sources()}
+        self.assertEqual({path: count for path, count in asks.items() if count}, NEED_A_CONNECTION)
 
 
 if __name__ == "__main__":

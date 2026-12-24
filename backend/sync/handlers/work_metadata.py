@@ -13,7 +13,7 @@ from typing import Any
 from backend.domain.works import metadata_rules as rules
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.works import metadata
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 
 def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: Environment) -> Result:
@@ -23,4 +23,4 @@ def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: E
                                           op["base_revision"])
 
 
-HANDLER = FamilyHandler(rules.validate, apply)
+HANDLER = FamilyHandler(rules.validate, apply, refusals=STALE | {"WRONG_OPERATION_FOR_SOURCE"})

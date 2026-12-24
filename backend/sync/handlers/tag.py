@@ -99,7 +99,9 @@ def _empty() -> dict[str, list[str]]:
     return {key: list(value) for key, value in tags.EMPTY_AFFECTED.items()}
 
 
-CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create, isolation=Isolation.SERIALIZABLE)
-DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete)
+CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create, isolation=Isolation.SERIALIZABLE,
+                               refusals=frozenset({"NAME_TAKEN", "TAG_DELETED", "TAG_MERGED"}))
+DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete, refusals=frozenset({"TAG_MERGED"}))
 MERGE_HANDLER = FamilyHandler(rules.validate_merge, apply_merge, isolation=Isolation.SERIALIZABLE,
-                              retry_constraints=tags.LINK_KEYS)
+                              retry_constraints=tags.LINK_KEYS,
+                              refusals=frozenset({"ENTITY_NOT_FOUND", "TAG_DELETED", "TAG_MERGED"}))

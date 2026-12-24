@@ -16,6 +16,8 @@ from backend.domain.identity.request_context import RequestContext
 from backend.storage.objects import StorageBackend
 
 Result = tuple[int, dict[str, Any]]
+#: What an edit of a record answers when it is gone or its base revision is not the current one.
+STALE = frozenset({"ENTITY_NOT_FOUND", "REVISION_CONFLICT", "FUTURE_REVISION"})
 
 
 class WorkFiling(Protocol):
@@ -104,6 +106,15 @@ class Handler(Protocol):
         ...
 
     @property
+    def refusals(self) -> frozenset[str]:
+        """The codes ``apply`` may refuse with, besides ``WORK_MERGED`` and ``PERSON_MERGED``.
+
+        The page tries an answer it does not know again for ever, so
+        ``tests/test_frontend_sync_operations.py`` sends it each of these.
+        """
+        ...
+
+    @property
     def retry_constraints(self) -> frozenset[str]:
         """Constraints whose violation reruns the operation once (§7.1).
 
@@ -126,6 +137,7 @@ class FamilyHandler:
     ledger_fn: Optional[Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]] = None
     retry_constraints: frozenset[str] = frozenset()
     read_fn: Optional[Callable[[Database, RequestContext, dict[str, Any], Environment], Any]] = None
+    refusals: frozenset[str] = frozenset()
 
     def validate(self, op: dict[str, Any]) -> None:
         self.validate_fn(op)
