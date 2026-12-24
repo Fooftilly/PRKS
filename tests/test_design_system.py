@@ -79,6 +79,12 @@ def _undefined_tokens(css: str, defined: set[str]) -> set[str]:
     return set(re.findall(r"var\(\s*(--[\w-]+)", css)) - defined
 
 
+def _script_tokens(source: str) -> set[str]:
+    """The tokens a script or template sets. One that it only reads is not defined by it."""
+    called = re.findall(r"(?:setProperty|prksCssVarClass)\(\s*['\"`](--[\w-]+)", source)
+    return {*called, *re.findall(r"(?<![\w-])(--[\w-]+)['\"]?:", source)}
+
+
 def _iter_first_party_templates():
     yield _INDEX
     for root, _dirs, files in os.walk(_FRONTEND_JS):
@@ -102,10 +108,13 @@ class DesignSystemContractTests(unittest.TestCase):
         for css in sheets.values():
             defined |= set(re.findall(r"(--[\w-]+)\s*:", css))
         for path in scripts:
-            defined |= set(re.findall(r"(?<!var\()(--[a-z][\w-]*)['\"`]?\s*[:,\])]", _read(path)))
+            defined |= _script_tokens(_read(path))
         undefined = {path: sorted(names) for path, css in sheets.items() if (names := _undefined_tokens(css, defined))}
         self.assertEqual(undefined, {})
         self.assertEqual(_undefined_tokens("a { color: var(--x); top: var(--y, 2px) }", {"--y"}), {"--x"})
+        source = """token('--read', 'red'); style.getPropertyValue("--got"); style.setProperty('--set', width);
+            prksCssVarClass('--class', color); <i :style="{ '--bound': size }">; <i style="--inline: 1px">"""
+        self.assertEqual(_script_tokens(source), {"--set", "--class", "--bound", "--inline"})
 
     def test_touch_sizes_apply_whenever_a_touch_pointer_is_available(self):
         primary_only = [
