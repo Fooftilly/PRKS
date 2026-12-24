@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ShallowRef } from 'vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useResizeObserver } from '@vueuse/core'
-import { useNotesViewport } from './notes-viewport'
 import PrksIcon from '../../components/PrksIcon.vue'
+import WorkNotesFind from './WorkNotesFind.vue'
+import type { NoteEditor } from './note-find'
+import { t } from '../../i18n'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
+import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
+  currentEditor: () => NoteEditor | null
   initialText: string
   editorRegionId: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
@@ -22,6 +26,18 @@ const recoveryView = computed(() => (props.recovery ? props.recovery.value : nul
 
 const pane = ref<HTMLElement | null>(null)
 const { frame, focusEditor, schedule, dismiss } = useNotesViewport(pane)
+
+const finding = shallowRef<NoteEditor | null>(null)
+const browseFirst = ref(false)
+let findPointer = ''
+function toggleFind(event: MouseEvent) {
+  // A finger or pen opens on the outline, so no keyboard covers it. A mouse on a touch laptop types.
+  browseFirst.value = event.detail > 0 && (findPointer === 'touch' || findPointer === 'pen')
+  findPointer = ''
+  finding.value = finding.value ? null : props.currentEditor()
+}
+const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
+
 const hasPdf = ref(false)
 const writing = ref(false)
 const writingLabel = computed(() => writing.value ? t('work.surface.restorePdf') : t('work.surface.notesOnly'))
@@ -38,6 +54,7 @@ interface NotesCodeMirror {
   scrollTo(x: number | null, y: number): void
   changeGeneration(): number
   getCursor(): { line: number; ch: number }
+  hasFocus(): boolean
 }
 
 function caretInView(cm: NotesCodeMirror): boolean {
@@ -102,20 +119,23 @@ watch(writing, () => {
   if (caretShown && !caretInView(cm)) cm.scrollIntoView(null)
   placed = { anchor: kept, caretShown, top: cm.getScrollInfo().top, generation: cm.changeGeneration(), caret: caretKey(cm) }
 }, { flush: 'post' })
-function fitEditorToFrame() {
+const findView = ref<InstanceType<typeof WorkNotesFind> | null>(null)
+function fitEditor() {
   const cm = notesCodeMirror()
   if (!cm) return
   cm.refresh()
-  if (!frame.value) return
+  // While Find shows a match, the match owns the scroll, not the caret.
+  // Away from the editor the reading position stays, as Find restores it on close.
+  if (findView.value?.center() || !frame.value || !cm.hasFocus()) return
   // A margin larger than the room left around the caret line would push the caret out instead.
   const caret = cm.cursorCoords(null, 'local')
   cm.scrollIntoView(null, Math.max(0, Math.min(16, (cm.getScrollInfo().clientHeight - (caret.bottom - caret.top)) / 2)))
 }
 // The mobile keyboard changes the frame, not the workspace size.
-watch(() => frame.value?.height, fitEditorToFrame, { flush: 'post' })
-// A notice that appears above the editor shrinks it inside an unchanged frame.
+watch(() => frame.value?.height, fitEditor, { flush: 'post' })
+// A notice or the Find panel above the editor resizes it inside an unchanged frame.
 const editorWrap = ref<HTMLElement | null>(null)
-useResizeObserver(computed(() => frame.value ? editorWrap.value : null), fitEditorToFrame)
+useResizeObserver(computed(() => frame.value || finding.value ? editorWrap.value : null), fitEditor)
 
 // Markdown Preview scrolls on its own, so it keeps the text position at its top the same
 // way. Single line breaks, list items and sublists all rewrap differently, so the anchor is
@@ -251,6 +271,17 @@ onBeforeUnmount(() => {
         <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
       </h3>
       <div class="work-notes-pane-header-actions">
+        <PrksIconButton
+          variant="ghost"
+          data-notes-find-open
+          :label="findLabel"
+          :title="findLabel"
+          :aria-expanded="!!finding"
+          @pointerdown="findPointer = $event.pointerType"
+          @click="toggleFind"
+        >
+          <PrksIcon :name="finding ? 'x' : 'search'" size="nav" />
+        </PrksIconButton>
         <button
           v-if="frame"
           type="button"
@@ -278,10 +309,10 @@ onBeforeUnmount(() => {
           <span class="work-notes-toggle-btn__label">{{ writingLabel }}</span>
         </button>
         <button
-          @click="writing = false; dismiss()"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
+          @click="writing = false; finding = null; dismiss()"
           aria-expanded="true"
           :aria-controls="editorRegionId"
           :aria-label="t('work.surface.collapse')"
@@ -303,6 +334,7 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
+    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
     <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <textarea
         ref="field"
@@ -312,3 +344,22 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.work-workspace--notes-collapsed [data-notes-find-open],
+.work-workspace--notes-collapsed [data-notes-find] { display: none; }
+.work-notes-pane-header button:focus-visible { outline-offset: -2px; }
+.document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
+.document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
+.document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
+  color: var(--text-primary);
+  background: var(--surface-selected);
+  font-weight: var(--weight-semibold);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {
+    width: 44px;
+    height: 44px;
+  }
+}
+</style>

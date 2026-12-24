@@ -7,6 +7,7 @@ import PrksField from '../../components/PrksField.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import { QUESTION_STATES, type ProjectQuestion, type QuestionState } from '../../api/projects'
+import ProjectMatchBar from './ProjectMatchBar.vue'
 import { projectEditingKey, type EditOutcome } from './editing'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import ProjectSavedElsewhere from './ProjectSavedElsewhere.vue'
@@ -15,6 +16,7 @@ import {
   clashedFields,
   elsewhereNoteId,
   evidenceGroups,
+  evidenceLabel,
   projectEditorDomId,
   questionKindLabel,
   questionStateLabel,
@@ -61,6 +63,7 @@ function blankEditor() {
     elsewhere: {} as Partial<ReturnType<typeof fieldsOf>>,
     /** Fields of a recovered draft: changes whatever the copy holds. */
     kept: [] as string[],
+    keepSaved: {} as Record<string, boolean>,
   }
 }
 function dirty(state: ReturnType<typeof blankEditor>): boolean {
@@ -114,13 +117,6 @@ watch(
   },
   { immediate: true },
 )
-
-function groupLabel(role: string): string {
-  if (role === 'supports') return t('projects.question.supporting')
-  if (role === 'contrary') return t('projects.question.contrary')
-  if (role === 'answer') return t('projects.question.answers')
-  return t('projects.question.related')
-}
 
 const actionsEl = ref<HTMLElement | null>(null)
 // A move disables its arrow while busy and moves this row when the order lands; both drop
@@ -176,6 +172,7 @@ function startEdit(): void {
   draft.value = blankDraft()
   elsewhere.value = {}
   editor.kept = []
+  editor.keepSaved = {}
   status.value = null
   open.value = true
 }
@@ -187,12 +184,12 @@ function cancel(): void {
 
 async function save(): Promise<void> {
   const statement = draft.value.statement.trim()
-  if (!statement) {
+  if (!statement && !editor.keepSaved.statement) {
     statementError.value = t('projects.edit.textRequired')
     document.getElementById(`${formId}-statement`)?.focus()
     return
   }
-  const changes = changedFields({ ...draft.value, statement }, fieldsOf(base.value), editor.kept)
+  const changes = changedFields({ ...draft.value, statement }, fieldsOf(base.value), editor.kept, editor.keepSaved)
   if (Object.keys(changes).length === 0) {
     open.value = false
     return
@@ -209,6 +206,7 @@ async function save(): Promise<void> {
     :data-prks-project-question="question.id"
     :aria-labelledby="headingId"
   >
+    <ProjectMatchBar kind="question" :id="question.id" />
     <div class="prks-project-question__head">
       <div class="prks-project-question__identity">
         <p class="prks-project-question__kicker">
@@ -279,7 +277,7 @@ async function save(): Promise<void> {
         :also-described-by="elsewhereNoteId(`${formId}-statement`, elsewhere.statement)"
         :label="isProblem ? t('projects.question.claim') : t('projects.question.statement')"
         :for-id="`${formId}-statement`"
-        :error="statementError"
+        :error="editor.keepSaved.statement ? null : statementError"
       >
         <input
           :id="`${formId}-statement`"
@@ -289,12 +287,19 @@ async function save(): Promise<void> {
           class="prks-input"
           maxlength="2000"
           autocomplete="off"
-          required
+          :required="!editor.keepSaved.statement"
           :aria-labelledby="labelledBy"
           :aria-describedby="describedBy"
         >
       </PrksField>
-      <ProjectSavedElsewhere :for-id="`${formId}-statement`" field="statement" :value="elsewhere.statement" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.statement"
+        :for-id="`${formId}-statement`"
+        field="statement"
+        :draft="draft.statement"
+        :value="elsewhere.statement"
+        :disabled="busy"
+      />
       <PrksChoiceGroup
         :id="`${formId}-state`"
         v-model="draft.state"
@@ -304,7 +309,14 @@ async function save(): Promise<void> {
         :disabled="busy"
         :described-by="elsewhereNoteId(`${formId}-state`, elsewhere.state)"
       />
-      <ProjectSavedElsewhere :for-id="`${formId}-state`" field="state" :value="elsewhere.state && questionStateLabel(elsewhere.state)" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.state"
+        :for-id="`${formId}-state`"
+        field="state"
+        :draft="draft.state"
+        :value="elsewhere.state && questionStateLabel(elsewhere.state)"
+        :disabled="busy"
+      />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
         :also-described-by="elsewhereNoteId(`${formId}-notes`, elsewhere.notes)"
@@ -321,7 +333,14 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
-      <ProjectSavedElsewhere :for-id="`${formId}-notes`" field="notes" :value="elsewhere.notes" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.notes"
+        :for-id="`${formId}-notes`"
+        field="notes"
+        :draft="draft.notes"
+        :value="elsewhere.notes"
+        :disabled="busy"
+      />
       <PrksField
         v-slot="{ labelledBy, describedBy }"
         :also-described-by="elsewhereNoteId(`${formId}-resolution`, elsewhere.resolution)"
@@ -339,7 +358,14 @@ async function save(): Promise<void> {
           :aria-describedby="describedBy"
         ></textarea>
       </PrksField>
-      <ProjectSavedElsewhere :for-id="`${formId}-resolution`" field="resolution" :value="elsewhere.resolution" />
+      <ProjectSavedElsewhere
+        v-model="editor.keepSaved.resolution"
+        :for-id="`${formId}-resolution`"
+        field="resolution"
+        :draft="draft.resolution"
+        :value="elsewhere.resolution"
+        :disabled="busy"
+      />
       <div class="prks-project-form__actions">
         <PrksButton icon="check" type="submit" variant="primary" size="sm" :busy="busy" :busy-label="t('common.status.saving')">
           {{ t('common.action.save') }}
@@ -353,7 +379,7 @@ async function save(): Promise<void> {
 
     <div v-if="groups.length" class="prks-project-question__evidence">
       <section v-for="group in groups" :key="group.role" class="prks-project-evidence" :data-prks-evidence="group.role">
-        <p class="prks-project-question__label">{{ groupLabel(group.role) }}</p>
+        <p class="prks-project-question__label">{{ evidenceLabel(group.role) }}</p>
         <ul class="prks-project-links">
           <ProjectLinkItem v-for="link in group.links" :key="link.id" :link="link" :on-question="true" />
         </ul>

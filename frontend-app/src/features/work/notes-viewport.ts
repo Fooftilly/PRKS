@@ -5,6 +5,9 @@ interface Frame {
   height: number
 }
 
+// The note editor and its Find field open the software keyboard.
+const TYPING = 'textarea, [contenteditable="true"], input[type="search"]'
+
 export function keyboardFrame(start: Frame, layout: Frame, viewport: VisualViewport | null) {
   // Zoom and orientation changes also shrink the visible area. Neither
   // should switch a reader into a different layout.
@@ -56,7 +59,7 @@ export function useNotesViewport(pane: Ref<HTMLElement | null>) {
   }
 
   function focusEditor(event: FocusEvent) {
-    if (!(event.target instanceof HTMLElement) || !event.target.matches('textarea, [contenteditable="true"]')) return
+    if (!(event.target instanceof HTMLElement) || !event.target.matches(TYPING)) return
     // A touch laptop driven by a mouse only gets shorter windows, never an on-screen keyboard.
     if (!window.matchMedia?.('(pointer: coarse)').matches || start) return
     start = measure()
@@ -69,7 +72,7 @@ export function useNotesViewport(pane: Ref<HTMLElement | null>) {
   function dismiss() {
     const active = document.activeElement
     if (active instanceof HTMLElement && pane.value?.contains(active) &&
-        active.matches('textarea, [contenteditable="true"]')) active.blur()
+        active.matches(TYPING)) active.blur()
     stop()
   }
 

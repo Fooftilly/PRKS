@@ -1,3 +1,4 @@
+import type { PrksRouteParamsByName } from '../../routing/route-model'
 import type { PrksRouteInstanceBase } from '../../route-surface/route-instance'
 
 export interface ProjectsIndexRouteInstance extends PrksRouteInstanceBase {
@@ -7,5 +8,5 @@ export interface ProjectsIndexRouteInstance extends PrksRouteInstanceBase {
 
 export interface ProjectDetailRouteInstance extends PrksRouteInstanceBase {
   readonly name: 'project-detail'
-  readonly params: { readonly projectId: string }
+  readonly params: PrksRouteParamsByName['project-detail']
 }

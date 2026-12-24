@@ -52,33 +52,21 @@
   },
   "maintenance": {
     "textIndex": {
-      "done_one": "Done. {{count}} PDF checked.",
-      "done_other": "Done. {{count}} PDFs checked.",
-      "doneWithParts_one": "Done. {{count}} PDF checked: {{parts}}.",
-      "doneWithParts_other": "Done. {{count}} PDFs checked: {{parts}}.",
-      "rebuilt": "{{count}} rebuilt",
-      "current": "{{count}} already current",
-      "empty": "{{count}} contained no text",
-      "failed": "{{count}} failed",
-      "orphans_one": "{{count}} stale index entry was removed.",
-      "orphans_other": "{{count}} stale index entries were removed.",
+      "queued": "Rebuild queued. Search results will update in the background.",
+      "pending": "A rebuild is already queued. No need to start another.",
       "heading": "PDF text index",
-      "hint": "PDF text search is maintained automatically. Use a full rebuild if PDF search results seem incomplete or stale.",
-      "busy": "Rebuilding…",
-      "action": "Rebuild PDF text index",
+      "hint": "PRKS updates the index automatically. Rebuild it if search results are missing or outdated.",
+      "busy": "Queuing…",
+      "action": "Rebuild index",
       "unavailable": "PDF rebuild API unavailable.",
-      "error": "Could not rebuild PDF text index."
+      "error": "PRKS could not confirm the rebuild request."
     },
     "title": "Maintenance",
-    "intro": "These tools are normally unnecessary. Use them when troubleshooting search or optimizing existing PDFs.",
+    "intro": "These tools are normally unnecessary.",
     "linearize": {
       "heading": "PDF linearization",
-      "hint": "Optimize existing library PDFs for progressive loading. Only non-linearized PDFs are processed.",
-      "busy": "Linearizing…",
-      "action": "Linearize existing PDFs",
-      "unavailable": "PDF linearization API unavailable.",
-      "error": "Could not linearize existing PDFs.",
-      "done": "Done. Processed {{processed}}, linearized {{changed}}, already linearized {{already}}, skipped {{skipped}}, failed {{failed}}."
+      "hint": "PRKS cannot optimize existing PDFs for faster loading.",
+      "unavailable": "Unavailable"
     }
   },
   "export": {
@@ -97,7 +85,8 @@
       "fields": "Fields to include in BibTeX export",
       "saveFailed": "The BibTeX export settings could not be saved. Check the fields and try again.",
       "readFailed": "The BibTeX export settings could not be read.",
-      "reset": "Restore export defaults"
+      "resetShort": "Reset",
+      "reset": "Reset export fields to defaults"
     },
     "lookup": {
       "heading": "Metadata lookup",
@@ -114,13 +103,15 @@
       "deleteNamed": "Delete {{name}}",
       "deleting": "Deleting…",
       "fileLabel": "Citation style file",
-      "import": "Import .csl style…",
+      "help": "CSL help",
+      "import": "Import .csl…",
       "importing": "Importing…",
       "retry": "Retry import",
       "unconfirmed": "PRKS did not confirm the import of {{file}}. Retry sends the same file again, and PRKS stores it at most once.",
       "notStored": "PRKS did not store {{file}}. Import it again to add it.",
       "unreachable": "PRKS could not be reached. Try again when it is.",
-      "listFailed": "The imported styles could not be listed. Try again when PRKS is reachable.",
+      "reload": "Reload styles",
+      "listFailed": "Imported styles could not be listed.",
       "tooLarge": "The style file is larger than 1 MB.",
       "notUtf8": "The style file is not UTF-8 text. Save it as UTF-8 and import it again.",
       "done": "Imported “{{title}}”. Choose it above to use it.",
@@ -266,8 +257,8 @@
       "confirmFallback": "Clear offline cache stored on this device?",
       "cleared": "Offline cache cleared.",
       "clearFailed": "Could not clear offline cache.",
-      "heading": "Offline cache",
-      "hint": "Read-only convenience copies of previously opened files and PDFs, kept on this device only. PRKS's own database and files are never affected by anything here.",
+      "heading": "Offline cache and sync",
+      "hint": "Clear removes cached copies from this device. Unsynced changes stay here. Files on the server are unaffected.",
       "loading": "Loading offline cache status…",
       "refresh": "Refresh",
       "clearing": "Clearing…"
@@ -315,11 +306,12 @@
   },
   "categories": "Settings categories",
   "offlineCache": {
-    "summary": "Cached items: {{items}}. Cached PDFs: {{pdfs}}. Approx. PRKS browser storage on this device: {{storage}}.",
     "unavailable": "The offline cache is unavailable.",
-    "unsynchronized": "Unsynchronized changes: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}). Clearing the cache preserves these changes.",
+    "summary": "Cached items: {{items}} · PDFs: {{pdfs}} · Total browser storage for PRKS: about {{storage}}.",
+    "unsynchronized": "Unsynced: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}).",
     "dropped": "Open events dropped this session: {{count}}.",
-    "loadFailed": "Could not load offline cache status."
+    "loadFailed": "Could not load offline cache status.",
+    "unsynchronizedFailed": "Could not read unsynced changes."
   },
   "account": {
     "title": "Account",

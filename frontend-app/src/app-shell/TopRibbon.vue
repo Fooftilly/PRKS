@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openSyncDiagnostics } from '../features/settings/open-sync-diagnostics'
 import { computed, nextTick, ref } from 'vue'
 import {
   DropdownMenuContent,
@@ -140,11 +141,6 @@ function toggleDetails(): void {
   window.prksToggleRightPanelOverlay?.()
 }
 
-function openSyncDiagnostics(): void {
-  window.openModal?.('settings-modal')
-  const diag = document.querySelector('[data-prks-settings-category="diagnostics"]')
-  if (diag instanceof HTMLElement) diag.click()
-}
 </script>
 
 <template>

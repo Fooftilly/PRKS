@@ -144,7 +144,7 @@ describe('Work merge model', () => {
 
   it('summarises what moves and where links go', () => {
     const lines = mergeSummary(preview)
-    expect(lines[0]).toBe('1 Version with 2 files move to “Ethics”.')
+    expect(lines[0]).toBe('“Ethics” receives 1 Version with 2 files.')
     expect(lines).toContain('Tags added: ethics.')
     expect(lines.at(-1)).toBe('Links to “Draft copy” will open the target.')
   })
