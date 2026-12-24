@@ -24,7 +24,10 @@ metadata lookup) is also bounded per session
 (`backend.web.session_share`). One session runs at most half the threads, two to six (a
 browser's connections to one host), of image fetches and of PDF reads, and two
 searches and two lookups at a time; the others wait, without a thread, in the
-order they came. Most thumbnails are cached reads, so with 6 or more threads two slow renders
+order they came. Passage routes and passage sync operations read page labels
+without a cost. The labels of one stored object, or its failure to open, come
+from one child, however large the file and however many requests ask at once
+(`page_labels.materialize._read`); a timeout is asked again. Most thumbnails are cached reads, so with 6 or more threads two slow renders
 do not hold the rest of the page; with fewer, the lane has two places and they
 do. A lookup has its own cost, and one session's image fetches hold at most
 half the threads, so with 4 or more threads they leave a place in the outbound
