@@ -336,6 +336,10 @@ class LinkTests(ProjectTestCase):
         for body, status, code in cases:
             with self.subTest(body=body):
                 self.refused(status, code, "POST", f"/api/projects/{pid}/links", body)
+        link = self.ok("POST", f"/api/projects/{pid}/links", {"target": {"type": "concept", "id": concept}},
+                       201)["links"][0]
+        self.refused(400, "invalid_role", "PATCH", f"/api/projects/{pid}/links/{link['id']}",
+                     {"role": "supports", "base_revision": link["revision"]})
         self.refused(404, "link_not_found", "PATCH", f"/api/projects/{pid}/links/RL-{'0' * 32}",
                      {"base_revision": 0, "note": "x"})
 

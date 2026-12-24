@@ -203,7 +203,7 @@ conditions start Remaining with their disposition (§1.3).
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 2.1.1 | 1 | Verified | Typed contracts in `backend/api_contract/`, published as `docs/api/openapi.json`; family rules in `*_rules.py` | | |
-| 2.1.2 | 2 | Verified | `docs/api-contract-boundary.md` "Combined-field rules" lists every rule that relates two or more input values (17), with the function that enforces it and its test; `tests/test_combined_field_rules.py` fails when a named function or test is gone. New rules MUST get a row (secure-coding §4.3) | | |
+| 2.1.2 | 2 | Verified | `docs/api-contract-boundary.md` "Combined-field rules" defines the rules that relate two or more input values, with the refusal, the function that enforces it and its tests, and names what it leaves out. `tests/test_combined_field_rules.py` fails when a named function or test is gone, a refusal is not in the named code, or a test names none of the row's refusals. The list is complete by review only; a new rule MUST get a row (secure-coding §4.3) | | |
 | 2.1.3 | 2 | Verified | Limits listed in TM §5.4, `docs/configuration-reference.md`, field limits (#370) | | |
 | 2.2.1 | 1 | Verified | Every route body parsed against its contract; Schemathesis fuzzing (`tests/test_schemathesis_*`) and `tests/pg/test_http_request_fuzz_regressions.py` | | |
 | 2.2.2 | 1 | Verified | Validation is server-side in contracts and rules; the browser repeats it only for feedback | | |
