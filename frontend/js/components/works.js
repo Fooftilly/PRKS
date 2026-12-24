@@ -729,7 +729,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId) {
         }
         return (
             '<a href="#/works/' +
-            id +
+            encodeURIComponent(id) +
             '" class="wiki-link-internal">' +
             prksEscapeHtmlLite(label) +
             '</a>'
