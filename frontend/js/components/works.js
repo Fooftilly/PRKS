@@ -210,9 +210,11 @@ function prksResearchNotesRefusedStatus(notes, rows) {
     }
     const editor = notes.editor;
     if (!editor || typeof editor.value !== 'function') return null;
-    const shown = editor.value();
+    /* A queued row holds the repaired text; the editor can still hold the typed one. */
+    const shown = window.prksNoteSave.noteText(editor.value());
     const refused = rows.find(function (row) {
-        return row && row.status === 'conflict' && row.payload && row.payload.text === shown;
+        return row && row.status === 'conflict' && row.payload &&
+            window.prksNoteSave.noteText(row.payload.text) === shown;
     });
     if (!refused) return null;
     const code = refused.server_result && refused.server_result.code;
@@ -266,7 +268,7 @@ function prksResearchNotesAckIsCurrent(ctx, notes, op) {
     const payload = op && op.payload;
     if (!payload || typeof payload.text !== 'string') return false;
     const editor = notes.editor;
-    if (!editor || typeof editor.value !== 'function' || editor.value() !== payload.text) return false;
+    if (!editor || typeof editor.value !== 'function' || window.prksNoteSave.noteText(editor.value()) !== payload.text) return false;
     const entry = prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, notes.workId));
     return !entry || (entry.state === 'committed' && entry.text === payload.text);
 }
@@ -1791,7 +1793,7 @@ function prksSendBlockedResearchNote(ctx, id, entry) {
     const base = prksResearchNotesBlockedSendBase(ctx, entry);
     const notes = prksResearchNotesBusyRetryTarget(ctx, id);
     const editor = notes && notes.editor;
-    const body = editor && typeof editor.value === 'function' ? editor.value() : null;
+    const body = editor && typeof editor.value === 'function' ? window.prksNoteSave.noteText(editor.value()) : null;
     const refused = entry.blockedBase;
     if (base && refused && body === base.value && base.revision <= refused.revision) {
         window.prksNoteSave.abandonBlocked(entry);

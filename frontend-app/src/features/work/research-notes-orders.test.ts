@@ -675,6 +675,24 @@ describe('Research Notes defect sequences', () => {
     await settle()
     expect(sync.rows()).toMatchObject([{ payload: { text: 'call back \ufffd one two' }, base_revision: revision }])
   })
+  it('#2071 shows the answer to a repaired save while the editor holds the typed text', async () => {
+    await runOrder(fixed([]))
+    const type = async (text: string) => {
+      const editor = liveEditor()!
+      editor.text = text
+      editor.handlers.get('change')!()
+      await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
+      await settle()
+    }
+    await type('call back \ud83d')
+    ackRow(sync.rows()[0]!.op_id)
+    await settle()
+    expect(observe().status).toBe('All changes saved')
+    await type('call back \ud83d two')
+    sync.conflict(sync.rows()[0]!.op_id)
+    await settle()
+    expect(observe().status).toBe(REFUSED)
+  })
   // An unreadable queue proves nothing: the warning stays until a read succeeds.
   it('#609 keeps the warning while the queue cannot be read', async () => {
     const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
