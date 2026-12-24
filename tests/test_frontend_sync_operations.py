@@ -22,15 +22,21 @@ QUEUE_READERS = [
     "frontend-app/src/features/refused-changes/RefusedChangesNotice.vue",
     "frontend/js/components/works-pdf.js",
 ]
-# A constant or a result code, and the first word of a domain error's (code, message, status).
-CODE = re.compile(r'"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"|\("([a-z_]+)",\s*f?"[^"]+",\s*[45]\d\d\)')
+# A constant or a result code, the first word of a rule's (code, message, status), and of a raised domain error.
+CODE = re.compile(r'"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"|\("([a-z_]+)",\s*f?"[^"]+",\s*[45]\d\d\)|Error\("([a-z_]+)",')
 # The Research Project operations answer the first two as ENTITY_NOT_FOUND, and the page never builds the rest.
-NOT_SENT = re.compile(r"NOT_FOUND|LINK_NOT_FOUND|INVALID_(?:BASE_REVISION|LOCATOR|ORDER|ROLE|TARGET)")
+NOT_SENT = re.compile(r"NOT_FOUND|LINK_NOT_FOUND|NOTHING_TO_UPDATE|INVALID_\w+")
+
+
+def page_sources() -> list[Path]:
+    """The scripts of the page, without the tests and the types generated from the API."""
+    return [path for root in (FRONTEND, ROOT / "frontend-app" / "src") for path in sorted(root.rglob("*"))
+            if path.suffix in {".js", ".ts", ".vue"} and ".test." not in path.name and "generated" not in path.parts]
 
 
 def refusal_codes(package: Path) -> list[str]:
     source = "\n".join(path.read_text(encoding="utf-8") for path in sorted(package.rglob("*.py")))
-    return sorted({(constant or error.upper()) for constant, error in CODE.findall(source)})
+    return sorted({"".join(words).upper() for words in CODE.findall(source)})
 
 
 def domain_words(source: str) -> set[str]:
@@ -73,11 +79,9 @@ class SyncOperationTests(unittest.TestCase):
 
     def test_no_page_code_writes_a_synced_record_over_http(self) -> None:
         """A direct write has no base revision, so it replaces a change of another device and fails offline."""
-        for root in (FRONTEND, ROOT / "frontend-app" / "src"):
-            for path in sorted(root.rglob("*")):
-                if path.suffix in {".js", ".ts", ".vue"} and not path.name.endswith(".test.ts"):
-                    with self.subTest(file=path.relative_to(ROOT)):
-                        self.assertEqual(direct_writes(path.read_text(encoding="utf-8")), [])
+        for path in page_sources():
+            with self.subTest(file=path.relative_to(ROOT)):
+                self.assertEqual(direct_writes(path.read_text(encoding="utf-8")), [])
         self.assertEqual(direct_writes("""
             prksRequest('/api/concepts/' + id, { method: 'PATCH', body });
             prksRequest(`/api/works/${id}`, { method: "PATCH" }); prksRequest('/api/works', { method: 'POST' });
@@ -95,9 +99,9 @@ class SyncOperationTests(unittest.TestCase):
         self.assertEqual(sorted(readers), QUEUE_READERS)
 
     def test_only_the_coordinator_sends_operations(self) -> None:
-        senders = [path.name for path in sorted(FRONTEND.rglob("*.js"))
+        senders = [path.relative_to(ROOT).as_posix() for path in page_sources()
                    if "/api/sync/operations" in path.read_text(encoding="utf-8")]
-        self.assertEqual(senders, ["sync-runtime.js"])
+        self.assertEqual(senders, ["frontend/js/sync-runtime.js"])
 
 
 if __name__ == "__main__":

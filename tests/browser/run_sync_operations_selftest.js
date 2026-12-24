@@ -20,6 +20,71 @@ const PAGE_FAULTS = ['OP_ID_REUSE', 'INVALID_BASE_REVISION', 'UNSUPPORTED_DEPEND
 // Not a decision the user made: a refusal drops it.
 const DROPPED = ['MARK_WORK_OPENED'];
 
+const STALE = ['ENTITY_NOT_FOUND', 'REVISION_CONFLICT', 'FUTURE_REVISION'];
+const TAG_GONE = ['TAG_DELETED', 'TAG_MERGED'];
+const CITED = ['WORK_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_REQUIRED'];
+const TARGETED = ['POSITION_NOT_FOUND', 'TARGET_NOT_FOUND', 'INVALID_VERDICT', 'ARGUMENT_CYCLE'];
+const PLACED = ['PARENT_NOT_FOUND', 'PARENT_CYCLE'];
+/* What the server can refuse each operation with, from `backend/sync/handlers` and the domain modules they call.
+ * The page asks again for ever when a handler does not know its answer. WORK_MERGED and PERSON_MERGED belong to
+ * the coordinator, and a Research Project operation takes every code of its domain. */
+const REFUSALS = {
+    ADD_FOLDER_TAG: [...STALE, ...TAG_GONE],
+    ADD_PERSON_GROUP_MEMBER: [...STALE, 'PERSON_NOT_FOUND'],
+    ADD_WORK_PERSON_ROLE: [...STALE, 'PERSON_NOT_FOUND', 'ROLE_NOT_PRESENT'],
+    ADD_WORK_TAG: [...STALE, ...TAG_GONE],
+    CREATE_ARGUMENT: [...CITED, ...TARGETED],
+    CREATE_CONCEPT: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT'],
+    CREATE_FOLDER: [...PLACED, 'TITLE_TAKEN'],
+    CREATE_PASSAGE: ['ANNOTATION_NOT_FOUND', 'CORRECTED_PASSAGE_NOT_FOUND', 'PAGE_OUT_OF_RANGE', 'SOURCE_CHANGED',
+        'SOURCE_NOT_FOUND', 'SOURCE_UNAVAILABLE', 'SOURCE_UNREADABLE', 'TOO_MANY_PASSAGES'],
+    CREATE_PDF_ANNOTATION: ['ANNOTATION_EXISTS', 'REVISION_CONFLICT', 'FUTURE_REVISION'],
+    CREATE_PERSON: [],
+    CREATE_PERSON_GROUP: [...PLACED, 'NAME_TAKEN'],
+    CREATE_PLAYLIST: [],
+    CREATE_POSITION: [],
+    CREATE_TAG: ['NAME_TAKEN'],
+    CREATE_WORK: ['FOLDER_NOT_FOUND', 'PERSON_NOT_FOUND', 'PLAYLIST_NOT_FOUND'],
+    DELETE_ARGUMENT: ['ARGUMENT_IN_USE', 'ARGUMENT_TARGETED'],
+    DELETE_CONCEPT: ['CONCEPT_IN_USE'],
+    DELETE_FOLDER: ['FOLDER_HAS_SUBFOLDERS', 'FOLDER_NOT_EMPTY'],
+    DELETE_PASSAGE: [],
+    DELETE_PDF_ANNOTATION: ['ANNOTATION_EXISTS', 'REVISION_CONFLICT', 'FUTURE_REVISION'],
+    DELETE_PERSON: ['PERSON_HAS_LINKS'],
+    DELETE_PERSON_GROUP: [],
+    DELETE_PLAYLIST: [],
+    DELETE_POSITION: ['POSITION_IN_USE'],
+    DELETE_TAG: ['TAG_MERGED'],
+    DELETE_WORK: [],
+    MERGE_TAG: ['ENTITY_NOT_FOUND', ...TAG_GONE],
+    REMOVE_FOLDER_TAG: [...STALE, ...TAG_GONE],
+    REMOVE_PERSON_GROUP_MEMBER: [...STALE, 'PERSON_NOT_FOUND'],
+    REMOVE_WORK_PERSON_ROLE: [...STALE, 'PERSON_NOT_FOUND', 'ROLE_NOT_PRESENT'],
+    REMOVE_WORK_TAG: [...STALE, ...TAG_GONE],
+    REORDER_PLAYLIST_ITEMS: STALE,
+    SET_ARGUMENT_FIELD: STALE,
+    SET_ARGUMENT_SOURCES: [...STALE, ...CITED],
+    SET_ARGUMENT_TARGETS: [...STALE, ...TARGETED],
+    SET_CONCEPT_FIELD: STALE,
+    SET_CONCEPT_IDENTITY: [...STALE, 'ALIAS_CONFLICT', 'AMBIGUOUS_CONCEPT', 'CONCEPT_EXISTS'],
+    SET_CONCEPT_PARENTS: [...STALE, 'CONCEPT_CYCLE', 'PARENT_NOT_FOUND'],
+    SET_FOLDER_FIELD: [...STALE, ...PLACED, 'TITLE_TAKEN'],
+    SET_PASSAGE_FIELDS: STALE,
+    SET_PDF_ANNOTATION: ['ANNOTATION_EXISTS', 'REVISION_CONFLICT', 'FUTURE_REVISION'],
+    SET_PERSON_GROUP_FIELD: [...STALE, ...PLACED, 'NAME_TAKEN'],
+    SET_PERSON_METADATA_FIELD: STALE,
+    SET_PLAYLIST_FIELD: STALE,
+    SET_POSITION_FIELD: STALE,
+    SET_WORK_FOLDER: [...STALE, 'FOLDER_NOT_FOUND'],
+    SET_WORK_METADATA_FIELD: [...STALE, 'WRONG_OPERATION_FOR_SOURCE'],
+    SET_WORK_PERSON_ROLE_CREDIT: [...STALE, 'PERSON_NOT_FOUND', 'ROLE_NOT_PRESENT'],
+    SET_WORK_PLAYLIST: [...STALE, 'PLAYLIST_NOT_FOUND'],
+    SET_WORK_PRIVATE_NOTE: STALE,
+    SET_WORK_RESEARCH_NOTE: STALE,
+    SET_WORK_SOURCE: ['ENTITY_NOT_FOUND', 'FUTURE_REVISION', 'INVALID_SOURCE_STATE', 'SOURCE_REVISION_CONFLICT',
+        'UNSUPPORTED_SOURCE_TRANSITION'],
+};
+
 const answers = new Map();
 globalThis.document = { addEventListener() {}, querySelectorAll: () => [] };
 globalThis.addEventListener = () => {};
@@ -37,7 +102,7 @@ for (const name of Object.keys(globalThis).filter(key => /^prks\w+SyncHandler$/.
     const handler = globalThis[name];
     const isResult = handler.isResult;
     globalThis[name] = Object.assign({}, handler, { isResult(data, op) {
-        answers.set(op.operation, code => isResult.call(handler, code, op) && handler.terminal(code, op));
+        answers.set(op.operation, answer => isResult.call(handler, answer, op) && handler.terminal(answer, op));
         return isResult.call(handler, data, op);
     } });
 }
@@ -46,6 +111,7 @@ require(path.join(JS, 'sync-diagnostics.js'));
 
 // These codes say what the server holds instead. Every other code is a case of its own.
 const DISAGREES = /REVISION|ANNOTATION_EXISTS/;
+const adds = op => op.operation.startsWith('ADD_');
 const DISAGREEMENTS = [
     op => ({ current_value: 'Server value', requested_value: op.payload.value }),
     () => ({ current_preview: 'Server value', current_bytes: 12, requested_bytes: 9 }),
@@ -53,18 +119,25 @@ const DISAGREEMENTS = [
         current_provider: 'youtube', current_provider_id: 'dQw4w9WgXcQ' }),
     () => ({ current_bytes: 12, requested_bytes: 9 }),
     () => ({ current: { present: true, credit_name: '' }, requested: { present: false, credit_name: '' } }),
-    () => ({ current_state: true, requested_state: false }),
+    op => ({ current_state: !adds(op), requested_state: adds(op) }),
+    op => ({ current_present: !adds(op), requested_present: adds(op) }),
     () => ({ fields: ['title'] }),
 ];
 /** The answers the server could give `op` with `code`. A disagreement says what the two sides hold. */
 function refusals(op, code) {
-    const ids = ['work', 'folder', 'person', 'group', 'playlist', 'tag', 'concept', 'position', 'argument', 'passage',
-        'project', 'question', 'link', 'entity'].map(kind => [kind + '_id', op.entity_id]);
-    const named = Object.assign(Object.fromEntries(ids), op.payload, { entity_type: op.entity_type, code,
-        current_revision: 4, note_kind: { SET_WORK_RESEARCH_NOTE: 'work-research-note',
+    const kind = op.entity_type.split('-').pop();
+    const named = Object.assign({ [kind + '_id']: op.entity_id }, op.payload, { entity_type: op.entity_type, code,
+        current_revision: 4, target_tag_id: 'T-' + 'A'.repeat(32), note_kind: { SET_WORK_RESEARCH_NOTE: 'work-research-note',
             SET_WORK_PRIVATE_NOTE: 'work-private-note' }[op.operation] });
     delete named.text;
     return DISAGREES.test(code) ? DISAGREEMENTS.map(shape => Object.assign({}, named, shape(op))) : [named];
+}
+
+/** The acknowledgement of a record that is created or deleted. */
+function done(op) {
+    const kind = op.entity_type.split('-').pop();
+    return { [kind + '_id']: op.entity_id, code: 'ACKNOWLEDGED', changed: true, server_revision: 0,
+        [kind]: Object.assign({ id: op.entity_id }, op.payload) };
 }
 
 /** The one queued row, once the page has sent it. The page's own first pass may still run. */
@@ -79,7 +152,6 @@ async function refusedRow(store) {
 
 (async () => {
     let checks = 0;
-    let named = 0;
     const failures = [];
     const check = (ok, message) => { checks += 1; if (!ok) failures.push(message); };
     const { store } = globalThis.prksSync;
@@ -102,7 +174,8 @@ async function refusedRow(store) {
         }
         for (const code of PAGE_FAULTS) check(reason({ code }).includes(code), operation + ' does not name ' + code);
         const words = new Map();
-        const accepted = CODES[operation.includes('_PROJECT') ? 'projects' : 'all'].filter(code => {
+        const project = operation.includes('_PROJECT');
+        const accepted = CODES[project ? 'projects' : 'all'].filter(code => {
             const outcome = refusals(settled, code).map(answer).find(Boolean);
             if (!outcome || !outcome.conflict) return false;
             const why = reason(outcome.conflict);
@@ -113,7 +186,9 @@ async function refusedRow(store) {
             words.set(why, code);
             return true;
         });
-        named += accepted.length;
+        assert.deepEqual(accepted, [...(project ? CODES.projects : REFUSALS[operation])].sort(),
+            operation + ' takes exactly the refusals of the server');
+        if (!accepted.length) check(answer(done(settled)), operation + ' does not take its own acknowledgement');
         await store.resolveConflict(settled.op_id, false);
         assert.deepEqual(await store.listOperations(), []);
     }
@@ -125,7 +200,6 @@ async function refusedRow(store) {
         check(what.includes('NEW_OPERATION'), 'an operation without a description is named as it is, not as another one: ' + what);
     }
     assert.deepEqual(failures, []);
-    assert.ok(named > 100, 'the server answers are the ones the page takes');
     console.log('All ' + checks + ' sync operation checks passed');
     process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });
