@@ -1159,23 +1159,18 @@
 
     /**
      * A page that loaded without a scope stores its layouts under the scope it bound. It restored nothing, so it
-     * shows no other account's layouts. When that scope has a saved layout and a reload would restore it, the page
-     * reloads instead: its default layout must not replace the saved one. Returns true when it reloads.
+     * shows no other account's layouts. When that scope has a saved layout, its default layout must not replace
+     * the saved one: the page reloads when the reload restores it, and else stores nothing. Returns true when it
+     * reloads.
      */
     function adoptScope(key) {
         if (scopeDropped) return false;
-        const copy = confirmedCopy();
         const shown = markShown(key);
-        if (copy && copy.key === key && !leftCopy(copy) && hasAutosave(key)) {
-            if ((copy.trusted === true || shown) && reload()) {
-                dropScope();
-                return true;
-            }
-            /* A shared device without the note restores nothing after a reload either: keep the saved layout unused. */
-            if (copy.trusted !== true && !shown) {
-                dropScope();
-                return false;
-            }
+        if (hasAutosave(key)) {
+            const copy = confirmedCopy();
+            const reloads = !!copy && copy.key === key && !leftCopy(copy) && (copy.trusted === true || shown) && reload();
+            dropScope();
+            return reloads;
         }
         scopeKey = key;
         forgetLeftScope();
