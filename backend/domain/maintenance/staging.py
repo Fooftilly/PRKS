@@ -65,8 +65,14 @@ from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Member
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, object_references
 from backend.domain.maintenance.connection import pin_interchange_settings
+from backend.domain.objects import portraits, remote_images
+from backend.domain.objects.ingest import PDF_MAGIC
 from backend.domain.objects.lifecycle import OBJECT_LOCK_SQL, held_by_another_library
+from backend.media.person_image import identify_cached_portrait_subtype
 from backend.storage.objects import (
+    NAMESPACE_ASSET_OBJECTS,
+    NAMESPACE_PORTRAITS,
+    NAMESPACE_REMOTE_IMAGES,
     InvalidStorageKey,
     ObjectExists,
     StorageBackend,
@@ -226,6 +232,38 @@ def _check_object_references(conn: psycopg.Connection[Any], archive: Archive, sc
     if mismatched:
         raise StagingRefused("object_mismatch",
                              f"The backup's rows record other contents for {mismatched} object(s) than it carries.")
+
+
+_IMAGE_SUFFIXES = {
+    NAMESPACE_PORTRAITS: {suffix: subtype for subtype, suffix in portraits.SUFFIXES.items()},
+    NAMESPACE_REMOTE_IMAGES: {suffix: subtype for subtype, suffix in remote_images.SUFFIXES.items()},
+}
+# Long enough for every signature below: WebP's is the longest (bytes 8 to 12).
+_HEAD_BYTES = 12
+
+
+def _declared_type_holds(obj_key: StorageKey, head: bytes) -> bool:
+    """Whether ``head`` starts the type the key's namespace and name declare, as PRKS writes it."""
+    if obj_key.namespace == NAMESPACE_ASSET_OBJECTS:
+        return obj_key.name.endswith(".pdf") and head.startswith(PDF_MAGIC)
+    suffixes = _IMAGE_SUFFIXES[obj_key.namespace]
+    subtype = next((subtype for suffix, subtype in suffixes.items() if obj_key.name.endswith(suffix)), None)
+    return subtype is not None and identify_cached_portrait_subtype(head) == subtype
+
+
+def _check_object_types(archive: Archive, renew: Callable[[], None]) -> None:
+    """Refuse the restore when any object is not the type its key declares; before any object is written."""
+    wrong = 0
+    for obj_key, member in archive.objects.items():
+        head = b""
+        with archive.open_member(member) as handle:
+            while len(head) < min(_HEAD_BYTES, member.size):
+                head += handle.read(_HEAD_BYTES - len(head))
+        if not _declared_type_holds(obj_key, head):
+            wrong += 1
+        renew()
+    if wrong:
+        raise StagingRefused("object_type", f"{wrong} object(s) of the backup are not the type their names declare.")
 
 
 # -- 2. identities ----------------------------------------------------------------------------
@@ -483,6 +521,7 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
             renew()
         _renumber_identities(conn, schema)
         _check_object_references(conn, archive, schema, target_library_id)
+        _check_object_types(archive, renew)
         new_devices = _load_identities(conn, archive, schema, owner_user_id, renew)
         _check_foreign_library_ids(conn, schema, target_library_id)
         _check_foreign_keys(conn, schema)

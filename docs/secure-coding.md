@@ -109,7 +109,7 @@ its own tests, and names it in this table.
 | Secret tokens and comparison | `backend/domain/identity/secret_tokens.py` (`secrets`, `hmac.compare_digest`) | `tests/pg/test_sessions.py`, `tests/pg/test_login.py` |
 | Managed files and storage keys | `StorageBackend` (`backend/storage/objects.py`), `resolved_child_path` (`backend/storage/paths.py`) | `INV-STORAGE-*`, `INV-DURABILITY-*` |
 | Upload bodies | `backend/web/upload_body.py` | `tests/pg/test_http_processing.py` |
-| Backup archives | `backend/domain/maintenance/archive.py` (`normalize_member_name`, `Limits`) | `INV-BACKUP-001`, `tests/pg/test_restore_staging.py` |
+| Backup archives | `backend/domain/maintenance/archive.py` (`normalize_member_name`, `Limits`), `backend/domain/maintenance/staging.py` (`_check_object_types`) | `INV-BACKUP-001`, `tests/pg/test_restore_staging.py` |
 | Costly requests per session, error reports per account | `backend/web/session_share.py` (lanes before a thread, 429 past the server's places less a reserve for other sessions), `backend/api/diagnostics.py` `ReportWindows` | `tests/test_session_share.py`, `tests/test_web_asgi.py`, `tests/pg/test_server_api_core.py` |
 | Outbound fetch | `backend/runtime/outbound.py` (fixed providers: listed hosts, no redirects, bounded body, deadline, slots, URL bound), `backend/media/person_image.py` (user URLs: HTTPS, public unicast only, pinned address, bounded body, deadline) | `tests/test_outbound.py`, `tests/test_person_image_fetch.py` |
 | Subprocesses and untrusted documents | `backend/runtime/restricted_process.py` (the only runner of document parsers: fixed argv, no shell, Landlock, seccomp, limits, bounded scratch, fail closed) | `tests/test_restricted_process.py`, `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` |
@@ -204,7 +204,8 @@ its own tests, and names it in this table.
 - A path built from any outside value MUST use `resolved_child_path` and
   MUST refuse when it returns `None`.
 - Archive members MUST be checked with `normalize_member_name` and read
-  under the archive `Limits`. Code MUST NOT extract an archive with
+  under the archive `Limits`. A restored object MUST be the type its key
+  declares (`staging._check_object_types`) before it is written. Code MUST NOT extract an archive with
   `extractall` or follow links in it.
 - Uploads MUST have a declared maximum size, and MUST be checked for type by
   content, not only by name.
