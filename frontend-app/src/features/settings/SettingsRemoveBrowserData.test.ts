@@ -193,6 +193,60 @@ describe('SettingsRemoveBrowserData', () => {
     }
   })
 
+  it('asks again when another tab added fields to a queued change that was shown', async () => {
+    let fields: Record<string, string> = { title: 'A' }
+    const { signOut } = browser({ operations: () => [{ op_id: 'o1', status: 'pending', payload: { fields } }], leaves: true })
+    const wrapper = await ask()
+    fields = { title: 'A', purpose: 'B' }
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-remove-data-grew]').exists()).toBe(true)
+  })
+
+  it('asks again when a recovery copy that was shown has newer text', async () => {
+    let generation = 4
+    const { signOut } = browser({
+      inventory: {
+        ...EMPTY,
+        get drafts() { return [{ draftId: 'd1', generation, bodyLength: 3, updatedAt: generation }] },
+      },
+      leaves: true,
+    })
+    const wrapper = await ask()
+    generation = 5
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-remove-data-grew]').exists()).toBe(true)
+  })
+
+  it('asks again when a page with an emergency copy that was shown adds a copy of another editor', async () => {
+    let emergency = [{ key: 'k1', draftId: 'd1', generation: 1, at: 1 }]
+    const { signOut } = browser({
+      inventory: { ...EMPTY, get emergency() { return emergency } },
+      leaves: true,
+    })
+    const wrapper = await ask()
+    emergency = [...emergency, { key: 'k1', draftId: 'd2', generation: 1, at: 2 }]
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-remove-data-grew]').exists()).toBe(true)
+  })
+
+  it('removes when the queued changes and recovery copies shown are unchanged', async () => {
+    const { signOut } = browser({
+      operations: [{ op_id: 'o1', status: 'pending', payload: { fields: { title: 'A' } } }],
+      inventory: { ...EMPTY, drafts: [{ draftId: 'd1', generation: 2, bodyLength: 3, updatedAt: 9 }], emergency: [{ key: 'k1', draftId: 'd1', generation: 2, at: 9 }], unreadableEmergency: [{ key: 'k2', raw: 'x' }] },
+      leaves: true,
+    })
+    const wrapper = await ask()
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).toHaveBeenCalledWith({ removeData: true })
+  })
+
   it('removes when the unsent work shown was sent meanwhile', async () => {
     let rows: unknown[] = [{ op_id: 'o1', status: 'pending' }]
     const { signOut } = browser({ operations: () => rows })
