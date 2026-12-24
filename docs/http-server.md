@@ -30,7 +30,10 @@ from one child, however large the file and however many requests ask at once
 (`page_labels.materialize._read`). This holds across requests because two
 storage instances over one root are the same store. Requests that wait for a
 shared read get its outcome, also a busy or unconfined host, after one wait.
-A timeout or a busy host is asked again by the next request. Most thumbnails are cached reads, so with 6 or more threads two slow renders
+A timeout or a busy host is asked again by the next request.
+Labels too large to keep (more than 1,024 rules, or a prefix over 64
+characters) are not remembered either, so each read of that file starts a
+child. Most thumbnails are cached reads, so with 6 or more threads two slow renders
 do not hold the rest of the page; with fewer, the lane has two places and they
 do. A lookup has its own cost, and one session's image fetches hold at most
 half the threads, so with 4 or more threads they leave a place in the outbound
