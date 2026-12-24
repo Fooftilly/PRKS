@@ -37,7 +37,7 @@ Frontend libraries (Inter, EasyMDE, CodeMirror, Lucide, DOMPurify, Cytoscape, th
 
 ## Remote person images
 
-Remote portrait fetching is constrained to reduce SSRF/file-ingestion risk. A direct public `https` URL of at most 2048 bytes is required; `http`, private/local/link-local targets and redirects are refused, download/decode work is bounded, and accepted images are transcoded before caching. Any public host is allowed (accepted exception E8). At most 8 image fetches run at once per process; a fetch that finds no free slot before its 6 s deadline fails like an unreachable host. DOI/ISBN lookup and YouTube oEmbed use one shared client for fixed hosts (`backend/runtime/outbound.py`): HTTPS only, no redirects, bounded size and time, 4 requests at once per service. The limits of each outbound service are in `docs/threat-model.md` §5.2.
+Remote portrait fetching is constrained to reduce SSRF/file-ingestion risk. A direct public `https` URL of at most 2048 bytes is required; `http`, private/local/link-local targets and redirects are refused, download/decode work is bounded, and accepted images are transcoded before caching. Any public host is allowed (accepted exception E8). At most 8 image fetches run at once per process. A fetch waits at most 30 s for a free slot (`outbound.SLOT_WAIT_SECONDS`); after that, it fails like an unreachable host. Its 6 s deadline starts when it holds the slot. DOI/ISBN lookup and YouTube oEmbed use one shared client for fixed hosts (`backend/runtime/outbound.py`): HTTPS only, no redirects, bounded size and time, 4 requests at once per service. The limits of each outbound service are in `docs/threat-model.md` §5.2.
 
 ## Logging and diagnostics
 
