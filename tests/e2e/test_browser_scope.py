@@ -188,15 +188,16 @@ class BrowserScopeTests(unittest.TestCase):
         """The session ends without this browser signing out (as on expiry)."""
         self.context.clear_cookies()
 
-    def open_page(self, before_load=None):
+    def open_page(self, before_load=None, route="#/folders"):
         page = self.context.new_page()
         PageCollector(page, self.server.origin)
         if before_load:
             before_load(page)
-        page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        page.goto(self.server.origin + "/" + route, wait_until="domcontentloaded")
         # A page that restored another account's layout reloads once.
         page.wait_for_function("() => window.__prksWorkspaceScopeSettled === true")
-        page.wait_for_selector(".prks-folder-library")
+        if route == "#/folders":
+            page.wait_for_selector(".prks-folder-library")
         return page
 
     def scope_user(self, page):
@@ -316,11 +317,13 @@ class BrowserScopeTests(unittest.TestCase):
             "the owner's layout must still exist, untouched")
         page.close()
 
+        # The startup URL replaces Main and the linked named workspace follows it, so open the saved route.
         self.sign_in(OWNER_LOGIN)
-        page = self.open_page()
+        page = self.open_page(route="#/works/" + self.work_id)
         self.assertEqual(page.evaluate("() => prksLastConfirmedScopeKey()"), owner_key)
         wait_for_async(page, "() => prksListNamedWorkspaces().length === 1",
                        message="the owner's named workspace did not come back")
+        self.assertEqual(page.evaluate("() => prksListNamedWorkspaces()[0].name"), "Owner layout")
         routes = page.evaluate(
             "async () => (await prksReadNamedWorkspace(prksListNamedWorkspaces()[0].id)).workspace.tabs"
             ".map((tab) => tab.route)")
