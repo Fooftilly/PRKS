@@ -169,8 +169,8 @@ its own tests, and names it in this table.
   only icon markup from code, or sanitizer output.
 - `tests/test_frontend_html_sinks.py` lists every HTML sink in the shipped
   frontend (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`,
-  `createContextualFragment`, `parseFromString`, `srcdoc`, `v-html`), with
-  what it takes. An unlisted sink fails the test. The legacy builders that
+  `createContextualFragment`, `parseFromString`, `srcdoc`, `v-html`, and an
+  EasyMDE editor, whose preview is HTML), with what it takes. An unlisted sink fails the test. The legacy builders that
   escape each value (`escaped`) MUST NOT grow. When you edit one, escape
   every value you add to it. Icon and badge helpers (`prksIcon`) MUST take
   only code values. A caller of an option that carries markup

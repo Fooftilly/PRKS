@@ -3,7 +3,8 @@
 A sink parses a string as HTML: ``innerHTML``, ``outerHTML``,
 ``insertAdjacentHTML``, ``document.write``, ``createContextualFragment``,
 ``DOMParser.parseFromString``, ``srcdoc``, an ``innerHTML`` property in a
-render function or a Vue binding, and Vue ``v-html``. Clearing an element
+render function or a Vue binding, Vue ``v-html``, and an EasyMDE editor,
+whose preview is written as HTML. Clearing an element
 (``innerHTML = ''``) parses nothing and is not listed.
 
 A sink that is not listed fails, and so does a listed sink that is gone, so
@@ -70,6 +71,8 @@ JS_SINK = re.compile(
     # A render-function or `Object.assign` property: keyed, quoted, or shorthand.
     r"|\bsrcdoc\s*:|['\"](?:inner|outer)HTML|srcdoc['\"]\s*(?::|\]\s*\+?=(?!=))"
     r"|(?:^|[{,])\s*(?:(?:inner|outer)HTML|srcdoc)\s*(?=[,}]|$)"
+    # EasyMDE writes its preview to `innerHTML`, unsanitized without `previewRender`.
+    r"|\bnew\s+EasyMDE\s*\(|\bpreviewRender\b"
 )
 JS_CLEAR = re.compile(r"\b(?:inner|outer)HTML\s*[=:]\s*(?:''|\"\")(?=\s*(?:[;,})]|$))")
 _VUE_VALUE = r"""\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)"""
@@ -79,6 +82,8 @@ VUE_SINK = re.compile(
     r"\bv-html" + _VUE_VALUE
     + r"|(?:\bv-bind:|:|\.)(?:srcdoc|innerHTML|inner-html|outerHTML|outer-html)(?:\.\w+)*" + _VUE_VALUE
     + r"|\bsrcdoc" + _VUE_VALUE
+    # Same-name shorthand: `:srcdoc` binds `srcdoc` from the component.
+    + r"|(?<![\w:.-])(?:v-bind)?:(?:srcdoc|innerHTML|inner-html|outerHTML|outer-html)(?![\w.-])(?!\s*=)"
 )
 
 ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
@@ -118,6 +123,8 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
         ('btn.innerHTML = btn.dataset.copyBibtexOriginal;', RESTORE),
+        ('const easyMDE = new EasyMDE({', SANITIZED),
+        ('previewRender: (plainText) => {', SANITIZED),
         ('btn.innerHTML =', ESCAPED),
         ('btn.innerHTML =', ESCAPED),
     ),
@@ -445,6 +452,13 @@ class HtmlSinkInventoryTests(unittest.TestCase):
         for line in js:
             with self.subTest(line=line):
                 self.assertEqual(sinks_in("frontend/js/x.js", line), [line.strip()])
+
+    def test_the_scan_finds_editor_previews_and_vue_same_name_bindings(self) -> None:
+        for line in ("const editor = new EasyMDE({ element });", "previewRender: (text) => text,"):
+            with self.subTest(line=line):
+                self.assertEqual(sinks_in("frontend/js/x.js", line), [line])
+        vue = '<iframe :srcdoc></iframe><b :innerHTML></b><i v-bind:outerHTML /><p :title="srcdoc"></p>'
+        self.assertEqual(sinks_in("frontend-app/src/X.vue", vue), [":srcdoc", ":innerHTML", "v-bind:outerHTML"])
 
     def test_the_scan_finds_a_vue_binding_that_spans_lines(self) -> None:
         vue = '<template>\n  <span\n    v-html="\n      description\n    "\n  ></span>\n  <iframe :srcdoc\n    ="page"></iframe>\n  <b v-html=raw></b>\n</template>'
