@@ -5,6 +5,9 @@
 across them and add the Works whose PDF text matches ``q``. The answer is a
 JSON array of Work summaries (``200``, no ETag), as before PG-C3.
 
+A ``q`` past a limit of ``queries.split_query`` is ``400`` with
+``QUERY_TOO_LONG`` or ``QUERY_TOO_COMPLEX``.
+
 The call goes to ``backend/domain/search/search_commands`` for the admitted
 request's context on the served Library's database, so authorization stays in
 ``library_query``.
@@ -16,7 +19,7 @@ current row).
 
 from __future__ import annotations
 
-from backend.api_contract.operation import Operation, Param, body, ok
+from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.works import TextRebuildQueued, TextRebuildRequest, WorkSummary
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Outcome, route
@@ -27,16 +30,19 @@ _ANY_ON = ("1", "true", "yes")
 
 
 def search(req: Request) -> Response:
-    from backend.domain.search import search_commands
+    from backend.domain.search import queries, search_commands
 
-    data = search_commands.search(
-        *req.actor,
-        q=req.query_value("q"),
-        tag=req.query_value("tag"),
-        author=req.query_value("author"),
-        publisher=req.query_value("publisher"),
-        any_mode=req.query_value("any") in _ANY_ON,
-    )
+    try:
+        data = search_commands.search(
+            *req.actor,
+            q=req.query_value("q"),
+            tag=req.query_value("tag"),
+            author=req.query_value("author"),
+            publisher=req.query_value("publisher"),
+            any_mode=req.query_value("any") in _ANY_ON,
+        )
+    except queries.QueryRefused as refused:
+        return json_response(req, 400, {"error": str(refused), "code": refused.code})
     return json_response(req, 200, data)
 
 
@@ -54,8 +60,11 @@ def _filter(name: str, description: str) -> Param:
 ROUTES = (
     route("GET", PATH, search, contract=Operation(
         "searchWorks", "Search the Works by keywords, Tag, author or publisher", "works",
-        {200: ok(list[WorkSummary], "The matching Work summaries (no ETag).")},
-        params=(_filter("q", "Keywords."), _filter("tag", "A Tag name."),
+        {200: ok(list[WorkSummary], "The matching Work summaries (no ETag)."),
+         400: error("The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a "
+                    "word of more than 50 parts (QUERY_TOO_COMPLEX).")},
+        params=(_filter("q", "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and "
+                             "50 parts split at punctuation in one word."), _filter("tag", "A Tag name."),
                 _filter("author", "An author name."), _filter("publisher", "A publisher name."),
                 Param("any", schema={"type": "string"},
                       description="``1``, ``true`` or ``yes``: OR one term across the filters and add "
