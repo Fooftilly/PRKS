@@ -65,6 +65,7 @@ function profile() {
             bus: w.bus,
             scope: options && Object.prototype.hasOwnProperty.call(options, 'scope') ? options.scope : undefined,
             scopeAt: options && options.scopeAt,
+            scopeTrusted: options && options.scopeTrusted,
             snapshot: (ctx) => ctx.live,
             now: w.now || undefined,
             trace: (ctx, event) => w.changes.push(Object.assign({ ctx: ctx }, event)),
@@ -1186,6 +1187,39 @@ async function scopes() {
         await again.prksFlushWorkspacePersistence();
         assertEq('and keeps its saved layout', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
         assertEq('without another reload', reloads, 1);
+    }
+    {
+        // A shared device: the copy is not trusted, so only a tab whose session read confirmed the account restores it.
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        const tab = tabStorage();
+        let reloads = 0;
+        async function openShared(key, storage) {
+            const read = sessionRead();
+            const page = await w.open(null, { pending: true, scopeTrusted: false, globals: { prksBrowserScope: read.scope, sessionStorage: storage || tab, prksWorkspaceReloadForTest: () => { reloads += 1; } } });
+            const restored = page.restored;
+            read.answer(key);
+            await env.settle();
+            return { page: page, restored: restored };
+        }
+        const away = await openShared(null);
+        assertEq('a shared device restores no layout in a new tab before its session read', away.restored, null);
+        assertEq('and an offline start there does not reload', reloads, 0);
+        await away.page.prksFlushWorkspacePersistence();
+        assertEq('or touch the saved layout', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+        await openShared(env.SCOPE);
+        assertEq('once its session read confirms the account, a saved layout reloads to restore it', reloads, 1);
+        const back = await openShared(env.SCOPE);
+        assertEq('the reload in that tab restores it', back.restored && back.restored.tabs[0].title, 'a1');
+        assertEq('without another reload', reloads, 1);
+        const later = await openShared(null);
+        assertEq('a later start in that tab restores it before its read', later.restored && later.restored.tabs[0].title, 'a1');
+        assertEq('and leaves it when nobody is signed in', reloads, 2);
+        assertEq('which forgets that the tab confirmed the account', tab.getItem('prks.workspace.shownScope.v1'), null);
+        const refused = { getItem: () => null, setItem: () => { throw new Error('denied'); }, removeItem: () => {} };
+        await openShared(env.SCOPE, refused);
+        assertEq('a tab that cannot note the account does not reload, since the reload could not restore it', reloads, 2);
     }
     {
         // The copy was cleared (one failed session read); the next read confirms the account after the start.

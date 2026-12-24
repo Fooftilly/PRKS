@@ -15,7 +15,9 @@
  * Every name this module stores under carries the browser scope key (`frontend/js/browser-scope.js`), so
  * one account never reads another account's layouts. The key is the browser's last confirmed scope, read
  * synchronously because the layout is restored while the page loads; a page without one restores and
- * writes nothing. Until the page's session read confirms that scope, the page writes nothing and opens no
+ * writes nothing. On a shared device (the copy is not trusted) the page restores the copy's account only in a
+ * tab whose session read already confirmed that account, so an offline start in a new tab shows no account's
+ * layout. Until the page's session read confirms that scope, the page writes nothing and opens no
  * database. Once the page binds its scope, a page that has none takes the bound one, and a page that
  * restored another account's layouts reloads without restoring that account again. A retired scope stops
  * every read and write.
@@ -34,6 +36,8 @@
     const CHANNEL_NAME = 'prks-workspaces';
     /* sessionStorage: `{ key, at }`, the confirmation this tab left, so its reload does not restore it again. */
     const LEFT_SCOPE_KEY = 'prks.workspace.leftScope.v1';
+    /* sessionStorage: `{ key }`, the account this tab's session read confirmed, which a shared device may restore. */
+    const SHOWN_SCOPE_KEY = 'prks.workspace.shownScope.v1';
     const DEBOUNCE_MS = 200;
     const LEGACY_WRITER = Object.freeze({ page: '', seq: 0 });
 
@@ -103,7 +107,7 @@
         } catch (_e) {}
     }
 
-    /** `{ key, at }` of the last confirmed session, or null. */
+    /** `{ key, at, trusted }` of the last confirmed session, or null. */
     function confirmedCopy() {
         try {
             const copy = typeof root.prksLastConfirmedScope === 'function' ? root.prksLastConfirmedScope() : null;
@@ -125,6 +129,26 @@
         }
     }
 
+    /** True when this tab's session read confirmed account `key`. Unknown counts as not. */
+    function shownHere(key) {
+        try {
+            const shown = JSON.parse(root.sessionStorage.getItem(SHOWN_SCOPE_KEY) || 'null');
+            return !!shown && shown.key === key;
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    /** Notes that this tab's session read confirmed account `key`; false when sessionStorage refused it. */
+    function markShown(key) {
+        try {
+            root.sessionStorage.setItem(SHOWN_SCOPE_KEY, JSON.stringify({ key: key }));
+            return shownHere(key);
+        } catch (_e) {
+            return false;
+        }
+    }
+
     /**
      * The scope this page's layouts belong to, fixed when first needed, or null. A confirmation this tab already
      * left gives none, so the reload cannot restore it again; a later sign-in of the same account restores it.
@@ -134,7 +158,7 @@
         if (scopeKey === undefined) {
             scopeKey = null;
             const copy = confirmedCopy();
-            if (copy && !leftCopy(copy)) {
+            if (copy && !leftCopy(copy) && (copy.trusted === true || shownHere(copy.key))) {
                 scopeKey = copy.key;
                 scopeCopy = copy;
             }
@@ -1102,7 +1126,10 @@
                 function (bound) {
                     const key = bound && typeof bound.key === 'string' && !retiredScope(scope) ? bound.key : null;
                     let reloads = false;
-                    if (key && key === used) forgetLeftScope();
+                    if (key && key === used) {
+                        forgetLeftScope();
+                        markShown(key);
+                    }
                     else if (key && !used) reloads = adoptScope(key);
                     else if (used) reloads = leaveScope(used);
                     else dropScope();
@@ -1138,7 +1165,10 @@
     function adoptScope(key) {
         if (scopeDropped) return false;
         const copy = confirmedCopy();
-        if (copy && copy.key === key && !leftCopy(copy) && hasAutosave(key) && reload()) {
+        const shown = markShown(key);
+        /* Without the note a shared device restores nothing after the reload either, so it does not reload. */
+        const restores = copy && copy.key === key && !leftCopy(copy) && (copy.trusted === true || shown);
+        if (restores && hasAutosave(key) && reload()) {
             dropScope();
             return true;
         }
@@ -1174,6 +1204,7 @@
         dropScope();
         try {
             root.sessionStorage.setItem(LEFT_SCOPE_KEY, JSON.stringify({ key: used, at: left ? left.at : null }));
+            root.sessionStorage.removeItem(SHOWN_SCOPE_KEY);
         } catch (_e) {
             return false;
         }
@@ -1757,6 +1788,7 @@
         PRKS_WORKSPACE_DATABASE_NAME: DB_NAME,
         PRKS_WORKSPACE_CHANNEL_NAME: CHANNEL_NAME,
         PRKS_WORKSPACE_LEFT_SCOPE_KEY: LEFT_SCOPE_KEY,
+        PRKS_WORKSPACE_SHOWN_SCOPE_KEY: SHOWN_SCOPE_KEY,
     };
 
     Object.keys(api).forEach(function (k) {

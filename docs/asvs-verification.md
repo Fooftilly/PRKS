@@ -929,8 +929,9 @@ a sign-in that reaches the server.
   shared device, a session that ends without a sign-out leaves the data
   until PRKS next starts in that browser and reaches the server, and the
   unsent work of that account stays until it signs in again. Before then,
-  an offline start shows that account's saved tabs (titles included) until
-  its session read fails, and then reloads without them. A script in the PRKS origin reads
+  an offline start in a tab that already showed that account in this browser
+  session shows its saved tabs (titles included) until its session read
+  fails, and then reloads without them; a new tab shows none. A script in the PRKS origin reads
   every store of the origin. A database another tab keeps open is reported
   as kept, not removed.
 - Review conditions: review E3 when PRKS adds local encryption with an

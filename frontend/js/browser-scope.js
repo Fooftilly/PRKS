@@ -84,7 +84,9 @@
  * while the page loads. It follows every change of the record, ordered by
  * when its session read began, and holds no key after a refusal or a
  * sign-out. A page that names a store with it MUST compare the key with the
- * scope it binds (`resolve()`).
+ * scope it binds (`resolve()`). The copy also says whether that account's
+ * device choice is trusted (`trusted`, false until a page of this load
+ * learns it), so a shared device restores nothing before its session read.
  */
 (function (root) {
     'use strict';
@@ -223,7 +225,7 @@
         }
     }
 
-    /** `{ key, at }` of the copied record, or null. */
+    /** `{ key, at, trusted }` of the copied record, or null. */
     function readMirror(storage) {
         if (!storage) return null;
         let value = null;
@@ -233,7 +235,7 @@
             return null;
         }
         if (!value || typeof value !== 'object' || !(Number(value.at) >= 0)) return null;
-        return { key: validKey(value.key) ? value.key : null, at: Number(value.at) };
+        return { key: validKey(value.key) ? value.key : null, at: Number(value.at), trusted: value.trusted === true };
     }
 
     /** Copies a record change decided by a read begun at `at`; an older read never overwrites a newer copy. */
@@ -241,10 +243,24 @@
         if (!storage) return;
         const current = readMirror(storage);
         if (current && current.at > at) return;
+        // The same account keeps its device choice until the page that bound it copies the choice again.
+        const trusted = !!key && !!current && current.key === key && current.trusted;
         try {
-            storage.setItem(MIRROR_KEY, JSON.stringify({ key: key, at: at }));
+            storage.setItem(MIRROR_KEY, JSON.stringify(trusted ? { key: key, at: at, trusted: true } : { key: key, at: at }));
         } catch (_e) {
             // Storage refused: the page names no such store until a later copy succeeds.
+        }
+    }
+
+    /** Copies the device choice of `key` into the copy, while the copy still names `key`. */
+    function writeMirrorTrust(storage, key, trusted) {
+        if (!storage) return;
+        const current = readMirror(storage);
+        if (!current || current.key !== key || current.trusted === trusted) return;
+        try {
+            storage.setItem(MIRROR_KEY, JSON.stringify({ key: key, at: current.at, trusted: trusted }));
+        } catch (_e) {
+            // Storage refused: the copy stays shared, so the next start waits for its session read.
         }
     }
 
@@ -255,8 +271,8 @@
     }
 
     /**
-     * `{ key, at }` of the browser's last confirmed session, read synchronously, or null. `at` changes with
-     * each confirmation, so a reader can tell a later sign-in of the same account from the one it saw.
+     * `{ key, at, trusted }` of the browser's last confirmed session, read synchronously, or null. `at` changes
+     * with each confirmation, so a reader can tell a later sign-in of the same account from the one it saw.
      */
     function lastConfirmedScope(storage) {
         return readMirror(arguments.length ? storage : defaultStorage());
@@ -805,6 +821,7 @@
                         ? pointer.setDevice(answer.scope.key, true).then(function () { return true; })
                         : pointer.trustOrShared(answer.scope.key);
                     return known.catch(function () { return owner; }).then(function (trusted) {
+                        writeMirrorTrust(storage, answer.scope.key, trusted);
                         return Object.assign({ trusted: trusted }, answer);
                     });
                 }
@@ -1074,7 +1091,9 @@
             const recorded = signedIn ? pointer.setDevice(signedIn.key, trusted)
                 : trusted ? Promise.resolve() : pointer.holdShared();
             return recorded.catch(function () {}).then(function () { return readSession(); })
-                .then(function () {}, function () {});
+                .then(function () {
+                    if (signedIn) writeMirrorTrust(storage, signedIn.key, trusted);
+                }, function () {});
         }
 
         return {

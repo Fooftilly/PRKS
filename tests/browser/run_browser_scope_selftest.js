@@ -1723,6 +1723,34 @@ async function testMirror() {
         record('a refusal removes the copied key', last(storage) === null);
     }
     {
+        // The copy carries the device choice, so a shared device restores nothing before its session read.
+        const copy = scopeApi.prksLastConfirmedScope;
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        const pageOf = (answers) => scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch(answers) });
+        await pageOf([ok(SESSION_A)]).resolve();
+        record('a confirmed session of a shared device copies its key as not trusted', copy(storage).key === KEY_A && copy(storage).trusted === false);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        record('a trusted sign-in copies its choice', copy(storage).trusted === true);
+        await pageOf([ok(SESSION_A)]).resolve();
+        record('a later confirmed start of the same account keeps it', copy(storage).trusted === true);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: false, signedIn: signInAnswer(SESSION_A) });
+        record('a later shared sign-in takes it back', copy(storage).trusted === false);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: false, signedIn: {} });
+        const held = pageOf([ok(SESSION_A)]);
+        await held.resolve();
+        record('a held shared choice takes it back at the next confirmed start', copy(storage).trusted === false);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        await pageOf([ok(SESSION_B)]).resolve();
+        record('another account starts as not trusted', copy(storage).key !== KEY_A && copy(storage).trusted === false);
+        const owner = Object.assign({}, SESSION_A, { auth_mode: 'loopback-owner' });
+        await pageOf([ok(owner)]).resolve();
+        record('a loopback-owner start copies its key as trusted', copy(storage).key === KEY_A && copy(storage).trusted === true);
+        storage.setItem(scopeApi.PRKS_SCOPE_MIRROR_KEY, JSON.stringify({ key: KEY_A, at: 1, trusted: 'yes' }));
+        record('only a true trust flag counts', copy(storage).trusted === false);
+    }
+    {
         // The copy follows the record: a record write that fails leaves the copy as it was.
         const idb = createFakeIndexedDBFactory();
         const storage = memoryStorage();
