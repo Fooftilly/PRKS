@@ -295,3 +295,38 @@ query too). PRKS's own log keeps the route template.
 		}
 	}
 ```
+
+## Browser features
+
+PRKS relies on these browser features. Every current release of Chrome,
+Edge, Firefox and Safari has all of them. A browser that blocks one, by a
+setting, a policy or a private mode, gets the behaviour in the last column.
+
+| Feature | What PRKS uses it for | Without it |
+| --- | --- | --- |
+| Secure context (HTTPS, or `localhost`) | Service worker, passkeys and `Secure` cookies | Password sign-in is refused beyond loopback ("HTTPS is required beyond loopback" in `docs/login-security.md`), so only a loopback testing instance works |
+| `Strict-Transport-Security` | The browser refuses plain HTTP to the PRKS host for a year ([Host name and HSTS](#host-name-and-hsts)) | The first visit by plain HTTP can be intercepted. Use an `https://` address |
+| `Content-Security-Policy` with `frame-ancestors` and `sandbox` | Blocks injected scripts, framing and active content in served files | PRKS works, without this protection. `X-Frame-Options: DENY` still blocks framing |
+| `SameSite=Strict` cookies | No session cookie on a request from another site | PRKS still refuses every change whose `Origin` or `Sec-Fetch-Site` is not PRKS's own |
+| `__Host-` cookie prefix | The browser keeps the cookie to this host, `Secure`, path `/` | The cookie stays `Secure`, path `/` and without `Domain`; only the browser's own guarantee is lost |
+| `HttpOnly` cookies | Page script cannot read the session or sign-in cookie | A script that runs in the PRKS page can read the session cookie and use it from another place. The CSP still blocks injected scripts |
+| `X-Content-Type-Options: nosniff` | The browser uses the `Content-Type` PRKS sends and never guesses one from the bytes | A served file can be read as another type, for example as a script or a style sheet. Every answer still names its exact type and `charset`, and served files keep their `sandbox` policy and `attachment` |
+| `Referrer-Policy: no-referrer` | No PRKS address leaves in `Referer` when a link opens another site | The browser's default applies. Current browsers send only the PRKS origin to another site; an older default sends the whole address, with any search terms in it (E9 in `docs/asvs-verification.md`) |
+| `Origin` header | Proves that a change comes from the PRKS page | A change is still accepted with `Sec-Fetch-Site: same-origin`. Without both headers every change is refused |
+| Fetch Metadata (`Sec-Fetch-Site`) | Refuses a change from another site even with a matching `Origin`. A remote image or a portrait that is not saved yet is fetched only for the PRKS page or a typed address (`same-origin` or `none`) | A change is still accepted with a matching `Origin`. A remote image or a portrait that is not saved yet is not fetched (`404`), even with a matching `Origin`; saved copies still show |
+| `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` | Isolates the PRKS window and keeps other sites from loading its answers | PRKS works, without this isolation |
+| WebAuthn (passkeys) | Second sign-in step of every account | A passkey cannot be added or used. Sign in with a recovery code; an account without a passkey cannot sign in |
+| Service worker | Opening PRKS, its PDFs and figures while the server is unreachable | A lasting **Opens online only** notice shows in the top bar. PRKS cannot open while the server is unreachable, and figures are not kept for offline use. A PDF that an open page saves itself (an annotation save or a replaced file) still goes to the page's PDF cache, and offline annotation of that PDF uses it (`docs/local-first-sync.md`). Nothing else depends on the service worker
+| IndexedDB | Changes kept on this device before they reach the server, the offline cache, editor recovery drafts, named workspaces | A lasting **Edits cannot be saved** notice shows in the top bar. The Library can be read, but every edit that PRKS keeps on this device first (`docs/local-first-sync.md`) fails. Named workspaces cannot be listed, opened or saved; they are still in the browser and show again when it allows IndexedDB. The current layout still saves itself, in `localStorage`, unless the browser denies that too; then the layout and display preferences return to their defaults on each load, and reading still works |
+
+PRKS checks the last two when the page loads. A browser that has the
+service worker API but denies access to it, refuses the registration, or fails
+the first install, counts as without it. A failed update keeps the active worker, so it shows no
+notice. A browser whose IndexedDB refuses to open a database, or denies access
+to it, counts as without IndexedDB. The notices stay
+until the page loads again; they never block reading. A narrow window shows
+only the icon of each notice. A tap, a click or the keyboard on the notices
+opens their full sentences, and Settings → Diagnostics shows the same sentences.
+The offline cache is one IndexedDB database. When only that database fails to
+open, IndexedDB still works: no notice shows, changes still wait on the device,
+and Diagnostics says only that the offline cache is unavailable.

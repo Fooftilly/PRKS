@@ -149,6 +149,8 @@ async function main() {
     const { loadFrontendFunctions } = require('./lib/top_level_function');
     loadFrontendFunctions('js/app.js', ['prksLoadOfflineCacheStatus']);
     global.prksOfflineStatusRequest = 0;
+    global.prksCheckIndexedDB = async () => {};
+    global.__prksMissingBrowserFeatures = new Set();
     global.document.getElementById = () => host;
     global.prksI18n = { t: (key, params) => key + (params.total ?? params.items) };
     global.prksOfflineDiagnostics = async () => ({ available: true, entityCount: 2 });
@@ -178,6 +180,13 @@ async function main() {
         await global.prksLoadOfflineCacheStatus();
         check(name + ' still lists the unsynced changes', [lists - before, host.textContent.endsWith('settings.offlineCache.unsynchronized')], [1, true]);
     }
+    global.__prksMissingBrowserFeatures = new Set(['indexeddb', 'service-worker']);
+    const listsBefore = lists;
+    await global.prksLoadOfflineCacheStatus();
+    check('a browser without IndexedDB shows the top bar sentences only',
+        [host.textContent, lists - listsBefore],
+        ['shell.ribbon.noIndexedDBDetail shell.ribbon.noServiceWorkerDetail', 0]);
+    global.__prksMissingBrowserFeatures = new Set();
     section.appendChild(node('p'));
     global.prksSyncDiagnostics = async () => { throw new Error('read failed'); };
     await global.prksLoadOfflineCacheStatus();
