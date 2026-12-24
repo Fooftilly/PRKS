@@ -214,7 +214,6 @@
  "test_postgres_compose_file": 0.1,
  "test_postgres_sync_route": 0.1,
  "test_prks_app_roles": 0.5,
- "test_processing_imports": 0.1,
  "test_relationship_scope_keys": 0.1,
  "test_relationship_writers": 1.0,
  "test_release": 0.4,

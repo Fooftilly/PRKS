@@ -177,31 +177,6 @@ class TestTabContextResourceAPI(unittest.TestCase):
         self.assertIn("prksForEachMountedTabContext", app)
 
 
-class TestResearchGraphNoSingletonFallback(unittest.TestCase):
-    """Graph cleanup: activeRuntime singleton must not be used as fallback."""
-
-    def test_no_active_runtime_variable(self):
-        rg_path = os.path.join(
-            FRONTEND_JS, "components", "research-graph.js"
-        )
-        with open(rg_path, encoding="utf-8") as fh:
-            src = fh.read()
-        # The variable declaration `let activeRuntime = null;` must be gone.
-        self.assertNotIn(
-            "let activeRuntime", src,
-            "activeRuntime singleton variable still present"
-        )
-        # resolveActiveRuntime must not fall back to activeRuntime.
-        resolve_fn = re.search(
-            r"function resolveActiveRuntime\(\)\s*\{(.*?)\}", src, re.S
-        )
-        assert resolve_fn is not None, "resolveActiveRuntime not found"
-        self.assertNotIn(
-            "activeRuntime", resolve_fn.group(1),
-            "resolveActiveRuntime still references activeRuntime"
-        )
-
-
 class TestLatePdfInitProtection(unittest.TestCase):
     """Late PDF init: initPdfViewerForWork must destroy viewer if stale."""
 

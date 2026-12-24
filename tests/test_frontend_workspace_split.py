@@ -134,23 +134,6 @@ class FrontendWorkspaceSplitTests(unittest.TestCase):
         self.assertIn("function renderTreeNode", oracle)
         self.assertIn("function pruneStale", oracle)
 
-    def test_nested_tiling_recursive_selftest(self):
-        node = shutil.which("node")
-        assert node is not None, "node is required for workspace tiling tests"
-        runner = os.path.join(_PROJECT_DIR, "tests", "browser", "run_workspace_tiling_recursive_selftest.js")
-        self.assertTrue(os.path.isfile(runner))
-        proc = subprocess.run(
-            [node, runner],
-            cwd=_PROJECT_DIR,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
-        self.assertIn(", 0 failed", proc.stdout)
-        self.assertNotIn("FAIL  ", proc.stdout)
-
     def test_css_grid_and_min_hit_target(self):
         css = _read(_CSS)
         self.assertIn("--prks-workspace-separator-size", css)

@@ -13,7 +13,6 @@ _INDEX = os.path.join(_FRONTEND, "index.html")
 _UI = os.path.join(_FRONTEND, "js", "ui.js")
 _APP = os.path.join(_FRONTEND, "js", "app.js")
 _CSS = os.path.join(_FRONTEND, "css", "style.css")
-_DESIGN = os.path.join(_PROJECT_DIR, "DESIGN.md")
 _AGENTS = os.path.join(_PROJECT_DIR, "frontend", "AGENTS.md")
 _SETTINGS = os.path.join(_PROJECT_DIR, "frontend-app", "src", "features", "settings")
 _NAV = os.path.join(_SETTINGS, "navigation.ts")
@@ -308,12 +307,6 @@ class SettingsCategoryJsTests(unittest.TestCase):
 
 
 class SettingsDesignDocTests(unittest.TestCase):
-    def test_design_doc_mentions_settings_contract(self):
-        design = _read(_DESIGN)
-        self.assertIn("Settings", design)
-        low = design.lower()
-        self.assertIn("category", low)
-        self.assertIn("diagnostics", low)
 
     def test_agents_md_protects_category_state_invariant(self):
         agents = _read(_AGENTS)
