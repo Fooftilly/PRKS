@@ -194,7 +194,7 @@ export async function dismissAccountNotices(shown: readonly AccountNotice[]): Pr
 
 /** The part of `prksBrowserScope` that sign-out uses. */
 export interface BrowserScopeSignOut {
-  signOut?: () => Promise<unknown>
+  signOut?: (options?: { removeData?: boolean }) => Promise<unknown>
   authMode?: () => string | null
   resolve?: () => Promise<unknown>
   subscribe?: (listener: (event: { type?: string }) => void) => () => void
@@ -240,4 +240,81 @@ export async function signOutThisBrowser(): Promise<boolean> {
   const left = window.prksWorkspaceLeaveAll ? await window.prksWorkspaceLeaveAll(commit) : await commit()
   if (left) window.location.reload()
   return left
+}
+
+/** What a removal of this account's browser stores left: `kept` names what the browser may still hold. */
+export interface BrowserDataRemoval {
+  removed: boolean
+  kept: string[]
+}
+
+function removalOf(result: unknown): BrowserDataRemoval {
+  const removal = result && typeof result === 'object' ? (result as { removal?: unknown }).removal : null
+  if (removal && typeof removal === 'object') {
+    const r = removal as { removed?: unknown; kept?: unknown }
+    const kept = Array.isArray(r.kept) ? r.kept.filter((name): name is string => typeof name === 'string') : []
+    if (r.removed === true && kept.length === 0) return { removed: true, kept }
+    return { removed: false, kept }
+  }
+  return { removed: false, kept: [] }
+}
+
+/**
+ * Signs this browser out like `signOutThisBrowser`, then removes every store of the account from
+ * this browser. The caller MUST first have shown the user what was not sent (`readUnsentWork`).
+ * Reloads to the sign-in page once everything is removed. Resolves null when a tab refused to
+ * leave (nothing changed), or the removal when the browser still holds some data: the page is then
+ * signed out and stays, so it can say so.
+ */
+export async function signOutAndRemoveData(): Promise<BrowserDataRemoval | null> {
+  const scope = browserScope()
+  if (!scope?.signOut) throw new PrksApiError(t('shell.signOut.failed'), 0, 'unavailable', null, true)
+  let removal: BrowserDataRemoval = { removed: false, kept: [] }
+  const commit = async () => {
+    removal = removalOf(await scope.signOut?.({ removeData: true }))
+    return true
+  }
+  const left = window.prksWorkspaceLeaveAll ? await window.prksWorkspaceLeaveAll(commit) : await commit()
+  if (!left) return null
+  if (removal.removed) window.location.reload()
+  return removal
+}
+
+/**
+ * What this browser holds for the signed-in account that a removal deletes unsent: queued changes
+ * the server has not acknowledged, and recovery copies of unsaved text. Null where it could not
+ * be read: an unknown count is never zero.
+ */
+export interface UnsentWork {
+  changes: number | null
+  drafts: number | null
+}
+
+async function unsentChanges(): Promise<number | null> {
+  const store = window.prksSync?.store
+  if (!store?.listOperations) return null
+  try {
+    const rows: unknown = await store.listOperations()
+    if (!Array.isArray(rows)) return null
+    return rows.filter((op) => !op || typeof op !== 'object' || (op as { status?: unknown }).status !== 'acknowledged').length
+  } catch {
+    return null
+  }
+}
+
+async function recoveryCopies(): Promise<number | null> {
+  const diagnostics = window.prksEditorRecovery?.diagnostics?.()
+  if (!diagnostics) return null
+  try {
+    const inventory = await diagnostics.inventory()
+    if (inventory.storage !== 'ok' || inventory.emergencyStorage !== 'ok') return null
+    return inventory.drafts.length + inventory.unreadable.length + inventory.emergency.length + inventory.unreadableEmergency.length
+  } catch {
+    return null
+  }
+}
+
+export async function readUnsentWork(): Promise<UnsentWork> {
+  const [changes, drafts] = await Promise.all([unsentChanges(), recoveryCopies()])
+  return { changes, drafts }
 }

@@ -1605,7 +1605,8 @@ account's queued intents or recovered drafts to another. Recommendation:
   `recoveryNames`). Another account never opens, lists, merges or releases
   them. A page binds its scope when its recovery runtime is created and keeps
   it for its life; without a confirmed scope recovery stores nothing (fail
-  closed). On sign-out, expiry or an account switch, nothing is deleted.
+  closed). On sign-out, expiry or an account switch, nothing is deleted,
+  unless the user signs out with removal (below).
 - **Workspace layouts** (`prks.workspace.v1:<scope>` and the other autosave
   keys, `prks-workspaces-v1:<scope>`, channel `prks-workspaces:<scope>`): per
   scope like recovery. The layout is restored while the page loads, before
@@ -1614,6 +1615,16 @@ account's queued intents or recovered drafts to another. Recommendation:
   A page without one restores and stores nothing until it binds a scope. A
   page that restored another account's layouts reloads once it binds
   (`workspace-persistence.js`, DESIGN.md "Workspace persistence").
+- **Sign out and remove this account's data** (Settings > Account, #1784).
+  The browser scope removes every store of the scope once the sign-out
+  retired it (`prksRemoveScopeStores`): the queue and cache databases, the
+  PDF caches of every epoch, and the names each other owner lists
+  (`prksEditorRecovery.storedNames`, `prksWorkspaceStoredNames`). The names
+  come from their owners, never from a match on the key. A missing owner,
+  a database another tab keeps open, or a failed call is reported as kept,
+  never as removed. Before it, Settings shows the counts of unsent changes
+  and recovery copies (unknown counts as unsent), so the user sends, copies
+  or deletes them on purpose.
 - **Pre-0.8 data in the browser.** Pre-1.0 PRKS keeps no compatibility with
   unscoped browser data (#629): the 0.8 client never
   reads `prks-local-v1`, `prks-offline-v1`, `prks-pdf-v1` or
@@ -1649,8 +1660,8 @@ account's queued intents or recovered drafts to another. Recommendation:
   snapshot can reach the same number again with different content.
 - The service worker caches no more authenticated API responses than before
   accounts existed, and the scoped PDF cache is cleared from the scope's
-  perspective on sign-out only if the user asks (sign-out on a shared device
-  offers "remove this account's offline data").
+  perspective on sign-out only if the user asks (Settings > Account **Sign
+  out and remove this account's data**, §10.3).
 
 ### 10.5 Reassessment that is deliberately postponed
 

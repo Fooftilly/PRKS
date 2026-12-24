@@ -1058,12 +1058,21 @@ async function damage() {
 /** A session read that answers `key` (null: nobody signed in) once `answer()` is called. */
 function sessionRead() {
     let answer = null;
+    const listeners = new Set();
     const scope = {
         resolve: () => new Promise((resolve) => {
             answer = (key) => resolve(key ? { key: key } : null);
         }),
+        subscribe: (fn) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
     };
-    return { scope: scope, answer: (key) => answer(key) };
+    return {
+        scope: scope,
+        answer: (key) => answer(key),
+        retire: () => listeners.forEach((fn) => fn({ type: 'retired', reason: 'logged_out' })),
+    };
 }
 
 /** sessionStorage of one tab. */
@@ -1152,6 +1161,31 @@ async function scopes() {
         assertEq('a page that binds its own scope forgets the reload', tab.getItem('prks.workspace.leftScope.v1'), null);
         await openAs(OTHER);
         assertEq('so a later mismatch reloads again', reloads, 2);
+    }
+    {
+        const w = profile();
+        const read = sessionRead();
+        const A = await w.open('a0', { globals: { prksBrowserScope: read.scope } });
+        read.answer(env.SCOPE);
+        await env.settle();
+        await edit(A, 'a1');
+        await saved(A, 'Thesis', 'a1');
+        read.retire();
+        assertEq('a retired scope empties the named list at once', A.prksListNamedWorkspaces().length, 0);
+        const keys = JSON.stringify(w.storage.data);
+        await edit(A, 'a2');
+        assertEq('a page of a retired scope writes no layout', JSON.stringify(w.storage.data), keys);
+        const result = await A.prksSaveNamedWorkspace('Later', layout('a3'));
+        assertEq('and saves no named workspace', result.ok, false);
+    }
+    {
+        const page = await profile().open('a0');
+        assertEq('the stored names cover the database, the autosave, its link and the unsaved changes',
+            JSON.stringify(page.prksWorkspaceStoredNames(env.SCOPE)), JSON.stringify({
+                databases: ['prks-workspaces-v1:' + env.SCOPE],
+                keys: ['prks.workspace.v1:' + env.SCOPE, 'prks.workspace.active.v1:' + env.SCOPE],
+                prefixes: ['prks.workspace.unsaved.v1:' + env.SCOPE + ':'],
+            }));
     }
 }
 

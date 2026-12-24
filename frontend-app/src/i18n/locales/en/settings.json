@@ -352,7 +352,24 @@
     "sessionGone": "That session has already ended.",
     "sessionsSignedOut": "You are signed out. Sign in again.",
     "endFailed": "PRKS could not sign the session out. Try again.",
-    "sessionsPassword": "Current password"
+    "sessionsPassword": "Current password",
+    "removeData": {
+      "action": "Sign out and remove this account's data",
+      "checking": "Checking this browser…",
+      "intro": "This signs out and removes this account's offline copy, cached PDFs, saved layouts and recovery copies of unsaved text from this browser.",
+      "changes_one": "{{count}} change was not sent to the server yet.",
+      "changes_other": "{{count}} changes were not sent to the server yet.",
+      "drafts_one": "{{count}} recovery copy of unsaved text is kept in this browser.",
+      "drafts_other": "{{count}} recovery copies of unsaved text are kept in this browser.",
+      "unknown": "PRKS could not check this browser for changes that were not sent.",
+      "deletes": "Removing the data deletes them. To keep them, review them in Diagnostics first: copy or download each one.",
+      "review": "Review in Diagnostics",
+      "confirm": "Remove data and sign out",
+      "confirmUnsent": "Delete unsent work and sign out",
+      "removing": "Removing…",
+      "kept": "You are signed out, but some of this account's data is still in this browser: another PRKS tab kept it open. Close every other PRKS tab, then sign in and remove the data again.",
+      "continue": "Continue to sign in"
+    }
   },
   "members": {
     "title": "Members",

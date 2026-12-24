@@ -80,3 +80,19 @@ describe('the page runtime is bound to the signed-in browser scope (#629)', () =
     expect(rt.isRetired()).toBe(true)
   })
 })
+
+describe('the names a removal of the scope deletes', () => {
+  it('cover every stored name of the scope, and only that scope', async () => {
+    const entry = await freshEntry()
+    const names = entry.recoveryNames('IN-1.LIB-1.U-a')
+    const stored = entry.storedNames('IN-1.LIB-1.U-a')
+    const listed = [...stored.databases, ...stored.keys, ...stored.prefixes]
+    // A channel and locks hold no data; every other name does.
+    const notStored = new Set(['scopeKey', 'channel', 'runtimeLockPrefix', 'pageLockPrefix'])
+    for (const [field, value] of Object.entries(names)) {
+      if (!notStored.has(field)) expect(listed, field).toContain(value)
+    }
+    expect(listed.every((name) => name.includes('IN-1.LIB-1.U-a'))).toBe(true)
+    expect(() => entry.storedNames('not a scope key')).toThrow()
+  })
+})

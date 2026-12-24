@@ -36,7 +36,8 @@
  *   - 'unreachable'  the server did not answer.
  *   - 'unbound'      this page has no scope at all; only a reload binds one.
  * A retired scope's stores close and refuse to open, sync stops for good, and
- * nothing is deleted. A reload binds whoever is signed in then.
+ * nothing is deleted unless the sign-out asked for removal
+ * (`signOut({ removeData: true })`). A reload binds whoever is signed in then.
  *
  * Library content. A confirmed session answer (at start, or a later
  * same-scope `verify()`) also names which runtime
@@ -236,6 +237,131 @@
 
     function storeName(base, scope) {
         return base + ':' + scope.key;
+    }
+
+    function defaultWebStorage(name) {
+        try {
+            return root[name] || null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    function defaultCaches() {
+        try {
+            return root.caches || null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    /**
+     * The owners of other per-scope stores. Each one names, for a scope key, its `databases`, and the
+     * localStorage and sessionStorage `keys` and `prefixes` it writes.
+     */
+    function defaultStoreOwners() {
+        const recovery = root.prksEditorRecovery;
+        return {
+            recovery: recovery && typeof recovery.storedNames === 'function' ? recovery.storedNames : null,
+            workspaces: typeof root.prksWorkspaceStoredNames === 'function' ? root.prksWorkspaceStoredNames : null,
+        };
+    }
+
+    function deleteDatabase(factory, name) {
+        return new Promise(function (resolve) {
+            let request;
+            try {
+                request = factory.deleteDatabase(name);
+            } catch (_e) {
+                resolve(false);
+                return;
+            }
+            request.onsuccess = function () { resolve(true); };
+            request.onerror = function () { resolve(false); };
+            // A connection that did not close on `versionchange` keeps the database until it closes.
+            request.onblocked = function () { resolve(false); };
+        });
+    }
+
+    function removeWebStorage(storage, keys, prefixes) {
+        if (!storage) return true;
+        try {
+            const names = [];
+            for (let i = 0; i < storage.length; i++) names.push(storage.key(i));
+            names.forEach(function (name) {
+                if (keys.indexOf(name) !== -1 || prefixes.some(function (p) { return name.indexOf(p) === 0; })) {
+                    storage.removeItem(name);
+                }
+            });
+            return true;
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    /**
+     * Removes every store of scope `key` from this browser: its databases, its PDF caches of every epoch,
+     * and its localStorage and sessionStorage names. The scope MUST be retired first, so no page of it
+     * opens them again. Resolves `{ removed, kept }`: `kept` names what the browser may still hold.
+     * A missing owner keeps its stores and is named in `kept`, so a removal is never reported complete
+     * while it skipped data.
+     */
+    function removeScopeStores(key, env) {
+        const e = env || {};
+        const factory = Object.prototype.hasOwnProperty.call(e, 'indexedDB') ? e.indexedDB : defaultIndexedDB();
+        const cachesApi = Object.prototype.hasOwnProperty.call(e, 'caches') ? e.caches : defaultCaches();
+        const local = Object.prototype.hasOwnProperty.call(e, 'localStorage') ? e.localStorage : defaultWebStorage('localStorage');
+        const session = Object.prototype.hasOwnProperty.call(e, 'sessionStorage') ? e.sessionStorage : defaultWebStorage('sessionStorage');
+        const owners = e.owners || defaultStoreOwners();
+        const kept = [];
+        const databases = [STORE_BASES.local + ':' + key, STORE_BASES.offline + ':' + key];
+        const keys = [];
+        const prefixes = [];
+        Object.keys(owners).forEach(function (owner) {
+            let names = null;
+            try {
+                names = owners[owner] ? owners[owner](key) : null;
+            } catch (_e) {
+                names = null;
+            }
+            if (!names) {
+                kept.push(owner);
+                return;
+            }
+            Array.prototype.push.apply(databases, names.databases || []);
+            Array.prototype.push.apply(keys, names.keys || []);
+            Array.prototype.push.apply(prefixes, names.prefixes || []);
+        });
+        if (!removeWebStorage(local, keys, prefixes)) kept.push('localStorage');
+        if (!removeWebStorage(session, keys, prefixes)) kept.push('sessionStorage');
+        const pdfPrefix = STORE_BASES.pdf + ':' + key + ':';
+        const pdf = !cachesApi || typeof cachesApi.keys !== 'function'
+            ? Promise.resolve()
+            : Promise.resolve().then(function () {
+                return cachesApi.keys();
+            }).then(function (names) {
+                return Promise.all(names.filter(function (name) {
+                    return name.indexOf(pdfPrefix) === 0;
+                }).map(function (name) {
+                    return Promise.resolve(cachesApi.delete(name)).then(null, function () {
+                        kept.push(name);
+                    });
+                }));
+            }).then(null, function () {
+                kept.push(STORE_BASES.pdf);
+            });
+        const dbs = databases.map(function (name) {
+            if (!factory || typeof factory.deleteDatabase !== 'function') {
+                kept.push(name);
+                return Promise.resolve();
+            }
+            return deleteDatabase(factory, name).then(function (ok) {
+                if (!ok) kept.push(name);
+            });
+        });
+        return Promise.all([pdf].concat(dbs)).then(function () {
+            return { removed: kept.length === 0, kept: kept };
+        });
     }
 
     /**
@@ -641,10 +767,15 @@
         /**
          * Explicit sign-out: ends the server session, records the sign-out of
          * this scope, and retires this page and every other page of the scope
-         * (broadcast now; the record for a page that misses it). Nothing is
-         * deleted: the scope's rows wait until the account signs in again.
+         * (broadcast now; the record for a page that misses it). Without
+         * `{ removeData: true }` nothing is deleted: the scope's rows wait
+         * until the account signs in again. With it, every store of the scope
+         * is removed once the scope is retired; resolves `{ removal }`
+         * (`removeScopeStores`). The caller MUST first have the user send,
+         * export or discard what was not sent.
          */
-        function signOut() {
+        function signOut(signOutOptions) {
+            const removeData = !!(signOutOptions && signOutOptions.removeData);
             return resolve().then(function (scope) {
                 const send = Promise.resolve().then(function () {
                     return fetchImpl(LOGOUT_PATH, {
@@ -665,6 +796,10 @@
                             try { channel.postMessage({ type: 'logged_out', key: scope.key }); } catch (_e) { /* best effort */ }
                         }
                         retire('logged_out');
+                        if (!removeData) return;
+                        return removeScopeStores(scope.key, Object.assign({ indexedDB: idbFactory }, options.removal)).then(function (removal) {
+                            return { removal: removal };
+                        });
                     });
                 });
             });
@@ -833,6 +968,7 @@
         prksEpochOf: epochOf,
         prksCompareEpochs: compareEpochs,
         prksScopedStoreName: storeName,
+        prksRemoveScopeStores: removeScopeStores,
         PRKS_SCOPE_STORE_BASES: STORE_BASES,
         PRKS_SCOPE_POINTER_DB_NAME: POINTER_DB_NAME,
         PRKS_SCOPE_POINTER_STORE: POINTER_STORE,

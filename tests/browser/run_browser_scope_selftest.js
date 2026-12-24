@@ -1358,6 +1358,122 @@ function memoryStorage() {
     };
 }
 
+/** Web storage that also lists its keys, as removal reads them. */
+function listedStorage(entries) {
+    const storage = memoryStorage();
+    Object.keys(entries || {}).forEach((k) => storage.setItem(k, entries[k]));
+    Object.defineProperty(storage, 'length', { get: () => Object.keys(storage.data).length });
+    storage.key = (i) => Object.keys(storage.data)[i] || null;
+    return storage;
+}
+
+function fakeCaches(names) {
+    const held = new Set(names);
+    return {
+        held: held,
+        keys: () => Promise.resolve(Array.from(held)),
+        delete: (name) => Promise.resolve(held.delete(name)),
+    };
+}
+
+function openDatabase(idb, name) {
+    return new Promise((resolve, reject) => {
+        const req = idb.open(name, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('rows', { keyPath: 'id' });
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function testRemoval() {
+    const KEY_B = SESSION_B.instance_id + '.' + SESSION_B.library.id + '.' + SESSION_B.user.id;
+    const owners = {
+        recovery: (key) => ({ databases: ['recovery:' + key], keys: ['recovery.runtime.' + key], prefixes: ['recovery.copy.' + key + '.'] }),
+        workspaces: (key) => ({ databases: ['workspaces:' + key], keys: ['workspace:' + key], prefixes: ['workspace.unsaved:' + key + ':'] }),
+    };
+    const stores = (key) => ['prks-local-v2:' + key, 'prks-offline-v3:' + key, 'recovery:' + key, 'workspaces:' + key];
+    async function browser() {
+        const idb = createFakeIndexedDBFactory();
+        for (const name of stores(KEY_A).concat(stores(KEY_B))) (await openDatabase(idb, name)).close();
+        const entries = {};
+        [KEY_A, KEY_B].forEach((key) => {
+            entries['recovery.runtime.' + key] = 'r';
+            entries['recovery.copy.' + key + '.p1'] = 'text';
+            entries['workspace:' + key] = 'layout';
+            entries['workspace.unsaved:' + key + ':p1:1'] = 'change';
+        });
+        entries['prks.theme'] = 'dark';
+        return {
+            idb: idb,
+            local: listedStorage(entries),
+            session: listedStorage({ ['recovery.runtime.' + KEY_A]: 'r', ['recovery.runtime.' + KEY_B]: 'r' }),
+            caches: fakeCaches(['prks-pdf-v3:' + KEY_A + ':1', 'prks-pdf-v3:' + KEY_A + ':2', 'prks-pdf-v3:' + KEY_B + ':1', 'prks-static-v9']),
+        };
+    }
+    const env = (b, extra) => Object.assign({ indexedDB: b.idb, caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners }, extra);
+    const held = (b, key) => stores(key).filter((name) => b.idb.__databases.has(name));
+    const keysOf = (storage, key) => Object.keys(storage.data).filter((k) => k.indexOf(key) !== -1);
+    {
+        const b = await browser();
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b));
+        record('removal reports a complete removal', result.removed === true && result.kept.length === 0, JSON.stringify(result));
+        record('removal deletes every database of the scope', held(b, KEY_A).length === 0, held(b, KEY_A).join());
+        record('removal deletes the scope\'s localStorage and sessionStorage names',
+            keysOf(b.local, KEY_A).length === 0 && keysOf(b.session, KEY_A).length === 0, keysOf(b.local, KEY_A).join());
+        record('removal deletes the PDF caches of every epoch of the scope',
+            Array.from(b.caches.held).join() === 'prks-pdf-v3:' + KEY_B + ':1,prks-static-v9', Array.from(b.caches.held).join());
+        record('removal keeps another account\'s stores',
+            held(b, KEY_B).length === 4 && keysOf(b.local, KEY_B).length === 4 && keysOf(b.session, KEY_B).length === 1);
+        record('removal keeps names of no scope', b.local.getItem('prks.theme') === 'dark');
+    }
+    {
+        const b = await browser();
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: { recovery: owners.recovery, workspaces: null } }));
+        record('an owner missing from the page is reported as kept, never as removed',
+            result.removed === false && result.kept.indexOf('workspaces') !== -1, JSON.stringify(result));
+        record('and its stores stay', b.idb.__databases.has('workspaces:' + KEY_A) && b.local.getItem('workspace:' + KEY_A) === 'layout');
+    }
+    {
+        const b = await browser();
+        const open = await openDatabase(b.idb, 'prks-local-v2:' + KEY_A);
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b));
+        record('a database a connection keeps open is reported as kept',
+            result.removed === false && result.kept.join() === 'prks-local-v2:' + KEY_A, JSON.stringify(result));
+        open.close();
+    }
+    {
+        const b = await browser();
+        const failing = { keys: () => Promise.reject(new Error('denied')), delete: () => Promise.resolve(true) };
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { caches: failing }));
+        record('a cache list that fails is reported as kept', result.removed === false && result.kept.join() === 'prks-pdf-v3');
+    }
+    {
+        const b = await browser();
+        const logout = (url, init) => (url === '/api/logout' ? Promise.resolve(json({ signed_out: true })) : sessionFetch([ok(SESSION_A)])(url, init));
+        const removal = { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners };
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: logout, removal: removal });
+        await page.resolve();
+        const kept = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: logout, removal: removal });
+        await kept.resolve();
+        const plain = await kept.signOut();
+        record('a sign-out without removal deletes nothing', plain === undefined && held(b, KEY_A).length === 4);
+        const result = await page.signOut({ removeData: true });
+        record('a sign-out with removal retires the page first', page.isRetired() && page.retiredReason() === 'logged_out');
+        record('a sign-out with removal deletes the scope\'s stores',
+            result && result.removal && result.removal.removed === true && held(b, KEY_A).length === 0, JSON.stringify(result));
+        record('a sign-out with removal keeps the sign-out record', (await sw.readScopeState(b.idb)).pointerKey === null);
+    }
+    {
+        const b = await browser();
+        const refused = (url, init) => (url === '/api/logout' ? Promise.resolve(json({ error: 'x' }, 500)) : sessionFetch([ok(SESSION_A)])(url, init));
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: refused, removal: { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners } });
+        await page.resolve();
+        let threw = false;
+        try { await page.signOut({ removeData: true }); } catch (_e) { threw = true; }
+        record('a refused sign-out removes nothing', threw && !page.isRetired() && held(b, KEY_A).length === 4);
+    }
+}
+
 async function testMirror() {
     const last = scopeApi.prksLastConfirmedScopeKey;
     const logoutOr = (answers) => {
@@ -1428,6 +1544,7 @@ async function main() {
     await testResolve();
     await testBoundedRead();
     await testMirror();
+    await testRemoval();
     await testSignOut();
     await testSignIn();
     await testAnnounceAndLifecycle();

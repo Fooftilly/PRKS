@@ -125,6 +125,26 @@ export function runtime(): EditorRecoveryRuntime | null {
   return pageRuntime
 }
 
+/**
+ * The names recovery stores under for scope `scopeKey` (`frontend/js/browser-scope.js` removes them):
+ * its database, and its localStorage and sessionStorage keys and key prefixes. Channels and locks
+ * hold no data.
+ */
+export function storedNames(scopeKey: string): { databases: string[]; keys: string[]; prefixes: string[] } {
+  const names = recoveryNames(scopeKey)
+  return {
+    databases: [names.dbName],
+    keys: [names.runtimeSessionKey, names.closedPagesSessionKey],
+    prefixes: [
+      names.emergencyPrefix,
+      names.reservationPrefix,
+      names.closedPagePrefix,
+      names.supersededPrefix,
+      names.deletedWorkPrefix,
+    ],
+  }
+}
+
 /** Settings → Diagnostics (#466 slice 5) over this page's runtime, or null without a scope. Starts nothing until it is asked to read. */
 export function diagnostics(): RecoveryDiagnostics | null {
   if (scopeRetired(browserScope())) return null

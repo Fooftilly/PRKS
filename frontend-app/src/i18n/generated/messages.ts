@@ -2194,6 +2194,19 @@ export interface MessageParams {
   'settings.account.noOthers': never
   'settings.account.passwordHeading': never
   'settings.account.passwordHint': never
+  'settings.account.removeData.action': never
+  'settings.account.removeData.changes': { count: number }
+  'settings.account.removeData.checking': never
+  'settings.account.removeData.confirm': never
+  'settings.account.removeData.confirmUnsent': never
+  'settings.account.removeData.continue': never
+  'settings.account.removeData.deletes': never
+  'settings.account.removeData.drafts': { count: number }
+  'settings.account.removeData.intro': never
+  'settings.account.removeData.kept': never
+  'settings.account.removeData.removing': never
+  'settings.account.removeData.review': never
+  'settings.account.removeData.unknown': never
   'settings.account.retry': never
   'settings.account.sessionGone': never
   'settings.account.sessionsFailed': never

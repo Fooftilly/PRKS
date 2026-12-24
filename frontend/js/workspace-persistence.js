@@ -73,6 +73,7 @@
     /* The scope key every stored name carries: undefined until first needed, null for none. */
     let scopeKey;
     let watchingScope = false;
+    let scopeDropped = false;
     let channel = null;
     const namedListeners = new Set();
     const pageId = newPageId();
@@ -379,6 +380,17 @@
             return opening;
         }
         return {
+            close: function () {
+                if (opening) {
+                    opening.then(
+                        function (db) {
+                            db.close();
+                        },
+                        function () {}
+                    );
+                }
+                opening = null;
+            },
             run: function (mode, body) {
                 return open().then(function (db) {
                     return new Promise(function (resolve, reject) {
@@ -1005,11 +1017,20 @@
         return started;
     }
 
-    /** Compares the scope this page stores under with the scope it binds, once the session read answers. */
+    /**
+     * Compares the scope this page stores under with the scope it binds, once the session read answers.
+     * A retired scope (signed out, or another account signed in) stops every read and write, so a
+     * removal of its stores is not undone by this page.
+     */
     function watchScope() {
         const scope = root.prksBrowserScope;
         if (watchingScope || !scope || typeof scope.resolve !== 'function') return;
         watchingScope = true;
+        if (typeof scope.subscribe === 'function') {
+            scope.subscribe(function (event) {
+                if (event && event.type === 'retired') dropScope();
+            });
+        }
         const used = currentScopeKey();
         Promise.resolve()
             .then(function () {
@@ -1030,7 +1051,7 @@
 
     /** A page that loaded without a scope stores its layouts under the scope it bound. It restored nothing, so it shows no other account's layouts. */
     function adoptScope(key) {
-        if (!key || scopeKey) return;
+        if (!key || scopeKey || scopeDropped) return;
         scopeKey = key;
         openChannel();
         replayEntries(null).then(refresh);
@@ -1042,7 +1063,25 @@
      * Returns true when it reloads.
      */
     function leaveScope(used) {
+        dropScope();
+        try {
+            const session = root.sessionStorage || null;
+            if (!session || session.getItem(LEFT_SCOPE_KEY) === used) return false;
+            session.setItem(LEFT_SCOPE_KEY, used);
+        } catch (_e) {
+            return false;
+        }
+        if (typeof root.prksWorkspaceReloadForTest === 'function') root.prksWorkspaceReloadForTest();
+        else if (root.location && typeof root.location.reload === 'function') root.location.reload();
+        else return false;
+        return true;
+    }
+
+    /** Stops reading and writing the page's scoped stores for the life of the page. */
+    function dropScope() {
+        scopeDropped = true;
         scopeKey = null;
+        if (backend && typeof backend.close === 'function') backend.close();
         backend = null;
         link = null;
         candidate = null;
@@ -1059,17 +1098,15 @@
         }
         cache = [];
         notifyNamed();
-        try {
-            const session = root.sessionStorage || null;
-            if (!session || session.getItem(LEFT_SCOPE_KEY) === used) return false;
-            session.setItem(LEFT_SCOPE_KEY, used);
-        } catch (_e) {
-            return false;
-        }
-        if (typeof root.prksWorkspaceReloadForTest === 'function') root.prksWorkspaceReloadForTest();
-        else if (root.location && typeof root.location.reload === 'function') root.location.reload();
-        else return false;
-        return true;
+    }
+
+    /** The names this module stores under for scope `key`, for a removal of the scope's stores. */
+    function storedNames(key) {
+        return {
+            databases: [DB_NAME + ':' + key],
+            keys: [STORAGE_KEY + ':' + key, ACTIVE_KEY + ':' + key],
+            prefixes: [UNSAVED_KEY_PREFIX + ':' + key + ':'],
+        };
     }
 
     function forgetLeftScope() {
@@ -1598,6 +1635,8 @@
         prksActiveNamedWorkspaceId: prksActiveNamedWorkspaceId,
         prksSetActiveNamedWorkspace: prksSetActiveNamedWorkspace,
         prksSubscribeNamedWorkspaces: prksSubscribeNamedWorkspaces,
+        /* Only for removing a retired scope's stores (`browser-scope.js`). */
+        prksWorkspaceStoredNames: storedNames,
         PRKS_WORKSPACE_PERSISTENCE_DEBOUNCE_MS: DEBOUNCE_MS,
     };
 
