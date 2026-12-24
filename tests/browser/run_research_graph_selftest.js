@@ -251,6 +251,10 @@ const sandbox = {
     fetchResearchGraph: async function () {
         return fixture;
     },
+    CustomEvent: function (type, init) {
+        this.type = type;
+        this.detail = init ? init.detail : null;
+    },
     console: console,
 };
 sandbox.window = sandbox;
@@ -610,6 +614,10 @@ function makeGraphHost() {
         parentNode: null,
     };
     track(graphRoot);
+    graphRoot.dispatchEvent = function (event) {
+        if (event.type === 'prks-connections') graphRoot._connections = event.detail;
+        return true;
+    };
     const host = {
         innerHTML: '',
         hasAttribute: function (name) {
@@ -632,6 +640,7 @@ function makeGraphHost() {
         _findResults: findResults,
         _find: function () { return graphRoot.querySelector('[data-prks-role="graph-find"]'); },
         _bound: function () { return bound; },
+        _connections: function () { return graphRoot._connections; },
     };
     graphRoot.parentNode = host;
     return host;
@@ -672,6 +681,7 @@ function makeCtx(tabId) {
     );
     assertEq(rows, 'person focus selects person node', g.getSelectedGraphNodeId(), 'person:P-123');
     assertEq(rows, 'person focus checks People filter', personHost._peopleBox.checked, true);
+    assertEq(rows, 'People a person focus turns on is no changed filter', personHost._connections().changes, 0);
     assertEq(
         rows,
         'person focus reports inspector selection',
@@ -722,11 +732,13 @@ function makeCtx(tabId) {
     conceptsFilter.checked = false;
     conceptsFilter._on.change();
     assertEq(rows, 'filtering all nodes updates summary', filterSummary.textContent, 'No records match the current graph filters.');
+    assertEq(rows, 'a filter turned off counts as a change', filterHost._connections().changes, 1);
     assertEq(rows, 'filtered-empty summary is visible', filterSummary.hidden, false);
     assertEq(rows, 'filtered-empty hides first-concept guidance', filterHost.querySelector('[data-prks-role="graph-empty"]').hidden, true);
     conceptsFilter.checked = true;
     conceptsFilter._on.change();
     assertEq(rows, 'restoring concepts restores counts', filterSummary.textContent, 'Visible records: 2. Relationships: 1.');
+    assertEq(rows, 'a restored filter is no change', filterHost._connections().changes, 0);
     assertEq(rows, 'restored sparse summary is visible', filterSummary.hidden, false);
     g.destroyResearchGraph(filterHost);
 
@@ -1306,8 +1318,27 @@ function makeCtx(tabId) {
     await g.renderResearchGraph(hiddenHost, { focus: 'person:P-123' });
     assertEq(rows, 'a Person the graph holds is selected with People on', g.getSelectedGraphNodeId(), 'person:P-123');
     assertEq(rows, 'People off reloads', await g.reloadGraph(false), true);
+    assertEq(rows, 'People turned off on a person focus counts as a change', hiddenHost._connections().changes, 1);
     assertEq(rows, 'a reload that hides the selection clears it', g.getSelectedGraphNodeId(), '');
     assertEq(rows, 'a hidden selection closes the inspector', g.prksResearchGraphHasInspectorSelection(), false);
+
+    const projectSnapshot = Object.assign({}, fixture, {
+        nodes: fixture.nodes.concat([
+            { id: 'project:R-1', record_id: 'R-1', type: 'project', label: 'Survey project', route: '#/projects/R-1' },
+        ]),
+        meta: Object.assign({}, fixture.meta, { projects_included: true }),
+    });
+    const projectHost = makeGraphHost();
+    await g.renderResearchGraph(projectHost, {
+        focus: 'project:R-1',
+        loadSnapshot: async () => ({ snapshot: projectSnapshot }),
+    });
+    assertEq(rows, 'Projects a project focus turns on is no changed filter', projectHost._connections().changes, 0);
+    const projectConcepts = projectHost.querySelector('[data-graph-filter="concepts"]');
+    projectConcepts.checked = false;
+    projectConcepts._on.change();
+    assertEq(rows, 'a filter turned off on a project focus counts once', projectHost._connections().changes, 1);
+    g.destroyResearchGraph(projectHost);
 
     const passed = rows.filter((r) => r.ok).length;
     const failed = rows.filter((r) => !r.ok).length;

@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import PrksButton from '../components/PrksButton.vue'
+import PrksScopeLine from '../components/PrksScopeLine.vue'
+import { t } from '../i18n'
+
+const props = defineProps<{ available: boolean; shown: number; total: number; filter: string }>()
+const active = defineModel<boolean>({ required: true })
+
+function toggle(event: MouseEvent) {
+  const next = !active.value
+  active.value = next
+  // Removing the last alias leaves an active toggle with no rows. Turning
+  // it off removes the toggle too, so hand focus back to the name filter.
+  if (!next && !props.available && event.currentTarget instanceof HTMLElement) {
+    event.currentTarget.closest('.page-header')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+  }
+}
+</script>
+
+<template>
+  <div class="alias-scope">
+    <PrksScopeLine
+      :total="total"
+      :shown="shown"
+      :filter="active || filter"
+    />
+    <PrksButton
+      v-if="active || available"
+      variant="secondary"
+      icon="list-filter"
+      data-directory-aliases
+      :aria-pressed="active"
+      :title="t('aliases.showOnly')"
+      @click="toggle"
+    >{{ t('aliases.aliases') }}</PrksButton>
+  </div>
+</template>
+
+<style scoped>
+.alias-scope {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+</style>

@@ -2,12 +2,13 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
-import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import DirectoryAliasScope from '../DirectoryAliasScope.vue'
+import DirectoryAliasNames from '../DirectoryAliasNames.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
 import I18nText from '../../i18n/I18nText'
-import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { registerPublishersAliasCloser } from './closers'
 import type { PublishersIntents } from './intents'
@@ -27,7 +28,9 @@ const rootEl = ref<HTMLElement | null>(null)
 const newNameInput = ref<HTMLInputElement | null>(null)
 const draftName = ref('')
 const filter = ref('')
-const results = computed(() => directoryMatches(rows.value, filter.value))
+const aliasesOnly = ref(false)
+const aliased = computed(() => rows.value.filter(row => row.aliases.length > 0))
+const results = computed(() => directoryMatches(aliasesOnly.value ? aliased.value : rows.value, filter.value))
 const aliasPublisherId = ref<string | null>(null)
 const aliasDraft = ref('')
 const aliasTrigger = ref<HTMLElement | null>(null)
@@ -40,6 +43,11 @@ const aliasDeleteError = shallowRef<LiveText>(NO_TEXT)
 let aliasSession = 0
 const aliasPublisher = computed(() => rows.value.find((row) => row.id === aliasPublisherId.value) ?? null)
 let unregisterAlias: (() => void) | null = null
+
+function aliasDescription(row: PublisherRow, matchedAlias?: string): string | undefined {
+  if (aliasesOnly.value) return t('aliases.names', { names: formatters().list(row.aliases, 'unit') })
+  return matchedAlias ? t('aliases.matchedAlias', { alias: matchedAlias }) : undefined
+}
 
 function openMatch(): void {
   const { target } = results.value
@@ -121,13 +129,19 @@ function onAddEnter(event: KeyboardEvent, action: 'create' | 'alias-add', run: (
 function createPublisher(): void {
   const name = draftName.value
   const previousFilter = filter.value
+  const previousAliases = aliasesOnly.value
   void withBusy('create', async () => {
     const outcome = await props.intents.create(name)
     if (outcome.status === 'error') createError.value = outcome.message
     else if (outcome.status === 'success') {
       createError.value = NO_TEXT
       if (draftName.value === name) draftName.value = ''
-      if (filter.value === previousFilter) filter.value = ''
+      // A new publisher has no aliases. Reveal it unless the user has
+      // already moved on to a different search.
+      if (filter.value === previousFilter && aliasesOnly.value === previousAliases) {
+        filter.value = ''
+        aliasesOnly.value = false
+      }
     }
   })
 }
@@ -202,7 +216,13 @@ onUnmounted(() => {
     <div class="prks-page-header page-header publishers-page__header">
       <div class="page-header__title-row">
         <h2 class="prks-page-title"><PrksIcon name="building-2" size="nav" />{{ t('publishers.title') }}</h2>
-        <PrksScopeLine v-if="loaded" :total="rows.length" :shown="results.matches.length" :filter="results.needle" />
+        <DirectoryAliasScope v-if="loaded"
+          v-model="aliasesOnly"
+          :available="!!aliased.length"
+          :total="rows.length"
+          :shown="results.matches.length"
+          :filter="results.needle"
+        />
       </div>
       <PrksNameFilter
         v-if="loaded && (rows.length || filter)"
@@ -260,7 +280,7 @@ onUnmounted(() => {
       <p v-if="!rows.length" class="tags-page__empty publishers-page__empty">
         {{ t('publishers.empty') }}
       </p>
-      <p v-else-if="!results.matches.length" class="publishers-page__empty">{{ t('publishers.noMatches') }}</p>
+      <p v-else-if="!results.matches.length" class="publishers-page__empty">{{ aliasesOnly ? t('aliases.noMatches') : t('publishers.noMatches') }}</p>
       <div
         v-for="{ row, matchedAlias } in results.matches"
         :key="row.id"
@@ -275,14 +295,15 @@ onUnmounted(() => {
           :data-publisher-nav="row.encodedName"
           :data-name-target="results.target?.id === row.id || undefined"
           :aria-label="t('publishers.viewFiles', { name: row.name })"
-          :aria-description="matchedAlias ? t('aliases.matchedAlias', { alias: matchedAlias }) : undefined"
+          :aria-description="aliasDescription(row, matchedAlias)"
           @keydown="onRowKeydown(row, $event)"
         >
           <span class="publishers-page__name">{{ row.name }}</span>
-          <span v-if="matchedAlias" class="meta-row publishers-page__match">
+          <DirectoryAliasNames v-if="aliasesOnly" class="publishers-page__match" :names="row.aliases" :match="matchedAlias" />
+          <span v-else-if="matchedAlias" class="meta-row publishers-page__match">
             {{ t('aliases.matchedAlias', { alias: matchedAlias }) }}
           </span>
-          <span class="meta-row publishers-page__list-stats">{{ row.stats }}</span>
+          <span class="meta-row publishers-page__list-stats">{{ aliasesOnly ? t('publishers.files', { count: row.workCount }) : row.stats }}</span>
           <PrksIcon class="publishers-page__arrow" name="chevronRight" size="sm" />
         </div>
         <div class="publishers-page__list-actions">

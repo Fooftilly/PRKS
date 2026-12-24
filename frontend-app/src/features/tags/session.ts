@@ -62,6 +62,7 @@ function resumeFromDialog(dialog: TagsDialogState): TagsResume | null {
 interface TagsPane extends TagsRefreshSink {
   generation: number
   filter: string
+  aliasesOnly: boolean
 }
 
 const refreshSinks = new WeakMap<object, TagsPane>()
@@ -69,7 +70,7 @@ const refreshSinks = new WeakMap<object, TagsPane>()
 function paneFor(owner: object, generation: number): TagsPane {
   let sink = refreshSinks.get(owner)
   if (!sink || sink.generation !== generation) {
-    sink = { set: null, generation, filter: '' }
+    sink = { set: null, generation, filter: '', aliasesOnly: false }
     refreshSinks.set(owner, sink)
   }
   return sink
@@ -124,9 +125,13 @@ export function presentTags(input: TagsPresentInput): void {
       const merged = resume?.merged
       if (merged && pane.filter === merged.filter
           && !projection.rows.some(row => row.id === merged.sourceId)
-          && !filterNames(projection.rows, pane.filter).matches.length) {
+          && !filterNames(projection.rows, pane.filter).matches.some(({ row }) =>
+            !pane.aliasesOnly || row.aliases.length > 0)) {
         const kept = projection.rows.find(row => row.id === merged.targetId)
-        if (kept) pane.filter = kept.name
+        if (kept) {
+          pane.filter = kept.name
+          if (!kept.aliases.length) pane.aliasesOnly = false
+        }
       }
       return createVNode(TagsRoute, {
         projection,
@@ -136,6 +141,8 @@ export function presentTags(input: TagsPresentInput): void {
         dialogState,
         refreshSink: pane,
         initialFilter: pane.filter,
+        initialAliasesOnly: pane.aliasesOnly,
+        onAliasesChange: (value: boolean) => { pane.aliasesOnly = value },
         onFilterChange: (value: string) => { pane.filter = value },
       })
     },

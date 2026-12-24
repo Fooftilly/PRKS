@@ -108,6 +108,17 @@ describe('Processing queue', () => {
     expect(queue.state.items).toEqual([])
   })
 
+  it('retires only the removed upload and keeps failed files available for review', async () => {
+    const queue = new ProcessingQueue(fakeApi({
+      upload: vi.fn(async () => ({ item: item('a'), created: true, duplicates: NO_DUPLICATES })),
+      remove: vi.fn(async () => item('a', { status: 'deleted' })),
+    }))
+    await queue.upload([new File(['%PDF'], 'a.pdf'), new File(['notes'], 'notes.txt')])
+    expect(queue.state.uploads).toHaveLength(2)
+    await queue.remove('a')
+    expect(queue.state.uploads.map(note => note.filename)).toEqual(['notes.txt'])
+  })
+
   it('uploads each PDF with its own key and refuses other files', async () => {
     const keys: string[] = []
     const upload = vi.fn(async (file: File, key: string) => {
@@ -121,6 +132,7 @@ describe('Processing queue', () => {
       new File(['%PDF'], 'again.pdf'),
     ])
     expect(upload).toHaveBeenCalledTimes(2)
+    expect(queue.state.uploads.map(note => note.alreadyQueued)).toEqual([false, undefined, true])
     expect(new Set(keys).size).toBe(2)
     expect(queue.state.uploads.map((one) => [one.filename, one.state, one.message()])).toEqual([
       ['one.pdf', 'done', 'Added to the queue.'],
@@ -313,6 +325,7 @@ describe('Processing queue', () => {
       pending.get('b.pdf')!()
       await second
       expect(queue.state.uploads.map((one) => one.state)).toEqual(['done', 'done'])
+      expect(queue.state.uploads.filter(note => note.batch === queue.state.uploadBatch).map(note => note.filename)).toEqual(['b.pdf'])
     })
 
     it('marks the offline caches changed for every import sent, even a failed one', async () => {

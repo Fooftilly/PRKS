@@ -15,6 +15,7 @@ import {
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
 import { listProcessingItems } from '../../api/processing-items'
+import { ancestorPath } from '../create-forms/parent-options'
 import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import type { ProcessingRouteInstance } from './route'
@@ -91,28 +92,23 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
 }
 
-interface FolderLabelRoot {
-  prksFolderRowLabeler?: (all: Record<string, unknown>[]) => (folder: Record<string, unknown>) => string
-}
-
-/**
- * Folder rows as the coordinator's folder read returns them. A nested folder
- * carries its path, so two folders with one title never read the same.
- */
+// Keep the title and its ancestors separate even when a title contains punctuation.
 export function folderOptions(value: unknown): ProcessingQueueOption[] {
   if (!Array.isArray(value)) return []
-  const rows = value.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
-  const labeler = (globalThis as FolderLabelRoot).prksFolderRowLabeler
-  const rowLabel = typeof labeler === 'function' ? labeler(rows) : null
-  const options: ProcessingQueueOption[] = []
-  for (const record of rows) {
+  const rows = new Map<string, { id: string; parent_id: string; label: string }>()
+  for (const row of value) {
+    if (!row || typeof row !== 'object') continue
+    const record = row as Record<string, unknown>
     const id = text(record.id)
     if (!id) continue
-    const title = text(record.title) || text(record.name) || t('processing.queue.untitledFolder')
-    const label = rowLabel ? rowLabel({ ...record, title }) : title
-    options.push({ value: id, label })
+    const label = text(record.title) || text(record.name) || t('processing.queue.untitledFolder')
+    rows.set(id, { id, parent_id: text(record.parent_id), label })
   }
-  return options.sort((a, b) => a.label.localeCompare(b.label))
+  const options = [...rows.values()].map((row): ProcessingQueueOption => {
+    const path = ancestorPath(row, rows, folder => folder.label)
+    return { value: row.id, label: row.label, ...(path && { path }) }
+  })
+  return options.sort((a, b) => a.label.localeCompare(b.label) || (a.path ?? '').localeCompare(b.path ?? ''))
 }
 
 /** `PRKS_DOC_TYPES` rows (`{ value, label }`). */

@@ -14,6 +14,7 @@ describe('parentOptions', () => {
     expect(names('STRASSEN')).toEqual(['Straßenbau', 'Notes'])
     expect(names('archive')).toEqual(['Archive', 'Straßenbau', 'Notes'])
     expect(names('NOTES')).toEqual(['Notes'])
+    expect(names('archive → STRASSENBAU')).toEqual(['Straßenbau', 'Notes'])
     expect(names('archive → straßenbau → notes')).toEqual(['Notes'])
   })
 
