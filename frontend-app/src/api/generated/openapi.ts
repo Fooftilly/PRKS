@@ -11906,6 +11906,17 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            /** @description The account sent 30 reports in 10 minutes (too_many_requests); nothing is logged. */
+            429: {
+                headers: {
+                    /** @description Seconds until the window ends. */
+                    "Retry-After": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };

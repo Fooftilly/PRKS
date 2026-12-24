@@ -18,6 +18,17 @@ request work; up to 8 requests per thread wait for one,
 and further requests get an immediate 503 with `Retry-After`. Compose passes
 `PRKS_HTTP_THREADS` to `web`.
 
+A route with a `cost` (`backend.web.routing.Cost`: search, thumbnail render,
+outbound fetch) is also bounded per session (`backend.web.session_share`).
+One session runs at most two requests of each cost at a time; the others
+wait, without a thread, in the order they came. One session has at most half
+of the server's places (threads plus waiting requests) with costly requests;
+one more gets an immediate 429 `too_many_requests` with `Retry-After`. The
+session is the digest of its cookie, read without the database, so the bounds
+are per session and per web process. `POST /api/client-errors` logs at most 30
+reports per account in 10 minutes in each process; one more gets 429 and is
+not logged.
+
 The threads share the web database pool, `PRKS_DB_POOL_MAX` (default 10). More
 threads than connections is deliberate: many requests (the shell, scripts,
 styles and other static files) never touch the database, and a request that

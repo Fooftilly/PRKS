@@ -6,6 +6,7 @@ PostgreSQL HTTP suites over the same server.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import contextlib
 import http.client
 import json
@@ -33,7 +34,7 @@ from backend.web import dispatch as dispatch_module  # noqa: E402
 from backend.web.app import FRONTEND_DIR, App  # noqa: E402
 from backend.web.http import Response  # noqa: E402
 from backend.web import asgi  # noqa: E402
-from backend.web.routing import RouteTable, route  # noqa: E402
+from backend.web.routing import Cost, RouteTable, route  # noqa: E402
 from backend.web.settings import (  # noqa: E402
     DEFAULT_THREADS,
     ENV_THREADS,
@@ -726,15 +727,19 @@ const handlers = sw.createHandlers({
                 pass
 
             server = mock.Mock()
+            server.prks_app.auth = None
             server.prks_app.routes = RouteTable([route("GET", "/api/fetch", mock.Mock(), fetches=True),
                                                  route("GET", "/api/plain", mock.Mock())])
             app = asgi.PrksAsgiApp(server, 4)
             self.addCleanup(asgi.outbound.share_workers, 16)
             app._serve = hold
-            def call(path):
-                return asyncio.ensure_future(app({"type": "http", "method": "GET", "path": path}, receive, send))
+            def call(path, session):
+                # One session each, so the share, not a session's lane, bounds them.
+                scope = {"type": "http", "method": "GET", "path": path,
+                         "headers": [(b"cookie", b"prks_session=" + session)]}
+                return asyncio.ensure_future(app(scope, receive, send))
 
-            calls = [call("/api/fetch") for _ in range(6)] + [call("/api/plain")]
+            calls = [call("/api/fetch", str(n).encode()) for n in range(6)] + [call("/api/plain", b"p")]
             await asyncio.sleep(0.2)
             seen = sorted(served)
             release.set()
@@ -749,6 +754,99 @@ const handlers = sw.createHandlers({
         self.assertEqual(served, [("/api/fetch", True)] * 6 + [("/api/plain", False)])
         self.assertEqual(admitted, 0)
         self.assertEqual(free, 3)
+
+    def test_one_sessions_costly_burst_runs_two_at_a_time_and_leaves_threads_to_others(self):
+        # 4 threads. Session A sends six searches, then session B one search
+        # and one plain request: A runs two searches, B runs both of its.
+        async def burst():
+            release = asyncio.Event()
+            served = []
+
+            async def hold(scope, receiver, send, shared):
+                served.append((scope["path"], dict(scope["headers"]).get(b"cookie")))
+                await release.wait()
+
+            async def receive():
+                await asyncio.Event().wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                pass
+
+            server = mock.Mock()
+            server.prks_app.auth = None
+            server.prks_app.routes = RouteTable([route("GET", "/api/search", mock.Mock(), cost=Cost.SEARCH),
+                                                 route("GET", "/api/plain", mock.Mock())])
+            app = asgi.PrksAsgiApp(server, 4)
+            self.addCleanup(asgi.outbound.share_workers, 16)
+            app._serve = hold
+
+            def call(path, cookie):
+                scope = {"type": "http", "method": "GET", "path": path,
+                         "headers": [(b"cookie", b"prks_session=" + cookie)]}
+                return asyncio.ensure_future(app(scope, receive, send))
+
+            calls = [call("/api/search", b"A") for _ in range(6)]
+            calls += [call("/api/search", b"B"), call("/api/plain", b"B")]
+            await asyncio.sleep(0.2)
+            seen = sorted(served)
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*calls), 5)
+            return seen, len(served), app._admitted, app._sessions.lanes
+
+        seen, served, admitted, lanes = asyncio.run(burst())
+        self.assertEqual(seen, [("/api/plain", b"prks_session=B"), ("/api/search", b"prks_session=A"),
+                                ("/api/search", b"prks_session=A"), ("/api/search", b"prks_session=B")])
+        self.assertEqual(served, 8)
+        self.assertEqual(admitted, 0)
+        self.assertEqual(lanes, 0)
+
+    def test_a_session_over_its_share_of_the_queue_gets_429_at_once(self):
+        # 1 thread: 9 requests fit in the server, and one session may hold 4.
+        async def burst():
+            release = asyncio.Event()
+            answers = []
+
+            async def hold(scope, receiver, send, shared):
+                await release.wait()
+
+            async def receive():
+                await asyncio.Event().wait()
+                return {"type": "http.disconnect"}
+
+            def sender(path):
+                async def send(message):
+                    if message["type"] == "http.response.start":
+                        answers.append((path, message["status"], dict(message["headers"]).get(b"retry-after")))
+                return send
+
+            server = mock.Mock()
+            server.prks_app.auth = None
+            server.prks_app.routes = RouteTable([route("GET", "/api/works/{id}/thumbnail", mock.Mock(),
+                                                       cost=Cost.RENDER)])
+            app = asgi.PrksAsgiApp(server, 1)
+            self.addCleanup(asgi.outbound.share_workers, 16)
+            app._serve = hold
+
+            fresh = itertools.count()  # a bare cookie that authentication does not read
+
+            def call(cookie):
+                path = "/api/works/w/thumbnail"
+                scope = {"type": "http", "method": "GET", "path": path, "scheme": "https",
+                         "headers": [(b"cookie", b"__Host-prks_session=" + cookie + b"; prks_session=" + str(next(fresh)).encode())]}
+                return asyncio.ensure_future(app(scope, receive, sender(cookie.decode())))
+
+            calls = [call(b"A") for _ in range(6)] + [call(b"B")]
+            await asyncio.sleep(0.2)
+            early = sorted(answers)
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*calls), 5)
+            return early, app._admitted, app._sessions.lanes
+
+        early, admitted, lanes = asyncio.run(burst())
+        self.assertEqual(early, [("A", 429, b"1"), ("A", 429, b"1")])
+        self.assertEqual(admitted, 0)
+        self.assertEqual(lanes, 0)
 
     def test_a_queued_request_whose_client_leaves_mid_body_never_runs(self):
         # Two body messages fill the one-slot queue; the disconnect behind

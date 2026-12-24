@@ -124,8 +124,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 46 | 92 | 40 | 178 |
-| Partial | 9 | 26 | 23 | 58 |
+| Verified | 46 | 94 | 40 | 180 |
+| Partial | 9 | 24 | 23 | 56 |
 | Missing | 1 | 1 | 8 | 10 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 1 | 1 | 3 | 5 |
@@ -134,7 +134,7 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 29 rows verified by review only, with no test (6 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-138 are verified (78%). Of the 74
+140 are verified (79%). Of the 74
 applicable Level 3 rows, 40 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -213,7 +213,7 @@ conditions start Remaining with their disposition (§1.3).
 | 2.3.3 | 2 | Verified | One transaction per command (`library_command`); keyed outcomes; `INV-DURABILITY-*` | | |
 | 2.3.4 | 2 | Verified | Advisory and row locks, epoch fence. `tests/pg/test_http_concurrency.py` | | |
 | 2.3.5 | 3 | Missing | No multi-user approval. Restore replaces a Library and needs the owner and host access; membership changes need the owner. One person can do either alone | **Deferred:** two-person approval for restore and membership changes (§5.4) | #1791 |
-| 2.4.1 | 2 | Partial | Login and setup limits; bounded wait queue; body size limits; idle timeouts and absolute rate deadlines for JSON and upload bodies (`dispatch.read_json_body`, `TimedBody`, `tests/test_web_routing.py`) | No per-user limit for search, thumbnails, image fills, client error reports (TM T-API-4) | #1780 |
+| 2.4.1 | 2 | Verified | Login and setup limits; bounded wait queue; body size limits; idle timeouts and absolute rate deadlines for JSON and upload bodies (`dispatch.read_json_body`, `TimedBody`, `tests/test_web_routing.py`). Search, thumbnail renders and outbound fetches run at most two of each at a time per session, wait without a thread, and a session over half of the server gets 429 (`session_share.py`; `tests/test_web_asgi.py`, `tests/test_session_share.py`). Error reports: 30 per account in 10 minutes (`tests/pg/test_server_api_core.py`). TM §5.4, T-API-4 | The bounds are per session and per web process | #1780 |
 | 2.4.2 | 3 | Partial | Sign-in attempts are rate limited (6.3.1). Other flows have no minimum human timing: offline sync replays queued operations at machine speed by design (`docs/local-first-sync.md`) | **Deferred:** per-flow timing limits (§5.4) | #59 |
 
 ### V3 Web Frontend Security
@@ -541,7 +541,7 @@ added; reassess them then.
 | 15.1.4 | 3 | Verified (review) | TM §5.5 names the risky components and why |  |  |
 | 15.1.5 | 3 | Verified (review) | TM §5.5 names the dangerous functionality and its owners |  |  |
 | 15.2.1 | 1 | Not verified | Depends on 15.1.1 time frames | | #861 |
-| 15.2.2 | 2 | Partial | Wait queue, body limits, job queue; every document parse in a bounded restricted child, at most one per CPU per process (`tests/test_restricted_process.py`) | No per-user quotas | #1780 |
+| 15.2.2 | 2 | Verified | Wait queue, body limits, job queue; every document parse in a bounded restricted child, at most one per CPU per process (`tests/test_restricted_process.py`). Costly routes (search, thumbnail renders, fetches) bounded per session before a thread (2.4.1) | Storage quotas are 5.2.4 (Level 3) | #1780 |
 | 15.2.3 | 2 | Verified | Tests, `run_tests.py` and dev tools excluded from the image (`.dockerignore`); testing reset needs `--testing` | | |
 | 15.2.4 | 3 | Verified | Python from PyPI only, `--require-hashes` (`Dockerfile`, enforced by `scripts/dependency_gate.py`); npm from `registry.npmjs.org` with lockfile integrity; Actions pinned by SHA (`tests/test_workflow_supply_chain.py`). PRKS publishes no package, so no internal name to confuse |  |  |
 | 15.2.5 | 3 | Partial | Native parsers in restricted children (TB10); restore DDL only through two owner functions (#1789). Outbound: one client for fixed providers (lookup, oEmbed) and one for user image URLs, the only two modules that import an HTTP client (`tests/test_outbound.py`); both refuse redirects and bound body, time and slots; remote images use a pinned public-unicast address (T-OUT-3) | **Adopt:** legacy `innerHTML` sinks (1.1.2) | #1780 |
@@ -977,7 +977,7 @@ implementation work.
 | Rank | Work | ASVS rows | Owner | Priority |
 | --- | --- | --- | --- | --- |
 | 1 | Inventory and guard HTML sinks (legacy `innerHTML`, `v-html`) and URL builders | 1.1.2, 1.2.1, 1.2.2, 3.2.2 | #1780 | P2 |
-| 2 | Per-user bounds for expensive reads (search, thumbnails, fills, client error reports) | 2.4.1, 15.2.2 | #1780 | P2 |
+| 2 | Done: per-session bounds for search, thumbnail renders and fetches; per-account error report window (TM §5.4) | 2.4.1, 15.2.2 | #1780 | P2 |
 | 3 | Owner-only performance diagnostics; config parse that falls back (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | 13.4.5, 16.5.3 | #1780 | P3 |
 | 4 | Negative test for a CSL file with an entity declaration; prototype-pollution and `eqeqeq` review of legacy JS | 1.5.1, 15.3.5, 15.3.6 | #1780 | P3 |
 | 5 | Index of combined-field validation rules | 2.1.2 | #1780 | P3 |

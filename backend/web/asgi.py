@@ -46,10 +46,11 @@ import uvicorn
 from uvicorn.protocols.http.h11_impl import STATUS_PHRASES, H11Protocol
 
 from backend.web.app import App
-from backend.web.dispatch import HSTS_VALUE, begin, dispatch, fetches, finalize, finish, security_headers
+from backend.web.dispatch import HSTS_VALUE, api_route, begin, dispatch, finalize, finish, security_headers
 from backend.web.http import Headers, Request, Response, error_response
 from backend.runtime import outbound
 from backend.runtime.credential_expiry import SERVED_CERTIFICATE
+from backend.web.session_share import SessionShares, session_cookie_name, session_key
 from backend.web.settings import served_tls_context
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 
@@ -95,6 +96,7 @@ QUEUE_PER_THREAD = 8
 #: receiver keeps watching for a disconnect (see :class:`_Receiver`).
 QUEUED_BODY_BYTES = 65536
 _BUSY_BODY = b'{"error":"server_busy"}'
+_SESSION_BUSY_BODY = b'{"error":"too_many_requests"}'
 _FAILED_BODY = b'{"error":"internal_error"}'
 _JSON = b"application/json; charset=utf-8"
 
@@ -442,6 +444,8 @@ class PrksAsgiApp:
         # acquisitions are still pending.
         self._max_admitted = threads + threads * QUEUE_PER_THREAD
         self._admitted = 0
+        # One session's costly requests hold at most half of the server.
+        self._sessions = SessionShares(self._max_admitted // 2)
         self._slots: Optional[asyncio.Semaphore] = None
         self._workers = _Workers()
 
@@ -480,9 +484,16 @@ class PrksAsgiApp:
                 failed = True
                 await _send_own_answer(send, 500, _FAILED_BODY, https=scope.get("scheme") == "https")
 
+        found = api_route(self._server.prks_app.routes, _method(scope), _path(scope))
+        cost = found.cost if found is not None else None
+        key = session_key(scope.get("headers") or [], self._session_cookie(scope)) if cost is not None else ""
+        lane = self._sessions.enter(key, cost) if cost is not None else None
+        if cost is not None and lane is None:
+            await _send_session_busy(send, https=scope.get("scheme") == "https")
+            return
         # A fetching request waits for its outbound place before it holds a
         # thread, so a burst of fetches waits instead of failing.
-        share = self._share if fetches(self._server.prks_app.routes, _method(scope), _path(scope)) else None
+        share = self._share if found is not None and found.fetches else None
         self._admitted += 1
         # The receiver starts before the waits for a place, so a client that
         # leaves while queued is seen (Uvicorn reports it only via receive())
@@ -490,9 +501,13 @@ class PrksAsgiApp:
         # wait in the receiver's queue meanwhile; none is lost.
         receiver = _Receiver(receive)
         watch = asyncio.ensure_future(receiver.run())
-        shared = acquired = False
+        laned = shared = acquired = False
         try:
             try:
+                if lane is not None:
+                    laned = await self._take_unless_disconnected(receiver, lane.take, lane.give)
+                    if not laned:
+                        return
                 if share is not None:
                     shared = await self._take_unless_disconnected(receiver, share.take, share.give)
                     if not shared:
@@ -511,11 +526,22 @@ class PrksAsgiApp:
                 if shared:
                     assert share is not None
                     share.give()
+                if laned:
+                    assert lane is not None
+                    lane.give()
             await answer_failure()
         finally:
             self._admitted -= 1
+            if lane is not None:
+                assert cost is not None
+                self._sessions.leave(key, cost, lane)
             watch.cancel()
             receiver.gone.set()
+
+    def _session_cookie(self, scope: Scope) -> bytes:
+        auth = self._server.prks_app.auth
+        secure = bool(auth is not None and auth.settings.secure_cookies) or scope.get("scheme") == "https"
+        return session_cookie_name(secure)
 
     @staticmethod
     async def _take_unless_disconnected(receiver: _Receiver, take: Callable[[], Awaitable[Any]],
@@ -620,6 +646,12 @@ async def _send_own_answer(send: Send, status: int, body: bytes, *, https: bool,
         headers.append((b"retry-after", b"1"))
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
+async def _send_session_busy(send: Send, *, https: bool) -> None:
+    """429 for a costly request over its session's bound, without starting a thread."""
+    LOGGER.info("request_rejected reason=too_many_requests")
+    await _send_own_answer(send, 429, _SESSION_BUSY_BODY, https=https, retry=True)
 
 
 async def _send_busy(send: Send, *, https: bool) -> None:

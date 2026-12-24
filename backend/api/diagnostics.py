@@ -16,10 +16,14 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+import math
+import threading
+import time
+from collections.abc import Callable
+from typing import Any, Optional
 
 from backend.api_contract.openapi import openapi_document
-from backend.api_contract.operation import Operation, Reply, body, error, ok, plain
+from backend.api_contract.operation import ApiErrorEnvelope, Header, Operation, Reply, body, error, ok, plain
 from backend.api_contract.boundary import dump_response, parse_request
 from backend.api_contract.client_errors import ClientErrorLogged, ClientErrorReport
 from backend.api_contract.jobs import JobDiagnostics
@@ -62,11 +66,49 @@ def jobs(req: Request) -> Response:
     return json_response(req, 200, dump_response(JobDiagnostics, body))
 
 
+REPORTS_PER_WINDOW = 30
+REPORT_WINDOW_SECONDS = 600
+
+
+class ReportWindows:
+    """Error reports per account in a fixed window, counted in this process (T-API-4)."""
+
+    def __init__(self, limit: int = REPORTS_PER_WINDOW, seconds: float = REPORT_WINDOW_SECONDS,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self._limit = limit
+        self._seconds = seconds
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._windows: dict[str, tuple[float, int]] = {}
+
+    def admit(self, account: str) -> Optional[int]:
+        """``None`` when the report counts; else the seconds until the account's window ends."""
+        now = self._clock()
+        with self._lock:
+            if len(self._windows) > 1024:
+                self._windows = {k: w for k, w in self._windows.items() if now - w[0] < self._seconds}
+            start, count = self._windows.get(account, (now, 0))
+            if now - start >= self._seconds:
+                start, count = now, 0
+            if count >= self._limit:
+                return max(1, math.ceil(start + self._seconds - now))
+            self._windows[account] = (start, count + 1)
+            return None
+
+
+REPORTS = ReportWindows()
+
+
 def client_error(req: Request) -> Response:
     try:
         payload = client_error_log_fields(req.data)
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
+    wait = REPORTS.admit(req.ctx.user_id or "")
+    if wait is not None:
+        refused = json_response(req, 429, {"error": "too_many_requests"})
+        refused.headers.append(("Retry-After", str(wait)))
+        return refused
     LOGGER.error(format_client_error_log(payload, request_id=req.request_id))
     return json_response(req, 200, {"status": "logged", "request_id": req.request_id})
 
@@ -121,7 +163,11 @@ ROUTES: tuple[Route, ...] = (
          503: error("The database cannot be read (unavailable).")})),
     route("POST", "/api/client-errors", client_error, outcome=Outcome.NO_EFFECT, contract=Operation(
         "reportClientError", "Log a browser error as metadata only", _TAG,
-        {200: ok(ClientErrorLogged, "Logged.")},
+        {200: ok(ClientErrorLogged, "Logged."),
+         429: Reply(f"The account sent {REPORTS_PER_WINDOW} reports in {REPORT_WINDOW_SECONDS // 60} minutes "
+                    "(too_many_requests); nothing is logged.", ApiErrorEnvelope,
+                    headers={"Retry-After": Header("Seconds until the window ends.",
+                                                   {"type": "string", "pattern": "^[0-9]+$"}, required=True)})},
         request=body(ClientErrorReport,
                      "Every field is optional, and so is the body; a value the log does not take is "
                      "replaced, never refused.", required=False))),

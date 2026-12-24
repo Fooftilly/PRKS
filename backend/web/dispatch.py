@@ -371,12 +371,12 @@ def _public(request: Request) -> Response:
     return error_response(405, "Method Not Allowed")
 
 
-def fetches(routes: RouteTable, method: str, path: str) -> bool:
-    """Whether the ``/api/`` route that :func:`dispatch` gives this request sends outbound requests (``Route.fetches``)."""
+def api_route(routes: RouteTable, method: str, path: str) -> Optional[Route]:
+    """The ``/api/`` route that :func:`dispatch` gives this request, if any."""
     if not path.startswith("/api/"):
-        return False
+        return None
     found = routes.resolve(method, path)
-    return isinstance(found, Match) and found.route.fetches
+    return found.route if isinstance(found, Match) else None
 
 
 def resolve_public(routes: RouteTable, method: str, path: str) -> Union[Match, NoRoute]:
