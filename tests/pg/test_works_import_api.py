@@ -111,7 +111,8 @@ class ImportRouteTests(ServerApiTestCase):
         entries = self.preview(text, "ris")["entries"]
         self.assertEqual([e["duplicate_of_entry"] for e in entries], [None, 1])
         refused = self.refused(self.commit([1, 2], text, "ris"), 409)
-        self.assertEqual(refused["duplicates"], [{"number": 2, "entry": 1}])
+        self.assertEqual(refused, {"error": "Entry 2 has the same identifier as entry 1.",
+                                   "code": "IMPORT_DUPLICATE", "duplicates": [{"number": 2, "entry": 1}]})
         self.assertEqual(self.work_count(), 0)
         self.assertEqual(len(self.ok(self.commit([2], text, "ris"))["created"]), 1)
 
