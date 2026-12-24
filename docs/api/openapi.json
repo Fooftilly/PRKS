@@ -13084,7 +13084,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Keywords."
+            "description": "Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word."
           },
           {
             "name": "tag",
@@ -13133,6 +13133,16 @@
                     "$ref": "#/components/schemas/WorkSummary"
                   },
                   "type": "array"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
               }
             }
