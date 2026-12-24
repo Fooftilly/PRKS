@@ -100,6 +100,8 @@ cleanup() {
   if (( status != 0 )); then
     printf '%s\n' "Proxy check failed; recent logs:"
     "${compose[@]}" logs --tail 40 2>&1 || true
+    printf '%s\n' "Sockets on the ports that Caddy publishes:"
+    sudo -n ss --all --tcp --udp --numeric --processes '( sport = :80 or sport = :443 )' 2>&1 || true
   fi
   # A stack left running keeps its ports and subnet, so the next run cannot start.
   if ! down=$("${compose[@]}" down --volumes --remove-orphans 2>&1); then
