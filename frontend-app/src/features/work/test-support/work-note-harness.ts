@@ -39,6 +39,7 @@ export function createNoteQueue(server: NoteServer) {
         failNext -= 1
         throw Object.assign(new Error('refused'), { prksLocalStoreCode: 'failed' })
       }
+      text = text.replace(/\p{Surrogate}/gu, '\ufffd')
       const active = rows.filter((r) => r.entity_id === workId && r.operation === operation)
       if (active.length > 1) throw busy('two rows')
       const existing = active[0]

@@ -125,6 +125,7 @@
     "argumentCycle": "Those targets would create a response cycle.",
     "argumentInUse": "It is still referenced in research notes, so it cannot be deleted.",
     "argumentTargeted": "Another Argument still targets it, so it cannot be deleted.",
+    "argumentSourceVersionRequired": "A source Work has several versions, so the source must name one.",
     "conceptExists": "Another concept already has that name or alias.",
     "ambiguousConcept": "More than one concept matches that name.",
     "aliasConflict": "That search key already belongs to another concept.",
