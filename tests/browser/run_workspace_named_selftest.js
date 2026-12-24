@@ -1307,6 +1307,57 @@ async function scopes() {
                 prefixes: ['prks.workspace.unsaved.v1:' + env.SCOPE + ':'],
             }));
     }
+    // The scope retires while an operation waits on its transaction: nothing after it reads or writes.
+    async function retiringPage() {
+        const w = profile();
+        const read = sessionRead();
+        const A = await w.open('a0', { pending: true, globals: { prksBrowserScope: read.scope } });
+        read.answer(env.SCOPE);
+        await env.settle();
+        await A.prksWorkspacePersistenceReady();
+        await edit(A, 'a1');
+        const id = await saved(A, 'Thesis', 'a1');
+        return { w, read, A, id };
+    }
+    function retireAtNextCommit(w, read) {
+        w.db.onCommit = () => {
+            w.db.onCommit = null;
+            read.retire();
+        };
+    }
+    function unscopedKeys(w) {
+        return Object.keys(w.storage.data).filter((key) => /:null(:|$)/.test(key));
+    }
+    {
+        const { w, read, A, id } = await retiringPage();
+        assert('the page unlinks for the open', await A.prksSetActiveNamedWorkspace(null));
+        await env.settle();
+        retireAtNextCommit(w, read);
+        const opened = await A.prksSetActiveNamedWorkspace(id);
+        await env.settle();
+        assertEq('an open the retire overtook links nothing', opened, false);
+        assertEq('it reports no active workspace', A.prksActiveNamedWorkspaceId(), null);
+        assertEq('it writes no key without a scope', unscopedKeys(w).length, 0);
+        assertEq('the list stays empty', A.prksListNamedWorkspaces().length, 0);
+    }
+    {
+        const { w, read, A } = await retiringPage();
+        retireAtNextCommit(w, read);
+        const result = await A.prksSaveNamedWorkspace('Later', layout('a3'));
+        await env.settle();
+        assertEq('a save the retire overtook fails', result.ok, false);
+        assertEq('it reports no active workspace after the save', A.prksActiveNamedWorkspaceId(), null);
+        assertEq('it writes no key without a scope after the save', unscopedKeys(w).length, 0);
+        assertEq('a late list read does not bring the list back', A.prksListNamedWorkspaces().length, 0);
+    }
+    {
+        const { w, read, A, id } = await retiringPage();
+        retireAtNextCommit(w, read);
+        await A.prksSetNamedWorkspaceArchived(id, true);
+        await env.settle();
+        assertEq('it writes no key without a scope after an archive', unscopedKeys(w).length, 0);
+        assertEq('the list stays empty after an archive', A.prksListNamedWorkspaces().length, 0);
+    }
 }
 
 /* Rules carried over from the localStorage design. */
