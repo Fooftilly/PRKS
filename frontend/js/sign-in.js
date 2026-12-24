@@ -377,9 +377,9 @@
 
     /**
      * Builds the dialog in `doc` and wires it to `scope.signIn`. Returns
-     * `{ dialog, submit }`; `reload({ trusted, signedIn })` runs after a
-     * successful sign-in, with the person's device choice and the sign-in
-     * answer's body.
+     * `{ dialog, submit }`; `reload({ trusted, signedIn, until })` runs once
+     * a sign-in succeeds, with the person's device choice and the sign-in
+     * answer's body. `until`, when given, settles when the page may reload.
      */
     function showSignIn(doc, scope, reload) {
         const existing = doc.getElementById(DIALOG_ID);
@@ -448,8 +448,8 @@
         trustWrap.appendChild(element(doc, 'p', { id: DIALOG_ID + '-trusted-help', class: 'prks-field__help' },
             T('signIn.trustedDeviceHelp')));
         form.appendChild(trustWrap);
-        function signedIn(body) { reload({ trusted: trusted.checked, signedIn: body }); }
-        let signedInBody = null;
+        function signedIn(body, until) { reload({ trusted: trusted.checked, signedIn: body, until: until }); }
+        let noticesRead = null;
 
         const error = element(doc, 'p', {
             id: DIALOG_ID + '-error',
@@ -670,14 +670,15 @@
                     if (lostSpend && lostSpend.passkeyId && result.passkeyId === lostSpend.passkeyId) {
                         forgetHandoff(win, lostSpend.code);
                     }
-                    signedInBody = result.body;
                     const notices = result.body && result.body.notices;
                     if (knownNotices(notices).length) {
+                        // The session exists now: a reload before Continue must find the choice recorded.
+                        signedIn(result.body, new Promise(function (resolve) { noticesRead = resolve; }));
                         showNotices(notices);
                         return result;
                     }
                     // The button stays busy until the page reloads.
-                    signedIn(signedInBody);
+                    signedIn(result.body);
                     return result;
                 }
                 setPending(false);
@@ -705,7 +706,7 @@
             if (dismissing) return;
             dismissing = true;
             setBusy(true, noticesDone, T('account.notices.dismissing'));
-            function done() { signedIn(signedInBody); }
+            function done() { noticesRead(); }
             postJson(coordinatedFetch, DISMISS_NOTICES_PATH, { versions: shownVersions }).then(done, done);
         });
         passkeyForm.addEventListener('submit', function (event) {
@@ -894,7 +895,9 @@
         const begin = function () {
             const scope = root.prksBrowserScope;
             startSignIn(scope, doc, function (choice) {
-                scope.confirmSession(choice).then(function () { root.location.reload(); });
+                scope.confirmSession({ trusted: choice.trusted, signedIn: choice.signedIn })
+                    .then(function () { return choice.until; })
+                    .then(function () { root.location.reload(); });
             });
         };
         if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', begin);

@@ -176,6 +176,27 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
+# True once the pointer database holds this browser's device choice as shared.
+_DEVICE_RECORDED_SHARED = """async () => {
+    const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('prks-browser-scope-v1');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+    try {
+        const rows = await new Promise((resolve, reject) => {
+            const request = db.transaction('pointer').objectStore('pointer').getAll();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        const devices = rows.filter((row) => row.key.startsWith('device:'));
+        return devices.length === 1 && devices[0].trusted === false;
+    } finally {
+        db.close();
+    }
+}"""
+
+
 class BrowserScopeTests(unittest.TestCase):
     def setUp(self):
         self.server = AppServer(seed_fn=seed_folders_library, auth="session", members=(READER,))
@@ -1262,6 +1283,46 @@ class BrowserScopeTests(unittest.TestCase):
         page.locator("#prks-settings-tab-account").click()
         self.assertEqual(page.locator("[data-device-trust]").get_attribute("data-trust"), "trusted")
         self.assertTrue(page.locator("#prks-account-sign-out").is_visible())
+
+    def test_a_shared_choice_holds_when_the_page_reloads_on_the_sign_in_notices(self):
+        """The choice is recorded when the sign-in answers, not when the notices are dismissed."""
+        page = self.context.new_page()
+        PageCollector(page, self.server.origin)
+        library = self.server.library
+        assert library is not None
+        add_virtual_authenticator(page, library.passkeys[OWNER_LOGIN])
+        page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        page.locator("#prks-sign-in").wait_for(state="visible")
+        page.fill("#prks-sign-in-login", OWNER_LOGIN)
+        page.fill("#prks-sign-in-password", PASSWORD)
+        page.check("#prks-sign-in-trusted")
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.click("#prks-sign-in button[type=submit]")
+        page.wait_for_selector(".prks-folder-library")
+        self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), True)
+
+        # The session ends; a wrong password makes a notice for the next sign-in.
+        self.expire_session()
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#prks-sign-in").wait_for(state="visible")
+        page.fill("#prks-sign-in-login", OWNER_LOGIN)
+        page.fill("#prks-sign-in-password", "not the password")
+        page.click("#prks-sign-in button[type=submit]")
+        page.locator("#prks-sign-in-error").wait_for(state="visible")
+        page.fill("#prks-sign-in-password", PASSWORD)
+        self.assertFalse(page.is_checked("#prks-sign-in-trusted"))
+        page.click("#prks-sign-in button[type=submit]")
+        page.locator("#prks-sign-in-notices").wait_for(state="visible")
+
+        # A reload before Continue keeps the shared choice.
+        # wait_for_function does not await a Promise, so poll the async read.
+        deadline = time.monotonic() + 10
+        while not page.evaluate(_DEVICE_RECORDED_SHARED):
+            self.assertLess(time.monotonic(), deadline, "the shared choice was not recorded")
+            page.wait_for_timeout(100)
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector(".prks-folder-library")
+        self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), False)
 
     def test_a_shared_device_signs_out_by_removing_the_accounts_data(self):
         """#1784: unsent work is shown first; nothing is signed out until the person confirms."""
