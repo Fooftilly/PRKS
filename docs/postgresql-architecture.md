@@ -970,6 +970,12 @@ would otherwise fail the command that saved it. The full text stays in
   never an edit in place, so the dictionary's rules name identifies the
   rules (§8.6). A database image without the named file fails the
   dictionary's first use loudly instead of folding with other rules.
+- **Limits.** A query holds at most 500 characters and 100 tokens, and
+  punctuation splits one token into at most 50 pieces. Past a limit,
+  `GET /api/search` answers `400` (`QUERY_TOO_LONG` or
+  `QUERY_TOO_COMPLEX`). PostgreSQL matches the pieces of a token as one
+  phrase, one stack level for each piece, and ranking weighs every found
+  Work against every token.
 - **Python only splits the query.** It splits on whitespace, `-` and `_`,
   drops empty pieces, and does nothing else: no `.lower()`, no NFC, no
   `\w` filter (Python's `\w` does not match combining marks, so filtering
