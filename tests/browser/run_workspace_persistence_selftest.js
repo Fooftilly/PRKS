@@ -39,6 +39,7 @@ class MemoryStorage {
 
 const store = new MemoryStorage();
 global.localStorage = store;
+global.sessionStorage = new MemoryStorage();
 const SCOPE = 'IN-test.LIB-test.U-test';
 global.prksLastConfirmedScopeKey = function () { return SCOPE; };
 /* One page: an open channel would keep Node running. */

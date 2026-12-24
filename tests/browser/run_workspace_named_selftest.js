@@ -1058,12 +1058,21 @@ async function damage() {
 /** A session read that answers `key` (null: nobody signed in) once `answer()` is called. */
 function sessionRead() {
     let answer = null;
+    const listeners = new Set();
     const scope = {
         resolve: () => new Promise((resolve) => {
             answer = (key) => resolve(key ? { key: key } : null);
         }),
+        subscribe: (fn) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
     };
-    return { scope: scope, answer: (key) => answer(key) };
+    return {
+        scope: scope,
+        answer: (key) => answer(key),
+        retire: () => listeners.forEach((fn) => fn({ type: 'retired', reason: 'logged_out' })),
+    };
 }
 
 /** sessionStorage of one tab. */
@@ -1112,10 +1121,11 @@ async function scopes() {
         const A = await w.open('a0');
         await saved(A, 'Thesis', 'a1');
         const read = sessionRead();
-        const N = await w.open(null, { scope: null, globals: { prksBrowserScope: read.scope } });
+        const N = await w.open(null, { scope: null, pending: true, globals: { prksBrowserScope: read.scope } });
         assertEq('before its session read answers, nothing is listed', N.prksListNamedWorkspaces().length, 0);
         read.answer(env.SCOPE);
         await env.settle();
+        await N.prksWorkspacePersistenceReady();
         assertEq('a page that binds a scope lists that scope\'s workspaces', N.prksListNamedWorkspaces().length, 1);
         await edit(N, 'n1');
         assertEq('and stores its layout under that scope', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'n1');
@@ -1129,7 +1139,7 @@ async function scopes() {
         let reloads = 0;
         async function openAs(key) {
             const read = sessionRead();
-            const page = await w.open(null, { globals: { prksBrowserScope: read.scope, sessionStorage: tab, prksWorkspaceReloadForTest: () => { reloads += 1; } } });
+            const page = await w.open(null, { pending: true, globals: { prksBrowserScope: read.scope, sessionStorage: tab, prksWorkspaceReloadForTest: () => { reloads += 1; } } });
             read.answer(key);
             await env.settle();
             return page;
@@ -1141,17 +1151,77 @@ async function scopes() {
         P.prksScheduleWorkspacePersistence(P.live);
         await P.prksFlushWorkspacePersistence();
         assertEq('it writes no more under that account', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
-        const keys = Object.keys(w.storage.data).length;
         const Q = await openAs(OTHER);
-        assertEq('a second mismatch in the tab does not reload again', reloads, 1);
+        assertEq('the reload in that tab does not restore the account it left', Q.restored, null);
+        assertEq('so it does not reload again', reloads, 1);
         await edit(Q, 'q1');
-        assertEq('that page stores its layout under neither account', Object.keys(w.storage.data).length, keys);
+        assertEq('it stores its layout under the scope it bound', JSON.parse(w.storage.getItem('prks.workspace.v1:' + OTHER)).tabs[0].title, 'q1');
+        assertEq('and leaves the other account\'s layout alone', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
         assertEq('it still tells tests the scope check is over', Q.__prksWorkspaceScopeSettled, true);
         assertEq('a page that reloads does not', P.__prksWorkspaceScopeSettled, undefined);
         await openAs(env.SCOPE);
         assertEq('a page that binds its own scope forgets the reload', tab.getItem('prks.workspace.leftScope.v1'), null);
         await openAs(OTHER);
         assertEq('so a later mismatch reloads again', reloads, 2);
+    }
+    {
+        // The session read answers after the startup autosave and a change to the linked workspace were due.
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        const id = await saved(A, 'Thesis', 'a1');
+        const before = JSON.stringify(w.storage.data);
+        const title = w.title(id);
+        const read = sessionRead();
+        const B = await w.open(null, { pending: true, globals: { prksBrowserScope: read.scope, prksWorkspaceReloadForTest: () => {} } });
+        assertEq('a page restores the last confirmed account\'s layout before its session read answers', B.restored.tabs[0].title, 'a1');
+        B.live = layout('b-startup');
+        B.prksScheduleWorkspacePersistence(B.live);
+        const flushed = B.prksFlushWorkspacePersistence();
+        await env.settle();
+        assertEq('it writes nothing before the read answers', JSON.stringify(w.storage.data), before);
+        assertEq('it lists nothing before the read answers', B.prksListNamedWorkspaces().length, 0);
+        read.answer(OTHER);
+        await env.settle();
+        assertEq('another account then leaves without writing the restored account\'s autosave', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+        assertEq('or its named workspace', w.title(id), title);
+        assertEq('and its pending flush ends unwritten', await flushed, false);
+    }
+    {
+        const w = profile();
+        await w.open('a0');
+        const read = sessionRead();
+        const S = await w.open(null, { pending: true, globals: { prksBrowserScope: read.scope } });
+        S.live = layout('s1');
+        S.prksScheduleWorkspacePersistence(S.live);
+        const flushed = S.prksFlushWorkspacePersistence();
+        read.answer(env.SCOPE);
+        await env.settle();
+        assertEq('the same account writes the held change once the read confirms it', await flushed, true);
+        assertEq('under its own scope', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 's1');
+    }
+    {
+        const w = profile();
+        await w.open('a0');
+        const nothing = await w.open(null, { globals: { sessionStorage: null } });
+        assertEq('without sessionStorage a page restores no layout', nothing.restored, null);
+    }
+    {
+        const w = profile();
+        const read = sessionRead();
+        const A = await w.open('a0', { pending: true, globals: { prksBrowserScope: read.scope } });
+        read.answer(env.SCOPE);
+        await env.settle();
+        await A.prksWorkspacePersistenceReady();
+        await edit(A, 'a1');
+        await saved(A, 'Thesis', 'a1');
+        read.retire();
+        assertEq('a retired scope empties the named list at once', A.prksListNamedWorkspaces().length, 0);
+        const keys = JSON.stringify(w.storage.data);
+        await edit(A, 'a2');
+        assertEq('a page of a retired scope writes no layout', JSON.stringify(w.storage.data), keys);
+        const result = await A.prksSaveNamedWorkspace('Later', layout('a3'));
+        assertEq('and saves no named workspace', result.ok, false);
     }
 }
 

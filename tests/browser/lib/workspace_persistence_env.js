@@ -243,10 +243,21 @@ function createBus() {
  * Returns the context; `ctx.storage` is the page's storage view and `ctx.closePage(keepQueued)` ends it.
  * With `keepQueued`, transactions the page already queued still run, as one already started does.
  */
+/** The sessionStorage of the page's tab. */
+function tabSessionStorage() {
+    const data = Object.create(null);
+    return {
+        getItem: (k) => (k in data ? data[k] : null),
+        setItem: (k, v) => { data[k] = String(v); },
+        removeItem: (k) => { delete data[k]; },
+    };
+}
+
 function loadPage(env) {
     const storage = pageStorage(env.storage);
     const ctx = {
         localStorage: storage,
+        sessionStorage: tabSessionStorage(),
         prksWorkspaceModel: MODEL,
         setTimeout: setTimeout,
         clearTimeout: clearTimeout,

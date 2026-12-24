@@ -1611,9 +1611,12 @@ account's queued intents or recovered drafts to another. Recommendation:
   scope like recovery. The layout is restored while the page loads, before
   the session read answers, so the name uses the last confirmed scope that
   `browser-scope.js` copies to `localStorage` (`prksLastConfirmedScopeKey()`).
-  A page without one restores and stores nothing until it binds a scope. A
-  page that restored another account's layouts reloads once it binds
-  (`workspace-persistence.js`, DESIGN.md "Workspace persistence").
+  A page without one restores and stores nothing until it binds a scope.
+  Until the session read confirms the scope, a page writes nothing and opens
+  no database. A page that restored another account's layouts reloads once
+  it binds, and the reload in that tab does not restore that account again.
+  A retired scope stops every read and write (`workspace-persistence.js`,
+  DESIGN.md "Workspace persistence").
 - **Pre-0.8 data in the browser.** Pre-1.0 PRKS keeps no compatibility with
   unscoped browser data (#629): the 0.8 client never
   reads `prks-local-v1`, `prks-offline-v1`, `prks-pdf-v1` or
