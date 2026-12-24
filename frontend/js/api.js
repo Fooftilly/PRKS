@@ -180,10 +180,10 @@ function prksAbortFallback(error) {
 }
 
 /** Parse JSON body when response is OK; otherwise return fallback (same shape callers expect). */
-async function prksParseJsonResponse(res, fallback, context = 'request', owner) {
+async function prksParseJsonResponse(res, fallback, context = 'request', owner, refusal = null) {
     const requestId = (res && res.headers && res.headers.get('X-Request-ID')) || '';
     if (!res.ok) {
-        prksSetApiError(context, `Request failed (${res.status})`, requestId, owner, res.status);
+        prksSetApiError(context, refusal || `Request failed (${res.status})`, requestId, owner, res.status);
         prksReportClientError({
             kind: 'api_http_error',
             source: prksApiErrorSource(context),
@@ -425,6 +425,16 @@ async function fetchPersonGroups(options = {}) {
         return [];
     }
 }
+/** The message for a search past a server limit, or null for any other answer. */
+async function prksSearchRefusal(res) {
+    if (res.status !== 400) return null;
+    const body = await res.json().catch(() => null);
+    switch (body && body.code) {
+        case 'QUERY_TOO_LONG': return prksI18n.t('search.tooLong');
+        case 'QUERY_TOO_COMPLEX': return prksI18n.t('search.tooComplex');
+        default: return null;
+    }
+}
 async function fetchSearch(query, tagName, options = {}) {
     const author = options.author != null ? String(options.author).trim() : '';
     const publisher =
@@ -463,7 +473,7 @@ async function fetchSearch(query, tagName, options = {}) {
         }
         const url = '/api/search?' + params.toString();
         const res = await prksRequest(url, { signal: signal });
-        const data = await prksParseJsonResponse(res, [], 'search', errorOwner);
+        const data = await prksParseJsonResponse(res, [], 'search', errorOwner, await prksSearchRefusal(res));
         return Array.isArray(data) ? data : [];
     } catch (e) {
         if (prksAbortFallback(e)) return [];

@@ -44,6 +44,20 @@ class SplitTests(SearchQueryTestCase):
         self.assertEqual(queries.split_query(nfd), [nfd])
         self.assertEqual(queries.split_query(" - _ "), [])
 
+    def test_the_limits_count_characters_tokens_and_pieces(self) -> None:
+        allowed = ("я" * 500, " " * 600 + "a", " ".join("a" * 100), "a--" * 100, ",".join("a" * 50),
+                   " ".join([",".join("a" * 50)] * 5), "," * 400, "a" + "+" * 400, "é" * 100,
+                   unicodedata.normalize("NFD", "é" * 100), "หนังสือ" * 20)
+        for query in allowed:
+            with self.subTest(allowed=query[:20]):
+                self.assertTrue(queries.split_query(query))
+        for query, code in (("я" * 501, "QUERY_TOO_LONG"), ("a " * 101, "QUERY_TOO_COMPLEX"),
+                            (",".join("a" * 51), "QUERY_TOO_COMPLEX"), ("x " + "'".join("a" * 51), "QUERY_TOO_COMPLEX"),
+                            ("。".join("a" * 51), "QUERY_TOO_COMPLEX"), ("=".join("a" * 51), "QUERY_TOO_COMPLEX")):
+            with self.subTest(refused=query[:20]), self.assertRaises(queries.QueryRefused) as caught:
+                queries.split_query(query)
+            self.assertEqual(caught.exception.code, code)
+
 
 class VectorTests(SearchQueryTestCase):
     def test_greek_case_tonos_and_prefix(self) -> None:
@@ -51,6 +65,15 @@ class VectorTests(SearchQueryTestCase):
         for query in ("πολιτεια", "ΠΟΛΙΤΕΙΑ", "Πολιτ"):
             with self.subTest(query=query):
                 self.assertEqual(self.found(query), [work])
+
+    def test_punctuation_inside_a_word(self) -> None:
+        cpp = works_fixtures.add_work(self.db, self.ctx, self.storage, "C++ Primer")
+        dont = works_fixtures.add_work(self.db, self.ctx, self.storage, "Don't Look Back")
+        url = works_fixtures.add_work(self.db, self.ctx, self.storage, "Notes on https://example.org/a.b/c?d=1&e=2")
+        for query, work in (("c++", cpp), ("c++ primer", cpp), ("don't", dont),
+                            ("https://example.org/a.b/c?d=1&e=2", url)):
+            with self.subTest(query=query):
+                self.assertIn(work, self.found(query))
 
     def test_final_sigma(self) -> None:
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "Σωκράτης")
@@ -240,6 +263,21 @@ class IsolationTests(SearchQueryTestCase):
         self.assertEqual(self.found("shared"), [mine])
         self.assertNotIn(other, library_query(self.db, self.ctx, lambda scope: queries.author_work_ids(scope, "ann")))
         self.assertEqual(library_query(self.db, self.ctx, lambda scope: queries.publisher_work_ids(scope, "press")), [mine])
+
+    def test_a_query_at_the_limits_finds_only_its_own_library(self) -> None:
+        title = ",".join("a" * queries.MAX_TOKEN_PIECES)
+        query = " ".join([title] * 5)
+        self.assertEqual(len(query), 499)
+        contexts = (self.ctx, self.other_actor().context)
+        works = []
+        for context in contexts:
+            self.bind(context)
+            works.append(works_fixtures.add_work(self.db, self.ctx, self.storage, title))
+        for context, work in zip(contexts, works):
+            for any_mode in (False, True):
+                with self.subTest(work=work, any_mode=any_mode):
+                    rows = search_commands.search(self.db, context, q=query, any_mode=any_mode)
+                    self.assertEqual([row["id"] for row in rows], [work])
 
     def test_another_librarys_tag_of_the_same_name_is_never_used(self) -> None:
         tag = tag_commands.create(self.db, self.ctx, "Physics")
