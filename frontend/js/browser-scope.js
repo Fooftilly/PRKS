@@ -677,15 +677,6 @@
             dropDevice: function (key) {
                 return withStore('readwrite', function (store) { store.delete(DEVICE_PREFIX + key); });
             },
-            /** Drops the record only while it still says shared: a sign-in meanwhile may have recorded trust. */
-            dropShared: function (key) {
-                return withStore('readwrite', function (store) {
-                    const get = store.get(DEVICE_PREFIX + key);
-                    get.onsuccess = function () {
-                        if (get.result && get.result.trusted !== true) store.delete(DEVICE_PREFIX + key);
-                    };
-                });
-            },
             loggedOut: function (scope) {
                 return withStore('readonly', function (store, done) {
                     const get = store.get(LOGOUT_KEY);
@@ -888,16 +879,14 @@
         /**
          * Nobody is signed in: the session of every account that signed in here on a shared device ended,
          * so their caches and autosaved layouts go. The operation queue, recovery drafts and named
-         * workspaces stay until that account signs in again. A scope keeps its record until everything of that kind is gone, so the
-         * next start tries again.
+         * workspaces stay until that account signs in again. The shared record stays: a tab still open
+         * on that account can write its layout again, and only the next signed-out start removes it.
          */
         function cleanSharedScopes() {
             pointer.sharedScopes().then(function (keys) {
                 return Promise.all(keys.map(function (key) {
                     const env = Object.assign({ indexedDB: idbFactory }, options.removal, { keepDurable: true });
-                    return removeScopeStores(key, env).then(function (removal) {
-                        if (removal.removed) return pointer.dropShared(key);
-                    });
+                    return removeScopeStores(key, env);
                 }));
             }).catch(function () { /* the next start tries again */ });
         }

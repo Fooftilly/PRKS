@@ -716,9 +716,10 @@ sign-in answer names; an account with no choice recorded is shared. A
 shared device keeps nothing of the account after
 sign-out: sign-out removes the account's offline copy, PDF caches, layouts,
 queue and recovery copies from the browser, after it shows the unsent work.
-It opens no account while PRKS does not answer, and the next start that
+It opens no account while PRKS does not answer, and every start that
 finds nobody signed in removes the caches and the autosaved layout of an
-account whose session ended without a sign-out. Its unsent work and its
+account whose session ended without a sign-out, also a layout that a tab
+still open on that account wrote after an earlier cleanup. Its unsent work and its
 saved workspaces wait for that account's next sign-in: the server has no
 copy of them. A trusted device keeps the account's data after sign-out and
 opens it offline (accepted exception E3, `docs/asvs-verification.md`). For

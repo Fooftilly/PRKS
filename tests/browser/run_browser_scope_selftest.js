@@ -1699,10 +1699,14 @@ async function testRemoval() {
             b.idb.__databases.has('prks-local-v2:' + KEY_A) && b.idb.__databases.has('recovery:' + KEY_A)
             && b.local.getItem('recovery.copy.' + KEY_A + '.p1') === 'text' && b.idb.__databases.has('workspaces:' + KEY_A));
         record('it keeps a trusted account\'s data', held(b, KEY_B).length === 4 && pdfOf(b, KEY_B).length === 1);
+        // A tab still open on the ended session writes its layout and cache again after the cleanup.
         (await openDatabase(b.idb, 'prks-offline-v3:' + KEY_A)).close();
+        b.local.setItem('workspace:' + KEY_A, 'layout');
         await page([signedOut()]).resolve();
         await settled();
-        record('a shared account cleaned once is not cleaned again', b.idb.__databases.has('prks-offline-v3:' + KEY_A));
+        record('the next signed-out start removes what an open tab wrote after a cleanup',
+            !b.idb.__databases.has('prks-offline-v3:' + KEY_A) && b.local.getItem('workspace:' + KEY_A) === null);
+        (await openDatabase(b.idb, 'prks-offline-v3:' + KEY_A)).close();
         await page([ok(SESSION_A)]).resolve();
         await settled();
         record('a start with a live session cleans nothing', b.idb.__databases.has('prks-offline-v3:' + KEY_A));
