@@ -251,7 +251,7 @@ def _declared_type_holds(obj_key: StorageKey, head: bytes) -> bool:
     return subtype is not None and identify_cached_portrait_subtype(head) == subtype
 
 
-def _check_object_types(archive: Archive) -> None:
+def _check_object_types(archive: Archive, renew: Callable[[], None]) -> None:
     """Refuse the restore when any object is not the type its key declares; before any object is written."""
     wrong = 0
     for obj_key, member in archive.objects.items():
@@ -261,6 +261,7 @@ def _check_object_types(archive: Archive) -> None:
                 head += handle.read(_HEAD_BYTES - len(head))
         if not _declared_type_holds(obj_key, head):
             wrong += 1
+        renew()
     if wrong:
         raise StagingRefused("object_type", f"{wrong} object(s) of the backup are not the type their names declare.")
 
@@ -520,7 +521,7 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
             renew()
         _renumber_identities(conn, schema)
         _check_object_references(conn, archive, schema, target_library_id)
-        _check_object_types(archive)
+        _check_object_types(archive, renew)
         new_devices = _load_identities(conn, archive, schema, owner_user_id, renew)
         _check_foreign_library_ids(conn, schema, target_library_id)
         _check_foreign_keys(conn, schema)

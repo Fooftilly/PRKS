@@ -675,11 +675,22 @@ class StagingTests(StagingTestCase):
             "SVG as a saved JPEG": swapped(f"objects/remote-images/{saved.name}", jpeg,
                                            b"<svg onload=alert(1)>  "[:len(jpeg)], "db/remote_images.csv"),
         }
+        renamed = pdf.key.name[:-len(".pdf")] + ".html"
+
+        def rename_entry(manifest: dict[str, Any]) -> None:
+            manifest["objects"][f"asset-objects/{renamed}"] = manifest["objects"].pop(f"asset-objects/{pdf.key.name}")
+
+        cases["a PDF under a name that is not .pdf"] = rewrite(
+            result.path, self.path("renamed.zip"), manifest_edit=rename_entry,
+            change={f"objects/asset-objects/{pdf.key.name}": None,
+                    "db/assets.csv": source_text(result.path, "db/assets.csv").replace(pdf.key.name, renamed).encode()},
+            extra={f"objects/asset-objects/{renamed}": b"%PDF-1.7 a real document"})
         for case, archive in cases.items():
             with self.subTest(case):
                 with self.assertRaises(ArchiveRefused) as caught:
                     self.stage(archive)
                 self.assertEqual(caught.exception.reason, "object_type")
+                self.assertEqual([k for k in (pdf.key, portrait, saved) if self.objects.stat(k) is not None], [])
 
     def test_role_tiebreaks_are_renumbered_from_the_live_sequence_in_order(self) -> None:
         work_id = self.create(self.put())

@@ -1158,10 +1158,10 @@ and need no network.
 | 7.2.4 (session token renewed at sign-in) | `modified` from 4.0.3 3.2.1; CRE 002-630 | Close match. 5.0.0 adds the termination of the current session; the CRE text predates that | WSTG-SESS-03 (session fixation) and CWE-384 match the existing test `tests/pg/test_http_session.py`; no gap |
 | 8.2.2 (data-specific access) | `broader` (4.0.3 4.2.1 and 13.1.4); CREs 304-667, 664-080 | Partial. 304-667 (IDOR) fits; 664-080 also links the SSRF cheat sheet, which is not about this row | WSTG-ATHZ-04 and CWE-639 match the cross-Library tests; the SSRF link is noise |
 | 15.4.2 (atomic check and use) | `narrower` (split from 4.0.3 11.1.6); CRE 134-412 | Narrower. The CRE covers race conditions in sensitive functions; the row also covers file checks | CWE-367 (TOCTOU) names the file-publish case; `restricted_process` already opens with `O_NOFOLLOW` and `fstat` |
-| 5.2.2 (file type check) | `modified` from 4.0.3 12.2.1; CRE 175-235 | Verified. The 4.0.3 row checked content only; 5.0.0 adds the extension match and, at L2, every accepted file. The CRE also links the third-party JavaScript cheat sheet, unrelated | File Upload Cheat Sheet and CWE-434 match the upload and fetch checks. Restore checks each object's name and first bytes against its declared type (#1780) |
+| 5.2.2 (file type check) | `modified` from 4.0.3 12.2.1; CRE 175-235 | Partial. The 4.0.3 row checked content only; 5.0.0 adds the extension match and, at L2, every accepted file. The CRE also links the third-party JavaScript cheat sheet, unrelated | File Upload Cheat Sheet and CWE-434 match the upload and fetch checks. Restore checks each object's name and first bytes against its declared type (#1780) |
 
 Result: the crosswalk found one gap in these four: 5.2.2 did not cover
-objects that restore accepts. Its value is the review prompt and the
+objects that restore accepts (closed by #1780). Its value is the review prompt and the
 test vocabulary (WSTG ids, CWE classes) for focused negative tests. Its
 limits: one in two 5.0.0 rows has no mapping, and links can be broader than
 the row. No other mapped standard was taken as satisfied.
