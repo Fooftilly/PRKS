@@ -777,7 +777,8 @@
         /** Resolves 'written', 'stale' or 'logged_out' (see `pointer.write`). */
         function record(answer, startedAt) {
             // The record follows the server's answer; a failed write only costs
-            // an offline reload, never a wrong scope.
+            // an offline reload, never a wrong scope. The copy changes only
+            // with the record, so an offline start reads the same account from both.
             const written = function () { return 'written'; };
             const copied = function (key) {
                 return function (outcome) {
@@ -786,9 +787,9 @@
                 };
             };
             if (answer.kind === 'session') {
-                return pointer.write(answer.scope, startedAt, answer.epoch).catch(written).then(copied(answer.scope.key));
+                return pointer.write(answer.scope, startedAt, answer.epoch).then(copied(answer.scope.key), written);
             }
-            if (answer.kind === 'none') return pointer.forget(startedAt).catch(written).then(copied(null));
+            if (answer.kind === 'none') return pointer.forget(startedAt).then(copied(null), written);
             return Promise.resolve('written');
         }
 
