@@ -271,9 +271,10 @@ export interface BrowserDataRemoval {
 }
 
 /**
- * What this browser holds for the signed-in account that a removal deletes unsent, by identity: queued
- * changes the server has not acknowledged (operation ids) and recovery copies of unsaved text. Null where
- * it could not be read: an unknown list is never an empty one.
+ * What this browser holds for the signed-in account that a removal deletes unsent, by identity and
+ * content: queued changes the server has not acknowledged and recovery copies of unsaved text. A queued
+ * change keeps its id when a later save merges into it, and a recovery copy keeps its id across edits, so
+ * each entry also names its content. Null where it could not be read: an unknown list is never an empty one.
  */
 export interface UnsentWork {
   changes: string[] | null
@@ -333,7 +334,7 @@ export async function signOutAndRemoveData(seen: UnsentWork): Promise<SignOutRem
   return outcome
 }
 
-/** Op ids of unsent queue rows, or null when a row cannot be read. */
+/** Unsent queue rows as op id and payload, or null when a row cannot be read. */
 function pendingIds(rows: unknown, prefix: string): string[] | null {
   if (!Array.isArray(rows)) return null
   const ids: string[] = []
@@ -341,7 +342,7 @@ function pendingIds(rows: unknown, prefix: string): string[] | null {
     const row = op && typeof op === 'object' ? (op as { status?: unknown; op_id?: unknown }) : null
     if (row?.status === 'acknowledged') continue
     if (typeof row?.op_id !== 'string') return null
-    ids.push(prefix + row.op_id)
+    ids.push(prefix + row.op_id + ':' + JSON.stringify((row as { payload?: unknown }).payload ?? null))
   }
   return ids
 }
@@ -367,10 +368,11 @@ async function recoveryCopies(): Promise<string[] | null> {
     const inventory = await diagnostics.inventory()
     if (inventory.storage !== 'ok' || inventory.emergencyStorage !== 'ok') return null
     return [
-      ...inventory.drafts.map((d) => 'draft:' + d.draftId),
-      ...inventory.unreadable.map((r, i) => 'record:' + (r.snapshot ?? r.draftId ?? String(i))),
-      ...inventory.emergency.map((e) => 'key:' + e.key),
-      ...inventory.unreadableEmergency.map((e) => 'key:' + e.key),
+      ...inventory.drafts.map((d) => ['draft', d.draftId, d.generation, d.bodyLength, d.updatedAt].join(':')),
+      ...inventory.unreadable.map((r, i) =>
+        r.snapshot !== null ? 'record:' + r.snapshot : ['record', r.draftId ?? String(i), r.updatedAt, r.bodyLength].join(':')),
+      ...inventory.emergency.map((e) => ['key', e.key, e.draftId, e.generation, e.bodyLength, e.at].join(':')),
+      ...inventory.unreadableEmergency.map((e) => ['raw', e.key, e.rawLength, e.raw].join(':')),
     ]
   } catch {
     return null

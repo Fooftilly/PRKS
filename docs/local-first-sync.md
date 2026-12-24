@@ -170,7 +170,8 @@ The coordinator names no family: adding one is a registration.
   sign-out retired the scope, `prksRemoveScopeStores` deletes every store of
   that scope (§10.3 of `postgresql-architecture.md`). Work that appeared
   after the question opened, or that could not be read then and is readable
-  now, asks again first. Admission refusals of a sent operation (401, 403, 400
+  now, or a shown change or recovery copy whose content changed since, asks
+  again first. Admission refusals of a sent operation (401, 403, 400
   `LIBRARY_EPOCH_REQUIRED`, 409 `LIBRARY_EPOCH_CHANGED`) were never
   executed, so they hold the row as pending with the attempt count from
   before the send (a never-sent row stays editable) and are never settled,
