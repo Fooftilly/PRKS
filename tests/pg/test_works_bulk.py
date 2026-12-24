@@ -13,6 +13,7 @@ import uuid
 from typing import Any, Optional
 from unittest import mock
 
+from backend.db.errors import SERIALIZATION_FAILURE, RetryTransactionError
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX, BulkWorkError
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.request_context import RequestContext
@@ -353,12 +354,14 @@ class ConcurrencyTests(BulkTestCase):
         for index, tag_id in enumerate(tag_ids):
             chosen = works[index * 2:index * 2 + 6]
             rng.shuffle(chosen)
-            calls.append(lambda chosen=chosen, tag_id=tag_id: self.bulk("add_tags", chosen, tag_ids=[tag_id]))
+            calls.append(lambda chosen=chosen, tag_id=tag_id: self.bulk_until_committed(
+                len(tag_ids) + 2, "add_tags", chosen, tag_ids=[tag_id]))
         statuses = ("Completed", "Planned")
         for status in statuses:
             chosen = list(works)
             rng.shuffle(chosen)
-            calls.append(lambda chosen=chosen, status=status: self.bulk("set_status", chosen, status=status))
+            calls.append(lambda chosen=chosen, status=status: self.bulk_until_committed(
+                len(tag_ids) + 2, "set_status", chosen, status=status))
         results = self.concurrently(calls)
         self.assertTrue(all(result["status"] == "updated" for result in results))
         for index, tag_id in enumerate(tag_ids):
@@ -370,6 +373,16 @@ class ConcurrencyTests(BulkTestCase):
         final = {self.status_of(work_id) for work_id in works}
         self.assertEqual(len(final), 1, final)
         self.assertIn(final.pop(), {(status, 2) for status in statuses})
+
+    def bulk_until_committed(self, sends: int, action: str, work_ids: list[str], **body: Any) -> dict[str, Any]:
+        """Send as a client does: again after a 503 for a serialization failure, never after a deadlock."""
+        for _ in range(sends - 1):
+            try:
+                return self.bulk(action, work_ids, **body)
+            except RetryTransactionError as exc:
+                if exc.sqlstate != SERIALIZATION_FAILURE:
+                    raise
+        return self.bulk(action, work_ids, **body)
 
     def concurrently(self, calls: list[Any]) -> list[Any]:
         import threading

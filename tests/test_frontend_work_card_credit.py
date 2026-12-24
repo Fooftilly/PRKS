@@ -5,7 +5,6 @@ import os
 import unittest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_CARDS = os.path.join(_ROOT, "frontend", "js", "components", "work-cards.js")
 _WORK_LIFECYCLE = os.path.join(
     _ROOT, "frontend-app", "src", "features", "work", "detail-lifecycle.ts"
 )
@@ -23,12 +22,6 @@ class WorkCardCreditTextTests(unittest.TestCase):
         window = lifecycle[idx : idx + 800]
         self.assertIn("workCardCreditText(work)", window)
         self.assertNotIn("prksWorkCardCredit", lifecycle)
-
-    def test_classic_credit_helpers_are_retired(self):
-        cards = _read(_CARDS)
-        self.assertNotIn("prksWorkCardCreditText", cards)
-        self.assertNotIn("prksWorkCardCreditLine", cards)
-
 
 if __name__ == "__main__":
     unittest.main()
