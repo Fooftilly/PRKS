@@ -110,7 +110,7 @@ its own tests, and names it in this table.
 | Managed files and storage keys | `StorageBackend` (`backend/storage/objects.py`), `resolved_child_path` (`backend/storage/paths.py`) | `INV-STORAGE-*`, `INV-DURABILITY-*` |
 | Upload bodies | `backend/web/upload_body.py` | `tests/pg/test_http_processing.py` |
 | Backup archives | `backend/domain/maintenance/archive.py` (`normalize_member_name`, `Limits`) | `INV-BACKUP-001`, `tests/pg/test_restore_staging.py` |
-| Outbound fetch | `backend/media/person_image.py` (public unicast only, pinned address, bounded body, deadline) | `tests/test_person_image_fetch.py` |
+| Outbound fetch | `backend/runtime/outbound.py` (fixed providers: listed hosts, no redirects, bounded body, deadline, slots, URL bound), `backend/media/person_image.py` (user URLs: HTTPS, public unicast only, pinned address, bounded body, deadline) | `tests/test_outbound.py`, `tests/test_person_image_fetch.py` |
 | Subprocesses and untrusted documents | `backend/runtime/restricted_process.py` (the only runner of document parsers: fixed argv, no shell, Landlock, seccomp, limits, bounded scratch, fail closed) | `tests/test_restricted_process.py`, `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` |
 | HTML from Markdown | `frontend/js/markdown-sanitize.js`; Vue reaches it through `frontend-app/src/research-index/markdown.ts` | `tests/test_markdown_security.py` |
 | Log and metric privacy | `backend/runtime/log_safety.py`, `PrivacySafeFormatter` | `.agents/checks/metadata-only-logging.md` (review only) |
@@ -186,13 +186,27 @@ its own tests, and names it in this table.
 
 ### 4.5 Outbound requests and SSRF
 
-- A server-side request to a user-supplied URL MUST resolve the host once,
-  MUST connect only to public unicast addresses, MUST pin the checked
-  address for the connection, and MUST NOT follow a redirect without the
-  same checks on the new target.
-- It MUST have a deadline, a maximum body size and an allowed content type.
-- New outbound features MUST reuse or extend the `person_image.py` client.
-  They MUST NOT call `urllib`, `requests` or `httpx` directly on a user URL.
+- A request to a fixed provider MUST use `backend/runtime/outbound.py`
+  `fetch` with its own `outbound.Service` (hosts, total deadline, body
+  bound, slots).
+- A server-side request to a user-supplied URL MUST use HTTPS, MUST resolve
+  the host once, MUST connect only to public unicast addresses, MUST pin the
+  checked address for the connection, and MUST NOT follow a redirect without
+  the same checks on the new target. New features MUST reuse or extend the
+  `person_image.py` client.
+- Every outbound request MUST have a total deadline, a maximum body size, an
+  allowed content type, a slot of its service, and a URL of at most
+  `outbound.MAX_URL_BYTES` bytes. The deadline MUST start once the request
+  holds its slot, and MUST also bound name lookup and every connection
+  attempt. The wait for a slot MUST be bounded (`outbound.SLOT_WAIT_SECONDS`),
+  and a request MUST NOT wait for a slot past the HTTP threads' outbound
+  share (`outbound.Share`). A route that exists to
+  fetch MUST set `fetches=True`, so its request waits for a share place
+  before it takes a thread. A request MUST NOT be retried automatically, and
+  MUST NOT carry a cookie or a credential.
+- Only those two modules MAY import an HTTP client (`urllib.request`,
+  `http.client`, `requests`, `httpx`); `tests/test_outbound.py` fails
+  another. A new service MUST get a row in `docs/threat-model.md` §5.2.
 
 ### 4.6 Subprocesses and untrusted documents
 

@@ -188,15 +188,54 @@ fails when an `/api/` route family has no row.
 
 | Destination | Caller | Trigger | Policy |
 | --- | --- | --- | --- |
-| `api.crossref.org`, `openlibrary.org` (HTTPS) | `backend/domain/works/lookup.py` | Editor asks for DOI or ISBN metadata | Fixed hosts, HTTPS only, no redirects, 8 s total deadline, 2 MiB body |
-| `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` | New File YouTube autofill | Fixed host and canonical URL. Follows redirects. 6 s per socket operation, no total deadline, no body bound (T-OUT-3, #1788) |
-| User-named public image URL (HTTP or HTTPS) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode. HTTPS verifies certificate and host name; `http` has neither encryption nor server identity (E12) |
+| `api.crossref.org`, `openlibrary.org` (HTTPS) | `backend/domain/works/lookup.py` through `backend/runtime/outbound.py` `fetch` | Editor asks for DOI or ISBN metadata | Fixed hosts, HTTPS only, no redirects, 8 s total deadline, 2 MiB body |
+| `www.youtube.com/oembed` (HTTPS) | `backend/api/works.py` `fetch_youtube_oembed` through `backend/runtime/outbound.py` `fetch` | `POST /api/works` for a YouTube video Work | Fixed host; sends only the canonical `watch?v=<id>` URL. HTTPS only, no redirects, `application/json` only, 6 s total deadline, 64 KiB body |
+| `www.youtube.com/oembed` (HTTPS) | Browser: `NewFileSource.vue` preview | User enters a YouTube URL in New File | CSP `connect-src` allows this host only. Sends the URL as entered. The browser's own limits apply, not the server's: no PRKS deadline, redirect rule or body bound. The answer only fills empty form fields; the Work saves through `CREATE_WORK` |
+| User-named public image URL (HTTPS only) | `backend/media/person_image.py` | Person portrait miss, saved remote image miss (`/api/remote-images`, only URLs that Library content names) | Any public host (E8, accepted). HTTPS only, certificate and host name verified. Public unicast only, address pinned, no redirects, 6 s total deadline, 8 MiB body, content type and format allowlist, pixel limits, re-encode. A copy saved from an `http` URL before this rule is still served and never fetched again |
+| clamd (`unix:`, loopback `tcp://` or `tls://`) | `backend/domain/objects/malware_scan.py` | Upload or PDF save with `PRKS_MALWARE_SCAN` on | `PRKS_CLAMD_ADDRESS`; `tcp://` only to loopback; `tls://` verifies against `PRKS_CLAMD_CA_FILE`; `PRKS_CLAMD_TIMEOUT_SECONDS` bounds the whole scan (`docs/malware-scanning.md`) |
 | `www.youtube.com` player frame | Browser | User opens a video Work | CSP `frame-src` |
 | Operator's log collector (syslog over TLS, RFC 5425) | Docker syslog driver of `migrate`, `web`, `worker` and `admin-events` | The stack runs with `compose.log-forwarding.yml` (TB11) | `PRKS_LOG_FORWARD_ADDRESS`; the server certificate and host name are verified against `PRKS_LOG_FORWARD_CA_FILE`; an untrusted server gets no lines and the service does not start. The connection belongs to Docker; PRKS processes open none (`docs/security-events.md`, Forwarding) |
 | PostgreSQL | All process roles | Always | `PRKS_DATABASE_URL`. Default `sslmode=prefer`: TLS if the server offers it, else plain. Guaranteed encryption from `require`; certificate chain from `verify-ca`; chain and host name verification only from `verify-full`. Every role refuses a host other than `db`, loopback or a Unix socket without `verify-full` (`backend/db/config.py`) (T-DB-3, E6) |
 
 No other outbound request exists. CSP `connect-src` and `img-src` keep the
-browser to the same origin (and YouTube for oEmbed and the player).
+browser to the same origin (and YouTube for oEmbed and the player). Only
+`backend/runtime/outbound.py` and `backend/media/person_image.py` import an
+HTTP client (`tests/test_outbound.py` `OutboundOwnerTests`). A new outbound
+feature uses one of the two clients.
+
+#### Limits of each outbound service
+
+Each HTTP service has its own slots per process (`outbound.Service`). A
+request takes a slot before it resolves or connects. At the limit it waits
+for a free slot, at most `outbound.SLOT_WAIT_SECONDS` (30 s). When that
+wait ends first, nothing is sent (`outbound.Busy`) and the request fails
+like an unreachable service. The total deadline starts once the request
+holds its slot, so a request that waited behind slow or dead hosts still
+gets its whole time. Requests that send or wait, of all services
+together, hold at most three in four of the HTTP threads
+(`outbound.Share`, 12 of the default 16). A request to a route that exists
+to fetch (`Route.fetches`: the image routes and the DOI and ISBN lookup)
+waits for a place of the share in the server's queue before it takes a
+thread. So a burst, such as a page with many figures, waits without holding
+a thread, and the queue bound (`QUEUE_PER_THREAD`) limits it. Any other
+request that sends (Work creation with YouTube oEmbed) takes a place at once
+or is refused. The other threads stay free for the rest of PRKS.
+Name lookup (at most `outbound.RESOLVING` at once) and every connection
+attempt count against the same total deadline. No outbound HTTP request is retried: the person
+repeats the action. Every client closes its connection after one answer
+(`Connection: close`), also on failure, and gives its slot back. Each
+request sends at most `outbound.MAX_URL_BYTES` (2048) bytes of URL and only
+fixed header fields (`Host`, `User-Agent`, `Accept`, `Accept-Encoding`,
+`Connection`), well under the 8 KiB request line that common servers
+accept. No request carries a cookie, a credential or a PRKS header.
+
+| Service | Slots per process | Total deadline | Answer bound | At the limit or on failure | Retries |
+| --- | --- | --- | --- | --- | --- |
+| Crossref, Open Library | 4 each (`lookup.CONCURRENCY`) | 8 s | 2 MiB | `502 LOOKUP_UNAVAILABLE`; nothing is written | None |
+| YouTube oEmbed | 4 | 6 s | 64 KiB | The Work is created without the autofilled fields | None |
+| Remote images (portraits, thumbnails, figures) | 8 | 6 s, then the transcode child's own limits (TB10) | 8 MiB, 25 megapixels | A burst waits in the server's queue for a place of the share; past the queue bound the server answers `503` with `Retry-After`. A failed fetch answers `404` and saves nothing; the page shows no image until it builds the view again | None |
+| clamd | One connection per running scan: the HTTP threads (`PRKS_HTTP_THREADS`) and one thread per job worker bound it; clamd queues past its own `MaxThreads` | `PRKS_CLAMD_TIMEOUT_SECONDS` (120 s) for lookup, connection, TLS and answer | 4 KiB reply | `unavailable` or `failed`; `PRKS_MALWARE_SCAN` decides (`docs/malware-scanning.md`) | An upload: none. A page-label job: the job's backoff |
+| PostgreSQL | `PRKS_DB_POOL_MAX` per web process, 4 per worker | 10 s pool wait, 30 s statement, 5 s lock | — | `503` (`docs/postgresql-architecture.md` §4.3) | SERIALIZABLE retries and jobs with exponential backoff (§4.3, §12) |
 
 ### 5.3 Cryptographic inventory
 
@@ -305,8 +344,7 @@ impact**.
 | Risky component | DOMPurify, citeproc-js, legacy `innerHTML` writers | HTML built from Library content | DOMPurify allowlists; citeproc output as text. Planned: sink inventory and guard (#1780) | #1780 |
 | Risky component | Uvicorn and h11 | Parse every request | Head and body limits, timeouts (TM §5.4) | #1329 |
 | Dangerous function | Restore (`backend/domain/maintenance/`) | Replaces a Library; creates schemas | Owner only; archive checks (R0); DDL only through two owner functions | #1789 |
-| Dangerous function | Outbound fetch, implemented policies (`lookup.py`, `person_image.py`) | Server-side requests | Lookup: fixed provider hosts, no redirects, body bound, total deadline. Remote images: public unicast only, pinned address, no redirects, byte and pixel limits | #1788 |
-| Dangerous function | Outbound fetch, open: oEmbed (`backend/api/works.py` `fetch_youtube_oembed`) | Server-side request through its own client | Fixed host only. Follows redirects, no body bound, no total deadline (T-OUT-3). One shared outbound policy is #1788 work | #1788 |
+| Dangerous function | Outbound fetch (`backend/runtime/outbound.py`, `person_image.py`) | Server-side requests | Fixed providers (lookup, oEmbed): one shared client, fixed hosts, HTTPS only, no redirects, body bound, total deadline. Remote images: HTTPS only, public unicast only, pinned address, no redirects, byte and pixel limits. Both: a slot per service, a URL bound, no credentials (§5.2). Only these two modules import an HTTP client | #1788 |
 | Dangerous function | Child processes (`restricted_process.py`) | Native code and a program run | Fixed argv, no shell, Landlock, seccomp, limits | #1785 |
 | Dangerous function | Admin CLI (`backend/domain/identity/admin.py`) | Host operator powers | Host account, root pairing check | #1791 |
 | Dangerous function | File serving (`static.py`, asset routes) | Serves bytes from disk | Resolved child paths; `nosniff`. Only the file types in `static.STATIC_CONTENT_TYPES` are served, each with its own type; an unknown path with an extension is 404. API file answers are `no-store`, `attachment` with a file name, and CSP `sandbox` | #1786 |
@@ -423,10 +461,11 @@ exception on a recorded date), **Planned** (feature not built).
 
 | Id | STRIDE | Threat | Mitigation in code | Verification | Status | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
-| T-OUT-1 | E, I | SSRF to internal addresses through a user URL | Public unicast check, pinned address, no redirects | `tests/test_person_image_fetch.py` | Mitigated | |
+| T-OUT-1 | E, I | SSRF to internal addresses through a user URL | Public unicast check, pinned address, no redirects, HTTPS only. Any public host is allowed (E8) | `tests/test_person_image_fetch.py` | Mitigated | |
 | T-OUT-2 | I | Library URL set by an editor is fetched for every reader | Only URLs that Library content names; readers never write | Review | Mitigated | |
-| T-OUT-3 | D | Fixed provider answers with redirects or an endless body | Lookup: no redirects, body and total deadline. oEmbed: follows redirects, unbounded read | Review | Partial | #1788 |
-| T-OUT-4 | E, I | Web ingestion fetches arbitrary pages and runs extraction code | Must reuse the `person_image.py` boundary and an isolated extractor | Planned | #1788, #1705, #1706 |
+| T-OUT-3 | D | Fixed provider answers with redirects or an endless body | One client for lookup and oEmbed (`outbound.fetch`): no redirects, body bound, total deadline | `tests/test_outbound.py` | Mitigated | |
+| T-OUT-5 | D | Many slow outbound requests hold every request thread | A slot limit per service, a bounded wait for a slot (`SLOT_WAIT_SECONDS`), and a total deadline that starts once the slot is held; requests that send or wait hold at most three in four of the HTTP threads, and a fetching route's request waits for its place before it takes a thread; name lookup and connection attempts inside the same deadline (§5.2) | `tests/test_outbound.py` `SlotTests`, `ShareTests`, `DeadlineTests`; `tests/test_web_asgi.py` `test_fetching_requests_wait_for_the_outbound_share_without_holding_a_thread`; `tests/pg/test_server_api_remote_images.py` `test_a_burst_of_figures_past_the_outbound_share_loads_every_one`, `test_a_figure_after_more_dead_hosts_than_slots_still_loads` | Mitigated | |
+| T-OUT-4 | E, I | Web ingestion fetches arbitrary pages and runs extraction code | Must reuse the `person_image.py` boundary (user URLs) and its slot and URL rules, and an isolated extractor | Planned | #1705, #1706 |
 
 ### 6.9 Background jobs and automation
 

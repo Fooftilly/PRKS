@@ -12,12 +12,16 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import threading
+import time
 from io import BytesIO
 from unittest import mock
 from urllib.parse import quote
 
 from backend.domain.maintenance import backup, restore
+from backend.media import person_image
 from backend.media.person_image import PortraitImage, decode_and_transcode
+from backend.runtime import outbound
 from backend.storage.objects import NAMESPACE_REMOTE_IMAGES, LocalFilesystemStorage, StorageKey
 from tests.narrowing import require
 from tests.pg.http_fixtures import NOT_PAGE_OR_USER_FETCHES
@@ -30,12 +34,16 @@ FIGURE = "https://figures.example/graph.png"
 _FETCH = "backend.api.remote_images.fetch_and_prepare"
 
 
-def picture(color: tuple[int, int, int] = (120, 80, 200)) -> PortraitImage:
+def png(color: tuple[int, int, int] = (120, 80, 200)) -> bytes:
     from PIL import Image
 
     buf = BytesIO()
     Image.new("RGB", (64, 32), color).save(buf, format="PNG")
-    encoded = decode_and_transcode(buf.getvalue())
+    return buf.getvalue()
+
+
+def picture(color: tuple[int, int, int] = (120, 80, 200)) -> PortraitImage:
+    encoded = decode_and_transcode(png(color))
     assert encoded is not None
     return PortraitImage(*encoded)
 
@@ -88,6 +96,86 @@ class RemoteImageRouteTests(ServerApiTestCase):
             self.assertEqual(self.image(with_fragment).status, 404)
         self.assertEqual(self.saved(), {"https://figures.example/chart.png", THUMB})
 
+    def test_a_plain_http_figure_the_library_names_is_never_fetched(self) -> None:
+        plain = "http://figures.example/graph.png"
+        kept = "http://figures.example/kept.png"
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s",
+                 (f"![graph]({plain}) ![kept]({kept})", self.work_id))
+        # A copy saved before PRKS fetched only https.
+        from backend.domain.objects import remote_images
+
+        objects = LocalFilesystemStorage.for_config(require(self.storage))
+        with self.acting():
+            remote_images.save(self.facade.database, current_context(), objects, kept, lambda url: self.picture)
+        with mock.patch(_FETCH, side_effect=AssertionError("must not fetch")):
+            self.assertEqual(self.image(plain).status, 404)
+            served = self.image(kept)
+        self.assertEqual((served.status, served.raw), (200, self.picture.body))
+        self.assertEqual(self.saved(), {kept})
+
+    def test_a_burst_of_figures_past_the_outbound_share_loads_every_one(self) -> None:
+        # 4 threads: fetches may hold 3. The page asks for all 8 figures at once.
+        figures = [f"https://figures.example/{n}.png" for n in range(8)]
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s",
+                 ("\n".join(f"![{n}]({url})" for n, url in enumerate(figures)), self.work_id))
+        self.serve(threads=4)
+        body = png()
+
+        def network(url: str, deadline: float) -> tuple[bytes, str]:
+            time.sleep(0.15)
+            return body, "image/png"
+
+        statuses: dict[str, int] = {}
+
+        def view(url: str) -> None:
+            statuses[url] = self.image(url).status
+
+        with mock.patch("backend.media.person_image._fetch_pinned", network):
+            pages = [threading.Thread(target=view, args=(url,)) for url in figures]
+            for page in pages:
+                page.start()
+            for page in pages:
+                page.join(30)
+        self.assertEqual(statuses, dict.fromkeys(figures, 200))
+        self.assertEqual(self.saved(), set(figures))
+
+    def test_a_figure_after_more_dead_hosts_than_slots_still_loads(self) -> None:
+        # Two image slots; the dead hosts use their whole deadline.
+        dead = [f"https://dead{n}.example/x.png" for n in range(2)]
+        healthy = "https://figures.example/after.png"
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s",
+                 (" ".join(f"![]({url})" for url in (*dead, healthy)), self.work_id))
+        images = outbound.Service("Remote images", timeout_seconds=0.8, max_answer_bytes=1 << 20, concurrency=2,
+                                  accept="image/*", user_agent="PRKS test")
+        body = png()
+        waiting = threading.Semaphore(0)
+
+        def network(url: str, deadline: float) -> tuple[bytes, str] | None:
+            if url in dead:
+                waiting.release()
+                time.sleep(max(0.0, deadline - time.monotonic()))
+                return None
+            time.sleep(0.1)
+            return (body, "image/png") if time.monotonic() < deadline else None
+
+        statuses: dict[str, int] = {}
+
+        def view(url: str) -> None:
+            statuses[url] = self.image(url).status
+
+        with mock.patch.object(person_image, "IMAGES", images), \
+                mock.patch.object(person_image, "_fetch_pinned", network):
+            pages = [threading.Thread(target=view, args=(url,)) for url in dead]
+            for page in pages:
+                page.start()
+            for _ in dead:  # both slots are held by dead hosts
+                self.assertTrue(waiting.acquire(timeout=10))
+            view(healthy)
+            for page in pages:
+                page.join(30)
+        self.assertEqual(statuses, {**dict.fromkeys(dead, 404), healthy: 200})
+        self.assertEqual(self.saved(), {healthy})
+
     def test_a_figure_in_a_note_is_saved(self) -> None:
         with mock.patch(_FETCH, return_value=self.picture):
             # The sanitizer's offline marker is ignored by the route.
@@ -97,7 +185,7 @@ class RemoteImageRouteTests(ServerApiTestCase):
 
     def test_a_url_the_library_does_not_name_or_prks_never_fetches_is_404(self) -> None:
         with mock.patch(_FETCH, side_effect=AssertionError("must not fetch")):
-            for url in ("https://elsewhere.example/x.png", "http://127.0.0.1/x.png", "javascript:alert(1)"):
+            for url in ("https://elsewhere.example/x.png", "https://127.0.0.1/x.png", "javascript:alert(1)"):
                 self.assertEqual(self.image(url).status, 404, url)
             self.assertEqual(self.get("/api/remote-images").status, 404)
             both = "/api/remote-images?url=" + quote(THUMB, safe="") + "&url=" + quote(FIGURE, safe="")

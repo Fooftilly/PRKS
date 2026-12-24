@@ -22,6 +22,7 @@ from run_tests import apply_isolated_test_env
 apply_isolated_test_env(_PROJECT_DIR)
 
 from backend.media import person_image  # noqa: E402
+from backend.runtime import outbound  # noqa: E402
 from backend.media.person_image import (  # noqa: E402
     PersonImageUrlError,
     decode_and_transcode,
@@ -210,12 +211,12 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
     def test_allowed_urls_preserved(self):
         allowed = [
             "https://example.com/a.jpg",
-            "http://example.com/a.jpg",
+            "HTTPS://example.com/a.jpg",
             "https://example.com/a.jpg?x=1",
             "https://example.com:443/a.jpg",
-            "http://example.com:80/a.jpg",
             "https://8.8.8.8/a.jpg",
             "https://[2001:4860:4860::8888]/x.jpg",
+            "https://example.com/" + "a" * (outbound.MAX_URL_BYTES - 20),
         ]
         for url in allowed:
             self.assertEqual(normalize_person_image_url(url), url)
@@ -235,7 +236,13 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
             "https://user:pass@example.com/a.jpg",
             "https://user@example.com/a.jpg",
             "https://example.com:444/a.jpg",
+            "http://example.com/a.jpg",
+            "HTTP://example.com:80/a.jpg",
             "http://example.com:8080/a.jpg",
+            "https://example.com:80/a.jpg",
+            "https://example.com/" + "a" * (outbound.MAX_URL_BYTES - 19),
+            "https://example.com/" + "\u00fc" * (outbound.MAX_URL_BYTES // 2),
+            "https://example.com/\ud800.jpg",
             "https:///a.jpg",
             "https://example.com/a.jpg#fragment",
             "https://example.com/a.jpg#",
@@ -259,7 +266,7 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
         with self.assertRaises(PersonImageUrlError):
             normalize_person_image_url("https://example.com\\evil.example/a.jpg")
         with self.assertRaises(PersonImageUrlError):
-            normalize_person_image_url("http://127.0.0.1\\@example.com/a.jpg")
+            normalize_person_image_url("https://127.0.0.1\\@example.com/a.jpg")
 
     def test_non_global_literal_ips_rejected(self):
         hosts = [
@@ -278,7 +285,7 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
         for host in hosts:
             ip = ipaddress.ip_address(host)
             self.assertIsNot(ip.is_global, True, host)
-            url = f"http://{host}/x.jpg" if ":" not in host else f"http://[{host}]/x.jpg"
+            url = f"https://{host}/x.jpg" if ":" not in host else f"https://[{host}]/x.jpg"
             with self.subTest(host=host):
                 with self.assertRaises(PersonImageUrlError):
                     normalize_person_image_url(url)
@@ -294,19 +301,19 @@ class TestNormalizePersonImageUrl(unittest.TestCase):
         for host in hosts:
             ip = ipaddress.ip_address(host)
             self.assertFalse(person_image._is_public_unicast_address(ip), host)
-            url = f"http://{host}/x.jpg" if ":" not in host else f"http://[{host}]/x.jpg"
+            url = f"https://{host}/x.jpg" if ":" not in host else f"https://[{host}]/x.jpg"
             with self.subTest(host=host):
                 with self.assertRaises(PersonImageUrlError):
                     normalize_person_image_url(url)
 
     def test_public_unicast_literals_still_allowed(self):
         self.assertEqual(
-            normalize_person_image_url("http://8.8.8.8/x.jpg"),
-            "http://8.8.8.8/x.jpg",
+            normalize_person_image_url("https://8.8.8.8/x.jpg"),
+            "https://8.8.8.8/x.jpg",
         )
         self.assertEqual(
-            normalize_person_image_url("http://[2001:4860:4860::8888]/x.jpg"),
-            "http://[2001:4860:4860::8888]/x.jpg",
+            normalize_person_image_url("https://[2001:4860:4860::8888]/x.jpg"),
+            "https://[2001:4860:4860::8888]/x.jpg",
         )
 
     def test_non_string_rejected(self):
@@ -415,14 +422,14 @@ class TestAddrinfoPolicy(unittest.TestCase):
     def test_literal_loopback_no_dns(self):
         with patch("backend.media.person_image._getaddrinfo") as g:
             self.assertIsNone(
-                person_image._validated_addrinfo_records("127.0.0.1", 80)
+                person_image._validated_addrinfo_records("127.0.0.1", 80, time.monotonic() + 5)
             )
             g.assert_not_called()
 
     def test_dns_public_ok(self):
         info = _public_addrinfo()
         with patch("backend.media.person_image._getaddrinfo", return_value=info) as g:
-            recs = person_image._validated_addrinfo_records("example.com", 443)
+            recs = person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             self.assertEqual(recs, info)
             g.assert_called_once()
 
@@ -433,7 +440,7 @@ class TestAddrinfoPolicy(unittest.TestCase):
         ]
         with patch("backend.media.person_image._getaddrinfo", return_value=info):
             self.assertIsNone(
-                person_image._validated_addrinfo_records("example.com", 443)
+                person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             )
 
     def test_dns_private_only_and_empty_rejected(self):
@@ -442,11 +449,11 @@ class TestAddrinfoPolicy(unittest.TestCase):
         ]
         with patch("backend.media.person_image._getaddrinfo", return_value=private):
             self.assertIsNone(
-                person_image._validated_addrinfo_records("example.com", 443)
+                person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             )
         with patch("backend.media.person_image._getaddrinfo", return_value=[]):
             self.assertIsNone(
-                person_image._validated_addrinfo_records("example.com", 443)
+                person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             )
 
     def test_unsupported_family_ignored(self):
@@ -455,11 +462,11 @@ class TestAddrinfoPolicy(unittest.TestCase):
         with patch(
             "backend.media.person_image._getaddrinfo", return_value=[unix, inet]
         ):
-            recs = person_image._validated_addrinfo_records("example.com", 443)
+            recs = person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             self.assertEqual(recs, [inet])
         with patch("backend.media.person_image._getaddrinfo", return_value=[unix]):
             self.assertIsNone(
-                person_image._validated_addrinfo_records("example.com", 443)
+                person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
             )
 
     def test_dns_multicast_and_site_local_rejected(self):
@@ -475,11 +482,11 @@ class TestAddrinfoPolicy(unittest.TestCase):
             with self.subTest(host=host):
                 with patch("backend.media.person_image._getaddrinfo", return_value=info):
                     self.assertIsNone(
-                        person_image._validated_addrinfo_records("example.com", 443)
+                        person_image._validated_addrinfo_records("example.com", 443, time.monotonic() + 5)
                     )
                 with patch("backend.media.person_image._create_socket") as sock_cls:
                     self.assertIsNone(
-                        person_image._validated_addrinfo_records(host, 80)
+                        person_image._validated_addrinfo_records(host, 80, time.monotonic() + 5)
                     )
                     sock_cls.assert_not_called()
 
@@ -532,6 +539,36 @@ class TestPinnedFetch(unittest.TestCase):
         self.assertIn("Connection: close", sent)
         self.assertIn("Accept-Encoding: identity", sent)
         self.assertNotIn("example.com", sock.connected_to)
+
+    def test_an_address_family_without_a_socket_falls_through_to_the_next(self):
+        png = _png_bytes()
+        body = _http_bytes(
+            headers=[("Content-Type", "image/png"), ("Content-Length", str(len(png)))],
+            body=png,
+        )
+        v4 = ("8.8.8.8", 443)
+        info = [
+            (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("2001:4860:4860::8888", 443, 0, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", v4),
+        ]
+        created = []
+
+        def fake_socket(family, type=socket.SOCK_STREAM, proto=0, fileno=None):
+            if family == socket.AF_INET6:
+                raise OSError("address family not supported")
+            sock = FakeSocket(body)
+            created.append(sock)
+            return sock
+
+        with patch("backend.media.person_image._getaddrinfo", return_value=info):
+            with patch("backend.media.person_image._create_socket", fake_socket):
+                with patch(
+                    "backend.media.person_image.ssl.create_default_context",
+                    return_value=FakeSSLContext(),
+                ):
+                    result = fetch_and_prepare("https://example.com/a.png")
+        self.assertIsNotNone(result)
+        self.assertEqual([s.connected_to for s in created], [v4])
 
     def test_tls_minimum_is_a_floor_and_never_lowers_a_stricter_default(self):
         """The wrapper states TLS 1.2 as a minimum, not as a pin. Assigning it
@@ -705,7 +742,7 @@ class TestPinnedFetch(unittest.TestCase):
     def test_loopback_url_never_connects(self):
         with patch("backend.media.person_image._getaddrinfo") as g:
             with patch("backend.media.person_image._create_socket") as s:
-                self.assertIsNone(fetch_and_prepare("http://127.0.0.1/image.jpg"))
+                self.assertIsNone(fetch_and_prepare("https://127.0.0.1/image.jpg"))
                 g.assert_not_called()
                 s.assert_not_called()
 

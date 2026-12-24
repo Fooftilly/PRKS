@@ -1235,7 +1235,7 @@
             ['credit_name', role && typeof role === 'object' ? role.credit_name : undefined]));
     }
 
-    const PORTRAIT_URL_INVALID = 'Use a public web address that starts with http:// or https://.';
+    const PORTRAIT_URL_INVALID = 'Use a public web address that starts with https:// and has at most 2048 bytes.';
 
     /* The server's portrait URL rule (backend/media/person_image.py,
      * normalize_person_image_url), without its network checks. It follows
@@ -1627,6 +1627,15 @@
 
     const PY_REFUSED = new RegExp('[' + PY_SPACE + '\\x00-\\x1f\\x7f#]');
 
+    /** Python's ``len(text.encode('utf-8')) <= max``: a lone surrogate cannot be encoded.
+     * @param {string} text
+     * @param {number} max
+     */
+    function utf8Fits(text, max) {
+        if (/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)) return false;
+        return new TextEncoder().encode(text).length <= max;
+    }
+
     /**
      * @param {unknown} value
      * @returns {boolean}
@@ -1634,11 +1643,9 @@
     function portraitUrlAccepted(value) {
         const text = pyStrip(String(value));
         if (!text) return true;
-        if (PY_REFUSED.test(text)) return false;
-        const lower = text.toLowerCase();
-        const https = lower.startsWith('https://');
-        if (!https && !lower.startsWith('http://')) return false;
-        const authority = text.slice(https ? 8 : 7).split(/[/?#]/, 1)[0];
+        if (PY_REFUSED.test(text) || !utf8Fits(text, 2048)) return false;
+        if (!text.toLowerCase().startsWith('https://')) return false;
+        const authority = text.slice(8).split(/[/?#]/, 1)[0];
         if (/[@\\]/.test(authority)) return false;
         if (!/^[\x00-\x7f]*$/.test(authority)) {
             const bare = authority.replace(/[@:#?]/g, '');
@@ -1667,7 +1674,7 @@
         host = host.toLowerCase();
         if (!host || host.indexOf('%') !== -1) return false;
         /* Python's int() refuses more than 4300 digits. */
-        if (port && (port.length > 4300 || !/^[0-9]+$/.test(port) || Number(port) !== (https ? 443 : 80))) return false;
+        if (port && (port.length > 4300 || !/^[0-9]+$/.test(port) || Number(port) !== 443)) return false;
         const v4 = ipv4Value(host);
         if (v4 !== null) return publicUnicast(v4, 32);
         const v6 = ipv6Value(host);

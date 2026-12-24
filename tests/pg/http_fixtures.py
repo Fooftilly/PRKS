@@ -8,6 +8,7 @@ database bound to a storage root in a temporary directory (never ``data/``).
 
 from __future__ import annotations
 
+import dataclasses
 import http.client
 import json
 import os
@@ -130,13 +131,14 @@ class HttpAuthTestCase(IdentityTestCase):
         auth: Any = _SENTINEL,
         jobs: Any = None,
         tls: bool = False,
+        threads: Optional[int] = None,
     ) -> Optional[WebAuth]:
         """Start a server on a free loopback port; ``auth=None`` serves without ``PRKS_AUTH``.
 
         ``jobs`` is the PRKS_AUTH runtime's ``WebJobs`` (job diagnostics), as
         ``run_server`` sets it; its worker is not started here. ``tls`` serves
         HTTPS with a throwaway self-signed certificate, and :meth:`call` then
-        speaks HTTPS to it.
+        speaks HTTPS to it. ``threads`` replaces the default PRKS_HTTP_THREADS.
         """
         from backend.web.settings import HttpServerSettings
 
@@ -150,6 +152,8 @@ class HttpAuthTestCase(IdentityTestCase):
             cert, key = temporary_pair(self)
             http = HttpServerSettings(tls_cert_file=cert, tls_key_file=key)
             self.tls_cert = cert
+        if threads is not None:
+            http = dataclasses.replace(http, threads=threads)
         app = self.app
         if self._contract_app is not app:
             check = ContractCheck()

@@ -214,7 +214,7 @@ class PortraitTests(ServerApiTestCase):
 
     def test_a_private_image_url_is_refused_on_create_and_creates_no_person(self) -> None:
         body = self.refused(self.send("POST", "/api/persons", {"first_name": "Bad", "last_name": "Url",
-                                                               "image_url": "http://127.0.0.1/x.jpg"}), 400)
+                                                               "image_url": "https://127.0.0.1/x.jpg"}), 400)
         self.assertEqual(body.get("error"), "Invalid image_url")
         self.assertFalse(any((p.get("first_name"), p.get("last_name")) == ("Bad", "Url")
                              for p in self.ok(self.get("/api/persons"))))
@@ -224,8 +224,8 @@ class PortraitTests(ServerApiTestCase):
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
             person_id = self.person("Keep", "Cache", url)
             served = self.image(person_id).raw
-        self.refused(self.send("PATCH", f"/api/persons/{quote(person_id)}", {"image_url": "http://192.168.1.10/x.jpg"}),
-                     400)
+        for refused in ("https://192.168.1.10/x.jpg", "http://example.invalid/x.jpg"):
+            self.refused(self.send("PATCH", f"/api/persons/{quote(person_id)}", {"image_url": refused}), 400)
         self.assertEqual(self.ok(self.get(f"/api/persons/{quote(person_id)}")).get("image_url"), url)
         with mock.patch("backend.api.persons.fetch_and_prepare", side_effect=AssertionError("must use the portrait")):
             self.assertEqual(self.image(person_id).raw, served)
@@ -235,7 +235,7 @@ class PortraitTests(ServerApiTestCase):
         # is seeded directly.
         person_id = self.ok(self.send("POST", "/api/persons", {"first_name": "Legacy", "last_name": "Loopback"}))["id"]
         self.sql("UPDATE prks.persons SET image_url = %s WHERE id = %s RETURNING id",
-                 ("http://127.0.0.1/image", person_id))
+                 ("https://127.0.0.1/image", person_id))
         with mock.patch("backend.media.person_image._getaddrinfo") as dns, \
                 mock.patch("backend.media.person_image._create_socket") as sock:
             self.assertEqual(self.image(person_id).status, 404)

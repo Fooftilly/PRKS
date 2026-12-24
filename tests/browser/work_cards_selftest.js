@@ -97,6 +97,11 @@
                 '/api/remote-images?url=' + encodeURIComponent('https://img.example/thumb.jpg')
             );
             assertEq(
+                'an http thumb asks PRKS for its saved copy',
+                root.prksSafeWorkThumbSrc('http://img.example/thumb.jpg'),
+                '/api/remote-images?url=' + encodeURIComponent('http://img.example/thumb.jpg')
+            );
+            assertEq(
                 'a saved-copy src naming a non-http URL rejected',
                 root.prksSafeWorkThumbSrc('/api/remote-images?url=' + encodeURIComponent('javascript:alert(1)')),
                 ''

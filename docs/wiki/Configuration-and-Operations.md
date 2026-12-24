@@ -45,7 +45,7 @@ On/off settings take `1`, `true`, `yes` or `on` for true and `0`, `false`, `no` 
 
 If `PRKS_STORAGE` is **unset**, non-testing runs use the project’s **`data/`** directory: managed PDFs and portraits (portraits are lossy WebP, max 512px edge), and `data/thumbs/`.
 
-Person profile images (`GET /api/persons/{id}/profile-image`) are optional. `image_url` must be a direct public HTTP/HTTPS URL (HTTPS preferred) that itself returns HTTP 200. PRKS does not follow redirects, and private/local/link-local targets are refused. Only static JPEG/PNG/WebP/GIF rasters are accepted. The download is size- and time-bounded; the image is decoded and transcoded (max 512px edge, usually WebP) before anything is cached. Original remote bytes are not kept. Local portrait upload is not part of this feature. Updating a valid `image_url` clears that person’s cached portraits.
+Person profile images (`GET /api/persons/{id}/profile-image`) are optional. `image_url` must be a direct public `https` URL of at most 2048 bytes that itself returns HTTP 200. PRKS refuses `http` URLs. PRKS does not follow redirects, and private/local/link-local targets are refused. Only static JPEG/PNG/WebP/GIF rasters are accepted. The download is size- and time-bounded; the image is decoded and transcoded (max 512px edge, usually WebP) before anything is cached. Original remote bytes are not kept. Local portrait upload is not part of this feature. Updating a valid `image_url` clears that person’s cached portraits.
 
 ## PostgreSQL settings
 
