@@ -164,6 +164,12 @@ class EnvelopeTests(TagSyncTestCase):
                 self.assertEqual(self.send(data), (400, {"code": "INVALID_BASE_REVISION"}))
         self.assertEqual(sorted(row["id"] for row in tag_commands.all_tags(self.db, self.ctx)), sorted([source, target]))
 
+    def test_a_tag_is_not_merged_into_itself(self) -> None:
+        tag = self.create_tag("A")
+        ledger = self.ledger()
+        self.assertEqual(self.send(self.merge(tag, tag)), (400, {"code": "INVALID_ENVELOPE"}))
+        self.assertEqual(([row["id"] for row in tag_commands.all_tags(self.db, self.ctx)], self.ledger()), ([tag], ledger))
+
     def test_every_tag_operation_is_registered_under_its_entity_type(self) -> None:
         self.assertLessEqual({"CREATE_TAG", "DELETE_TAG", "MERGE_TAG", "ADD_WORK_TAG", "REMOVE_WORK_TAG",
                               "ADD_FOLDER_TAG", "REMOVE_FOLDER_TAG"}, protocol.supported_operations())

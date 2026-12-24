@@ -295,7 +295,9 @@ class CreateWorkTests(SyncTestCase):
             self.envelope("CREATE_WORK", "W-not-distributed", create_payload()),
         ):
             with self.subTest(data=data["payload"]):
-                self.assertEqual(self.send(data)[0], 400)
+                status, answer = self.send(data)
+                self.assertEqual((status, answer["code"]),
+                                 (400, "INVALID_BASE_REVISION" if data["base_revision"] == 0 else "INVALID_ENVELOPE"))
         self.assertEqual((self.count("works"), len(self.ledger())), (0, 1))
 
     def test_another_librarys_id_is_not_this_librarys_work(self) -> None:
