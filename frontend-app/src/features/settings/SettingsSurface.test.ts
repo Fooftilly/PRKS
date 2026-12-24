@@ -10,8 +10,11 @@ import { SETTINGS_NARROW_MEDIA_QUERY } from './categories'
 import {
   activateSettingsCategory,
   openSettingsToLastCategory,
+  registerSettingsNavigationBridge,
   resetSettingsNavigationForTests,
   settingsActiveCategory,
+  settingsNavOrientation,
+  settingsOpenCount,
   syncSettingsNavOrientation,
 } from './navigation'
 import SettingsSurface from './SettingsSurface.vue'
@@ -75,6 +78,7 @@ describe('Settings navigation', () => {
     activateSettingsCategory('not-a-category')
     expect(settingsActiveCategory.value).toBe('general')
     expect(setItem).not.toHaveBeenCalled()
+    expect(location.hash).toBe('')
     expect(focused).not.toHaveBeenCalled()
     delete page.prksGetFocusedTabContext
   })
@@ -88,8 +92,31 @@ describe('Settings navigation', () => {
     syncSettingsNavOrientation()
     expect(queries).toContain(SETTINGS_NARROW_MEDIA_QUERY)
     expect(nav.getAttribute('aria-orientation')).toBe('vertical')
+    nav.setAttribute('aria-orientation', 'horizontal')
     openSettingsToLastCategory()
     expect(nav.getAttribute('aria-orientation')).toBe('vertical')
+  })
+
+  it('applies an open that came before the surface was ready', () => {
+    window.__prksSettingsOpenRequested = true
+    registerSettingsNavigationBridge()
+    expect(window.__prksSettingsOpenRequested).toBe(false)
+    expect(settingsOpenCount.value).toBe(1)
+    registerSettingsNavigationBridge()
+    expect(settingsOpenCount.value).toBe(1)
+    document.body.innerHTML = '<div id="settings-modal"></div>'
+    registerSettingsNavigationBridge()
+    expect(settingsOpenCount.value).toBe(2)
+  })
+
+  it('follows the breakpoint while Settings stays open', async () => {
+    const { listeners } = installMatchMedia(false)
+    mountSurface()
+    expect(settingsNavOrientation.value).toBe('vertical')
+    installMatchMedia(true)
+    for (const changed of listeners) changed()
+    await nextTick()
+    expect(document.getElementById('prks-settings-nav')?.getAttribute('aria-orientation')).toBe('horizontal')
   })
 
   it('asks for diagnostics and the offline cache only on the first Diagnostics activation', () => {
@@ -448,6 +475,8 @@ describe('Settings surface', () => {
     expect(document.activeElement?.id).toBe('prks-settings-tab-reading')
     await nextTick()
     const readingPanel = document.getElementById('prks-settings-panel-reading')
+    expect(readingPanel?.getAttribute('aria-labelledby')).toBe('prks-settings-tab-reading')
+    expect(document.activeElement?.getAttribute('aria-controls')).toBe('prks-settings-panel-reading')
     expect(readingPanel?.hasAttribute('hidden')).toBe(false)
     expect(readingPanel?.hasAttribute('inert')).toBe(false)
     expect(document.getElementById('prks-settings-panel-general')?.hasAttribute('hidden')).toBe(true)
@@ -458,6 +487,12 @@ describe('Settings surface', () => {
     expect(document.activeElement?.id).toBe('prks-settings-tab-deployment')
     reading?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
     expect(document.activeElement?.id).toBe('prks-settings-tab-general')
+    for (const [key, next] of [
+      ['ArrowUp', 'deployment'], ['ArrowRight', 'general'], ['ArrowLeft', 'deployment'], ['ArrowDown', 'general'],
+    ]) {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      expect(document.activeElement?.id).toBe('prks-settings-tab-' + next)
+    }
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
     document.getElementById('prks-settings-nav')?.dispatchEvent(escape)
     expect(escape.defaultPrevented).toBe(false)
