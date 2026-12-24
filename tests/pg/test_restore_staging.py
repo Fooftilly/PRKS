@@ -662,7 +662,7 @@ class StagingTests(StagingTestCase):
             self.assertEqual(len(bad), len(good))  # only the hash changes in the rows
             rows = source_text(result.path, table).replace(hashlib.sha256(good).hexdigest(),
                                                             hashlib.sha256(bad).hexdigest())
-            return rewrite(result.path, self.path(f"{len(bad)}-{member.rsplit('/', 1)[-1]}.zip"),
+            return rewrite(result.path, self.path(f"{hashlib.sha256(bad).hexdigest()}.zip"),
                            change={member: bad, table: rows.encode()})
 
         cases = {
