@@ -223,6 +223,15 @@ class QuestionTests(ProjectTestCase):
         self.assertEqual(self.ok("GET", f"/api/projects/{other}")["links"], [])
         self.assertEqual(self.call("DELETE", f"/api/projects/{pid}/questions/{parent['id']}")[0], 404)
 
+    def test_a_project_holds_a_bounded_number_of_questions(self) -> None:
+        pid = self.project()["id"]
+        self.question(pid, "First")
+        self.addCleanup(setattr, rules, "QUESTIONS_MAX", rules.QUESTIONS_MAX)
+        rules.QUESTIONS_MAX = 1
+        self.refused(409, "too_many_questions", "POST", f"/api/projects/{pid}/questions", {"statement": "Second"})
+        self.question(self.project("Other")["id"], "Elsewhere")
+        self.assertEqual([q["statement"] for q in self.ok("GET", f"/api/projects/{pid}")["questions"]], ["First"])
+
     def test_question_refusals(self) -> None:
         pid = self.project()["id"]
         for body, code in (({"statement": ""}, "invalid_statement"),
@@ -316,6 +325,17 @@ class LinkTests(ProjectTestCase):
         self.assertEqual([l["role"] for l in after["links"]], ["supports"])
         self.assertEqual(self.ok("DELETE", f"/api/projects/{pid}/links/{link_id}")["links"], after["links"])
         self.assertEqual(works_fixtures.summaries_by_ids(self.db, self.ctx, self.storage, [work])[0]["id"], work)
+
+    def test_a_project_holds_a_bounded_number_of_links(self) -> None:
+        pid = self.project()["id"]
+        first, second = self.work("First"), self.work("Second")
+        stored = self.link(pid, "work", first)
+        self.addCleanup(setattr, rules, "LINKS_MAX", rules.LINKS_MAX)
+        rules.LINKS_MAX = 1
+        self.refused(409, "too_many_links", "POST", f"/api/projects/{pid}/links",
+                     {"target": {"type": "work", "id": second}})
+        self.assertEqual(self.link(pid, "work", first, 200), stored)
+        self.assertEqual([l["target"]["id"] for l in self.ok("GET", f"/api/projects/{pid}")["links"]], [first])
 
     def test_link_refusals(self) -> None:
         pid = self.project()["id"]
