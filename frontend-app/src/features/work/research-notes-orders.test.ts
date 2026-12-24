@@ -635,6 +635,84 @@ describe('Research Notes defect sequences', () => {
     await EVENTS.reload.run(w)
     expect(observe().status).toBe(REFUSED_OTHER)
   })
+  it('#2071 shows a newer note after a save whose text was repaired', async () => {
+    const w = await runOrder(fixed([]))
+    const editor = liveEditor()!
+    w.typed = editor.text = 'call back \ud83d tomorrow'
+    editor.handlers.get('change')!()
+    await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
+    await settle()
+    ackRow(sync.rows()[0]!.op_id)
+    await settle()
+    expect(server.text).toBe('call back \ufffd tomorrow')
+    await routeTo(ctx!, WORK)
+
+    await routeTo(ctx!, OTHER_WORK)
+    server.text = 'newer note from another device'
+    server.revision = ++revision
+    await routeTo(ctx!, WORK)
+    await settle()
+    expect(liveEditor()!.text).toBe('newer note from another device')
+    expect(await reviewBodies()).toEqual([])
+  })
+  it('#2071 knows its own repaired save when the user types while it is sent', async () => {
+    await runOrder(fixed([]))
+    const type = (text: string) => {
+      const editor = liveEditor()!
+      editor.text = text
+      editor.handlers.get('change')!()
+      return win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
+    }
+    await type('call back \ud83d one')
+    await settle()
+    const first = sync.rows()[0]!
+    sync.attempt(first.op_id)
+    void type('call back \ud83d one two')
+    await settle()
+    ackRow(first.op_id)
+    await settle()
+    await EVENTS.retry.run({ typed: '', conflicted: false, review: [], words: 0, trace: [] })
+    await settle()
+    expect(sync.rows()).toMatchObject([{ payload: { text: 'call back \ufffd one two' }, base_revision: revision }])
+  })
+  it('#2071 shows the answer to a repaired save while the editor holds the typed text', async () => {
+    await runOrder(fixed([]))
+    const type = async (text: string) => {
+      const editor = liveEditor()!
+      editor.text = text
+      editor.handlers.get('change')!()
+      await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
+      await settle()
+    }
+    await type('call back \ud83d')
+    ackRow(sync.rows()[0]!.op_id)
+    await settle()
+    expect(observe().status).toBe('All changes saved')
+    await type('call back \ud83d two')
+    sync.conflict(sync.rows()[0]!.op_id)
+    await settle()
+    expect(observe().status).toBe(REFUSED)
+  })
+  it('#2071 shows the server note after the discard of a refused repaired save', async () => {
+    const w = await runOrder(fixed([]))
+    const editor = liveEditor()!
+    editor.text = 'call back \ud83d'
+    editor.handlers.get('change')!()
+    await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
+    await settle()
+    const rows = sync.rows()
+    const refused = rows[0]!
+    sync.conflict(refused.op_id)
+    await settle()
+    server.text = 'newer note from another device'
+    server.revision = ++revision
+    rows.splice(rows.indexOf(refused), 1)
+    ;(win.prksResearchNotesConflictDiscarded as (op: NoteRow) => void)(refused)
+    sync.changed()
+    await settle()
+    while (heldReads.length) await EVENTS.read.run(w)
+    expect(observe()).toMatchObject({ editor: 'newer note from another device', status: '' })
+  })
   // An unreadable queue proves nothing: the warning stays until a read succeeds.
   it('#609 keeps the warning while the queue cannot be read', async () => {
     const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))
