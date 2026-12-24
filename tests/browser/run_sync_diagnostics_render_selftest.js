@@ -117,8 +117,8 @@ async function main() {
     check('review comes before syncing rows', section.children[0].dataset.prksRole, 'field-conflict');
     check('only the different words are marked', descendants(section)
         .filter(el => el.className === 'prks-sync-side__difference').map(el => el.textContent), ['local', 'server']);
-    check('each full value has its own decision', buttons().map(el => el.textContent),
-        ['sync.review.apply', 'sync.review.keep']);
+    check('each full value has its own decision, and the syncing row its copy', buttons().map(el => el.textContent),
+        ['sync.review.apply', 'sync.review.keep', 'sync.copyText']);
     const choices = [];
     global.prksSync.resolveConflict = async (item, choice) => { choices.push(choice); throw new Error('refused'); };
     global.prksConfirmDestructive = async () => false;
@@ -128,16 +128,30 @@ async function main() {
     await buttons()[0].onclick();
     await buttons()[1].onclick();
     check('the queue owner receives the intended choice', choices, ['apply', 'discard']);
-    check('failed resolution leaves both decisions usable', buttons().every(el => el.disabled === false), true);
+    check('failed resolution leaves both decisions usable', buttons().slice(0, 2).every(el => el.disabled === false), true);
 
     const stale = buttons()[0];
     const preview = { ...field, server_result: { code: 'REVISION_CONFLICT', current_revision: 3, current_preview: 'The' } };
     await render([preview, { ...field, payload: { field: 'journal', value: 'x'.repeat(121) } },
         { ...field, server_result: { ...field.server_result, current_revision: undefined } }]);
     check('partial or unversioned comparisons cannot overwrite', buttons().map(el => el.textContent),
-        ['sync.discardLocal', 'sync.discardLocal', 'sync.discardLocal']);
+        ['sync.copyText', 'sync.discardLocal', 'sync.copyText', 'sync.discardLocal', 'sync.copyText', 'sync.discardLocal']);
     await stale.onclick();
     check('a replaced review cannot resolve', choices.length, 2);
+    // Every unsent change can be copied out in full before a removal deletes it.
+    const copied = [];
+    global.prksCopyTextToClipboard = async (text) => { copied.push(text); };
+    global.prksOfflineRuntimeState = () => 'online';
+    const note = 'LONGSTART ' + 'lorem ipsum '.repeat(450);
+    await render([
+        { op_id: 'op-n', operation: 'SET_WORK_RESEARCH_NOTE', entity_type: 'work', entity_id: 'W-5', status: 'pending', payload: { text: note } },
+        { op_id: 'op-p', operation: 'CREATE_POSITION', entity_type: 'position', entity_id: 'P-1', status: 'syncing', payload: { name: 'Offline position', description: 'Its whole description' } },
+    ]);
+    check('a pending and a syncing change each offer a copy', buttons().map(el => el.textContent), ['sync.copyText', 'sync.copyText']);
+    await buttons()[0].onclick();
+    await buttons()[1].onclick();
+    check('a pending note longer than the preview copies in full', copied[0], note);
+    check('a create copies its whole payload', copied[1].includes('Its whole description'), true);
     await render([op]);
     check('a merged record offers recovery only', buttons().map(el => el.textContent), ['sync.copyText', 'sync.discardLocal']);
     let retired = false;

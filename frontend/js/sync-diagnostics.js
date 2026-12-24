@@ -788,6 +788,8 @@
             link.textContent = describe(op);
             row.appendChild(link);
             appendDetails(row, op, true);
+            // The row shows a bounded preview; removing this browser's data deletes the only whole copy.
+            row.append(document.createTextNode(' '), copyButton(op, row));
             if (op.status === 'conflict') {
                 const discard = document.createElement('button');
                 discard.type = 'button';
