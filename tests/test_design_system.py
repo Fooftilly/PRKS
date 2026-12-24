@@ -16,10 +16,11 @@ _FRONTEND_APP_SRC = os.path.join(_PROJECT_DIR, "frontend-app", "src")
 _PDF_VIEWER_SRC = os.path.join(_PROJECT_DIR, "tools", "pdf-viewer", "src")
 
 _SELECTED = re.compile(
-    r'aria-pressed="true"|aria-current|aria-selected="true"|:checked|is-active|is-selected|is-focused|\.active\b|-hit\b|\.matched\b'
+    r'aria-pressed="true"|aria-current|aria-selected="true"|aria-expanded="true"|body--rename|:checked|is-active|is-selected|is-focused|\.active\b|-hit\b|\.matched\b'
 )
 _LOUD = re.compile(r"var\(--accent(?:-soft|-text)?\)|inset 3px")
 _STATUS_FILL_AS_TEXT = re.compile(r"(?:^|[;\s])color:\s*var\(--(?:danger|success|warning|info)\)")
+_SCRIPT_FILL_AS_TEXT = re.compile(r"\.style\.color\s*=\s*['\"`](?:var\(--(?:accent|danger|success|warning|info)\)|#)")
 # A component reads these with a default; a parent may set them (DESIGN.md, layout primitives).
 _OPTIONAL_TOKENS = {"--stack-gap", "--cluster-gap", "--row-gap"}
 
@@ -85,6 +86,11 @@ def _script_tokens(source: str) -> set[str]:
     return {*called, *re.findall(r"(?<![\w-])(--[\w-]+)['\"]?:", source)}
 
 
+def _scripts() -> list[str]:
+    return [*_source_files(_FRONTEND_JS, ".js"), *_source_files(_FRONTEND_APP_SRC, ".ts", ".vue"),
+            *_source_files(_PDF_VIEWER_SRC, ".ts", ".tsx")]
+
+
 def _iter_first_party_templates():
     yield _INDEX
     for root, _dirs, files in os.walk(_FRONTEND_JS):
@@ -102,12 +108,10 @@ class DesignSystemContractTests(unittest.TestCase):
     def test_every_token_in_use_is_defined(self):
         """An undefined token drops its declaration, or hides behind its fallback in every theme."""
         sheets = _stylesheets()
-        scripts = [_INDEX, *_source_files(_FRONTEND_JS, ".js"), *_source_files(_FRONTEND_APP_SRC, ".ts", ".vue"),
-                   *_source_files(_PDF_VIEWER_SRC, ".ts", ".tsx")]
         defined = set(_OPTIONAL_TOKENS)
         for css in sheets.values():
             defined |= set(re.findall(r"(--[\w-]+)\s*:", css))
-        for path in scripts:
+        for path in [_INDEX, *_scripts()]:
             defined |= _script_tokens(_read(path))
         undefined = {path: sorted(names) for path, css in sheets.items() if (names := _undefined_tokens(css, defined))}
         self.assertEqual(undefined, {})
@@ -115,6 +119,12 @@ class DesignSystemContractTests(unittest.TestCase):
         source = """token('--read', 'red'); style.getPropertyValue("--got"); style.setProperty('--set', width);
             prksCssVarClass('--class', color); <i :style="{ '--bound': size }">; <i style="--inline: 1px">"""
         self.assertEqual(_script_tokens(source), {"--set", "--class", "--bound", "--inline"})
+
+    def test_corners_are_square(self):
+        """`--radius-round` is the one exception, for a shape that is a circle (DESIGN.md)."""
+        radii = {(name, value.strip()) for css in _stylesheets().values()
+                 for name, value in re.findall(r"(--radius-(?!round\b)[\w-]+)\s*:([^;}]*)", css)}
+        self.assertEqual(radii, {("--radius-sm", "0"), ("--radius-md", "0"), ("--radius-lg", "0")})
 
     def test_touch_sizes_apply_whenever_a_touch_pointer_is_available(self):
         primary_only = [
@@ -155,6 +165,9 @@ class DesignSystemContractTests(unittest.TestCase):
         """`--danger` and its siblings are fills: as light theme text most miss AA contrast. Text uses `--text-danger`."""
         fills = ["%s: %s" % (path, selector) for path, selector, body in _rules() if _STATUS_FILL_AS_TEXT.search(body)]
         self.assertEqual(fills, [])
+        self.assertEqual([path for path in _scripts() if _SCRIPT_FILL_AS_TEXT.search(_read(path))], [])
+        self.assertTrue(_SCRIPT_FILL_AS_TEXT.search("btn.style.color = '#ef4444'"))
+        self.assertIsNone(_SCRIPT_FILL_AS_TEXT.search("btn.style.color = 'var(--text-success)'"))
         self.assertTrue(_STATUS_FILL_AS_TEXT.search("margin: 0; color: var(--danger);"))
         self.assertIsNone(_STATUS_FILL_AS_TEXT.search("border-color: var(--danger); background-color: var(--info)"))
 
