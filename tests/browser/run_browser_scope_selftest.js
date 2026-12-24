@@ -1428,6 +1428,26 @@ async function testRemoval() {
         record('removal keeps names of no scope', b.local.getItem('prks.theme') === 'dark');
     }
     {
+        // The page's own owners: the tab's typed filters and visited routes are named by no account, and go too.
+        const b = await browser();
+        b.session.setItem('prks-folder-library-filter', 'Jane Doe');
+        b.session.setItem('prks.routeStates.v1', '{}');
+        const saved = { prksEditorRecovery: global.prksEditorRecovery, prksWorkspaceStoredNames: global.prksWorkspaceStoredNames,
+            prksNavigationStoredNames: global.prksNavigationStoredNames, prksLibraryFilterStoredNames: global.prksLibraryFilterStoredNames };
+        global.prksEditorRecovery = { storedNames: recoveryNames };
+        global.prksWorkspaceStoredNames = owners.workspaces.names;
+        global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
+        global.prksLibraryFilterStoredNames = () => ({ keys: ['prks-folder-library-filter'] });
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: undefined }));
+        record('the default owners include the tab\'s filters and visited routes',
+            result.removed === true && b.session.getItem('prks-folder-library-filter') === null && b.session.getItem('prks.routeStates.v1') === null,
+            JSON.stringify(result));
+        delete global.prksLibraryFilterStoredNames;
+        const missing = await scopeApi.prksRemoveScopeStores(KEY_A, env(await browser(), { owners: undefined }));
+        record('a page without the filter owner reports it as kept', missing.kept.indexOf('libraryFilters') !== -1, JSON.stringify(missing));
+        Object.keys(saved).forEach((name) => { if (saved[name] === undefined) delete global[name]; else global[name] = saved[name]; });
+    }
+    {
         const b = await browser();
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: { recovery: owners.recovery, workspaces: null } }));
         record('an owner missing from the page is reported as kept, never as removed',

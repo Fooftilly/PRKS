@@ -271,6 +271,8 @@
                 ? { names: recovery.storedNames, settle: typeof recovery.retirement === 'function' ? recovery.retirement : null }
                 : null,
             workspaces: typeof root.prksWorkspaceStoredNames === 'function' ? { names: root.prksWorkspaceStoredNames } : null,
+            navigation: typeof root.prksNavigationStoredNames === 'function' ? { names: root.prksNavigationStoredNames } : null,
+            libraryFilters: typeof root.prksLibraryFilterStoredNames === 'function' ? { names: root.prksLibraryFilterStoredNames } : null,
         };
     }
 
