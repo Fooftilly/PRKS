@@ -380,6 +380,17 @@ class LocalFilesystemStorage:
             validate_key_name(rel)
         self._namespace_dirs = dirs
 
+    # Each request binds its own instance, so a cache of objects by store needs
+    # two instances over one root and layout to be the same key.
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        assert isinstance(other, LocalFilesystemStorage)
+        return (self._root_real, self._namespace_dirs) == (other._root_real, other._namespace_dirs)
+
+    def __hash__(self) -> int:
+        return hash((type(self), self._root_real, tuple(sorted(self._namespace_dirs.items()))))
+
     @classmethod
     def for_config(cls, config: StorageConfig) -> "LocalFilesystemStorage":
         """The backend for a bound ``StorageConfig`` (layout 1 under ``config.root``)."""

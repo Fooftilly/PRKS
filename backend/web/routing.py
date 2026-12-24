@@ -51,6 +51,17 @@ MUTATION_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 REQUEST_KEY_HEADER = "PRKS-Request-Key"
 
 
+class Cost(enum.Enum):
+    """Costly work a route does, bounded per session before the request gets a thread (``backend.web.session_share``)."""
+
+    SEARCH = "search"
+    RENDER = "render"
+    """A PDF read or render in a restricted child: a thumbnail, page labels, a PDF write."""
+    FETCH = "fetch"
+    LOOKUP = "lookup"
+    """An outbound fetch that a person waits for: background image fetches never hold its places."""
+
+
 class Outcome(enum.Enum):
     """How a client learns the outcome of a mutation whose answer was lost."""
 
@@ -120,6 +131,8 @@ class Route:
     """Every `authorize` of the request refuses a session without a recent passkey or recovery code (``step_up_required``)."""
     fetches: bool = False
     """The route exists to send outbound requests: the server gives its request a thread only once it holds a place of the outbound share (``backend.runtime.outbound.Share``)."""
+    cost: Optional[Cost] = None
+    """The costly work of the route; a fetching route is ``Cost.FETCH``."""
     segments: tuple[Segment, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -131,6 +144,8 @@ class Route:
             object.__setattr__(self, "body", Body.JSON if self.method in _BODY_METHODS else Body.NONE)
         if self.outcome is Outcome.KEYED:
             object.__setattr__(self, "recalls_outcome", True)
+        if self.fetches and self.cost is None:
+            object.__setattr__(self, "cost", Cost.FETCH)
 
     @property
     def body_kind(self) -> Body:
@@ -176,8 +191,9 @@ class Route:
 
 def route(method: str, pattern: str, handler: Handler, body: Optional[Body] = None, *,
           contract: Optional[Operation] = None, outcome: Optional[Outcome] = None,
-          recalls_outcome: bool = False, step_up: bool = False, fetches: bool = False) -> Route:
-    return Route(method, pattern, handler, body, contract, outcome, recalls_outcome, step_up, fetches)
+          recalls_outcome: bool = False, step_up: bool = False, fetches: bool = False,
+          cost: Optional[Cost] = None) -> Route:
+    return Route(method, pattern, handler, body, contract, outcome, recalls_outcome, step_up, fetches, cost)
 
 
 @dataclass(frozen=True)

@@ -325,10 +325,12 @@ updates this table.
 | PDF thumbnail render | Web, on a cache miss | Scale clamp, 20 s, 2 GiB address space, 16 MiB image | MuPDF, Pillow | Restricted child (TB10); the web process only reads the image |
 | Remote image | Editor (fill), reader (uncached) | 8 MiB, 25 Mpx, 12 000 px edge, 20 s | Content type and Pillow format allowlist | Fetched by the web process; decoded and re-encoded to WebP or JPEG in a restricted child (TB10) |
 | Requests waiting for a thread | Anyone | `PRKS_HTTP_THREADS` x 8, then 503 | | `asgi.py` |
+| Search, PDF reads (thumbnails, page labels, PDF writes), image fetches, metadata lookups | Reader, editor (fetches) | Per session: half the threads (2 to 6) of image fetches and of PDF reads, 2 searches, 2 lookups; a session holds the threads and waiting places with them except a reserve for other sessions (a quarter, at least two), then 429 | | `session_share.py`; per web process |
+| Browser error reports | Reader | 30 per account in 10 min, then 429, not logged | | `diagnostics.py`; per web process |
 | Login attempts | Anyone | 5 per account, 20 per address, 5 per device in 15 min | | `login_limiter.py` |
 
-Expensive work that is not bounded per user: search, thumbnail rendering,
-remote image fills and client error reports (T-API-4, #1780).
+The costly-request bounds are per session, not per account: one account with
+many sessions gets a lane for each, inside the server-wide bounds above.
 
 ### 5.5 Risky components and dangerous functionality
 
@@ -415,8 +417,9 @@ exception on a recorded date), **Planned** (feature not built).
 | T-API-2 | S | Forged `X-Forwarded-*` | `proxy_headers=False`; only `X-Forwarded-For` from `PRKS_TRUSTED_PROXIES` | `tests/pg/test_http_trust.py` | Mitigated | |
 | T-API-6 | I, S | Passwords and session cookies sent over plain HTTP beyond the host | Start refuses plain HTTP off a loopback bind, with a trusted proxy, or with an `http` public origin; a plain-HTTP request needs a loopback peer and no forwarded header, or a trusted proxy behind an https origin (403 `https_required`) | `tests/pg/test_web_start.py`, `tests/pg/test_http_admission.py`, `scripts/ci/test_postgres_compose.sh` | Mitigated; loopback plain HTTP is E1 (accepted) | |
 | T-API-3 | D | Slow or oversized requests | Head deadline, body limits, idle timeouts and absolute rate deadlines for JSON and upload bodies, bounded wait queue | `tests/test_web_asgi.py`, `tests/test_web_routing.py`, `tests/pg/test_http_request_fuzz_regressions.py` | Mitigated | |
-| T-API-4 | D | Expensive authenticated calls in a loop (search, thumbnails, fills, client error reports) | Thread pool bound only | None | Partial | #1780 |
+| T-API-4 | D | Expensive authenticated calls in a loop (search, thumbnails, fills, client error reports) | Per-session lanes for costly routes before a thread; per-account report window (§5.4) | `tests/test_web_asgi.py` (`test_one_sessions_costly_burst_runs_two_at_a_time_and_leaves_threads_to_others`, `test_a_session_over_its_share_of_the_queue_gets_429_at_once`), `tests/test_session_share.py`, `tests/pg/test_server_api_core.py` | Mitigated; the bounds are per session and per web process | #1780 |
 | T-API-5 | I | Stack traces, SQL or paths in errors | `internal_error` logs type and route, answers a fixed body | `tests/pg/test_http_route_failures.py` | Mitigated | |
+| T-API-7 | T | Input whose values are each valid but do not fit together (a hierarchy cycle, a Passage outside its file, a saved view mode with the wrong filters) corrupts stored data or breaks a reader | The domain command checks each combined-field rule and refuses the whole request; the rules and their tests are indexed (`docs/api-contract-boundary.md` "Combined-field rules") | `tests/test_combined_field_rules.py` and the tests it names | Mitigated: the test fails on a capital-letter refusal code in `backend/domain` or `backend/sync` that has no row and no excluded kind; refusals that are only a message or a lower-case code rest on a review; an annotation page and a Work's thumbnail page are not checked against the PDF's page count; a restore checks Concept parents and Research questions for a cycle, not Folder or Person Group parents, Argument targets or merge targets | |
 | T-WEB-1 | T, E | Stored XSS through notes or metadata | DOMPurify allowlist for Markdown; Vue text interpolation; CSP `script-src 'self'` without inline or eval | `tests/test_markdown_security.py`, `tests/test_frontend_csp.py`, `tests/test_frontend_html_sinks.py` (every HTML sink listed by what it takes; an unlisted sink fails) | Mitigated. The escaping inside the 61 legacy builders is checked by review only (ASVS 3.2.2, 15.2.5) | #1780 |
 | T-WEB-2 | T | Clickjacking | `frame-ancestors 'none'`, `X-Frame-Options: DENY` | `tests/pg/test_server_api_freshness.py` | Mitigated | |
 | T-WEB-3 | I | Private content kept by a shared cache | `dispatch.finalize` sends every answer except a frontend file `Cache-Control: no-store`, whatever its handler set | `tests/test_web_routing.py`, `tests/contract_check.py` (`check_private_sent`, on every answer seen through the PostgreSQL HTTP test clients) | Mitigated | |

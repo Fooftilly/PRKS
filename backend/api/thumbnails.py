@@ -35,7 +35,7 @@ from backend.storage.objects import (
     readable_path,
 )
 from backend.web.http import Request, Response, attachment, bytes_response, error_response
-from backend.web.routing import route
+from backend.web.routing import Cost, route
 
 LOGGER = logging.getLogger("prks.server")
 
@@ -173,7 +173,7 @@ def _image(body: bytes, mime: str) -> Response:
 
 
 ROUTES = (
-    route("GET", "/api/works/{work_id}/thumbnail", thumbnail, contract=Operation(
+    route("GET", "/api/works/{work_id}/thumbnail", thumbnail, cost=Cost.RENDER, contract=Operation(
         "getWorkThumbnail", "A card-sized render of a page of the Work's PDF", "works",
         {200: ok(BINARY, "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
                  media_type=("image/webp", "image/jpeg", "image/png"), headers=ATTACHMENT),

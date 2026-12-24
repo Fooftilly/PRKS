@@ -19,7 +19,7 @@ from backend.api.common import objects
 from backend.api_contract.operation import Operation, body, error, ok
 from backend.api_contract.page_labels import PageLabels, PageLabelsRefused, PageLabelsSaveRequest, PageLabelsStale
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import Outcome, route
+from backend.web.routing import Cost, Outcome, route
 
 
 def _not_found(req: Request, which: str) -> Response:
@@ -56,12 +56,12 @@ _PATH = "/api/works/{work_id}/page-labels"
 _NO_PDF = error("No such Work, or it has no managed PDF.")
 
 ROUTES = (
-    route("GET", _PATH, read, contract=Operation(
+    route("GET", _PATH, read, cost=Cost.RENDER, contract=Operation(
         "getPageLabels", "The page labels a Work's PDF shows", _TAG,
         {200: ok(PageLabels, "The mapping and its revision."), 404: _NO_PDF},
         description="A label is the identifier printed on a page. It never identifies a page: "
                     "navigation and annotations use the page index.")),
-    route("PUT", _PATH, save, outcome=Outcome.IDEMPOTENT, contract=Operation(
+    route("PUT", _PATH, save, outcome=Outcome.IDEMPOTENT, cost=Cost.RENDER, contract=Operation(
         "savePageLabels", "Set a Work's PDF page labels", _TAG,
         {200: ok(PageLabels, "Stored; the new state."),
          400: ok(PageLabelsRefused, "A malformed mapping, or a file that cannot be read as a PDF."),

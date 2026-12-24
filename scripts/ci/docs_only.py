@@ -46,6 +46,7 @@ READ_MARKDOWN_FILES = frozenset({
     "DESIGN.md",
     "THIRD_PARTY_NOTICES.md",
     "docs/admin-bootstrap.md",
+    "docs/api-contract-boundary.md",
     "docs/asvs-verification.md",
     "docs/agent-context/sync-map.md",
     "docs/agent-rules/offline-browse-protocol.md",
