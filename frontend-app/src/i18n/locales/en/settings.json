@@ -373,7 +373,7 @@
       "confirmUnsent": "Delete unsent work and sign out",
       "removing": "Removing…",
       "kept": "You are signed out, but PRKS could not remove all of this account's data from this browser. Another PRKS tab may keep it open: close every other PRKS tab, then sign in and remove the data again.",
-      "grew": "More unsent work appeared since you were asked. Nothing was removed. Check the counts and confirm again.",
+      "grew": "The unsent work changed since you were asked. Nothing was removed. Check the counts and confirm again.",
       "otherAccount": "This page belongs to an account that is not signed in here now. Nothing was removed. Reload the page.",
       "continue": "Continue to sign in"
     }

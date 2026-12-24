@@ -159,6 +159,46 @@ describe('SettingsRemoveBrowserData', () => {
     expect(wrapper.get('[data-remove-data-changes]').text()).toBe('1 change was not sent to the server yet.')
   })
 
+  it('asks again, with the counts, when unsent work that could not be read at first is readable at the confirm', async () => {
+    let readable = false
+    const { signOut } = browser({
+      operations: () => {
+        if (!readable) throw new Error('failed')
+        return [{ op_id: 'o1', status: 'pending' }]
+      },
+      leaves: true,
+    })
+    const wrapper = await ask()
+    expect(wrapper.find('[data-remove-data-unknown]').exists()).toBe(true)
+    readable = true
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-remove-data-grew]').exists()).toBe(true)
+    expect(wrapper.find('[data-remove-data-unknown]').exists()).toBe(false)
+    expect(wrapper.get('[data-remove-data-changes]').text()).toBe('1 change was not sent to the server yet.')
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).toHaveBeenCalledWith({ removeData: true })
+  })
+
+  it('removes when unsent work that could not be read at first is still unknown or empty at the confirm', async () => {
+    for (const later of [() => { throw new Error('failed') }, () => []]) {
+      let first = true
+      const { signOut } = browser({
+        operations: () => {
+          if (first) throw new Error('failed')
+          return later()
+        },
+      })
+      const wrapper = await ask()
+      first = false
+      await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+      await flushPromises()
+      expect(signOut).toHaveBeenCalledWith({ removeData: true })
+    }
+  })
+
   it('removes when the unsent work shown was sent meanwhile', async () => {
     let rows: unknown[] = [{ op_id: 'o1', status: 'pending' }]
     const { signOut } = browser({ operations: () => rows })
