@@ -79,7 +79,7 @@ from backend.runtime.security_events import Event, Outcome as SecurityOutcome
 from backend.runtime.socket_deadline import certificate_refused
 from backend.web.dispatch import not_ported
 from backend.web.http import Request, Response, bytes_response, error_response, json_response
-from backend.web.routing import Outcome, route
+from backend.web.routing import Cost, Outcome, route
 
 if TYPE_CHECKING:
     from backend.domain.works import work_commands
@@ -662,7 +662,7 @@ ROUTES = (
          413: error("The file is too large or holds too many entries.")},
         request=body(ImportRequest),
         description="The file is read again; the chosen entries are created in one transaction.")),
-    route("POST", COLLECTION + "/lookup", lookup, outcome=Outcome.NO_EFFECT, fetches=True, contract=Operation(
+    route("POST", COLLECTION + "/lookup", lookup, outcome=Outcome.NO_EFFECT, fetches=True, cost=Cost.LOOKUP, contract=Operation(
         "lookupWorkMetadata", "Look up a DOI at Crossref or an ISBN at Open Library", _TAG,
         {200: ok(LookupResult, "The record as Work fields, for the person to review. Nothing was saved."),
          400: error("Not a DOI or not one ISBN (LOOKUP_INVALID), or no kind and value."),
