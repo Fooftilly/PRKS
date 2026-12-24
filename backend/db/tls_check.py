@@ -19,9 +19,10 @@ import psycopg
 from psycopg import pq
 from psycopg._encodings import conninfo_encoding
 from psycopg.abc import PQGenConn
+from psycopg.connection import _WAIT_INTERVAL
 from psycopg.errors import finish_pgconn
 from psycopg.pq.abc import PGconn
-from psycopg.waiting import Wait
+from psycopg.waiting import Wait, wait_conn
 from psycopg.rows import TupleRow
 
 from backend.runtime import security_events
@@ -96,26 +97,31 @@ def _polled_connect(conninfo: str) -> PQGenConn[PGconn]:
     until that retry connects.
     """
     conn = pq.PGconn.connect_start(conninfo.encode())
-    while True:
-        if conn.status == pq.ConnStatus.BAD:
-            raise psycopg.OperationalError(
-                f"connection is bad: {conn.get_error_message(conninfo_encoding(conninfo))}",
-                pgconn=finish_pgconn(conn))
-        status = conn.connect_poll()
-        if status in (pq.PollingStatus.READING, pq.PollingStatus.WRITING):
-            if conn.error_message:
-                _record_attributed(psycopg.OperationalError(conn.get_error_message(conninfo_encoding(conninfo))))
-            wait = Wait.R if status == pq.PollingStatus.READING else Wait.W
-            while not (yield conn.socket, wait):
-                pass
-        elif status == pq.PollingStatus.OK:
-            break
-        elif status == pq.PollingStatus.FAILED:
-            raise psycopg.OperationalError(
-                f"connection failed: {conn.get_error_message(conninfo_encoding(conninfo))}",
-                pgconn=finish_pgconn(conn))
-        else:
-            raise psycopg.InternalError(f"unexpected poll status: {status}", pgconn=finish_pgconn(conn))
+    if conn.status == pq.ConnStatus.BAD:
+        raise psycopg.OperationalError(
+            f"connection is bad: {conn.get_error_message(conninfo_encoding(conninfo))}",
+            pgconn=finish_pgconn(conn))
+    # libpq requires a writable socket before the first poll.
+    status: int = pq.PollingStatus.WRITING
+    try:
+        while status != pq.PollingStatus.OK:
+            if status in (pq.PollingStatus.READING, pq.PollingStatus.WRITING):
+                if conn.error_message:
+                    _record_attributed(psycopg.OperationalError(conn.get_error_message(conninfo_encoding(conninfo))))
+                wait = Wait.R if status == pq.PollingStatus.READING else Wait.W
+                while not (yield conn.socket, wait):
+                    pass
+            elif status == pq.PollingStatus.FAILED:
+                raise psycopg.OperationalError(
+                    f"connection failed: {conn.get_error_message(conninfo_encoding(conninfo))}",
+                    pgconn=finish_pgconn(conn))
+            else:
+                raise psycopg.InternalError(f"unexpected poll status: {status}", pgconn=finish_pgconn(conn))
+            status = conn.connect_poll()
+    except GeneratorExit:
+        # A timeout or an interrupt abandons the attempt; close its socket now.
+        conn.finish()
+        raise
     conn.nonblocking = 1
     return conn
 
@@ -128,9 +134,9 @@ class CheckedConnection(psycopg.Connection[TupleRow]):
     """
 
     @classmethod
-    def _connect_gen(cls, conninfo: str = "") -> PQGenConn[Self]:
+    def _connect_attempt(cls, conninfo: str, *, timeout: float) -> Self:
         try:
-            pgconn = yield from _polled_connect(conninfo)
+            pgconn = wait_conn(_polled_connect(conninfo), interval=_WAIT_INTERVAL, timeout=timeout)
         except psycopg.OperationalError as exc:
             _record_attributed(exc)
             raise
