@@ -1618,6 +1618,14 @@ account's queued intents or recovered drafts to another. Recommendation:
   it binds, and the reload in that tab does not restore that account again.
   A retired scope stops every read and write (`workspace-persistence.js`,
   DESIGN.md "Workspace persistence").
+- **Device trust** (#1784, E3). Each account that signs in records a
+  trusted or a shared device in the scope record's database
+  (`device:<scope>`; no record is shared). Loopback-owner mode is trusted.
+  On a shared device an offline start binds no scope, sign-out is the
+  removal below, and a start whose session read answers 401 removes every
+  shared scope's offline cache, PDF caches and layouts
+  (`prksRemoveScopeStores` with `keepDurable`) and keeps its queue and
+  recovery copies; the record goes once nothing of that kind is kept.
 - **Sign out and remove this account's data** (Settings > Account, #1784).
   The browser scope removes every store of the scope once the sign-out
   retired it (`prksRemoveScopeStores`): the queue and cache databases, the

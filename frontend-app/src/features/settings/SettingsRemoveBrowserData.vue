@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch, type Ref } from 'vue'
 import { t } from '../../i18n'
-import { readUnsentWork, signOutAndRemoveData, type UnsentWork } from '../../api/account'
+import { deviceTrust, readUnsentWork, signOutAndRemoveData, type UnsentWork } from '../../api/account'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import { activateSettingsCategory, settingsOpenCount } from './navigation'
+import { activateSettingsCategory, settingsOpenCount, settingsSignOutRequested } from './navigation'
 
 /**
  * Sign out and remove this account's data from this browser (#1784). It asks first, inside the
  * section, and names what was not sent: removing deletes it, so the user sends, copies or
- * discards it on purpose.
+ * discards it on purpose. On a shared device (`shared`) this is the only sign-out: it asks only
+ * when something was not sent, and also runs when the sign-out starts outside Settings.
  */
-const props = defineProps<{ disabled?: boolean }>()
+const props = defineProps<{ disabled?: boolean; shared?: boolean }>()
 const emit = defineEmits<{ busy: [busy: boolean] }>()
 
 type Step = 'idle' | 'checking' | 'asking' | 'removing' | 'kept'
@@ -33,6 +34,15 @@ watch(step, (value) => emit('busy', value === 'checking' || value === 'removing'
 watch(settingsOpenCount, () => {
   if (step.value === 'asking' || step.value === 'checking') close()
 })
+watch(
+  () => settingsSignOutRequested.value && props.shared,
+  (requested) => {
+    if (!requested) return
+    settingsSignOutRequested.value = false
+    void open()
+  },
+  { immediate: true },
+)
 
 function focusButton(button: Ref<InstanceType<typeof PrksButton> | null>): void {
   void nextTick(() => (button.value?.$el as HTMLElement | undefined)?.focus())
@@ -48,6 +58,12 @@ async function open(): Promise<void> {
   if (at !== asked || step.value !== 'checking') return
   unsent.value = work
   step.value = 'asking'
+  // Another tab can record this browser as trusted after the section read it: then it asks.
+  if (props.shared && !holdsUnsent.value && (await deviceTrust()) !== 'trusted') {
+    if (at !== asked || step.value !== 'asking') return
+    await remove()
+    return
+  }
   focusButton(confirmButton)
 }
 
@@ -73,13 +89,16 @@ async function remove(): Promise<void> {
       grew.value = true
       step.value = 'asking'
       focusButton(confirmButton)
-    } else if (outcome.status === 'refused') step.value = 'asking'
-    else if (!outcome.removal.removed) step.value = 'kept'
+    } else if (outcome.status === 'refused') {
+      step.value = 'asking'
+      focusButton(confirmButton)
+    } else if (!outcome.removal.removed) step.value = 'kept'
   } catch (error) {
     failed.value = error instanceof Error && error.message === 'scope_changed'
       ? t('settings.account.removeData.otherAccount')
       : t('shell.signOut.failed')
     step.value = 'asking'
+    focusButton(confirmButton)
   }
 }
 
@@ -101,16 +120,18 @@ function continueToSignIn(): void {
       :disabled="props.disabled"
       @click="open"
     >
-      {{ t('settings.account.removeData.action') }}
+      {{ props.shared ? t('settings.account.signOutHere') : t('settings.account.removeData.action') }}
     </PrksButton>
     <div
       v-else-if="step === 'asking' || step === 'removing'"
       id="prks-account-remove-data-ask"
       role="group"
-      :aria-label="t('settings.account.removeData.action')"
+      :aria-label="props.shared ? t('settings.account.signOutHere') : t('settings.account.removeData.action')"
       data-prks-escape-scope
     >
-      <p class="prks-settings-hint">{{ t('settings.account.removeData.intro') }}</p>
+      <p class="prks-settings-hint">
+        {{ props.shared ? t('settings.account.removeData.sharedIntro') : t('settings.account.removeData.intro') }}
+      </p>
       <PrksInlineMessage v-if="grew" tone="warning" status data-remove-data-grew>{{ t('settings.account.removeData.grew') }}</PrksInlineMessage>
       <template v-if="holdsUnsent">
         <p v-if="changes" class="prks-settings-hint" data-remove-data-changes>

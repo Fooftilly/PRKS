@@ -1,6 +1,11 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { resetSettingsNavigationForTests, settingsActiveCategory } from './navigation'
+import {
+  openSettingsToLastCategory,
+  resetSettingsNavigationForTests,
+  settingsActiveCategory,
+  settingsSignOutRequested,
+} from './navigation'
 import SettingsRemoveBrowserData from './SettingsRemoveBrowserData.vue'
 
 const mounted: VueWrapper[] = []
@@ -17,6 +22,7 @@ interface Browser {
   inventory?: Record<string, unknown> | Error | null
   removal?: { removed: boolean; kept: string[] }
   leaves?: boolean
+  trusted?: boolean
 }
 
 const EMPTY = { storage: 'ok', emergencyStorage: 'ok', drafts: [], unreadable: [], emergency: [], unreadableEmergency: [] }
@@ -24,7 +30,7 @@ const EMPTY = { storage: 'ok', emergencyStorage: 'ok', drafts: [], unreadable: [
 function browser(options: Browser = {}) {
   const signOut = vi.fn(async (_options?: { removeData?: boolean }) => ({ removal: options.removal ?? { removed: true, kept: [] } }))
   const reload = vi.fn()
-  vi.stubGlobal('prksBrowserScope', { signOut })
+  vi.stubGlobal('prksBrowserScope', { signOut, resolve: async () => ({}), trustedDevice: async () => options.trusted ?? false })
   vi.stubGlobal('location', { ...window.location, reload })
   vi.stubGlobal('prksSync', {
     store: {
@@ -201,6 +207,86 @@ describe('SettingsRemoveBrowserData', () => {
     await flushPromises()
     expect(reload).not.toHaveBeenCalled()
     expect(wrapper.get('#prks-account-remove-data-ask').text()).toContain('PRKS could not sign you out')
+  })
+
+  describe('on a shared device', () => {
+    function mountShared(): VueWrapper {
+      const wrapper = mount(SettingsRemoveBrowserData, { attachTo: document.body, props: { shared: true } })
+      mounted.push(wrapper)
+      return wrapper
+    }
+
+    it('signs out and removes the data at once when nothing is unsent', async () => {
+      const { signOut, reload } = browser()
+      const wrapper = mountShared()
+      await wrapper.get('#prks-account-remove-data').trigger('click')
+      await flushPromises()
+      expect(signOut).toHaveBeenCalledWith({ removeData: true })
+      expect(reload).toHaveBeenCalledOnce()
+    })
+
+    it('asks first when something was not sent', async () => {
+      const { signOut } = browser({ operations: [{ op_id: 'o1', status: 'pending' }] })
+      const wrapper = mountShared()
+      await wrapper.get('#prks-account-remove-data').trigger('click')
+      await flushPromises()
+      expect(signOut).not.toHaveBeenCalled()
+      expect(wrapper.get('#prks-account-remove-data-ask').text()).toContain('This is a shared device')
+      expect(wrapper.get('[data-remove-data-changes]').text()).toBe('1 change was not sent to the server yet.')
+      expect(wrapper.get('#prks-account-remove-data-confirm').text()).toBe('Delete unsent work and sign out')
+    })
+
+    it('asks first when PRKS could not check for unsent work', async () => {
+      const { signOut } = browser({ operations: new Error('blocked') })
+      const wrapper = mountShared()
+      await wrapper.get('#prks-account-remove-data').trigger('click')
+      await flushPromises()
+      expect(signOut).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-remove-data-unknown]').exists()).toBe(true)
+    })
+
+    it('runs a sign-out started outside Settings once', async () => {
+      const { signOut } = browser()
+      settingsSignOutRequested.value = true
+      mountShared()
+      await flushPromises()
+      expect(signOut).toHaveBeenCalledOnce()
+      expect(settingsSignOutRequested.value).toBe(false)
+    })
+
+    it('asks instead when another tab recorded this browser as trusted meanwhile', async () => {
+      const { signOut } = browser({ trusted: true })
+      const wrapper = mountShared()
+      await wrapper.get('#prks-account-remove-data').trigger('click')
+      await flushPromises()
+      expect(signOut).not.toHaveBeenCalled()
+      expect(wrapper.find('#prks-account-remove-data-ask').exists()).toBe(true)
+    })
+
+    it('does not run a request from an earlier open of Settings', async () => {
+      const { signOut } = browser()
+      settingsSignOutRequested.value = true
+      openSettingsToLastCategory()
+      mountShared()
+      await flushPromises()
+      expect(signOut).not.toHaveBeenCalled()
+    })
+
+    it('moves focus to the question when a tab refuses to leave', async () => {
+      const { signOut } = browser({ leaves: false })
+      const wrapper = mountShared()
+      await wrapper.get('#prks-account-remove-data').trigger('click')
+      await flushPromises()
+      expect(signOut).not.toHaveBeenCalled()
+      expect(document.activeElement?.id).toBe('prks-account-remove-data-confirm')
+    })
+  })
+
+  it('leaves a sign-out request alone on a trusted device', async () => {
+    const { signOut } = browser()
+    settingsSignOutRequested.value = true
+    await ask()
+    expect(signOut).not.toHaveBeenCalled()
   })
 
   it('Cancel closes the question and removes nothing', async () => {

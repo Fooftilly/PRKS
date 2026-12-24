@@ -121,7 +121,7 @@ describe('Settings surface', () => {
     await nextTick()
     const results = Array.from(document.querySelectorAll<HTMLButtonElement>('.prks-settings-results button'))
     results.find((el) => el.textContent?.includes('Signed-in sessions'))!.click()
-    await vi.waitFor(() => expect(document.getElementById('prks-account-sign-out')).not.toBeNull())
+    await vi.waitFor(() => expect(document.getElementById('prks-account-remove-data')).not.toBeNull())
     expect(document.activeElement?.id).toBe('prks-settings-panel-account')
     const time = '2026-12-01T10:00:00+00:00'
     finish(Response.json({ sessions: [{ id: 'bbbb', created_at: time, last_used_at: time, expires_at: time, current: false }] }))

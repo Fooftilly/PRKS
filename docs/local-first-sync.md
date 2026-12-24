@@ -157,7 +157,12 @@ The coordinator names no family: adding one is a registration.
   Another account signed in: the page retires. A retired
   page's stores close and refuse reads and writes, the runtime holds for the
   life of the page, nothing is deleted, and a reload binds whoever is signed
-  in. Only **Sign out and remove this account's data** (Settings > Account)
+  in. A shared device (the default; the sign-in dialog's **Trusted device**
+  box records a trusted one, browser-scope.js "Device trust") opens no
+  account offline, and a start that finds nobody signed in removes every
+  shared account's caches and layouts, never its queue or recovery copies.
+  Otherwise only **Sign out and remove this account's data** (Settings >
+  Account), which is the only sign-out on a shared device,
   deletes: after the user confirmed the shown counts of queued changes,
   changes kept for review after a restore and recovery copies, and after the
   sign-out retired the scope, `prksRemoveScopeStores` deletes every store of

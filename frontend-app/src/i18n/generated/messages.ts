@@ -2175,6 +2175,8 @@ export interface MessageParams {
   'settings.account.changing': never
   'settings.account.current': never
   'settings.account.currentWrong': never
+  'settings.account.device.shared': never
+  'settings.account.device.trusted': never
   'settings.account.differ': never
   'settings.account.endFailed': never
   'settings.account.endOne': never
@@ -2208,6 +2210,7 @@ export interface MessageParams {
   'settings.account.removeData.otherAccount': never
   'settings.account.removeData.removing': never
   'settings.account.removeData.review': never
+  'settings.account.removeData.sharedIntro': never
   'settings.account.removeData.unknown': never
   'settings.account.retry': never
   'settings.account.sessionGone': never
@@ -2862,6 +2865,8 @@ export interface MessageParams {
   'signIn.throttled': never
   'signIn.throttledWait': { count: number }
   'signIn.title': never
+  'signIn.trustedDevice': never
+  'signIn.trustedDeviceHelp': never
   'signIn.unreachable': never
   'signIn.useCode': never
   'signIn.usePasskey': never

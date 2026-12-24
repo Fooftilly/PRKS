@@ -12,8 +12,9 @@
  *   - 200 with an instance, a Library and a user: that scope. It is also
  *     recorded as the browser's last confirmed scope (ids only, no secrets).
  *   - The server unreachable (network error, 502, 503, 504): the last
- *     confirmed scope, if one is recorded, so an offline reload still opens
- *     that account's data. Nothing else.
+ *     confirmed scope, if one is recorded and this browser is a trusted
+ *     device for it, so an offline reload still opens that account's data.
+ *     Nothing else.
  *   - Any other answer (401, 403, 404, a malformed body): no scope, and the
  *     record is forgotten. A server without accounts, a signed-out browser or
  *     an unknown answer never opens any store.
@@ -38,6 +39,18 @@
  * A retired scope's stores close and refuse to open, sync stops for good, and
  * nothing is deleted unless the sign-out asked for removal
  * (`signOut({ removeData: true })`). A reload binds whoever is signed in then.
+ *
+ * Device trust (#1784). Each account that signs in here is recorded as a
+ * trusted or a shared device (`device:<scope key>` in the record's database;
+ * no record is shared). The sign-in dialog records the choice for the
+ * account it signed in (`confirmSession`); loopback-owner mode has no sign-in
+ * and is trusted. On a shared device:
+ *   - an offline start opens nothing (above);
+ *   - the caller of `signOut()` asks for `{ removeData: true }`;
+ *   - a start that finds nobody signed in removes the caches and layouts of
+ *     every shared account (`removeScopeStores` with `keepDurable`): its
+ *     session ended without a sign-out. The operation queue and recovery
+ *     drafts stay, unsent, for that account's next sign-in.
  *
  * Library content. A confirmed session answer (at start, or a later
  * same-scope `verify()`) also names which runtime
@@ -89,6 +102,9 @@
     // An explicit sign-out of one scope, so a page that missed the broadcast
     // still retires (instead of holding as for an expired session).
     const LOGOUT_KEY = 'logged_out';
+    // `device:<scope key>`: whether this browser keeps that account's data (a trusted device). No record is a
+    // shared device.
+    const DEVICE_PREFIX = 'device:';
     const SESSION_TIMEOUT_MS = 10000;
     const LIFECYCLE_MIN_INTERVAL_MS = 2000;
     const LIFECYCLE_POLL_MS = 60000;
@@ -260,7 +276,11 @@
         const recovery = root.prksEditorRecovery;
         return {
             recovery: recovery && typeof recovery.storedNames === 'function'
-                ? { names: recovery.storedNames, settle: typeof recovery.retirement === 'function' ? recovery.retirement : null }
+                ? {
+                    names: recovery.storedNames,
+                    settle: typeof recovery.retirement === 'function' ? recovery.retirement : null,
+                    durable: true,
+                }
                 : null,
             workspaces: typeof root.prksWorkspaceStoredNames === 'function' ? { names: root.prksWorkspaceStoredNames } : null,
         };
@@ -341,6 +361,8 @@
      * opens them again. Resolves `{ removed, kept }`: `kept` names what the browser may still hold. An owner
      * missing from the page, or whose writers did not stop, keeps its stores and is named in `kept`; so is
      * a refused storage or a failed call. A removal is never reported complete while it skipped data.
+     * With `env.keepDurable`, the stores that hold unsent work (the operation queue and every `durable`
+     * owner's) are left alone and are not named in `kept`: only the caches and layouts go.
      */
     function removeScopeStores(key, env) {
         const e = env || {};
@@ -351,11 +373,16 @@
         const cachesApi = option('caches', function () { return rootApi('caches'); });
         const local = option('localStorage', function () { return rootApi('localStorage'); });
         const session = option('sessionStorage', function () { return rootApi('sessionStorage'); });
-        const owners = e.owners || defaultStoreOwners();
+        const allOwners = e.owners || defaultStoreOwners();
         const kept = [];
-        const databases = [STORE_BASES.local + ':' + key, STORE_BASES.offline + ':' + key];
+        const databases = (e.keepDurable ? [] : [STORE_BASES.local + ':' + key]).concat([STORE_BASES.offline + ':' + key]);
         const keys = [];
         const prefixes = [];
+        const owners = {};
+        Object.keys(allOwners).forEach(function (name) {
+            const owner = allOwners[name];
+            if (!(e.keepDurable && owner && owner.durable)) owners[name] = owner;
+        });
         const ownerNames = Object.keys(owners);
         return Promise.all(ownerNames.map(function (owner) {
             return settledOwner(owners[owner], key);
@@ -543,6 +570,55 @@
                     };
                 });
             },
+            setDevice: function (key, trusted) {
+                return withStore('readwrite', function (store) {
+                    store.put({ key: DEVICE_PREFIX + key, scopeKey: key, trusted: trusted === true });
+                });
+            },
+            /** True only when scope `key` was recorded as a trusted device. */
+            trusted: function (key) {
+                return withStore('readonly', function (store, done) {
+                    const get = store.get(DEVICE_PREFIX + key);
+                    get.onsuccess = function () { done(!!get.result && get.result.trusted === true); };
+                });
+            },
+            /**
+             * Like `trusted`, but records a shared device for an account with no choice recorded, so the
+             * cleanup at a later signed-out start finds it.
+             */
+            trustOrShared: function (key) {
+                return withStore('readwrite', function (store, done) {
+                    const get = store.get(DEVICE_PREFIX + key);
+                    get.onsuccess = function () {
+                        if (!get.result) store.put({ key: DEVICE_PREFIX + key, scopeKey: key, trusted: false });
+                        done(!!get.result && get.result.trusted === true);
+                    };
+                });
+            },
+            /** Accounts with no choice recorded are not listed: `trustOrShared` records one at each confirmed start. */
+            sharedScopes: function () {
+                return withStore('readonly', function (store, done) {
+                    const all = store.getAll();
+                    all.onsuccess = function () {
+                        done((all.result || []).filter(function (row) {
+                            return row && typeof row.key === 'string' && row.key.indexOf(DEVICE_PREFIX) === 0
+                                && row.trusted !== true && validKey(row.scopeKey);
+                        }).map(function (row) { return row.scopeKey; }));
+                    };
+                });
+            },
+            dropDevice: function (key) {
+                return withStore('readwrite', function (store) { store.delete(DEVICE_PREFIX + key); });
+            },
+            /** Drops the record only while it still says shared: a sign-in meanwhile may have recorded trust. */
+            dropShared: function (key) {
+                return withStore('readwrite', function (store) {
+                    const get = store.get(DEVICE_PREFIX + key);
+                    get.onsuccess = function () {
+                        if (get.result && get.result.trusted !== true) store.delete(DEVICE_PREFIX + key);
+                    };
+                });
+            },
             loggedOut: function (scope) {
                 return withStore('readonly', function (store, done) {
                     const get = store.get(LOGOUT_KEY);
@@ -585,6 +661,7 @@
         let libraryContent = null;
         // 'session' or 'loopback-owner' from a confirmed answer; null when not known.
         let authMode = null;
+        let trustedDevice = false;
         let latestEpoch = null;
         let retired = false;
         let retiredReason = null;
@@ -698,13 +775,30 @@
             if (resolving) return resolving;
             resolving = readSession().then(function (answer) {
                 signedOutAtStart = answer.kind === 'none' && answer.signedOut === true;
-                if (answer.kind === 'session') return answer;
-                if (answer.kind === 'unreachable') {
-                    return pointer.read().catch(function () { return null; });
+                if (answer.kind === 'session') {
+                    // Loopback-owner mode has no sign-in and no sign-out: its one owner's browser is trusted.
+                    const owner = answer.authMode === 'loopback-owner';
+                    const known = owner
+                        ? pointer.setDevice(answer.scope.key, true).then(function () { return true; })
+                        : pointer.trustOrShared(answer.scope.key);
+                    return known.catch(function () { return owner; }).then(function (trusted) {
+                        return Object.assign({ trusted: trusted }, answer);
+                    });
                 }
+                if (answer.kind === 'unreachable') {
+                    // Only a trusted device opens an account's data without the server confirming the session.
+                    return pointer.read().then(function (found) {
+                        if (!found) return null;
+                        return pointer.trusted(found.scope.key).then(function (trusted) {
+                            return trusted ? Object.assign({ trusted: true }, found) : null;
+                        });
+                    }).catch(function () { return null; });
+                }
+                if (signedOutAtStart) cleanSharedScopes();
                 return null;
             }).then(function (found) {
                 bound = found ? found.scope : null;
+                trustedDevice = !!bound && found.trusted === true;
                 pageEpoch = bound ? found.epoch : null;
                 // Only a confirmed answer names the content; a recorded scope does not.
                 libraryContent = bound && found.content ? found.content : null;
@@ -714,6 +808,23 @@
                 return bound;
             });
             return resolving;
+        }
+
+        /**
+         * Nobody is signed in: the session of every account that signed in here on a shared device ended,
+         * so their caches and layouts go. The operation queue and recovery drafts stay, unsent, until that
+         * account signs in again. A scope keeps its record until everything of that kind is gone, so the
+         * next start tries again.
+         */
+        function cleanSharedScopes() {
+            pointer.sharedScopes().then(function (keys) {
+                return Promise.all(keys.map(function (key) {
+                    const env = Object.assign({ indexedDB: idbFactory }, options.removal, { keepDurable: true });
+                    return removeScopeStores(key, env).then(function (removal) {
+                        if (removal.removed) return pointer.dropShared(key);
+                    });
+                }));
+            }).catch(function () { /* the next start tries again */ });
         }
 
         /**
@@ -828,7 +939,10 @@
                         retire('logged_out');
                         if (!removeData) return;
                         return removeScopeStores(scope.key, Object.assign({ indexedDB: idbFactory }, options.removal)).then(function (removal) {
-                            return { removal: removal };
+                            if (!removal.removed) return { removal: removal };
+                            return pointer.dropDevice(scope.key).catch(function () {}).then(function () {
+                                return { removal: removal };
+                            });
                         });
                     });
                 });
@@ -836,7 +950,8 @@
         }
 
         /**
-         * Password sign-in (`POST /api/login`). Resolves `{ ok: false, step:
+         * Password sign-in (`POST /api/login`). Resolves `{ ok: true, body }`
+         * with the server's answer once signed in, `{ ok: false, step:
          * 'passkey', options }` when the password is right and the server asks
          * for a passkey (sign-in.js finishes it), or `{ ok: false, error,
          * status, retryAfter }` (`error` is the server's code, or
@@ -859,7 +974,7 @@
                         if (body && body.signed_in === false && body.passkey) {
                             return { ok: false, step: 'passkey', options: body.passkey };
                         }
-                        return { ok: true };
+                        return { ok: true, body: body };
                     }, function () { return { ok: false, error: 'refused', status: response.status, retryAfter: null }; });
                 }
                 if (!response || UNREACHABLE_STATUSES.indexOf(response.status) !== -1) {
@@ -922,10 +1037,19 @@
         /**
          * One session read, recorded, for a page about to reload after a
          * sign-in: the reload then names its stores for the account that
-         * signed in (`prksLastConfirmedScopeKey()`). Never rejects.
+         * signed in (`prksLastConfirmedScopeKey()`). `choice.signedIn` is
+         * the sign-in answer's body; `choice.trusted` is recorded only for the
+         * account it names, and only when the session read names the same
+         * one (another tab can sign in meanwhile). Anything else records
+         * nothing, so the account counts as shared. Never rejects.
          */
-        function confirmSession() {
-            return readSession().then(function () {}, function () {});
+        function confirmSession(choice) {
+            const trusted = !!choice && choice.trusted === true;
+            const signedIn = choice ? scopeFromSession(choice.signedIn) : null;
+            return readSession().then(function (answer) {
+                if (!answer || answer.kind !== 'session' || !signedIn || answer.scope.key !== signedIn.key) return;
+                return pointer.setDevice(answer.scope.key, trusted);
+            }).then(function () {}, function () {});
         }
 
         return {
@@ -940,6 +1064,18 @@
             current: function () { return retired ? null : bound; },
             pageEpoch: function () { return retired ? null : pageEpoch; },
             libraryContent: function () { return retired ? null : libraryContent; },
+            /**
+             * Resolves true when this browser keeps the bound account's data after sign-out and opens it
+             * without a connection (a trusted device), false on a shared device, null without a bound scope.
+             * It reads the record again: a sign-in in another tab can change it after this page started.
+             */
+            trustedDevice: function () {
+                if (!bound || retired) return Promise.resolve(null);
+                const key = bound.key;
+                return pointer.trusted(key).catch(function () { return trustedDevice; }).then(function (trusted) {
+                    return bound && !retired && bound.key === key ? trusted : null;
+                });
+            },
             /** 'session' (password sign-in, so sign-out applies), 'loopback-owner', or null when not known. */
             authMode: function () { return retired ? null : authMode; },
             latestEpoch: function () { return retired ? null : latestEpoch; },

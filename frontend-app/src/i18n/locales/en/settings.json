@@ -353,8 +353,13 @@
     "sessionsSignedOut": "You are signed out. Sign in again.",
     "endFailed": "PRKS could not sign the session out. Try again.",
     "sessionsPassword": "Current password",
+    "device": {
+      "trusted": "This browser is a trusted device for your account. It keeps the account's offline copy after you sign out and opens it without a connection.",
+      "shared": "This browser is a shared device. Signing out removes this account's data from it, and the Library opens here only while PRKS answers. To change this, sign out and sign in again with Trusted device on or off."
+    },
     "removeData": {
       "action": "Sign out and remove this account's data",
+      "sharedIntro": "This is a shared device: signing out removes this account's offline copy, cached PDFs, saved layouts and recovery copies of unsaved text from this browser.",
       "checking": "Checking this browser…",
       "intro": "This signs out and removes this account's offline copy, cached PDFs, saved layouts and recovery copies of unsaved text from this browser.",
       "changes_one": "{{count}} change was not sent to the server yet.",

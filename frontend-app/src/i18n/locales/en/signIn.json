@@ -3,6 +3,8 @@
   "login": "Login",
   "password": "Password",
   "submit": "Sign in",
+  "trustedDevice": "Trusted device",
+  "trustedDeviceHelp": "Keep this account's offline copy here after you sign out, and open it without a connection. Leave this off on a shared or public computer: signing out then removes the account's data from this browser.",
   "busy": "Signing in…",
   "throttledWait_one": "Too many sign-in attempts. Try again in {{count}} second.",
   "throttledWait_other": "Too many sign-in attempts. Try again in {{count}} seconds.",

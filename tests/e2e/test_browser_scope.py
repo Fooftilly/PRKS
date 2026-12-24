@@ -176,13 +176,16 @@ class BrowserScopeTests(unittest.TestCase):
         self.work_id = self.server.ids["work_a"]
         self.context = _BROWSER.new_context(viewport={"width": 1400, "height": 900}, service_workers="block")
         self.addCleanup(self.context.close)
+        self.trust_next_page = False
 
     # --- helpers -------------------------------------------------------------
 
-    def sign_in(self, login):
+    def sign_in(self, login, trusted=True):
+        """Signs in through the API. ``trusted``: the next page records the choice the sign-in dialog offers."""
         response = sign_in(self.context.request, self.server.origin, self.server.library, login)
         self.assertEqual(response.status, 200, response.text())
         self.assertTrue(response.json()["signed_in"])
+        self.trust_next_page = trusted
 
     def expire_session(self):
         """The session ends without this browser signing out (as on expiry)."""
@@ -194,6 +197,16 @@ class BrowserScopeTests(unittest.TestCase):
         if before_load:
             before_load(page)
         page.goto(self.server.origin + "/" + route, wait_until="domcontentloaded")
+        if self.trust_next_page:
+            self.trust_next_page = False
+            page.wait_for_function("() => !!window.prksBrowserScope")
+            page.evaluate(
+                """async () => {
+                    const response = await fetch('/api/session', { credentials: 'same-origin' });
+                    await prksBrowserScope.confirmSession({ trusted: true, signedIn: await response.json() });
+                }"""
+            )
+            page.reload(wait_until="domcontentloaded")
         # A page that restored another account's layout reloads once.
         page.wait_for_function("() => window.__prksWorkspaceScopeSettled === true")
         if route == "#/folders":
@@ -1144,6 +1157,7 @@ class BrowserScopeTests(unittest.TestCase):
             ".filter((el) => !el.id.startsWith('prks-sign-in')).every((el) => el.inert)"))
         page.keyboard.press("Escape")
         self.assertTrue(dialog.is_visible(), "Escape must not close the sign-in dialog")
+        self.assertFalse(page.is_checked("#prks-sign-in-trusted"), "a device is shared unless the person says otherwise")
 
         page.fill("#prks-sign-in-login", OWNER_LOGIN)
         page.fill("#prks-sign-in-password", "not the password")
@@ -1211,6 +1225,82 @@ class BrowserScopeTests(unittest.TestCase):
         owner = page.evaluate("async () => { const s = await prksBrowserScope.resolve(); return s && s.userId; }")
         self.assertTrue(owner)
         self.assertFalse(page.evaluate("() => prksBrowserScope.needsSignIn()"))
+        self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), False)
+
+    def test_a_sign_in_on_a_trusted_device_records_the_choice(self):
+        page = self.context.new_page()
+        PageCollector(page, self.server.origin)
+        library = self.server.library
+        assert library is not None
+        add_virtual_authenticator(page, library.passkeys[OWNER_LOGIN])
+        page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        page.locator("#prks-sign-in").wait_for(state="visible")
+        page.fill("#prks-sign-in-login", OWNER_LOGIN)
+        page.fill("#prks-sign-in-password", PASSWORD)
+        page.check("#prks-sign-in-trusted")
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.click("#prks-sign-in button[type=submit]")
+        page.wait_for_selector(".prks-folder-library")
+        self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), True)
+        page.locator("button.settings-btn").click()
+        page.wait_for_selector("#settings-modal:not(.hidden)")
+        page.locator("#prks-settings-tab-account").click()
+        self.assertEqual(page.locator("[data-device-trust]").get_attribute("data-trust"), "trusted")
+        self.assertTrue(page.locator("#prks-account-sign-out").is_visible())
+
+    def test_a_shared_device_signs_out_by_removing_the_accounts_data(self):
+        """#1784: unsent work is shown first; nothing is signed out until the person confirms."""
+        self.sign_in(OWNER_LOGIN, trusted=False)
+        page = self.open_page()
+        self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), False)
+        key = self.seed_account_data(page)
+
+        page.locator("#prks-sign-out-btn").click()
+        ask = page.locator("#prks-account-remove-data-ask")
+        ask.wait_for(state="visible")
+        self.assertTrue(page.locator("#settings-modal").is_visible())
+        self.assertIn("This is a shared device", ask.inner_text())
+        self.assertEqual(page.locator("[data-remove-data-changes]").inner_text(),
+                         "1 change was not sent to the server yet.")
+        self.assertEqual(page.locator("[data-device-trust]").get_attribute("data-trust"), "shared")
+        self.assertEqual(page.locator("#prks-account-sign-out").count(), 0, "a shared device has no sign-out that keeps data")
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 200, "nothing is signed out before the person confirms")
+
+        page.locator("#prks-account-remove-data-confirm").click()
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
+        self.assertEqual(self.held_names(page, key), {"databases": [], "caches": [], "keys": []},
+                         "the account's data must be gone from this shared device")
+
+    def test_a_shared_device_whose_session_ended_keeps_only_the_unsent_work(self):
+        self.sign_in(OWNER_LOGIN, trusted=False)
+        page = self.open_page()
+        key = self.seed_account_data(page)
+        op_ids = [r["op_id"] for r in page.evaluate(_OPS)]
+        page.close()
+
+        # The next person finds nobody signed in.
+        self.expire_session()
+        page = self.context.new_page()
+        PageCollector(page, self.server.origin)
+        page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        page.locator("#prks-sign-in").wait_for(state="visible")
+        wait_for_async(
+            page,
+            """async (key) => !(await indexedDB.databases()).some((d) => d.name === 'prks-offline-v3:' + key)
+                && !(await caches.keys()).some((name) => name.includes(key))""",
+            arg=key,
+            message="the shared account's caches stayed after its session ended",
+        )
+        held = self.held_names(page, key)
+        self.assertEqual(held["databases"], sorted(["prks-editor-recovery-v2:" + key, "prks-local-v2:" + key]), held)
+        self.assertFalse([name for name in held["keys"] if "workspace" in name], held)
+        page.close()
+
+        # The same account signing in again still has its unsent change.
+        self.sign_in(OWNER_LOGIN, trusted=False)
+        page = self.open_page(before_load=self.hold_sync)
+        self.assertEqual([r["op_id"] for r in page.evaluate(_OPS)], op_ids)
 
     def test_without_a_session_recovery_stores_nothing(self):
         page = self.context.new_page()

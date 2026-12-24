@@ -196,6 +196,7 @@ export async function dismissAccountNotices(shown: readonly AccountNotice[]): Pr
 export interface BrowserScopeSignOut {
   signOut?: (options?: { removeData?: boolean }) => Promise<unknown>
   authMode?: () => string | null
+  trustedDevice?: () => Promise<boolean | null>
   resolve?: () => Promise<unknown>
   subscribe?: (listener: (event: { type?: string }) => void) => () => void
 }
@@ -214,6 +215,27 @@ export async function canSignOut(): Promise<boolean> {
     return false
   }
   return scope.authMode() === 'session'
+}
+
+/**
+ * 'trusted' when this browser keeps the account's data after sign-out, 'shared' when signing out must
+ * remove it (#1784), null while the page has no account.
+ */
+export async function deviceTrust(): Promise<'trusted' | 'shared' | null> {
+  const scope = browserScope()
+  if (!scope?.resolve || !scope.trustedDevice) return null
+  try {
+    await scope.resolve()
+  } catch {
+    return null
+  }
+  let trusted: boolean | null
+  try {
+    trusted = await scope.trustedDevice()
+  } catch {
+    return null
+  }
+  return trusted === true ? 'trusted' : trusted === false ? 'shared' : null
 }
 
 /** Calls `listener` when the page later learns its sign-in mode, as after an offline start. */
