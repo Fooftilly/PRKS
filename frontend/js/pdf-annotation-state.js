@@ -76,7 +76,8 @@
         if (!id) return null;
         const geometry = {};
         Object.keys(item).forEach(function (key) {
-            if (STRIP.has(key)) return;
+            // Geometry keys are member text; `__proto__` would replace this object's prototype.
+            if (STRIP.has(key) || key === '__proto__') return;
             geometry[key] = item[key];
         });
         return {

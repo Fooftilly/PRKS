@@ -1,4 +1,4 @@
-"""Note links that look up a Work title or a concept name never read an inherited object property (ASVS 15.3.6)."""
+"""Maps keyed by member text never read or replace an object prototype (ASVS 15.3.6)."""
 
 import json
 import os
@@ -8,8 +8,10 @@ import unittest
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _WORKS = os.path.join(_PROJECT_DIR, "frontend", "js", "components", "works.js")
 _RESEARCH_LINKS = os.path.join(_PROJECT_DIR, "frontend", "js", "research-links.js")
+_PDF_ANNOTATION_STATE = os.path.join(_PROJECT_DIR, "frontend", "js", "pdf-annotation-state.js")
 
-_INHERITED = ("constructor", "toString", "__proto__", "hasOwnProperty", "valueOf")
+# Lookups fold case, so only lowercase inherited names can collide.
+_INHERITED = ("constructor", "__proto__", "__definegetter__")
 
 
 def _node(script: str) -> str:
@@ -91,6 +93,31 @@ class ConceptNameKeyTests(unittest.TestCase):
             with self.subTest(name=name):
                 html = self.render([{"id": "c1", "name": "Other"}], f"[[concept:{name}]]")
                 self.assertNotIn("<a ", html)
+
+    def test_concept_and_argument_lookups_are_maps(self) -> None:
+        # The link tests above also pass with a plain object, because a concept link needs an `.id`.
+        with open(_RESEARCH_LINKS, encoding="utf-8") as handle:
+            src = handle.read()
+        start = src.index("function replaceResearchRefs(")
+        body = src[start:src.index("parseResearchMarkup(plainText)", start)]
+        self.assertIn("const concepts = new Map();", body)
+        self.assertIn("const argumentsMap = new Map();", body)
+
+
+class AnnotationGeometryKeyTests(unittest.TestCase):
+    def test_a_stored_proto_key_does_not_change_the_geometry_prototype(self) -> None:
+        script = "\n".join([
+            "const vm = require('vm');",
+            "const sandbox = { module: { exports: {} }, exports: {}, prksSyncReconcile: {} };",
+            "sandbox.window = sandbox;",
+            "vm.createContext(sandbox);",
+            f"vm.runInContext(require('fs').readFileSync({json.dumps(_PDF_ANNOTATION_STATE)}, 'utf8'), sandbox);",
+            "const row = JSON.parse('{\"id\": \"a1\", \"type\": 9, \"__proto__\": {\"rect\": 1}, \"opacity\": 1}');",
+            "const n = sandbox.prksNormalizePdfAnnotation(row);",
+            "process.stdout.write(JSON.stringify([Object.getPrototypeOf(n.geometry) === vm.runInContext('Object.prototype', sandbox),",
+            "  'rect' in n.geometry, Object.keys(n.geometry)]));",
+        ])
+        self.assertEqual(json.loads(_node(script)), [True, False, ["opacity"]])
 
 
 if __name__ == "__main__":

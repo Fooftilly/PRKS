@@ -429,6 +429,19 @@ async function aReplacedProjectionKeepsItsDeletionSeeds() {
     assert.deepEqual(requiredStats, ackStats);
 }
 
+async function aReplacedProjectionKeepsADeletionSeedNamedLikeAPrototypeKey() {
+    const viewer = gatedViewer([highlight('a', 'A0', 600), highlight('__proto__', 'Stale', 700)], 'a');
+    const first = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
+    const required = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)],
+        { knownAbsent: JSON.parse('{"__proto__": 3}') });
+    const ack = globalThis.prksReconcileViewerAnnotations(viewer, [highlight('a', 'A1', 600)]);
+    await viewer.release(first);
+    await first;
+    const [requiredStats] = await Promise.all([required, ack]);
+    assert.deepEqual(contentsOf(viewer), { a: 'A1' });
+    assert.equal(requiredStats.deleted, 1);
+}
+
 async function anAckReplacingAHoldingRestoreKeepsTheHold() {
     // The restore holds `b`: its edit waits behind the durable write of `a`. The ACK that replaces
     // the restore before it starts names no hold, and was submitted after the edit.
@@ -609,6 +622,7 @@ async function aViewerDestroyedBeforeItsLoadIsNotProjected() {
     await aUserEditMadeWhileAProjectionWaitsIsNotDeleted();
     await aUserEditMadeWhileAnEarlierDeleteWaitsIsNotDeleted();
     await aReplacedProjectionKeepsItsDeletionSeeds();
+    await aReplacedProjectionKeepsADeletionSeedNamedLikeAPrototypeKey();
     await anAckReplacingAHoldingRestoreKeepsTheHold();
     await aHeldEditIsNeitherWrittenNorDeleted();
     await aLinkWithASeededIdIsNotDeleted();

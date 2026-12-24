@@ -168,9 +168,9 @@ its own tests, and names it in this table.
   parses (`custom_citation_styles.check_style`), and MUST NOT resolve an
   external entity.
 - JavaScript MUST compare with `===` and `!==`; `== null` is the one loose
-  comparison allowed. A lookup table keyed by user text (a title, a name, an
-  alias, a tag) MUST be a `Map` or an `Object.create(null)` object, read by
-  own key. Code MUST NOT merge an outside object deeply into another, and
+  comparison allowed. A lookup table keyed by member text (a title, a name,
+  an alias, a tag, a client-made id) MUST be a `Map` or an
+  `Object.create(null)` object, read by own key. Code MUST NOT merge an outside object deeply into another, and
   MUST NOT change a built-in prototype. ESLint enforces `eqeqeq`,
   `no-proto`, `no-extend-native` and `no-prototype-builtins` in both trees.
 - Text MUST be escaped for its output context. HTML from user content MUST
