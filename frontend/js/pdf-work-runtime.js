@@ -705,7 +705,9 @@
                 }
             }
             if (!text) text = item.contents || item.content || item.comment || 'Annotation ' + (idx + 1);
-            return String(text).replace(/\s+/g, ' ').trim().slice(0, 48);
+            // The cut can split a pair, and PRKS refuses a note that holds a lone surrogate.
+            return String(text).replace(/\s+/g, ' ').trim().slice(0, 48)
+                .replace(/\p{Surrogate}$/u, '').replace(/\p{Surrogate}/gu, '\ufffd');
         }
 
         function pdfAnnotationHint(item, idx) {
