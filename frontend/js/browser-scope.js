@@ -36,6 +36,10 @@
  *                    retired.
  *   - 'unreachable'  the server did not answer.
  *   - 'unbound'      this page has no scope at all; only a reload binds one.
+ *   - 'reachable'    this page bound nothing because its first session read
+ *                    found the server unreachable, and the server answers
+ *                    now. The page emits `{ type: 'reachable' }` and reloads
+ *                    once, so the reload binds whoever is signed in.
  * A retired scope's stores close and refuse to open, sync stops for good, and
  * nothing is deleted unless the sign-out asked for removal
  * (`signOut({ removeData: true })`). A reload binds whoever is signed in then.
@@ -114,6 +118,9 @@
     const SESSION_TIMEOUT_MS = 10000;
     const LIFECYCLE_MIN_INTERVAL_MS = 2000;
     const LIFECYCLE_POLL_MS = 60000;
+    // A page that bound nothing because the server did not answer at start asks again this often, as a
+    // 502 or a server restart fires no `online` event.
+    const RECONNECT_POLL_MS = 5000;
     const CHANNEL_NAME = 'prks-browser-scope';
     const MIRROR_KEY = 'prks.scope.v1';
     const BIND_MESSAGE = 'prks-scope-bind';
@@ -695,6 +702,8 @@
         let bound = null;
         // The page's first session read answered 401: nobody is signed in.
         let signedOutAtStart = false;
+        // The page's first session read found the server unreachable and bound nothing.
+        let awaitingServer = false;
         // The epoch this page bound with, and the highest seen since.
         let pageEpoch = null;
         let libraryContent = null;
@@ -813,7 +822,9 @@
         /** The page's scope, or null. Resolved once per page. */
         function resolve() {
             if (resolving) return resolving;
+            let startKind = null;
             resolving = readSession().then(function (answer) {
+                startKind = answer.kind;
                 signedOutAtStart = answer.kind === 'none' && answer.signedOut === true;
                 if (answer.kind === 'session') {
                     // Loopback-owner mode has no sign-in and no sign-out: its one owner's browser is trusted.
@@ -840,6 +851,7 @@
                 return null;
             }).then(function (found) {
                 bound = found ? found.scope : null;
+                awaitingServer = !bound && (startKind === 'unreachable' || startKind === 'superseded');
                 trustedDevice = !!bound && found.trusted === true;
                 pageEpoch = bound ? found.epoch : null;
                 // Only a confirmed answer names the content; a recorded scope does not.
@@ -900,7 +912,14 @@
         function verify() {
             return resolve().then(function (scope) {
                 if (retired) return retiredReason;
-                if (!scope) return 'unbound';
+                if (!scope && !awaitingServer) return 'unbound';
+                if (!scope) return readSession().then(function (answer) {
+                    if (retired || !awaitingServer) return retired ? retiredReason : 'unbound';
+                    if (answer.kind === 'unreachable' || answer.kind === 'superseded') return 'unbound';
+                    awaitingServer = false;
+                    emit({ type: 'reachable' });
+                    return 'reachable';
+                });
                 return readSession().then(function (answer) {
                     if (retired) return retiredReason;
                     // No answer that outranks every other read: try again later.
@@ -1131,6 +1150,8 @@
             latestEpoch: function () { return retired ? null : latestEpoch; },
             noteEpoch: noteEpoch,
             isRetired: function () { return retired; },
+            /** True while the page bound nothing because the server did not answer its first session read. */
+            awaitingServer: function () { return awaitingServer && !retired; },
             retiredReason: function () { return retiredReason; },
             subscribe: function (fn) {
                 listeners.add(fn);
@@ -1141,13 +1162,15 @@
 
     /**
      * Re-verifies `scope` on the page's lifecycle: visible again, focus,
-     * online, page show, and every `pollMs` while visible. Calls closer than
+     * online, page show, and every `pollMs` while visible (every
+     * `reconnectMs` while the scope awaits the server). Calls closer than
      * `minIntervalMs` collapse into one. Returns a detach function.
      */
     function watchLifecycle(scope, win, doc, timing) {
         const t = timing || {};
         const minInterval = t.minIntervalMs >= 0 ? t.minIntervalMs : LIFECYCLE_MIN_INTERVAL_MS;
         const pollMs = t.pollMs > 0 ? t.pollMs : LIFECYCLE_POLL_MS;
+        const reconnectMs = t.reconnectMs > 0 ? t.reconnectMs : RECONNECT_POLL_MS;
         const now = t.now || Date.now;
         let last = -Infinity;
         function visible() {
@@ -1164,8 +1187,11 @@
         winEvents.forEach(function (name) { if (win && win.addEventListener) win.addEventListener(name, check); });
         if (doc && doc.addEventListener) doc.addEventListener('visibilitychange', check);
         const poll = setInterval(check, pollMs);
+        const reconnect = setInterval(function () { if (scope.awaitingServer && scope.awaitingServer()) check(); },
+            reconnectMs);
         return function detach() {
             clearInterval(poll);
+            clearInterval(reconnect);
             winEvents.forEach(function (name) { if (win && win.removeEventListener) win.removeEventListener(name, check); });
             if (doc && doc.removeEventListener) doc.removeEventListener('visibilitychange', check);
         };
@@ -1211,6 +1237,9 @@
             // A browser that denies site storage can throw SecurityError here; the page then runs without one.
         }
         root.prksBrowserScope = createPrksBrowserScope({ channel: channel, serviceWorker: serviceWorker });
+        root.prksBrowserScope.subscribe(function (event) {
+            if (event && event.type === 'reachable' && root.location) root.location.reload();
+        });
         watchLifecycle(root.prksBrowserScope, root, root.document);
         // Bind at once, so the service worker knows this page before it asks
         // for a PDF (an unbound page is served no cache).

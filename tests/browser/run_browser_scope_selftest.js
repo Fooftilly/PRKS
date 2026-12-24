@@ -510,6 +510,20 @@ async function testAnnounceAndLifecycle() {
     win.fire('focus');
     record('a detached watcher checks nothing', verifies === 3);
 
+    // A page that awaits the server asks again every `reconnectMs`, which a 502 needs: it fires no event.
+    let awaiting = true;
+    let asked = 0;
+    const waiting = { isRetired: () => false, awaitingServer: () => awaiting, verify: async () => { asked += 1; return 'unbound'; } };
+    const stopWaiting = scopeApi.prksWatchBrowserScopeLifecycle(waiting, target(), null,
+        { minIntervalMs: 0, pollMs: 3600000, reconnectMs: 5 });
+    await new Promise((r) => setTimeout(r, 40));
+    record('a page that awaits the server asks again soon', asked >= 2, String(asked));
+    awaiting = false;
+    asked = 0;
+    await new Promise((r) => setTimeout(r, 40));
+    stopWaiting();
+    record('a bound page keeps the long poll', asked === 0, String(asked));
+
     // An idle page with an empty queue notices another account on focus.
     const idle = scopeApi.createPrksBrowserScope({
         indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([ok(SESSION_A), ok(SESSION_B)]),
@@ -542,6 +556,29 @@ async function testVerify() {
 
     const unbound = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([status(401)]) });
     record('a page without a scope is unbound', (await unbound.verify()) === 'unbound');
+    record('a page that found nobody signed in does not await the server', !unbound.awaitingServer());
+
+    // A shared device opens nothing while the server is away, and reloads once the server answers.
+    const idb = createFakeIndexedDBFactory();
+    await scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([ok(SESSION_A)]) }).resolve();
+    const away = scopeApi.createPrksBrowserScope({
+        indexedDB: idb, fetchImpl: sessionFetch([offline(), status(502), ok(SESSION_A)]),
+    });
+    const awayEvents = [];
+    away.subscribe((event) => awayEvents.push(event.type));
+    record('an unreachable start on a shared device binds nothing and awaits the server',
+        (await away.resolve()) === null && away.awaitingServer());
+    record('it stays unbound while the server does not answer',
+        (await away.verify()) === 'unbound' && away.awaitingServer() && awayEvents.length === 0);
+    record('the first answer asks for one reload',
+        (await away.verify()) === 'reachable' && !away.awaitingServer() && awayEvents.join(',') === 'reachable',
+        awayEvents.join(','));
+    record('after that it is unbound until the reload', (await away.verify()) === 'unbound' && awayEvents.length === 1);
+    const nobody = scopeApi.createPrksBrowserScope({
+        indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([offline(), status(401, { error: 'not_authenticated' })]),
+    });
+    await nobody.resolve();
+    record('a 401 after an unreachable start also asks for the reload', (await nobody.verify()) === 'reachable');
 }
 
 /** A session stub for stores and the runtime. */

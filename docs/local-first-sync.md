@@ -162,7 +162,10 @@ The coordinator names no family: adding one is a registration.
   life of the page, nothing is deleted, and a reload binds whoever is signed
   in. A shared device (the default; the sign-in dialog's **Trusted device**
   box records a trusted one, browser-scope.js "Device trust") opens no
-  account offline. Layouts restore before the session read, so the copy of
+  account offline. A page that opened no account because the server did not
+  answer its first session read asks again on `online`, on focus and every
+  5 seconds, and reloads once when the server answers, so the reload opens
+  whoever is signed in. Layouts restore before the session read, so the copy of
   the last confirmed scope carries the device choice: on a shared device a
   page restores that account's layout only in a tab whose session read
   confirmed the account (sessionStorage), and an offline start in a new tab

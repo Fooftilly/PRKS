@@ -911,8 +911,8 @@ a sign-in that reaches the server.
   sign-out removes every store of the account after it shows the unsent
   work, which the person sends, copies or discards on purpose (never
   silently); a start that finds nobody signed in removes the caches and
-  layouts of every shared account; an offline start opens no account
-  (`browser-scope.js` "Device trust"). The choice is recorded only for the
+  layouts of every shared account; an offline start opens no account, and
+  reloads once the server answers (`browser-scope.js` "Device trust"). The choice is recorded only for the
   account the sign-in answer names, also when the session read after it
   fails. A shared choice whose answer did not arrive is held: the next
   confirmed start records it, and no account opens offline before that.

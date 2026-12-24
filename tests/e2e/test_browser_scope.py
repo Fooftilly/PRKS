@@ -1324,6 +1324,28 @@ class BrowserScopeTests(unittest.TestCase):
         page.wait_for_selector(".prks-folder-library")
         self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), False)
 
+    def test_a_shared_device_that_starts_while_the_server_is_away_opens_the_account_when_it_answers(self):
+        """A shared device opens nothing offline; the page reloads once the server answers, and binds then."""
+        assert self.server.library is not None
+        owner_id = self.server.library.accounts[OWNER_LOGIN]
+        self.sign_in(OWNER_LOGIN, trusted=False)
+        page = self.context.new_page()
+        PageCollector(page, self.server.origin)
+        page.route("**/api/session", lambda route: route.fulfill(status=502, content_type="application/json", body="{}"))
+        page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        page.wait_for_function("() => !!window.prksBrowserScope")
+        wait_for_async(
+            page,
+            "async () => (await prksBrowserScope.resolve()) === null",
+            message="the page opened an account without the server",
+        )
+        # A 502 fires no `online` event: the page asks again by itself.
+        with page.expect_navigation(wait_until="domcontentloaded", timeout=15000):
+            page.unroute("**/api/session")
+        page.wait_for_selector(".prks-folder-library")
+        self.assertEqual(self.scope_user(page), owner_id)
+        self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), False)
+
     def test_a_shared_device_signs_out_by_removing_the_accounts_data(self):
         """#1784: unsent work is shown first; nothing is signed out until the person confirms."""
         self.sign_in(OWNER_LOGIN, trusted=False)
