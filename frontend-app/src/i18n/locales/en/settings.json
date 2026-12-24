@@ -367,7 +367,7 @@
       "drafts_one": "{{count}} recovery copy of unsaved text is kept in this browser.",
       "drafts_other": "{{count}} recovery copies of unsaved text are kept in this browser.",
       "unknown": "PRKS could not check this browser for changes that were not sent.",
-      "deletes": "Removing the data deletes them. To keep them, review them in Diagnostics first: copy or download each one.",
+      "deletes": "Removing the data deletes them. To keep them, review them in Diagnostics first: copy or download each one. A recovery copy that is open in an editor: copy its text from that editor.",
       "review": "Review in Diagnostics",
       "confirm": "Remove data and sign out",
       "confirmUnsent": "Delete unsent work and sign out",
