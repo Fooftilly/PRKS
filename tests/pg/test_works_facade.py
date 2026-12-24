@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -479,14 +480,17 @@ class AnswerTests(WorksAnswerTestCase):
                 "asset_count": 1, "file_size_bytes": None, "file_path": ""})
 
     def test_a_contradictory_source_is_refused(self) -> None:
-        for fields in (
-            {"source_kind": "web"},
-            {"source_kind": "video", "source_url": "https://example.org/not-a-video"},
-            {"source_kind": "video", "source_url": _VIDEO, "provider_id": "other"},
-            {"provider": "youtube"},
+        for fields, message in (
+            ({"source_kind": "web"}, "web is not a source kind"),
+            ({"source_kind": "video", "source_url": "https://example.org/not-a-video"},
+             "a video Work needs a supported video URL"),
+            ({"source_url": _VIDEO, "provider": "vimeo"}, "provider vimeo contradicts the source URL, which is youtube"),
+            ({"source_kind": "video", "source_url": _VIDEO, "provider_id": "other"},
+             "provider_id does not identify the video this source URL names"),
+            ({"provider": "youtube"}, "provider and provider_id belong to a video source"),
         ):
             with self.subTest(fields=fields):
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, "^" + re.escape(message)):
                     works_fixtures.add_work(self.db, self.ctx, self.storage, "Refused", **fields)
         self.assertEqual(work_commands.catalog(self.db, self.ctx), [])
 

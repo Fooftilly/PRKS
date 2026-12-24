@@ -113,6 +113,14 @@ class ParseTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, rules.INVALID)
 
 
+    def test_a_range_starts_on_a_page_of_the_pdf_and_no_two_share_a_page(self) -> None:
+        for value, message in (([self.one(page_index=10)], "A range starts on a page of the PDF."),
+                               ([self.one(), self.one(style="roman_lower")], "Two ranges start on the same page.")):
+            with self.subTest(message), self.assertRaises(PageLabelsRefused) as caught:
+                rules.parse(value, 10)
+            self.assertEqual(str(caught.exception), message)
+
+
 class PdfFormTests(unittest.TestCase):
     def test_a_mapping_that_starts_late_gets_a_blank_first_range(self) -> None:
         self.assertEqual(rules.pdf_form((Range(3, "decimal"),)), (Range(0, "none"), Range(3, "decimal")))

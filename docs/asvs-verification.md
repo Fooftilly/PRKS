@@ -124,8 +124,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 48 | 99 | 40 | 187 |
-| Partial | 7 | 20 | 23 | 50 |
+| Verified | 48 | 100 | 40 | 188 |
+| Partial | 7 | 19 | 23 | 49 |
 | Missing | 1 | 1 | 8 | 10 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 1 | 0 | 3 | 4 |
@@ -134,7 +134,7 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 33 rows verified by review only, with no test (7 at
 L1, 16 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-147 are verified (83%). Of the 74
+148 are verified (83%). Of the 74
 applicable Level 3 rows, 40 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -203,7 +203,7 @@ conditions start Remaining with their disposition (§1.3).
 | Id | L | Status | Evidence | Remaining | Owner |
 | --- | --- | --- | --- | --- | --- |
 | 2.1.1 | 1 | Verified | Typed contracts in `backend/api_contract/`, published as `docs/api/openapi.json`; family rules in `*_rules.py` | | |
-| 2.1.2 | 2 | Partial | Cross-field rules live in `*_rules.py` docstrings and `docs/postgresql-architecture.md` | No index of combined-field rules; add one to the API contract docs | #1780 |
+| 2.1.2 | 2 | Verified | `docs/api-contract-boundary.md` "Combined-field rules" defines the rules that relate two or more input values, with the refusal, the function that enforces it and its tests, and names what it leaves out. `tests/test_combined_field_rules.py` fails when a named function or test is gone, a refusal is not in the named code, or a test names none of the row's refusals. The same test collects every capital-letter refusal code in `backend/domain` and `backend/sync`, raised, returned or kept in a constant, and fails on a code that has no row and no excluded kind. Refusals that are only a message or a lower-case code rest on a review on 2026-12-24 of every `raise` in `backend/domain` with its condition; that review did not read `backend/sync` or returned refusals. The rules the index records as not checked (PDF page bounds, restore cycles outside Concept parents and Research questions, Argument targets among them) are named there. A new rule MUST get a row (secure-coding §4.3) | | |
 | 2.1.3 | 2 | Verified | Limits listed in TM §5.4, `docs/configuration-reference.md`, field limits (#370) | | |
 | 2.2.1 | 1 | Verified | Every route body parsed against its contract; Schemathesis fuzzing (`tests/test_schemathesis_*`) and `tests/pg/test_http_request_fuzz_regressions.py` | | |
 | 2.2.2 | 1 | Verified | Validation is server-side in contracts and rules; the browser repeats it only for feedback | | |
@@ -980,7 +980,7 @@ implementation work.
 | 2 | Done: per-session bounds for search, PDF reads and fetches; per-account error report window (TM §5.4) | 2.4.1, 15.2.2 | #1780 | P2 |
 | 3 | Done: owner-only performance diagnostics; the restore upload limit refuses instead of falling back | 13.4.5, 16.5.3 | #1780 | P3 |
 | 4 | Done: negative test for a CSL file with an entity declaration; `eqeqeq` and prototype rules in both JavaScript trees; user-text maps without a prototype | 1.5.1, 15.3.5, 15.3.6 | #1780 | P3 |
-| 5 | Index of combined-field validation rules | 2.1.2 | #1780 | P3 |
+| 5 | Done: index of combined-field validation rules, with a guard test | 2.1.2 | #1780 | P3 |
 | 6 | Type check of every object that restore accepts, with a synthetic restore regression | 5.2.2 | #1780 | P2 |
 
 ### 5.3 Recommended order

@@ -158,6 +158,9 @@ its own tests, and names it in this table.
 
 ### 4.3 Input, SQL, output encoding and sanitization
 
+- A rule that relates two or more input values (two fields, or a field and
+  stored data) MUST run in the domain command, and MUST get a row with its
+  test in "Combined-field rules" in `docs/api-contract-boundary.md`.
 - SQL MUST use bound parameters with `LiteralString` query text. Code MUST
   NOT build SQL from user values with string formatting. Dynamic identifiers
   MUST come from a fixed set and use `psycopg.sql`.

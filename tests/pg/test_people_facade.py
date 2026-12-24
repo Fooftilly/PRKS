@@ -947,6 +947,8 @@ class AnswerTests(AnswerAssertions, PeopleFacadeTestCase):
         penguin = publisher_commands.create(self.db, self.ctx, "Penguin")["id"]
         publisher_commands.add_alias(self.db, self.ctx, verso, "Verso Books")
         self.assertIsNone(publisher_commands.add_alias(self.db, self.ctx, verso, "verso books"))
+        self.refused_with("publisher name matches another publisher's alias",
+                          partial(publisher_commands.create, self.db, self.ctx), "VERSO BOOKS")
         for publisher_id, alias, message in ((verso, "", "alias is empty"),
                                              (verso, "VERSO", "alias matches canonical publisher name"),
                                              (verso, "penguin", "alias conflicts with another publisher name"),
