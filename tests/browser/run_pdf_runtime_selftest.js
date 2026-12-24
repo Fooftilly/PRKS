@@ -428,7 +428,43 @@ assert('stale runtime has no worker', staleRt.annotationPersistence == null);
         'setup eligible again once mode/connectivity/viewer all match',
         prksPdfPersistenceSetupEligible(ctxC, ctxC.generation, rtC, viewer2, 2) === true
     );
+
+    assertEq('a second mount of the same viewer ends the first setup',
+        prksPdfPersistenceStillLive(ctxC, ctxC.generation, rtC, viewer2, 1), false);
+    assertEq('another viewer under the same setup number is not the one set up',
+        prksPdfPersistenceStillLive(ctxC, ctxC.generation, rtC, viewer1, 2), false);
+    rtC.mode = 'preview';
+    [
+        ['online_awaiting_base', false, true, false],
+        ['online_awaiting_bridge', false, true, false],
+        ['online_read_only', false, true, false],
+        ['offline_awaiting_bridge', false, true, true],
+        ['offline_durable', true, true, true],
+        ['pdf_bytes_unavailable', false, false, false],
+    ].forEach(function (row) {
+        rtC.annotationMutationReason = row[0];
+        rtC.annotationMutationDurable = row[1];
+        ['online', 'offline'].forEach(function (state, i) {
+            global.prksOfflineRuntimeState = function () { return state; };
+            assertEq('a read-only viewer sets up saving: ' + row[0] + ', ' + state,
+                prksPdfPersistenceSetupEligible(ctxC, ctxC.generation, rtC, viewer2, 2), row[2 + i]);
+        });
+    });
     delete global.prksOfflineRuntimeState;
+
+    const leave = createWorkPdfRuntime({ workId: 'work-leave' });
+    [
+        [false, {}, false],
+        [false, { pendingChanges: true }, true],
+        [false, { inFlight: true }, true],
+        [false, { lastError: 'local_save_failed' }, true],
+        [true, { pendingChanges: true, inFlight: true }, false],
+        [true, { lastError: 'local_save_failed' }, true],
+    ].forEach(function (row) {
+        leave.annotationMutationDurable = row[0];
+        leave.syncState = row[1];
+        assertEq('leaving asks: durable ' + row[0] + ', ' + JSON.stringify(row[1]), leave.hasPendingSync(), row[2]);
+    });
 
     prksDestroyAllTabContexts();
 
