@@ -676,6 +676,22 @@ describe('Folder Reminders sequences', () => {
     expect(observe().status).toBe('Saved')
   })
 
+  it('#2071 saves the next edit on the revision of its own repaired save', async () => {
+    ctx = await openFolder()
+    const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [] }
+    type(w, 'call back \ud83d')
+    fireDebounce()
+    await settle()
+    expect(observe()).toMatchObject({ field: 'call back \ufffd', status: 'Saved' })
+    await EVENTS.ack.run(w)
+    const acknowledged = revision
+    type(w, observe().field + ' two')
+    fireDebounce()
+    await settle()
+    expect(liveRows()).toMatchObject([{ base_revision: acknowledged, payload: { value: 'call back \ufffd two' } }])
+    expect(observe().status).toBe('Saved')
+  })
+
   it('#2071 queues the text that the session holds, so a refusal shows when the Folder opens again', async () => {
     ctx = await openFolder()
     const w: World = { typed: server.text, conflicted: false, review: [], words: 0, trace: [] }
