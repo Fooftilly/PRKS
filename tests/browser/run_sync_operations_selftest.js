@@ -133,11 +133,18 @@ function refusals(op, code) {
     return DISAGREES.test(code) ? DISAGREEMENTS.map(shape => Object.assign({}, named, shape(op))) : [named];
 }
 
-/** The acknowledgement of a record that is created or deleted. */
+// What an acknowledgement says besides the record: `backend/sync/handlers`.
+const ACKNOWLEDGES = {
+    CREATE_PASSAGE: op => ({ server_revision: 0, passage: { id: op.entity_id, work_id: 'W-1' } }),
+    CREATE_WORK: () => ({ folder_id: '', playlist_id: '', role_count: 0 }),
+    DELETE_TAG: () => ({ affected_work_ids: [], affected_folder_ids: [] }),
+};
+/** The acknowledgement of a record that is created or deleted. A deletion never gives the record back. */
 function done(op) {
     const kind = op.entity_type.split('-').pop();
-    return { [kind + '_id']: op.entity_id, code: 'ACKNOWLEDGED', changed: true, server_revision: 0,
-        [kind]: Object.assign({ id: op.entity_id }, op.payload) };
+    const more = ACKNOWLEDGES[op.operation] || (op.operation.startsWith('CREATE_')
+        ? () => ({ [kind]: Object.assign({ id: op.entity_id }, op.payload) }) : () => ({}));
+    return Object.assign({ [kind + '_id']: op.entity_id, code: 'ACKNOWLEDGED', changed: true }, more(op));
 }
 
 /** The one queued row, once the page has sent it. The page's own first pass may still run. */
@@ -188,7 +195,7 @@ async function refusedRow(store) {
         });
         assert.deepEqual(accepted, [...(project ? CODES.projects : REFUSALS[operation])].sort(),
             operation + ' takes exactly the refusals of the server');
-        if (!accepted.length) check(answer(done(settled)), operation + ' does not take its own acknowledgement');
+        if (/^(CREATE|DELETE)_(?!P(?:ROJECT|DF))/.test(operation)) check(answer(done(settled)), operation + ' does not take its own acknowledgement');
         await store.resolveConflict(settled.op_id, false);
         assert.deepEqual(await store.listOperations(), []);
     }
