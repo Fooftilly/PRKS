@@ -1315,11 +1315,8 @@ class BrowserScopeTests(unittest.TestCase):
         page.locator("#prks-sign-in-notices").wait_for(state="visible")
 
         # A reload before Continue keeps the shared choice.
-        # wait_for_function does not await a Promise, so poll the async read.
-        deadline = time.monotonic() + 10
-        while not page.evaluate(_DEVICE_RECORDED_SHARED):
-            self.assertLess(time.monotonic(), deadline, "the shared choice was not recorded")
-            page.wait_for_timeout(100)
+        wait_for_async(page, _DEVICE_RECORDED_SHARED, timeout=10000,
+                       message="the shared choice was not recorded")
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector(".prks-folder-library")
         self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), False)
