@@ -39,11 +39,14 @@ export interface MessageParams {
   'aliases.error.remove': never
   'aliases.filter': never
   'aliases.matchedAlias': { alias: string | number }
+  'aliases.names': { names: string | number }
   'aliases.new': never
   'aliases.newPlaceholder': never
+  'aliases.noMatches': never
   'aliases.none': never
   'aliases.remove': never
   'aliases.removeAlias': { alias: string | number }
+  'aliases.showOnly': never
   'arguments.detail.back': never
   'arguments.detail.discardEdits': { name: string | number }
   'arguments.detail.mainText': never
@@ -186,6 +189,12 @@ export interface MessageParams {
   'citations.formatting': never
   'citations.heading': never
   'citations.importedStyle': never
+  'citations.short.apa': never
+  'citations.short.chicagoAuthorDate': never
+  'citations.short.chicagoNotes': never
+  'citations.short.harvard': never
+  'citations.short.mla': never
+  'citations.short.vancouver': never
   'citations.style.apa': never
   'citations.style.chicagoAuthorDate': never
   'citations.style.chicagoNotes': never
@@ -755,8 +764,8 @@ export interface MessageParams {
   'editorRecovery.reason.restorable': never
   'editorRecovery.reason.saved': never
   'editorRecovery.reason.tailMissing': never
+  'editorRecovery.review.appendCurrent': never
   'editorRecovery.review.compare': never
-  'editorRecovery.review.completeness': never
   'editorRecovery.review.copyCurrent': never
   'editorRecovery.review.copyEdited': never
   'editorRecovery.review.copyText': never
@@ -775,14 +784,11 @@ export interface MessageParams {
   'editorRecovery.review.dropConfirm': never
   'editorRecovery.review.dropTitle': never
   'editorRecovery.review.empty': never
-  'editorRecovery.review.from': never
   'editorRecovery.review.keepColumn': never
   'editorRecovery.review.keepCurrent': never
   'editorRecovery.review.lastTyped': never
   'editorRecovery.review.leftover': never
-  'editorRecovery.review.length': never
   'editorRecovery.review.recoveredText': never
-  'editorRecovery.review.replace': never
   'editorRecovery.review.replaceBody': never
   'editorRecovery.review.replaceBodyAt': { revision: string | number }
   'editorRecovery.review.replaceConfirm': never
@@ -1021,6 +1027,7 @@ export interface MessageParams {
   'graph.filter.responses': never
   'graph.filter.sources': never
   'graph.filter.works': never
+  'graph.filterChanges': { count: string | number }
   'graph.filteredEmpty': never
   'graph.filters': never
   'graph.find': never
@@ -1071,6 +1078,7 @@ export interface MessageParams {
   'graph.relations': never
   'graph.reset': never
   'graph.searchLinks': never
+  'graph.shownLinks': { shown: string | number; total: string | number }
   'graph.sparseSummary': { edges: string | number; nodes: string | number }
   'graph.title': never
   'graph.unavailable': never
@@ -1743,6 +1751,7 @@ export interface MessageParams {
   'positions.index.title': never
   'positions.index.unavailable': never
   'processing.card.author': never
+  'processing.card.clearFolder': never
   'processing.card.findFolder': never
   'processing.card.folder': never
   'processing.card.hidePreview': never
@@ -1806,26 +1815,39 @@ export interface MessageParams {
   'processing.queue.deleteTitle': { file: string | number }
   'processing.queue.drop': never
   'processing.queue.empty': never
+  'processing.queue.find': never
   'processing.queue.importFailed': never
   'processing.queue.importSelected': { count: string | number }
   'processing.queue.imported': { work: string | number }
+  'processing.queue.importedFiles': { count: string | number }
   'processing.queue.importing': never
   'processing.queue.leaveMessage': never
   'processing.queue.leaveTitle': never
   'processing.queue.loadFailed': never
+  'processing.queue.matches': { count: number }
   'processing.queue.mergeInto': { work: string | number }
   'processing.queue.mergeIntoButton': never
+  'processing.queue.more': never
+  'processing.queue.needsAttention': { count: string | number }
   'processing.queue.next': never
+  'processing.queue.noMatches': never
   'processing.queue.onlyPdf': never
   'processing.queue.pickerLabel': never
+  'processing.queue.placeholder': never
   'processing.queue.position': { current: string | number; total: string | number }
   'processing.queue.previous': never
+  'processing.queue.queuedFiles': { count: string | number }
+  'processing.queue.review': { count: string | number }
+  'processing.queue.reviewFile': { file: string | number }
   'processing.queue.sameFileAs': never
   'processing.queue.saveFailed': never
+  'processing.queue.search': never
   'processing.queue.selectAll': never
+  'processing.queue.selected': never
   'processing.queue.theWork': never
   'processing.queue.thisWork': never
   'processing.queue.title': never
+  'processing.queue.unsaved': never
   'processing.queue.unsavedSelected': never
   'processing.queue.untitledFolder': never
   'processing.queue.upload': never
@@ -2286,7 +2308,6 @@ export interface MessageParams {
   'settings.export.imported.confirmLabel': never
   'settings.export.imported.confirmMessage': { title: string | number }
   'settings.export.imported.confirmTitle': never
-  'settings.export.imported.delete': never
   'settings.export.imported.deleteNamed': { name: string | number }
   'settings.export.imported.deleting': never
   'settings.export.imported.done': { title: string | number }
@@ -2312,7 +2333,6 @@ export interface MessageParams {
   'settings.export.lookup.isbn': { host: string | number; name: string | number }
   'settings.export.style.heading': never
   'settings.export.style.hint': never
-  'settings.export.style.imported': never
   'settings.export.style.label': never
   'settings.export.style.saveFailed': never
   'settings.export.title': never

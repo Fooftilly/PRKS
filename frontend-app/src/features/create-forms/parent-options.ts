@@ -29,7 +29,29 @@ export function ancestorPath<T extends HierarchyRow>(
   return parents.reverse().join(' → ')
 }
 
-/** Keep catalogue order within each tier and apply the display limit after ranking.
+/** Rank names (exact, prefix, contains), then full paths. Keep input order within each tier. */
+export function rankByNameThenPath<T>(
+  rows: readonly T[],
+  query: string,
+  nameOf: (row: T) => string,
+  pathOf: (row: T) => string,
+  limit = Infinity,
+): T[] {
+  const needle = query.trim() ? nameFilterKey(query) : ''
+  if (!needle) return rows.slice(0, limit)
+  const tiers: T[][] = [[], [], [], []]
+  for (const row of rows) {
+    const name = nameOf(row)
+    const rank = nameRank(nameFilterKey(name), needle)
+    const path = pathOf(row)
+    if (rank < 3) tiers[rank].push(row)
+    else if (path && nameFilterKey(`${path} → ${name}`).includes(needle)) tiers[3].push(row)
+    if (tiers[0].length === limit) break
+  }
+  return tiers.flat().slice(0, limit)
+}
+
+/** Apply the display limit after ranking.
  * Titles repeat under different parents, so the picked row leads: Enter keeps it. */
 export function parentOptions<T extends HierarchyRow>(
   rows: readonly T[],
@@ -37,19 +59,9 @@ export function parentOptions<T extends HierarchyRow>(
   nameOf: (row: T) => string,
   { limit = 80, pickedId }: { limit?: number; pickedId?: string } = {},
 ): ParentOption<T>[] {
-  const needle = query.trim() ? nameFilterKey(query) : ''
   const byId = new Map(rows.map(row => [row.id, row]))
-  const tiers: ParentOption<T>[][] = [[], [], [], []]
-  let picked: ParentOption<T> | undefined
-  for (const item of rows) {
-    const name = nameOf(item)
-    const path = ancestorPath(item, byId, nameOf)
-    const option = { item, name, path }
-    const rank = needle ? nameRank(nameFilterKey(name), needle) : 0
-    const tier = rank < 3 ? rank : path && nameFilterKey(`${path} → ${name}`).includes(needle) ? 3 : -1
-    if (tier < 0) continue
-    if (pickedId && item.id === pickedId) picked = option
-    else if (tiers[0].length < limit) tiers[tier].push(option)
-  }
-  return (picked ? [picked, ...tiers.flat()] : tiers.flat()).slice(0, limit)
+  const options = rows.map(item => ({ item, name: nameOf(item), path: ancestorPath(item, byId, nameOf) }))
+  const ranked = rankByNameThenPath(options, query, option => option.name, option => option.path)
+  const picked = pickedId ? ranked.find(option => option.item.id === pickedId) : undefined
+  return (picked ? [picked, ...ranked.filter(option => option !== picked)] : ranked).slice(0, limit)
 }

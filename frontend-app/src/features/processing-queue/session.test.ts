@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { processingItemRow } from '../../api/processing-items.fixtures'
@@ -59,9 +60,9 @@ describe('Processing queue page', () => {
     const title = card!.querySelector<HTMLInputElement>('[data-field="title"]')!
     title.value = 'A Paper'
     title.dispatchEvent(new Event('input'))
-    const folder = card!.querySelector<HTMLSelectElement>('[data-field="target_folder_id"]')!
-    folder.value = 'F-1'
-    folder.dispatchEvent(new Event('change'))
+    card!.querySelector<HTMLButtonElement>('[data-field="target_folder_id"]')!.click()
+    await nextTick()
+    card!.querySelector<HTMLButtonElement>('[data-folder-option="F-1"]')!.click()
     await nextTick()
     expect(card!.querySelector('[data-processing-import]')?.textContent?.trim()).toBe('Save and import')
     expect(fake.importOne).not.toHaveBeenCalled()
@@ -140,30 +141,21 @@ describe('Processing queue page', () => {
     expect(docTypeOptions([{ value: 'book', label: 'Book' }, { label: 'x' }])).toEqual([{ value: 'book', label: 'Book' }])
   })
 
-  it('names a nested folder by its path, so equal titles stay apart', async () => {
-    const nodeModule = 'node:module'
-    const { createRequire } = (await import(/* @vite-ignore */ nodeModule)) as {
-      createRequire: (url: string) => (id: string) => unknown
-    }
-    createRequire(import.meta.url)('../../../../frontend/js/components/folders.js')
+  it('keeps full ancestry separate from equal titles and stops at a cycle', () => {
     const rows = [
       { id: 'n', title: 'North' },
-      { id: 's', title: 'South' },
+      { id: 's', title: 'South', parent_id: 'n' },
       { id: 'n-marsh', title: 'Marsh', parent_id: 'n' },
       { id: 's-marsh', title: 'Marsh', parent_id: 's' },
+      { id: 'w', title: 'West', parent_id: 'w' },
     ]
     expect(folderOptions(rows)).toEqual([
-      { value: 'n-marsh', label: 'Marsh (North → Marsh)' },
-      { value: 's-marsh', label: 'Marsh (South → Marsh)' },
+      { value: 'n-marsh', label: 'Marsh', path: 'North' },
+      { value: 's-marsh', label: 'Marsh', path: 'North → South' },
       { value: 'n', label: 'North' },
-      { value: 's', label: 'South' },
+      { value: 's', label: 'South', path: 'North' },
+      { value: 'w', label: 'West' },
     ])
-    const labeler = vi.spyOn(window as unknown as { prksFolderRowLabeler: (all: unknown[]) => unknown }, 'prksFolderRowLabeler')
-    folderOptions(rows)
-    expect(labeler).toHaveBeenCalledTimes(1)
-    labeler.mockRestore()
-    delete (window as { prksFolderRowLabel?: unknown }).prksFolderRowLabel
-    delete (window as { prksFolderRowLabeler?: unknown }).prksFolderRowLabeler
   })
 })
 

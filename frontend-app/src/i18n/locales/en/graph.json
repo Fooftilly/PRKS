@@ -1,4 +1,6 @@
 {
+  "shownLinks": "Connections shown · {{shown}} of {{total}}",
+  "filterChanges": "Changed filters · {{count}}",
   "connections": "Connections",
   "mapView": "Map",
   "searchLinks": "Find a connection",
