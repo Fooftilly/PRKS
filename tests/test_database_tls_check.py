@@ -233,6 +233,14 @@ class DatabaseTlsCheckTests(unittest.TestCase):
                 self.connect(self.conninfo(_FakeServer(self, reply, cert, key, **bounds), root, extra))
                 self.assert_tls_event()
 
+    def test_an_abandoned_attempt_closes_its_socket(self) -> None:
+        attempt = tls_check._polled_connect(self.conninfo(_FakeServer(self, None, self.cert, self.key), self.cert))
+        descriptor, _ = next(attempt)
+        os.fstat(descriptor)
+        attempt.close()
+        with self.assertRaises(OSError):
+            os.fstat(descriptor)
+
     def test_other_connection_failures_are_no_events(self) -> None:
         with socket.create_server(("127.0.0.1", 0)) as unused:
             closed_port = unused.getsockname()[1]
