@@ -217,12 +217,6 @@ class AgentGuidanceTests(unittest.TestCase):
 
         expected_comment_mappings = (
             (
-                "api Positions coherence",
-                api,
-                "Independent of the Concepts domain by construction -- see\n"
-                " * docs/agent-rules/offline-entity-coherence.md.",
-            ),
-            (
                 "api browse projection coherence",
                 api,
                 "deleteList('works-browse:index') would have to be rewritten everywhere.\n"

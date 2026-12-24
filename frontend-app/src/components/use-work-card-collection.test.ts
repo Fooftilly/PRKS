@@ -59,6 +59,23 @@ describe('useWorkCardCollection', () => {
     expect(init).not.toHaveBeenCalled()
   })
 
+  it('requests no thumbnail for a cached collection until a server read replaces it', async () => {
+    const init = vi.fn()
+    window.prksReleaseWorkThumbPreview = () => {}
+    window.prksReleaseLazyWorkThumbs = () => {}
+    window.prksInitLazyWorkThumbs = init
+    window.prksRefreshIcons = () => {}
+    const works = [{ id: 'W-1', file_path: '/api/assets/AS-w1-pdf/content', thumb_page: 1 }]
+
+    const wrapper = mount(Host, { props: { works, offlineCached: true } })
+    await nextTick()
+    expect(init).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ offlineCached: false })
+    await nextTick()
+    expect(init).toHaveBeenCalledTimes(1)
+  })
+
   it('releases then inits when the same Work changes thumb page', async () => {
     const release = vi.fn()
     const init = vi.fn()

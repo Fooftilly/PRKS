@@ -122,11 +122,10 @@ writes depend on the `CREATE_FOLDER` operation. Folder-tag add/remove enqueue `A
 `REMOVE_FOLDER_TAG` through `coalesceFolderTag` / `prksFolderTagEdit`, mirroring
 Work tags. The Folder create surfaces (New Folder and the New File folder picker in
 `NewFileFolder.vue`) both route through `createFolder()` rather than posting
-raw. The one documented
-exception is the coalesced private-notes autosave in `ui.js`, which is gated by
-its own runtime check and publishes Folder coherence on success;
-`tests/test_frontend_offline_runtime.py` fails the build if any other module
-pairs an `/api/folders` URL with a mutating method. Tag **merge** is durable
+raw. `tests/test_frontend_offline_runtime.py` fails if a frontend file pairs an
+`/api/folders` URL with a mutating method. The same check covers Tags
+(not their aliases), Playlists, People, Person Groups, Concepts, Positions,
+Arguments and roles. Tag **merge** is durable
 (`MERGE_TAG`): an identity transform with a null base that refuses while any
 unsynchronized operation still names the source, rather than retargeting
 intents.
@@ -165,8 +164,7 @@ one second, all against a real `If-None-Match`.
 `DELETE_TAG` / `MERGE_TAG` counterparts) stale both read models.
 Both collect the linked entities **before** the write (the FK cascade and the
 link move respectively destroy the evidence) and return `affected_work_ids` /
-`affected_folder_ids`. The ordinary HTTP merge path still publishes through
-`prksPublishTagCoherence()`; durable delete/merge reconcile the same IDs at
+`affected_folder_ids`. Durable delete/merge reconcile these IDs at
 acknowledgement (`reconcileDeletedTag` / `reconcileMergedTag`). Server-reported
 IDs are what make this correct regardless of the active route, the focused tab,
 which surface initiated the mutation, or whether this client had ever loaded

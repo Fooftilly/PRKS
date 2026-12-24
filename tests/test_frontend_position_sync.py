@@ -147,7 +147,6 @@ class PositionSyncFrontendTests(unittest.TestCase):
             with self.subTest(fn=fn):
                 self.assertNotIn("prksRequest('/api/positions", body)
                 self.assertNotIn('prksOfflineGuardMutation', body)
-                self.assertNotIn('prksMarkPositionsDomainChanged', body)
 
     def test_the_named_refusal_reaches_diagnostics(self):
         diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()

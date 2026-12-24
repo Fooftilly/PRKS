@@ -14,7 +14,7 @@ const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js')
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/sync-runtime.js');
 
-const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const tick = () => new Promise(resolve => setImmediate(resolve));
 const settle = async () => { for (let i = 0; i < 40; i += 1) await tick(); };
 
 const ID = 'E-1';
