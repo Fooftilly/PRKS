@@ -228,7 +228,8 @@ class BrowserScopeTests(unittest.TestCase):
         page.goto(self.server.origin + "/" + route, wait_until="domcontentloaded")
         if self.trust_next_page:
             answer, self.trust_next_page = self.trust_next_page, None
-            page.wait_for_function("() => !!window.prksBrowserScope")
+            # A page that restored another account's layout reloads once; confirm after that reload.
+            page.wait_for_function("() => window.__prksWorkspaceScopeSettled === true")
             page.evaluate(
                 "(answer) => prksBrowserScope.confirmSession({ trusted: true, signedIn: answer })", answer
             )
