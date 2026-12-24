@@ -5,7 +5,7 @@ render, an outbound fetch) runs at most :data:`RUNNING` requests at a time
 for one session and cost. The others wait here, before the server gives
 them a thread, so one session's burst holds at most two threads per cost. A
 session also has at most ``waiting`` costly requests in the server at a
-time; one more gets 429 ``too_many_requests`` at once.
+time (:func:`session_bound`); one more gets 429 ``too_many_requests`` at once.
 
 The key is a digest of the session cookie that authentication reads, read
 without the database: a request with a forged cookie gets its own lane and
@@ -26,6 +26,17 @@ from backend.web.http import cookie_values
 from backend.web.routing import Cost
 
 RUNNING = 2
+# Places a session's costly requests leave for other sessions: a quarter of the server, at least this many.
+RESERVED = 2
+
+
+def session_bound(places: int) -> int:
+    """How many of the server's ``places`` (threads plus waiting) one session's costly requests may hold.
+
+    Every place but a reserve, so a browser's parallel thumbnail loads (six
+    HTTP/1.1 connections) fit even on a one-thread server.
+    """
+    return max(RUNNING, places - max(RESERVED, places // 4))
 
 
 def session_cookie_name(secure: bool) -> bytes:

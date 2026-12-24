@@ -802,7 +802,8 @@ const handlers = sw.createHandlers({
         self.assertEqual(lanes, 0)
 
     def test_a_session_over_its_share_of_the_queue_gets_429_at_once(self):
-        # 1 thread: 9 requests fit in the server, and one session may hold 4.
+        # 1 thread: 9 requests fit in the server, and one session may hold 7, so a browser's six parallel
+        # thumbnails all fit.
         async def burst():
             release = asyncio.Event()
             answers = []
@@ -836,7 +837,7 @@ const handlers = sw.createHandlers({
                          "headers": [(b"cookie", b"__Host-prks_session=" + cookie + b"; prks_session=" + str(next(fresh)).encode())]}
                 return asyncio.ensure_future(app(scope, receive, sender(cookie.decode())))
 
-            calls = [call(b"A") for _ in range(6)] + [call(b"B")]
+            calls = [call(b"A") for _ in range(8)] + [call(b"B")]
             await asyncio.sleep(0.2)
             early = sorted(answers)
             release.set()
@@ -844,9 +845,15 @@ const handlers = sw.createHandlers({
             return early, app._admitted, app._sessions.lanes
 
         early, admitted, lanes = asyncio.run(burst())
-        self.assertEqual(early, [("A", 429, b"1"), ("A", 429, b"1")])
+        self.assertEqual(early, [("A", 429, b"1")])
         self.assertEqual(admitted, 0)
         self.assertEqual(lanes, 0)
+
+    def test_a_session_leaves_a_reserve_of_the_server_to_others(self):
+        self.assertEqual(
+            [asgi.session_bound(asgi.PrksAsgiApp(mock.Mock(), threads)._max_admitted) for threads in (1, 2, 4, 16)],
+            [7, 14, 27, 108],
+        )
 
     def test_a_queued_request_whose_client_leaves_mid_body_never_runs(self):
         # Two body messages fill the one-slot queue; the disconnect behind

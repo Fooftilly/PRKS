@@ -21,9 +21,11 @@ and further requests get an immediate 503 with `Retry-After`. Compose passes
 A route with a `cost` (`backend.web.routing.Cost`: search, thumbnail render,
 outbound fetch) is also bounded per session (`backend.web.session_share`).
 One session runs at most two requests of each cost at a time; the others
-wait, without a thread, in the order they came. One session has at most half
-of the server's places (threads plus waiting requests) with costly requests;
-one more gets an immediate 429 `too_many_requests` with `Retry-After`. The
+wait, without a thread, in the order they came. One session may hold every
+place of the server (threads plus waiting requests) with costly requests,
+except a reserve for other sessions: a quarter of the places, at least two
+(`session_bound`; 7 of 9 at one thread, so a browser's six parallel
+thumbnail loads fit). One more gets an immediate 429 `too_many_requests` with `Retry-After`. The
 session is the digest of its cookie, read without the database by the same
 parser as authentication, so each spelling that authentication reads as one
 session is one session here. The bounds are per session and per web process. `POST /api/client-errors` logs at most 30

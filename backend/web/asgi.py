@@ -50,7 +50,7 @@ from backend.web.dispatch import HSTS_VALUE, api_route, begin, dispatch, finaliz
 from backend.web.http import Headers, Request, Response, error_response
 from backend.runtime import outbound
 from backend.runtime.credential_expiry import SERVED_CERTIFICATE
-from backend.web.session_share import SessionShares, session_cookie_name, session_key
+from backend.web.session_share import SessionShares, session_bound, session_cookie_name, session_key
 from backend.web.settings import served_tls_context
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 
@@ -444,8 +444,7 @@ class PrksAsgiApp:
         # acquisitions are still pending.
         self._max_admitted = threads + threads * QUEUE_PER_THREAD
         self._admitted = 0
-        # One session's costly requests hold at most half of the server.
-        self._sessions = SessionShares(self._max_admitted // 2)
+        self._sessions = SessionShares(session_bound(self._max_admitted))
         self._slots: Optional[asyncio.Semaphore] = None
         self._workers = _Workers()
 
