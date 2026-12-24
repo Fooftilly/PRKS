@@ -72,7 +72,7 @@ JS_SINK = re.compile(
     r"|\bsrcdoc\s*:|['\"](?:inner|outer)HTML|srcdoc['\"]\s*(?::|\]\s*\+?=(?!=))"
     r"|(?:^|[{,])\s*(?:(?:inner|outer)HTML|srcdoc)\s*(?=[,}]|$)"
     # EasyMDE writes its preview to `innerHTML`, unsanitized without `previewRender`.
-    r"|\bnew\s+EasyMDE\s*\(|\bpreviewRender\b"
+    r"|\bnew\s+(?:[\w$]+\s*\.\s*)*EasyMDE\s*\(|\bpreviewRender\b"
 )
 JS_CLEAR = re.compile(r"\b(?:inner|outer)HTML\s*[=:]\s*(?:''|\"\")(?=\s*(?:[;,})]|$))")
 _VUE_VALUE = r"""\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)"""
@@ -454,7 +454,12 @@ class HtmlSinkInventoryTests(unittest.TestCase):
                 self.assertEqual(sinks_in("frontend/js/x.js", line), [line.strip()])
 
     def test_the_scan_finds_editor_previews_and_vue_same_name_bindings(self) -> None:
-        for line in ("const editor = new EasyMDE({ element });", "previewRender: (text) => text,"):
+        for line in (
+            "const editor = new EasyMDE({ element });",
+            "const editor = new window.EasyMDE({ element });",
+            "const editor = new root . EasyMDE({ element });",
+            "previewRender: (text) => text,",
+        ):
             with self.subTest(line=line):
                 self.assertEqual(sinks_in("frontend/js/x.js", line), [line])
         vue = '<iframe :srcdoc></iframe><b :innerHTML></b><i v-bind:outerHTML /><p :title="srcdoc"></p>'
