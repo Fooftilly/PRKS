@@ -49,6 +49,7 @@
   "reset": "Reset",
   "copy": "Copy report",
   "loadError": "Could not load performance diagnostics.",
+  "ownerOnly": "Only the Library owner can see the server's performance measurements.",
   "resetError": "Could not reset measurements.",
   "wasReset": "Measurements reset."
 }

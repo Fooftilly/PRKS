@@ -192,7 +192,9 @@ _ADMIN_MUTATIONS = frozenset({"/api/settings"})
 # Importing or deleting a citation style feeds the Library's style setting.
 _CITATION_STYLES = "/api/citation-styles"
 # Reads only the Library owner may make.
-_ADMIN_READS = frozenset({"/api/diagnostics/jobs", "/api/deployment-settings", "/api/storage-status", "/api/docs"})
+_ADMIN_READS = frozenset({
+    "/api/diagnostics/jobs", "/api/diagnostics/performance", "/api/deployment-settings", "/api/storage-status", "/api/docs",
+})
 # Mutations that change no Library content: authorized, never epoch-fenced.
 # Mutations whose route looks up its ledger before it fences the epoch.
 _LEDGERED_MUTATIONS = frozenset({"/api/sync/operations"})
@@ -441,7 +443,7 @@ def _epoch_claim(request: HttpRequest) -> Optional[int]:
 
 
 def route_capability(method: str, path: str) -> Capability:
-    """What a route needs (§9.4): backups, members, settings, imported citation styles, job diagnostics and the API reference are Library administration."""
+    """What a route needs (§9.4): backups, members, settings, imported citation styles, job and performance diagnostics and the API reference are Library administration."""
     for admin in ("/api/backups", "/api/members"):
         if path == admin or path.startswith(admin + "/"):
             return Capability.ADMIN_LIBRARY

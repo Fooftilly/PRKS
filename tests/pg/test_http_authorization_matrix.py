@@ -144,7 +144,7 @@ ROWS: tuple[Row, ...] = (
     Row("storage", ADMIN, "GET", "/api/storage-status"),
     # An empty envelope is the protocol's own refusal, after admission.
     Row("sync", EDIT, "POST", "/api/sync/operations", {"operations": []}, allowed=(400,)),
-    Row("diagnostics", READ, "GET", "/api/diagnostics/performance"),
+    Row("diagnostics", ADMIN, "GET", "/api/diagnostics/performance"),
     Row("diagnostics", ADMIN, "POST", "/api/diagnostics/performance/reset", {}),
     Row("diagnostics", ADMIN, "GET", "/api/docs"),
 )
