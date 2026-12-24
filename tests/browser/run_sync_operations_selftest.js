@@ -14,8 +14,9 @@ const CODES = JSON.parse(process.argv[2]);
 const SEEDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/sync_envelope_seeds.json'), 'utf8')).envelopes;
 // Sent as an ordinary request, never queued.
 const ONLINE_ONLY = ['MERGE_WORKS'];
-// Any family's request can end with one of these.
-const PROTOCOL = ['OP_ID_REUSE', 'INVALID_ENVELOPE', 'INVALID_BASE_REVISION', 'UNSUPPORTED_DEPENDENCIES', 'UNSATISFIED_DEPENDENCY'];
+// Any family's request can end with one of these. The user can act on the first group; the second is a fault of the page.
+const PROTOCOL = ['INVALID_ENVELOPE', 'UNSATISFIED_DEPENDENCY'];
+const PAGE_FAULTS = ['OP_ID_REUSE', 'INVALID_BASE_REVISION', 'UNSUPPORTED_DEPENDENCIES'];
 // Not a decision the user made: a refusal drops it.
 const DROPPED = ['MARK_WORK_OPENED'];
 
@@ -43,6 +44,8 @@ for (const name of Object.keys(globalThis).filter(key => /^prks\w+SyncHandler$/.
 require(path.join(JS, 'sync-runtime.js'));
 require(path.join(JS, 'sync-diagnostics.js'));
 
+// These codes say what the server holds instead. Every other code is a case of its own.
+const DISAGREES = /REVISION|ANNOTATION_EXISTS/;
 const DISAGREEMENTS = [
     op => ({ current_value: 'Server value', requested_value: op.payload.value }),
     () => ({ current_preview: 'Server value', current_bytes: 12, requested_bytes: 9 }),
@@ -61,7 +64,7 @@ function refusals(op, code) {
         current_revision: 4, note_kind: { SET_WORK_RESEARCH_NOTE: 'work-research-note',
             SET_WORK_PRIVATE_NOTE: 'work-private-note' }[op.operation] });
     delete named.text;
-    return /REVISION|ANNOTATION_EXISTS/.test(code) ? DISAGREEMENTS.map(shape => Object.assign({}, named, shape(op))) : [named];
+    return DISAGREES.test(code) ? DISAGREEMENTS.map(shape => Object.assign({}, named, shape(op))) : [named];
 }
 
 /** The one queued row, once the page has sent it. The page's own first pass may still run. */
@@ -93,16 +96,20 @@ async function refusedRow(store) {
         check(described.what && !described.what.includes(operation), operation + ' has no description');
         const answer = answers.get(operation);
         const reason = result => globalThis.prksRefusedChange(Object.assign({}, settled, { server_result: result })).why;
-        for (const code of PROTOCOL) check(reason({ code }), operation + ' gives no reason for ' + code);
+        for (const code of PROTOCOL) {
+            const why = reason({ code });
+            check(why && !why.includes(code), operation + ' has no words for ' + code);
+        }
+        for (const code of PAGE_FAULTS) check(reason({ code }).includes(code), operation + ' does not name ' + code);
         const words = new Map();
         const accepted = CODES[operation.includes('_PROJECT') ? 'projects' : 'all'].filter(code => {
             const outcome = refusals(settled, code).map(answer).find(Boolean);
             if (!outcome || !outcome.conflict) return false;
             const why = reason(outcome.conflict);
             check(why && !why.includes(code), operation + ' has no words for ' + code + ': ' + why);
-            if (!code.includes('REVISION')) {
-                check(!words.has(why), operation + ' has the same words for ' + code + ' and ' + words.get(why) + ': ' + why);
-            }
+            const same = words.get(why);
+            check(!same || (DISAGREES.test(code) && DISAGREES.test(same)),
+                operation + ' has the same words for ' + code + ' and ' + same + ': ' + why);
             words.set(why, code);
             return true;
         });
