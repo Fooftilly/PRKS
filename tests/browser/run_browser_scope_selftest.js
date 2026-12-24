@@ -1573,6 +1573,17 @@ async function testMirror() {
         record('a refusal removes the copied key', last(storage) === null);
     }
     {
+        // The copy follows the record: a record write that fails leaves the copy as it was.
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        await scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([ok(SESSION_A)]) }).resolve();
+        const denied = { open: () => { throw new Error('denied'); } };
+        await scopeApi.createPrksBrowserScope({ indexedDB: denied, storage: storage, fetchImpl: sessionFetch([ok(SESSION_B)]) }).resolve();
+        record('a failed record write keeps the earlier copy', last(storage) === KEY_A, last(storage));
+        await scopeApi.createPrksBrowserScope({ indexedDB: denied, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' })]) }).resolve();
+        record('a failed record removal keeps the earlier copy', last(storage) === KEY_A, last(storage));
+    }
+    {
         // A read that began first but answered last never overwrites the newer copy.
         const idb = createFakeIndexedDBFactory();
         const storage = memoryStorage();

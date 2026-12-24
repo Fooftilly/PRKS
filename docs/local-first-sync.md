@@ -114,7 +114,8 @@ The coordinator names no family: adding one is a registration.
   `prks.workspace.unsaved.v1:<scope>:<page>:<n>`, the named workspaces in
   `prks-workspaces-v1:<scope>` and the channel `prks-workspaces:<scope>`.
   At load the module names them from the last confirmed scope
-  (`prks.scope.v1`), and writes nothing until the session read confirms
+  (`prks.scope.v1`, a copy of the record's scope key that changes only
+  when a record write succeeds), and writes nothing until the session read confirms
   that scope; another account or no session drops the restored layout.
 - **Managed PDFs per tab.** Each page tells the service worker which scope
   it is bound to (`prks-scope-bind`); the worker keeps one binding per
