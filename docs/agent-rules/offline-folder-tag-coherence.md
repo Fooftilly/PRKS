@@ -123,8 +123,9 @@ writes depend on the `CREATE_FOLDER` operation. Folder-tag add/remove enqueue `A
 Work tags. The Folder create surfaces (New Folder and the New File folder picker in
 `NewFileFolder.vue`) both route through `createFolder()` rather than posting
 raw. `tests/test_frontend_offline_runtime.py` fails if a frontend file pairs an
-`/api/folders` URL with a mutating method. The same check covers Playlists,
-People, Person Groups, Concepts, Positions, Arguments and roles. Tag **merge** is durable
+`/api/folders` URL with a mutating method. The same check covers Tags
+(not their aliases), Playlists, People, Person Groups, Concepts, Positions,
+Arguments and roles. Tag **merge** is durable
 (`MERGE_TAG`): an identity transform with a null base that refuses while any
 unsynchronized operation still names the source, rather than retargeting
 intents.

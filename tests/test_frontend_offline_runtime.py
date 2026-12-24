@@ -12,8 +12,10 @@ _JS = _FRONTEND / "js"
 _RUNTIME = _JS / "offline-runtime.js"
 
 # Records that change only through a queued operation, on every device state.
+# Tag aliases have no operation: no cached page shows them.
 _DIRECT_WRITE = re.compile(
-    r"/api/(?:folders|playlists|persons|person-groups|concepts|positions|arguments|roles)\b"
+    r"/api/(?:folders|playlists|persons|person-groups|concepts|positions|arguments|roles"
+    r"|tags(?![^,;]*/aliases))\b"
     r"(?:(?!/api/)[^;]){0,240}?\bmethod:\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]")
 
 
@@ -79,6 +81,8 @@ class OfflineBoundaryTests(unittest.TestCase):
         """A direct write works only online and skips the revision a conflict needs."""
         self.assertRegex("prksRequest('/api/folders/' + id, { signal, method: 'DELETE' })", _DIRECT_WRITE)
         self.assertRegex("fetch(`/api/persons`, {\n  method: \"POST\",", _DIRECT_WRITE)
+        self.assertRegex("prksRequest('/api/tags/' + id, { method: 'DELETE' })", _DIRECT_WRITE)
+        self.assertNotRegex("prksRequest('/api/tags/' + id + '/aliases', { method: 'POST' })", _DIRECT_WRITE)
         for name, source in self.sources.items():
             with self.subTest(module=name):
                 self.assertNotRegex(source, _DIRECT_WRITE)
