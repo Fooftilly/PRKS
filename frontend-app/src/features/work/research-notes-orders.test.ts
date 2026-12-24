@@ -693,6 +693,26 @@ describe('Research Notes defect sequences', () => {
     await settle()
     expect(observe().status).toBe(REFUSED)
   })
+  it('#2071 shows the server note after the discard of a refused repaired save', async () => {
+    const w = await runOrder(fixed([]))
+    const editor = liveEditor()!
+    editor.text = 'call back \ud83d'
+    editor.handlers.get('change')!()
+    await win.prksEnqueueWorkResearchNotesSave(ctx!, WORK)
+    await settle()
+    const rows = sync.rows()
+    const refused = rows[0]!
+    sync.conflict(refused.op_id)
+    await settle()
+    server.text = 'newer note from another device'
+    server.revision = ++revision
+    rows.splice(rows.indexOf(refused), 1)
+    ;(win.prksResearchNotesConflictDiscarded as (op: NoteRow) => void)(refused)
+    sync.changed()
+    await settle()
+    while (heldReads.length) await EVENTS.read.run(w)
+    expect(observe()).toMatchObject({ editor: 'newer note from another device', status: '' })
+  })
   // An unreadable queue proves nothing: the warning stays until a read succeeds.
   it('#609 keeps the warning while the queue cannot be read', async () => {
     const w = await runOrder(fixed(['edit', 'autosave', 'settle', 'conflict']))

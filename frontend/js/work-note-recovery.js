@@ -947,8 +947,7 @@
 
         /* The editor shows something other than the acknowledged note, or its session has unsettled text. */
         function editorDirty(entry, target, base) {
-            const shown = target ? K.shown(target) : null;
-            if (!base || shown !== base.value) return true;
+            if (!base || !target || root.prksNoteSave.noteText(K.shown(target)) !== base.value) return true;
             return !!(entry && (entry.state !== 'committed' || entry.recoveryQueued || entry.promise));
         }
 
