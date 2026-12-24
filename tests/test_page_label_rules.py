@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 from typing import Any
 
@@ -215,3 +217,147 @@ class PdfFileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FailedReadTests(unittest.TestCase):
+    """A file that cannot be read as a PDF starts one child per object, not one per request."""
+
+    def setUp(self) -> None:
+        from backend.domain.page_labels import materialize
+        from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
+
+        self.materialize = materialize
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.storage = LocalFilesystemStorage(tmp.name)
+        self.key = StorageKey(NAMESPACE_ASSET_OBJECTS, "damaged.pdf")
+        self.storage.put_new(self.key, lambda sink: sink.write(b"%PDF-1.7 damaged"))
+        materialize._READS.clear()
+        for cache in (materialize._UNREADABLE, materialize._LARGE):
+            cache.clear()
+            self.addCleanup(cache.clear)
+
+    def reads(self, error: Exception, times: int, raised: type[Exception] | None = None) -> int:
+        with mock.patch.object(pdf_page_labels, "read", side_effect=error) as read:
+            for _ in range(times):
+                with self.assertRaises(raised or type(error)):
+                    self.materialize.read_upload(self.storage, self.key)
+            return read.call_count
+
+    def test_an_unreadable_file_is_read_once(self) -> None:
+        self.assertEqual(self.reads(pdf_page_labels.PageLabelsUnreadable("damaged"), 5), 1)
+
+    def test_each_remembered_failure_is_a_new_exception(self) -> None:
+        raised = []
+        with mock.patch.object(pdf_page_labels, "read", side_effect=pdf_page_labels.PageLabelsUnreadable("damaged")):
+            for _ in range(3):
+                with self.assertRaises(pdf_page_labels.PageLabelsUnreadable) as caught:
+                    self.materialize.read_upload(self.storage, self.key)
+                raised.append(caught.exception)
+        self.assertEqual(len({id(error) for error in raised}), 3)
+        self.assertEqual({error.args for error in raised}, {("damaged",)})
+
+    def test_a_file_too_large_to_hash_is_read_once(self) -> None:
+        with mock.patch.object(self.materialize, "MAX_HASHED_BYTES", 0), \
+                mock.patch.object(pdf_page_labels, "read", return_value=(3, [])) as read:
+            for _ in range(5):
+                self.assertEqual(self.materialize.read_upload(self.storage, self.key)[0], 3)
+        self.assertEqual(read.call_count, 1)
+
+    def test_concurrent_first_reads_of_one_file_start_one_child(self) -> None:
+        started, release = threading.Event(), threading.Event()
+
+        def slow_read(_path: str) -> tuple[int, list[rules.PdfRule]]:
+            started.set()
+            release.wait(5)
+            return 3, []
+
+        answers: list[int] = []
+
+        def show() -> None:
+            answers.append(self.materialize.read_upload(self.storage, self.key)[0])
+
+        with mock.patch.object(pdf_page_labels, "read", side_effect=slow_read) as read:
+            first = threading.Thread(target=show)
+            first.start()
+            self.assertTrue(started.wait(5))
+            second = threading.Thread(target=show)
+            second.start()
+            second.join(0.2)
+            self.assertTrue(second.is_alive())
+            release.set()
+            first.join(5)
+            second.join(5)
+        self.assertEqual((read.call_count, answers), (1, [3, 3]))
+
+    def test_each_instance_over_one_root_shares_the_memory(self) -> None:
+        from backend.storage.objects import LocalFilesystemStorage
+
+        damaged = pdf_page_labels.PageLabelsUnreadable("damaged")
+        with mock.patch.object(pdf_page_labels, "read", side_effect=damaged) as read:
+            for _ in range(3):
+                with self.assertRaises(pdf_page_labels.PageLabelsUnreadable):
+                    self.materialize.read_upload(LocalFilesystemStorage(self.root), self.key)
+        self.assertEqual(read.call_count, 1)
+        self.materialize._UNREADABLE.clear()
+        with mock.patch.object(self.materialize, "MAX_HASHED_BYTES", 0), \
+                mock.patch.object(pdf_page_labels, "read", return_value=(3, [])) as read:
+            for _ in range(3):
+                self.assertEqual(self.materialize.read_upload(LocalFilesystemStorage(self.root), self.key)[0], 3)
+        self.assertEqual(read.call_count, 1)
+
+    def test_waiters_on_a_busy_read_fail_with_it_after_one_wait(self) -> None:
+        from backend.runtime.restricted_process import ChildBusy
+
+        started, release = threading.Event(), threading.Event()
+
+        def busy_read(_path: str) -> tuple[int, list[rules.PdfRule]]:
+            started.set()
+            release.wait(5)
+            raise ChildBusy("busy")
+
+        failures: list[BaseException] = []
+
+        def show() -> None:
+            try:
+                self.materialize.read_upload(self.storage, self.key)
+            except ChildBusy as exc:
+                failures.append(exc)
+
+        with mock.patch.object(pdf_page_labels, "read", side_effect=busy_read) as read:
+            first = threading.Thread(target=show)
+            first.start()
+            self.assertTrue(started.wait(5))
+            waiters = [threading.Thread(target=show) for _ in range(3)]
+            for waiter in waiters:
+                waiter.start()
+            for waiter in waiters:
+                waiter.join(0.1)
+            self.assertTrue(all(waiter.is_alive() for waiter in waiters))
+            release.set()
+            for thread in (first, *waiters):
+                thread.join(5)
+        self.assertEqual((read.call_count, len(failures), len({id(exc) for exc in failures})), (1, 4, 4))
+        self.assertEqual(self.reads(ChildBusy("busy"), 1), 1)
+
+    def test_a_failure_is_remembered_for_its_store_only(self) -> None:
+        from backend.storage.objects import LocalFilesystemStorage
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        other = LocalFilesystemStorage(tmp.name)
+        other.put_new(self.key, lambda sink: sink.write(b"%PDF-1.7 other"))
+        with mock.patch.object(pdf_page_labels, "read",
+                               side_effect=[pdf_page_labels.PageLabelsUnreadable("damaged"), (4, [])]):
+            with self.assertRaises(pdf_page_labels.PageLabelsUnreadable):
+                self.materialize.read_upload(self.storage, self.key)
+            self.assertEqual(self.materialize.read_upload(other, self.key)[0], 4)
+
+    def test_a_timeout_busy_or_unavailable_host_is_asked_again(self) -> None:
+        from backend.runtime.restricted_process import ChildBusy
+
+        for error in (pdf_page_labels.PageLabelsTimeout("slow"), ChildBusy("busy"),
+                      pdf_page_labels.PageLabelsUnavailable("no engine")):
+            with self.subTest(error=type(error).__name__):
+                self.assertEqual(self.reads(error, 3), 3)

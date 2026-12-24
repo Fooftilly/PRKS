@@ -22,7 +22,7 @@ from __future__ import annotations
 from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.works import TextRebuildQueued, TextRebuildRequest, WorkSummary
 from backend.web.http import Request, Response, json_response
-from backend.web.routing import Outcome, route
+from backend.web.routing import Cost, Outcome, route
 
 PATH = "/api/search"
 
@@ -58,7 +58,7 @@ def _filter(name: str, description: str) -> Param:
 
 
 ROUTES = (
-    route("GET", PATH, search, contract=Operation(
+    route("GET", PATH, search, cost=Cost.SEARCH, contract=Operation(
         "searchWorks", "Search the Works by keywords, Tag, author or publisher", "works",
         {200: ok(list[WorkSummary], "The matching Work summaries (no ETag)."),
          400: error("The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a "

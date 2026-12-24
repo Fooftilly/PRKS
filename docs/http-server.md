@@ -18,6 +18,38 @@ request work; up to 8 requests per thread wait for one,
 and further requests get an immediate 503 with `Retry-After`. Compose passes
 `PRKS_HTTP_THREADS` to `web`.
 
+A route with a `cost` (`backend.web.routing.Cost`: search; a PDF read in a
+restricted child, as a thumbnail, page labels or a PDF write; image fetch;
+metadata lookup) is also bounded per session
+(`backend.web.session_share`). One session runs at most half the threads, two to six (a
+browser's connections to one host), of image fetches and of PDF reads, and two
+searches and two lookups at a time; the others wait, without a thread, in the
+order they came. Passage routes and passage sync operations read page labels
+without a cost. The labels of one stored object, or its failure to open, come
+from one child, however large the file and however many requests ask at once
+(`page_labels.materialize._read`). This holds across requests because two
+storage instances over one root are the same store. Requests that wait for a
+shared read get its outcome, also a busy or unconfined host, after one wait.
+A timeout or a busy host is asked again by the next request.
+Labels too large to keep (more than 1,024 rules, or a prefix over 64
+characters) are not remembered either, so each read of that file starts a
+child. Most thumbnails are cached reads, so with 6 or more threads two slow renders
+do not hold the rest of the page; with fewer, the lane has two places and they
+do. A lookup has its own cost, and one session's image fetches hold at most
+half the threads, so with 4 or more threads they leave a place in the outbound
+share (three quarters of the threads) for its lookup. Other sessions' fetches
+can still fill the share, and then the lookup waits in it. With 3 threads or
+fewer one session's images can fill the share. One session may hold every
+place of the server (threads plus waiting requests) with costly requests,
+except a reserve for other sessions: a quarter of the places, at least two
+(`session_bound`; 7 of 9 at one thread, so a browser's six parallel
+thumbnail loads fit). One more gets an immediate 429 `too_many_requests` with `Retry-After`. The
+session is the digest of its cookie, read without the database by the same
+parser as authentication, so each spelling that authentication reads as one
+session is one session here. The bounds are per session and per web process. `POST /api/client-errors` logs at most 30
+reports per account in 10 minutes in each process; one more gets 429 and is
+not logged.
+
 The threads share the web database pool, `PRKS_DB_POOL_MAX` (default 10). More
 threads than connections is deliberate: many requests (the shell, scripts,
 styles and other static files) never touch the database, and a request that
