@@ -396,12 +396,14 @@
         /* An order carries no "current value" to report -- a long playlist's
          * ids would not fit the durable result -- so it says what actually
          * happened instead of leaving a bare "Needs a decision". */
-        if (op.operation === 'REORDER_PLAYLIST_ITEMS') {
+        if (op.operation === 'REORDER_PLAYLIST_ITEMS' &&
+            (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
             return ' ' + t('sync.refusal.playlistReordered');
         }
         /* The hierarchy carries no "current value" either -- a deep one's ids
          * would not fit the durable result -- so it says what happened. */
-        if (op.operation === 'SET_CONCEPT_PARENTS') {
+        if (op.operation === 'SET_CONCEPT_PARENTS' &&
+            (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
             return ' ' + t('sync.refusal.conceptReparented');
         }
         if (op.operation === 'SET_ARGUMENT_SOURCES' &&
