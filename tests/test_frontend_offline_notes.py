@@ -61,15 +61,6 @@ class FrontendOfflineNotesGuardTests(unittest.TestCase):
             mutate_idx = body.index("replaceRange(")
             self.assertLess(guard_idx, mutate_idx, fn_name)
 
-    def test_no_offline_beforechange_barrier(self):
-        src = _read(_WORKS)
-        init_start = src.index("function initEasyMDE(ctx, work, ticket)")
-        init_end = src.index("function prksWorkNotesMarkEdit")
-        init_body = src[init_start:init_end]
-        self.assertNotIn("notesBeforeChangeHandler", init_body)
-        self.assertNotIn("prksApplyOfflineNotesReadOnly", src)
-        self.assertNotIn("Offline — notes are read-only", src)
-
     def test_insert_notes_markup_is_guarded(self):
         src = _read(_WORKS)
         start = src.index("function prksInsertNotesMarkup(cm, markup)")

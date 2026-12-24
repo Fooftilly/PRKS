@@ -321,15 +321,6 @@ class AgentGuidanceTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertNotIn(phrase, self.guidance)
 
-    def test_work_tags_are_not_the_only_mutation_that_crosses_the_cache(self):
-        self.assertNotIn(
-            "Existing Work Tags are the one\nmutation that crosses it",
-            self.guidance)
-        self.assertNotIn(
-            "Apart from existing Work Tags (see *Local-first Work Tags* below), "
-            "there is no\noffline mutation outbox",
-            self.guidance)
-
     # ---- and the positive half: the truth has to be stated ----------------
 
     def test_offline_rule_set_names_every_durable_family(self):

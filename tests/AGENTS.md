@@ -13,6 +13,24 @@ Tests encode production contracts, so a test-only change must also load the scop
 
 Do not copy the full domain policies into tests. Load the smallest applicable scoped policy and the canonical documentation it routes to.
 
+## What a test must prove
+
+The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
+
+- A test MUST run the behavior it checks. It MUST NOT search product source
+  for text to prove behavior: a commented-out call still matches.
+- A source check MAY enforce a ban or a boundary, such as a forbidden import.
+  It SHOULD be one lint, invariant or tree-wide check, not one per feature.
+- A regression test MUST fail without its fix. The PR MUST say so.
+- When code is deleted, delete its tests in the same PR. Do not add a test
+  that only checks that a deleted name stays deleted.
+- When a refactor that keeps behavior breaks a source-text test, replace the
+  test with one that runs the behavior, or delete it. Do not update the string.
+- Product code MUST NOT change only to satisfy a source-text check.
+- A test that fails on two unrelated branches gets an issue that names the
+  cause. A rerun is not a fix.
+- One Node selftest has one Python wrapper.
+
 ## Code Review Rules
 
 - A regression test must reach the changed production behavior, assert the

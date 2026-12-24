@@ -41,11 +41,6 @@ class WorkOpenSyncFrontendTests(unittest.TestCase):
                                 if name in registry),
                          ['ADD_WORK_TAG', 'MARK_WORK_OPENED', 'REMOVE_WORK_TAG'])
 
-    def test_semantic_transport_stays_with_the_coordinator(self):
-        for path in FRONTEND.rglob('*.js'):
-            if path.name != 'sync-runtime.js':
-                self.assertNotIn('/api/sync/operations', path.read_text(), str(path))
-
     def test_pending_open_events_never_enter_the_disposable_cache(self):
         """The overlay is computed at render time. Writing pending intent into
         recent:index would make an unsynchronized event indistinguishable from
