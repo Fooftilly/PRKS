@@ -85,7 +85,7 @@ class FrontendPeopleTests(unittest.TestCase):
         self.assertNotIn("root.__prksPeopleLibraryState", src)
         self.assertNotIn("function prksRerenderPeopleListOnly", src)
         self.assertNotIn("function prksPeopleListInnerHtml", src)
-        self.assertIn("prks-people-library-filter", vue)
+        self.assertIn("PEOPLE_LIBRARY_FILTER_KEY as FILTER_KEY", vue)
         self.assertIn("const query = ref(readFilter())", vue)
         self.assertLess(vue.index("roleEmpty"), vue.index("searchMiss"))
 
