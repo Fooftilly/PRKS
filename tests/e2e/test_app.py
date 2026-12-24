@@ -19990,6 +19990,8 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
     def test_close_restores_focus_to_launcher_not_category_tab(self):
         _server, page, _collector = self._start_app()
         _open_settings(page)
+        # Settings save as they change, so an edited field asks for no discard.
+        page.fill("#annotation-author-input", "Typed before closing")
         page.locator("#prks-settings-tab-backup").click()
         page.wait_for_selector("#prks-settings-panel-backup:not([hidden])")
         page.locator("#settings-modal .close-btn").click()
@@ -20030,13 +20032,25 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
             "() => getComputedStyle(document.getElementById('prks-settings-nav').parentElement).display"
         )
         self.assertEqual(workspace_display, "flex")
+        # A long category scrolls inside the dialog, and the dialog stays on the page.
+        page.set_viewport_size({"width": 1280, "height": 480})
+        page.locator("#prks-settings-tab-export").click()
+        page.wait_for_function(
+            """() => {
+                const content = document.getElementById('prks-settings-content');
+                const dialog = document.getElementById('settings-modal').getBoundingClientRect();
+                content.scrollTop = content.scrollHeight;
+                return content.scrollTop > 0 && dialog.width > 700 && dialog.top >= 0 && dialog.bottom <= innerHeight;
+            }"""
+        )
 
     def test_nav_orientation_updates_on_runtime_viewport_transition(self):
         _server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1280, "height": 800})
         _open_settings(page)
         _wait_settings_nav_orientation(page, "vertical", "column")
-        page.set_viewport_size({"width": 420, "height": 800})
+        # The script and the stylesheet switch at the same width.
+        page.set_viewport_size({"width": 640, "height": 800})
         _wait_settings_nav_orientation(page, "horizontal", "row")
-        page.set_viewport_size({"width": 1280, "height": 800})
+        page.set_viewport_size({"width": 641, "height": 800})
         _wait_settings_nav_orientation(page, "vertical", "column")
