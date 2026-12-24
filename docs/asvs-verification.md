@@ -124,8 +124,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 46 | 92 | 40 | 178 |
-| Partial | 9 | 26 | 23 | 58 |
+| Verified | 46 | 94 | 40 | 180 |
+| Partial | 9 | 24 | 23 | 56 |
 | Missing | 1 | 1 | 8 | 10 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 1 | 1 | 3 | 5 |
@@ -134,7 +134,7 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 29 rows verified by review only, with no test (6 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-138 are verified (78%). Of the 74
+140 are verified (79%). Of the 74
 applicable Level 3 rows, 40 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -509,7 +509,7 @@ added; reassess them then.
 | 13.4.2 | 2 | Verified | No debug mode; testing paths need `--testing` and a testing database (`web_start.py`, `testing_guard.py`) | | |
 | 13.4.3 | 2 | Verified (review) | `static.serve_frontend` serves a file or the shell, never a listing | | |
 | 13.4.4 | 2 | Verified | `TRACE` is not in `dispatch.METHODS`: 501 | | |
-| 13.4.5 | 2 | Partial | `/api/docs`, `/api/diagnostics/jobs` owner-only; probes answer a status only | `/api/diagnostics/performance` readable by any member (T-AUTHZ-6) | #1780 |
+| 13.4.5 | 2 | Verified | `/api/docs`, `/api/diagnostics/jobs` and `/api/diagnostics/performance` owner-only (`tests/pg/test_http_authorization_matrix.py`); probes answer a status only. `/api/openapi.json` stays readable by members: it is the public `docs/api/openapi.json`. Settings > Diagnostics tells another member that the server measurements are the owner's (`PerformanceDiagnostics.test.ts`) | | |
 | 13.4.6 | 3 | Verified | No `Server` header (`server_header=False`); probes answer a status only; error bodies are fixed text. `tests/test_web_asgi.py` |  |  |
 | 13.4.7 | 3 | Verified | Static root is the built `frontend/`; the image keeps only its build output (`.dockerignore`). Only the file types in `static.STATIC_CONTENT_TYPES` are served; any other file (`.md`, licence files, `.py`, archives) is 404 (`tests/test_web_asgi.py` `test_only_the_file_types_the_frontend_ships_are_served`) | | #1786 |
 
@@ -524,7 +524,7 @@ added; reassess them then.
 | 14.2.3 | 2 | Verified | No trackers; CSP `connect-src 'self'` and YouTube only | | |
 | 14.2.4 | 2 | Partial | Log privacy enforced (`log_safety.py`) | Depends on 14.1.2 | #1784 |
 | 14.2.5 | 3 | Verified | Private answers are `no-store` (14.2.2). A static file is served only with the type of its extension (13.4.7). An unknown path whose last segment has any extension (`/x.css`, `/vendor/missing.pdf`) is 404 `no-store`, never the application shell, so the service worker never caches the shell under a file's name; an unknown path without an extension is an application route and answers the shell `no-store` (`tests/test_web_asgi.py` `test_an_unknown_path_named_like_a_file_is_404_not_the_shell`, `test_the_service_worker_never_caches_the_shell_under_a_missing_file_name`) | | #1786 |
-| 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only except performance (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
+| 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
 | 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 daily copies by default; staged uploads 1 hour after verification and Settings archives 24 hours after the backup finished, removed by the worker; ended sessions, waiting sign-ins, login devices and limiter windows deleted by the hourly `sessions.prune` job (`tests/pg/test_sessions.py`, `tests/pg/test_jobs_worker.py`); research never pruned; a saved remote image that no content names is dropped by the weekly `remote_images.prune` (not within 1 day of its save) and its bytes by object cleanup, so a backup taken before that still holds it | **Adopt:** browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1784 |
 | 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked only by namespace, name, size and SHA-256, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
 | 14.3.1 | 1 | Missing | Offline stores keep Library data after a plain sign-out by design. Settings > Account **Sign out and remove this account's data** removes every store of the account from the browser on request (`prksRemoveScopeStores`; browser scope selftest, E2E `test_browser_scope.py`); it is not the default and does not run on expiry | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
@@ -576,7 +576,7 @@ added; reassess them then.
 | 16.4.3 | 2 | Partial (accepted exception) | Security events go to stderr; the Compose block in `docs/security-events.md` ("Forwarding") sends `migrate`, `web` and `worker` output through Docker's syslog driver as RFC 5424 over TLS with a verified server certificate. `admin` commands run with `docker compose exec`, so their stderr goes to the operator's terminal: the `admin-events` service of the same block follows `prks-security.log` and forwards only its `"process":"admin"` lines and the `log.capacity` line of every process, never command results. It passes on a line only when the line is complete, reads under a shared lock on the writer's lock file, and follows a rotation (`tests/test_security_log_follow.py`). `scripts/ci/test_postgres_compose.sh` checks delivery of a `request.refused` event and of the `account.setup_code` event of an `admin reset-password` run with `docker compose exec` to a disposable TLS syslog server, that the command's one-time code does not reach it, and that an untrusted server, or a trusted one whose certificate names another host, gets no lines and fails the TLS handshake. The systemd path (journald plus the operator's collector) has no PRKS test | E19 (accepted 2026-12-17) covers a deployment without forwarding: it keeps events on the host only, and no separate system receives them (§4.1) | #1787 |
 | 16.5.1 | 2 | Verified | Fixed error bodies with request id. `tests/pg/test_http_route_failures.py` | | |
 | 16.5.2 | 2 | Verified | Provider and image fetch failures answer 404 or an empty lookup; the database being down answers 503 | | |
-| 16.5.3 | 2 | Partial | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success | One config parse falls back instead of refusing (T-BAK-3) | #1780 |
+| 16.5.3 | 2 | Verified | Fail-closed admission (503 without identity), refusal on parse errors; keyed routes refuse an unclaimed success. A start refuses every invalid setting (`refuse_invalid_environment`, `tests/test_config_reference.py`); the restore upload limit raises on a value set later instead of using its default (`tests/test_backup_upload_stream.py`) | | |
 | 16.5.4 | 3 | Verified | `dispatch` turns any exception into a logged 500 with a request id; the ASGI adapter keeps its threads alive; the embedded worker keeps the web process serving. `tests/pg/test_http_route_failures.py` `test_an_unmapped_database_error_stays_a_logged_500` |  |  |
 
 ### V17 WebRTC
@@ -978,7 +978,7 @@ implementation work.
 | --- | --- | --- | --- | --- |
 | 1 | Inventory and guard HTML sinks (legacy `innerHTML`, `v-html`) and URL builders | 1.1.2, 1.2.1, 1.2.2, 3.2.2 | #1780 | P2 |
 | 2 | Per-user bounds for expensive reads (search, thumbnails, fills, client error reports) | 2.4.1, 15.2.2 | #1780 | P2 |
-| 3 | Owner-only performance diagnostics; config parse that falls back (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | 13.4.5, 16.5.3 | #1780 | P3 |
+| 3 | Done: owner-only performance diagnostics; the restore upload limit refuses instead of falling back | 13.4.5, 16.5.3 | #1780 | P3 |
 | 4 | Negative test for a CSL file with an entity declaration; prototype-pollution and `eqeqeq` review of legacy JS | 1.5.1, 15.3.5, 15.3.6 | #1780 | P3 |
 | 5 | Index of combined-field validation rules | 2.1.2 | #1780 | P3 |
 | 6 | Type check of every object that restore accepts, with a synthetic restore regression | 5.2.2 | #1780 | P2 |
