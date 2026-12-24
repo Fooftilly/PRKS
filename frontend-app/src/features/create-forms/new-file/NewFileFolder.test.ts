@@ -142,6 +142,18 @@ describe('New File destination', () => {
     expect(search.element.value).toBe('Coast')
   })
 
+  it('drops the picked folder, or the default, once other text is typed', async () => {
+    const { wrapper, search, id, results } = setup([{ id: 'coast', title: 'Coast' }])
+    expect(wrapper.vm.isCommitted()).toBe(true)
+    await search.setValue('Coa')
+    expect(wrapper.vm.isCommitted()).toBe(false)
+    await results()[0].trigger('mousedown')
+    expect(id.element.value).toBe('coast')
+    await search.setValue('Ethics')
+    expect(id.element.value).toBe('')
+    expect(wrapper.vm.isCommitted()).toBe(false)
+  })
+
   it.each(['', 'real'])('offers exactly one default destination for ID "%s"', async real => {
     const { state, search, id, results } = setup(real ? [{ id: real, title: 'Uncategorized' }] : [])
     await search.setValue('unc')
