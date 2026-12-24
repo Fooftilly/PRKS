@@ -2202,8 +2202,10 @@ export interface MessageParams {
   'settings.account.removeData.continue': never
   'settings.account.removeData.deletes': never
   'settings.account.removeData.drafts': { count: number }
+  'settings.account.removeData.grew': never
   'settings.account.removeData.intro': never
   'settings.account.removeData.kept': never
+  'settings.account.removeData.otherAccount': never
   'settings.account.removeData.removing': never
   'settings.account.removeData.review': never
   'settings.account.removeData.unknown': never

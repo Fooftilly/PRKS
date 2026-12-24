@@ -1387,9 +1387,10 @@ function openDatabase(idb, name) {
 
 async function testRemoval() {
     const KEY_B = SESSION_B.instance_id + '.' + SESSION_B.library.id + '.' + SESSION_B.user.id;
+    const recoveryNames = (key) => ({ databases: ['recovery:' + key], keys: ['recovery.runtime.' + key], prefixes: ['recovery.copy.' + key + '.'] });
     const owners = {
-        recovery: (key) => ({ databases: ['recovery:' + key], keys: ['recovery.runtime.' + key], prefixes: ['recovery.copy.' + key + '.'] }),
-        workspaces: (key) => ({ databases: ['workspaces:' + key], keys: ['workspace:' + key], prefixes: ['workspace.unsaved:' + key + ':'] }),
+        recovery: { names: recoveryNames, settle: () => Promise.resolve('closed') },
+        workspaces: { names: (key) => ({ databases: ['workspaces:' + key], keys: ['workspace:' + key], prefixes: ['workspace.unsaved:' + key + ':'] }) },
     };
     const stores = (key) => ['prks-local-v2:' + key, 'prks-offline-v3:' + key, 'recovery:' + key, 'workspaces:' + key];
     async function browser() {
@@ -1445,7 +1446,43 @@ async function testRemoval() {
         const b = await browser();
         const failing = { keys: () => Promise.reject(new Error('denied')), delete: () => Promise.resolve(true) };
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { caches: failing }));
-        record('a cache list that fails is reported as kept', result.removed === false && result.kept.join() === 'prks-pdf-v3');
+        record('a cache list that fails is reported as kept', result.removed === false && result.kept.join() === 'prks-pdf-v3', JSON.stringify(result));
+    }
+    {
+        const b = await browser();
+        const pending = { recovery: { names: recoveryNames, settle: () => Promise.resolve('pending') }, workspaces: owners.workspaces };
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: pending }));
+        record('an owner whose writers have not stopped keeps its stores, reported as kept',
+            result.removed === false && result.kept.join() === 'recovery' && b.idb.__databases.has('recovery:' + KEY_A)
+            && b.local.getItem('recovery.runtime.' + KEY_A) === 'r', JSON.stringify(result));
+        record('the other owners are still removed', !b.idb.__databases.has('workspaces:' + KEY_A));
+    }
+    {
+        const b = await browser();
+        const listing = listedStorage({ ['workspace:' + KEY_A]: 'layout' });
+        listing.key = () => { throw new Error('denied'); };
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { localStorage: listing }));
+        record('a storage call that fails is reported as kept', result.removed === false && result.kept.join() === 'localStorage', JSON.stringify(result));
+    }
+    {
+        // The browser refuses the storage APIs themselves: they may hold data, so they are kept; an API the browser lacks holds nothing.
+        const b = await browser();
+        const names = ['localStorage', 'sessionStorage', 'caches'];
+        const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+        names.forEach((name) => Object.defineProperty(globalThis, name, { configurable: true, get: () => { throw new Error('SecurityError'); } }));
+        let result;
+        try {
+            result = await scopeApi.prksRemoveScopeStores(KEY_A, { indexedDB: b.idb, owners: owners });
+        } finally {
+            names.forEach((name, i) => {
+                if (saved[i]) Object.defineProperty(globalThis, name, saved[i]);
+                else delete globalThis[name];
+            });
+        }
+        record('refused storage APIs are reported as kept',
+            result.removed === false && result.kept.join() === 'localStorage,sessionStorage,prks-pdf-v3', JSON.stringify(result));
+        const absent = await scopeApi.prksRemoveScopeStores(KEY_A, { indexedDB: b.idb, owners: owners, caches: null, localStorage: null, sessionStorage: null });
+        record('storage APIs the browser lacks hold nothing', absent.removed === true, JSON.stringify(absent));
     }
     {
         const b = await browser();
@@ -1471,6 +1508,23 @@ async function testRemoval() {
         let threw = false;
         try { await page.signOut({ removeData: true }); } catch (_e) { threw = true; }
         record('a refused sign-out removes nothing', threw && !page.isRetired() && held(b, KEY_A).length === 4);
+    }
+    {
+        // A page whose account another account replaced: its removal would end that account's session and delete this one's data.
+        const b = await browser();
+        const posted = [];
+        const answers = sessionFetch([ok(SESSION_A), ok(SESSION_B)]);
+        const fetchImpl = (url, init) => {
+            if (url === '/api/logout') { posted.push(url); return Promise.resolve(json({ signed_out: true })); }
+            return answers(url, init);
+        };
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: fetchImpl, removal: { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners } });
+        await page.resolve();
+        let error = null;
+        try { await page.signOut({ removeData: true }); } catch (e) { error = e; }
+        record('a removal from a page another account replaced is refused',
+            error && error.message === 'scope_changed' && posted.length === 0 && held(b, KEY_A).length === 4 && held(b, KEY_B).length === 4,
+            error && error.message);
     }
 }
 

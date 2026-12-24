@@ -7,7 +7,7 @@
  * reads every kind through `diagnostics()` (slice 5).
  */
 import { createRecoveryDiagnostics, type RecoveryDiagnostics } from './editor-recovery/diagnostics'
-import { createEditorRecoveryRuntime, type EditorRecoveryRuntime } from './editor-recovery/runtime'
+import { createEditorRecoveryRuntime, type EditorRecoveryRuntime, type RetireOutcome } from './editor-recovery/runtime'
 import { isScopeKey, recoveryNames, type RecoveryNames } from './editor-recovery/schema'
 
 export * from './editor-recovery/schema'
@@ -123,6 +123,15 @@ export function runtime(): EditorRecoveryRuntime | null {
   watchScope(browserScope())
   pageRuntime = createEditorRecoveryRuntime({ names: recoveryNames(scopeKey), epoch: pageEpochOf(browserScope()) })
   return pageRuntime
+}
+
+/**
+ * Resolves once the page's recovery writers stopped after a retirement: `closed`, or `pending` while a
+ * write typed before it may still land (a removal of the scope's stores then keeps recovery's).
+ */
+export function retirement(): Promise<RetireOutcome> {
+  retirePage()
+  return pageRuntime ? pageRuntime.retire() : Promise.resolve('closed')
 }
 
 /**

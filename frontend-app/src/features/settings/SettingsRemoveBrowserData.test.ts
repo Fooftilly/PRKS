@@ -12,11 +12,13 @@ afterEach(() => {
 })
 
 interface Browser {
-  operations?: unknown[] | Error
+  operations?: unknown[] | Error | (() => unknown[])
   inventory?: Record<string, unknown> | Error | null
   removal?: { removed: boolean; kept: string[] }
   leaves?: boolean
 }
+
+const EMPTY = { storage: 'ok', emergencyStorage: 'ok', drafts: [], unreadable: [], emergency: [], unreadableEmergency: [] }
 
 function browser(options: Browser = {}) {
   const signOut = vi.fn(async (_options?: { removeData?: boolean }) => ({ removal: options.removal ?? { removed: true, kept: [] } }))
@@ -27,13 +29,12 @@ function browser(options: Browser = {}) {
     store: {
       listOperations: async () => {
         if (options.operations instanceof Error) throw options.operations
+        if (typeof options.operations === 'function') return options.operations()
         return options.operations ?? []
       },
     },
   })
-  const inventory = options.inventory === undefined
-    ? { storage: 'ok', emergencyStorage: 'ok', drafts: [], unreadable: [], emergency: [], unreadableEmergency: [] }
-    : options.inventory
+  const inventory = options.inventory === undefined ? EMPTY : options.inventory
   vi.stubGlobal('prksEditorRecovery', {
     diagnostics: () => inventory === null ? null : {
       inventory: async () => {
@@ -73,8 +74,8 @@ describe('SettingsRemoveBrowserData', () => {
 
   it('names the unsent changes and recovery copies, and offers to review them first', async () => {
     const { signOut } = browser({
-      operations: [{ status: 'pending' }, { status: 'conflict' }, { status: 'acknowledged' }],
-      inventory: { storage: 'ok', emergencyStorage: 'ok', drafts: [{}], unreadable: [], emergency: [{}], unreadableEmergency: [{}] },
+      operations: [{ op_id: 'o1', status: 'pending' }, { op_id: 'o2', status: 'conflict' }, { op_id: 'o3', status: 'acknowledged' }],
+      inventory: { ...EMPTY, drafts: [{ draftId: 'd1' }], emergency: [{ key: 'k1' }], unreadableEmergency: [{ key: 'k2' }] },
     })
     const wrapper = await ask()
     expect(wrapper.get('[data-remove-data-changes]').text()).toBe('2 changes were not sent to the server yet.')
@@ -88,8 +89,9 @@ describe('SettingsRemoveBrowserData', () => {
 
   it.each([
     ['the queue cannot be read', { operations: new Error('denied') }],
-    ['recovery storage is unavailable', { inventory: { storage: 'unavailable', emergencyStorage: 'ok', drafts: [], unreadable: [], emergency: [], unreadableEmergency: [] } }],
-    ['localStorage cannot be listed', { inventory: { storage: 'ok', emergencyStorage: 'unavailable', drafts: [], unreadable: [], emergency: [], unreadableEmergency: [] } }],
+    ['recovery storage is unavailable', { inventory: { ...EMPTY, storage: 'unavailable' } }],
+    ['localStorage cannot be listed', { inventory: { ...EMPTY, emergencyStorage: 'unavailable' } }],
+    ['a queued change has no id', { operations: [{ status: 'pending' }] }],
     ['recovery has no runtime', { inventory: null }],
     ['the recovery read fails', { inventory: new Error('failed') }],
   ])('treats unknown unsent work as unsent when %s', async (_case, options) => {
@@ -97,6 +99,51 @@ describe('SettingsRemoveBrowserData', () => {
     const wrapper = await ask()
     expect(wrapper.find('[data-remove-data-unknown]').exists()).toBe(true)
     expect(wrapper.get('#prks-account-remove-data-confirm').text()).toBe('Delete unsent work and sign out')
+  })
+
+  it('keeps a known count visible when the other one is unknown', async () => {
+    browser({ operations: [{ op_id: 'o1', status: 'pending' }], inventory: new Error('failed') })
+    const wrapper = await ask()
+    expect(wrapper.get('[data-remove-data-changes]').text()).toBe('1 change was not sent to the server yet.')
+    expect(wrapper.find('[data-remove-data-unknown]').exists()).toBe(true)
+  })
+
+  it('asks again, with the new counts, when unsent work appeared after the question opened', async () => {
+    let rows: unknown[] = []
+    const { signOut, reload } = browser({ operations: () => rows, leaves: true })
+    const wrapper = await ask()
+    expect(wrapper.get('#prks-account-remove-data-confirm').text()).toBe('Remove data and sign out')
+    rows = [{ op_id: 'late', status: 'pending' }]
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-remove-data-grew]').exists()).toBe(true)
+    expect(wrapper.get('[data-remove-data-changes]').text()).toBe('1 change was not sent to the server yet.')
+    expect(wrapper.get('#prks-account-remove-data-confirm').text()).toBe('Delete unsent work and sign out')
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).toHaveBeenCalledWith({ removeData: true })
+  })
+
+  it('removes when the unsent work shown was sent meanwhile', async () => {
+    let rows: unknown[] = [{ op_id: 'o1', status: 'pending' }]
+    const { signOut } = browser({ operations: () => rows })
+    const wrapper = await ask()
+    rows = []
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(signOut).toHaveBeenCalledOnce()
+  })
+
+  it('says so when the page belongs to an account that is no longer signed in', async () => {
+    const { signOut, reload } = browser()
+    signOut.mockRejectedValueOnce(new Error('scope_changed'))
+    const wrapper = await ask()
+    await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
+    await flushPromises()
+    expect(reload).not.toHaveBeenCalled()
+    expect(wrapper.get('#prks-account-remove-data-ask').text()).toContain('not signed in here now')
   })
 
   it('changes nothing when a tab refuses to leave', async () => {
@@ -114,7 +161,7 @@ describe('SettingsRemoveBrowserData', () => {
     await wrapper.get('#prks-account-remove-data-confirm').trigger('click')
     await flushPromises()
     expect(reload).not.toHaveBeenCalled()
-    expect(wrapper.get('#prks-account-remove-data-kept').text()).toContain('still in this browser')
+    expect(wrapper.get('#prks-account-remove-data-kept').text()).toContain('could not remove all')
     await wrapper.get('#prks-account-remove-data-continue').trigger('click')
     expect(reload).toHaveBeenCalledOnce()
   })

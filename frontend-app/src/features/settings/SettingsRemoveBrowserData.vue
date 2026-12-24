@@ -16,14 +16,18 @@ const emit = defineEmits<{ busy: [busy: boolean] }>()
 
 type Step = 'idle' | 'checking' | 'asking' | 'removing' | 'kept'
 const step = ref<Step>('idle')
-const unsent = ref<UnsentWork>({ changes: 0, drafts: 0 })
+const unsent = ref<UnsentWork>({ changes: [], drafts: [] })
 const failed = ref('')
 const confirmButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const openButton = ref<InstanceType<typeof PrksButton> | null>(null)
 let asked = 0
 
 const unknown = computed(() => unsent.value.changes === null || unsent.value.drafts === null)
-const holdsUnsent = computed(() => unknown.value || (unsent.value.changes ?? 0) + (unsent.value.drafts ?? 0) > 0)
+const changes = computed(() => unsent.value.changes?.length ?? 0)
+const drafts = computed(() => unsent.value.drafts?.length ?? 0)
+const holdsUnsent = computed(() => unknown.value || changes.value + drafts.value > 0)
+/** Unsent work appeared after the question opened; the user sees the new counts and confirms again. */
+const grew = ref(false)
 
 watch(step, (value) => emit('busy', value === 'checking' || value === 'removing'))
 watch(settingsOpenCount, () => {
@@ -37,6 +41,7 @@ function focusButton(button: Ref<InstanceType<typeof PrksButton> | null>): void 
 async function open(): Promise<void> {
   if (step.value !== 'idle') return
   failed.value = ''
+  grew.value = false
   step.value = 'checking'
   const at = ++asked
   const work = await readUnsentWork()
@@ -60,12 +65,20 @@ function review(): void {
 async function remove(): Promise<void> {
   if (step.value !== 'asking') return
   step.value = 'removing'
+  failed.value = ''
   try {
-    const removal = await signOutAndRemoveData()
-    if (!removal) step.value = 'asking'
-    else if (!removal.removed) step.value = 'kept'
-  } catch {
-    failed.value = t('shell.signOut.failed')
+    const outcome = await signOutAndRemoveData(unsent.value)
+    if (outcome.status === 'changed') {
+      unsent.value = outcome.unsent
+      grew.value = true
+      step.value = 'asking'
+      focusButton(confirmButton)
+    } else if (outcome.status === 'refused') step.value = 'asking'
+    else if (!outcome.removal.removed) step.value = 'kept'
+  } catch (error) {
+    failed.value = error instanceof Error && error.message === 'scope_changed'
+      ? t('settings.account.removeData.otherAccount')
+      : t('shell.signOut.failed')
     step.value = 'asking'
   }
 }
@@ -98,16 +111,15 @@ function continueToSignIn(): void {
       data-prks-escape-scope
     >
       <p class="prks-settings-hint">{{ t('settings.account.removeData.intro') }}</p>
+      <PrksInlineMessage v-if="grew" tone="warning" status data-remove-data-grew>{{ t('settings.account.removeData.grew') }}</PrksInlineMessage>
       <template v-if="holdsUnsent">
+        <p v-if="changes" class="prks-settings-hint" data-remove-data-changes>
+          {{ t('settings.account.removeData.changes', { count: changes }) }}
+        </p>
+        <p v-if="drafts" class="prks-settings-hint" data-remove-data-drafts>
+          {{ t('settings.account.removeData.drafts', { count: drafts }) }}
+        </p>
         <p v-if="unknown" class="prks-settings-hint" data-remove-data-unknown>{{ t('settings.account.removeData.unknown') }}</p>
-        <template v-else>
-          <p v-if="unsent.changes" class="prks-settings-hint" data-remove-data-changes>
-            {{ t('settings.account.removeData.changes', { count: unsent.changes }) }}
-          </p>
-          <p v-if="unsent.drafts" class="prks-settings-hint" data-remove-data-drafts>
-            {{ t('settings.account.removeData.drafts', { count: unsent.drafts }) }}
-          </p>
-        </template>
         <p class="prks-settings-hint">{{ t('settings.account.removeData.deletes') }}</p>
       </template>
       <PrksInlineMessage v-if="failed" tone="error" status>{{ failed }}</PrksInlineMessage>

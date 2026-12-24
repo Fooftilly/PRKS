@@ -248,6 +248,22 @@ export interface BrowserDataRemoval {
   kept: string[]
 }
 
+/**
+ * What this browser holds for the signed-in account that a removal deletes unsent, by identity: queued
+ * changes the server has not acknowledged (operation ids) and recovery copies of unsaved text. Null where
+ * it could not be read: an unknown list is never an empty one.
+ */
+export interface UnsentWork {
+  changes: string[] | null
+  drafts: string[] | null
+}
+
+/** How a sign-out with removal ended. `changed`: unsent work appeared that the user did not see; nothing changed. */
+export type SignOutRemoval =
+  | { status: 'refused' }
+  | { status: 'changed'; unsent: UnsentWork }
+  | { status: 'done'; removal: BrowserDataRemoval }
+
 function removalOf(result: unknown): BrowserDataRemoval {
   const removal = result && typeof result === 'object' ? (result as { removal?: unknown }).removal : null
   if (removal && typeof removal === 'object') {
@@ -259,56 +275,68 @@ function removalOf(result: unknown): BrowserDataRemoval {
   return { removed: false, kept: [] }
 }
 
+/** True when everything unsent now was in `seen`, or `seen` could not be read (the user agreed to delete the unknown). */
+export function unsentCovered(seen: UnsentWork, now: UnsentWork): boolean {
+  const covered = (before: string[] | null, after: string[] | null) =>
+    before === null || (after !== null && after.every((id) => before.includes(id)))
+  return covered(seen.changes, now.changes) && covered(seen.drafts, now.drafts)
+}
+
 /**
- * Signs this browser out like `signOutThisBrowser`, then removes every store of the account from
- * this browser. The caller MUST first have shown the user what was not sent (`readUnsentWork`).
- * Reloads to the sign-in page once everything is removed. Resolves null when a tab refused to
- * leave (nothing changed), or the removal when the browser still holds some data: the page is then
- * signed out and stays, so it can say so.
+ * Signs this browser out like `signOutThisBrowser`, then removes every store of the account from this
+ * browser. `seen` is the unsent work the user was shown (`readUnsentWork`). Once every tab agreed to
+ * leave, the unsent work is read again: work the user did not see ends the attempt with nothing changed.
+ * Reloads to the sign-in page once everything is removed; with a store kept, the page stays signed out.
  */
-export async function signOutAndRemoveData(): Promise<BrowserDataRemoval | null> {
+export async function signOutAndRemoveData(seen: UnsentWork): Promise<SignOutRemoval> {
   const scope = browserScope()
   if (!scope?.signOut) throw new PrksApiError(t('shell.signOut.failed'), 0, 'unavailable', null, true)
-  let removal: BrowserDataRemoval = { removed: false, kept: [] }
+  let outcome = { status: 'refused' } as SignOutRemoval
   const commit = async () => {
-    removal = removalOf(await scope.signOut?.({ removeData: true }))
+    const now = await readUnsentWork()
+    if (!unsentCovered(seen, now)) {
+      outcome = { status: 'changed', unsent: now }
+      return false
+    }
+    outcome = { status: 'done', removal: removalOf(await scope.signOut?.({ removeData: true })) }
     return true
   }
   const left = window.prksWorkspaceLeaveAll ? await window.prksWorkspaceLeaveAll(commit) : await commit()
-  if (!left) return null
-  if (removal.removed) window.location.reload()
-  return removal
+  if (left && outcome.status === 'done' && outcome.removal.removed) window.location.reload()
+  return outcome
 }
 
-/**
- * What this browser holds for the signed-in account that a removal deletes unsent: queued changes
- * the server has not acknowledged, and recovery copies of unsaved text. Null where it could not
- * be read: an unknown count is never zero.
- */
-export interface UnsentWork {
-  changes: number | null
-  drafts: number | null
-}
-
-async function unsentChanges(): Promise<number | null> {
+async function unsentChanges(): Promise<string[] | null> {
   const store = window.prksSync?.store
   if (!store?.listOperations) return null
   try {
     const rows: unknown = await store.listOperations()
     if (!Array.isArray(rows)) return null
-    return rows.filter((op) => !op || typeof op !== 'object' || (op as { status?: unknown }).status !== 'acknowledged').length
+    const ids: string[] = []
+    for (const op of rows) {
+      const row = op && typeof op === 'object' ? (op as { status?: unknown; op_id?: unknown }) : null
+      if (row?.status === 'acknowledged') continue
+      if (typeof row?.op_id !== 'string') return null
+      ids.push(row.op_id)
+    }
+    return ids
   } catch {
     return null
   }
 }
 
-async function recoveryCopies(): Promise<number | null> {
+async function recoveryCopies(): Promise<string[] | null> {
   const diagnostics = window.prksEditorRecovery?.diagnostics?.()
   if (!diagnostics) return null
   try {
     const inventory = await diagnostics.inventory()
     if (inventory.storage !== 'ok' || inventory.emergencyStorage !== 'ok') return null
-    return inventory.drafts.length + inventory.unreadable.length + inventory.emergency.length + inventory.unreadableEmergency.length
+    return [
+      ...inventory.drafts.map((d) => 'draft:' + d.draftId),
+      ...inventory.unreadable.map((r, i) => 'record:' + (r.snapshot ?? r.draftId ?? String(i))),
+      ...inventory.emergency.map((e) => 'key:' + e.key),
+      ...inventory.unreadableEmergency.map((e) => 'key:' + e.key),
+    ]
   } catch {
     return null
   }

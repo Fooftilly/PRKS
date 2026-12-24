@@ -239,31 +239,30 @@
         return base + ':' + scope.key;
     }
 
-    function defaultWebStorage(name) {
+    /* A storage the browser refuses to hand out: it may hold data, so a removal reports it as kept. */
+    const DENIED = Object.freeze({ denied: true });
+
+    /** `root[name]`, null when the browser has no such API, or DENIED when reading it throws. */
+    function rootApi(name) {
         try {
             return root[name] || null;
         } catch (_e) {
-            return null;
-        }
-    }
-
-    function defaultCaches() {
-        try {
-            return root.caches || null;
-        } catch (_e) {
-            return null;
+            return DENIED;
         }
     }
 
     /**
-     * The owners of other per-scope stores. Each one names, for a scope key, its `databases`, and the
-     * localStorage and sessionStorage `keys` and `prefixes` it writes.
+     * The owners of other per-scope stores. `names(key)` lists the `databases`, and the localStorage and
+     * sessionStorage `keys` and `prefixes`, the owner writes for a scope. `settle()`, when present, resolves
+     * once the owner's writers stopped: 'closed', or 'pending' while a write may still land.
      */
     function defaultStoreOwners() {
         const recovery = root.prksEditorRecovery;
         return {
-            recovery: recovery && typeof recovery.storedNames === 'function' ? recovery.storedNames : null,
-            workspaces: typeof root.prksWorkspaceStoredNames === 'function' ? root.prksWorkspaceStoredNames : null,
+            recovery: recovery && typeof recovery.storedNames === 'function'
+                ? { names: recovery.storedNames, settle: typeof recovery.retirement === 'function' ? recovery.retirement : null }
+                : null,
+            workspaces: typeof root.prksWorkspaceStoredNames === 'function' ? { names: root.prksWorkspaceStoredNames } : null,
         };
     }
 
@@ -283,7 +282,9 @@
         });
     }
 
+    /** False when `storage` was refused or a call failed. No storage at all holds nothing. */
     function removeWebStorage(storage, keys, prefixes) {
+        if (storage === DENIED) return false;
         if (!storage) return true;
         try {
             const names = [];
@@ -299,67 +300,88 @@
         }
     }
 
+    function removePdfCaches(cachesApi, prefix, kept) {
+        if (cachesApi === DENIED) {
+            kept.push(STORE_BASES.pdf);
+            return Promise.resolve();
+        }
+        if (!cachesApi) return Promise.resolve();
+        return Promise.resolve().then(function () {
+            return cachesApi.keys();
+        }).then(function (names) {
+            return Promise.all(names.filter(function (name) {
+                return name.indexOf(prefix) === 0;
+            }).map(function (name) {
+                return Promise.resolve().then(function () {
+                    return cachesApi.delete(name);
+                }).then(null, function () {
+                    kept.push(name);
+                });
+            }));
+        }).then(null, function () {
+            kept.push(STORE_BASES.pdf);
+        });
+    }
+
+    /** `{ names }` of an owner whose writers stopped, or null: its stores are then kept. */
+    function settledOwner(owner, key) {
+        if (!owner || typeof owner.names !== 'function') return Promise.resolve(null);
+        return Promise.resolve().then(function () {
+            return typeof owner.settle === 'function' ? owner.settle() : 'closed';
+        }).then(function (outcome) {
+            return outcome === 'pending' ? null : owner.names(key);
+        }).then(null, function () {
+            return null;
+        });
+    }
+
     /**
      * Removes every store of scope `key` from this browser: its databases, its PDF caches of every epoch,
      * and its localStorage and sessionStorage names. The scope MUST be retired first, so no page of it
-     * opens them again. Resolves `{ removed, kept }`: `kept` names what the browser may still hold.
-     * A missing owner keeps its stores and is named in `kept`, so a removal is never reported complete
-     * while it skipped data.
+     * opens them again. Resolves `{ removed, kept }`: `kept` names what the browser may still hold. An owner
+     * missing from the page, or whose writers did not stop, keeps its stores and is named in `kept`; so is
+     * a refused storage or a failed call. A removal is never reported complete while it skipped data.
      */
     function removeScopeStores(key, env) {
         const e = env || {};
-        const factory = Object.prototype.hasOwnProperty.call(e, 'indexedDB') ? e.indexedDB : defaultIndexedDB();
-        const cachesApi = Object.prototype.hasOwnProperty.call(e, 'caches') ? e.caches : defaultCaches();
-        const local = Object.prototype.hasOwnProperty.call(e, 'localStorage') ? e.localStorage : defaultWebStorage('localStorage');
-        const session = Object.prototype.hasOwnProperty.call(e, 'sessionStorage') ? e.sessionStorage : defaultWebStorage('sessionStorage');
+        const option = function (name, fallback) {
+            return Object.prototype.hasOwnProperty.call(e, name) ? e[name] : fallback();
+        };
+        const factory = option('indexedDB', defaultIndexedDB);
+        const cachesApi = option('caches', function () { return rootApi('caches'); });
+        const local = option('localStorage', function () { return rootApi('localStorage'); });
+        const session = option('sessionStorage', function () { return rootApi('sessionStorage'); });
         const owners = e.owners || defaultStoreOwners();
         const kept = [];
         const databases = [STORE_BASES.local + ':' + key, STORE_BASES.offline + ':' + key];
         const keys = [];
         const prefixes = [];
-        Object.keys(owners).forEach(function (owner) {
-            let names = null;
-            try {
-                names = owners[owner] ? owners[owner](key) : null;
-            } catch (_e) {
-                names = null;
-            }
-            if (!names) {
-                kept.push(owner);
-                return;
-            }
-            Array.prototype.push.apply(databases, names.databases || []);
-            Array.prototype.push.apply(keys, names.keys || []);
-            Array.prototype.push.apply(prefixes, names.prefixes || []);
-        });
-        if (!removeWebStorage(local, keys, prefixes)) kept.push('localStorage');
-        if (!removeWebStorage(session, keys, prefixes)) kept.push('sessionStorage');
-        const pdfPrefix = STORE_BASES.pdf + ':' + key + ':';
-        const pdf = !cachesApi || typeof cachesApi.keys !== 'function'
-            ? Promise.resolve()
-            : Promise.resolve().then(function () {
-                return cachesApi.keys();
-            }).then(function (names) {
-                return Promise.all(names.filter(function (name) {
-                    return name.indexOf(pdfPrefix) === 0;
-                }).map(function (name) {
-                    return Promise.resolve(cachesApi.delete(name)).then(null, function () {
-                        kept.push(name);
-                    });
-                }));
-            }).then(null, function () {
-                kept.push(STORE_BASES.pdf);
+        const ownerNames = Object.keys(owners);
+        return Promise.all(ownerNames.map(function (owner) {
+            return settledOwner(owners[owner], key);
+        })).then(function (lists) {
+            lists.forEach(function (names, i) {
+                if (!names) {
+                    kept.push(ownerNames[i]);
+                    return;
+                }
+                Array.prototype.push.apply(databases, names.databases || []);
+                Array.prototype.push.apply(keys, names.keys || []);
+                Array.prototype.push.apply(prefixes, names.prefixes || []);
             });
-        const dbs = databases.map(function (name) {
-            if (!factory || typeof factory.deleteDatabase !== 'function') {
-                kept.push(name);
-                return Promise.resolve();
-            }
-            return deleteDatabase(factory, name).then(function (ok) {
-                if (!ok) kept.push(name);
+            if (!removeWebStorage(local, keys, prefixes)) kept.push('localStorage');
+            if (!removeWebStorage(session, keys, prefixes)) kept.push('sessionStorage');
+            const dbs = databases.map(function (name) {
+                if (!factory || typeof factory.deleteDatabase !== 'function') {
+                    kept.push(name);
+                    return Promise.resolve();
+                }
+                return deleteDatabase(factory, name).then(function (ok) {
+                    if (!ok) kept.push(name);
+                });
             });
-        });
-        return Promise.all([pdf].concat(dbs)).then(function () {
+            return Promise.all([removePdfCaches(cachesApi, STORE_BASES.pdf + ':' + key + ':', kept)].concat(dbs));
+        }).then(function () {
             return { removed: kept.length === 0, kept: kept };
         });
     }
@@ -776,7 +798,15 @@
          */
         function signOut(signOutOptions) {
             const removeData = !!(signOutOptions && signOutOptions.removeData);
-            return resolve().then(function (scope) {
+            // A removal deletes the page's scope, so it runs only while the server still names that scope:
+            // a page another account replaced would end that account's session and delete this one's data.
+            const checked = removeData
+                ? verify().then(function (state) {
+                    if (state === 'unreachable') throw new Error('sign_out_failed');
+                    if (state !== 'same') throw new Error('scope_changed');
+                })
+                : Promise.resolve();
+            return checked.then(resolve).then(function (scope) {
                 const send = Promise.resolve().then(function () {
                     return fetchImpl(LOGOUT_PATH, {
                         method: 'POST',

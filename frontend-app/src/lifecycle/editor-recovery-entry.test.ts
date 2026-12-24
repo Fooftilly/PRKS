@@ -96,3 +96,26 @@ describe('the names a removal of the scope deletes', () => {
     expect(() => entry.storedNames('not a scope key')).toThrow()
   })
 })
+
+describe('a removal waits for the recovery writers', () => {
+  afterEach(() => {
+    delete (globalThis as Global).prksBrowserScope
+  })
+
+  it('retires the page and resolves with how its runtime closed', async () => {
+    const entry = await freshEntry()
+    expect(await entry.retirement()).toBe('closed')
+    ;(globalThis as Global).prksBrowserScope = { current: () => ({ key: 'IN-1.LIB-1.U-a' }) }
+    expect(entry.runtime()).toBeNull()
+  })
+
+  it('waits for the runtime it built', async () => {
+    const entry = await freshEntry()
+    ;(globalThis as Global).prksBrowserScope = { current: () => ({ key: 'IN-1.LIB-1.U-a' }) }
+    const rt = entry.runtime()!
+    const retire = vi.spyOn(rt, 'retire').mockResolvedValue('pending')
+    expect(await entry.retirement()).toBe('pending')
+    expect(retire).toHaveBeenCalled()
+    expect(entry.runtime()).toBeNull()
+  })
+})
