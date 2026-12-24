@@ -94,8 +94,10 @@ The coordinator names no family: adding one is a registration.
   account's pending rows wait in their own database until that account signs
   in here again. It fails closed: only a 200 session gives a scope. A server
   that cannot be reached (network error, 502/503/504) reuses the last
-  confirmed scope, recorded in `prks-browser-scope-v1` (ids only), so an
-  offline reload still opens that account's data; any other answer (401, 403,
+  confirmed scope, recorded in `prks-browser-scope-v1` (ids only), only when
+  that account's device record says trusted, so an offline reload on a trusted
+  device still opens that account's data and a shared device opens nothing
+  (see below); any other answer (401, 403,
   404, a malformed body) gives no scope and forgets the record. The read
   goes through the request coordinator, never deduplicated, and is bounded
   (10 s): past the deadline it counts as unreachable and its late answer is
@@ -167,7 +169,8 @@ The coordinator names no family: adding one is a registration.
   changes kept for review after a restore and recovery copies, and after the
   sign-out retired the scope, `prksRemoveScopeStores` deletes every store of
   that scope (§10.3 of `postgresql-architecture.md`). Work that appeared
-  after the question opened asks again first. Admission refusals of a sent operation (401, 403, 400
+  after the question opened, or that could not be read then and is readable
+  now, asks again first. Admission refusals of a sent operation (401, 403, 400
   `LIBRARY_EPOCH_REQUIRED`, 409 `LIBRARY_EPOCH_CHANGED`) were never
   executed, so they hold the row as pending with the attempt count from
   before the send (a never-sent row stays editable) and are never settled,
