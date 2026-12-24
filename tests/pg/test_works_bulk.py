@@ -375,7 +375,7 @@ class ConcurrencyTests(BulkTestCase):
         self.assertIn(final.pop(), {(status, 2) for status in statuses})
 
     def bulk_until_committed(self, sends: int, action: str, work_ids: list[str], **body: Any) -> dict[str, Any]:
-        """Send as a client does: again after a 503 for a serialization failure, never after a deadlock."""
+        """Retry an exhausted serialization conflict, to check the final state; an exhausted deadlock still fails."""
         for _ in range(sends - 1):
             try:
                 return self.bulk(action, work_ids, **body)
