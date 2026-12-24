@@ -5,8 +5,6 @@ from __future__ import annotations
 import os
 import unittest
 
-from playwright.sync_api import expect
-
 from tests.e2e.fixtures import WORK_A_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
@@ -633,6 +631,8 @@ class PdfAnnotationLoadShapeTests(_HandleE2E):
 
 class PdfViewerLockTests(_HandleE2E):
     def test_a_locked_viewer_drops_its_tool_and_takes_no_tool_undo_or_redo(self):
+        from playwright.sync_api import expect
+
         server, page, _collector = self._start_app()
         page.evaluate(
             """async (workId) => {
@@ -648,9 +648,12 @@ class PdfViewerLockTests(_HandleE2E):
                 for (const id of ['first', 'second']) {
                     await viewer.createAnnotation(0, { id, type: 9, pageIndex: 0, rect, segmentRects: [rect], color: '#ffcd45' });
                 }
+                // PRKS writes its own annotations while the user is locked out.
                 const locked = (act) => {
                     viewer.setMutationEnabled(false);
+                    viewer.beginProgrammaticAnnotationMutation();
                     act();
+                    viewer.endProgrammaticAnnotationMutation();
                     viewer.setMutationEnabled(true);
                 };
                 window.__lock = { viewer, locked };

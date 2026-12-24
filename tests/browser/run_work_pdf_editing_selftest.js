@@ -60,7 +60,8 @@ function connect(state) {
 }
 
 let ctx = null;
-global.prksForEachLiveTabContext = (fn) => { if (ctx) fn(ctx); };
+let liveTabs = [];
+global.prksForEachLiveTabContext = (fn) => liveTabs.forEach(fn);
 global.prksGetFocusedTabContext = () => ctx;
 
 let createViewer = null;
@@ -186,6 +187,7 @@ async function open(options = {}) {
         clearTimer(name) { clearTimeout(timers.get(name)); timers.delete(name); },
     };
     world.ctx = ctx;
+    liveTabs = [ctx];
     openPdf(ctx, { id: WORK, file_path: FILE });
     await wait(100);
     world.runtime = runtime;
@@ -263,6 +265,20 @@ async function anUncachedPdfIsReadOnlyOffline() {
     assert.equal(viewers.length, 1);
     assert.equal(viewer.destroyed, false);
     assert.equal(viewer.listeners.length, 1);
+}
+
+async function everyOpenPdfFollowsTheConnection() {
+    const unfocused = await open({ cached: false });
+    const focused = await open({ cached: false });
+    liveTabs = [unfocused.ctx, focused.ctx];
+    for (const state of ['offline', 'online']) {
+        connect(state);
+        await settle();
+        for (const [name, { viewer, runtime }] of Object.entries({ unfocused, focused })) {
+            assert.equal(viewer.enabled, state === 'online', name + ' ' + state);
+            assert.equal(runtime.annotationPersistence.paused, state === 'offline', name + ' ' + state);
+        }
+    }
 }
 
 async function aSetupThatLosesItsConnectionStartsAgain() {
@@ -562,6 +578,7 @@ process.exitCode = 1;
         editingWaitsForTheSavedAnnotations,
         aLostConnectionKeepsTheViewerAndDurableEditing,
         anUncachedPdfIsReadOnlyOffline,
+        everyOpenPdfFollowsTheConnection,
         aSetupThatLosesItsConnectionStartsAgain,
         aSetupBelongsToOneViewer,
         aSavedCommentIsQueuedAndTheBaseStays,
