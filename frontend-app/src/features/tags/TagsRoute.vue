@@ -11,7 +11,8 @@ import type { TagsIntents } from './intents'
 import type { TagsDialogKind, TagsDialogState, TagsRefreshSink } from './session'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
-import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import DirectoryAliasScope from '../DirectoryAliasScope.vue'
+import DirectoryAliasNames from '../DirectoryAliasNames.vue'
 import { directoryMatches } from '../name-filter'
 import type { TagCloudRow, TagsProjection } from './projection'
 
@@ -21,9 +22,12 @@ const props = defineProps<{
   dialogState?: TagsDialogState
   refreshSink?: TagsRefreshSink
   initialFilter?: string
+  initialAliasesOnly?: boolean
 }>()
 
-const emit = defineEmits<{ filterChange: [value: string] }>()
+const emit = defineEmits<{ filterChange: [value: string]; aliasesChange: [value: boolean] }>()
+const aliasesOnly = ref(!!props.initialAliasesOnly)
+watch(aliasesOnly, value => emit('aliasesChange', value), { flush: 'sync' })
 const filter = ref(props.initialFilter ?? '')
 watch(filter, value => emit('filterChange', value), { flush: 'sync' })
 
@@ -48,13 +52,14 @@ const rows = computed(() => props.projection.rows)
 const aliasTag = computed(() => rows.value.find((row) => row.id === aliasTagId.value) ?? null)
 const mergeSource = computed(() => rows.value.find((row) => row.id === mergeSourceId.value) ?? null)
 const mergeTarget = computed(() => rows.value.find((row) => row.id === mergeTargetId.value) ?? null)
-const results = computed(() => directoryMatches(rows.value, filter.value))
+const aliased = computed(() => rows.value.filter(row => row.aliases.length > 0))
+const results = computed(() => directoryMatches(aliasesOnly.value ? aliased.value : rows.value, filter.value))
 // Preserve the directory's ordering for ties. Keep one copy of each tag
 // so focus restoration after alias and merge dialogs stays unambiguous.
 const groups = computed(() => {
   const { matches, needle } = results.value
   const usageCount = ({ row }: (typeof matches)[number]) => row.workCount + row.folderCount
-  const frequent = needle || matches.length < 6 ? [] : matches
+  const frequent = aliasesOnly.value || needle || matches.length < 6 ? [] : matches
     .filter((item) => usageCount(item) > 1)
     .sort((a, b) => usageCount(b) - usageCount(a))
     .slice(0, 3)
@@ -354,7 +359,13 @@ onUnmounted(() => {
     <div class="prks-page-header page-header tags-page__header">
       <div class="page-header__title-row">
         <h2 class="prks-page-title"><PrksIcon name="tags" size="nav" />{{ t('tags.title') }}</h2>
-        <PrksScopeLine :total="rows.length" :shown="results.matches.length" :filter="results.needle" />
+        <DirectoryAliasScope
+          v-model="aliasesOnly"
+          :available="!!aliased.length"
+          :total="rows.length"
+          :shown="results.matches.length"
+          :filter="results.needle"
+        />
       </div>
       <PrksNameFilter
         v-if="rows.length || filter"
@@ -370,7 +381,7 @@ onUnmounted(() => {
       <p v-if="!rows.length" class="tags-page__empty">
         {{ t('tags.empty') }}
       </p>
-      <p v-else-if="!results.matches.length" class="tags-page__empty">{{ t('tags.noResults') }}</p>
+      <p v-else-if="!results.matches.length" class="tags-page__empty">{{ aliasesOnly ? t('aliases.noMatches') : t('tags.noResults') }}</p>
       <template v-for="(group, index) in groups" :key="index">
         <h3 v-if="group.label" class="tags-group">{{ group.label }}</h3>
         <span
@@ -391,7 +402,8 @@ onUnmounted(() => {
           >
             <span class="tags-page__label">
               <span class="tags-page__name">{{ row.name }}</span>
-              <span v-if="matchedAlias" class="meta-row">{{ t('aliases.matchedAlias', { alias: matchedAlias }) }}</span>
+              <DirectoryAliasNames v-if="aliasesOnly" :names="row.aliases" :match="matchedAlias" />
+              <span v-else-if="matchedAlias" class="meta-row">{{ t('aliases.matchedAlias', { alias: matchedAlias }) }}</span>
             </span>
             <span class="tags-page__counts" :title="usage(row)" aria-hidden="true">
               <span v-if="row.workCount || !row.folderCount"><PrksIcon name="fileText" size="sm" />{{ formatters().number(row.workCount) }}</span>

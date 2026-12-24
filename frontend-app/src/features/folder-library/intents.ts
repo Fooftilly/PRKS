@@ -36,7 +36,7 @@ export interface RecentlyAddedCacheHint {
 }
 
 export interface FolderLibraryIntents {
-  createFolder(initialTitle?: string): void
+  createFolder(initialTitle?: string, opener?: HTMLElement): void
   openWorkModal(opener?: HTMLElement): void
   navigateFolder(folderId: string): void
   switchTab(tab: FolderLibraryTab): void
@@ -157,9 +157,9 @@ export function browserFolderLibraryIntents(
   generation: number,
 ): FolderLibraryIntents {
   return {
-    createFolder(initialTitle) {
+    createFolder(initialTitle, opener) {
       const fn = window.prksOpenFolderModalFromLibrarySearch
-      if (typeof fn === 'function') fn(initialTitle)
+      if (typeof fn === 'function') fn(initialTitle, opener)
     },
 
     openWorkModal(opener) {

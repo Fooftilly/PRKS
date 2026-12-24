@@ -14,7 +14,8 @@ import { PROJECT_STATES, type ProjectState, type ProjectSummary } from '../../ap
 import { useConnected } from './connected'
 import type { ProjectIntents } from './intents'
 import { useProjectsList } from './records'
-import { matchesProject, projectEditorDomId, rankProjects, projectHref, projectStateLabel, projectSummaryMeta } from './view'
+import { projectHref } from '../../routing/route-model'
+import { matchesProject, projectEditorDomId, rankProjects, projectStateLabel, projectSummaryMeta } from './view'
 
 const props = defineProps<{
   intents: ProjectIntents

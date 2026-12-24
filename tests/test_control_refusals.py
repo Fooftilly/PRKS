@@ -24,7 +24,7 @@ from backend.domain.objects import malware_scan
 from backend.domain.objects.malware_scan import ClamdAddress, ClamdScanner, Verdict
 from backend.domain.works import lookup
 from backend.media import person_image
-from backend.runtime import security_events
+from backend.runtime import outbound, security_events
 from backend.runtime.security_events import Event, Outcome
 from backend.runtime.socket_deadline import SocketDeadlineWatchdog, certificate_refused
 
@@ -138,7 +138,8 @@ class ControlRefusalTests(unittest.TestCase):
 
     def test_an_oembed_certificate_that_fails_verification(self) -> None:
         error = urllib.error.URLError(ssl.SSLCertVerificationError("certificate has expired"))
-        with mock.patch.object(works_api, "urlopen", side_effect=error):
+        with mock.patch.object(outbound._DeadlineHTTPSHandler, "https_open", side_effect=error), \
+                mock.patch("urllib.request.getproxies", return_value={}):
             self.assertIsNone(works_api.fetch_youtube_oembed("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
         self.assert_refused("oembed_tls")
 

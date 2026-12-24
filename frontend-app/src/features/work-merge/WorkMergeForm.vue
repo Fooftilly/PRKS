@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { refreshProjects } from '../projects/records'
-import { projectHref } from '../projects/view'
+import { projectHref } from '../../routing/route-model'
 /**
  * Merge this file into another (#1596). ModalHost renders it as the body of
  * the `#work-merge-modal` ModalDialog; Work detail's `Merge into…` opens it
@@ -12,9 +12,11 @@ import { projectHref } from '../projects/view'
  * difference, and confirms. The merge carries the preview's plan token, so a
  * plan that changed since is refused and previewed again.
  */
-import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import I18nText from '../../i18n/I18nText'
 import { t } from '../../i18n'
+import MergeReviewPair from '../merge-review/MergeReviewPair.vue'
+import { useMergeError } from '../merge-review/useMergeError'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
@@ -58,7 +60,7 @@ type WorkMergeAttempt = { work_id: string, target_work_id: string, attempt_id: s
 
 interface MergeWindow {
   prksOfflineWorksBrowseFetch?: () => Promise<ListResult<WorkRow> | null>
-  fetchWorks?: () => Promise<WorkRow[] | null>
+  fetchWorks?: (options: { errorOwner: object }) => Promise<WorkRow[] | null>
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
   prksNavigate?: (hash: string, options?: { replace?: boolean, tabId?: string }) => void
@@ -75,10 +77,16 @@ function runtime(): MergeWindow {
 
 const source = ref<{ id: string, title: string } | null>(null)
 const works = ref<WorkRow[]>([])
+const listFailed = ref(false)
+const retrying = ref(false)
+const readStatus = computed(() => {
+  if (!listFailed.value || preview.value || loading.value) return ''
+  return retrying.value ? t('common.status.loading') : t('workMerge.listFailed')
+})
 const preview = ref<WorkMergePreview | null>(null)
 const decisions = reactive<Record<string, MergeAnswer | undefined>>({})
 const inherit = reactive<Record<string, boolean | undefined>>({})
-const error = ref('')
+const error = useMergeError(useTemplateRef<HTMLElement>('errorMessage'))
 const notice = ref('')
 /** The Research Project whose link notes refused the merge, while its error shows. */
 const blockingProject = ref<{ id: string, owner: MergeOpener | null } | null>(null)
@@ -112,6 +120,7 @@ interface TargetOption {
 const targetRows = ref<TargetOption[]>([])
 
 function renderTargets(): void {
+  if (listFailed.value || retrying.value) return
   const query = fieldValue(SEARCH_ID)
   const needle = nameFilterKey(query)
   const idQuery = query.trim().toLowerCase()
@@ -186,6 +195,18 @@ function pickTarget(row: TargetOption): void {
   void loadPreview(row.key)
 }
 
+async function changeTarget(): Promise<void> {
+  if (busy.value || !preview.value) return
+  clearPreview()
+  error.value = ''
+  notice.value = ''
+  setFieldValue(SEARCH_ID, '')
+  quietFocus = false
+  const mine = request
+  await nextTick()
+  if (mine === request && !openerMovedOn()) document.getElementById(SEARCH_ID)?.focus()
+}
+
 function onSearchInput(): void {
   clearPreview()
   error.value = ''
@@ -202,6 +223,24 @@ function pairRow(work: { id: string, title: string }): { title: string, detail: 
   return { title: work.title || work.id, detail: workDetail(row ?? { id: work.id }) }
 }
 const summary = () => (preview.value ? mergeSummary(preview.value) : [])
+
+const pane = ref<HTMLElement | null>(null)
+const unanswered = () => preview.value?.choices.filter(name => !decisions[name]) ?? []
+
+function progress(): string {
+  const plan = preview.value
+  if (!plan || plan.blocked.length || !plan.choices.length) return ''
+  return t('workMerge.progress', { done: plan.choices.length - unanswered().length, total: plan.choices.length })
+}
+
+function nextChoice(): void {
+  const first = unanswered()[0]
+  if (!first) return
+  const fields = pane.value?.querySelectorAll<HTMLElement>('[data-merge-choice]')
+  const group = Array.from(fields ?? []).find(el => el.dataset.mergeChoice === first)
+  group?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+  group?.scrollIntoView?.({ block: 'start' })
+}
 
 function ready(): boolean {
   const plan = preview.value
@@ -285,11 +324,17 @@ async function onMerge(): Promise<void> {
   }
 }
 
-async function listWorks(): Promise<WorkRow[]> {
-  return effectiveWorkBrowseRows(await acknowledgedWorks())
+async function listWorks(): Promise<WorkRow[] | null> {
+  try {
+    const rows = await acknowledgedWorks()
+    if (!rows) return null
+    return await effectiveWorkBrowseRows(rows)
+  } catch {
+    return null
+  }
 }
 
-async function acknowledgedWorks(): Promise<WorkRow[]> {
+async function acknowledgedWorks(): Promise<WorkRow[] | null> {
   const w = runtime()
   try {
     const result = typeof w.prksOfflineWorksBrowseFetch === 'function' ? await w.prksOfflineWorksBrowseFetch() : null
@@ -297,11 +342,30 @@ async function acknowledgedWorks(): Promise<WorkRow[]> {
   } catch {
     /* Fall back to the plain read below. */
   }
-  try {
-    const rows = typeof w.fetchWorks === 'function' ? await w.fetchWorks() : null
-    return Array.isArray(rows) ? rows : []
-  } catch {
-    return []
+  // The classic reader also returns [] for an HTTP or transport failure.
+  const errorOwner = {}
+  const rows = await w.fetchWorks?.({ errorOwner })
+  if (window.prksConsumeApiError?.(errorOwner)) return null
+  return Array.isArray(rows) ? rows : null
+}
+
+async function retryList(event: MouseEvent): Promise<void> {
+  if (retrying.value || !listFailed.value || openerMovedOn()) return
+  const mine = opening
+  const trigger = event.currentTarget
+  retrying.value = true
+  const list = await listWorks()
+  if (mine !== opening || openerMovedOn()) return
+  retrying.value = false
+  listFailed.value = list === null
+  works.value = list ?? []
+  await nextTick()
+  if (mine !== opening) return
+  const field = document.getElementById(SEARCH_ID)
+  if (document.activeElement === field) renderTargets()
+  else if (document.activeElement === document.body || document.activeElement === trigger) {
+    if (list) focusInitial()
+    else if (trigger instanceof HTMLElement) trigger.focus()
   }
 }
 
@@ -321,11 +385,16 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   notice.value = ''
   busy.value = false
   targets.hideNow()
+  works.value = []
+  targetRows.value = []
+  retrying.value = false
+  listFailed.value = false
   const list = await listWorks()
   if (mine !== opening || !stillOpening()) return
-  works.value = list
+  listFailed.value = list === null
+  works.value = list ?? []
   if (!target || target.id === source.value?.id) return
-  const row = list.find((work) => String(work.id) === target.id)
+  const row = works.value.find((work) => String(work.id) === target.id)
   setFieldValue(SEARCH_ID, String(row?.title || target.title || '') || target.id)
   quietFocus = true
   void loadPreview(target.id)
@@ -361,6 +430,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  opening += 1
   if (window.prksOpenWorkMerge === openFor) delete window.prksOpenWorkMerge
 })
 
@@ -384,12 +454,12 @@ defineExpose({ openFor, prepare, loadPreview })
 </script>
 
 <template>
-  <div class="form-pane prks-work-merge">
-    <I18nText tag="p" class="modal-helper" :keypath="preview ? 'workMerge.intro' : 'workMerge.pickSource'">
-      <template #file><strong>{{ source?.title || preview?.source.title || t('workMerge.thisFile') }}</strong></template>
+  <div ref="pane" class="form-pane prks-work-merge">
+    <I18nText v-if="!preview" tag="p" class="modal-helper" keypath="workMerge.pickSource">
+      <template #file><strong>{{ source?.title || t('workMerge.thisFile') }}</strong></template>
     </I18nText>
-    <label for="work-merge-target-search">{{ t('workMerge.keep') }}</label>
-    <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
+    <label v-show="!preview" for="work-merge-target-search">{{ t('workMerge.keep') }}</label>
+    <div v-show="!preview" class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
       <div class="tag-add-shell__field">
         <span class="tag-add-shell__icon"><i data-lucide="search" class="prks-icon" aria-hidden="true"></i></span>
         <input
@@ -397,6 +467,7 @@ defineExpose({ openFor, prepare, loadPreview })
           type="text"
           class="tag-add-shell__input"
           :placeholder="t('workMerge.search')"
+          :aria-describedby="listFailed && !preview && !loading ? 'work-merge-read-error' : undefined"
           autocomplete="off"
           :readonly="busy"
           @focus="onSearchFocus"
@@ -409,7 +480,7 @@ defineExpose({ openFor, prepare, loadPreview })
         class="combobox-results combobox-results--tag-panel"
         :class="{ hidden: targets.hidden.value, 'is-open': targets.open.value }"
       >
-        <div v-if="targetRows.length === 0" class="result-item no-results">{{ t('workMerge.noResults') }}</div>
+        <div v-if="!listFailed && targetRows.length === 0" class="result-item no-results">{{ t('workMerge.noResults') }}</div>
         <div
           v-for="row in targetRows"
           :key="row.key"
@@ -424,22 +495,25 @@ defineExpose({ openFor, prepare, loadPreview })
       </div>
     </div>
 
+    <p class="prks-sr-only" role="status">{{ readStatus }}</p>
+    <div v-if="listFailed && !preview && !loading" class="prks-work-merge__retry">
+      <PrksInlineMessage id="work-merge-read-error" tone="error">{{ readStatus }}</PrksInlineMessage>
+      <PrksButton icon="rotate-ccw" data-prks-role="merge-retry" :busy="retrying" @click="retryList">
+        {{ t('common.action.retry') }}
+      </PrksButton>
+    </div>
     <PrksInlineMessage v-if="loading">{{ t('workMerge.reading') }}</PrksInlineMessage>
     <PrksInlineMessage v-if="notice" tone="warning">{{ notice }}</PrksInlineMessage>
 
     <template v-if="preview">
-      <dl class="prks-work-merge__pair" data-prks-role="work-merge-pair">
-        <dt>{{ t('workMerge.goesAway') }}</dt>
-        <dd data-merge-side="source">
-          <span class="prks-work-merge__label">{{ pairRow(preview.source).title }}</span>
-          <span class="prks-work-merge__detail">{{ pairRow(preview.source).detail }}</span>
-        </dd>
-        <dt>{{ t('workMerge.kept') }}</dt>
-        <dd data-merge-side="target">
-          <span class="prks-work-merge__label">{{ pairRow(preview.target).title }}</span>
-          <span class="prks-work-merge__detail">{{ pairRow(preview.target).detail }}</span>
-        </dd>
-      </dl>
+      <MergeReviewPair
+        data-prks-role="work-merge-pair"
+        :search-id="SEARCH_ID"
+        :target="pairRow(preview.target)"
+        :source="pairRow(preview.source)"
+        :busy="busy"
+        @change="changeTarget"
+      />
       <ul class="prks-work-merge__summary" data-prks-role="work-merge-summary">
         <li v-for="line in summary()" :key="line">{{ line }}</li>
       </ul>
@@ -451,6 +525,7 @@ defineExpose({ openFor, prepare, loadPreview })
         :key="decision.name"
         class="prks-work-merge__decision"
         :data-merge-choice="decision.name"
+        :disabled="busy"
       >
         <legend class="prks-field__label">{{ decision.label }}</legend>
         <label v-for="option in decision.options" :key="option.value" class="prks-work-merge__option">
@@ -466,9 +541,9 @@ defineExpose({ openFor, prepare, loadPreview })
         <details v-if="decision.compare" class="prks-work-merge__compare" data-merge-compare>
           <summary>{{ t('workMerge.compare') }}</summary>
           <div class="prks-work-merge__notes">
-            <p class="prks-field__label">{{ preview.target.title ? t('workMerge.notesOf', { title: preview.target.title }) : t('workMerge.targetNotes') }}</p>
+            <p class="prks-field__label">{{ t('workMerge.targetNotes') }}</p>
             <pre class="prks-work-merge__note" data-merge-note="target">{{ decision.compare.target }}</pre>
-            <p class="prks-field__label">{{ preview.source.title ? t('workMerge.notesOf', { title: preview.source.title }) : t('workMerge.sourceNotes') }}</p>
+            <p class="prks-field__label">{{ t('workMerge.sourceNotes') }}</p>
             <pre class="prks-work-merge__note" data-merge-note="source">{{ decision.compare.source }}</pre>
           </div>
         </details>
@@ -478,6 +553,7 @@ defineExpose({ openFor, prepare, loadPreview })
         :key="group.manifestation_id"
         class="prks-work-merge__decision"
         :data-merge-version-group="group.manifestation_id"
+        :disabled="busy"
       >
         <legend class="prks-field__label">{{ group.label }}</legend>
         <label v-for="version in group.choices" :key="version.choice" class="prks-work-merge__option">
@@ -490,6 +566,8 @@ defineExpose({ openFor, prepare, loadPreview })
 
     <p
       id="work-merge-error"
+      ref="errorMessage"
+      tabindex="-1"
       class="folder-field-error"
       :class="{ hidden: !error }"
       role="alert"
@@ -501,14 +579,19 @@ defineExpose({ openFor, prepare, loadPreview })
       data-prks-role="work-merge-open-project"
       @click="openBlockingProject"
     >{{ t('workMerge.openProject') }}</PrksButton>
-    <PrksButton
-      v-show="preview"
-      id="work-merge-confirm-btn"
-      variant="danger"
-      :busy="busy"
-      :busy-label="t('workMerge.merging')"
-      :disabled="!ready()"
-      @click="onMerge"
-    >{{ t('workMerge.merge') }}</PrksButton>
+    <div v-show="preview" class="merge-review-actions">
+      <span role="status">{{ progress() }}</span>
+      <PrksButton v-if="progress() && unanswered().length" size="sm" :disabled="busy" @click="nextChoice">
+        {{ t('workMerge.jump') }}
+      </PrksButton>
+      <PrksButton
+        id="work-merge-confirm-btn"
+        variant="danger"
+        :busy="busy"
+        :busy-label="t('workMerge.merging')"
+        :disabled="!ready()"
+        @click="onMerge"
+      >{{ t('workMerge.merge') }}</PrksButton>
+    </div>
   </div>
 </template>

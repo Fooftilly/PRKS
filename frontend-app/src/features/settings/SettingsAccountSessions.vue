@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
 import {
@@ -15,7 +15,9 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { rereadOnReturn } from './accountRefresh'
-import { settingsActiveCategory } from './navigation'
+import { onSettingsClosed } from './onSettingsClosed'
+import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { retryWithFocus } from './retryFocus'
 
 /**
  * Signed-in sessions (#1783): the user's live sessions, signing one out or
@@ -34,6 +36,7 @@ const list = useQuery({
 })
 
 rereadOnReturn(queryClient, prksQueryKeys.account.sessions(), list)
+watch(settingsOpenCount, resetForm)
 
 const sessions = computed<AccountSession[]>(() => list.data.value ?? [])
 const others = computed(() => sessions.value.filter((row) => !row.current))
@@ -49,6 +52,38 @@ const status = ref('')
 const busy = ref<string | null>(null)
 const signingOut = ref(false)
 
+const selected = ref<string | null>(null)
+const selectedSession = computed(() => others.value.find((row) => row.id === selected.value))
+const selectedLabel = computed(() => selectedSession.value
+  ? t('settings.account.endOneLabel', { time: when(selectedSession.value.createdAt) })
+  : '')
+const passwordField = ref<HTMLInputElement | null>(null)
+let opening = 0
+
+function resetForm(): void {
+  opening++
+  selected.value = null
+  password.value = ''
+  passwordError.value = ''
+  formError.value = ''
+  status.value = ''
+}
+
+onSettingsClosed(resetForm)
+watch(others, (rows) => {
+  if (!rows.length || (selected.value && !selectedSession.value)) {
+    password.value = ''
+    passwordError.value = ''
+    selected.value = null
+  }
+})
+
+function cancelTarget(): void {
+  const id = selected.value
+  resetForm()
+  if (id) document.getElementById(`prks-account-end-${id}`)?.focus()
+}
+
 function when(value: string): string {
   return formatters().dateTime(value) || value
 }
@@ -58,10 +93,15 @@ async function end(target: string | 'others'): Promise<void> {
   passwordError.value = ''
   formError.value = ''
   status.value = ''
+  // Enter must continue the user's single-session action, never widen it to all sessions.
+  selected.value = target === 'others' ? null : target
   if (!password.value) {
     passwordError.value = t('settings.account.enterCurrent')
+    await nextTick()
+    passwordField.value?.focus()
     return
   }
+  const at = opening
   busy.value = target
   try {
     const { ended, signedOut } = await endAccountSessions(password.value, target)
@@ -69,15 +109,20 @@ async function end(target: string | 'others'): Promise<void> {
       window.location.reload()
       return
     }
+    if (at !== opening) return
+    selected.value = null
     status.value = target === 'others'
       ? t('settings.account.endedOthers', { count: ended })
       : t('settings.account.endedOne')
   } catch (error) {
+    if (at !== opening) return
     const refused = endSessionsError(error)
-    if (refused.field === 'current') passwordError.value = refused.message
-    else formError.value = refused.message
+    if (refused.field === 'current') {
+      passwordError.value = refused.message
+      void nextTick(() => passwordField.value?.focus())
+    } else formError.value = refused.message
   } finally {
-    password.value = ''
+    if (at === opening) password.value = ''
     busy.value = null
     await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
   }
@@ -102,6 +147,7 @@ async function signOutHere(): Promise<void> {
     <div class="prks-form-actions">
       <PrksButton
         id="prks-account-sign-out"
+        icon="log-out"
         variant="secondary"
         :busy="signingOut"
         :busy-label="t('settings.account.ending')"
@@ -112,7 +158,7 @@ async function signOutHere(): Promise<void> {
     </div>
     <template v-if="list.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('settings.account.sessionsFailed') }}</PrksInlineMessage>
-      <PrksButton variant="secondary" @click="list.refetch()">{{ t('settings.account.retry') }}</PrksButton>
+      <PrksButton variant="secondary" @click="retryWithFocus($event, list.refetch)">{{ t('settings.account.retry') }}</PrksButton>
     </template>
     <p v-else-if="list.isPending.value" class="prks-settings-hint" aria-live="polite">
       {{ t('settings.account.sessionsLoading') }}
@@ -129,6 +175,10 @@ async function signOutHere(): Promise<void> {
           </div>
           <PrksButton
             v-if="!row.current"
+            :id="`prks-account-end-${row.id}`"
+            icon="log-out"
+            :aria-current="selected === row.id"
+            aria-controls="prks-account-sessions-form"
             variant="secondary"
             :aria-label="t('settings.account.endOneLabel', { time: when(row.createdAt) })"
             :busy="busy === row.id"
@@ -141,11 +191,14 @@ async function signOutHere(): Promise<void> {
         </li>
       </ul>
       <p v-if="others.length === 0" class="prks-settings-hint">{{ t('settings.account.noOthers') }}</p>
-      <form v-else id="prks-account-sessions-form" novalidate @submit.prevent="end('others')">
+      <form v-else id="prks-account-sessions-form" data-prks-escape-scope novalidate @submit.prevent="end(selected ?? 'others')">
+        <p v-if="selectedSession" class="prks-settings-hint">{{ selectedLabel }}</p>
         <PrksField :label="t('settings.account.sessionsPassword')" for-id="prks-account-sessions-current" :error="passwordError">
           <template #default="{ labelledBy, describedBy }">
             <input
               id="prks-account-sessions-current"
+              ref="passwordField"
+              :readonly="busy !== null"
               @vue:mounted="emit('passwordReady')"
               v-model="password"
               :aria-labelledby="labelledBy"
@@ -160,19 +213,21 @@ async function signOutHere(): Promise<void> {
         </PrksField>
         <div class="prks-form-actions">
           <PrksButton
-            id="prks-account-end-others"
+            :id="selected ? 'prks-account-end-selected' : 'prks-account-end-others'"
             type="submit"
             variant="secondary"
-            :busy="busy === 'others'"
+            :busy="busy === (selected ?? 'others')"
             :busy-label="t('settings.account.ending')"
             :disabled="busy !== null"
           >
-            {{ t('settings.account.endOthers') }}
+            {{ selected ? t('settings.account.endOne') : t('settings.account.endOthers') }}
           </PrksButton>
+          <PrksButton v-if="selected" data-prks-escape-cancel :disabled="busy !== null" @click="cancelTarget">{{ t('common.action.cancel') }}</PrksButton>
         </div>
       </form>
     </template>
     <PrksInlineMessage v-if="formError" tone="error" status>{{ formError }}</PrksInlineMessage>
     <PrksInlineMessage v-if="status" status>{{ status }}</PrksInlineMessage>
+    <p class="prks-sr-only" role="status">{{ selectedLabel }}</p>
   </section>
 </template>

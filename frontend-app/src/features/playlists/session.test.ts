@@ -485,6 +485,62 @@ describe('Playlists route surface', () => {
     check(after)
   })
 
+  it('names actions by position and title and restores focus when leaving a rename', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksSaveWorkFieldDurably = vi.fn(async () => ({ code: '' }))
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    await nextTick()
+    const rename = () => el.querySelector<HTMLButtonElement>('[data-pl-rename="W2"]')!
+    expect(rename().getAttribute('aria-label')).toBe('Rename title · 2 · Second')
+    expect(el.querySelector('[data-pl-up="W2"]')?.getAttribute('aria-label')).toBe('Move up · 2 · Second')
+    rename().click()
+    await flushView()
+    const field = el.querySelector<HTMLInputElement>('#prks-pl-rename-input-W2')!
+    expect(document.activeElement).toBe(field)
+    expect(el.querySelector('[data-pl-remove="W2"]')).toBeNull()
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))
+    await flushView()
+    expect(window.prksSaveWorkFieldDurably).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field)
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushView()
+    expect(document.activeElement).toBe(rename())
+    rename().click()
+    await flushView()
+    const fresh = el.querySelector<HTMLInputElement>('#prks-pl-rename-input-W2')!
+    fresh.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await flushView()
+    expect(window.prksSaveWorkFieldDurably).toHaveBeenCalledTimes(1)
+  })
+
+  it('follows removal to a safe action or the empty playlist search', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    const render = (items: typeof playlist.items) =>
+      presentPlaylistDetail({ owner: pane, host: el, playlist: { ...playlist, items }, editing: true, generation: 1 })
+    let remaining = playlist.items
+    window.removeWorkFromPlaylist = vi.fn(async () => null)
+    window.prksReloadPlaylistDetail = vi.fn(async () => {
+      remaining = remaining.slice(1)
+      render(remaining)
+      return null
+    })
+    render(remaining)
+    await nextTick()
+    for (const target of ['[data-pl-rename="W2"]', '#prks-playlist-add-search']) {
+      const remove = el.querySelector<HTMLButtonElement>('[data-pl-remove]')!
+      remove.focus()
+      remove.click()
+      await flushView()
+      expect(document.activeElement).toBe(el.querySelector(target))
+    }
+  })
+
   it('keeps the editor draft across a same-playlist refresh and saves dirty fields only', async () => {
     window.prksTabContextOwnsEntityRoute = () => true
     window.updatePlaylist = vi.fn(async () => ({}))
@@ -1126,7 +1182,8 @@ describe('Playlists route surface', () => {
     const down = el.querySelector<HTMLButtonElement>('[data-pl-down="W1"]')
     expect(down?.getAttribute('aria-busy')).toBe('true')
     expect(down?.disabled).toBe(true)
-    expect(down?.textContent).toContain('Reordering…')
+    expect(down?.closest('.prks-playlist-item')?.querySelector('.prks-playlist-item__progress')?.textContent).toContain('Reordering…')
+    expect(el.querySelector('.prks-playlist-detail__list > [role="status"]')?.textContent).toBe('Reordering…')
     expect(up()?.disabled).toBe(true)
     expect(up()?.getAttribute('aria-busy')).toBeNull()
     releaseReorder(null)
@@ -1153,7 +1210,8 @@ describe('Playlists route surface', () => {
     const removeBtn = el.querySelector<HTMLButtonElement>('[data-pl-remove="W2"]')
     expect(removeBtn?.getAttribute('aria-busy')).toBe('true')
     expect(removeBtn?.disabled).toBe(true)
-    expect(removeBtn?.textContent).toContain('Removing…')
+    expect(removeBtn?.closest('.prks-playlist-item')?.querySelector('.prks-playlist-item__progress')?.textContent).toContain('Removing…')
+    expect(el.querySelector('.prks-playlist-detail__list > [role="status"]')?.textContent).toBe('Removing…')
     releaseRemove(null)
     await flushView()
     expect(removeBtn?.getAttribute('aria-busy')).toBeNull()
@@ -1166,7 +1224,8 @@ describe('Playlists route surface', () => {
     const renameBtn = el.querySelector<HTMLButtonElement>('[data-pl-rename-save="W1"]')
     expect(renameBtn?.getAttribute('aria-busy')).toBe('true')
     expect(renameBtn?.disabled).toBe(true)
-    expect(renameBtn?.textContent).toContain('Renaming…')
+    expect(renameBtn?.closest('.prks-playlist-item')?.querySelector('.prks-playlist-item__progress')?.textContent).toContain('Renaming…')
+    expect(el.querySelector('.prks-playlist-detail__list > [role="status"]')?.textContent).toBe('Renaming…')
     releaseRename({ code: '' })
     await flushView()
     expect(el.querySelector('[data-pl-rename-save="W1"]')).toBeNull()

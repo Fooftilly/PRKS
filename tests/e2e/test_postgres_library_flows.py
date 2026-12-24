@@ -375,7 +375,8 @@ class ProcessingQueueTests(unittest.TestCase):
                        if item["original_filename"] == "queue-one.pdf")
         one.locator('[data-field="title"]').fill("Queue One Title")
         one.locator('[data-field="year"]').fill("2001")
-        one.locator('[data-field="target_folder_id"]').select_option(server.ids["folder"])
+        one.locator('[data-field="target_folder_id"]').click()
+        one.locator(f'[data-folder-option="{server.ids["folder"]}"]').click()
         status = one.locator("[data-processing-save-status]")
         self.assertIn("Unsaved changes", status.inner_text())
         with page.expect_response(lambda r: r.request.method == "PATCH" and "/api/processing-items/" in r.url) as saved:
@@ -471,21 +472,30 @@ class ProcessingQueueTests(unittest.TestCase):
         one = self.review(page, "marsh-one.pdf")
         folder = one.locator('[data-field="target_folder_id"]')
         find = one.locator("[data-processing-folder-query]")
-        matches = one.locator(".processing-folder-matches .result-item:not(.no-results)")
+        matches = one.locator("[data-folder-option]")
 
+        folder.click()
         find.fill("south")
-        self.assertEqual(matches.all_inner_texts(), ["Marsh (South → Marsh)", "South"])
+        self.assertEqual(matches.all_inner_texts(), ["South", "Marsh\nSouth"])
         matches.first.click(button="right")
-        self.assertEqual(folder.input_value(), "", "a secondary click picked a folder")
+        self.assertEqual(folder.get_attribute("value"), "", "a secondary click picked a folder")
+        self.assertTrue(find.evaluate("element => element === document.activeElement"))
         page.keyboard.press("Escape")
+        find.wait_for(state="detached")
+        self.assertTrue(folder.evaluate("element => element === document.activeElement"))
 
+        folder.click()
         find.fill("marsh")
-        self.assertEqual(matches.all_inner_texts(), ["Marsh (North → Marsh)", "Marsh (South → Marsh)"])
-        matches.nth(1).click()
-        self.assertEqual(folder.input_value(), server.ids["south_marsh"])
+        self.assertEqual(matches.all_inner_texts(), ["Marsh\nNorth", "Marsh\nSouth"])
+        find.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        self.assertEqual(folder.inner_text().split(), ["Marsh", "South"])
+        self.assertTrue(folder.evaluate("element => element === document.activeElement"))
 
         # One real click on Save while the matches are open saves the draft. The
         # tall window keeps the page unscrolled, so scroll anchoring cannot hide a shift.
+        folder.click()
         find.fill("ar")
         matches.first.wait_for()
         status = one.locator("[data-processing-save-status]")
@@ -496,8 +506,8 @@ class ProcessingQueueTests(unittest.TestCase):
         self.assertEqual(saved.value.json()["draft"]["target_folder_id"], server.ids["south_marsh"])
 
         two = self.review(page, "marsh-two.pdf")
-        two.get_by_role("button", name="Use Marsh (South → Marsh) again").click()
-        self.assertEqual(two.locator('[data-field="target_folder_id"]').input_value(), server.ids["south_marsh"])
+        two.get_by_role("button", name="Use Marsh again South").click()
+        self.assertEqual(two.locator('[data-field="target_folder_id"]').get_attribute("value"), server.ids["south_marsh"])
 
     def test_ctrl_f_opens_find_in_the_preview(self):
         server, page, context = _start(self, seed_queue_library)
@@ -681,6 +691,8 @@ class WorkMergeRedirectTests(unittest.TestCase):
         panel.locator("#prks-offline-cache-refresh-btn").click()
         row = panel.locator('[data-prks-role="merged-change"]')
         row.wait_for(timeout=20000)
+        self.assertEqual(row.get_by_role("link").count(), 1)
+        self.assertNotIn(source, row.inner_text())
         self.assertEqual(row.locator('[data-prks-role="merged-change-target"]').get_attribute("href"),
                          "#/works/" + target)
         context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
@@ -692,6 +704,10 @@ class WorkMergeRedirectTests(unittest.TestCase):
         page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard this change?").wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         self.assertEqual(panel.locator('[data-prks-role="merged-change"]').count(), 1)
+        # The kept file is already active. Even a same-route click must reveal it.
+        row.locator('[data-prks-role="merged-change-target"]').click()
+        page.locator('#settings-modal').wait_for(state='hidden')
+        self.assertEqual(page.evaluate('location.hash'), '#/works/' + target)
 
 
 class ResearchAckFenceTests(unittest.TestCase):

@@ -179,8 +179,11 @@ class OfflineWorkTagTests(unittest.TestCase):
         self.assertNotIn(t, [r['id'] for r in db.run(library_query, lambda scope: links.tags_of(scope, links.WORK, w))])
         page.get_by_role('button', name='Apply my change', exact=True).click()
         self.pending(page, 0)
-        self.assertEqual(self.tag_operations(page), [],
-                         'the completed operation is retired locally')
+        # Retirement is its own store write after the acknowledgement.
+        wait_for_async(
+            page,
+            "() => prksSync.store.listOperations().then(rows => !rows.some(r => %s))" % self.TAG_OPS,
+            message='the completed operation is retired locally')
         self.assertIn(t, [r['id'] for r in db.run(library_query, lambda scope: links.tags_of(scope, links.WORK, w))])
         # The ledger proves a NEW operation carried the reapplied intent: the
         # original id kept its recorded conflict and was never reused.

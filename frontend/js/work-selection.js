@@ -45,8 +45,12 @@
         return { name: '', canonicalHash: '', hash: '' };
     }
 
-    function isSupportedRoute(route) {
-        return !!(route && PRKS_BULK_SUPPORTED_ROUTES.has(route.name));
+    function isSupportedRoute(route, contentDiv) {
+        if (!route || !PRKS_BULK_SUPPORTED_ROUTES.has(route.name)) return false;
+        if (route.name !== 'saved-view-detail') return true;
+        // The header and the command palette must agree when a view could not load.
+        const host = contentDiv || root.prksGetMainTabContext?.()?.root || pageContent();
+        return !host?.querySelector?.('[data-prks-saved-view-load-error], [data-prks-saved-view-not-found]');
     }
 
     function pageContent() {
@@ -302,7 +306,7 @@
     function mountSelectButton(contentDiv, route) {
         if (!contentDiv || !contentDiv.querySelector) return;
         const existing = contentDiv.querySelector('.prks-work-select-btn');
-        if (!isSupportedRoute(route)) {
+        if (!isSupportedRoute(route, contentDiv)) {
             if (existing) existing.remove();
             return;
         }
@@ -1288,7 +1292,7 @@
 
     function onRouteFinished(route, contentDiv) {
         mountSelectButton(contentDiv, route);
-        if (state.active && isSupportedRoute(route)) {
+        if (state.active && isSupportedRoute(route, contentDiv)) {
             // A background refresh can also finish while selection was already
             // active. Never keep an absent Work in the next bulk operation.
             if (route.name === 'search' && contentDiv === (root.prksGetMainTabContext?.()?.root || pageContent())) {
@@ -1306,7 +1310,7 @@
             decorateAll();
             setToolbarVisible(true);
             syncCountUi();
-        } else if (!isSupportedRoute(route) && state.active) {
+        } else if (!isSupportedRoute(route, contentDiv) && state.active) {
             exitSelection();
         }
         state.lastResolvedHash = route && (route.canonicalHash || route.hash) ? route.canonicalHash || route.hash : '';

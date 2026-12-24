@@ -1,26 +1,21 @@
 {
   "title": "Merge into another file",
   "pickSource": "Merge {{file}} into…",
-  "intro": "Merge {{file}} into another file. Its Versions, PDFs, annotations, tags, people and citations move there, and this file goes away. Links to it open the file you keep.",
   "thisFile": "this file",
-  "theTarget": "the target",
   "keep": "File to keep",
   "search": "Title, author, year or ID…",
+  "listFailed": "Could not load files.",
   "noResults": "No results found",
   "reading": "Reading what the merge would change…",
-  "goesAway": "Goes away",
-  "kept": "Kept",
   "blocked": "These files cannot be merged yet: a person is credited differently on each.",
   "compare": "Compare the whole notes",
-  "notesOf": "{{title}}’s",
-  "targetNotes": "The target’s",
-  "sourceNotes": "This file’s",
+  "targetNotes": "Kept file",
+  "sourceNotes": "Other file",
   "merging": "Merging…",
   "merge": "Merge",
   "offlineCopy": "This browser could not prepare its offline copy for the merge. Nothing was merged. Try again.",
-  "keepSide": "Keep {{title}}’s",
   "keepBoth": "Keep both",
-  "keepBothDetail": "The target’s text, then this file’s, with a rule between them.",
+  "keepBothDetail": "Kept file first, then the other text below a divider.",
   "excerpt": "{{start}}… (the first {{shown}} of {{count}} characters)",
   "version": "Version {{id}}",
   "versionCount_one": "{{count}} Version",
@@ -42,8 +37,9 @@
     "abstract": "abstract"
   },
   "summary": {
-    "moved_one": "{{versions}} with {{count}} file move to {{target}}.",
-    "moved_other": "{{versions}} with {{count}} files move to {{target}}.",
+    "withoutFiles": "{{target}} receives {{versions}} without attachments.",
+    "moved_one": "{{target}} receives {{versions}} with {{count}} file.",
+    "moved_other": "{{target}} receives {{versions}} with {{count}} files.",
     "tags": "Tags added: {{tags}}.",
     "people": "People added: {{people}}.",
     "person": "{{name}} ({{role}})",
@@ -69,5 +65,9 @@
     "closed": "This merge was stopped before it ran. Nothing was merged. Try again.",
     "failed": "PRKS could not complete the merge. Check your connection and try again."
   },
-  "openProject": "Open the Research Project"
+  "openProject": "Open the Research Project",
+  "progress": "{{done}} of {{total}} chosen",
+  "jump": "Next choice",
+  "targetSide": "Kept file",
+  "sourceSide": "Other file"
 }

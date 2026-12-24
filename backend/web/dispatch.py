@@ -371,6 +371,14 @@ def _public(request: Request) -> Response:
     return error_response(405, "Method Not Allowed")
 
 
+def fetches(routes: RouteTable, method: str, path: str) -> bool:
+    """Whether the ``/api/`` route that :func:`dispatch` gives this request sends outbound requests (``Route.fetches``)."""
+    if not path.startswith("/api/"):
+        return False
+    found = routes.resolve(method, path)
+    return isinstance(found, Match) and found.route.fetches
+
+
 def resolve_public(routes: RouteTable, method: str, path: str) -> Union[Match, NoRoute]:
     """The public route (a probe) that owns ``path`` outside ``/api/``: decoded, without a trailing slash."""
     normalized = unquote(path).rstrip("/") or "/"

@@ -4,11 +4,13 @@ import I18nText from '../../i18n/I18nText'
 import { computed, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { getStorageStatus, storageStatusErrorMessage } from '../../api/storage-status'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { retryWithFocus } from './retryFocus'
 import { formatStorageBytes, storageRows } from './storage-labels'
 
 /**
@@ -57,13 +59,24 @@ const errorText = computed(() => (query.error.value ? storageStatusErrorMessage(
 <template>
   <h4 class="prks-settings-panel__title">{{ t('settings.storage.title') }}</h4>
   <section class="prks-settings-section" aria-labelledby="prks-settings-storage-heading">
-    <PrksSectionHeader id="prks-settings-storage-heading">
-      {{ t('settings.storage.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.installation') }}</span>
-    </PrksSectionHeader>
-    <p class="prks-settings-hint">{{ t('settings.storage.intro') }}</p>
+    <div class="prks-installation-actions">
+      <PrksSectionHeader id="prks-settings-storage-heading">
+        {{ t('settings.storage.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.installation') }}</span>
+      </PrksSectionHeader>
+      <PrksButton v-if="status" id="prks-storage-refresh" icon="refresh-cw" :compact-label="t('settings.storage.checkAgain')"
+        :busy="query.isFetching.value" @click="retryWithFocus($event, query.refetch)" />
+    </div>
     <PrksInlineMessage v-if="errorText" tone="error" status>{{ errorText }}</PrksInlineMessage>
     <p v-else-if="query.isPending.value" class="prks-settings-hint" aria-live="polite">{{ t('settings.storage.loading') }}</p>
     <template v-else-if="status && rows">
+      <PrksInlineMessage v-if="missing > 0" class="prks-storage-warning" tone="warning" status>
+        <PrksIcon name="triangle-alert" size="nav" />
+        <span>{{ t('settings.storage.missingFiles', { count: missing }) }}</span>
+      </PrksInlineMessage>
+      <PrksInlineMessage v-if="status.filesystem.network === 'network'" class="prks-storage-warning" tone="warning" status>
+        <PrksIcon name="triangle-alert" size="nav" />
+        <span>{{ t('settings.storage.networkWarning') }}</span>
+      </PrksInlineMessage>
       <dl id="prks-storage-locations" class="prks-storage-facts">
         <div class="prks-storage-facts__row" data-prks-storage="files">
           <dt>{{ t('settings.storage.libraryFiles') }}</dt>
@@ -83,16 +96,10 @@ const errorText = computed(() => (query.error.value ? storageStatusErrorMessage(
           </dd>
         </div>
       </dl>
-      <PrksInlineMessage v-if="missing > 0" tone="warning" status>
-        {{ t('settings.storage.missingFiles', { count: missing }) }}
-      </PrksInlineMessage>
-      <PrksInlineMessage v-if="status.filesystem.network === 'network'" tone="warning" status>
-        {{ t('settings.storage.networkWarning') }}
-      </PrksInlineMessage>
+      <p class="prks-settings-hint">{{ t('settings.storage.intro') }}</p>
     </template>
-    <div class="prks-form-actions">
-      <PrksButton v-if="errorText" @click="query.refetch()">{{ t('settings.storage.tryAgain') }}</PrksButton>
-      <PrksButton v-else-if="status" :disabled="query.isFetching.value" @click="query.refetch()">{{ t('settings.storage.checkAgain') }}</PrksButton>
+    <div v-if="errorText" class="prks-form-actions">
+      <PrksButton icon="rotate-ccw" :busy="query.isFetching.value" @click="retryWithFocus($event, query.refetch)">{{ t('settings.storage.tryAgain') }}</PrksButton>
     </div>
   </section>
   <section

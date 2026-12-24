@@ -35,10 +35,11 @@
     "download": "Download backup",
     "stop": "Stop backup",
     "restoreHeading": "Restore backup",
-    "restoreHint": "Choose a PRKS backup and verify it before restoring. Before restoring, download a backup of the current library if you may want to return to it.",
+    "restoreHint": "Verify the file before restoring. Download a backup first if you want to keep your current library.",
     "fileLabel": "PRKS backup file",
-    "choose": "Choose backup…",
-    "verify": "Verify backup",
+    "choose": "Choose file",
+    "clearFile": "Clear selected backup",
+    "verify": "Verify",
     "chooseFirst": "Choose a backup file first.",
     "verifying": "Uploading backup… Verifying backup…",
     "verified": "Backup verified",
@@ -51,33 +52,21 @@
   },
   "maintenance": {
     "textIndex": {
-      "done_one": "Done. {{count}} PDF checked.",
-      "done_other": "Done. {{count}} PDFs checked.",
-      "doneWithParts_one": "Done. {{count}} PDF checked: {{parts}}.",
-      "doneWithParts_other": "Done. {{count}} PDFs checked: {{parts}}.",
-      "rebuilt": "{{count}} rebuilt",
-      "current": "{{count}} already current",
-      "empty": "{{count}} contained no text",
-      "failed": "{{count}} failed",
-      "orphans_one": "{{count}} stale index entry was removed.",
-      "orphans_other": "{{count}} stale index entries were removed.",
+      "queued": "Rebuild queued. Search results will update in the background.",
+      "pending": "A rebuild is already queued. No need to start another.",
       "heading": "PDF text index",
-      "hint": "PDF text search is maintained automatically. Use a full rebuild if PDF search results seem incomplete or stale.",
-      "busy": "Rebuilding…",
-      "action": "Rebuild PDF text index",
+      "hint": "PRKS updates the index automatically. Rebuild it if search results are missing or outdated.",
+      "busy": "Queuing…",
+      "action": "Rebuild index",
       "unavailable": "PDF rebuild API unavailable.",
-      "error": "Could not rebuild PDF text index."
+      "error": "PRKS could not confirm the rebuild request."
     },
     "title": "Maintenance",
-    "intro": "These tools are normally unnecessary. Use them when troubleshooting search or optimizing existing PDFs.",
+    "intro": "These tools are normally unnecessary.",
     "linearize": {
       "heading": "PDF linearization",
-      "hint": "Optimize existing library PDFs for progressive loading. Only non-linearized PDFs are processed.",
-      "busy": "Linearizing…",
-      "action": "Linearize existing PDFs",
-      "unavailable": "PDF linearization API unavailable.",
-      "error": "Could not linearize existing PDFs.",
-      "done": "Done. Processed {{processed}}, linearized {{changed}}, already linearized {{already}}, skipped {{skipped}}, failed {{failed}}."
+      "hint": "PRKS cannot optimize existing PDFs for faster loading.",
+      "unavailable": "Unavailable"
     }
   },
   "export": {
@@ -86,17 +75,17 @@
     "style": {
       "heading": "Citation style",
       "label": "Default citation style",
-      "imported": "Imported",
-      "hint": "Used when you copy a formatted citation or bibliography. A file can use its own style instead (Edit metadata).",
-      "saveFailed": "The citation style could not be saved. Try again when PRKS is reachable."
+      "hint": "Applies to copied citations and bibliographies. Choose a different style for one file in Edit metadata.",
+      "saveFailed": "The citation style could not be saved. Choose a style to try again."
     },
     "bibtex": {
       "heading": "BibTeX / BibLaTeX export",
       "hint": "Choose which fields to copy. Omitted fields stay in your library.",
       "fields": "Fields to include in BibTeX export",
-      "saveFailed": "The BibTeX export settings could not be saved. Try again when PRKS is reachable.",
-      "readFailed": "The BibTeX export settings could not be read. Reopen Settings when PRKS is reachable.",
-      "reset": "Restore export defaults"
+      "saveFailed": "The BibTeX export settings could not be saved. Check the fields and try again.",
+      "readFailed": "The BibTeX export settings could not be read.",
+      "resetShort": "Reset",
+      "reset": "Reset export fields to defaults"
     },
     "lookup": {
       "heading": "Metadata lookup",
@@ -105,21 +94,22 @@
       "isbn": "ISBN: {{name}} ({{host}})"
     },
     "imported": {
-      "hint": "Add a style PRKS does not ship from its .csl file. Find one in the {{repository}}, or make or adjust one in the {{editor}}. Dependent styles, which only point to another style, cannot be imported: import the style they name.",
+      "hint": "Find a .csl file in the {{repository}} or create one in the {{editor}}. For a dependent style, import its parent instead.",
       "repository": "Zotero Style Repository",
       "editor": "CSL visual editor",
       "list": "Imported citation styles",
-      "delete": "Delete",
       "deleteNamed": "Delete {{name}}",
       "deleting": "Deleting…",
       "fileLabel": "Citation style file",
-      "import": "Import .csl style…",
+      "help": "CSL help",
+      "import": "Import .csl…",
       "importing": "Importing…",
       "retry": "Retry import",
       "unconfirmed": "PRKS did not confirm the import of {{file}}. Retry sends the same file again, and PRKS stores it at most once.",
       "notStored": "PRKS did not store {{file}}. Import it again to add it.",
       "unreachable": "PRKS could not be reached. Try again when it is.",
-      "listFailed": "The imported styles could not be listed. Try again when PRKS is reachable.",
+      "reload": "Reload styles",
+      "listFailed": "Imported styles could not be listed.",
       "tooLarge": "The style file is larger than 1 MB.",
       "notUtf8": "The style file is not UTF-8 text. Save it as UTF-8 and import it again.",
       "done": "Imported “{{title}}”. Choose it above to use it.",
@@ -175,7 +165,7 @@
     },
     "title": "Storage",
     "heading": "Library storage",
-    "intro": "A Library has two halves: its files, in a folder on the computer that runs PRKS, and its database. The two are paired, so the folder cannot be changed in the browser or while PRKS runs.",
+    "intro": "The files and database are paired. You cannot change the folder here or while PRKS runs.",
     "loading": "Loading the storage status…",
     "libraryFiles": "Library files",
     "configuredAs": "Configured as {{path}}",
@@ -246,6 +236,8 @@
     },
     "author": {
       "heading": "Annotation author",
+      "failed": "Name not saved. Retry or edit the name.",
+      "saved": "Name saved",
       "label": "Name for PDF annotations",
       "hint": "Leave blank to use “You”. Changes apply across devices the next time you open a PDF."
     },
@@ -263,8 +255,8 @@
       "confirmFallback": "Clear offline cache stored on this device?",
       "cleared": "Offline cache cleared.",
       "clearFailed": "Could not clear offline cache.",
-      "heading": "Offline cache",
-      "hint": "Read-only convenience copies of previously opened files and PDFs, kept on this device only. PRKS's own database and files are never affected by anything here.",
+      "heading": "Offline cache and sync",
+      "hint": "Clear removes cached copies from this device. Unsynced changes stay here. Files on the server are unaffected.",
       "loading": "Loading offline cache status…",
       "refresh": "Refresh",
       "clearing": "Clearing…"
@@ -289,7 +281,10 @@
   "deployment": {
     "title": "Deployment",
     "heading": "How this PRKS runs",
-    "hint": "Whoever runs PRKS sets these on the computer or container that runs it: in its environment, the Compose {{envFile}} file or a secret file. PRKS reads them once at start, so a change needs a restart, and nothing here can be changed in the browser. Secrets and paths on that computer show only that they are set.",
+    "filter": "Filter by setting source",
+    "allCount": "All ({{total}})",
+    "setCount": "Set ({{total}})",
+    "hint": "Read-only here. The administrator sets these values on the host, in Compose {{envFile}} or in secret files. Each change needs a restart. Secrets and host paths stay hidden.",
     "checkHint": "To check a change before restarting, run {{command}} there.",
     "loading": "Loading deployment settings…",
     "allDefault": "Every setting has its default.",
@@ -309,11 +304,12 @@
   },
   "categories": "Settings categories",
   "offlineCache": {
-    "summary": "Cached items: {{items}}. Cached PDFs: {{pdfs}}. Approx. PRKS browser storage on this device: {{storage}}.",
     "unavailable": "The offline cache is unavailable.",
-    "unsynchronized": "Unsynchronized changes: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}). Clearing the cache preserves these changes.",
+    "summary": "Cached items: {{items}} · PDFs: {{pdfs}} · Total browser storage for PRKS: about {{storage}}.",
+    "unsynchronized": "Unsynced: {{total}} (waiting: {{pending}}, syncing: {{syncing}}, conflicts: {{conflicts}}).",
     "dropped": "Open events dropped this session: {{count}}.",
-    "loadFailed": "Could not load offline cache status."
+    "loadFailed": "Could not load offline cache status.",
+    "unsynchronizedFailed": "Could not read unsynced changes."
   },
   "account": {
     "title": "Account",
@@ -336,7 +332,7 @@
     "loadFailed": "PRKS could not read how you are signed in.",
     "loopback": "This testing server signs every request in as the owner, so there is no password to change here.",
     "sessionsHeading": "Signed-in sessions",
-    "sessionsHint": "Each sign-in starts a session. To sign one out, or every other one, enter your current password first.",
+    "sessionsHint": "Choose a session to sign out, or enter your password below to sign out all other sessions.",
     "sessionsLoading": "Reading your sessions…",
     "sessionsFailed": "PRKS could not read your sessions.",
     "retry": "Try again",
@@ -375,6 +371,8 @@
       "editor": "Editor",
       "reader": "Reader"
     },
+    "namedAction": "{{action}} · {{name}}",
+    "applyRole": "Apply role",
     "roleFor": "Role of {{name}}",
     "roleLabel": "Role",
     "newSetupCode": "New setup code",

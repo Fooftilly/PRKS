@@ -1,9 +1,11 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetImportedStylesForTests } from '../citations/styles'
 import { dialogsClosed, resetDialogsForTest } from '../../modal/dialogs'
 import { openSettingsToLastCategory, settingsActiveCategory } from './navigation'
 import ImportedCitationStyles from './ImportedCitationStyles.vue'
+
+enableAutoUnmount(afterEach)
 
 const HOUSE = `custom-${'e'.repeat(32)}`
 const win = window as Window & { prksConfirmDestructive?: (options: unknown) => Promise<boolean> }
@@ -78,7 +80,7 @@ function closes(): string[] {
 }
 
 function names(wrapper: ReturnType<typeof mount>): string[] {
-  return wrapper.findAll('.prks-setting-row__label').map((row) => row.text())
+  return wrapper.findAll('[data-prks-style-id] label').map((row) => row.text())
 }
 
 describe('ImportedCitationStyles', () => {
@@ -93,11 +95,56 @@ describe('ImportedCitationStyles', () => {
   })
 
   it('lists the imported styles and links to where styles come from', async () => {
-    const wrapper = mount(ImportedCitationStyles)
+    const wrapper = mount(ImportedCitationStyles, { attachTo: document.body })
     await flushPromises()
     expect(names(wrapper)).toEqual(['House Style'])
+    const help = wrapper.get('[aria-controls="prks-csl-help"]')
+    expect(help.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('#prks-csl-help').isVisible()).toBe(false)
+    await help.trigger('click')
+    expect(help.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('#prks-csl-help').isVisible()).toBe(true)
     const links = wrapper.findAll('a').map((link) => link.attributes('href'))
     expect(links).toEqual(['https://www.zotero.org/styles', 'https://editor.citationstyles.org/visualEditor/'])
+    wrapper.unmount()
+  })
+
+  it('reloads a failed style list once without uploading or changing a selection', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    const select = document.createElement('select')
+    select.id = 'prks-citation-style'
+    document.body.append(select)
+    const wrapper = mount(ImportedCitationStyles, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not be listed')
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
+    const beforeReload = calls.length
+    const reload = wrapper.get<HTMLButtonElement>('#prks-csl-reload')
+    reload.element.focus()
+    await Promise.all([reload.trigger('click'), reload.trigger('click')])
+    await flushPromises()
+    expect(names(wrapper)).toEqual(['House Style'])
+    expect(wrapper.find('#prks-csl-reload').exists()).toBe(false)
+    expect(document.activeElement).toBe(select)
+    expect(wrapper.emitted('changed')).toBeUndefined()
+    expect(calls.slice(beforeReload).map((call) => call.method)).toEqual(['GET'])
+    wrapper.unmount()
+  })
+
+  it('clears a list failure while retrying and announces a repeated failure', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    const failure = wrapper.get('[role="alert"]').text()
+    expect(failure).toContain('could not be listed')
+    let finish!: (response: Response) => void
+    vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve }))
+    await wrapper.get('#prks-csl-reload').trigger('click')
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
+    finish(new Response('{}', { status: 503 }))
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe(failure)
+    wrapper.unmount()
   })
 
   it('imports a picked file and lists it', async () => {
@@ -168,6 +215,26 @@ describe('ImportedCitationStyles', () => {
     expect(names(wrapper)).toEqual(['House Style'])
   })
 
+  it('announces a repeated list failure while an import warning stays', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    const wrapper = mount(ImportedCitationStyles)
+    await flushPromises()
+    importAnswer = LOST
+    await pick(wrapper, new File(['<style/>'], 'house.csl'))
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain(UNCONFIRMED('house.csl'))
+    expect(alert.text()).toContain('could not be listed')
+    let finish!: (response: Response) => void
+    vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve }))
+    await wrapper.get('#prks-csl-reload').trigger('click')
+    expect(alert.text()).toBe(UNCONFIRMED('house.csl'))
+    finish(new Response('{}', { status: 503 }))
+    await flushPromises()
+    expect(alert.text()).toContain('could not be listed')
+    expect(alert.text()).toContain(UNCONFIRMED('house.csl'))
+    wrapper.unmount()
+  })
+
   it('holds an import PRKS did not answer, and Retry sends the same key and text', async () => {
     const wrapper = mount(ImportedCitationStyles)
     await flushPromises()
@@ -218,7 +285,7 @@ describe('ImportedCitationStyles', () => {
     expect(imports().map((call) => call.body)).toEqual([{ csl: '<style/>' }, { csl: '<other/>' }])
     expect(imports()[1].key).not.toBe(key)
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
   })
 
@@ -315,7 +382,7 @@ describe('ImportedCitationStyles', () => {
     closeAnswer = { status: 200, body: { request_key: key, outcome: 'committed', route: 'POST /api/citation-styles', response: NEW_STYLE } }
     dialogsClosed()
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
 
     openSettingsToLastCategory()
@@ -469,7 +536,7 @@ describe('ImportedCitationStyles', () => {
     answerClose()
     await flushPromises()
     expect(imports()).toHaveLength(1)
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe('')
     expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
     expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
   })
@@ -496,7 +563,7 @@ describe('ImportedCitationStyles', () => {
       expect([imports().length, closes()]).toEqual([2, [key]])
       expect(wrapper.find('[data-prks-role="retry-citation-style-import"]').exists()).toBe(false)
       if (outcome === 'committed') {
-        expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+        expect(wrapper.get('[role="alert"]').text()).toBe('')
         expect(wrapper.get('[role="status"]').text()).toBe('Imported “New Style”. Choose it above to use it.')
       } else {
         expect(wrapper.get('[role="alert"]').text()).toBe('PRKS did not store house.csl. Import it again to add it.')

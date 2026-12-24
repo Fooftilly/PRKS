@@ -16,6 +16,8 @@
  * Settings, closes the key first.
  */
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import {
   MAX_CSL_BYTES, closeStyleImport, deleteImportedStyle, importStyle, type ImportedStyleSummary,
@@ -24,22 +26,28 @@ import { PrksApiError } from '../../api/http'
 import { requestFailureText } from '../../api/failure-text'
 import { newRequestId } from '../../api/request-id'
 import { sendKeyedOnce, type KeyedAttempt } from '../../api/request-outcomes'
-import { importedStyles, loadImportedStyles } from '../citations/styles'
+import CitationStyleChoices from '../citations/CitationStyleChoices.vue'
+import { libraryCitationStyle, loadImportedStyles } from '../citations/styles'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
-import { clearDialogLifecycle, setDialogLifecycle, type DialogLifecycle } from '../../modal/dialogs'
+import { onSettingsClosed } from './onSettingsClosed'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
+import { retryWithFocus } from './retryFocus'
 
+defineProps<{ selected?: string }>()
 const emit = defineEmits<{
+  choose: [id: string]
   /** An import or a delete finished, so the style picker may need to read the settings again. */
   changed: [deleted: string | null]
 }>()
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const busy = ref(false)
+const helpOpen = ref(false)
 const deleting = ref('')
 const status = shallowRef<LiveText>(NO_TEXT)
 const error = shallowRef<LiveText>(NO_TEXT)
+const reloading = ref(false)
 const listError = shallowRef<LiveText>(NO_TEXT)
 /** The import PRKS did not answer, and the name of its file. */
 const held = shallowRef<{ attempt: KeyedAttempt<string>; file: string } | null>(null)
@@ -48,6 +56,22 @@ const closings = new WeakMap<KeyedAttempt<string>, Promise<ImportedStyleSummary 
 
 function messageOf(caught: unknown): LiveText {
   return requestFailureText(caught, () => t('settings.export.imported.unreachable'))
+}
+
+// Retrying the list must not replay an unconfirmed file import.
+async function reloadList(event: MouseEvent): Promise<void> {
+  if (reloading.value) return
+  const button = event.currentTarget
+  reloading.value = true
+  listError.value = NO_TEXT
+  try {
+    await refresh()
+    if (!listError.value() && document.activeElement === button) {
+      document.getElementById('prks-citation-style')?.focus()
+    }
+  } finally {
+    reloading.value = false
+  }
 }
 
 async function refresh(): Promise<void> {
@@ -234,16 +258,12 @@ async function remove(id: string, title: string): Promise<void> {
 }
 
 // The Settings shell hides instead of unmounting, and every closeModals hides it.
-const settingsClosed: DialogLifecycle = {
-  closed: () => {
-    closedOpening = settingsOpenCount.value
-    void closeHeld()
-  },
-}
-setDialogLifecycle('settings-modal', settingsClosed)
+onSettingsClosed(() => {
+  closedOpening = settingsOpenCount.value
+  void closeHeld()
+})
 
 onBeforeUnmount(() => {
-  clearDialogLifecycle('settings-modal', settingsClosed)
   const current = held.value
   if (current) void closeOnce(current.attempt).catch(() => undefined)
 })
@@ -256,29 +276,22 @@ watch(settingsActiveCategory, (category) => {
 
 <template>
   <div class="prks-imported-styles" data-prks-role="imported-citation-styles">
-    <I18nText tag="p" class="prks-settings-hint" keypath="settings.export.imported.hint">
-      <template #repository>
-        <a href="https://www.zotero.org/styles" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.repository') }}</a>
-      </template>
-      <template #editor>
-        <a href="https://editor.citationstyles.org/visualEditor/" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.editor') }}</a>
-      </template>
-    </I18nText>
-    <div v-if="importedStyles.length" class="prks-imported-styles__list" role="list" :aria-label="t('settings.export.imported.list')">
-      <div v-for="style in importedStyles" :key="style.id" class="prks-setting-row" role="listitem" :data-prks-style-id="style.id">
-        <div class="prks-setting-row__text">
-          <span class="prks-setting-row__label">{{ style.label }}</span>
-        </div>
+    <CitationStyleChoices
+      id="prks-citation-style" :deleting="deleting" :label="t('settings.export.style.label')" :value="selected ?? libraryCitationStyle()"
+      @choose="emit('choose', $event)"
+    >
+      <template #action="{ style }">
         <PrksButton
           size="sm"
-          variant="quiet-danger"
+          variant="quiet-danger" icon="trash-2"
           :disabled="deleting !== ''"
           :aria-busy="deleting === style.id ? 'true' : undefined"
-          :aria-label="t('settings.export.imported.deleteNamed', { name: style.label })"
+          :compact-label="deleting === style.id ? t('settings.export.imported.deleting') : t('settings.export.imported.deleteNamed', { name: style.label })"
           @click="remove(style.id, style.label)"
-        >{{ t(deleting === style.id ? 'settings.export.imported.deleting' : 'settings.export.imported.delete') }}</PrksButton>
-      </div>
-    </div>
+        />
+      </template>
+    </CitationStyleChoices>
+    <slot />
     <label for="prks-import-citation-style-file" class="prks-sr-only" aria-hidden="true">{{ t('settings.export.imported.fileLabel') }}</label>
     <input
       id="prks-import-citation-style-file"
@@ -291,20 +304,54 @@ watch(settingsActiveCategory, (category) => {
       data-prks-role="import-citation-style-file"
       @change="onFile"
     >
-    <PrksButton
-      data-prks-role="import-citation-style"
-      :disabled="busy"
-      :aria-busy="busy ? 'true' : undefined"
-      @click="choose"
-    >{{ t(busy ? 'settings.export.imported.importing' : 'settings.export.imported.import') }}</PrksButton>
-    <PrksButton
-      v-if="held"
-      data-prks-role="retry-citation-style-import"
-      :disabled="busy"
-      @click="retry"
-    >{{ t('settings.export.imported.retry') }}</PrksButton>
-    <p v-if="status()" class="prks-settings-hint" role="status">{{ status() }}</p>
-    <p v-if="error()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ error() }}</p>
-    <p v-if="listError()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ listError() }}</p>
+    <div class="prks-imported-styles__actions">
+      <PrksButton
+        icon="upload"
+        data-prks-role="import-citation-style"
+        :disabled="busy"
+        :aria-busy="busy ? 'true' : undefined"
+        @click="choose"
+      >{{ t(busy ? 'settings.export.imported.importing' : 'settings.export.imported.import') }}</PrksButton>
+      <PrksButton
+        v-if="held"
+        icon="refresh-cw"
+        data-prks-role="retry-citation-style-import"
+        :disabled="busy"
+        @click="retryWithFocus($event, retry)"
+      >{{ t('settings.export.imported.retry') }}</PrksButton>
+      <PrksDisclosureButton
+        variant="ghost"
+        controls="prks-csl-help"
+        :expanded="helpOpen"
+        @click="helpOpen = !helpOpen"
+      >
+        <PrksIcon class="prks-btn__icon" name="circle-help" size="nav" />
+        {{ t('settings.export.imported.help') }}
+      </PrksDisclosureButton>
+    </div>
+    <div v-show="helpOpen" id="prks-csl-help">
+      <I18nText tag="p" class="prks-settings-hint" keypath="settings.export.imported.hint">
+        <template #repository>
+          <a href="https://www.zotero.org/styles" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.repository') }}</a>
+        </template>
+        <template #editor>
+          <a href="https://editor.citationstyles.org/visualEditor/" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.editor') }}</a>
+        </template>
+      </I18nText>
+    </div>
+    <p v-if="status()" class="prks-settings-hint">{{ status() }}</p>
+    <p v-if="error()" class="prks-settings-hint prks-inline-message--error">{{ error() }}</p>
+    <div v-if="listError() || reloading" class="prks-imported-styles__actions">
+      <p class="prks-settings-hint prks-inline-message--error">{{ listError() }}</p>
+      <PrksButton
+        id="prks-csl-reload"
+        icon="refresh-cw"
+        :aria-busy="reloading"
+        :aria-disabled="reloading"
+        @click="reloadList"
+      >{{ reloading ? t('common.status.loading') : t('settings.export.imported.reload') }}</PrksButton>
+    </div>
+    <p class="prks-sr-only" role="status">{{ status() }}</p>
+    <p class="prks-sr-only" role="alert">{{ [error(), listError()].filter(Boolean).join(' ') }}</p>
   </div>
 </template>

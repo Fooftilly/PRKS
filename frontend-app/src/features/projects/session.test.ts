@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import '../../../../frontend/js/research-links.js'
 import { prksQueryClient, resetPrksQueryClientForTests } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 import { dismissRouteSurface, resetRouteSurfaceForTests } from '../../route-surface/lifecycle'
@@ -1194,6 +1195,105 @@ describe('Research Projects session', () => {
     await flush()
   }
 
+  it('finds nested questions, open problems and their evidence without losing an open draft', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.trim().toLowerCase())
+    vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
+    const base = detail(4)
+    const child = { ...base.questions[0], id: 'RQ-3', parent_question_id: 'RQ-1', statement: 'Which manuscript?',
+      resolution: 'Unrelated details. '.repeat(30) + 'The sketches are dated.' }
+    const { el, reads } = await openDetail(() => ({ ...base, questions: [...base.questions, child] }))
+    const before = reads()
+    const button = (selector: string) => el.querySelector<HTMLButtonElement>(selector)!
+    const input = () => el.querySelector<HTMLInputElement>('[data-project-find] input')!
+    const key = (key: string) => input().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    button('#prks-project-overview-edit').click()
+    await flush()
+    const draft = el.querySelector<HTMLInputElement>('[data-project-editor=overview] [data-field=title]')!
+    type(draft, 'New project title')
+    button('[data-project-find-open]').click()
+    await flush()
+    expect(document.activeElement).toBe(input())
+    type(input(), 'SKETCHES')
+    await flush()
+    const rows = el.querySelectorAll('[data-project-find-result]')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].textContent).toContain('The sketches are dated.')
+    expect(rows[0].textContent).toContain('What is late style?')
+    expect(rows[2].textContent).toContain('Reads the sketches.')
+    key('Enter')
+    await flush()
+    expect(document.activeElement).toBe(el.querySelector('[data-prks-project-question="RQ-3"] > [data-project-match]'))
+    button('[aria-label="Previous result"]').click()
+    await flush()
+    expect(document.activeElement).toBe(el.querySelector('[data-prks-project-link="RL-1"] > [data-project-match]'))
+    button('[aria-label="Back to results"]').click()
+    await flush()
+    expect(input().value).toBe('SKETCHES')
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-project-find-result]')[2])
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flush()
+    expect(document.activeElement).toBe(input())
+    expect(input().value).toBe('')
+    type(input(), 'SKETCHES')
+    await flush()
+    key('Escape')
+    await flush()
+    expect(input().value).toBe('')
+    key('Escape')
+    await flush()
+    expect(document.activeElement).toBe(button('[data-project-find-open]'))
+    expect(draft.isConnected).toBe(true)
+    expect(draft.value).toBe('New project title')
+    expect(reads()).toBe(before)
+  })
+
+  it('highlights the original spelling when folded search offsets expand', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase().replaceAll('ß', 'ss'))
+    vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
+    const { el } = await openDetail(() => detail(4, 'Fuß der Straße im Plan'))
+    el.querySelector<HTMLButtonElement>('[data-project-find-open]')!.click()
+    await flush()
+    type(el.querySelector('[data-project-find] input'), 'strasse')
+    await flush()
+    expect(el.querySelector('[data-project-find-result] mark')?.textContent).toBe('Straße')
+    expect(el.querySelector('[data-project-find-result]')?.textContent).toContain('Fuß der Straße im Plan')
+  })
+
+  it('reveals a project record hidden by the section filter and retires a removed match', async () => {
+    vi.stubGlobal('prksNormalizeConceptKey', (value: string) => value.toLowerCase())
+    vi.stubGlobal('prksCanonicalConceptName', (value: string) => value.trim())
+    const base = detail(4)
+    const links = Array.from({ length: 6 }, (_, i) => ({
+      ...base.links[0], id: 'RL-' + i, question_id: null, role: 'related', locator: 'folio ' + i,
+    }))
+    const { el } = await openDetail(() => ({ ...base, links }))
+    const filter = el.querySelector<HTMLInputElement>('.project-link-filter input')!
+    type(filter, 'folio 2')
+    el.querySelector<HTMLButtonElement>('[data-project-find-open]')!.click()
+    await flush()
+    type(el.querySelector('[data-project-find] input'), 'folio 2')
+    await flush()
+    el.querySelector<HTMLButtonElement>('[data-project-find-result]')!.click()
+    await flush()
+    expect(filter.value).toBe('folio 2')
+    expect(el.querySelector('[data-prks-project-link="RL-2"] [data-project-match]')).toBe(document.activeElement)
+    el.querySelector<HTMLButtonElement>('[aria-label="Back to results"]')!.click()
+    await flush()
+    type(el.querySelector('[data-project-find] input'), 'folio 4')
+    await flush()
+    const result = el.querySelector<HTMLButtonElement>('[data-project-find-result]')!
+    result.click()
+    await flush()
+    expect(filter.value).toBe('')
+    const row = el.querySelector<HTMLElement>('[data-prks-project-link="RL-4"]')!
+    expect(row.style.display).not.toBe('none')
+    expect(row.querySelector('[data-project-match]')).toBe(document.activeElement)
+    links.splice(4, 1)
+    await refreshProjects()
+    await flush()
+    expect(el.querySelector('[data-project-match]')).toBeNull()
+  })
+
   it('keeps one overview heading and returns focus to Edit on cancel', async () => {
     const { el } = await openDetail(() => detail(4))
     const edit = () => el.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!
@@ -1503,10 +1603,73 @@ describe('Research Projects session', () => {
     await flush()
     const form = el.querySelector('[data-project-editor=overview]') as HTMLFormElement
     expect((form.querySelector('[data-field=title]') as HTMLInputElement).value).toBe('Mine')
-    expect(form.textContent).toContain('Saved in another place: Theirs')
+    const comparison = form.querySelector('[data-prks-elsewhere=title]')!
+    expect(comparison.textContent).toContain('Theirs')
+    expect(comparison.querySelector('input[type=radio]:checked')?.closest('label')?.textContent).toContain('My draft')
     form.dispatchEvent(new Event('submit'))
     await flush()
     expect(queue.last('SET_PROJECT_FIELDS')).toMatchObject({ base_revision: 5, payload: { fields: { title: 'Mine' } } })
+  })
+
+  it('keeps the draft until Save, skips fields kept as saved and returns to the draft on input', async () => {
+    let served = detail(4)
+    const { queue, el, tab } = await openDetail(() => served)
+    el.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!.click()
+    await flush()
+    const form = el.querySelector<HTMLFormElement>('[data-project-editor=overview]')!
+    const title = form.querySelector<HTMLInputElement>('[data-field=title]')!
+    const purpose = form.querySelector<HTMLTextAreaElement>('[data-field=purpose]')!
+    type(title, '')
+    type(purpose, 'Mine')
+    served = { ...detail(5, 'Other title'), purpose: '' }
+    await refreshProjects()
+    await flush()
+    const titleChoice = form.querySelector<HTMLInputElement>('[data-prks-elsewhere=title] input[value=saved]')!
+    const purposeChoice = form.querySelector<HTMLInputElement>('[data-prks-elsewhere=purpose] input[value=saved]')!
+    expect(form.textContent).toContain('Cleared in another place')
+    titleChoice.click()
+    purposeChoice.click()
+    await flush()
+    expect(title.required).toBe(false)
+    expect(purpose.value).toBe('Mine')
+    expect(queue.rows).toEqual([])
+    await expect(assessProjectDraftLeave(tab)).resolves.toMatchObject({ status: 'rejected-unsaved-edit' })
+    type(purpose, 'Revised purpose')
+    await flush()
+    expect(titleChoice.checked).toBe(true)
+    expect(purposeChoice.checked).toBe(false)
+    form.dispatchEvent(new Event('submit'))
+    await flush()
+    const edit = queue.last('SET_PROJECT_FIELDS')
+    expect(edit.base_revision).toBe(5)
+    expect(edit.payload.fields).toEqual({ purpose: 'Revised purpose' })
+  })
+
+  it('shows the complete saved link note on request and never sends its preview', async () => {
+    let served = detail(4)
+    const { el, queue } = await openDetail(() => served)
+    const link = el.querySelector<HTMLElement>('[data-prks-project-link="RL-1"]')!
+    link.querySelector<HTMLButtonElement>('.prks-project-link__actions button')!.click()
+    await flush()
+    const form = link.querySelector('form')!
+    type(form.querySelector('textarea'), 'My comment')
+    type(form.querySelector('[id$="-locator"]'), 'p. 16')
+    const note = 'Saved text\n'.repeat(50) + '<img>'
+    served = { ...detail(5), links: [{ ...served.links[0], revision: 1, note }] }
+    await refreshProjects()
+    await flush()
+    const review = form.querySelector<HTMLElement>('[data-prks-elsewhere=note]')!
+    const expand = review.querySelector<HTMLButtonElement>('[aria-expanded=false]')!
+    expect(review.textContent).not.toContain('<img>')
+    expand.click()
+    await flush()
+    expect(review.textContent).toContain(note)
+    expect(review.querySelector('img')).toBeNull()
+    review.querySelector<HTMLInputElement>('input[value=saved]')!.click()
+    await flush()
+    form.dispatchEvent(new Event('submit'))
+    await flush()
+    expect(queue.last('SET_PROJECT_LINK_FIELDS').payload.fields).toEqual({ locator: 'p. 16' })
   })
 
   it('adds, moves and deletes questions in the queue, in the order the page shows', async () => {
@@ -1728,6 +1891,76 @@ describe('Research Projects session', () => {
     ;(el.querySelector('[data-project-editor=overview]') as HTMLFormElement).dispatchEvent(new Event('submit'))
     await flush()
     expect(el.querySelector('[data-project-editor=overview]')?.textContent).toContain('This record is syncing or needs resolution.')
+  })
+
+  it.each(['section', 'card'] as const)('groups references by project and keeps exact %s destinations', async variant => {
+    const row = {
+      project_id: 'RP-1', project_title: 'Quartets', project_state: 'active', role: 'supports',
+      question_id: 'RQ-1', question_kind: 'question', question_statement: 'First sketch?', link_id: 'RL-1',
+    }
+    fakeServer({ 'GET /api/projects/references': () => ({ status: 200, body: [
+      row, { ...row, link_id: 'RL-2', project_id: 'RP-2', project_title: 'Other' },
+      { ...row, link_id: 'RL-3', question_id: null, question_kind: null, question_statement: null, role: 'related' },
+    ] }) })
+    fakeQueue()
+    const wrapper = mount(ProjectReferencesSection, { props: { variant, targetType: 'person', targetId: 'P-1' } })
+    onTestFinished(() => wrapper.unmount())
+    await flush()
+    expect(wrapper.findAll('.reference-project').map(item => item.attributes('href'))).toEqual(['#/projects/RP-1', '#/projects/RP-2'])
+    const rows = wrapper.findAll('[data-prks-role="project-reference"]')
+    expect(rows.map(item => item.attributes('href'))).toEqual([
+      '#/projects/RP-1?link=RL-1', '#/projects/RP-1?link=RL-3', '#/projects/RP-2?link=RL-2',
+    ])
+    expect(rows[0].text()).toContain('First sketch?')
+    expect(rows[1].text()).toContain('Linked records')
+  })
+
+  it.each([
+    ['link', 'RL-1'], ['question', 'RQ-2'],
+  ] as const)('focuses a deep-linked %s only in its own pane and only on arrival', async (kind, id) => {
+    const { el } = await openDetail()
+    const other = host()
+    const tab = { ...owner('project-detail'), tabId: 'tab-2' }
+    presentProjectDetail({ owner: tab, host: other, projectId: 'RP-1', destination: { kind, id }, generation: 1 })
+    await flush()
+    const target = other.querySelector('[data-prks-project-' + kind + '="' + id + '"]')!
+    expect(document.activeElement).toBe(target)
+    expect(el.querySelector('[data-project-arrival]')).toBeNull()
+    const edit = other.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!
+    edit.focus()
+    await refreshProjects()
+    await flush()
+    expect(document.activeElement).toBe(edit)
+  })
+
+  it('leaves keyboard focus in the active pane when a background project loads', async () => {
+    vi.stubGlobal('prksTabContextIsFocused', () => false)
+    const { el } = await openDetail()
+    const edit = el.querySelector<HTMLButtonElement>('#prks-project-overview-edit')!
+    edit.focus()
+    const other = host()
+    presentProjectDetail({ owner: { ...owner('project-detail'), tabId: 'tab-2' }, host: other, projectId: 'RP-1',
+      destination: { kind: 'question', id: 'RQ-1' }, generation: 1 })
+    await flush()
+    expect(other.querySelector('[data-prks-project-question="RQ-1"]')).not.toBeNull()
+    expect(document.activeElement).toBe(edit)
+  })
+
+  it('keeps a stale reference on its own project without focusing a different link', async () => {
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
+    fakeQueue()
+    const el = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1',
+      destination: { kind: 'link', id: 'RL-gone' }, generation: 1 })
+    const status = el.querySelector('[data-prks-project-arrival-status]')
+    expect(status?.getAttribute('role')).toBe('status')
+    expect(status?.textContent).toBe('')
+    await flush()
+    expect(el.querySelector('[data-prks-project-arrival-status]')).toBe(status)
+    expect(status?.textContent).toBe('This reference is no longer in the project.')
+    expect(el.textContent).toContain('This reference is no longer in the project.')
+    expect(el.querySelector('[data-project-arrival]')).toBeNull()
+    expect(el.querySelector('[data-prks-project-link]')).not.toBeNull()
   })
 
   it('lists the Projects that reference a record with the links this device has queued', async () => {

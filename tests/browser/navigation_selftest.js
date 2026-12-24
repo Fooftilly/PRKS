@@ -278,6 +278,15 @@
                     main.scrollTop = 0;
                     root.prksRestoreRouteState(ctx, sv, 7);
                     assertEq('saved view scroll restored', main.scrollTop, 420);
+                    const project = parse('#/projects/RP-1');
+                    const linked = parse('#/projects/RP-1?link=RL-7');
+                    root.prksCaptureCurrentRouteState(project, ctx);
+                    root.prksCaptureCurrentRouteState(linked, ctx);
+                    main.scrollTop = 0;
+                    root.prksRestoreRouteState(ctx, linked, 7);
+                    assertEq('explicit project reference takes priority', main.scrollTop, 0);
+                    root.prksRestoreRouteState(ctx, project, 7);
+                    assertEq('ordinary project still restores scroll', main.scrollTop, 420);
                 }
             }
 

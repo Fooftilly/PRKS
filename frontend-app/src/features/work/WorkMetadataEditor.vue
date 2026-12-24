@@ -9,9 +9,11 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { isWorkStatus, WORK_STATUSES } from '../../domain/work-status'
 import { LOOKUP_FIELDS, type LookupField } from '../../api/metadata-lookup'
 import MetadataLookup from './MetadataLookup.vue'
-import { CITATION_STYLES, citationStyleLabel, importedStyles, isCitationStyle, libraryCitationStyle, loadImportedStyles } from '../citations/styles'
+import CitationStyleChoices from '../citations/CitationStyleChoices.vue'
+import { loadImportedStyles } from '../citations/styles'
 import { workMetaGroupFields, type WorkMetaDraft, type WorkMetaField } from './metadata-draft'
 import type { WorkMetadataChrome, WorkMetadataConflict, WorkMetadataGroupChrome } from './metadata-session'
+import WorkConflictChoice from './WorkConflictChoice.vue'
 
 const props = defineProps<{
   workId: string
@@ -87,6 +89,27 @@ function conflicts(name: string): readonly WorkMetadataConflict[] {
   return group(name)?.conflicts || []
 }
 
+const editor = ref<HTMLElement | null>(null)
+const conflictIds = computed(() => ['identity', 'status', ...(isVideo ? ['source'] : []), 'bib']
+  .flatMap((name) => conflicts(name).map((item) => item.opId)))
+// Remember the successor on focus, before the footer takes focus or
+// resolving the current field removes its row.
+let nextId: string | undefined
+function trackConflict(id: string): void {
+  const ids = conflictIds.value
+  nextId = ids[(ids.indexOf(id) + 1) % ids.length]
+}
+
+function nextConflict(): void {
+  const ids = conflictIds.value
+  if (!ids.length) return
+  const index = Math.max(0, ids.indexOf(nextId ?? ''))
+  const target = editor.value?.querySelectorAll<HTMLElement>('[data-work-decision]')[index]
+  if (!target) return
+  target.focus({ preventScroll: true })
+  target.scrollIntoView({ block: 'center', inline: 'nearest' })
+}
+
 function groupDirty(name: string): boolean {
   const baseline = props.baseline
   if (!baseline) return false
@@ -123,18 +146,6 @@ function onInput(field: WorkMetaField, event: Event): void {
   if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return
   setField(field, target.value)
 }
-
-function onSelect(field: WorkMetaField, event: Event): void {
-  const target = event.target
-  if (target instanceof HTMLSelectElement) setField(field, target.value)
-}
-
-const libraryStyleLabel = computed(() => citationStyleLabel(libraryCitationStyle()))
-/** A Work naming an imported style that is gone (or not listed yet) still shows a choice for it. */
-const unlistedStyle = computed(() => {
-  const value = props.draft.citation_style
-  return value && !isCitationStyle(value) ? value : ''
-})
 
 function chooseStatus(value: string): void {
   if (fieldOff('status')) return
@@ -251,7 +262,7 @@ watch(() => props.draft.doc_type, () => {
 </script>
 
 <template>
-  <div class="doc-meta-card form-pane doc-meta-card--editing work-meta-editor" @keydown="onKeydown" @focusin="revealAboveStickyActions">
+  <div ref="editor" class="doc-meta-card form-pane doc-meta-card--editing work-meta-editor" @keydown="onKeydown" @focusin="revealAboveStickyActions">
     <div class="card-heading-row">
       <h3 class="doc-meta-card__accent-title">{{ t('work.meta.heading') }}</h3>
       <PrksIconButton variant="ghost" class="inline-action-btn inline-action-btn--close" :label="t('work.meta.close')" @click="closeEditor"><span aria-hidden="true">&times;</span></PrksIconButton>
@@ -296,15 +307,14 @@ watch(() => props.draft.doc_type, () => {
       </div>
       <div class="meta-row" data-prks-role="work-identity-sync" aria-live="polite">
         <span>{{ statusLine('identity') }}</span>
-        <div v-for="conflict in conflicts('identity')" :key="conflict.opId" :data-prks-work-field-conflict="conflict.field">
-          {{ conflict.text }}
-          <PrksButton
-            v-for="action in conflict.actions"
-            :key="action.label"
-            size="sm"
-            @click="resolveField(conflict, action.apply)"
-          >{{ action.label }}</PrksButton>
-        </div>
+        <WorkConflictChoice
+          v-for="conflict in conflicts('identity')"
+          :key="conflict.opId"
+          :data-prks-work-field-conflict="conflict.field"
+          :conflict="conflict"
+          @focusin="trackConflict(conflict.opId)"
+          @resolve="resolveField(conflict, $event)"
+        />
       </div>
     </section>
 
@@ -341,15 +351,14 @@ watch(() => props.draft.doc_type, () => {
       </div>
       <div class="meta-row" data-prks-role="work-status-sync" aria-live="polite">
         <span>{{ statusLine('status') }}</span>
-        <div v-for="conflict in conflicts('status')" :key="conflict.opId" :data-prks-work-field-conflict="conflict.field">
-          {{ conflict.text }}
-          <PrksButton
-            v-for="action in conflict.actions"
-            :key="action.label"
-            size="sm"
-            @click="resolveField(conflict, action.apply)"
-          >{{ action.label }}</PrksButton>
-        </div>
+        <WorkConflictChoice
+          v-for="conflict in conflicts('status')"
+          :key="conflict.opId"
+          :data-prks-work-field-conflict="conflict.field"
+          :conflict="conflict"
+          @focusin="trackConflict(conflict.opId)"
+          @resolve="resolveField(conflict, $event)"
+        />
       </div>
     </section>
 
@@ -384,15 +393,14 @@ watch(() => props.draft.doc_type, () => {
       </div>
       <div class="meta-row" data-prks-role="work-source-sync" aria-live="polite">
         <span>{{ statusLine('source') }}</span>
-        <div v-for="conflict in conflicts('source')" :key="conflict.opId" data-prks-work-source-conflict="">
-          {{ conflict.text }}
-          <PrksButton
-            v-for="action in conflict.actions"
-            :key="action.label"
-            size="sm"
-            @click="resolveSource(conflict, action.apply)"
-          >{{ action.label }}</PrksButton>
-        </div>
+        <WorkConflictChoice
+          v-for="conflict in conflicts('source')"
+          :key="conflict.opId"
+          data-prks-work-source-conflict=""
+          :conflict="conflict"
+          @focusin="trackConflict(conflict.opId)"
+          @resolve="resolveSource(conflict, $event)"
+        />
       </div>
     </section>
 
@@ -564,55 +572,57 @@ watch(() => props.draft.doc_type, () => {
       </PrksField>
       </template>
 
-      <PrksField
-        v-slot="{ labelledBy, describedBy }"
-        :label="t('work.meta.citationStyle')"
-        for-id="meta-citation-style"
-        :help="t('work.meta.citationStyleHelp')"
-      >
-      <select
-        id="meta-citation-style"
-        data-prks-work-field="citation_style"
-        :value="draft.citation_style"
-        :disabled="fieldOff('citation_style')"
-        :title="fieldTitle('citation_style')"
-        :aria-labelledby="labelledBy"
-        :aria-describedby="describedBy"
-        @change="onSelect('citation_style', $event)"
-        @focus="onFocus('citation_style')"
-        @blur="onBlur('citation_style')"
-      >
-        <option value="">{{ t('work.meta.libraryDefault', { style: libraryStyleLabel }) }}</option>
-        <option v-for="style in CITATION_STYLES" :key="style.id" :value="style.id">{{ style.label }}</option>
-        <optgroup v-if="importedStyles.length" :label="t('work.meta.imported')">
-          <option v-for="style in importedStyles" :key="style.id" :value="style.id">{{ style.label }}</option>
-        </optgroup>
-        <option v-if="unlistedStyle" :value="unlistedStyle" disabled>{{ t('work.meta.unlistedStyle') }}</option>
-      </select>
-      </PrksField>
+      <div class="prks-field">
+        <span class="prks-field__label">{{ t('work.meta.citationStyle') }}</span>
+        <CitationStyleChoices
+          id="meta-citation-style" work data-prks-work-field="citation_style"
+          :value="draft.citation_style" :label="t('work.meta.citationStyle')"
+          :disabled="fieldOff('citation_style')" :title="fieldTitle('citation_style')"
+          aria-describedby="meta-citation-help"
+          @choose="setField('citation_style', $event)"
+          @focusin="onFocus('citation_style')"
+          @focusout="onBlur('citation_style')"
+        />
+        <span id="meta-citation-help" class="prks-field__help">{{ t('work.meta.citationStyleHelp') }}</span>
+      </div>
 
       <div class="meta-row" data-prks-role="work-bib-sync" aria-live="polite">
         <span>{{ statusLine('bib') }}</span>
-        <div v-for="conflict in conflicts('bib')" :key="conflict.opId" :data-prks-work-field-conflict="conflict.field">
-          {{ conflict.text }}
-          <PrksButton
-            v-for="action in conflict.actions"
-            :key="action.label"
-            size="sm"
-            @click="resolveField(conflict, action.apply)"
-          >{{ action.label }}</PrksButton>
-        </div>
+        <WorkConflictChoice
+          v-for="conflict in conflicts('bib')"
+          :key="conflict.opId"
+          :data-prks-work-field-conflict="conflict.field"
+          :conflict="conflict"
+          @focusin="trackConflict(conflict.opId)"
+          @resolve="resolveField(conflict, $event)"
+        />
       </div>
     </section>
 
     <div class="prks-form-actions prks-form-actions--split form-actions work-meta-editor__sticky-actions" data-prks-sticky-actions>
       <PrksButton @click="closeEditor">{{ t('common.action.close') }}</PrksButton>
+      <PrksButton
+        v-if="conflictIds.length"
+        icon="list-checks"
+        variant="ghost"
+        class="work-next-conflict"
+        :aria-label="t('sync.metadataEditor.nextConflict', { count: conflictIds.length })"
+        :title="t('sync.metadataEditor.nextConflict', { count: conflictIds.length })"
+        @click="nextConflict"
+      >{{ conflictIds.length }}</PrksButton>
       <PrksButton icon="check" id="save-work-metadata-btn" variant="primary" :disabled="editsSaveDisabled" @click="saveEdits">{{ t('work.meta.save') }}</PrksButton>
     </div>
   </div>
 </template>
 
 <style scoped>
+.work-next-conflict {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text);
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .work-meta-editor__sticky-actions .prks-btn { min-height: 44px; }
+}
 .work-publication {
   border-block: 1px solid var(--border);
   padding-block: var(--space-xs);

@@ -580,6 +580,10 @@ function prksLoadAppSettings() {
                 prksSetBibtexExportFieldsCache(data.bibtex_export_fields);
             }
             if (data && typeof data.citation_style === 'string') prksSetCitationStyleCache(data.citation_style);
+            // Settings views that started from a failed read take the saved values from here.
+            if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('prks:app-settings-read', { detail: data }));
+            }
             return data;
         })
         .catch(() => {
@@ -617,17 +621,6 @@ async function prksReindexPdfText() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Could not rebuild PDF text index.');
-    return data;
-}
-
-async function prksLinearizeExistingPdfs(unlinearizedOnly = true) {
-    const res = await prksRequest('/api/works/linearize-existing-pdfs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unlinearized_only: !!unlinearizedOnly }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Could not linearize existing PDFs.');
     return data;
 }
 

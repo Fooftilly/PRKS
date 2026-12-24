@@ -118,6 +118,8 @@ class Route:
     restore keeps it, so maintenance or an epoch change must not hide it."""
     step_up: bool = False
     """Every `authorize` of the request refuses a session without a recent passkey or recovery code (``step_up_required``)."""
+    fetches: bool = False
+    """The route exists to send outbound requests: the server gives its request a thread only once it holds a place of the outbound share (``backend.runtime.outbound.Share``)."""
     segments: tuple[Segment, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -174,8 +176,8 @@ class Route:
 
 def route(method: str, pattern: str, handler: Handler, body: Optional[Body] = None, *,
           contract: Optional[Operation] = None, outcome: Optional[Outcome] = None,
-          recalls_outcome: bool = False, step_up: bool = False) -> Route:
-    return Route(method, pattern, handler, body, contract, outcome, recalls_outcome, step_up)
+          recalls_outcome: bool = False, step_up: bool = False, fetches: bool = False) -> Route:
+    return Route(method, pattern, handler, body, contract, outcome, recalls_outcome, step_up, fetches)
 
 
 @dataclass(frozen=True)

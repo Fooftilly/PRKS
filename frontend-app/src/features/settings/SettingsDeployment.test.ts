@@ -5,6 +5,7 @@ import { parseDeploymentSettings } from '../../api/deployment-settings'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, openSettingsToLastCategory, resetSettingsNavigationForTests } from './navigation'
 import SettingsDeployment from './SettingsDeployment.vue'
+import { settingsPanelHost } from './test-support/panel'
 
 const BODY = {
   settings: [
@@ -32,8 +33,9 @@ function answer(status: number, body: unknown): ReturnType<typeof vi.fn> {
   return fetchMock
 }
 
-function mountPanel(): VueWrapper {
+function mountPanel(attach = false): VueWrapper {
   const wrapper = mount(SettingsDeployment, {
+    attachTo: attach ? settingsPanelHost() : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
@@ -46,6 +48,59 @@ describe('SettingsDeployment', () => {
     mountPanel()
     await flushPromises()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('filters by source without fetching again, and returns to All if a refresh clears every override', async () => {
+    const fetchMock = answer(200, BODY)
+    activateSettingsCategory('deployment')
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('#prks-deployment-set').trigger('click')
+    expect(wrapper.findAll('[data-prks-setting]')).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('PRKS_AUTH')
+    expect(wrapper.text()).toContain('(set, hidden)')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    answer(200, { ...BODY, settings: [BODY.settings[2]] })
+    await wrapper.get('#prks-deployment-refresh').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#prks-deployment-set').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('#prks-deployment-all').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.text()).toContain('PRKS_AUTH')
+  })
+
+  it('hides the rows and API link after a refused refresh, then retries in place', async () => {
+    answer(200, BODY)
+    activateSettingsCategory('deployment')
+    const wrapper = mountPanel()
+    await flushPromises()
+    answer(403, { error: 'refused' })
+    await wrapper.get('#prks-deployment-refresh').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#prks-api-docs-link').exists()).toBe(false)
+    expect(wrapper.find('#prks-deployment-settings').exists()).toBe(false)
+    answer(200, BODY)
+    await wrapper.get('.prks-form-actions button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#prks-api-docs-link').exists()).toBe(true)
+    expect(wrapper.findAll('[data-prks-setting]')).toHaveLength(3)
+  })
+
+  it('keeps keyboard focus in the section when Refresh or Try again disappears', async () => {
+    answer(200, BODY)
+    activateSettingsCategory('deployment')
+    const wrapper = mountPanel(true)
+    await flushPromises()
+    answer(403, { error: 'refused' })
+    const refresh = wrapper.get('#prks-deployment-refresh').element as HTMLButtonElement
+    refresh.focus()
+    refresh.click()
+    await flushPromises()
+    const retry = wrapper.get('.prks-form-actions button').element as HTMLButtonElement
+    expect(document.activeElement).toBe(retry)
+    answer(200, BODY)
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('prks-deployment-all')
   })
 
   it('lists each setting read-only, with its source', async () => {

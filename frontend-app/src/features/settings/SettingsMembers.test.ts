@@ -2,9 +2,11 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatters } from '../../i18n'
+import { dialogsClosed } from '../../modal/dialogs'
 import { createPrksQueryClient } from '../../query/client'
 import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
 import SettingsMembers from './SettingsMembers.vue'
+import { settingsPanelHost } from './test-support/panel'
 
 const CODE = 'Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg'
 const OWNER = {
@@ -52,9 +54,10 @@ function calls(handler: ReturnType<typeof vi.fn>, method: string): Array<{ url: 
     }))
 }
 
-async function mountPanel(): Promise<VueWrapper> {
+async function mountPanel(attach = false): Promise<VueWrapper> {
   activateSettingsCategory('members')
   const wrapper = mount(SettingsMembers, {
+    attachTo: attach ? settingsPanelHost() : undefined,
     global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
   })
   mounted.push(wrapper)
@@ -82,11 +85,15 @@ describe('SettingsMembers', () => {
     const wrapper = await mountPanel()
     const own = row(wrapper, 'Owner')
     expect(own.text()).toContain('You')
-    expect(own.find('[data-prks-member-action]').exists()).toBe(false)
+    expect(own.findAll('[data-prks-member-action]').map((button) => button.attributes('data-prks-member-action'))).toEqual(['role'])
     const alice = row(wrapper, 'alice')
     expect(alice.text()).toContain('Alice (alice)')
     expect(alice.get('[data-prks-member-action="code"]').text()).toBe('Reset password')
-    expect((alice.get('select').element as HTMLSelectElement).value).toBe('editor')
+    expect(alice.get('[data-prks-member-action="role"]').text()).toBe('Editor')
+    expect(alice.get('[data-prks-member-action="disable"]').attributes('aria-label')).toContain('Alice (alice)')
+    // Unfamiliar actions keep a visible label; only the trash Remove is compact.
+    expect(['code', 'disable', 'remove'].map((action) =>
+      alice.get(`[data-prks-member-action="${action}"]`).classes().includes('prks-btn--compact'))).toEqual([false, false, true])
   })
 
   it('shows the reset code once and forgets it when Settings reopens', async () => {
@@ -133,7 +140,7 @@ describe('SettingsMembers', () => {
     }, listed)
     const wrapper = await mountPanel()
     await wrapper.get('#prks-member-login').setValue('bob')
-    await wrapper.get('#prks-member-new-role').setValue('reader')
+    await wrapper.get('#prks-member-new-role input[value=reader]').setValue()
     await wrapper.get('#prks-members-add').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('PRKS could not change the member.')
@@ -224,7 +231,9 @@ describe('SettingsMembers', () => {
       return method === 'PATCH' ? { status: 403, body: { error: 'step_up_required' } } : undefined
     })
     const wrapper = await mountPanel()
-    await row(wrapper, 'alice').get('select').setValue('reader')
+    await row(wrapper, 'alice').get('[data-prks-member-action=role]').trigger('click')
+    await row(wrapper, 'alice').get('input[value=reader]').setValue()
+    await row(wrapper, 'alice').get('[data-prks-member-action=apply-role]').trigger('click')
     await flushPromises()
     expect(calls(handler, 'PATCH')).toHaveLength(1)
     expect(calls(handler, 'POST').map((call) => call.url)).toEqual(['/api/account/step-up/options'])
@@ -251,11 +260,29 @@ describe('SettingsMembers', () => {
     expect(wrapper.text()).toContain('The Library needs at least one enabled owner.')
   })
 
+  it('keeps role choices local until Apply and drops them on cancel or reopening', async () => {
+    const handler = serve(() => undefined)
+    const wrapper = await mountPanel()
+    const alice = row(wrapper, 'alice')
+    await alice.get('[data-prks-member-action=role]').trigger('click')
+    expect(alice.get('[data-prks-member-action=apply-role]').attributes('disabled')).toBeDefined()
+    await alice.get('input[value=owner]').setValue()
+    await alice.get('[data-prks-member-action=cancel]').trigger('click')
+    await alice.get('[data-prks-member-action=role]').trigger('click')
+    expect((alice.get('input[value=editor]').element as HTMLInputElement).checked).toBe(true)
+    settingsOpenCount.value++
+    await flushPromises()
+    expect(alice.find('[data-prks-member-action=apply-role]').exists()).toBe(false)
+    expect(calls(handler, 'PATCH')).toEqual([])
+  })
+
   it('changes a role through PATCH', async () => {
     const handler = serve((method) => method === 'PATCH'
       ? { status: 200, body: { member: { ...EDITOR, role: 'reader' } } } : undefined)
     const wrapper = await mountPanel()
-    await row(wrapper, 'alice').get('select').setValue('reader')
+    await row(wrapper, 'alice').get('[data-prks-member-action=role]').trigger('click')
+    await row(wrapper, 'alice').get('input[value=reader]').setValue()
+    await row(wrapper, 'alice').get('[data-prks-member-action=apply-role]').trigger('click')
     await flushPromises()
     expect(calls(handler, 'PATCH').map((call) => [call.url, call.body])).toEqual([['/api/members/U-ED', { role: 'reader' }]])
     expect(wrapper.text()).toContain('Alice (alice) is now Reader.')
@@ -265,7 +292,9 @@ describe('SettingsMembers', () => {
     serve((method) => method === 'PATCH' ? { status: 409, body: { error: 'one_owner' } } : undefined,
       [OWNER, EDITOR], 'loopback-owner')
     const wrapper = await mountPanel()
-    await row(wrapper, 'alice').get('select').setValue('owner')
+    await row(wrapper, 'alice').get('[data-prks-member-action=role]').trigger('click')
+    await row(wrapper, 'alice').get('input[value=owner]').setValue()
+    await row(wrapper, 'alice').get('[data-prks-member-action=apply-role]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('A local testing instance has one owner. Choose another role.')
   })
@@ -309,6 +338,40 @@ describe('SettingsMembers', () => {
     await flushPromises()
     expect(calls(handler, 'GET').filter((call) => call.url.endsWith('/U-ED/sessions'))).toHaveLength(2)
     expect(row(wrapper, 'alice').findAll('.prks-account-sessions__row')).toHaveLength(1)
+  })
+
+  it('moves keyboard focus from a member-session Retry to the first session once they load', async () => {
+    let sessionsUp = false
+    serve((method, url) => {
+      if (method !== 'GET' || !url.endsWith('/U-ED/sessions')) return undefined
+      return sessionsUp
+        ? { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+        : { status: 503, body: {} }
+    })
+    const wrapper = await mountPanel(true)
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    sessionsUp = true
+    const retry = row(wrapper, 'alice').get('[data-prks-member-action="retry"]').element as HTMLButtonElement
+    retry.focus()
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(row(wrapper, 'alice').get('.prks-account-sessions__row button').element)
+  })
+
+  it('moves keyboard focus from the mode Retry to the first member action once the mode loads', async () => {
+    let modeUp = false
+    serve((method, url) => (method === 'GET' && url.endsWith('/api/session')
+      ? (modeUp ? { status: 200, body: { auth_mode: 'session' } } : { status: 503, body: {} })
+      : undefined))
+    const wrapper = await mountPanel(true)
+    modeUp = true
+    const retry = wrapper.get('[data-prks-members-mode-retry]').element as HTMLButtonElement
+    retry.focus()
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('#prks-members button').element)
   })
 
   it('recovers the member sessions control after a failed mode read', async () => {
@@ -367,7 +430,7 @@ describe('SettingsMembers', () => {
   it('offers no member sessions to a loopback owner', async () => {
     serve(() => undefined, [OWNER, EDITOR], 'loopback-owner')
     const wrapper = await mountPanel()
-    expect(row(wrapper, 'alice').find('select').exists()).toBe(true)
+    expect(row(wrapper, 'alice').find('[data-prks-member-action=role]').exists()).toBe(true)
     expect(row(wrapper, 'alice').find('[data-prks-member-action="sessions"]').exists()).toBe(false)
   })
 
@@ -387,6 +450,21 @@ describe('SettingsMembers', () => {
     await row(wrapper, 'alice').get('form').trigger('submit')
     await flushPromises()
     expect(calls(handler, 'POST')).toEqual([])
+  })
+
+  it('forgets the owner’s password when Settings closes', async () => {
+    serve((method, url) => (
+      method === 'GET' && url.endsWith('/U-ED/sessions')
+        ? { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+        : undefined))
+    const wrapper = await mountPanel()
+    await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-member-sessions-current').setValue('the owner passphrase here')
+    dialogsClosed()
+    await flushPromises()
+    expect((wrapper.get('#prks-member-sessions-current').element as HTMLInputElement).value).toBe('')
   })
 
   it('shows no code that answers after Settings reopened, for a new code or a new account', async () => {
@@ -426,7 +504,7 @@ describe('SettingsMembers', () => {
     await wrapper.get('#prks-member-login').setValue('bob')
     await wrapper.get('#prks-members-add').trigger('submit')
     await flushPromises()
-    for (const id of ['#prks-member-login', '#prks-member-name', '#prks-member-new-role']) {
+    for (const id of ['#prks-member-login', '#prks-member-name', '#prks-member-new-role input']) {
       expect((wrapper.get(id).element as HTMLInputElement).disabled).toBe(true)
     }
     answer({ status: 409, body: { error: 'login_taken' } })
@@ -514,7 +592,9 @@ describe('SettingsMembers', () => {
     serve((method, url) => method === 'PATCH' && url.endsWith('/U-ED')
       ? { status: 409, body: { error: 'membership_changed' } } : undefined)
     const wrapper = await mountPanel()
-    await row(wrapper, 'alice').get('select').setValue('reader')
+    await row(wrapper, 'alice').get('[data-prks-member-action=role]').trigger('click')
+    await row(wrapper, 'alice').get('input[value=reader]').setValue()
+    await row(wrapper, 'alice').get('[data-prks-member-action=apply-role]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Nothing was changed. Try again.')
   })

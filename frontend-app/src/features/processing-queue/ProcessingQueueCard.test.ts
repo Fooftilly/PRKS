@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { processingItemRow } from '../../api/processing-items.fixtures'
@@ -25,9 +26,10 @@ describe('ProcessingQueueCard lookup', () => {
       },
     })
     await wrapper.get('[data-quick-type="book"]').trigger('click')
+    await wrapper.get('[data-field="target_folder_id"]').trigger('click')
     await wrapper.get('[data-processing-folder-query]').setValue('FOLDER 5')
     expect(wrapper.emitted('folderPicked')).toBeUndefined()
-    await wrapper.get('.processing-folder-matches .result-item').trigger('mousedown')
+    await wrapper.get('[data-folder-option]').trigger('mousedown')
     expect(wrapper.emitted('folderPicked')).toEqual([['5']])
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ doc_type: 'book', target_folder_id: '5' })

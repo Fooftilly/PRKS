@@ -44,6 +44,26 @@ function stubFolderLibraryWindow(): void {
 }
 
 describe('Folder Library route bridge', () => {
+  it('links each tab to its own pane and switches with arrows, Home and End', async () => {
+    stubFolderLibraryWindow()
+    const el = host()
+    presentFolderLibrary({ owner: owner(), host: el, folders: [], generation: 1 })
+    await nextTick()
+    const folders = el.querySelector<HTMLButtonElement>('[data-tab="folders"]')!
+    const recent = el.querySelector<HTMLButtonElement>('[data-tab="recently-added"]')!
+    folders.focus()
+    for (const [key, target] of [['ArrowLeft', recent], ['ArrowRight', folders], ['End', recent], ['Home', folders]] as const) {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await nextTick()
+      expect(document.activeElement).toBe(target)
+      expect(target.tabIndex).toBe(0)
+      expect(el.querySelectorAll('[role="tab"][tabindex="0"]')).toHaveLength(1)
+      const panel = el.querySelector('#' + target.getAttribute('aria-controls'))
+      expect(panel?.getAttribute('aria-labelledby')).toBe(target.id)
+      expect(panel?.getAttribute('aria-hidden')).toBe('false')
+    }
+  })
+
   it('opens New File from the empty state and New folder from the toolbar', () => {
     stubFolderLibraryWindow()
     const openFile = vi.fn()
@@ -56,7 +76,7 @@ describe('Folder Library route bridge', () => {
     const newFolder = toolbar?.querySelector<HTMLButtonElement>('.prks-folder-library__toolbar-actions button')
     expect(newFolder?.textContent?.trim()).toBe('New folder')
     newFolder?.click()
-    expect(openFolder).toHaveBeenCalledWith('')
+    expect(openFolder).toHaveBeenCalledWith('', newFolder)
     const emptyState = el.querySelector('.prks-folder-tree__empty-state')
     const newFile = emptyState?.querySelector<HTMLButtonElement>('button')
     expect(newFile?.textContent?.trim()).toBe('New File')

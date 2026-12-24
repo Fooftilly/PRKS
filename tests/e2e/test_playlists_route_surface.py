@@ -108,6 +108,13 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
         toggle = page.locator("#prks-playlist-toggle-edit")
         toggle.click()
         self.assertTrue(page.url.endswith("#/playlists/" + server.ids["playlist_a"]))
+        self.assertTrue(page.locator(".prks-playlist-item__row").first.evaluate("""row => {
+            const actions = ['up', 'down', 'rename', 'remove'];
+            return row.scrollWidth <= row.clientWidth && actions.every(action => {
+                const button = row.querySelector('[data-pl-' + action + ']');
+                return button && button.offsetWidth >= 44 && button.offsetHeight >= 44;
+            });
+        }"""))
         page.locator("[data-pl-rename]").first.click()
         rename = page.locator(".prks-playlist-item__rename-input")
         rename.wait_for()
@@ -115,7 +122,8 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
             const row = input.closest('.prks-playlist-item__row');
             const buttons = [...row.querySelectorAll('button')];
             return input.clientWidth > row.clientWidth * 0.8 &&
-                row.scrollWidth <= row.clientWidth && buttons.length === 5 &&
+                row.scrollWidth <= row.clientWidth && buttons.length === 2 &&
+                row.querySelector('[data-pl-rename-save]') && row.querySelector('[data-pl-rename-cancel]') &&
                 buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44);
         }"""))
         page.locator("[data-pl-rename-cancel]").click()

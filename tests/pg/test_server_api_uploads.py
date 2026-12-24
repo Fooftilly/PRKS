@@ -71,21 +71,12 @@ class OembedTests(ServerApiTestCase):
     def test_only_the_canonical_validated_url_is_looked_up(self) -> None:
         seen: list[str] = []
 
-        class FakeResponse:
-            def __enter__(self) -> "FakeResponse":
-                return self
+        def fake_fetch(service: Any, url: str) -> bytes:
+            self.assertIs(service, works_api.YOUTUBE_OEMBED)
+            seen.append(url)
+            return b'{"title": "T"}'
 
-            def __exit__(self, *exc: Any) -> bool:
-                return False
-
-            def read(self) -> bytes:
-                return b'{"title": "T"}'
-
-        def fake_urlopen(req: Any, timeout: Any = None) -> FakeResponse:
-            seen.append(req.full_url)
-            return FakeResponse()
-
-        with mock.patch.object(works_api, "urlopen", fake_urlopen):
+        with mock.patch("backend.runtime.outbound.fetch", fake_fetch):
             meta = works_api.fetch_youtube_oembed("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=30")
             rejected = works_api.fetch_youtube_oembed("https://example.invalid/watch?v=dQw4w9WgXcQ")
         self.assertEqual((meta, rejected), ({"title": "T"}, None))

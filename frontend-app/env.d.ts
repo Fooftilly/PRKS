@@ -52,6 +52,7 @@ interface PrksClassicGlobals {
   }
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
@@ -147,7 +148,6 @@ interface PrksClassicGlobals {
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   prksReindexPdfText?: () => Promise<Record<string, unknown>>
-  prksLinearizeExistingPdfs?: (unlinearizedOnly?: boolean) => Promise<Record<string, unknown>>
   prksRequestCoordinatorSnapshot?: () => {
     counts?: Record<string, unknown>
     current?: Record<string, unknown>
@@ -290,7 +290,7 @@ interface PrksClassicGlobals {
   ) => void
   prksMountFolderHierarchyNav?: (ctx: unknown, folder: unknown, container: ParentNode | null) => void
   prksDeleteFolderFromDetail?: (folderId: string, still?: () => boolean) => Promise<void>
-  prksOpenNewFolderFromDetail?: (folder: Record<string, unknown>) => void
+  prksOpenNewFolderFromDetail?: (folder: Record<string, unknown>, opener?: HTMLElement) => void
   prksOpenNewGroupModalFromGroupsPage?: (owner?: object) => void
   openPersonGroupEdit?: (owner?: object) => void
   closePersonGroupEdit?: (owner?: object) => void
@@ -395,7 +395,7 @@ interface PrksClassicGlobals {
   }) => void
   prksUnpublishFolderDashboardState?: (container: HTMLElement) => void
   prksBindFolderOfflineState?: (ctx: unknown, container: HTMLElement) => void
-  prksOpenFolderModalFromLibrarySearch?: (query?: string) => void
+  prksOpenFolderModalFromLibrarySearch?: (query?: string, opener?: HTMLElement) => void
   prksOfflineRecentlyAddedFetch?: () => Promise<{
     source?: string
     value?: unknown
@@ -715,7 +715,6 @@ interface PrksClassicGlobals {
   prksFolderPrivateNotesRecoveryReplace?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['replace']
   prksFolderPrivateNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
   prksFolderPrivateNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
-  prksFolderRowLabeler?: (all: import('./src/features/create-forms/folder-rules').FolderTitleRow[]) => (folder: import('./src/features/create-forms/folder-rules').FolderTitleRow) => string
   prksGetFocusedTabContext?: () => unknown
   prksGetMainTabContext?: unknown
   prksGetTabContext?: unknown

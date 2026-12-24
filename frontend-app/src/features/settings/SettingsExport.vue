@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { NO_TEXT, t, type LiveText } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { LOOKUP_SERVICES } from '../../api/metadata-lookup'
 import { setBibtexProfileFlush, setBibtexProfileUnreconciled, trackBibtexProfileWrite } from '../citations/bibtex-profile'
-import { CITATION_STYLES, importedStyles, libraryCitationStyle } from '../citations/styles'
+import { libraryCitationStyle } from '../citations/styles'
 import ImportedCitationStyles from './ImportedCitationStyles.vue'
 import { bibtexExportSummary } from './bibtex-summary'
 import { settingsOpenCount } from './navigation'
@@ -29,6 +29,7 @@ let timer = 0
 const style = ref(libraryCitationStyle())
 const styleStatus = shallowRef<LiveText>(NO_TEXT)
 let styleDirty = false
+const savingStyle = ref(false)
 const styleSave = createSerialSave(style.value, {
   save: (value) => window.prksPatchAppSettings?.({ citation_style: value }) ?? Promise.resolve(),
   onFailed(saved) {
@@ -38,19 +39,18 @@ const styleSave = createSerialSave(style.value, {
   },
 })
 
-function onStyleChange(event: Event): void {
-  const el = event.target
-  if (!(el instanceof HTMLSelectElement)) return
-  style.value = el.value
+function onStyleChange(chosen: string): void {
+  style.value = chosen
   styleDirty = true
   styleStatus.value = NO_TEXT
-  window.prksSetCitationStyleCache?.(el.value)
+  window.prksSetCitationStyleCache?.(chosen)
   // One save at a time, newest last, so the last response is the newest
   // choice's. prksPatchAppSettings sets the cache from each response; once
   // the queue is idle the selector shows what PRKS saved, even when another
   // session saved a style in between.
-  const chosen = el.value
+  savingStyle.value = true
   void styleSave.choose(chosen).then(() => {
+    savingStyle.value = false
     if (style.value !== chosen || styleSave.saved() !== chosen) return
     // What PRKS answered may be another session's newer style; take it as
     // saved too, so choosing ours again sends it.
@@ -212,18 +212,18 @@ function flushDebounced(): void {
   flush()
 }
 
-let reading = false
+const reading = ref(false)
 
 async function readProfile(): Promise<void> {
-  if (reading) return
-  reading = true
+  if (reading.value) return
+  reading.value = true
   let settings: unknown = null
   try {
     settings = await window.prksLoadAppSettings?.()
   } catch {
     settings = null
   } finally {
-    reading = false
+    reading.value = false
   }
   if (!styleDirty) {
     style.value = libraryCitationStyle()
@@ -237,6 +237,14 @@ async function readProfile(): Promise<void> {
   if (dirty) return
   const stored = window.__prksBibtexExportFields
   applyMap(stored && typeof stored === 'object' ? stored : {})
+}
+
+async function retryRead(): Promise<void> {
+  await readProfile()
+  await nextTick()
+  if (profileKnown.value && document.activeElement === document.body) {
+    document.querySelector<HTMLElement>('#prks-bibtex-export-fields button:enabled')?.focus()
+  }
 }
 
 // Settings stays mounted while closed, so a reopen is the retry for a failed read.
@@ -263,44 +271,52 @@ onBeforeUnmount(() => {
     <PrksSectionHeader id="prks-settings-citation-heading">
       {{ t('settings.export.style.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>
     </PrksSectionHeader>
-    <label for="prks-citation-style" class="prks-sr-only">{{ t('settings.export.style.label') }}</label>
-    <select id="prks-citation-style" class="prks-settings-text-input" :value="style" @change="onStyleChange">
-      <option v-for="option in CITATION_STYLES" :key="option.id" :value="option.id">{{ option.label }}</option>
-      <optgroup v-if="importedStyles.length" :label="t('settings.export.style.imported')">
-        <option v-for="option in importedStyles" :key="option.id" :value="option.id">{{ option.label }}</option>
-      </optgroup>
-    </select>
-    <p class="prks-settings-hint">{{ t('settings.export.style.hint') }}</p>
-    <p v-if="styleStatus()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ styleStatus() }}</p>
-    <ImportedCitationStyles @changed="onStylesChanged" />
+    <ImportedCitationStyles :selected="style" @choose="onStyleChange" @changed="onStylesChanged">
+      <p v-if="styleStatus()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ styleStatus() }}</p>
+      <div role="status" class="prks-preference-feedback">
+        <span v-if="savingStyle">{{ t('common.status.saving') }}</span>
+      </div>
+      <p class="prks-settings-hint">{{ t('settings.export.style.hint') }}</p>
+    </ImportedCitationStyles>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-bibtex-heading">
     <PrksSectionHeader id="prks-settings-bibtex-heading">
       {{ t('settings.export.bibtex.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>
     </PrksSectionHeader>
     <p class="prks-settings-hint">{{ t('settings.export.bibtex.hint') }}</p>
-    <p id="prks-bibtex-export-summary" class="prks-settings-hint prks-bibtex-export-summary" aria-live="polite">{{ summary }}</p>
-    <div id="prks-bibtex-export-fields" class="prks-bibtex-export-toggles" role="group" :aria-label="t('settings.export.bibtex.fields')">
-      <SettingsSwitch
-        v-for="field in fields"
-        :key="field.id"
-        :data-bibtex-field="field.id"
-        :on="field.on"
-        :label="field.label"
-        :labelled-by="`prks-lbl-bibtex-export-${field.id}`"
-        :disabled="!profileKnown"
-        @click="toggle(field.id)"
-      />
-    </div>
-    <!-- Mounted while empty: a screen reader announces text added to an existing live region. -->
-    <div id="prks-bibtex-export-status" role="alert">
+    <div id="prks-bibtex-export-status" class="prks-preference-feedback" role="alert">
       <PrksInlineMessage v-if="bibtexStatus()" tone="error">{{ bibtexStatus() }}</PrksInlineMessage>
+      <PrksButton v-if="!profileKnown && bibtexStatus()" id="prks-bibtex-read-retry" icon="rotate-ccw"
+        :busy="reading" :busy-label="t('common.status.loading')" @click="retryRead">{{ t('common.action.retry') }}</PrksButton>
     </div>
-    <div class="prks-export-actions">
-      <PrksButton id="prks-bibtex-export-reset" icon="rotate-ccw" class="prks-bibtex-export-reset" :disabled="!profileKnown" @click="restoreDefaults">
-        {{ t('settings.export.bibtex.reset') }}
-      </PrksButton>
-      <span role="status" class="prks-settings-hint">{{ savingFields ? t('common.status.saving') : '' }}</span>
+    <div id="prks-bibtex-profile" :hidden="!profileKnown">
+      <div class="prks-export-actions">
+        <div class="prks-export-readout">
+          <p id="prks-bibtex-export-summary" class="prks-settings-hint prks-bibtex-export-summary" aria-live="polite">{{ summary }}</p>
+          <span role="status" class="prks-settings-hint">{{ savingFields ? t('common.status.saving') : '' }}</span>
+        </div>
+        <PrksButton
+          id="prks-bibtex-export-reset"
+          icon="rotate-ccw"
+          variant="ghost"
+          class="prks-bibtex-export-reset"
+          :aria-label="t('settings.export.bibtex.reset')"
+          :disabled="!profileKnown"
+          @click="restoreDefaults"
+        >{{ t('settings.export.bibtex.resetShort') }}</PrksButton>
+      </div>
+      <div id="prks-bibtex-export-fields" class="prks-bibtex-export-toggles" role="group" :aria-label="t('settings.export.bibtex.fields')">
+        <SettingsSwitch
+          v-for="field in fields"
+          :key="field.id"
+          :data-bibtex-field="field.id"
+          :on="field.on"
+          :label="field.label"
+          :labelled-by="`prks-lbl-bibtex-export-${field.id}`"
+          :disabled="!profileKnown"
+          @click="toggle(field.id)"
+        />
+      </div>
     </div>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-lookup-heading" data-settings-metadata-lookup>
