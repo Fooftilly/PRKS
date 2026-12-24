@@ -2987,6 +2987,7 @@ export interface MessageParams {
   'sync.refusal.ambiguousConcept': never
   'sync.refusal.argumentCycle': never
   'sync.refusal.argumentInUse': never
+  'sync.refusal.argumentSourceVersionRequired': never
   'sync.refusal.argumentTargeted': never
   'sync.refusal.concept.parentNotFound': never
   'sync.refusal.conceptCycle': never

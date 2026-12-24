@@ -11,6 +11,7 @@ export {
   editNote,
   handOffNoteSave,
   noteSaveView,
+  noteText,
   restoreNote,
   saveInFlight,
   settleSave,
