@@ -13,6 +13,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
+import SettingsRemoveBrowserData from './SettingsRemoveBrowserData.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { rereadOnReturn } from './accountRefresh'
 import { onSettingsClosed } from './onSettingsClosed'
@@ -51,6 +52,7 @@ const formError = ref('')
 const status = ref('')
 const busy = ref<string | null>(null)
 const signingOut = ref(false)
+const removingData = ref(false)
 
 const selected = ref<string | null>(null)
 const selectedSession = computed(() => others.value.find((row) => row.id === selected.value))
@@ -151,11 +153,13 @@ async function signOutHere(): Promise<void> {
         variant="secondary"
         :busy="signingOut"
         :busy-label="t('settings.account.ending')"
+        :disabled="removingData"
         @click="signOutHere"
       >
         {{ t('settings.account.signOutHere') }}
       </PrksButton>
     </div>
+    <SettingsRemoveBrowserData :disabled="signingOut" @busy="removingData = $event" />
     <template v-if="list.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('settings.account.sessionsFailed') }}</PrksInlineMessage>
       <PrksButton variant="secondary" @click="retryWithFocus($event, list.refetch)">{{ t('settings.account.retry') }}</PrksButton>

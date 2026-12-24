@@ -621,9 +621,11 @@
         return el;
     }
 
-    function side(kind, heading, icon, value, action) {
+    function side(kind, heading, icon, value, ...actions) {
         const pane = part('prks-sync-side prks-sync-side--' + kind, '');
-        pane.append(part('prks-sync-side__heading', heading, icon), value, action);
+        const row = part('prks-sync-side__actions', '');
+        row.append(...actions);
+        pane.append(part('prks-sync-side__heading', heading, icon), value, row);
         return pane;
     }
 
@@ -717,7 +719,7 @@
         } else {
             panels.append(
                 side('device', t('sync.review.device'), 'monitor', comparedText(op.payload.value, result.current_value),
-                    decision('apply', t('sync.review.apply'))),
+                    decision('apply', t('sync.review.apply')), copyButton(op, row)),
                 side('server', t('sync.review.server'), 'cloud', comparedText(result.current_value, op.payload.value),
                     decision('discard', t('sync.review.keep'))));
         }
@@ -788,6 +790,8 @@
             link.textContent = describe(op);
             row.appendChild(link);
             appendDetails(row, op, true);
+            // The row shows a bounded preview; removing this browser's data deletes the only whole copy.
+            row.append(document.createTextNode(' '), copyButton(op, row));
             if (op.status === 'conflict') {
                 const discard = document.createElement('button');
                 discard.type = 'button';

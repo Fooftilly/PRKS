@@ -198,3 +198,8 @@ export async function resetPerformanceDiagnostics(signal?: AbortSignal): Promise
 export function performanceDiagnosticsErrorMessage(error: unknown, fallback: string): string {
   return serverExplanation(error) || fallback
 }
+
+/** The server refused a member who is not the Library owner. */
+export function performanceDiagnosticsOwnerOnly(error: unknown): boolean {
+  return error instanceof PrksApiError && !error.local && error.status === 403
+}

@@ -32,16 +32,18 @@ class _Reader(Protocol):
 
 
 def backup_max_upload_bytes() -> int:
-    """``PRKS_BACKUP_MAX_UPLOAD_BYTES``, or 64 GiB when unset or not a positive integer."""
+    """``PRKS_BACKUP_MAX_UPLOAD_BYTES``, or 64 GiB when unset.
+
+    A start refuses a value that is not a positive whole number
+    (``backend.runtime.config_reference``); one set after the start raises
+    ``ValueError`` here instead of becoming the default.
+    """
     raw = (os.environ.get("PRKS_BACKUP_MAX_UPLOAD_BYTES") or "").strip()
     if not raw:
         return DEFAULT_MAX_UPLOAD_BYTES
-    try:
-        value = int(raw, 10)
-    except ValueError:
-        return DEFAULT_MAX_UPLOAD_BYTES
+    value = int(raw, 10)
     if value < 1:
-        return DEFAULT_MAX_UPLOAD_BYTES
+        raise ValueError("PRKS_BACKUP_MAX_UPLOAD_BYTES must be a whole number from 1 up")
     return value
 
 

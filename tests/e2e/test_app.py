@@ -16988,7 +16988,7 @@ class WorkspacePersistenceTests(_BrowserE2E):
         work_hash = page.evaluate("() => location.hash")
         page.evaluate(
             """() => {
-                localStorage.setItem('prks.workspace.v1', '{not-json');
+                localStorage.setItem('prks.workspace.v1:' + window.prksLastConfirmedScopeKey(), '{not-json');
             }"""
         )
         page.reload(wait_until="domcontentloaded")
@@ -17099,7 +17099,7 @@ class WorkspacePersistenceTests(_BrowserE2E):
         _flush_workspace(page)
         stored = page.evaluate(
             """() => {
-                const raw = localStorage.getItem('prks.workspace.v1');
+                const raw = localStorage.getItem('prks.workspace.v1:' + window.prksLastConfirmedScopeKey());
                 return raw || '';
             }"""
         )
@@ -17132,7 +17132,9 @@ class WorkspacePersistenceTests(_BrowserE2E):
         page.locator(selector).press("Tab")
         page.locator("#prks-private-notes-status-work-" + work_a, has_text="Saved").wait_for(timeout=15000)
         _flush_workspace(page)
-        stored = page.evaluate("() => localStorage.getItem('prks.workspace.v1') || ''")
+        stored = page.evaluate(
+            "() => localStorage.getItem('prks.workspace.v1:' + window.prksLastConfirmedScopeKey()) || ''")
+        self.assertTrue(stored)
         self.assertNotIn(unique, stored)
         _reload_workspace(page)
         page.locator(selector).wait_for()

@@ -1347,9 +1347,289 @@ async function testBriefDisconnect() {
     }
 }
 
+/** localStorage of one browser profile. */
+function memoryStorage() {
+    const data = Object.create(null);
+    return {
+        data: data,
+        getItem: (k) => (k in data ? data[k] : null),
+        setItem: (k, v) => { data[k] = String(v); },
+        removeItem: (k) => { delete data[k]; },
+    };
+}
+
+/** Web storage that also lists its keys, as removal reads them. */
+function listedStorage(entries) {
+    const storage = memoryStorage();
+    Object.keys(entries || {}).forEach((k) => storage.setItem(k, entries[k]));
+    Object.defineProperty(storage, 'length', { get: () => Object.keys(storage.data).length });
+    storage.key = (i) => Object.keys(storage.data)[i] || null;
+    return storage;
+}
+
+function fakeCaches(names) {
+    const held = new Set(names);
+    return {
+        held: held,
+        keys: () => Promise.resolve(Array.from(held)),
+        delete: (name) => Promise.resolve(held.delete(name)),
+    };
+}
+
+function openDatabase(idb, name) {
+    return new Promise((resolve, reject) => {
+        const req = idb.open(name, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('rows', { keyPath: 'id' });
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function testRemoval() {
+    const KEY_B = SESSION_B.instance_id + '.' + SESSION_B.library.id + '.' + SESSION_B.user.id;
+    const recoveryNames = (key) => ({ databases: ['recovery:' + key], keys: ['recovery.runtime.' + key], prefixes: ['recovery.copy.' + key + '.'] });
+    const owners = {
+        recovery: { names: recoveryNames, settle: () => Promise.resolve('closed') },
+        workspaces: { names: (key) => ({ databases: ['workspaces:' + key], keys: ['workspace:' + key], prefixes: ['workspace.unsaved:' + key + ':'] }) },
+    };
+    const stores = (key) => ['prks-local-v2:' + key, 'prks-offline-v3:' + key, 'recovery:' + key, 'workspaces:' + key];
+    async function browser() {
+        const idb = createFakeIndexedDBFactory();
+        for (const name of stores(KEY_A).concat(stores(KEY_B))) (await openDatabase(idb, name)).close();
+        const entries = {};
+        [KEY_A, KEY_B].forEach((key) => {
+            entries['recovery.runtime.' + key] = 'r';
+            entries['recovery.copy.' + key + '.p1'] = 'text';
+            entries['workspace:' + key] = 'layout';
+            entries['workspace.unsaved:' + key + ':p1:1'] = 'change';
+        });
+        entries['prks.theme'] = 'dark';
+        return {
+            idb: idb,
+            local: listedStorage(entries),
+            session: listedStorage({ ['recovery.runtime.' + KEY_A]: 'r', ['recovery.runtime.' + KEY_B]: 'r' }),
+            caches: fakeCaches(['prks-pdf-v3:' + KEY_A + ':1', 'prks-pdf-v3:' + KEY_A + ':2', 'prks-pdf-v3:' + KEY_B + ':1', 'prks-static-v9']),
+        };
+    }
+    const env = (b, extra) => Object.assign({ indexedDB: b.idb, caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners }, extra);
+    const held = (b, key) => stores(key).filter((name) => b.idb.__databases.has(name));
+    const keysOf = (storage, key) => Object.keys(storage.data).filter((k) => k.indexOf(key) !== -1);
+    {
+        const b = await browser();
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b));
+        record('removal reports a complete removal', result.removed === true && result.kept.length === 0, JSON.stringify(result));
+        record('removal deletes every database of the scope', held(b, KEY_A).length === 0, held(b, KEY_A).join());
+        record('removal deletes the scope\'s localStorage and sessionStorage names',
+            keysOf(b.local, KEY_A).length === 0 && keysOf(b.session, KEY_A).length === 0, keysOf(b.local, KEY_A).join());
+        record('removal deletes the PDF caches of every epoch of the scope',
+            Array.from(b.caches.held).join() === 'prks-pdf-v3:' + KEY_B + ':1,prks-static-v9', Array.from(b.caches.held).join());
+        record('removal keeps another account\'s stores',
+            held(b, KEY_B).length === 4 && keysOf(b.local, KEY_B).length === 4 && keysOf(b.session, KEY_B).length === 1);
+        record('removal keeps names of no scope', b.local.getItem('prks.theme') === 'dark');
+    }
+    {
+        // The page's own owners: the tab's typed filters and visited routes are named by no account, and go too.
+        const b = await browser();
+        b.session.setItem('prks-folder-library-filter', 'Jane Doe');
+        b.session.setItem('prks.routeStates.v1', '{}');
+        const saved = { prksEditorRecovery: global.prksEditorRecovery, prksWorkspaceStoredNames: global.prksWorkspaceStoredNames,
+            prksNavigationStoredNames: global.prksNavigationStoredNames, prksLibraryFilterStoredNames: global.prksLibraryFilterStoredNames };
+        global.prksEditorRecovery = { storedNames: recoveryNames };
+        global.prksWorkspaceStoredNames = owners.workspaces.names;
+        global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
+        global.prksLibraryFilterStoredNames = () => ({ keys: ['prks-folder-library-filter'] });
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: undefined }));
+        record('the default owners include the tab\'s filters and visited routes',
+            result.removed === true && b.session.getItem('prks-folder-library-filter') === null && b.session.getItem('prks.routeStates.v1') === null,
+            JSON.stringify(result));
+        delete global.prksLibraryFilterStoredNames;
+        const missing = await scopeApi.prksRemoveScopeStores(KEY_A, env(await browser(), { owners: undefined }));
+        record('a page without the filter owner reports it as kept', missing.kept.indexOf('libraryFilters') !== -1, JSON.stringify(missing));
+        Object.keys(saved).forEach((name) => { if (saved[name] === undefined) delete global[name]; else global[name] = saved[name]; });
+    }
+    {
+        const b = await browser();
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: { recovery: owners.recovery, workspaces: null } }));
+        record('an owner missing from the page is reported as kept, never as removed',
+            result.removed === false && result.kept.indexOf('workspaces') !== -1, JSON.stringify(result));
+        record('and its stores stay', b.idb.__databases.has('workspaces:' + KEY_A) && b.local.getItem('workspace:' + KEY_A) === 'layout');
+    }
+    {
+        const b = await browser();
+        const open = await openDatabase(b.idb, 'prks-local-v2:' + KEY_A);
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b));
+        record('a database a connection keeps open is reported as kept',
+            result.removed === false && result.kept.join() === 'prks-local-v2:' + KEY_A, JSON.stringify(result));
+        open.close();
+    }
+    {
+        const b = await browser();
+        const failing = { keys: () => Promise.reject(new Error('denied')), delete: () => Promise.resolve(true) };
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { caches: failing }));
+        record('a cache list that fails is reported as kept', result.removed === false && result.kept.join() === 'prks-pdf-v3', JSON.stringify(result));
+    }
+    {
+        const b = await browser();
+        const pending = { recovery: { names: recoveryNames, settle: () => Promise.resolve('pending') }, workspaces: owners.workspaces };
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: pending }));
+        record('an owner whose writers have not stopped keeps its stores, reported as kept',
+            result.removed === false && result.kept.join() === 'recovery' && b.idb.__databases.has('recovery:' + KEY_A)
+            && b.local.getItem('recovery.runtime.' + KEY_A) === 'r', JSON.stringify(result));
+        record('the other owners are still removed', !b.idb.__databases.has('workspaces:' + KEY_A));
+    }
+    {
+        const b = await browser();
+        const listing = listedStorage({ ['workspace:' + KEY_A]: 'layout' });
+        listing.key = () => { throw new Error('denied'); };
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { localStorage: listing }));
+        record('a storage call that fails is reported as kept', result.removed === false && result.kept.join() === 'localStorage', JSON.stringify(result));
+    }
+    {
+        // The browser refuses the storage APIs themselves: they may hold data, so they are kept; an API the browser lacks holds nothing.
+        const b = await browser();
+        const names = ['localStorage', 'sessionStorage', 'caches'];
+        const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+        names.forEach((name) => Object.defineProperty(globalThis, name, { configurable: true, get: () => { throw new Error('SecurityError'); } }));
+        let result;
+        try {
+            result = await scopeApi.prksRemoveScopeStores(KEY_A, { indexedDB: b.idb, owners: owners });
+        } finally {
+            names.forEach((name, i) => {
+                if (saved[i]) Object.defineProperty(globalThis, name, saved[i]);
+                else delete globalThis[name];
+            });
+        }
+        record('refused storage APIs are reported as kept',
+            result.removed === false && result.kept.join() === 'localStorage,sessionStorage,prks-pdf-v3', JSON.stringify(result));
+        const absent = await scopeApi.prksRemoveScopeStores(KEY_A, { indexedDB: b.idb, owners: owners, caches: null, localStorage: null, sessionStorage: null });
+        record('storage APIs the browser lacks hold nothing', absent.removed === true, JSON.stringify(absent));
+    }
+    {
+        const b = await browser();
+        const logout = (url, init) => (url === '/api/logout' ? Promise.resolve(json({ signed_out: true })) : sessionFetch([ok(SESSION_A)])(url, init));
+        const removal = { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners };
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: logout, removal: removal });
+        await page.resolve();
+        const kept = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: logout, removal: removal });
+        await kept.resolve();
+        const plain = await kept.signOut();
+        record('a sign-out without removal deletes nothing', plain === undefined && held(b, KEY_A).length === 4);
+        const result = await page.signOut({ removeData: true });
+        record('a sign-out with removal retires the page first', page.isRetired() && page.retiredReason() === 'logged_out');
+        record('a sign-out with removal deletes the scope\'s stores',
+            result && result.removal && result.removal.removed === true && held(b, KEY_A).length === 0, JSON.stringify(result));
+        record('a sign-out with removal keeps the sign-out record', (await sw.readScopeState(b.idb)).pointerKey === null);
+    }
+    {
+        const b = await browser();
+        const refused = (url, init) => (url === '/api/logout' ? Promise.resolve(json({ error: 'x' }, 500)) : sessionFetch([ok(SESSION_A)])(url, init));
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: refused, removal: { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners } });
+        await page.resolve();
+        let threw = false;
+        try { await page.signOut({ removeData: true }); } catch (_e) { threw = true; }
+        record('a refused sign-out removes nothing', threw && !page.isRetired() && held(b, KEY_A).length === 4);
+    }
+    {
+        // A page whose account another account replaced: its removal would end that account's session and delete this one's data.
+        const b = await browser();
+        const posted = [];
+        const answers = sessionFetch([ok(SESSION_A), ok(SESSION_B)]);
+        const fetchImpl = (url, init) => {
+            if (url === '/api/logout') { posted.push(url); return Promise.resolve(json({ signed_out: true })); }
+            return answers(url, init);
+        };
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: fetchImpl, removal: { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners } });
+        await page.resolve();
+        let error = null;
+        try { await page.signOut({ removeData: true }); } catch (e) { error = e; }
+        record('a removal from a page another account replaced is refused',
+            error && error.message === 'scope_changed' && posted.length === 0 && held(b, KEY_A).length === 4 && held(b, KEY_B).length === 4,
+            error && error.message);
+    }
+}
+
+async function testMirror() {
+    const last = scopeApi.prksLastConfirmedScopeKey;
+    const logoutOr = (answers) => {
+        const f = sessionFetch(answers);
+        return (url, init) => (url === '/api/logout' ? Promise.resolve(json({ signed_out: true })) : f(url, init));
+    };
+    {
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        record('a browser that never confirmed a session has no scope key', last(storage) === null);
+        const a = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: logoutOr([ok(SESSION_A)]) });
+        await a.resolve();
+        record('a confirmed session copies its scope key', last(storage) === KEY_A, last(storage));
+        const away = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([offline()]) });
+        await away.resolve();
+        record('an unreachable server keeps the copy', last(storage) === KEY_A);
+        await a.signOut();
+        record('a sign-out removes the copied key', last(storage) === null);
+        const b = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([ok(SESSION_B)]) });
+        await b.resolve();
+        const refused = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' })]) });
+        await refused.resolve();
+        record('a refusal removes the copied key', last(storage) === null);
+    }
+    {
+        // The copy follows the record: a record write that fails leaves the copy as it was.
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        await scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([ok(SESSION_A)]) }).resolve();
+        const denied = { open: () => { throw new Error('denied'); } };
+        await scopeApi.createPrksBrowserScope({ indexedDB: denied, storage: storage, fetchImpl: sessionFetch([ok(SESSION_B)]) }).resolve();
+        record('a failed record write keeps the earlier copy', last(storage) === KEY_A, last(storage));
+        await scopeApi.createPrksBrowserScope({ indexedDB: denied, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' })]) }).resolve();
+        record('a failed record removal keeps the earlier copy', last(storage) === KEY_A, last(storage));
+    }
+    {
+        // A read that began first but answered last never overwrites the newer copy.
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        let release = null;
+        const slow = scopeApi.createPrksBrowserScope({
+            indexedDB: idb,
+            storage: storage,
+            fetchImpl: () => new Promise((resolve) => { release = () => resolve(json(SESSION_A)); }),
+        });
+        const slowRead = slow.resolve();
+        await new Promise((r) => setTimeout(r, 5));
+        const fast = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' })]) });
+        await fast.resolve();
+        release();
+        await slowRead;
+        record('an older answer never brings back the copied key', last(storage) === null, last(storage));
+    }
+    {
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' }), ok(SESSION_B)]) });
+        await page.resolve();
+        await page.confirmSession();
+        record('confirming the session after a sign-in copies the new account\'s key',
+            last(storage) === SESSION_B.instance_id + '.' + SESSION_B.library.id + '.' + SESSION_B.user.id);
+        record('and leaves the page as it bound', page.current() === null);
+    }
+    {
+        const storage = memoryStorage();
+        storage.setItem(scopeApi.PRKS_SCOPE_MIRROR_KEY, JSON.stringify({ key: 'a.b', at: 1 }));
+        record('a malformed copied key names no scope', last(storage) === null);
+        storage.setItem(scopeApi.PRKS_SCOPE_MIRROR_KEY, '{broken');
+        record('a damaged copy names no scope', last(storage) === null);
+        const throwing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+        record('denied storage names no scope', last(throwing) === null);
+        const idb = createFakeIndexedDBFactory();
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: throwing, fetchImpl: sessionFetch([ok(SESSION_A)]) });
+        record('denied storage still binds the session', (await page.resolve()).key === KEY_A);
+    }
+}
+
 async function main() {
     await testResolve();
     await testBoundedRead();
+    await testMirror();
+    await testRemoval();
     await testSignOut();
     await testSignIn();
     await testAnnounceAndLifecycle();

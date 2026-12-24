@@ -731,7 +731,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId) {
         }
         return (
             '<a href="#/works/' +
-            id +
+            encodeURIComponent(id) +
             '" class="wiki-link-internal">' +
             prksEscapeHtmlLite(label) +
             '</a>'
@@ -2275,7 +2275,7 @@ function prksClampWorkNotesHeight(ws, handle, px) {
 // Use the workspace, not the browser width. An explicit narrow sidecar
 // still needs space for the document, including on phones.
 function prksWorkNotesPreferredWidth(ws, saved) {
-    const width = parseInt(saved, 10);
+    const width = Number.parseInt(saved, 10);
     if (Number.isFinite(width) && width >= 160 && width <= 600) return width;
     return Math.max(280, Math.min(420, Math.round(ws.clientWidth * 0.38)));
 }

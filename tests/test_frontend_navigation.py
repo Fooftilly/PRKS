@@ -77,7 +77,9 @@ class FrontendNavigationTests(unittest.TestCase):
             os.path.join(_PROJECT_DIR, "frontend-app", "src", "features", "people", "PeopleIndexRoute.vue")
         )
         folders = _read(_FOLDERS)
-        self.assertIn("prks-people-library-filter", people_vue)
+        self.assertIn("PEOPLE_LIBRARY_FILTER_KEY as FILTER_KEY", people_vue)
+        people_types = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "features", "people", "types.ts"))
+        self.assertIn("PEOPLE_LIBRARY_FILTER_KEY = 'prks-people-library-filter'", people_types)
         self.assertNotIn("PRKS_PEOPLE_LIBRARY_FILTER_KEY", _read(_PEOPLE))
         # The Folder Library filter key is owned by the Vue route.
         self.assertNotIn("PRKS_FOLDER_LIBRARY_FILTER_KEY", folders)

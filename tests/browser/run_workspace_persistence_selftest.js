@@ -39,6 +39,9 @@ class MemoryStorage {
 
 const store = new MemoryStorage();
 global.localStorage = store;
+global.sessionStorage = new MemoryStorage();
+const SCOPE = 'IN-test.LIB-test.U-test';
+global.prksLastConfirmedScope = function () { return { key: SCOPE, at: 1 }; };
 /* One page: an open channel would keep Node running. */
 global.BroadcastChannel = undefined;
 
@@ -49,7 +52,7 @@ const persist = require(path.join(rootDir, 'frontend/js/workspace-persistence.js
 const wsApi = require(path.join(rootDir, 'frontend/js/workspace-tabs.js'));
 
 const { createPrksWorkspaceTabs } = wsApi;
-const KEY = persist.PRKS_WORKSPACE_PERSISTENCE_KEY;
+const KEY = persist.PRKS_WORKSPACE_PERSISTENCE_KEY + ':' + SCOPE;
 
 let passed = 0;
 let failed = 0;
@@ -70,8 +73,8 @@ function assert(name, ok, detail) {
 }
 
 const STORAGE_NAMES = ['PRKS_WORKSPACE_PERSISTENCE_KEY', 'PRKS_ACTIVE_WORKSPACE_KEY',
-    'PRKS_UNSAVED_WORKSPACE_KEY_PREFIX', 'PRKS_LEGACY_NAMED_WORKSPACE_KEY_PREFIX',
-    'PRKS_LEGACY_PENDING_WORKSPACE_KEY_PREFIX', 'PRKS_WORKSPACE_DATABASE_NAME'];
+    'PRKS_UNSAVED_WORKSPACE_KEY_PREFIX', 'PRKS_WORKSPACE_DATABASE_NAME', 'PRKS_WORKSPACE_CHANNEL_NAME',
+    'PRKS_WORKSPACE_LEFT_SCOPE_KEY'];
 assert('page code does not get the workspace storage names',
     STORAGE_NAMES.every(function (name) { return typeof persist[name] === 'string' && !(name in global); }),
     STORAGE_NAMES.filter(function (name) { return name in global; }).join(','));

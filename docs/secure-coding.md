@@ -176,8 +176,22 @@ its own tests, and names it in this table.
 - Text MUST be escaped for its output context. HTML from user content MUST
   pass the canonical sanitizer. A new `v-html` or `innerHTML` slot MUST take
   only icon markup from code, or sanitizer output.
+- `tests/test_frontend_html_sinks.py` lists every HTML sink in the shipped
+  frontend (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`,
+  `createContextualFragment`, `parseFromString`, `srcdoc`, `v-html`, and an
+  EasyMDE editor, whose preview is HTML), with what it takes. An unlisted sink fails the test. The legacy builders that
+  escape each value (`escaped`) MUST NOT grow. When you edit one, escape
+  every value you add to it. Icon and badge helpers (`prksIcon`) MUST take
+  only code values. A caller of an option that carries markup
+  (`messageHtml`, `extraHtml`) MUST pass markup from code; the test lists
+  each caller.
 - URLs from users MUST be limited to the allowed schemes of the sanitizer
-  (`http`, `https`, `mailto` for links).
+  (`http`, `https`, `mailto` for links). An `href` or `src` from data MUST go
+  through a scheme check (`safeHttpUrl` in `panel-read.ts`, `httpUrl` in
+  `people/projection.ts`, `safeLink` in `video-embed.ts`, `prksSafeHttpUrl`
+  in `ui.js`, `safeHttpUrl` in `people.js`, `prksSafeWorkThumbSrc`). An
+  internal link from data MUST pass `safeInternalHref`. An id in an app
+  route MUST go through `encodeURIComponent`.
 
 ### 4.4 Files, uploads, archives and paths
 
