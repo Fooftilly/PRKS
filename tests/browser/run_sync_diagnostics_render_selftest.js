@@ -107,6 +107,7 @@ async function main() {
     };
     const descendants = el => typeof el === 'string' ? [] : [el, ...el.children.flatMap(descendants)];
     const buttons = () => descendants(section).filter(el => el.tagName === 'BUTTON');
+    const decisions = () => buttons().filter(el => el.textContent !== 'sync.copyText');
     await render([{
         ...field, payload: { field: 'doi', value: '10.1/a.014' },
         server_result: { ...field.server_result, current_value: '10.1/a.041' },
@@ -118,19 +119,19 @@ async function main() {
     check('only the different words are marked', descendants(section)
         .filter(el => el.className === 'prks-sync-side__difference').map(el => el.textContent), ['local', 'server']);
     check('each full value has its own decision, and the syncing row its copy', buttons().map(el => el.textContent),
-        ['sync.review.apply', 'sync.review.keep', 'sync.copyText']);
+        ['sync.review.apply', 'sync.copyText', 'sync.review.keep', 'sync.copyText']);
     const choices = [];
     global.prksSync.resolveConflict = async (item, choice) => { choices.push(choice); throw new Error('refused'); };
     global.prksConfirmDestructive = async () => false;
-    await buttons()[0].onclick();
+    await decisions()[0].onclick();
     check('cancel keeps the queue untouched', choices, []);
     global.prksConfirmDestructive = async () => true;
-    await buttons()[0].onclick();
-    await buttons()[1].onclick();
+    await decisions()[0].onclick();
+    await decisions()[1].onclick();
     check('the queue owner receives the intended choice', choices, ['apply', 'discard']);
-    check('failed resolution leaves both decisions usable', buttons().slice(0, 2).every(el => el.disabled === false), true);
+    check('failed resolution leaves both decisions usable', decisions().slice(0, 2).every(el => el.disabled === false), true);
 
-    const stale = buttons()[0];
+    const stale = decisions()[0];
     const preview = { ...field, server_result: { code: 'REVISION_CONFLICT', current_revision: 3, current_preview: 'The' } };
     await render([preview, { ...field, payload: { field: 'journal', value: 'x'.repeat(121) } },
         { ...field, server_result: { ...field.server_result, current_revision: undefined } }]);
@@ -152,6 +153,10 @@ async function main() {
     await buttons()[1].onclick();
     check('a pending note longer than the preview copies in full', copied[0], note);
     check('a create copies its whole payload', copied[1].includes('Its whole description'), true);
+    await render([field]);
+    const fieldCopy = buttons().find(el => el.textContent === 'sync.copyText');
+    if (fieldCopy) await fieldCopy.onclick();
+    check('a compared field copies the device value', copied[2], 'The local journal');
     await render([op]);
     check('a merged record offers recovery only', buttons().map(el => el.textContent), ['sync.copyText', 'sync.discardLocal']);
     let retired = false;
