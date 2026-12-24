@@ -314,6 +314,7 @@ updates this table.
 | --- | --- | --- | --- | --- |
 | JSON request body | Anyone on public identity routes; any signed-in member elsewhere | 50 MiB, 30 s idle, 60 s grace plus minimum rate 256 KiB/s, one object, finite numbers, no lone surrogates | `Content-Type` JSON | `dispatch.read_json_body`, `TimedBody`, typed contracts |
 | Request head | Anyone | 64 KiB, 100 headers, 15 s to arrive | h11 | `asgi.py` |
+| Search query (`GET /api/search`) | Reader | 500 characters, 100 tokens, 50 pieces per token split at punctuation, then 400 | | `split_query` in `backend/domain/search/queries.py` |
 | PDF upload (Processing, Work PDF) | Editor | 2 GiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | `application/pdf` and `%PDF-` | Stored as is; parsed later (below) |
 | Backup restore upload | Owner | 64 GiB (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | ZIP structure, manifest, hashes; no type check of objects (T-DOC-9) | `archive.py` `Limits`: entries, uncompressed size, ratio, free space; never extracted |
 | CSL style import | Owner | 1 MiB, 50 styles | XML, DTD refused, CSL 1.0 | `custom_citation_styles.py` |
