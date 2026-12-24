@@ -152,7 +152,8 @@ class ArgumentSyncFrontendTests(unittest.TestCase):
         diagnostics = (JS / "sync-diagnostics.js").read_text()
         for code in ("WORK_NOT_FOUND", "POSITION_NOT_FOUND", "TARGET_NOT_FOUND",
                      "INVALID_VERDICT", "ARGUMENT_CYCLE", "ARGUMENT_IN_USE",
-                     "ARGUMENT_TARGETED", "ENTITY_NOT_FOUND", "REVISION_CONFLICT",
+                     "ARGUMENT_TARGETED", "ARGUMENT_SOURCE_VERSION_REQUIRED",
+                     "ENTITY_NOT_FOUND", "REVISION_CONFLICT",
                      "FUTURE_REVISION", "DEPENDENCY_FAILED"):
             self.assertIn(code, diagnostics)
 

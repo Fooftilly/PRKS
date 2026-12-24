@@ -895,8 +895,8 @@
      * this family understands, and is treated as a transport failure so the
      * operation stays retryable rather than being silently consumed. */
     const CREATE_REFUSALS = ['WORK_NOT_FOUND', 'POSITION_NOT_FOUND', 'TARGET_NOT_FOUND',
-                             'INVALID_VERDICT', 'ARGUMENT_CYCLE'];
-    const SOURCES_REFUSALS = ['WORK_NOT_FOUND', 'ENTITY_NOT_FOUND'];
+                             'INVALID_VERDICT', 'ARGUMENT_CYCLE', 'ARGUMENT_SOURCE_VERSION_REQUIRED'];
+    const SOURCES_REFUSALS = ['WORK_NOT_FOUND', 'ENTITY_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_REQUIRED'];
     const TARGETS_REFUSALS = ['POSITION_NOT_FOUND', 'TARGET_NOT_FOUND', 'INVALID_VERDICT',
                               'ARGUMENT_CYCLE', 'ENTITY_NOT_FOUND'];
     const DELETE_REFUSALS = ['ARGUMENT_IN_USE', 'ARGUMENT_TARGETED'];

@@ -413,6 +413,15 @@ are `INVALID_ENVELOPE`. There is still no batch endpoint; one HTTP request is on
 operation. Hashes cover the normalized immutable semantic envelope, with sorted
 JSON keys and UTC timestamps.
 
+The dispatcher refuses a body it cannot take before any envelope exists, with
+400 and `code: "invalid_request"`. Its `error` says whether a retry can help:
+
+- `invalid_json`: PRKS read the body and cannot store it (a lone surrogate).
+  The answer is final. The coordinator settles the operation as
+  `INVALID_ENVELOPE` and the queue goes on.
+- Any other reason, such as `request_read_failed`: the operation stays pending
+  under its original ID and is retried.
+
 `base_revision` is structurally either a nonnegative safe integer or null, and
 **which one is legal is the family's decision**. A Work-Tag edit requires a
 counter: accepting null there would be accepting a client that cannot detect a
@@ -1451,6 +1460,12 @@ the user's own C then arrives stale — while the screen said C the whole time.
 only a NEVER SENT row may be rewritten, and editing back to the acknowledged
 identity leaves no intent at all. A row that has been attempted might already be
 ledgered, so it stays immutable and the save refuses with `scope_busy`.
+
+`saveWorkNote()` replaces each lone surrogate with U+FFFD before it queues the
+text, because the server refuses one. `saveFolderPrivateNoteDurably()` does the
+same for Folder Reminders. A refused note is a conflict like any
+other: a newer edit waits in its editor until the user discards the refused note
+in Diagnostics, because another pane may hold the refused text.
 
 `scope_busy` refuses the write; it does not record the newer intent anywhere.
 The editor that asked keeps it. A whole-document note must not turn the refusal
