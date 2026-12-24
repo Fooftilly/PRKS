@@ -326,6 +326,11 @@
         ALIAS_CONFLICT: 'sync.refusal.aliasConflict',
         CONCEPT_CYCLE: 'sync.refusal.conceptCycle',
         CONCEPT_IN_USE: 'sync.refusal.conceptInUse',
+        ROLE_NOT_PRESENT: 'sync.refusal.roleNotPresent',
+        UNSUPPORTED_SOURCE_TRANSITION: 'sync.refusal.sourceNotVideo',
+        INVALID_SOURCE_STATE: 'sync.refusal.sourceUnreadable',
+        WRONG_OPERATION_FOR_SOURCE: 'sync.refusal.fieldNotForSource',
+        UNSATISFIED_DEPENDENCY: 'sync.refusal.dependencyFailed',
         ENTITY_NOT_FOUND: 'sync.refusal.entityNotFound',
         INVALID_ENVELOPE: 'sync.refusal.invalidEnvelope',
     });
@@ -335,6 +340,8 @@
         PROJECT_NOT_FOUND: 'sync.refusal.project.projectNotFound',
         QUESTION_NOT_FOUND: 'sync.refusal.project.questionNotFound',
         PARENT_NOT_FOUND: 'sync.refusal.project.parentNotFound',
+        PARENT_CYCLE: 'sync.refusal.project.parentCycle',
+        NOT_A_CORRECTION: 'sync.refusal.project.notACorrection',
         TARGET_NOT_FOUND: 'sync.refusal.project.targetNotFound',
         DUPLICATE_LINK: 'sync.refusal.project.duplicateLink',
         ORDER_CHANGED: 'sync.refusal.project.orderChanged',
@@ -427,8 +434,10 @@
                 size: Math.ceil((result.current_bytes || 0) / 1024),
             });
         }
-        if (typeof result.current_value !== 'string') return '';
-        return ' ' + t('sync.refusal.serverValue', { value: bounded(result.current_value) });
+        if (typeof result.current_value === 'string') {
+            return ' ' + t('sync.refusal.serverValue', { value: bounded(result.current_value) });
+        }
+        return result.code ? ' ' + t('sync.refusal.other', { code: result.code }) : '';
     }
 
     /**

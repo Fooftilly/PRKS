@@ -133,6 +133,11 @@
     "conceptInUse": "It is still referenced in research notes, so it cannot be deleted.",
     "entityNotFound": "It no longer exists on the server.",
     "invalidEnvelope": "The server does not accept one of its values. A name or text may be too long.",
+    "roleNotPresent": "That person no longer has this role on the file.",
+    "sourceNotVideo": "This file is no longer a video on the server, so its video source cannot be changed.",
+    "sourceUnreadable": "This file’s existing video link cannot be read, so it cannot be changed from here yet.",
+    "fieldNotForSource": "The source of this file does not allow a change to this field.",
+    "other": "The server did not accept this change ({{code}}).",
     "concept": {
       "parentNotFound": "A concept it would go under no longer exists."
     },
@@ -167,6 +172,8 @@
       "projectNotFound": "The Research Project no longer exists on the server.",
       "questionNotFound": "The question no longer exists on the server.",
       "parentNotFound": "The parent question no longer exists on the server.",
+      "parentCycle": "That would put the question under itself or one of its subquestions.",
+      "notACorrection": "The link can only move to a passage that corrects its passage.",
       "targetNotFound": "The linked record no longer exists on the server.",
       "duplicateLink": "The Research Project already has that link with another note.",
       "orderChanged": "The questions changed in another place, so the move does not apply.",
