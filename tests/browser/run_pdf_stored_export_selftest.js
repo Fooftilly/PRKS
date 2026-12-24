@@ -30,6 +30,7 @@ global.window = global;
 const {
     prksStoredExportMatches: matches,
     prksStoredPdfBytes: storedBytes,
+    prksCacheManagedPdfBytes: cacheBytes,
     prksViewerBoundToManagedPath: bound,
     prksSha256HexSync: sha256Sync,
 } = require('./pdf_module_loader.js').loadManagedWrite();
@@ -207,9 +208,49 @@ async function cachedBytesAreTheKeys() {
     assert.equal(await matches({ export_sha256: sha256(exported) }, exported, sha256(linearized)), false);
 }
 
+/** Without a service worker the page fills the cache itself, and only under its own session. */
+async function pageCacheKeepsItsAccount() {
+    const written = [];
+    const body = bytes('%PDF-1.7 saved');
+    window.prksOfflinePdfCacheName = async () => 'prks-pdf:I1.L1.U1';
+    const originalCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+    Object.defineProperty(globalThis, 'caches', { configurable: true, value: {
+        open: async name => ({ put: async (key, response) => { written.push([name, key, await response.text()]); } }),
+    } });
+    try {
+        for (const session of ['other', 'signed_out', 'unreachable', null]) {
+            window.prksBrowserScope = session && { verify: async () => session };
+            assert.equal(await cacheBytes('/api/assets/AS-1/content', body), false, 'session ' + session);
+        }
+        window.prksBrowserScope = { verify: async () => { throw new Error('offline'); } };
+        assert.equal(await cacheBytes('/api/assets/AS-1/content', body), false, 'a failed session check');
+        assert.deepEqual(written, []);
+        window.prksBrowserScope = { verify: async () => 'same' };
+        assert.equal(await cacheBytes('/api/assets/AS-1/content', body), true);
+        assert.deepEqual(written, [['prks-pdf:I1.L1.U1', '/api/assets/AS-1/content', '%PDF-1.7 saved']]);
+
+        // A worker that controls the page checks the session and writes: its answer stands.
+        const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+        const controller = { postMessage: (message, [port]) => { port.postMessage({ ok: false }); port.close(); } };
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { serviceWorker: { controller } } });
+        try {
+            assert.equal(await cacheBytes('/api/assets/AS-1/content', body), false, 'the worker refused');
+        } finally {
+            Object.defineProperty(globalThis, 'navigator', originalNavigator);
+        }
+        assert.equal(written.length, 1);
+    } finally {
+        if (originalCaches) Object.defineProperty(globalThis, 'caches', originalCaches);
+        else delete globalThis.caches;
+        delete window.prksBrowserScope;
+        delete window.prksOfflinePdfCacheName;
+    }
+}
+
 async function main() {
     await storedExport();
     await cachedBytesAreTheKeys();
+    await pageCacheKeepsItsAccount();
     plainHash();
     boundPath();
     console.log(`PDF stored-export selftest: ${checks} checks passed`);

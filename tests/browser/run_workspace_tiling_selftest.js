@@ -122,6 +122,7 @@ function el(tag) {
     pageContent.appendChild(canvas);
 
     const fallbackCalls = [];
+    const cancelledBefore = [];
     const ratioReapplyCalls = [];
     let rejectNextNarrow = false;
 
@@ -148,6 +149,7 @@ function el(tag) {
             },
         },
         ResizeObserver: FakeRO,
+        prksWorkspaceCancelActiveDrag: function () { cancelledBefore.push(fallbackCalls.length); },
         prksWorkspaceSetNarrowFallback: function (narrow) {
             fallbackCalls.push(!!narrow);
             if (narrow && rejectNextNarrow) {
@@ -193,6 +195,7 @@ function el(tag) {
     await tick();
     assertEq('narrow transition evaluated', fallbackCalls.length, afterInit + 1);
     assertEq('narrow transition asked true', fallbackCalls[fallbackCalls.length - 1], true);
+    assertEq('an active drag ends before the narrow transition asks', cancelledBefore[cancelledBefore.length - 1], afterInit);
     assertEq('passive narrow geometry never commits preferred root ratio', ratioReapplyCalls[ratioReapplyCalls.length - 1].commit, false);
 
     observers[0].cb();

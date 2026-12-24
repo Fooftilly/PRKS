@@ -217,6 +217,17 @@ describe('app chrome presentation', () => {
     expect(people?.classList.contains('nav-disclosure--contains-current')).toBe(false)
   })
 
+  it.each(['research', 'progress'])('opens and closes the %s list from its row', async (name) => {
+    const list = document.getElementById(`prks-nav-${name}-children`)
+    const row = `[data-nav-disclosure-toggle="${name}"]`
+    const hidden = list?.hasAttribute('hidden')
+    await click(row)
+    expect(list?.hasAttribute('hidden')).toBe(!hidden)
+    expect(document.querySelector(row)?.getAttribute('aria-expanded')).toBe(String(hidden))
+    await click(row)
+    expect(list?.hasAttribute('hidden')).toBe(hidden)
+  })
+
   it('opens the tiled rail from a full-row disclosure without toggling it shut', async () => {
     document.getElementById('app-container')?.classList.add('app-container--tiled')
     localStorage.setItem('prks.nav.researchExpanded', '1')

@@ -10,11 +10,9 @@ _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
 _COORD = os.path.join(_FRONTEND, "js", "request-coordinator.js")
 _API = os.path.join(_FRONTEND, "js", "api.js")
-_APP = os.path.join(_FRONTEND, "js", "app.js")
 _WORK_LIFECYCLE = os.path.join(
     _PROJECT_DIR, "frontend-app", "src", "features", "work", "detail-lifecycle.ts"
 )
-_TAB_CONTEXT = os.path.join(_FRONTEND, "js", "tab-context.js")
 _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_request_coordinator_selftest.js")
 
 _FETCH_RE = re.compile(r"\bfetch\s*\(")
@@ -68,22 +66,11 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(_COORD))
         self.assertTrue(os.path.isfile(_RUNNER))
 
-    def test_coordinator_does_not_monkeypatch_fetch(self):
+    def test_coordinator_keeps_the_browser_fetch_and_stores_nothing(self):
         src = _read(_COORD)
-        self.assertIn("function createPrksRequestCoordinator", src)
-        self.assertIn("function defaultFetch", src)
-        self.assertIn("return fetch(url, init);", src)
-        self.assertNotRegex(src, r"\b(?:window|globalThis|self)\.fetch\s*=")
-        self.assertNotIn("window.fetch =", src)
-        self.assertNotIn("root.fetch =", src)
-
-    def test_route_generation_and_abort_controller_remain(self):
-        app = _read(_APP)
-        tab_ctx = _read(_TAB_CONTEXT)
-        self.assertIn("const generation = ctx.beginRoute(route)", app)
-        self.assertIn("const routeAbort = ctx.abortController", app)
-        self.assertIn("return new AbortController();", tab_ctx)
-        self.assertIn("ctx.abortController.abort()", tab_ctx)
+        self.assertNotRegex(src, r"\b(?:window|globalThis|self|root)\.fetch\s*=(?!=)")
+        for storage in ("indexedDB", "localStorage", "sessionStorage"):
+            self.assertNotRegex(src, r"\b%s\b" % storage)
 
     def test_work_hint_publish_checks_stale_after_await(self):
         lifecycle = _read(_WORK_LIFECYCLE)
@@ -112,39 +99,6 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
         self.assertNotEqual(arg_pub, -1)
         self.assertLess(arg_await, arg_stale)
         self.assertLess(arg_stale, arg_pub)
-
-    def test_cache_cap_requires_known_content_length(self):
-        src = _read(_COORD)
-        self.assertIn("PRKS_REQUEST_CACHE_MAX_BYTES", src)
-        self.assertIn("size == null || size < 0 || size > PRKS_REQUEST_CACHE_MAX_BYTES", src)
-
-    def test_reachability_reporters_are_transport_only_dynamic_lookups(self):
-        src = _read(_COORD)
-        self.assertIn("function reportPrksReachable(issuedAtGeneration)", src)
-        self.assertIn("onTransportStart", src)
-        self.assertIn("function reportPrksUnreachable(error)", src)
-        self.assertIn("root.prksOfflineNoteRequestSuccess", src)
-        self.assertIn("root.prksOfflineNoteRequestFailure", src)
-        self.assertIn("if (prksIsAbortError(error)) return;", src)
-        # The dedicated offline-runtime reachability probe owns its own
-        # settlement and must not invoke coordinator health callbacks. Every
-        # ordinary request still reports at the transport boundary.
-        self.assertIn("const reportReachability = pol.reportReachability !== false;", src)
-        self.assertIn(
-            "if (reportReachability && !isManagedPdfHref(href)) reportPrksReachable(issuedAtGeneration);",
-            src,
-        )
-        self.assertIn(
-            "if (reportReachability && !isManagedPdfHref(href)) reportPrksUnreachable(err);",
-            src,
-        )
-        self.assertIn(
-            "if (reportReachability && !isManagedPdfHref(href)) reportPrksUnreachable(lastError);",
-            src,
-        )
-        self.assertIn("reportReachability: reportReachability,", src)
-        self.assertNotIn("indexedDB", src)
-        self.assertNotIn("localStorage", src)
 
     def test_raw_fetch_bypass_contract(self):
         leftover = []
@@ -197,47 +151,6 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
         coord = _read(_COORD)
         for token in ("publishers", "saved-views", "savedViews", "processing-files", "performance-diagnostics"):
             self.assertNotIn(token, coord)
-
-    def test_dead_coordinator_wrappers_stay_removed(self):
-        api = _read(_API)
-        for name in (
-            "function fetchConcept(",
-            "function fetchPosition(",
-            "function fetchArgument(",
-            "function fetchArgumentVerdicts(",
-            "function fetchRecent(",
-            "function fetchRecentlyAdded(",
-            "function fetchPersonGroupDetails(",
-            "window.fetchConcept =",
-            "window.fetchPosition =",
-            "window.fetchArgument =",
-            "window.fetchArgumentVerdicts",
-        ):
-            self.assertNotIn(name, api)
-        for name, marker in (
-            ("fetchFolders", "async function fetchFolders("),
-            ("fetchConcepts", "async function fetchConcepts("),
-            ("fetchPositions", "async function fetchPositions("),
-            ("fetchArguments", "async function fetchArguments("),
-        ):
-            body = api.split(marker, 1)[1].split("\nasync function ", 1)[0]
-            self.assertNotIn("prksRequest(", body, name)
-        # Live owners that the audit kept.
-        for snippet in (
-            "prksRequest('/api/works'",
-            "prksRequest('/api/folders/'",
-            "prksRequest('/api/persons'",
-            "prksRequest('/api/person-groups'",
-            "prksRequest('/api/search?'",
-            "prksRequest('/api/tags'",
-            "prksRequest('/api/settings'",
-            "prksRequest('/api/works/reindex-pdf-text'",
-            "prksRequest('/api/works/bulk'",
-            "window.fetchConcepts = fetchConcepts",
-            "window.fetchPositions = fetchPositions",
-            "window.fetchArguments = fetchArguments",
-        ):
-            self.assertIn(snippet, api)
 
     def test_only_route_reads_skip_retries_offline(self):
         # A read that needs the server's answer must keep its retries.

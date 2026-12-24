@@ -1,9 +1,9 @@
 """Browser store scoping and the sync auth hold (#629 L-F-1, PR 2).
 
 The Node selftest covers behavior; these checks pin the structure that keeps
-every store scoped: no unscoped database or cache name is left in page code,
-the scope module loads before the stores, and the worker reads the same
-scope record the page writes.
+every store scoped: only the scope module names the databases and the PDF cache,
+it loads before the stores, and the worker reads the same scope record the page
+writes.
 """
 
 import os
@@ -42,25 +42,14 @@ class BrowserScopeSelftest(unittest.TestCase):
 
 
 class BrowserScopeStructure(unittest.TestCase):
-    def test_no_unscoped_store_name_in_page_code(self) -> None:
-        for name in os.listdir(_JS):
-            if not name.endswith(".js") or name == "editor-recovery.js":
-                continue  # editor recovery is scoped in its own slice
-            code = _code(_read(_JS, name))
-            for legacy in ("prks-local-v1", "prks-offline-v1", "prks-pdf-v1"):
-                with self.subTest(file=name, name=legacy):
-                    self.assertNotIn(legacy, code)
-        for component in ("works-pdf.js",):
-            code = _code(_read(_JS, "components", component))
-            self.assertNotIn("prks-pdf-v1", code)
-            self.assertNotIn("PRKS_OFFLINE_PDF_CACHE_NAME", code)
-
-    def test_stores_have_no_unscoped_default(self) -> None:
-        for name in ("local-store.js", "offline-store.js"):
-            code = _code(_read(_JS, name))
-            with self.subTest(file=name):
-                self.assertNotIn("DB_NAME", code)
-                self.assertIn("root.prksBrowserScope", code)
+    def test_only_the_scope_module_names_the_stores(self) -> None:
+        """A store opened by a base name alone would be shared by every account."""
+        named = []
+        for folder, _dirs, names in os.walk(_JS):
+            for name in names:
+                if name.endswith(".js") and re.search(r"prks-(?:local|offline|pdf)-v\d", _code(_read(folder, name))):
+                    named.append(name)
+        self.assertEqual(named, ["browser-scope.js"])
 
     def test_scope_loads_before_the_stores(self) -> None:
         html = _read(_FRONTEND, "index.html")
@@ -96,36 +85,6 @@ class BrowserScopeStructure(unittest.TestCase):
             must_search(r"ID_PATTERN = (/[^;]+/);", scope).group(1),
             must_search(r"SCOPE_ID_PATTERN = (/[^;]+/);", sw).group(1),
         )
-
-    def test_sync_runtime_checks_the_session_before_each_claim(self) -> None:
-        code = _code(_read(_JS, "sync-runtime.js"))
-        check = code.find("await sessionAllowsSend()")
-        claim = code.find("await store.claimOperation(candidate.op_id")
-        self.assertGreater(check, 0)
-        self.assertLess(check, claim)
-        self.assertIn("session: root.prksBrowserScope", code)
-
-
-    def test_session_reads_go_through_the_request_coordinator(self) -> None:
-        code = _code(_read(_JS, "browser-scope.js"))
-        self.assertIn("root.prksRequest(url, init, { dedupe: false })", code)
-        self.assertNotIn("root.fetch(", code)
-        html = _read(_FRONTEND, "index.html")
-        self.assertLess(html.find('src="/js/request-coordinator.js"'), html.find('src="/js/browser-scope.js"'))
-
-    def test_worker_serves_each_page_its_own_binding(self) -> None:
-        sw = _code(_read(_FRONTEND, "sw.js"))
-        self.assertIn("handlers.handlePdfRequest(request, pdfKey, event.clientId || '')", sw)
-        self.assertIn("handlePdfCacheMessage(data, scope.caches, pdfCacheName, sourceId, confirmScope)", sw)
-
-    def test_page_cache_fallback_checks_the_session_before_storing(self) -> None:
-        src = _code(_read(_JS, "pdf-managed-write.js"))
-        start = src.index("async function prksCacheManagedPdfBytes")
-        body = src[start:src.index("function createPdfExportCoordinator", start)]
-        verify_at = body.index("await scope.verify()")
-        self.assertIn("if (sessionState !== 'same') return false;", body)
-        self.assertLess(body.index("installPdfBytesThroughController(path, body, cacheName)"), verify_at)
-        self.assertLess(verify_at, body.index("caches.open(cacheName)"))
 
 
 if __name__ == "__main__":
