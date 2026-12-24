@@ -156,6 +156,38 @@ one. New typed handlers should include `code` when the domain provides it
 (`ResearchError.code`, sync refusal codes, `invalid_request` for schema
 failures).
 
+## Combined-field rules
+
+A contract checks each field alone: type, length, range, format. A rule that
+relates two or more values (two fields, or a field and stored data) lives in
+the domain command, inside the transaction that writes. The command refuses
+the whole request and writes nothing. This table lists every such rule on
+member input. `tests/test_combined_field_rules.py` checks that each named
+function and test exists.
+
+A new rule that relates two or more values MUST get a row here
+(`docs/secure-coding.md` §4.3).
+
+| Data | Rule | Enforced by | Test |
+| --- | --- | --- | --- |
+| Passage pages | The first page is not after the last; the range is short; both pages are pages of the file | `backend/domain/passages/rules.py` `pages` | `tests/pg/test_passages.py::CaptureTests::test_pages_geometry_text_and_capture_method_are_checked` |
+| Passage geometry | Geometry marks the first and the last page of the Passage; its pages ascend inside the Passage's pages; each rectangle has its first corner before its second | `backend/domain/passages/rules.py` `geometry` | `tests/pg/test_passages.py::CaptureTests::test_pages_geometry_text_and_capture_method_are_checked` |
+| Passage capture | The capture detail fits the capture method | `backend/domain/passages/rules.py` `capture` | `tests/pg/test_passages.py::CaptureTests::test_pages_geometry_text_and_capture_method_are_checked` |
+| PDF page labels | Each range starts on a page of the PDF; no two ranges start on the same page | `backend/domain/page_labels/rules.py` `parse` `_one` | `tests/test_page_label_rules.py::ParseTests::test_refusals` |
+| Saved view search | The mode decides the fields: an all-fields view has a query and no other filter; a tag view has a tag and no keyword query; an advanced view has keywords, an author or a publisher, and no tag | `backend/domain/saved_views/rules.py` `normalize_saved_view_search` | `tests/pg/test_saved_views.py::CrudTests::test_invalid_input_is_refused_before_any_write` |
+| New password | The password is not made of the login, the account names or the product name | `backend/domain/identity/password_policy.py` `check_new_password` `context_words` | `tests/test_password_policy.py::PolicyTests::test_a_password_made_only_of_context_words_is_refused` |
+| Research Project link | A link without a question has the role `related`; only a link to a Work has a locator; a question does not link to itself; a link has exactly one target (also a table `CHECK`) | `backend/domain/projects/links.py` `parse` | `tests/pg/test_projects.py::LinkTests::test_link_refusals` |
+| Research question parent | The parent is a question of the same Research Project, and not the question or one of its subquestions | `backend/domain/projects/questions.py` `_check_parent` | `tests/pg/test_projects.py::QuestionTests::test_questions_subquestions_states_and_order` |
+| Folder parent and name | The parent is not the Folder or one of its subfolders; no two Folders in one parent have the same name | `backend/domain/organization/folders.py` `_assert_parent_usable` | `tests/pg/test_folders_sync.py::FieldTests::test_moves_refuse_cycles_and_taken_titles` |
+| Person group parent | The parent is not the group or one of its subgroups | `backend/domain/people/groups.py` `_assert_parent_usable` | `tests/pg/test_people_sync.py::AnswerTests::test_person_group_field_decision_table` |
+| Concept parents | No parent is the Concept or one of its descendants | `backend/domain/research/concepts.py` `set_parents` | `tests/pg/test_concepts.py::HierarchyTests::test_a_cycle_is_refused_at_any_depth` |
+| Argument targets | No target is the Argument or an Argument that answers it, at any depth | `backend/domain/research/arguments.py` `_clean_targets` | `tests/pg/test_arguments.py::ArgumentTests::test_a_cycle_is_refused_at_any_depth` |
+| Tag names and aliases | Names and aliases share one namespace: an alias is not the Tag's own name or another Tag's name or alias | `backend/domain/organization/tags.py` `add_alias` | `tests/pg/test_tags.py::IdentityTests::test_names_and_aliases_share_one_namespace` |
+| Publisher names and aliases | An alias is not the publisher's own name, another publisher's name or another publisher's alias | `backend/domain/people/publishers.py` `add_alias` | `tests/pg/test_people_facade.py::AnswerTests::test_publishers` |
+| Work merge | The source is not the target | `backend/domain/works/merge.py` `prepare` | `tests/pg/test_work_merge_foundations.py::PrepareRefusalTests::test_a_self_merge_a_missing_work_and_another_librarys_work_are_refused` |
+| Person merge | The source is not the target | `backend/domain/people/merge.py` `plan` | `tests/pg/test_person_merge.py::RefusalTests::test_a_refused_merge_changes_nothing` |
+| Tag merge | The source is not the target | `backend/domain/organization/tags.py` `merge` | `tests/pg/test_tags.py::MergeTests::test_refusals_name_sqlites_messages` |
+
 ## Dependency policy
 
 - **Pydantic** is a **runtime** pin in `requirements.txt` (HTTP boundary).
