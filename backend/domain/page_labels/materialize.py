@@ -55,6 +55,7 @@ from backend.jobs import queue
 from backend.jobs.handlers import HandlerRegistry
 from backend.jobs.runner import JobRun
 from backend.pdf import pdf_page_labels
+from backend.pdf.pdf_page_labels import PageLabelsTimeout, PageLabelsUnreadable
 from backend.storage.objects import (
     IO_CHUNK_SIZE,
     NAMESPACE_ASSET_OBJECTS,
@@ -161,6 +162,12 @@ MAX_CACHED_RULES = 1024
 # 0.75 ms per MiB, so a larger file is read without the cache.
 MAX_HASHED_BYTES = 64 * 1024 * 1024
 
+# A file PyMuPDF cannot open fails again on every read, and each read holds a
+# request thread and a child slot; nothing stores the failure with the Asset.
+# A key names one write-once object, so its failure is remembered. A timeout
+# can come from load, so the next read tries again.
+_UNREADABLE: OrderedDict[StorageKey, PageLabelsUnreadable] = OrderedDict()
+
 
 def _sha256(path: str) -> str:
     digest = hashlib.sha256()
@@ -178,6 +185,23 @@ def _sha256(path: str) -> str:
 
 def _read(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]:
     """``pdf_page_labels.read`` of the object at ``key``."""
+    with _READS_LOCK:
+        failed = _UNREADABLE.get(key)
+    if failed is not None:
+        raise failed
+    try:
+        return _read_object(storage, key)
+    except PageLabelsTimeout:
+        raise
+    except PageLabelsUnreadable as exc:
+        with _READS_LOCK:
+            _UNREADABLE[key] = exc
+            while len(_UNREADABLE) > MAX_CACHED_READS:
+                _UNREADABLE.popitem(last=False)
+        raise
+
+
+def _read_object(storage: StorageBackend, key: StorageKey) -> tuple[int, list[PdfRule]]:
     info = storage.stat(key)
     if info is not None and info.size > MAX_HASHED_BYTES:
         with readable_path(storage, key) as path:

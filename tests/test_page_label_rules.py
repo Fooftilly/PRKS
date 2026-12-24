@@ -11,6 +11,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from typing import Any
 
@@ -215,3 +216,39 @@ class PdfFileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FailedReadTests(unittest.TestCase):
+    """A file that cannot be read as a PDF starts one child per object, not one per request."""
+
+    def setUp(self) -> None:
+        from backend.domain.page_labels import materialize
+        from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage, StorageKey
+
+        self.materialize = materialize
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.storage = LocalFilesystemStorage(tmp.name)
+        self.key = StorageKey(NAMESPACE_ASSET_OBJECTS, "damaged.pdf")
+        self.storage.put_new(self.key, lambda sink: sink.write(b"%PDF-1.7 damaged"))
+        materialize._READS.clear()
+        materialize._UNREADABLE.clear()
+        self.addCleanup(materialize._UNREADABLE.clear)
+
+    def reads(self, error: Exception, times: int, raised: type[Exception] | None = None) -> int:
+        with mock.patch.object(pdf_page_labels, "read", side_effect=error) as read:
+            for _ in range(times):
+                with self.assertRaises(raised or type(error)):
+                    self.materialize.read_upload(self.storage, self.key)
+            return read.call_count
+
+    def test_an_unreadable_file_is_read_once(self) -> None:
+        self.assertEqual(self.reads(pdf_page_labels.PageLabelsUnreadable("damaged"), 5), 1)
+
+    def test_a_timeout_busy_or_unavailable_host_is_asked_again(self) -> None:
+        from backend.runtime.restricted_process import ChildBusy
+
+        for error in (pdf_page_labels.PageLabelsTimeout("slow"), ChildBusy("busy"),
+                      pdf_page_labels.PageLabelsUnavailable("no engine")):
+            with self.subTest(error=type(error).__name__):
+                self.assertEqual(self.reads(error, 3), 3)

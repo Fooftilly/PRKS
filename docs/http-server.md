@@ -18,10 +18,11 @@ request work; up to 8 requests per thread wait for one,
 and further requests get an immediate 503 with `Retry-After`. Compose passes
 `PRKS_HTTP_THREADS` to `web`.
 
-A route with a `cost` (`backend.web.routing.Cost`: search, thumbnail render,
-image fetch, metadata lookup) is also bounded per session
+A route with a `cost` (`backend.web.routing.Cost`: search; a PDF read in a
+restricted child, as a thumbnail, page labels or a PDF write; image fetch;
+metadata lookup) is also bounded per session
 (`backend.web.session_share`). One session runs at most half the threads, two to six (a
-browser's connections to one host), of image fetches and of thumbnails, and two
+browser's connections to one host), of image fetches and of PDF reads, and two
 searches and two lookups at a time; the others wait, without a thread, in the
 order they came. Most thumbnails are cached reads, so with 6 or more threads two slow renders
 do not hold the rest of the page; with fewer, the lane has two places and they

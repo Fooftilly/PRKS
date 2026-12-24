@@ -265,10 +265,13 @@ its own tests, and names it in this table.
   bounded.
 - Expensive operations SHOULD go through the job queue instead of the
   request thread.
-- A route that exists to do costly work in the request (search, a render, a
-  fetch) MUST declare its `cost` (`backend.web.routing.Cost`). One session
-  then runs at most half the threads (two to six) of image fetches and of
-  thumbnails, and two requests of each other cost at a time, and they wait for their place before they take a thread. A fetch
+- A route that starts a restricted child or does other costly work in the
+  request (search, a PDF read, a fetch) MUST declare its `cost`
+  (`backend.web.routing.Cost`); `tests/test_session_share.py` lists every
+  call that can start a child. One session then runs at most half the
+  threads (two to six) of image fetches and of PDF reads, and two requests of
+  each other cost at a time, and they wait for their place before they take a
+  thread. A fetch
   that a person waits for (a lookup) MUST have its own cost, so background
   fetches cannot hold its places.
 

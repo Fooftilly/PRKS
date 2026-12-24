@@ -128,10 +128,97 @@ class RouteCostTests(unittest.TestCase):
         self.assertEqual(costs, {
             ("GET", "/api/search"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
+            ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
+            ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
+            ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,
         })
+
+
+# Calls that can start a restricted child, by file and calling function.
+# A request that starts one holds its thread while it waits for a child slot.
+_CHILD_CALLS = frozenset({
+    "render_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
+    "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
+})
+_CHILD_MODULES = frozenset({"pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize"})
+REVIEWED_CHILD_CALLS = {
+    # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
+    ("backend/api/persons.py", "_uncached"): "request",
+    ("backend/api/persons.py", "profile_image"): "request",
+    ("backend/api/remote_images.py", "_prepare"): "request",
+    ("backend/api/thumbnails.py", "thumbnail"): "request",
+    ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
+    ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
+    ("backend/domain/annotations/annotation_commands.py", "_store_pdf"): "request",
+    ("backend/domain/objects/ingest.py", "_linearized"): "request",
+    ("backend/domain/page_labels/commands.py", "_native"): "request",
+    # Label reads go through materialize._read, which remembers a failure, and
+    # a success is stored with the Asset, so these start a child once per file.
+    ("backend/domain/page_labels/materialize.py", "_read_object"): "remembered",
+    ("backend/domain/page_labels/materialize.py", "read_native"): "remembered",
+    ("backend/domain/passages/commands.py", "_with_current_labels"): "remembered",
+    ("backend/domain/passages/commands.py", "create"): "remembered",
+    ("backend/domain/passages/commands.py", "pages"): "remembered",
+    ("backend/sync/handlers/passage.py", "_pages"): "remembered",
+    # Background jobs.
+    ("backend/domain/page_labels/materialize.py", "_labeled"): "job",
+    ("backend/domain/page_labels/materialize.py", "_one_pass"): "job",
+    ("backend/domain/search/text.py", "extract_pdf"): "job",
+}
+ROUTES_THAT_START_A_CHILD = (
+    ("GET", "/api/works/{work_id}/thumbnail"),
+    ("GET", "/api/remote-images"),
+    ("GET", "/api/persons/{person_id}/profile-image"),
+    ("GET", "/api/works/{work_id}/page-labels"),
+    ("PUT", "/api/works/{work_id}/page-labels"),
+    ("POST", "/api/works/{work_id}/pdf"),
+)
+
+
+def child_calls() -> set[tuple[str, str]]:
+    """Every function outside the child modules that calls a function that can start a child."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    found: set[tuple[str, str]] = set()
+    for path in sorted((root / "backend").rglob("*.py")):
+        if path.stem in _CHILD_MODULES:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        aliases = {one.asname: one.name for node in ast.walk(tree)
+                   if isinstance(node, ast.ImportFrom) and (node.module or "").rsplit(".", 1)[-1] in _CHILD_MODULES
+                   for one in node.names if one.asname}
+        for function in ast.walk(tree):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for call in ast.walk(function):
+                if not isinstance(call, ast.Call):
+                    continue
+                target = call.func
+                name = target.attr if isinstance(target, ast.Attribute) else aliases.get(getattr(target, "id", ""),
+                                                                                         getattr(target, "id", ""))
+                module = target.value.id if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) else ""
+                if name in _CHILD_CALLS or (module == "pdf_page_labels" and name in ("read", "write")):
+                    found.add((path.relative_to(root).as_posix(), function.name))
+    return found
+
+
+class RestrictedChildRouteTests(unittest.TestCase):
+    def test_every_call_that_can_start_a_restricted_child_is_reviewed(self) -> None:
+        # A new caller on a request path: give its route a cost and list it in ROUTES_THAT_START_A_CHILD.
+        self.assertEqual(child_calls(), set(REVIEWED_CHILD_CALLS))
+
+    def test_the_routes_that_start_a_restricted_child_declare_a_cost(self) -> None:
+        from backend.web.app import served_routes
+
+        costs = {(one.method, one.pattern): one.cost for one in served_routes().routes}
+        for key in ROUTES_THAT_START_A_CHILD:
+            with self.subTest(route=key):
+                self.assertIsNotNone(costs[key])
 
 
 class ReportWindowTests(unittest.TestCase):

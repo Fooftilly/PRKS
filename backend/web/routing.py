@@ -56,6 +56,7 @@ class Cost(enum.Enum):
 
     SEARCH = "search"
     RENDER = "render"
+    """A PDF read or render in a restricted child: a thumbnail, page labels, a PDF write."""
     FETCH = "fetch"
     LOOKUP = "lookup"
     """An outbound fetch that a person waits for: background image fetches never hold its places."""
