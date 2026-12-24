@@ -163,11 +163,32 @@
         if (!currentScopeKey()) return null;
         try {
             const ls = root.localStorage;
-            if (ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function') return ls;
+            if (ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function') return scopedStorage(ls);
         } catch (_e) {
             return null;
         }
         return null;
+    }
+
+    /** Operations hold the store across awaits: once the scope drops, the store they hold reads and writes nothing. */
+    function scopedStorage(ls) {
+        return {
+            get length() {
+                return scopeDropped ? 0 : ls.length;
+            },
+            key: function (i) {
+                return scopeDropped ? null : ls.key(i);
+            },
+            getItem: function (key) {
+                return scopeDropped ? null : ls.getItem(key);
+            },
+            setItem: function (key, value) {
+                if (!scopeDropped) ls.setItem(key, value);
+            },
+            removeItem: function (key) {
+                if (!scopeDropped) ls.removeItem(key);
+            },
+        };
     }
 
     function randomText(length) {
@@ -528,6 +549,8 @@
                     }));
                 })
             ).then(function (value) {
+                /* The transaction may commit after the scope dropped; what follows it must not run. */
+                if (scopeDropped) throw unavailableError();
                 if (foreign) {
                     announce();
                     refresh();
@@ -1186,6 +1209,7 @@
     function dropScope() {
         scopeDropped = true;
         scopeKey = null;
+        linkOps += 1;
         if (backend && typeof backend.close === 'function') backend.close();
         backend = null;
         link = null;
@@ -1659,6 +1683,7 @@
         try {
             await ready();
         } catch (_e) {}
+        if (scopeDropped) return false;
         const restore = !!(options && options.restore);
         const checked = options && Number.isSafeInteger(options.revision) && Number.isSafeInteger(options.archives) ? { revision: options.revision, archives: options.archives } : null;
         const target = id && model.isNamedWorkspaceId(id) ? id : null;
