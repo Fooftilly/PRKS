@@ -713,7 +713,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Runtime performance diagnostics snapshot */
+        /**
+         * Runtime performance diagnostics snapshot
+         * @description Library owner only.
+         */
         get: operations["getPerformanceDiagnostics"];
         put?: never;
         post?: never;

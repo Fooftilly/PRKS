@@ -1507,6 +1507,7 @@ export interface MessageParams {
   'performance.loading': never
   'performance.minutes': { n: string | number }
   'performance.noRequests': never
+  'performance.ownerOnly': never
   'performance.refreshing': never
   'performance.reset': never
   'performance.resetError': never
