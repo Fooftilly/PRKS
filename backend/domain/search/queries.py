@@ -31,7 +31,9 @@ measured on ``tests/pg/search_corpus.py`` by ``tests/pg/search_ranking.py``.
 
 from __future__ import annotations
 
+import itertools
 import re
+import unicodedata
 from typing import LiteralString
 
 from backend.domain.identity.library_scope import LibraryScope
@@ -39,14 +41,44 @@ from backend.domain.identity.library_scope import LibraryScope
 # Today's token breaks: whitespace, "-" and "_" (``_prks_search_tokens``).
 _BREAKS = re.compile(r"[\s\-_]+")
 
+# SearchRoute.vue's maxlength, and the limit of a Saved View's query.
+MAX_QUERY_CHARS = 500
+# Ranking weighs every found Work against every token.
+MAX_QUERY_TOKENS = 100
+# PostgreSQL matches the pieces of one token as a phrase, one stack level each.
+MAX_TOKEN_PIECES = 50
+
+
+class QueryRefused(ValueError):
+    """A free-text query past a limit; ``code`` is stable."""
+
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _pieces(token: str) -> int:
+    """How many parts punctuation and symbols split ``token`` into."""
+    runs = itertools.groupby(token, key=lambda char: unicodedata.category(char)[0] in "PS")
+    return sum(not separator for separator, _run in runs)
+
 
 def split_query(text: str) -> list[str]:
     """The tokens of a free-text query, unchanged otherwise (§8.3).
 
     No lowercasing, NFC or character filter: those happen in SQL, so a
-    decomposed letter reaches PostgreSQL whole.
+    decomposed letter reaches PostgreSQL whole. Raises :class:`QueryRefused`
+    for a query past a limit.
     """
-    return [token for token in _BREAKS.split(text or "") if token]
+    text = (text or "").strip()
+    if len(text) > MAX_QUERY_CHARS:
+        raise QueryRefused(f"The search is longer than {MAX_QUERY_CHARS} characters.", "QUERY_TOO_LONG")
+    tokens = [token for token in _BREAKS.split(text) if token]
+    if len(tokens) > MAX_QUERY_TOKENS:
+        raise QueryRefused(f"The search has more than {MAX_QUERY_TOKENS} words.", "QUERY_TOO_COMPLEX")
+    if any(_pieces(token) > MAX_TOKEN_PIECES for token in tokens):
+        raise QueryRefused(f"A word of the search has more than {MAX_TOKEN_PIECES} parts.", "QUERY_TOO_COMPLEX")
+    return tokens
 
 
 _KEYWORD_SQL: LiteralString = r"""

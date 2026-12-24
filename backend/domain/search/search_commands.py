@@ -141,7 +141,12 @@ def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", aut
     ``publisher``) across the keyword, author and publisher matches, and adds
     the Works whose PDF text matches ``q`` (after the author and publisher
     filters); without it, ``q`` is the keyword search ANDed with the filters.
+    Raises :class:`~backend.domain.search.queries.QueryRefused` for a query
+    past a limit.
     """
+    from backend.domain.search import queries
+
+    queries.split_query(q)  # refused even when a filter leaves nothing to search
     return library_query(db, ctx, lambda scope: _search(scope, q, tag, author, publisher, any_mode))
 
 
