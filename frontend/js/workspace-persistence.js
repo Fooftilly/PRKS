@@ -12,6 +12,12 @@
  * The autosave is last-writer-wins on this browser profile; so is a layout change two pages make to one named
  * workspace, unless the later change was made before its page saw the earlier one.
  *
+ * Every name this module stores under carries the browser scope key (`frontend/js/browser-scope.js`), so
+ * one account never reads another account's layouts. The key is the browser's last confirmed scope, read
+ * synchronously because the layout is restored while the page loads; a page without one restores and
+ * writes nothing. Once the page binds its scope, a page that has none takes the bound one, and a page
+ * that restored another account's layouts reloads.
+ *
  * Other workspace modules must not call localStorage or this database themselves.
  */
 (function (root) {
@@ -19,17 +25,15 @@
 
     const STORAGE_KEY = 'prks.workspace.v1';
     const ACTIVE_KEY = 'prks.workspace.active.v1';
-    const UNSAVED_KEY_PREFIX = 'prks.workspace.unsaved.v1:';
-    const LEGACY_NAMED_KEY_PREFIX = 'prks.workspace.named.v1:';
-    const LEGACY_PENDING_KEY_PREFIX = 'prks.workspace.pending.v1:';
+    const UNSAVED_KEY_PREFIX = 'prks.workspace.unsaved.v1';
     const DB_NAME = 'prks-workspaces-v1';
     const DB_VERSION = 1;
-    const STORES = ['records', 'obligations', 'meta'];
+    const STORES = ['records', 'obligations'];
     const CHANNEL_NAME = 'prks-workspaces';
+    /* sessionStorage: the scope key a reload already left, so a page whose scope copy cannot change reloads once. */
+    const LEFT_SCOPE_KEY = 'prks.workspace.leftScope.v1';
     const DEBOUNCE_MS = 200;
     const LEGACY_WRITER = Object.freeze({ page: '', seq: 0 });
-    /* An obligation imported beside a legacy record is newer than that record. */
-    const LEGACY_OBLIGATION_WRITER = Object.freeze({ page: '', seq: 1 });
 
     function loadWorkspaceModel() {
         if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
@@ -65,8 +69,10 @@
     /* A failed read may have missed another page's archive or save; the next flush reads again. */
     let refreshOwed = false;
     let started = null;
-    let migrated = null;
     let backend = null;
+    /* The scope key every stored name carries: undefined until first needed, null for none. */
+    let scopeKey;
+    let watchingScope = false;
     let channel = null;
     const namedListeners = new Set();
     const pageId = newPageId();
@@ -87,7 +93,23 @@
         } catch (_e) {}
     }
 
+    /** The scope this page's layouts belong to, fixed when first needed, or null. */
+    function currentScopeKey() {
+        if (scopeKey === undefined) {
+            scopeKey = null;
+            try {
+                if (typeof root.prksLastConfirmedScopeKey === 'function') scopeKey = root.prksLastConfirmedScopeKey() || null;
+            } catch (_e) {}
+        }
+        return scopeKey;
+    }
+
+    function scoped(base) {
+        return base + ':' + scopeKey;
+    }
+
     function getStorage() {
+        if (!currentScopeKey()) return null;
         try {
             const ls = root.localStorage;
             if (ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function') return ls;
@@ -324,12 +346,12 @@
      * `run(mode, body)` runs `body(t)` in one transaction over every store and resolves with its result once
      * the transaction committed. `body` may await only `t` requests, or the transaction commits early.
      */
-    function indexedDbBackend(factory) {
+    function indexedDbBackend(factory, name) {
         let opening = null;
         function open() {
             if (opening) return opening;
             opening = new Promise(function (resolve, reject) {
-                const request = factory.open(DB_NAME, DB_VERSION);
+                const request = factory.open(name, DB_VERSION);
                 request.onupgradeneeded = function () {
                     const db = request.result;
                     STORES.forEach(function (name) {
@@ -407,8 +429,9 @@
 
     function getBackend() {
         if (backend) return backend;
-        if (root.prksWorkspaceBackendForTest) {
-            backend = root.prksWorkspaceBackendForTest;
+        if (!currentScopeKey()) return null;
+        if (typeof root.prksWorkspaceBackendForTest === 'function') {
+            backend = root.prksWorkspaceBackendForTest(scoped(DB_NAME));
             return backend;
         }
         let factory = null;
@@ -416,7 +439,7 @@
             factory = root.indexedDB || null;
         } catch (_e) {}
         if (!factory || typeof factory.open !== 'function') return null;
-        backend = indexedDbBackend(factory);
+        backend = indexedDbBackend(factory, scoped(DB_NAME));
         return backend;
     }
 
@@ -606,9 +629,9 @@
     }
 
     function openChannel() {
-        if (channel || typeof root.BroadcastChannel !== 'function') return;
+        if (channel || !currentScopeKey() || typeof root.BroadcastChannel !== 'function') return;
         try {
-            channel = new root.BroadcastChannel(CHANNEL_NAME);
+            channel = new root.BroadcastChannel(scoped(CHANNEL_NAME));
             channel.onmessage = function () {
                 refresh();
             };
@@ -668,7 +691,7 @@
     /* ---- The autosave and the link beside it ---- */
 
     function discardCorrupt(store) {
-        removeKey(store, STORAGE_KEY);
+        removeKey(store, scoped(STORAGE_KEY));
     }
 
     function loadSnapshot() {
@@ -676,7 +699,7 @@
         if (!store) return null;
         let rawText = null;
         try {
-            rawText = store.getItem(STORAGE_KEY);
+            rawText = store.getItem(scoped(STORAGE_KEY));
         } catch (_e) {
             warnPersist('unavailable');
             return null;
@@ -703,7 +726,7 @@
 
     /** The stored link, when it was written beside autosave text `text`. */
     function storedLink(store, text) {
-        const value = readJson(store, ACTIVE_KEY);
+        const value = readJson(store, scoped(ACTIVE_KEY));
         if (!text || !value || typeof value !== 'object' || !model.isNamedWorkspaceId(value.id)) return null;
         if (value.layout !== layoutTag(text)) return null;
         const archives = value.archives === undefined ? 0 : value.archives;
@@ -716,7 +739,7 @@
         /* A link is valid only beside the autosave it names; another page's autosave keeps its own link. */
         let stored = null;
         try {
-            stored = store.getItem(STORAGE_KEY);
+            stored = store.getItem(scoped(STORAGE_KEY));
         } catch (_e) {
             return;
         }
@@ -724,7 +747,7 @@
         const value = { id: link.id, layout: layoutTag(lastWritten) };
         if (link.archives) value.archives = link.archives;
         try {
-            store.setItem(ACTIVE_KEY, JSON.stringify(value));
+            store.setItem(scoped(ACTIVE_KEY), JSON.stringify(value));
         } catch (_e) {
             warnPersist('active_write_failed');
         }
@@ -733,7 +756,7 @@
     /** Removes the stored link only while it is this page's: beside this page's autosave, naming `l`. */
     function dropOwnLink(store, l) {
         const value = storedLink(store, lastWritten);
-        if (value && value.id === l.id && value.archives === l.archives) removeKey(store, ACTIVE_KEY);
+        if (value && value.id === l.id && value.archives === l.archives) removeKey(store, scoped(ACTIVE_KEY));
     }
 
     function endLink() {
@@ -757,7 +780,7 @@
     function writeSnapshot(state) {
         const store = getStorage();
         if (!store) {
-            warnPersist('unavailable');
+            if (scopeKey) warnPersist('unavailable');
             return;
         }
         let snapshot = null;
@@ -774,8 +797,8 @@
              * A stored snapshot must not look authoritative for a workspace that no longer exists in memory, and
              * its link must not tie a later fallback to the named workspace. Persistence resumes with the next
              * persistable snapshot. */
-            removeKey(store, STORAGE_KEY);
-            removeKey(store, ACTIVE_KEY);
+            removeKey(store, scoped(STORAGE_KEY));
+            removeKey(store, scoped(ACTIVE_KEY));
             lastWritten = '';
             lastSeen = '';
             warnPersist('live_rejected');
@@ -797,7 +820,7 @@
         /* The link is written only with the autosave beside it, so it never replaces another page's pair. */
         if (text !== lastWritten || changed) {
             try {
-                store.setItem(STORAGE_KEY, text);
+                store.setItem(scoped(STORAGE_KEY), text);
                 lastWritten = text;
                 publishLink(store);
             } catch (_e) {
@@ -810,7 +833,7 @@
     /* ---- Changes to the linked workspace ---- */
 
     function unsavedKey(page, n) {
-        return UNSAVED_KEY_PREFIX + page + ':' + n;
+        return scoped(UNSAVED_KEY_PREFIX) + ':' + page + ':' + n;
     }
 
     /** Records change `layout` to the linked workspace, write-ahead first, and queues it. */
@@ -887,7 +910,7 @@
     /** The write-ahead entries other pages left for workspace `id` (all workspaces without one), in their order. */
     function otherEntries(store, id) {
         const entries = [];
-        storageKeys(store, UNSAVED_KEY_PREFIX).forEach(function (key) {
+        storageKeys(store, scoped(UNSAVED_KEY_PREFIX) + ':').forEach(function (key) {
             const e = readEntry(store, key);
             if (e && e.page !== pageId && (!id || e.id === id)) entries.push(e);
         });
@@ -950,116 +973,15 @@
 
     /* ---- Startup ---- */
 
-    /** Imports the named workspaces an earlier version kept in localStorage. Their keys stay until the import committed. */
-    async function migrate(store) {
-        const keys = storageKeys(store, LEGACY_NAMED_KEY_PREFIX);
-        const pendingKeys = storageKeys(store, LEGACY_PENDING_KEY_PREFIX);
-        if (!keys.length && !pendingKeys.length) return true;
-        const imports = keys.map(function (key) {
-            return legacyImport(store, key.slice(LEGACY_NAMED_KEY_PREFIX.length), key);
-        }).filter(Boolean);
-        await run('readwrite', async function (t) {
-            /* Once imported, a legacy key left by a failed removal never brings back a workspace deleted since. */
-            if (await t.get('meta', 'legacy')) return;
-            for (let i = 0; i < imports.length; i++) {
-                const item = imports[i];
-                if (await t.get('records', item.id)) continue;
-                await t.put('records', { id: item.id, record: item.record, writer: LEGACY_WRITER, rev: 0 });
-                if (item.obligation) await t.put('obligations', item.obligation);
-            }
-            await t.put('meta', { id: 'legacy', done: true });
-        });
-        keys.concat(pendingKeys).forEach(function (key) {
-            removeKey(store, key);
-        });
-        return true;
-    }
-
-    /** Orders legacy attempts: the later time, then the greater layout shape. */
-    function legacyNewer(a, b) {
-        if (a.at !== b.at) return a.at > b.at;
-        return layoutShape(a.layout) > layoutShape(b.layout);
-    }
-
-    /** A legacy record with the newest layout its legacy obligations owed it: a pending key, or the autosave its link vouched for. */
-    function legacyImport(store, id, key) {
-        if (!model.isNamedWorkspaceId(id)) return null;
-        let text = null;
-        try {
-            text = store.getItem(key);
-        } catch (_e) {
-            return null;
-        }
-        if (text == null) return null;
-        let raw = text;
-        try {
-            raw = JSON.parse(text);
-        } catch (_e) {}
-        let parsed = null;
-        try {
-            const result = model.parseNamedWorkspace(raw, ROUTE_CHECKS);
-            parsed = result.ok && result.value.id === id ? result.value : null;
-        } catch (_e) {}
-        const owed = [];
-        const pending = readJson(store, LEGACY_PENDING_KEY_PREFIX + id);
-        if (pending && pending.id === id && Number.isSafeInteger(pending.at) && Number.isSafeInteger(pending.archives)) {
-            const layout = prksValidateWorkspaceSnapshot(pending.workspace);
-            if (layout) owed.push({ at: pending.at, archives: pending.archives, layout: layout });
-        }
-        const hint = readJson(store, ACTIVE_KEY);
-        let autosave = null;
-        try {
-            autosave = store.getItem(STORAGE_KEY);
-        } catch (_e) {}
-        if (hint && hint.id === id && Number.isSafeInteger(hint.at) && hint.at > 0 && autosave && hint.layout === layoutTag(autosave)) {
-            const layout = parseLayout(autosave);
-            if (layout) owed.push({ at: hint.at, archives: hint.archives === undefined ? 0 : hint.archives, layout: layout });
-        }
-        if (!parsed) {
-            /* For a damaged legacy value the attempt of the later archive count wins first. */
-            const newest = owed.reduce(function (best, o) {
-                if (!best) return o;
-                if (o.archives !== best.archives) return o.archives > best.archives ? o : best;
-                return legacyNewer(o, best) ? o : best;
-            }, null);
-            return {
-                id: id,
-                record: raw,
-                obligation: newest ? { id: id, archives: newest.archives, base: 0, writer: LEGACY_OBLIGATION_WRITER, workspace: newest.layout } : null,
-            };
-        }
-        let best = { at: parsed.savedAt, layout: parsed.workspace };
-        if (!parsed.archived) {
-            owed.forEach(function (o) {
-                if (o.archives === generationOf(parsed) && legacyNewer(o, best)) best = o;
-            });
-        }
-        const record = best.layout === parsed.workspace ? parsed : model.makeNamedWorkspace(id, parsed.name, best.layout, best.at, false, generationOf(parsed));
-        return { id: id, record: record, obligation: null };
-    }
-
-    function ensureMigrated() {
-        if (!migrated) {
-            const store = getStorage();
-            migrated = (store ? migrate(store) : Promise.resolve(true)).catch(function (e) {
-                migrated = null;
-                throw e;
-            });
-        }
-        return migrated;
-    }
-
-    /** Opens the database, imports legacy records, applies changes closed pages left, and decides the restored link. */
+    /** Opens the database, applies changes closed pages left, and decides the restored link. */
     function start() {
         if (started) return started;
         openChannel();
+        watchScope();
         const restored = candidate;
         const restoredText = lastWritten;
         const op = linkOps;
-        started = ensureMigrated()
-            .then(function () {
-                return replayEntries(null);
-            })
+        started = replayEntries(null)
             .then(function () {
                 if (!restored) return null;
                 return run('readwrite', function (t) {
@@ -1081,6 +1003,79 @@
                 return true;
             });
         return started;
+    }
+
+    /** Compares the scope this page stores under with the scope it binds, once the session read answers. */
+    function watchScope() {
+        const scope = root.prksBrowserScope;
+        if (watchingScope || !scope || typeof scope.resolve !== 'function') return;
+        watchingScope = true;
+        const used = currentScopeKey();
+        Promise.resolve()
+            .then(function () {
+                return scope.resolve();
+            })
+            .then(
+                function (bound) {
+                    const key = bound && typeof bound.key === 'string' ? bound.key : null;
+                    if (key === used) forgetLeftScope();
+                    else if (!used) adoptScope(key);
+                    else if (leaveScope(used)) return;
+                    /* Browser tests wait for it: a page that reloads never sets it. */
+                    root.__prksWorkspaceScopeSettled = true;
+                },
+                function () {}
+            );
+    }
+
+    /** A page that loaded without a scope stores its layouts under the scope it bound. It restored nothing, so it shows no other account's layouts. */
+    function adoptScope(key) {
+        if (!key || scopeKey) return;
+        scopeKey = key;
+        openChannel();
+        replayEntries(null).then(refresh);
+    }
+
+    /**
+     * The page restored the layouts of scope `used`, but another account (or nobody) holds the session. It stops
+     * reading and writing them, and reloads once, so the open tabs and the named list of `used` leave the page.
+     * Returns true when it reloads.
+     */
+    function leaveScope(used) {
+        scopeKey = null;
+        backend = null;
+        link = null;
+        candidate = null;
+        queue = new Map();
+        ownEntries = [];
+        setAside = null;
+        pendingState = null;
+        clearTimer();
+        if (channel) {
+            try {
+                channel.close();
+            } catch (_e) {}
+            channel = null;
+        }
+        cache = [];
+        notifyNamed();
+        try {
+            const session = root.sessionStorage || null;
+            if (!session || session.getItem(LEFT_SCOPE_KEY) === used) return false;
+            session.setItem(LEFT_SCOPE_KEY, used);
+        } catch (_e) {
+            return false;
+        }
+        if (typeof root.prksWorkspaceReloadForTest === 'function') root.prksWorkspaceReloadForTest();
+        else if (root.location && typeof root.location.reload === 'function') root.location.reload();
+        else return false;
+        return true;
+    }
+
+    function forgetLeftScope() {
+        try {
+            if (root.sessionStorage) root.sessionStorage.removeItem(LEFT_SCOPE_KEY);
+        } catch (_e) {}
     }
 
     /** A reload links its workspace only while that workspace holds the restored layout: a reload never links an older one. */
@@ -1106,7 +1101,7 @@
         const store = getStorage();
         if (store) {
             if (loaded) candidate = storedLink(store, lastWritten);
-            else removeKey(store, ACTIVE_KEY);
+            else removeKey(store, scoped(ACTIVE_KEY));
         }
         start();
         return loaded;
@@ -1178,8 +1173,8 @@
         setAside = null;
         clearTimer();
         if (!store) return;
-        removeKey(store, STORAGE_KEY);
-        removeKey(store, ACTIVE_KEY);
+        removeKey(store, scoped(STORAGE_KEY));
+        removeKey(store, scoped(ACTIVE_KEY));
     }
 
     /* ---- Named workspaces ---- */
@@ -1221,7 +1216,7 @@
     }
 
     function ready() {
-        return start().then(ensureMigrated);
+        return start();
     }
 
     /** False while this page's changes to its linked workspace are not decided yet. */
@@ -1276,10 +1271,10 @@
         if (autosave) {
             let stored = null;
             try {
-                stored = store.getItem(STORAGE_KEY);
+                stored = store.getItem(scoped(STORAGE_KEY));
             } catch (_e) {}
             try {
-                if (stored !== text) store.setItem(STORAGE_KEY, text);
+                if (stored !== text) store.setItem(scoped(STORAGE_KEY), text);
                 lastWritten = text;
             } catch (_e) {
                 warnPersist('write_failed');
@@ -1611,9 +1606,9 @@
         PRKS_WORKSPACE_PERSISTENCE_KEY: STORAGE_KEY,
         PRKS_ACTIVE_WORKSPACE_KEY: ACTIVE_KEY,
         PRKS_UNSAVED_WORKSPACE_KEY_PREFIX: UNSAVED_KEY_PREFIX,
-        PRKS_LEGACY_NAMED_WORKSPACE_KEY_PREFIX: LEGACY_NAMED_KEY_PREFIX,
-        PRKS_LEGACY_PENDING_WORKSPACE_KEY_PREFIX: LEGACY_PENDING_KEY_PREFIX,
         PRKS_WORKSPACE_DATABASE_NAME: DB_NAME,
+        PRKS_WORKSPACE_CHANNEL_NAME: CHANNEL_NAME,
+        PRKS_WORKSPACE_LEFT_SCOPE_KEY: LEFT_SCOPE_KEY,
     };
 
     Object.keys(api).forEach(function (k) {

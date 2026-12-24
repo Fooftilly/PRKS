@@ -5,7 +5,7 @@
  * Model-based test of named workspace persistence. Several pages share one browser profile. A random schedule
  * starts operations, runs queued transactions in any order across pages, delivers broadcasts, aborts transactions,
  * fails localStorage writes, closes pages with or without their queued transactions, damages and repairs records,
- * moves the clock and starts on legacy records. Every committed transaction is checked against the rules below,
+ * and moves the clock. Every committed transaction is checked against the rules below,
  * and once the faults stop every page must settle, save and leave.
  *
  * PRKS_MODEL_SEED, PRKS_MODEL_SEQUENCES and PRKS_MODEL_STEPS pick the schedules; PRKS_MODEL_TRACE prints each step.
@@ -19,10 +19,9 @@ require(path.join(rootDir, 'frontend/js/navigation.js'));
 const env = require('./lib/workspace_persistence_env.js');
 
 const model = env.MODEL;
-const AUTOSAVE = 'prks.workspace.v1';
-const UNSAVED = 'prks.workspace.unsaved.v1:';
-const LEGACY = 'prks.workspace.named.v1:';
-const LEGACY_PENDING = 'prks.workspace.pending.v1:';
+const AUTOSAVE = 'prks.workspace.v1:' + env.SCOPE;
+const UNSAVED = 'prks.workspace.unsaved.v1:' + env.SCOPE + ':';
+const ACTIVE = 'prks.workspace.active.v1:' + env.SCOPE;
 
 let passed = 0;
 let failed = 0;
@@ -79,7 +78,6 @@ async function runSequence(seed, steps) {
     const writers = new Map();
     const deleted = new Set();
     const damaged = new Map();
-    const legacyExpect = new Map();
     let titles = 0;
     let events = 0;
     let quiet = false;
@@ -111,9 +109,7 @@ async function runSequence(seed, steps) {
             const ar = parse(a);
             if (!b) {
                 check('a deleted workspace never comes back', !deleted.has(id), id);
-                const expect = legacyExpect.get(id);
-                if (expect !== undefined) check('migration imports the newest legacy layout', expect === (ar ? titleOf(ar) : a.record), id + ' ' + (ar ? titleOf(ar) : '?') + ' != ' + expect);
-                else check('a new workspace is readable', !!ar);
+                check('a new workspace is readable', !!ar);
                 return;
             }
             const br = parse(b);
@@ -344,7 +340,7 @@ async function runSequence(seed, steps) {
             if (kind === 'all') return true;
             if (kind === 'unsaved') return key.indexOf(UNSAVED) === 0;
             if (kind === 'autosave') return key === AUTOSAVE;
-            return key === 'prks.workspace.active.v1';
+            return key === ACTIVE;
         };
         if (p) p.ctx.storage.fail = fail;
         else storage.fail = fail;
@@ -357,30 +353,6 @@ async function runSequence(seed, steps) {
             p.ctx.storage.fail = null;
         });
         db.abort = null;
-    }
-
-    /* ---- Legacy records the first pages migrate ---- */
-    if (chance(0.4)) {
-        const count = 1 + Math.floor(rand() * 3);
-        for (let i = 0; i < count; i++) {
-            const id = 'ws-legacy' + i + 'x';
-            const savedAt = clock.now - 1000 * (i + 1);
-            if (chance(0.2)) {
-                storage.setItem(LEGACY + id, '{broken');
-                legacyExpect.set(id, '{broken');
-                continue;
-            }
-            storage.setItem(LEGACY + id, JSON.stringify({ version: 1, id: id, name: 'Legacy ' + i, savedAt: savedAt, workspace: Object.assign({ version: 1 }, layout('legacy-' + i)) }));
-            let expect = 'legacy-' + i;
-            if (chance(0.5)) {
-                const at = savedAt + (chance(0.5) ? 500 : -500);
-                storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: at, workspace: Object.assign({ version: 1 }, layout('pending-' + i)) }));
-                if (at > savedAt) expect = 'pending-' + i;
-            }
-            legacyExpect.set(id, expect);
-        }
-        if (chance(0.5)) db.abort = (job) => job.mode === 'readwrite' && chance(0.5);
-        if (chance(0.3)) storage.fail = (op) => op === 'remove';
     }
 
     openPage();
@@ -495,10 +467,6 @@ async function runSequence(seed, steps) {
             check('every operation of a live page finishes', op.done, p.name + ' ' + op.label);
         }
     }
-    check('migration leaves no legacy key', storage.length === 0 || Object.keys(storage.data).every((k) => k.indexOf(LEGACY) !== 0 && k.indexOf(LEGACY_PENDING) !== 0));
-    legacyExpect.forEach((_t, id) => {
-        check('a legacy record is imported', db.stores.records.has(id) || deleted.has(id), id);
-    });
     for (const id of ids()) {
         if (!parse(db.stores.records.get(id))) continue;
         const s = track(fresh, 'settle', fresh.ctx.prksSettleNamedWorkspace(id));

@@ -1347,9 +1347,87 @@ async function testBriefDisconnect() {
     }
 }
 
+/** localStorage of one browser profile. */
+function memoryStorage() {
+    const data = Object.create(null);
+    return {
+        data: data,
+        getItem: (k) => (k in data ? data[k] : null),
+        setItem: (k, v) => { data[k] = String(v); },
+        removeItem: (k) => { delete data[k]; },
+    };
+}
+
+async function testMirror() {
+    const last = scopeApi.prksLastConfirmedScopeKey;
+    const logoutOr = (answers) => {
+        const f = sessionFetch(answers);
+        return (url, init) => (url === '/api/logout' ? Promise.resolve(json({ signed_out: true })) : f(url, init));
+    };
+    {
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        record('a browser that never confirmed a session has no scope key', last(storage) === null);
+        const a = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: logoutOr([ok(SESSION_A)]) });
+        await a.resolve();
+        record('a confirmed session copies its scope key', last(storage) === KEY_A, last(storage));
+        const away = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([offline()]) });
+        await away.resolve();
+        record('an unreachable server keeps the copy', last(storage) === KEY_A);
+        await a.signOut();
+        record('a sign-out removes the copied key', last(storage) === null);
+        const b = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([ok(SESSION_B)]) });
+        await b.resolve();
+        const refused = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' })]) });
+        await refused.resolve();
+        record('a refusal removes the copied key', last(storage) === null);
+    }
+    {
+        // A read that began first but answered last never overwrites the newer copy.
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        let release = null;
+        const slow = scopeApi.createPrksBrowserScope({
+            indexedDB: idb,
+            storage: storage,
+            fetchImpl: () => new Promise((resolve) => { release = () => resolve(json(SESSION_A)); }),
+        });
+        const slowRead = slow.resolve();
+        await new Promise((r) => setTimeout(r, 5));
+        const fast = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' })]) });
+        await fast.resolve();
+        release();
+        await slowRead;
+        record('an older answer never brings back the copied key', last(storage) === null, last(storage));
+    }
+    {
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' }), ok(SESSION_B)]) });
+        await page.resolve();
+        await page.confirmSession();
+        record('confirming the session after a sign-in copies the new account\'s key',
+            last(storage) === SESSION_B.instance_id + '.' + SESSION_B.library.id + '.' + SESSION_B.user.id);
+        record('and leaves the page as it bound', page.current() === null);
+    }
+    {
+        const storage = memoryStorage();
+        storage.setItem(scopeApi.PRKS_SCOPE_MIRROR_KEY, JSON.stringify({ key: 'a.b', at: 1 }));
+        record('a malformed copied key names no scope', last(storage) === null);
+        storage.setItem(scopeApi.PRKS_SCOPE_MIRROR_KEY, '{broken');
+        record('a damaged copy names no scope', last(storage) === null);
+        const throwing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+        record('denied storage names no scope', last(throwing) === null);
+        const idb = createFakeIndexedDBFactory();
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: throwing, fetchImpl: sessionFetch([ok(SESSION_A)]) });
+        record('denied storage still binds the session', (await page.resolve()).key === KEY_A);
+    }
+}
+
 async function main() {
     await testResolve();
     await testBoundedRead();
+    await testMirror();
     await testSignOut();
     await testSignIn();
     await testAnnounceAndLifecycle();

@@ -71,6 +71,7 @@ _ENQUEUE_OPEN = """
     }
 """
 
+_TAB_ROUTES = "() => prksWorkspaceSnapshot().tabs.map((tab) => tab.route)"
 _OPS = """
     async () => (await prksSync.store.listOperations()).map((r) => ({
         op_id: r.op_id, operation: r.operation, status: r.status,
@@ -193,6 +194,8 @@ class BrowserScopeTests(unittest.TestCase):
         if before_load:
             before_load(page)
         page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        # A page that restored another account's layout reloads once.
+        page.wait_for_function("() => window.__prksWorkspaceScopeSettled === true")
         page.wait_for_selector(".prks-folder-library")
         return page
 
@@ -288,6 +291,40 @@ class BrowserScopeTests(unittest.TestCase):
         self.sign_in(READER)
         page = self.open_page(before_load=self.hold_sync)
         self.assertEqual([r["op_id"] for r in page.evaluate(_OPS)], [reader_op])
+
+    def test_two_accounts_in_one_browser_never_see_each_others_workspaces(self):
+        assert self.server.library is not None
+        owner_id = self.server.library.accounts[OWNER_LOGIN]
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        page.goto(self.server.origin + "/#/works/" + self.work_id)
+        page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=self.work_id)
+        saved = page.evaluate(
+            "async () => (await prksSaveNamedWorkspace('Owner layout', prksWorkspaceSnapshot())).ok")
+        self.assertTrue(saved)
+        page.evaluate("() => prksFlushWorkspacePersistence()")
+        owner_key = page.evaluate("() => prksLastConfirmedScopeKey()")
+        self.assertTrue(owner_key.endswith("." + owner_id), owner_key)
+        page.close()
+
+        self.sign_in(READER)
+        page = self.open_page()
+        self.assertEqual(page.evaluate(_TAB_ROUTES), ["#/folders"], "the reader must not get the owner's tabs")
+        self.assertEqual(page.evaluate("() => prksListNamedWorkspaces().length"), 0)
+        self.assertIsNotNone(
+            page.evaluate("(key) => localStorage.getItem('prks.workspace.v1:' + key)", owner_key),
+            "the owner's layout must still exist, untouched")
+        page.close()
+
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        self.assertEqual(page.evaluate("() => prksLastConfirmedScopeKey()"), owner_key)
+        wait_for_async(page, "() => prksListNamedWorkspaces().length === 1",
+                       message="the owner's named workspace did not come back")
+        routes = page.evaluate(
+            "async () => (await prksReadNamedWorkspace(prksListNamedWorkspaces()[0].id)).workspace.tabs"
+            ".map((tab) => tab.route)")
+        self.assertIn("#/works/" + self.work_id, routes)
 
     def test_expired_session_mid_queue_holds_then_delivers(self):
         self.sign_in(OWNER_LOGIN)
@@ -1164,7 +1201,7 @@ class BrowserScopePdfCacheTests(unittest.TestCase):
                 })()"""
             )
         page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
-        page.wait_for_function("() => !!window.prksBrowserScope")
+        page.wait_for_function("() => window.__prksWorkspaceScopeSettled === true")
         page.evaluate("() => navigator.serviceWorker.ready.then(() => true)")
         page.wait_for_function("() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)")
         page.evaluate("() => prksBrowserScope.resolve()")

@@ -63,6 +63,14 @@
  * database, so the service worker can read it too (`frontend/sw.source.js` names
  * the same database, stores and keys). The page also tells the worker which
  * scope it is bound to, so the worker serves each page its own PDF cache.
+ *
+ * A copy of the record's scope key is kept in localStorage
+ * (`prksLastConfirmedScopeKey()`), for a store that must be named before the
+ * page's first session read can answer: the workspace layout is restored
+ * while the page loads. It follows every change of the record, ordered by
+ * when its session read began, and holds no key after a refusal or a
+ * sign-out. A page that names a store with it MUST compare the key with the
+ * scope it binds (`resolve()`).
  */
 (function (root) {
     'use strict';
@@ -84,6 +92,7 @@
     const LIFECYCLE_MIN_INTERVAL_MS = 2000;
     const LIFECYCLE_POLL_MS = 60000;
     const CHANNEL_NAME = 'prks-browser-scope';
+    const MIRROR_KEY = 'prks.scope.v1';
     const BIND_MESSAGE = 'prks-scope-bind';
     const UNREACHABLE_STATUSES = [502, 503, 504];
     // Reads in a row that a newer read (in any tab) outranked before the page
@@ -177,6 +186,52 @@
 
     function sameScope(a, b) {
         return !!a && !!b && a.key === b.key;
+    }
+
+    function validKey(value) {
+        if (typeof value !== 'string') return false;
+        const ids = value.split('.');
+        return ids.length === 3 && ids.every(validId);
+    }
+
+    function defaultStorage() {
+        // Reading localStorage throws SecurityError where the browser denies storage; a worker has none.
+        try {
+            return root.localStorage || null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    /** `{ key, at }` of the copied record, or null. */
+    function readMirror(storage) {
+        if (!storage) return null;
+        let value = null;
+        try {
+            value = JSON.parse(storage.getItem(MIRROR_KEY) || 'null');
+        } catch (_e) {
+            return null;
+        }
+        if (!value || typeof value !== 'object' || !(Number(value.at) >= 0)) return null;
+        return { key: validKey(value.key) ? value.key : null, at: Number(value.at) };
+    }
+
+    /** Copies a record change decided by a read begun at `at`; an older read never overwrites a newer copy. */
+    function writeMirror(storage, key, at) {
+        if (!storage) return;
+        const current = readMirror(storage);
+        if (current && current.at > at) return;
+        try {
+            storage.setItem(MIRROR_KEY, JSON.stringify({ key: key, at: at }));
+        } catch (_e) {
+            // Storage refused: the page names no such store until a later copy succeeds.
+        }
+    }
+
+    /** The scope key of the browser's last confirmed session, read synchronously, or null. */
+    function lastConfirmedScopeKey(storage) {
+        const mirror = readMirror(arguments.length ? storage : defaultStorage());
+        return mirror ? mirror.key : null;
     }
 
     function storeName(base, scope) {
@@ -356,6 +411,7 @@
             ? options.indexedDB
             : defaultIndexedDB();
         const pointer = createPointer(idbFactory);
+        const storage = Object.prototype.hasOwnProperty.call(options, 'storage') ? options.storage : defaultStorage();
         const listeners = new Set();
         const sessionTimeoutMs = options.sessionTimeoutMs > 0 ? options.sessionTimeoutMs : SESSION_TIMEOUT_MS;
         const serviceWorker = options.serviceWorker || null;
@@ -476,8 +532,16 @@
             // The record follows the server's answer; a failed write only costs
             // an offline reload, never a wrong scope.
             const written = function () { return 'written'; };
-            if (answer.kind === 'session') return pointer.write(answer.scope, startedAt, answer.epoch).catch(written);
-            if (answer.kind === 'none') return pointer.forget(startedAt).catch(written);
+            const copied = function (key) {
+                return function (outcome) {
+                    if (outcome === 'written') writeMirror(storage, key, startedAt);
+                    return outcome;
+                };
+            };
+            if (answer.kind === 'session') {
+                return pointer.write(answer.scope, startedAt, answer.epoch).catch(written).then(copied(answer.scope.key));
+            }
+            if (answer.kind === 'none') return pointer.forget(startedAt).catch(written).then(copied(null));
             return Promise.resolve('written');
         }
 
@@ -594,7 +658,9 @@
                     if (!scope) return;
                     // Stamped after the server ended the session: any read that
                     // began before this moment cannot restore the scope.
-                    return pointer.markLoggedOut(scope, now()).catch(function () {}).then(function () {
+                    const at = now();
+                    return pointer.markLoggedOut(scope, at).catch(function () {}).then(function () {
+                        writeMirror(storage, null, at);
                         if (channel) {
                             try { channel.postMessage({ type: 'logged_out', key: scope.key }); } catch (_e) { /* best effort */ }
                         }
@@ -688,9 +754,19 @@
             });
         }
 
+        /**
+         * One session read, recorded, for a page about to reload after a
+         * sign-in: the reload then names its stores for the account that
+         * signed in (`prksLastConfirmedScopeKey()`). Never rejects.
+         */
+        function confirmSession() {
+            return readSession().then(function () {}, function () {});
+        }
+
         return {
             resolve: resolve,
             verify: verify,
+            confirmSession: confirmSession,
             signIn: signIn,
             signOut: signOut,
             /** True once `resolve()` found nobody signed in (its session read answered 401). */
@@ -747,6 +823,8 @@
     const api = {
         createPrksBrowserScope: createPrksBrowserScope,
         prksWatchBrowserScopeLifecycle: watchLifecycle,
+        prksLastConfirmedScopeKey: lastConfirmedScopeKey,
+        PRKS_SCOPE_MIRROR_KEY: MIRROR_KEY,
         PRKS_SCOPE_BIND_MESSAGE: BIND_MESSAGE,
         PRKS_SCOPE_CLIENTS_STORE: CLIENTS_STORE,
         PRKS_SCOPE_LOGOUT_KEY: LOGOUT_KEY,

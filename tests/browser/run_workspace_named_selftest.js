@@ -11,11 +11,9 @@ require(path.join(rootDir, 'frontend/js/workspace-tree.js'));
 const { createPrksWorkspaceTabs } = require(path.join(rootDir, 'frontend/js/workspace-tabs.js'));
 const env = require('./lib/workspace_persistence_env.js');
 
-const AUTOSAVE = 'prks.workspace.v1';
-const ACTIVE = 'prks.workspace.active.v1';
-const UNSAVED = 'prks.workspace.unsaved.v1:';
-const LEGACY = 'prks.workspace.named.v1:';
-const LEGACY_PENDING = 'prks.workspace.pending.v1:';
+const AUTOSAVE = 'prks.workspace.v1:' + env.SCOPE;
+const ACTIVE = 'prks.workspace.active.v1:' + env.SCOPE;
+const UNSAVED = 'prks.workspace.unsaved.v1:' + env.SCOPE + ':';
 
 let passed = 0;
 let failed = 0;
@@ -53,20 +51,27 @@ function storedLayout(title) {
 /** One browser profile: shared localStorage, database and broadcast bus. */
 function profile() {
     const w = { storage: env.createStorage(), db: env.createDatabase(), bus: env.createBus(), changes: [] };
+    w.dbs = new Map([['prks-workspaces-v1:' + env.SCOPE, w.db]]);
+    w.databases = function (name) {
+        if (!w.dbs.has(name)) w.dbs.set(name, env.createDatabase());
+        return w.dbs.get(name);
+    };
     w.open = async function (title, options) {
         const listeners = {};
         const page = env.loadPage({
             storage: w.storage,
             db: w.db,
+            databases: w.databases,
             bus: w.bus,
+            scope: options && Object.prototype.hasOwnProperty.call(options, 'scope') ? options.scope : undefined,
             snapshot: (ctx) => ctx.live,
             now: w.now || undefined,
             trace: (ctx, event) => w.changes.push(Object.assign({ ctx: ctx }, event)),
-            globals: {
+            globals: Object.assign({
                 addEventListener: function (type, fn) {
                     listeners[type] = fn;
                 },
-            },
+            }, (options && options.globals) || {}),
         });
         page.listeners = listeners;
         page.restored = page.prksLoadWorkspaceSnapshot();
@@ -1050,147 +1055,103 @@ async function damage() {
     assertEq('a reload does not link a damaged record', C.prksActiveNamedWorkspaceId(), null);
 }
 
-async function migration() {
-    const id = 'ws-legacy01';
-    function legacy(w, title, savedAt, extra) {
-        w.storage.setItem(LEGACY + id, JSON.stringify(Object.assign({ version: 1, id: id, name: 'Legacy', savedAt: savedAt, workspace: storedLayout(title) }, extra || {})));
+/** A session read that answers `key` (null: nobody signed in) once `answer()` is called. */
+function sessionRead() {
+    let answer = null;
+    const scope = {
+        resolve: () => new Promise((resolve) => {
+            answer = (key) => resolve(key ? { key: key } : null);
+        }),
+    };
+    return { scope: scope, answer: (key) => answer(key) };
+}
+
+/** sessionStorage of one tab. */
+function tabStorage() {
+    const data = Object.create(null);
+    return {
+        data: data,
+        getItem: (k) => (k in data ? data[k] : null),
+        setItem: (k, v) => { data[k] = String(v); },
+        removeItem: (k) => { delete data[k]; },
+    };
+}
+
+/** Layouts belong to the browser scope they were stored under. */
+async function scopes() {
+    const OTHER = 'IN-test.LIB-test.U-other';
+    {
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        const id = await saved(A, 'Thesis', 'a1');
+        const B = await w.open(null, { scope: OTHER });
+        assertEq('another account restores no layout', B.restored, null);
+        assertEq('another account lists no named workspace', B.prksListNamedWorkspaces().length, 0);
+        assertEq('another account cannot read a named workspace', await B.prksReadNamedWorkspace(id), null);
+        await edit(B, 'b1');
+        assertEq('its edit goes under its own key', JSON.parse(w.storage.getItem('prks.workspace.v1:' + OTHER)).tabs[0].title, 'b1');
+        assertEq('and leaves the other account\'s autosave alone', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+        assertEq('a page of the first account still restores its layout', (await w.open()).restored.tabs[0].title, 'a1');
     }
-    /** The autosave with a legacy link that vouches for it. */
-    function hint(w, title, at, archives) {
-        const text = JSON.stringify(storedLayout(title));
-        w.storage.setItem(AUTOSAVE, text);
-        let hash = 0x811c9dc5;
-        for (let i = 0; i < text.length; i++) {
-            hash ^= text.charCodeAt(i);
-            hash = Math.imul(hash, 0x01000193);
+    {
+        const w = profile();
+        const A = await w.open('a0');
+        await saved(A, 'Thesis', 'a1');
+        const before = Object.keys(w.storage.data).length;
+        const N = await w.open(null, { scope: null });
+        assertEq('a page without a scope restores no layout', N.restored, null);
+        assertEq('it lists no named workspace', N.prksListNamedWorkspaces().length, 0);
+        await edit(N, 'n1');
+        assertEq('it stores nothing', Object.keys(w.storage.data).length, before);
+        const result = await N.prksSaveNamedWorkspace('Mine', layout('n1'));
+        assertEq('it cannot save a named workspace', result.ok, false);
+    }
+    {
+        const w = profile();
+        const A = await w.open('a0');
+        await saved(A, 'Thesis', 'a1');
+        const read = sessionRead();
+        const N = await w.open(null, { scope: null, globals: { prksBrowserScope: read.scope } });
+        assertEq('before its session read answers, nothing is listed', N.prksListNamedWorkspaces().length, 0);
+        read.answer(env.SCOPE);
+        await env.settle();
+        assertEq('a page that binds a scope lists that scope\'s workspaces', N.prksListNamedWorkspaces().length, 1);
+        await edit(N, 'n1');
+        assertEq('and stores its layout under that scope', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'n1');
+    }
+    {
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        await saved(A, 'Thesis', 'a1');
+        const tab = tabStorage();
+        let reloads = 0;
+        async function openAs(key) {
+            const read = sessionRead();
+            const page = await w.open(null, { globals: { prksBrowserScope: read.scope, sessionStorage: tab, prksWorkspaceReloadForTest: () => { reloads += 1; } } });
+            read.answer(key);
+            await env.settle();
+            return page;
         }
-        const link = { id: id, layout: text.length + ':' + (hash >>> 0).toString(16), at: at };
-        if (archives !== undefined) link.archives = archives;
-        w.storage.setItem(ACTIVE, JSON.stringify(link));
-    }
-    {
-        const w = profile();
-        legacy(w, 'old', 1000);
-        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('pending') }));
-        const P = await w.open();
-        assertEq('migration imports a legacy record', P.prksListNamedWorkspaces().map((s) => s.name).join(','), 'Legacy');
-        assertEq('migration folds in a newer pending layout', w.title(id), 'pending');
-        assertEq('migration removes the legacy keys', Object.keys(w.storage.data).filter((k) => k.indexOf(LEGACY) === 0 || k.indexOf(LEGACY_PENDING) === 0).length, 0);
-    }
-    {
-        const w = profile();
-        legacy(w, 'newer', 3000);
-        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('older') }));
-        await w.open();
-        assertEq('migration ignores an older pending layout', w.title(id), 'newer');
-    }
-    {
-        const w = profile();
-        legacy(w, 'old', 1000);
-        hint(w, 'hinted', 2000);
-        const P = await w.open();
-        assertEq('migration folds in the layout the legacy link vouched for', w.title(id), 'hinted');
-        assertEq('the reload links the migrated workspace', P.prksActiveNamedWorkspaceId(), id);
-    }
-    {
-        const w = profile();
-        legacy(w, 'old', 1000);
-        let aborts = 1;
-        w.db.abort = (job) => job.mode === 'readwrite' && aborts-- > 0;
-        const P = await w.open();
-        assertEq('a failed import lists nothing', P.prksListNamedWorkspaces().length, 0);
-        assert('a failed import keeps the legacy record', w.storage.getItem(LEGACY + id) !== null);
-        const again = await P.prksSaveNamedWorkspace('New', layout('n'));
-        assert('the next write retries the import first', again.ok && w.title(id) === 'old');
-        assertEq('the legacy keys go once the import committed', w.storage.getItem(LEGACY + id), null);
-    }
-    {
-        const w = profile();
-        legacy(w, 'old', 1000);
-        w.db.unavailable = true;
-        const P = await w.open();
-        assertEq('an unavailable database refuses saves', (await P.prksSaveNamedWorkspace('New', layout('n'))).error, 'unavailable');
-        assert('an unavailable database keeps the legacy record', w.storage.getItem(LEGACY + id) !== null);
-        w.db.unavailable = false;
-    }
-    {
-        const w = profile();
-        legacy(w, 'old', 1000);
-        const kept = { id: id, record: { version: 1, id: id, name: 'Kept', savedAt: 5000, workspace: storedLayout('kept') }, writer: { page: 'pX', seq: 4 }, rev: 3 };
-        w.db.stores.records.set(id, kept);
-        await w.open();
-        assertEq('migration never replaces a record already imported', w.title(id), 'kept');
-        assertEq('it still removes the legacy keys', w.storage.getItem(LEGACY + id), null);
-    }
-    {
-        const w = profile();
-        w.storage.setItem(LEGACY + id, '{broken');
-        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('owed') }));
-        const P = await w.open();
-        assertEq('a damaged legacy record is imported as it is', w.row(id).record, '{broken');
-        assertEq('it is not listed', P.prksListNamedWorkspaces().length, 0);
-        assertEq('its pending layout becomes its obligation', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'owed');
-    }
-    {
-        const w = profile();
-        legacy(w, 'aaa', 2000);
-        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('zzz') }));
-        await w.open();
-        assertEq('on equal times migration takes the greater layout shape', w.title(id), 'zzz');
-    }
-    {
-        const w = profile();
-        legacy(w, 'zzz', 2000);
-        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('aaa') }));
-        await w.open();
-        assertEq('on equal times migration keeps a record of the greater shape', w.title(id), 'zzz');
-    }
-    {
-        const w = profile();
-        w.storage.setItem(LEGACY + id, '{broken');
-        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 1, at: 1000, workspace: storedLayout('later-archive') }));
-        hint(w, 'earlier-archive', 3000, 0);
-        await w.open();
-        assertEq('for a damaged legacy record the later archive count wins over the later time', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'later-archive');
-        assertEq('the obligation keeps that archive count', w.db.stores.obligations.get(id).archives, 1);
-    }
-    {
-        const w = profile();
-        w.storage.setItem(LEGACY + id, '{broken');
-        w.storage.setItem(LEGACY_PENDING + id, JSON.stringify({ version: 1, id: id, archives: 0, at: 2000, workspace: storedLayout('aaa') }));
-        hint(w, 'zzz', 2000, 0);
-        await w.open();
-        assertEq('for a damaged legacy record equal times take the greater layout shape', w.db.stores.obligations.get(id).workspace.tabs[0].title, 'zzz');
-    }
-    {
-        /* Two pages start on one profile: the import runs once per id and both list it. */
-        const w = profile();
-        legacy(w, 'old', 1000);
-        const P = await w.open();
-        const Q = await w.open();
-        assertEq('a second start imports nothing again', w.db.stores.records.size, 1);
-        assertEq('both pages list the import', P.prksListNamedWorkspaces().length + Q.prksListNamedWorkspaces().length, 2);
-    }
-    {
-        const w = profile();
-        legacy(w, 'old', 1000);
-        const P = await w.open(null, { pending: true });
-        P.storage.fail = (o, k) => o === 'remove' && k.indexOf(LEGACY) === 0;
-        await P.prksWorkspacePersistenceReady();
-        P.storage.fail = null;
-        assert('a failed key removal leaves the legacy record', w.storage.getItem(LEGACY + id) !== null);
-        assert('delete the imported workspace', (await P.prksDeleteNamedWorkspace(id)).ok);
-        await w.open();
-        assertEq('a legacy key left behind never brings back a deleted workspace', w.row(id), undefined);
-        assertEq('the next start removes it', w.storage.getItem(LEGACY + id), null);
-    }
-    {
-        const w = profile();
-        legacy(w, 'old', 1000);
-        const removed = [];
-        w.db.onCommit = () => removed.push(w.storage.getItem(LEGACY + id) !== null);
-        await w.open();
-        assertEq('the legacy keys stay until the import committed', removed[0], true);
+        const P = await openAs(OTHER);
+        assertEq('a page that restored another account\'s layout reloads', reloads, 1);
+        assertEq('its named list empties at once', P.prksListNamedWorkspaces().length, 0);
+        P.live = layout('p1');
+        P.prksScheduleWorkspacePersistence(P.live);
+        await P.prksFlushWorkspacePersistence();
+        assertEq('it writes no more under that account', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+        const keys = Object.keys(w.storage.data).length;
+        const Q = await openAs(OTHER);
+        assertEq('a second mismatch in the tab does not reload again', reloads, 1);
+        await edit(Q, 'q1');
+        assertEq('that page stores its layout under neither account', Object.keys(w.storage.data).length, keys);
+        assertEq('it still tells tests the scope check is over', Q.__prksWorkspaceScopeSettled, true);
+        assertEq('a page that reloads does not', P.__prksWorkspaceScopeSettled, undefined);
+        await openAs(env.SCOPE);
+        assertEq('a page that binds its own scope forgets the reload', tab.getItem('prks.workspace.leftScope.v1'), null);
+        await openAs(OTHER);
+        assertEq('so a later mismatch reloads again', reloads, 2);
     }
 }
 
@@ -1335,7 +1296,7 @@ async function run() {
     await olderModel();
     await olderReader();
     await damage();
-    await migration();
+    await scopes();
     await carriedRules();
     if (failed) {
         console.log(failed + ' failed, ' + passed + ' passed');
