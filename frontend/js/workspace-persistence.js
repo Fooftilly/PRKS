@@ -1166,11 +1166,16 @@
         if (scopeDropped) return false;
         const copy = confirmedCopy();
         const shown = markShown(key);
-        /* Without the note a shared device restores nothing after the reload either, so it does not reload. */
-        const restores = copy && copy.key === key && !leftCopy(copy) && (copy.trusted === true || shown);
-        if (restores && hasAutosave(key) && reload()) {
-            dropScope();
-            return true;
+        if (copy && copy.key === key && !leftCopy(copy) && hasAutosave(key)) {
+            if ((copy.trusted === true || shown) && reload()) {
+                dropScope();
+                return true;
+            }
+            /* A shared device without the note restores nothing after a reload either: keep the saved layout unused. */
+            if (copy.trusted !== true && !shown) {
+                dropScope();
+                return false;
+            }
         }
         scopeKey = key;
         forgetLeftScope();
@@ -1203,8 +1208,10 @@
         const left = scopeCopy && scopeCopy.key === used ? scopeCopy : null;
         dropScope();
         try {
-            root.sessionStorage.setItem(LEFT_SCOPE_KEY, JSON.stringify({ key: used, at: left ? left.at : null }));
             root.sessionStorage.removeItem(SHOWN_SCOPE_KEY);
+        } catch (_e) {}
+        try {
+            root.sessionStorage.setItem(LEFT_SCOPE_KEY, JSON.stringify({ key: used, at: left ? left.at : null }));
         } catch (_e) {
             return false;
         }

@@ -166,7 +166,8 @@ The coordinator names no family: adding one is a registration.
   the last confirmed scope carries the device choice: on a shared device a
   page restores that account's layout only in a tab whose session read
   confirmed the account (sessionStorage), and an offline start in a new tab
-  shows none. An offline start in such a tab shows the saved tabs until its
+  shows none. A tab the browser restores after a restart, or a duplicated
+  tab, keeps that note. An offline start in such a tab shows the saved tabs until its
   session read fails, then reloads without them (a residual of exception E3
   in `docs/asvs-verification.md`). A start that finds nobody signed in
   removes every shared account's caches and layouts, never its queue or

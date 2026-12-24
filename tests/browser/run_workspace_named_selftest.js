@@ -1218,8 +1218,18 @@ async function scopes() {
         assertEq('and leaves it when nobody is signed in', reloads, 2);
         assertEq('which forgets that the tab confirmed the account', tab.getItem('prks.workspace.shownScope.v1'), null);
         const refused = { getItem: () => null, setItem: () => { throw new Error('denied'); }, removeItem: () => {} };
-        await openShared(env.SCOPE, refused);
+        const unnoted = await openShared(env.SCOPE, refused);
         assertEq('a tab that cannot note the account does not reload, since the reload could not restore it', reloads, 2);
+        unnoted.page.live = layout('default');
+        unnoted.page.prksScheduleWorkspacePersistence(unnoted.page.live);
+        await unnoted.page.prksFlushWorkspacePersistence();
+        assertEq('and its default layout never replaces the saved one', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+        const noLeft = tabStorage();
+        noLeft.setItem('prks.workspace.shownScope.v1', JSON.stringify({ key: env.SCOPE }));
+        const setNote = noLeft.setItem;
+        noLeft.setItem = (k, v) => { if (k === 'prks.workspace.leftScope.v1') throw new Error('denied'); setNote(k, v); };
+        await openShared(null, noLeft);
+        assertEq('a tab that cannot note the account it left still forgets that it confirmed it', noLeft.getItem('prks.workspace.shownScope.v1'), null);
     }
     {
         // The copy was cleared (one failed session read); the next read confirms the account after the start.

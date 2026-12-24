@@ -1742,6 +1742,22 @@ async function testMirror() {
         await held.resolve();
         record('a held shared choice takes it back at the next confirmed start', copy(storage).trusted === false);
         await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        await pageOf([offline()]).confirmSession({ trusted: false, signedIn: {} });
+        record('a shared sign-in that names no account takes it back at once', copy(storage).trusted === false);
+        await pageOf([offline()]).confirmSession({ trusted: true, signedIn: {} });
+        record('a trusted sign-in that names no account copies nothing trusted', copy(storage).trusted === false);
+        const denied = { open: () => { throw new Error('denied'); } };
+        await scopeApi.createPrksBrowserScope({ indexedDB: denied, storage: storage, fetchImpl: sessionFetch([ok(SESSION_A)]) })
+            .confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        record('a trusted choice that was not recorded copies nothing trusted', copy(storage).trusted === false);
+        const trustedIdb = createFakeIndexedDBFactory();
+        const trustedStorage = memoryStorage();
+        const trustedPage = (answers) => scopeApi.createPrksBrowserScope({ indexedDB: trustedIdb, storage: trustedStorage, fetchImpl: sessionFetch(answers) });
+        await trustedPage([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        trustedStorage.setItem(scopeApi.PRKS_SCOPE_MIRROR_KEY, JSON.stringify({ key: KEY_A, at: copy(trustedStorage).at }));
+        await trustedPage([offline()]).resolve();
+        record('an offline start of a trusted device copies its choice', copy(trustedStorage).trusted === true);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
         await pageOf([ok(SESSION_B)]).resolve();
         record('another account starts as not trusted', copy(storage).key !== KEY_A && copy(storage).trusted === false);
         const owner = Object.assign({}, SESSION_A, { auth_mode: 'loopback-owner' });

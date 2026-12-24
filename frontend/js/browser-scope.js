@@ -85,8 +85,9 @@
  * when its session read began, and holds no key after a refusal or a
  * sign-out. A page that names a store with it MUST compare the key with the
  * scope it binds (`resolve()`). The copy also says whether that account's
- * device choice is trusted (`trusted`, false until a page of this load
- * learns it), so a shared device restores nothing before its session read.
+ * device choice is trusted (`trusted`; false for an account the copy names
+ * newly until a page learns the choice), so a shared device restores nothing
+ * before its session read.
  */
 (function (root) {
     'use strict';
@@ -243,7 +244,7 @@
         if (!storage) return;
         const current = readMirror(storage);
         if (current && current.at > at) return;
-        // The same account keeps its device choice until the page that bound it copies the choice again.
+        // The same account keeps its copied device choice; a page that learns a newer choice copies it.
         const trusted = !!key && !!current && current.key === key && current.trusted;
         try {
             storage.setItem(MIRROR_KEY, JSON.stringify(trusted ? { key: key, at: at, trusted: true } : { key: key, at: at }));
@@ -830,6 +831,7 @@
                     return pointer.read().then(function (found) {
                         if (!found) return null;
                         return pointer.trusted(found.scope.key).then(function (trusted) {
+                            if (trusted) writeMirrorTrust(storage, found.scope.key, true);
                             return trusted ? Object.assign({ trusted: true }, found) : null;
                         });
                     }).catch(function () { return null; });
@@ -1090,10 +1092,14 @@
             const signedIn = answer && typeof answer === 'object' ? scopeFromSession(answer.session) : null;
             const recorded = signedIn ? pointer.setDevice(signedIn.key, trusted)
                 : trusted ? Promise.resolve() : pointer.holdShared();
-            return recorded.catch(function () {}).then(function () { return readSession(); })
-                .then(function () {
-                    if (signedIn) writeMirrorTrust(storage, signedIn.key, trusted);
-                }, function () {});
+            // A shared choice, or one that was not recorded, makes the copy shared whichever account it names.
+            const copyChoice = function (saved) {
+                const named = signedIn ? signedIn.key : (readMirror(storage) || {}).key;
+                if (named) writeMirrorTrust(storage, named, !!signedIn && trusted && saved);
+            };
+            return recorded.then(function () { return true; }, function () { return false; }).then(function (saved) {
+                return readSession().then(function () { copyChoice(saved); }, function () { copyChoice(saved); });
+            }).then(function () {}, function () {});
         }
 
         return {
