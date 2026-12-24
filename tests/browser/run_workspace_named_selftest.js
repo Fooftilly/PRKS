@@ -1249,6 +1249,39 @@ async function scopes() {
         assertEq('without sessionStorage a page restores no layout', nothing.restored, null);
     }
     {
+        // Without sessionStorage no reload can restore the saved layout, so the page must not replace it.
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        const read = sessionRead();
+        let reloads = 0;
+        const N = await w.open(null, { pending: true, globals: { prksBrowserScope: read.scope, sessionStorage: null, prksWorkspaceReloadForTest: () => { reloads += 1; } } });
+        read.answer(env.SCOPE);
+        await env.settle();
+        assertEq('a page without sessionStorage does not reload', reloads, 0);
+        N.live = layout('default');
+        N.prksScheduleWorkspacePersistence(N.live);
+        await N.prksFlushWorkspacePersistence();
+        assertEq('so the saved layout survives', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+    }
+    {
+        // A copy that names another account (its record write failed) gives no restore either.
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        const read = sessionRead();
+        let reloads = 0;
+        const N = await w.open(null, { scope: null, pending: true, globals: { prksBrowserScope: read.scope, prksWorkspaceReloadForTest: () => { reloads += 1; } } });
+        N.prksLastConfirmedScope = () => ({ key: OTHER, at: 2 });
+        read.answer(env.SCOPE);
+        await env.settle();
+        assertEq('a stale copy gives no reload', reloads, 0);
+        N.live = layout('default');
+        N.prksScheduleWorkspacePersistence(N.live);
+        await N.prksFlushWorkspacePersistence();
+        assertEq('so the saved layout survives a stale copy', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+    }
+    {
         const w = profile();
         const read = sessionRead();
         const A = await w.open('a0', { pending: true, globals: { prksBrowserScope: read.scope } });
