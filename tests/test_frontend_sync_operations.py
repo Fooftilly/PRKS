@@ -22,6 +22,20 @@ QUEUE_READERS = [
     "frontend-app/src/features/refused-changes/RefusedChangesNotice.vue",
     "frontend/js/components/works-pdf.js",
 ]
+# Actions that do not go through the queue, such as tag aliases, bulk organize, publishers, saved views and new files.
+NEED_A_CONNECTION = [
+    "frontend-app/src/features/create-forms/NewFileForm.vue",
+    "frontend-app/src/features/create-forms/new-file/runtime.ts",
+    "frontend-app/src/features/publishers/intents.ts",
+    "frontend-app/src/features/saved-views/SavedViewForm.vue",
+    "frontend-app/src/features/saved-views/records.ts",
+    "frontend/js/api.js",
+    "frontend/js/components/people.js",
+    "frontend/js/components/tags.js",
+    "frontend/js/components/works-pdf.js",
+    "frontend/js/offline-runtime.js",
+    "frontend/js/ui.js",
+]
 # A constant or a result code, the first word of a rule's (code, message, status), and of a raised domain error.
 CODE = re.compile(r'"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"|\("([a-z_]+)",\s*f?"[^"]+",\s*[45]\d\d\)|Error\("([a-z_]+)",')
 # The Research Project operations answer the first two as ENTITY_NOT_FOUND, and the page never builds the rest.
@@ -32,6 +46,10 @@ def page_sources() -> list[Path]:
     """The scripts of the page, without the tests and the types generated from the API."""
     return [path for root in (FRONTEND, ROOT / "frontend-app" / "src") for path in sorted(root.rglob("*"))
             if path.suffix in {".js", ".ts", ".vue"} and ".test." not in path.name and "generated" not in path.parts]
+
+
+def files_with(name: str) -> list[str]:
+    return sorted(path.relative_to(ROOT).as_posix() for path in page_sources() if name in path.read_text(encoding="utf-8"))
 
 
 def refusal_codes(package: Path) -> list[str]:
@@ -99,9 +117,15 @@ class SyncOperationTests(unittest.TestCase):
         self.assertEqual(sorted(readers), QUEUE_READERS)
 
     def test_only_the_coordinator_sends_operations(self) -> None:
-        senders = [path.relative_to(ROOT).as_posix() for path in page_sources()
-                   if "/api/sync/operations" in path.read_text(encoding="utf-8")]
-        self.assertEqual(senders, ["frontend/js/sync-runtime.js"])
+        self.assertEqual(files_with("/api/sync/operations"), ["frontend/js/sync-runtime.js"])
+
+    def test_only_the_store_queues_an_operation(self) -> None:
+        """Its writer for each family joins, cancels and orders the changes. A bare enqueue leaves two for one value."""
+        self.assertEqual(files_with("enqueueOperation"), ["frontend/js/local-store.js"])
+
+    def test_no_new_action_needs_a_connection(self) -> None:
+        """A change that goes through the queue works offline, so it never asks for a connection."""
+        self.assertEqual(files_with("prksOfflineGuardMutation"), NEED_A_CONNECTION)
 
 
 if __name__ == "__main__":

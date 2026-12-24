@@ -17,7 +17,7 @@
     'use strict';
 
     /* Mirrors `backend/domain/people/role_rules.ROLE_TYPES`. Pinned by
-     * tests/test_frontend_work_role_sync.py. */
+     * tests/test_frontend_sync_records.py. */
     const ROLE_TYPES = Object.freeze(['Author', 'Editor', 'Reviewer', 'Mentioned',
         'Translator', 'Introduction', 'Foreword', 'Afterword']);
     const ROLE_TYPE_SET = new Set(ROLE_TYPES);

@@ -204,6 +204,33 @@ async function aPendingMergeHidesTheSourceAndBlocksAttachment() {
     await assert.rejects(
         () => store.coalesceWorkTag("W-1", "T-1", true, false, 0, { id: "T-1", name: "X" }),
         e => e.prksLocalStoreCode === "entity_merged");
+    await assert.rejects(() => store.mergeTag("T-3", "T-1"), e => e.prksLocalStoreCode === "entity_merged",
+        "a Tag that is going away takes no other in");
+    assert.deepEqual(globalThis.prksEffectiveTagChips([{ id: "T-1", name: "Source" }, { id: "T-2", name: "Target" }], ops)
+        .map(t => t.id), ["T-2"], "the chip goes with it");
+}
+
+async function thePickerOffersTheEffectiveCatalogue() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    const { entity_id: created } = await store.createTag({ name: "New" }, []);
+    await store.deleteTag("T-1");
+    globalThis.prksOfflineReadList = async () => ({ source: "cache", value: [
+        { id: "T-1", name: "Doomed", color: "#6d6cf7", aliases: [] }, { id: "T-2", name: "Kept", color: "#6d6cf7", aliases: [] }] });
+    assert.deepEqual((await globalThis.prksReadTagsIndex()).value.map(t => t.id).sort(), [created, "T-2"].sort());
+    delete globalThis.prksOfflineReadList;
+    delete globalThis.prksSync;
+}
+
+/* No request function exists here, so a merge that sends fails. */
+async function theMergeWrapperQueuesTheMerge() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    require("./lib/top_level_function.js").loadFrontendFunctions("js/api.js", ["mergeTags"]);
+    assert.deepEqual(await globalThis.mergeTags("T-1", "T-2"), { status: "queued" });
+    assert.deepEqual((await store.listOperations()).map(op => [op.operation, op.entity_id, op.payload.target_tag_id]),
+        [["MERGE_TAG", "T-1", "T-2"]]);
+    delete globalThis.prksSync;
 }
 
 async function aRefusedCreationTakesItsAttachmentsDownVisibly() {
@@ -535,6 +562,8 @@ async function main() {
     await aPendingDeletionHidesTheTagEverywhere();
     await mergeRefusesWhileTheSourceIsStillNamed();
     await aPendingMergeHidesTheSourceAndBlocksAttachment();
+    await thePickerOffersTheEffectiveCatalogue();
+    await theMergeWrapperQueuesTheMerge();
     await aRefusedCreationTakesItsAttachmentsDownVisibly();
     await anUnreadableQueueIsNotTakenAsTheTagHavingArrived();
     console.log("All " + checks + " tag vocabulary checks passed");

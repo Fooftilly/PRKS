@@ -7,6 +7,7 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
+const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 
 const ROOT = path.join(__dirname, '../..');
 const JS = path.join(ROOT, 'frontend/js');
@@ -92,22 +93,24 @@ globalThis.prksOfflineRuntimeState = () => 'online';
 globalThis.prksOfflineRuntimeSubscribe = observe => { observe(); return () => {}; };
 globalThis.prksRequest = async () => ({ ok: false, status: 400, json: async () => ({ code: 'INVALID_ENVELOPE' }) });
 
+const createStore = createPrksLocalStore;
+globalThis.createPrksLocalStore = () => createStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory() });
+function recordAnswers() {
+    for (const name of Object.keys(globalThis).filter(key => /^prks\w+SyncHandler$/.test(key))) {
+        const handler = globalThis[name];
+        const isResult = handler.isResult;
+        globalThis[name] = Object.assign({}, handler, { isResult(data, op) {
+            answers.set(op.operation, answer => isResult.call(handler, answer, op) && handler.terminal(answer, op));
+            return isResult.call(handler, data, op);
+        } });
+    }
+}
+// In the order of the page: the runtime knows only the handlers that are there when it loads.
 const page = fs.readFileSync(path.join(ROOT, 'frontend/index.html'), 'utf8');
-for (const [, name] of page.matchAll(/src="\/js\/((?:i18n|local-store|python-text|sync-reconcile|[\w-]+-state)\.js)"/g)) {
+for (const [, name] of page.matchAll(/src="\/js\/((?:i18n|local-store|python-text|sync-[\w-]+|[\w-]+-state)\.js)"/g)) {
+    if (name === 'sync-runtime.js') recordAnswers();
     require(path.join(JS, name));
 }
-const createStore = globalThis.createPrksLocalStore;
-globalThis.createPrksLocalStore = () => createStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory() });
-for (const name of Object.keys(globalThis).filter(key => /^prks\w+SyncHandler$/.test(key))) {
-    const handler = globalThis[name];
-    const isResult = handler.isResult;
-    globalThis[name] = Object.assign({}, handler, { isResult(data, op) {
-        answers.set(op.operation, answer => isResult.call(handler, answer, op) && handler.terminal(answer, op));
-        return isResult.call(handler, data, op);
-    } });
-}
-require(path.join(JS, 'sync-runtime.js'));
-require(path.join(JS, 'sync-diagnostics.js'));
 
 // These codes say what the server holds instead. Every other code is a case of its own.
 const DISAGREES = /REVISION|ANNOTATION_EXISTS/;

@@ -788,7 +788,19 @@ function personDetailUsesGuardedOfflineRead() {
         'People index remains server-first and warms the offline catalogue');
 }
 
+/* The page patches its copy with the text it sent. Without `value_omitted`
+ * the answer may hold other text, so it is not an acknowledgement of this one. */
+function anAcknowledgementSaysItLeftTheValueOut() {
+    const op = { entity_id: 'P-1', payload: { field: 'about', value: 'x' } };
+    const answer = { code: 'ACKNOWLEDGED', person_id: 'P-1', field: 'about', changed: true,
+        server_revision: 4, value_omitted: true };
+    const { isResult } = globalThis.prksPersonMetadataSyncHandler;
+    assert.equal(isResult(answer, op), true);
+    assert.equal(isResult(Object.assign({}, answer, { value_omitted: false }), op), false);
+}
+
 async function main() {
+    anAcknowledgementSaysItLeftTheValueOut();
     personDetailUsesGuardedOfflineRead();
     await fieldsAreIndependent();
     await repeatedEditsCoalesce();
