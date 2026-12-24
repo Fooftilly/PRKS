@@ -567,10 +567,11 @@ async function aReadJoinedToARefreshDuringItsDropIsCached() {
     const { loadFrontendFunctions } = require('./lib/top_level_function.js');
     const path = '/api/works/' + WORK;
     const held = [];
+    let body = workBody('B', 2);
     const coordinator = coordinatorApi.createPrksRequestCoordinator({ origin: 'http://127.0.0.1',
         sleep: async () => {}, random: () => 0.5, setTimeout: () => 0, clearTimeout: () => {},
         fetchImpl: () => new Promise(resolve => {
-            held.push(() => resolve(new Response(JSON.stringify(workBody('B', 2)),
+            held.push(() => resolve(new Response(JSON.stringify(body),
                 { status: 200, headers: { 'Content-Type': 'application/json' } })));
         }) });
     const world = await browser();
@@ -609,6 +610,16 @@ async function aReadJoinedToARefreshDuringItsDropIsCached() {
             indexedDB }), window: null, prksRequest: async () => { throw new TypeError('Failed to fetch'); } });
         assert.equal((await reopened.readThroughEntity('work', WORK, path)).source, 'cache',
             'a fresh offline tab reads the Work');
+
+        body = workBody('C', 3);
+        const coherenceToken = offline.markEntityChanged('work', WORK);
+        const own = globalThis.fetchWorkDetails(WORK, { coherenceToken });
+        await settle();
+        held.splice(0).forEach(answer => answer());
+        assert.equal((await own).text_content, 'C');
+        await settle();
+        assert.equal((await cache.getEntity('work', WORK))?.value.text_content, 'C',
+            'a refresh after a change is cached with its own mark');
     } finally {
         for (const name of Object.keys(globals).concat('fetchWorkDetails')) delete globalThis[name];
     }

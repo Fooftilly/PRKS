@@ -21,11 +21,26 @@ const LIST = 'concepts:index';
 const LIST_PATH = '/api/concepts';
 let uuidSequence = 0;
 const uuid = () => '00000000-0000-4000-8000-' + (++uuidSequence).toString(16).padStart(12, '0');
-const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const tick = () => new Promise(resolve => setImmediate(resolve));
 const settle = async () => { for (let i = 0; i < 40; i += 1) await tick(); };
-/* Past the runtime's 1 s cache deadline: a read still pending then waits on the cache. */
+/* The runtime's 1 s cache deadline, counted in turns of the event loop: later
+ * than two `settle()` calls, so only a cache that never answers reaches it. */
+const CACHE_DEADLINE_MS = 1000;
+const DEADLINE_TURNS = 120;
+const turns = async count => { for (let i = 0; i < count; i += 1) await tick(); };
+const setTimer = (fn, ms) => {
+    if (ms !== CACHE_DEADLINE_MS) return setTimeout(fn, ms);
+    const deadline = { cancelled: false };
+    void turns(DEADLINE_TURNS).then(() => { if (!deadline.cancelled) fn(); });
+    return deadline;
+};
+const clearTimer = timer => {
+    if (timer && 'cancelled' in timer) timer.cancelled = true;
+    else clearTimeout(timer);
+};
+/* A read still pending after three deadlines waits on the cache. */
 const answered = promise => Promise.race([promise,
-    new Promise(resolve => setTimeout(() => resolve({ source: 'still waiting' }), 3000))]);
+    turns(3 * DEADLINE_TURNS).then(() => ({ source: 'still waiting' }))]);
 
 const concept = name => ({ id: CONCEPT, name });
 const isConcept = value => !!value && typeof value === 'object' && value.id === CONCEPT &&
@@ -47,7 +62,7 @@ async function browser() {
     const server = { routes: {}, held: [] };
     const cache = () => createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: cacheDb });
     const tab = (request, store) => createPrksOfflineRuntime({ store: store || cache(), window: null, syncOrder,
-        prksRequest: request });
+        prksRequest: request, setTimeout: setTimer, clearTimeout: clearTimer });
     const route = path => server.routes[path] || [404, { error: 'not found' }];
     const fastTab = store => tab(async path => answer(...route(path)), store);
     /* Online until the test sets `offline`. */

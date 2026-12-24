@@ -58,6 +58,22 @@ const beforeOpen = unopened.whenAnnotationsLoaded();
 unopened.fail(new Error('open failed'));
 check('a document that fails to open ends the wait', await outcome(beforeOpen), 'rejected: open failed');
 
+const gate = new ViewerController();
+const allows = () => [gate.allowsUserAnnotationMutation(), gate.allowsAnnotationMutation()];
+check('an unlocked viewer takes user edits and reconcile writes', allows(), [true, true]);
+gate.asHandle().setMutationEnabled(false);
+check('a locked viewer takes neither', allows(), [false, false]);
+gate.beginProgrammaticAnnotationMutation();
+gate.beginProgrammaticAnnotationMutation();
+check('a reconcile opens a locked viewer to its own writes only', allows(), [false, true]);
+gate.endProgrammaticAnnotationMutation();
+check('the outer reconcile still writes after the inner one', allows(), [false, true]);
+gate.endProgrammaticAnnotationMutation();
+gate.endProgrammaticAnnotationMutation();
+check('the lock returns after the last reconcile', allows(), [false, false]);
+gate.beginProgrammaticAnnotationMutation();
+check('an extra end does not block the next reconcile', allows(), [false, true]);
+
 console.log(JSON.stringify(rows));
 `;
 

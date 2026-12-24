@@ -98,7 +98,6 @@
  "test_frontend_navigation": 0.2,
  "test_frontend_notes_lifetime": 0.1,
  "test_frontend_offline_notes": 0.1,
- "test_frontend_offline_pdf": 0.1,
  "test_frontend_offline_read_model_shapes": 0.1,
  "test_frontend_offline_runtime": 2.4,
  "test_frontend_offline_store": 0.1,

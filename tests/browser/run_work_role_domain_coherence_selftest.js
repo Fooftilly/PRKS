@@ -41,7 +41,7 @@ const helpers = [
     "prksMarkWorksBrowseChanged", "prksMarkRecentChanged",
     "prksMarkRecentlyAddedChanged", "prksMarkWorkBrowseDisplayChanged",
     "prksMarkWorkRoleDependenciesChanged", "prksMarkWorkRoleChanged",
-    "prksMarkWorkAuthorDisplayChanged", "prksMarkWorkTitleChanged",
+    "prksMarkWorkTitleChanged",
     "prksMarkConceptsDomainChanged", "prksMarkPlaylistsDomainChanged",
     "prksMarkResearchGraphCoreChanged", "prksMarkResearchGraphPeopleChanged",
     "bulkUpdateWorks",
@@ -131,14 +131,6 @@ async function main() {
         await role(roleName, expected, false);
         await role(roleName, expected, true);
     }
-    // The original deprecated author-display wrapper must not become a
-    // second policy owner or invalidate a Work twice.
-    await reset();
-    const before = generations();
-    api.prksMarkWorkAuthorDisplayChanged(work.id, "Author");
-    await verify("legacy author-display delegate", before,
-        [...EVERY_ROLE, "arguments", ...DISPLAY], true);
-
     // Biography-only changes change the People read model, not Work card
     // credits. Folder index, Folder details and all other domains survive.
     await reset();

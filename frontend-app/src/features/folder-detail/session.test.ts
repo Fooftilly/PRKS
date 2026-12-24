@@ -27,6 +27,7 @@ afterEach(() => {
   delete window.prksMountFolderHierarchyNav
   delete window.prksReleaseWorkThumbPreview
   delete window.prksReleaseLazyWorkThumbs
+  delete window.prksInitLazyWorkThumbs
   delete (window as Window & { __prksWorkThumbPreviewSource?: unknown }).__prksWorkThumbPreviewSource
   delete (window as Window & { prksSyncSidebarActive?: unknown }).prksSyncSidebarActive
 })
@@ -257,6 +258,19 @@ describe('Folder detail route bridge', () => {
     expect(lazyRoots.length).toBeGreaterThan(0)
     expect(el.querySelector('[data-prks-role="folder-detail"]')).toBeNull()
     expect(el.querySelector('img[data-prks-thumb-lazy]')).toBeNull()
+  })
+
+  it('requests thumbnails for a server read and none for a cached one', () => {
+    const init = vi.fn()
+    window.prksInitLazyWorkThumbs = init
+    const folder = { id: 'f1', title: 'First', works: [{ id: 'w1', file_path: '/api/assets/AS-w1-pdf/content' }], children: [] }
+    const shown = [false, true].map((offlineCached) => {
+      init.mockClear()
+      const el = host()
+      presentFolderDetail({ owner: owner(), host: el, folder, offlineCached, generation: 1 })
+      return { images: el.querySelectorAll('img').length, inits: init.mock.calls.length }
+    })
+    expect(shown).toEqual([{ images: 1, inits: 1 }, { images: 0, inits: 0 }])
   })
 
   it('dismisses preview when a retained shell paints another folder', async () => {
