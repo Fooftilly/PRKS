@@ -10,80 +10,18 @@ const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 
 const ROOT = path.join(__dirname, '../..');
 const JS = path.join(ROOT, 'frontend/js');
-const CODES = JSON.parse(process.argv[2]);
+// The refusals each operation may get, from the `refusals` of its family in `backend/sync/handlers`.
+const REFUSALS = JSON.parse(process.argv[2]);
 const SEEDS = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/sync_envelope_seeds.json'), 'utf8')).envelopes;
 // Sent as an ordinary request, never queued.
 const ONLINE_ONLY = ['MERGE_WORKS'];
 // Any family's request can end with one of these. The user can act on the first group; the second is a fault of the page.
 const PROTOCOL = ['INVALID_ENVELOPE', 'UNSATISFIED_DEPENDENCY'];
 const PAGE_FAULTS = ['OP_ID_REUSE', 'INVALID_BASE_REVISION', 'UNSUPPORTED_DEPENDENCIES'];
+// A Research Project link that the page never builds.
+const BAD_LINK = ['INVALID_ROLE', 'INVALID_LOCATOR', 'INVALID_TARGET'];
 // Not a decision the user made: a refusal drops it.
 const DROPPED = ['MARK_WORK_OPENED'];
-
-const STALE = ['ENTITY_NOT_FOUND', 'REVISION_CONFLICT', 'FUTURE_REVISION'];
-const TAG_GONE = ['TAG_DELETED', 'TAG_MERGED'];
-const CITED = ['WORK_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_REQUIRED'];
-const TARGETED = ['POSITION_NOT_FOUND', 'TARGET_NOT_FOUND', 'INVALID_VERDICT', 'ARGUMENT_CYCLE'];
-const PLACED = ['PARENT_NOT_FOUND', 'PARENT_CYCLE'];
-/* What the server can refuse each operation with, from `backend/sync/handlers` and the domain modules they call.
- * The page asks again for ever when a handler does not know its answer. WORK_MERGED and PERSON_MERGED belong to
- * the coordinator, and a Research Project operation takes every code of its domain. */
-const REFUSALS = {
-    ADD_FOLDER_TAG: [...STALE, ...TAG_GONE],
-    ADD_PERSON_GROUP_MEMBER: [...STALE, 'PERSON_NOT_FOUND'],
-    ADD_WORK_PERSON_ROLE: [...STALE, 'PERSON_NOT_FOUND', 'ROLE_NOT_PRESENT'],
-    ADD_WORK_TAG: [...STALE, ...TAG_GONE],
-    CREATE_ARGUMENT: [...CITED, ...TARGETED],
-    CREATE_CONCEPT: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT'],
-    CREATE_FOLDER: [...PLACED, 'TITLE_TAKEN'],
-    CREATE_PASSAGE: ['ANNOTATION_NOT_FOUND', 'CORRECTED_PASSAGE_NOT_FOUND', 'PAGE_OUT_OF_RANGE', 'SOURCE_CHANGED',
-        'SOURCE_NOT_FOUND', 'SOURCE_UNAVAILABLE', 'SOURCE_UNREADABLE', 'TOO_MANY_PASSAGES'],
-    CREATE_PDF_ANNOTATION: ['ANNOTATION_EXISTS', 'REVISION_CONFLICT', 'FUTURE_REVISION'],
-    CREATE_PERSON: [],
-    CREATE_PERSON_GROUP: [...PLACED, 'NAME_TAKEN'],
-    CREATE_PLAYLIST: [],
-    CREATE_POSITION: [],
-    CREATE_TAG: ['NAME_TAKEN'],
-    CREATE_WORK: ['FOLDER_NOT_FOUND', 'PERSON_NOT_FOUND', 'PLAYLIST_NOT_FOUND'],
-    DELETE_ARGUMENT: ['ARGUMENT_IN_USE', 'ARGUMENT_TARGETED'],
-    DELETE_CONCEPT: ['CONCEPT_IN_USE'],
-    DELETE_FOLDER: ['FOLDER_HAS_SUBFOLDERS', 'FOLDER_NOT_EMPTY'],
-    DELETE_PASSAGE: [],
-    DELETE_PDF_ANNOTATION: ['ANNOTATION_EXISTS', 'REVISION_CONFLICT', 'FUTURE_REVISION'],
-    DELETE_PERSON: ['PERSON_HAS_LINKS'],
-    DELETE_PERSON_GROUP: [],
-    DELETE_PLAYLIST: [],
-    DELETE_POSITION: ['POSITION_IN_USE'],
-    DELETE_TAG: ['TAG_MERGED'],
-    DELETE_WORK: [],
-    MERGE_TAG: ['ENTITY_NOT_FOUND', ...TAG_GONE],
-    REMOVE_FOLDER_TAG: [...STALE, ...TAG_GONE],
-    REMOVE_PERSON_GROUP_MEMBER: [...STALE, 'PERSON_NOT_FOUND'],
-    REMOVE_WORK_PERSON_ROLE: [...STALE, 'PERSON_NOT_FOUND', 'ROLE_NOT_PRESENT'],
-    REMOVE_WORK_TAG: [...STALE, ...TAG_GONE],
-    REORDER_PLAYLIST_ITEMS: STALE,
-    SET_ARGUMENT_FIELD: STALE,
-    SET_ARGUMENT_SOURCES: [...STALE, ...CITED],
-    SET_ARGUMENT_TARGETS: [...STALE, ...TARGETED],
-    SET_CONCEPT_FIELD: STALE,
-    SET_CONCEPT_IDENTITY: [...STALE, 'ALIAS_CONFLICT', 'AMBIGUOUS_CONCEPT', 'CONCEPT_EXISTS'],
-    SET_CONCEPT_PARENTS: [...STALE, 'CONCEPT_CYCLE', 'PARENT_NOT_FOUND'],
-    SET_FOLDER_FIELD: [...STALE, ...PLACED, 'TITLE_TAKEN'],
-    SET_PASSAGE_FIELDS: STALE,
-    SET_PDF_ANNOTATION: ['ANNOTATION_EXISTS', 'REVISION_CONFLICT', 'FUTURE_REVISION'],
-    SET_PERSON_GROUP_FIELD: [...STALE, ...PLACED, 'NAME_TAKEN'],
-    SET_PERSON_METADATA_FIELD: STALE,
-    SET_PLAYLIST_FIELD: STALE,
-    SET_POSITION_FIELD: STALE,
-    SET_WORK_FOLDER: [...STALE, 'FOLDER_NOT_FOUND'],
-    SET_WORK_METADATA_FIELD: [...STALE, 'WRONG_OPERATION_FOR_SOURCE'],
-    SET_WORK_PERSON_ROLE_CREDIT: [...STALE, 'PERSON_NOT_FOUND', 'ROLE_NOT_PRESENT'],
-    SET_WORK_PLAYLIST: [...STALE, 'PLAYLIST_NOT_FOUND'],
-    SET_WORK_PRIVATE_NOTE: STALE,
-    SET_WORK_RESEARCH_NOTE: STALE,
-    SET_WORK_SOURCE: ['ENTITY_NOT_FOUND', 'FUTURE_REVISION', 'INVALID_SOURCE_STATE', 'SOURCE_REVISION_CONFLICT',
-        'UNSUPPORTED_SOURCE_TRANSITION'],
-};
 
 const answers = new Map();
 globalThis.document = { addEventListener() {}, querySelectorAll: () => [] };
@@ -181,20 +119,21 @@ async function refusedRow(store) {
         }
         for (const code of PAGE_FAULTS) check(reason({ code }).includes(code), operation + ' does not name ' + code);
         const words = new Map();
-        const project = operation.includes('_PROJECT');
-        const accepted = CODES[project ? 'projects' : 'all'].filter(code => {
+        for (const code of REFUSALS[operation]) {
             const outcome = refusals(settled, code).map(answer).find(Boolean);
-            if (!outcome || !outcome.conflict) return false;
+            check(outcome, operation + ' asks again for ever after ' + code);
+            if (!outcome || outcome.discard) continue;
             const why = reason(outcome.conflict);
+            if (BAD_LINK.includes(code)) {
+                check(why.includes(code), operation + ' does not name ' + code);
+                continue;
+            }
             check(why && !why.includes(code), operation + ' has no words for ' + code + ': ' + why);
             const same = words.get(why);
             check(!same || (DISAGREES.test(code) && DISAGREES.test(same)),
                 operation + ' has the same words for ' + code + ' and ' + same + ': ' + why);
             words.set(why, code);
-            return true;
-        });
-        assert.deepEqual(accepted, [...(project ? CODES.projects : REFUSALS[operation])].sort(),
-            operation + ' takes exactly the refusals of the server');
+        }
         if (/^(CREATE|DELETE)_(?!P(?:ROJECT|DF))/.test(operation)) check(answer(done(settled)), operation + ' does not take its own acknowledgement');
         await store.resolveConflict(settled.op_id, false);
         assert.deepEqual(await store.listOperations(), []);

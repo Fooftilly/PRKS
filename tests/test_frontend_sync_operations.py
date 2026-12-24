@@ -8,13 +8,13 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from backend.sync import envelope
+from backend.sync import envelope, protocol
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "js"
-DOMAIN = ROOT / "backend" / "domain"
 SYNCED_RECORDS = {
-    "arguments", "concepts", "folders", "passages", "person-groups", "persons", "playlists", "positions", "projects"}
+    "arguments", "concepts", "folders", "passages", "person-groups", "persons", "playlists", "positions", "projects",
+    "roles", "tags"}
 # The sign-out check, the refused-changes notice, new Passages and the PDF catch-up count or list the queue itself.
 QUEUE_READERS = [
     "frontend-app/src/api/account.ts",
@@ -22,21 +22,12 @@ QUEUE_READERS = [
     "frontend-app/src/features/refused-changes/RefusedChangesNotice.vue",
     "frontend/js/components/works-pdf.js",
 ]
-# A constant or a result code, the first word of a rule's (code, message, status), and of a raised domain error.
-CODE = re.compile(r'"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"|\("([a-z_]+)",\s*f?"[^"]+",\s*[45]\d\d\)|Error\("([a-z_]+)",')
-# The Research Project operations answer the first two as ENTITY_NOT_FOUND, and the page never builds the rest.
-NOT_SENT = re.compile(r"NOT_FOUND|LINK_NOT_FOUND|NOTHING_TO_UPDATE|INVALID_\w+")
 
 
 def page_sources() -> list[Path]:
     """The scripts of the page, without the tests and the types generated from the API."""
     return [path for root in (FRONTEND, ROOT / "frontend-app" / "src") for path in sorted(root.rglob("*"))
             if path.suffix in {".js", ".ts", ".vue"} and ".test." not in path.name and "generated" not in path.parts]
-
-
-def refusal_codes(package: Path) -> list[str]:
-    source = "\n".join(path.read_text(encoding="utf-8") for path in sorted(package.rglob("*.py")))
-    return sorted({"".join(words).upper() for words in CODE.findall(source)})
 
 
 def domain_words(source: str) -> set[str]:
@@ -48,21 +39,19 @@ def domain_words(source: str) -> set[str]:
 
 def direct_writes(source: str) -> list[str]:
     """The HTTP writes that change a record which only a sync operation may change."""
-    writes = re.findall(r"""/api/([a-z-]+)(?:(?!/api/).){0,300}?\bmethod: *['"](POST|PUT|PATCH|DELETE)['"]""", source, re.S)
-    return [f"{method} /api/{records}" for records, method in writes
-            if records in SYNCED_RECORDS or (records, method) == ("works", "PATCH")]
+    writes = re.findall(
+        r"""/api/([a-z-]+)((?:(?!/api/).){0,300}?)\bmethod: *['"](POST|PUT|PATCH|DELETE)['"]""", source, re.S)
+    # A Tag alias has no operation: no cached page shows it.
+    return [f"{method} /api/{records}" for records, rest, method in writes
+            if (records in SYNCED_RECORDS and not (records == "tags" and "/aliases" in rest.split(",")[0]))
+            or (records, method) == ("works", "PATCH")]
 
 
 class SyncOperationTests(unittest.TestCase):
     def test_runtime_selftest(self) -> None:
-        codes = {
-            "projects": [code for code in refusal_codes(DOMAIN / "projects") if not NOT_SENT.fullmatch(code)],
-            "all": refusal_codes(DOMAIN),
-        }
-        for package, known in (("projects", "NOT_A_CORRECTION"), ("all", "CONCEPT_CYCLE"), ("all", "SOURCE_CHANGED")):
-            self.assertIn(known, codes[package])
+        refusals = {operation: sorted(protocol.refusals(operation)) for operation in protocol.supported_operations()}
         result = subprocess.run(
-            ["node", str(ROOT / "tests" / "browser" / "run_sync_operations_selftest.js"), json.dumps(codes)],
+            ["node", str(ROOT / "tests" / "browser" / "run_sync_operations_selftest.js"), json.dumps(refusals)],
             cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("sync operation checks passed", result.stdout)
@@ -85,8 +74,9 @@ class SyncOperationTests(unittest.TestCase):
         self.assertEqual(direct_writes("""
             prksRequest('/api/concepts/' + id, { method: 'PATCH', body });
             prksRequest(`/api/works/${id}`, { method: "PATCH" }); prksRequest('/api/works', { method: 'POST' });
-            prksRequest('/api/folders'); prksRequest('/api/tags', { method: 'POST' });"""),
-            ["PATCH /api/concepts", "PATCH /api/works"])
+            prksRequest('/api/folders'); prksRequest('/api/tags/' + id + '/aliases', { method: 'POST' });
+            fetch(`/api/persons`, {\n  method: "POST" }); prksRequest('/api/tags/' + id, { signal, method: 'DELETE' });"""),
+            ["PATCH /api/concepts", "PATCH /api/works", "POST /api/persons", "DELETE /api/tags"])
 
     def test_components_do_not_read_the_queue_of_operations(self) -> None:
         """The state modules overlay waiting changes on the records. A component that reads the queue itself is a second opinion."""

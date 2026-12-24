@@ -9,6 +9,11 @@ does not import psycopg. This module must not import psycopg itself.
 import os
 import unittest
 
+if os.environ.get("PRKS_TEST_DATABASE_URL", "").strip():
+    from tests.pg import declared_refusals
+
+    declared_refusals.install()
+
 
 def load_tests(loader: unittest.TestLoader, standard_tests: unittest.TestSuite, pattern: str | None):
     if not os.environ.get("PRKS_TEST_DATABASE_URL", "").strip():
