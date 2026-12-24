@@ -7319,6 +7319,10 @@
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_base', 'Invalid observed note state.'));
             }
+            // The server refuses a lone surrogate, so none is queued.
+            const wellFormed = (/** @type {string} */ value) => value.replace(/\p{Surrogate}/gu, '\ufffd');
+            text = wellFormed(text);
+            observed = { value: wellFormed(observed.value), revision: observed.revision };
             const limit = operation === 'SET_WORK_RESEARCH_NOTE' ? WORK_RESEARCH_NOTE_BYTES : WORK_PRIVATE_NOTE_BYTES;
             if (utf8ByteLength(text) > limit) return Promise.reject(localStoreError('payload_too_large', 'Note exceeds byte limit.'));
             /* Reverting a carried Work reminder to its pre-save value may be
@@ -7341,7 +7345,7 @@
                 }
                 const existing = active[0];
                 if (cancelOnly && (!existing || !existing.payload ||
-                    existing.payload.text !== options.cancelPendingText)) {
+                    existing.payload.text !== wellFormed(String(options.cancelPendingText)))) {
                     throw localStoreError('stale_handoff', 'The original reminder save is no longer cancelable.');
                 }
                 if (existing) {
