@@ -575,6 +575,8 @@
         if (typeof folderId !== 'string' || !folderId || typeof text !== 'string') {
             return { code: 'invalid', opId: null };
         }
+        // The session holds this text too, and finds its row by it.
+        text = root.prksNoteSave.noteText(text);
         if (utf8Bytes(canonicalFieldValue(PRIVATE_NOTES_FIELD, text)) > MAX_FOLDER_TEXT_BYTES) {
             return { code: 'too-long', opId: null };
         }
