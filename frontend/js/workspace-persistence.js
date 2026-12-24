@@ -32,7 +32,7 @@
     const DB_VERSION = 1;
     const STORES = ['records', 'obligations'];
     const CHANNEL_NAME = 'prks-workspaces';
-    /* sessionStorage: the scope key this tab left, so its reload does not restore that scope again. */
+    /* sessionStorage: `{ key, at }`, the confirmation this tab left, so its reload does not restore it again. */
     const LEFT_SCOPE_KEY = 'prks.workspace.leftScope.v1';
     const DEBOUNCE_MS = 200;
     const LEGACY_WRITER = Object.freeze({ page: '', seq: 0 });
@@ -76,6 +76,8 @@
     let scopeKey;
     let watchingScope = false;
     let scopeDropped = false;
+    // The confirmation `scopeKey` was restored under.
+    let scopeCopy = null;
     let scopeAnswered = false;
     let decideScope = null;
     const scopeDecision = new Promise(function (resolve) {
@@ -101,19 +103,41 @@
         } catch (_e) {}
     }
 
+    /** `{ key, at }` of the last confirmed session, or null. */
+    function confirmedCopy() {
+        try {
+            const copy = typeof root.prksLastConfirmedScope === 'function' ? root.prksLastConfirmedScope() : null;
+            return copy && typeof copy.key === 'string' && copy.key ? copy : null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    /** True when this tab left exactly the confirmation `copy` (it did not change across the reload). Unknown counts as left. */
+    function leftCopy(copy) {
+        try {
+            const session = root.sessionStorage;
+            if (!session) return true;
+            const left = JSON.parse(session.getItem(LEFT_SCOPE_KEY) || 'null');
+            return !!left && left.key === copy.key && left.at === copy.at;
+        } catch (_e) {
+            return true;
+        }
+    }
+
     /**
-     * The scope this page's layouts belong to, fixed when first needed, or null. A scope this tab already
-     * left (its copy did not change across the reload) gives none, so the reload cannot restore it again.
+     * The scope this page's layouts belong to, fixed when first needed, or null. A confirmation this tab already
+     * left gives none, so the reload cannot restore it again; a later sign-in of the same account restores it.
      * Without sessionStorage that is unknown, so the page restores nothing.
      */
     function currentScopeKey() {
         if (scopeKey === undefined) {
             scopeKey = null;
-            try {
-                const key = typeof root.prksLastConfirmedScopeKey === 'function' ? root.prksLastConfirmedScopeKey() : null;
-                const session = root.sessionStorage;
-                if (key && session && session.getItem(LEFT_SCOPE_KEY) !== key) scopeKey = key;
-            } catch (_e) {}
+            const copy = confirmedCopy();
+            if (copy && !leftCopy(copy)) {
+                scopeKey = copy.key;
+                scopeCopy = copy;
+            }
         }
         return scopeKey;
     }
@@ -1079,7 +1103,7 @@
                     const key = bound && typeof bound.key === 'string' && !retiredScope(scope) ? bound.key : null;
                     let reloads = false;
                     if (key && key === used) forgetLeftScope();
-                    else if (key && !used) adoptScope(key);
+                    else if (key && !used) reloads = adoptScope(key);
                     else if (used) reloads = leaveScope(used);
                     else dropScope();
                     answer();
@@ -1106,13 +1130,38 @@
         decideScope(!!scopeKey);
     }
 
-    /** A page that loaded without a scope stores its layouts under the scope it bound. It restored nothing, so it shows no other account's layouts. */
+    /**
+     * A page that loaded without a scope stores its layouts under the scope it bound. It restored nothing, so it
+     * shows no other account's layouts. When that scope has a saved layout and a reload would restore it, the page
+     * reloads instead: its default layout must not replace the saved one. Returns true when it reloads.
+     */
     function adoptScope(key) {
-        if (scopeDropped) return;
+        if (scopeDropped) return false;
+        const copy = confirmedCopy();
+        if (copy && copy.key === key && !leftCopy(copy) && hasAutosave(key) && reload()) {
+            dropScope();
+            return true;
+        }
         scopeKey = key;
         forgetLeftScope();
         openChannel();
         replayEntries(null).then(refresh);
+        return false;
+    }
+
+    function hasAutosave(key) {
+        try {
+            return !!root.localStorage.getItem(STORAGE_KEY + ':' + key);
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    function reload() {
+        if (typeof root.prksWorkspaceReloadForTest === 'function') root.prksWorkspaceReloadForTest();
+        else if (root.location && typeof root.location.reload === 'function') root.location.reload();
+        else return false;
+        return true;
     }
 
     /**
@@ -1121,16 +1170,14 @@
      * does not restore `used` again. Returns true when it reloads.
      */
     function leaveScope(used) {
+        const left = scopeCopy && scopeCopy.key === used ? scopeCopy : null;
         dropScope();
         try {
-            root.sessionStorage.setItem(LEFT_SCOPE_KEY, used);
+            root.sessionStorage.setItem(LEFT_SCOPE_KEY, JSON.stringify({ key: used, at: left ? left.at : null }));
         } catch (_e) {
             return false;
         }
-        if (typeof root.prksWorkspaceReloadForTest === 'function') root.prksWorkspaceReloadForTest();
-        else if (root.location && typeof root.location.reload === 'function') root.location.reload();
-        else return false;
-        return true;
+        return reload();
     }
 
     /** Stops reading and writing the page's scoped stores for the life of the page. */
