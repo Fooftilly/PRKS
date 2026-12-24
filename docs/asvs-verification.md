@@ -124,8 +124,8 @@ the Compose acceptance run checks the deployed roles,
 
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
-| Verified | 46 | 92 | 40 | 178 |
-| Partial | 9 | 26 | 23 | 58 |
+| Verified | 47 | 92 | 40 | 179 |
+| Partial | 8 | 26 | 23 | 57 |
 | Missing | 1 | 1 | 8 | 10 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 1 | 1 | 3 | 5 |
@@ -134,7 +134,7 @@ the Compose acceptance run checks the deployed roles,
 
 Verified includes 29 rows verified by review only, with no test (6 at
 L1, 13 at L2, 10 at L3; §1.2). Of the 178 applicable Level 1 and 2 rows,
-138 are verified (78%). Of the 74
+139 are verified (78%). Of the 74
 applicable Level 3 rows, 40 are verified. N/A means only that the
 requirement does not apply (§1.2); an applicable gap that PRKS defers
 stays Partial, Missing or Not verified and carries its disposition.
@@ -279,7 +279,7 @@ conditions start Remaining with their disposition (§1.3).
 | --- | --- | --- | --- | --- | --- |
 | 5.1.1 | 2 | Partial | Types and sizes per upload in TM §5.4 | Document how a malicious file is handled once #1785 decides on screening | #1785 |
 | 5.2.1 | 1 | Verified | Size limits on every upload. Every parse of an untrusted file runs in a restricted child with wall time, CPU time, address-space, file-size, open-file and total scratch-space limits (text 300 s, page labels 30 s, thumbnail 20 s, image 20 s, qpdf 120 s; 2 GiB address space), at most one child per CPU per process. `tests/test_restricted_process.py` (limit probes and caller bounds), `tests/test_pdf_text_bounded.py`, `tests/test_pdf_linearize_durability.py` | | |
-| 5.2.2 | 1 | Partial | Upload and fetch: PDF `application/pdf` and `%PDF-`, then parsed. Images: content type, Pillow format allowlist, re-encode. CSL: XML parse. Backups: ZIP structure and manifest. `tests/pg/test_http_processing.py`, `tests/test_person_image_fetch.py`. Not covered: restore accepts PDF originals, portrait and remote-image objects checked only by namespace, name grammar, size and SHA-256, with no extension or content check (TM T-DOC-9) | Check every object that restore accepts against the type its namespace and name declare, before publish: a PDF original MUST be a PDF, an image object an allowed image format. Refuse the restore on a mismatch. Keep legitimate backups and immutable originals byte for byte. Synthetic restore regression: a non-PDF under a PDF original key and a non-image under an image key are refused, a valid backup restores unchanged | #1780 |
+| 5.2.2 | 1 | Verified | Upload and fetch: PDF `application/pdf` and `%PDF-`, then parsed. Images: content type, Pillow format allowlist, re-encode. CSL: XML parse. Backups: ZIP structure and manifest. Restore: before any object is written, every object must be the type its namespace and name declare (`asset-objects`: `.pdf` and `%PDF-`; `portraits` and `remote-images`: `.webp` or `.jpg` and that signature), else the restore is refused (`object_type`). `tests/pg/test_http_processing.py`, `tests/test_person_image_fetch.py`, `tests/pg/test_restore_staging.py` `test_an_object_that_is_not_the_type_its_name_declares_is_refused` (HTML as a PDF, a PDF as a WebP, a JPEG under a WebP name, SVG as a JPEG; a valid backup stages) | | |
 | 5.2.3 | 2 | Verified | Entry count, declared uncompressed size, ratio and free space checked before any read (`archive.py` `Limits`). `tests/pg/test_restore_staging.py`, `INV-BACKUP-001` | | |
 | 5.2.4 | 3 | Missing | Per-upload limits only (TM §5.4) | **Adopt:** per-user storage quota and file count, with 15.2.2 | #1780 |
 | 5.2.5 | 3 | Verified | Backups are the only archive; a link or special entry is refused before any read and nothing is extracted (`archive.py` `_is_regular`). `tests/pg/test_restore_staging.py` `test_links_and_special_entries_are_refused` |  |  |
@@ -981,7 +981,7 @@ implementation work.
 | 3 | Owner-only performance diagnostics; config parse that falls back (`PRKS_BACKUP_MAX_UPLOAD_BYTES`) | 13.4.5, 16.5.3 | #1780 | P3 |
 | 4 | Negative test for a CSL file with an entity declaration; prototype-pollution and `eqeqeq` review of legacy JS | 1.5.1, 15.3.5, 15.3.6 | #1780 | P3 |
 | 5 | Index of combined-field validation rules | 2.1.2 | #1780 | P3 |
-| 6 | Type check of every object that restore accepts, with a synthetic restore regression | 5.2.2 | #1780 | P2 |
+| 6 | Done: type check of every object that restore accepts, with a synthetic restore regression | 5.2.2 | #1780 | P2 |
 
 ### 5.3 Recommended order
 
@@ -1158,7 +1158,7 @@ and need no network.
 | 7.2.4 (session token renewed at sign-in) | `modified` from 4.0.3 3.2.1; CRE 002-630 | Close match. 5.0.0 adds the termination of the current session; the CRE text predates that | WSTG-SESS-03 (session fixation) and CWE-384 match the existing test `tests/pg/test_http_session.py`; no gap |
 | 8.2.2 (data-specific access) | `broader` (4.0.3 4.2.1 and 13.1.4); CREs 304-667, 664-080 | Partial. 304-667 (IDOR) fits; 664-080 also links the SSRF cheat sheet, which is not about this row | WSTG-ATHZ-04 and CWE-639 match the cross-Library tests; the SSRF link is noise |
 | 15.4.2 (atomic check and use) | `narrower` (split from 4.0.3 11.1.6); CRE 134-412 | Narrower. The CRE covers race conditions in sensitive functions; the row also covers file checks | CWE-367 (TOCTOU) names the file-publish case; `restricted_process` already opens with `O_NOFOLLOW` and `fstat` |
-| 5.2.2 (file type check) | `modified` from 4.0.3 12.2.1; CRE 175-235 | Partial. The 4.0.3 row checked content only; 5.0.0 adds the extension match and, at L2, every accepted file. The CRE also links the third-party JavaScript cheat sheet, unrelated | File Upload Cheat Sheet and CWE-434 match the upload and fetch checks. Gap found: restore accepts PDF and image objects with no type check. Row set to Partial, owner #1780 |
+| 5.2.2 (file type check) | `modified` from 4.0.3 12.2.1; CRE 175-235 | Verified. The 4.0.3 row checked content only; 5.0.0 adds the extension match and, at L2, every accepted file. The CRE also links the third-party JavaScript cheat sheet, unrelated | File Upload Cheat Sheet and CWE-434 match the upload and fetch checks. Restore checks each object's name and first bytes against its declared type (#1780) |
 
 Result: the crosswalk found one gap in these four: 5.2.2 did not cover
 objects that restore accepts. Its value is the review prompt and the

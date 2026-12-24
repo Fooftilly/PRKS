@@ -177,7 +177,8 @@ its own tests, and names it in this table.
 - A path built from any outside value MUST use `resolved_child_path` and
   MUST refuse when it returns `None`.
 - Archive members MUST be checked with `normalize_member_name` and read
-  under the archive `Limits`. Code MUST NOT extract an archive with
+  under the archive `Limits`. A restored object MUST be the type its key
+  declares (`staging._check_object_types`) before it is written. Code MUST NOT extract an archive with
   `extractall` or follow links in it.
 - Uploads MUST have a declared maximum size, and MUST be checked for type by
   content, not only by name.

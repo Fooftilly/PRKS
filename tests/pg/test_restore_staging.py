@@ -149,7 +149,7 @@ class StagingTestCase(BackupTestCase):
 class ArchiveContainmentTests(StagingTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.create(self.put(b"%PDF one"))
+        self.create(self.put(b"%PDF-one"))
         self.good = self.backup().path
 
     def test_a_first_party_archive_passes(self) -> None:
@@ -283,7 +283,7 @@ class ArchiveContainmentTests(StagingTestCase):
 
 class StagingTests(StagingTestCase):
     def test_a_file_put_in_the_archives_path_after_r0_is_never_read(self) -> None:
-        self.create(self.put(b"%PDF pinned"))
+        self.create(self.put(b"%PDF-pinned"))
         result = self.backup()
         archive = r0.open_archive(result.path, staging_dir=self.staging_dir)
         self.addCleanup(archive.close)
@@ -305,7 +305,7 @@ class StagingTests(StagingTestCase):
         # io.DEFAULT_BUFFER_SIZE): 128 KiB by default, more on some filesystems.
         blksize = getattr(os.stat(self.out), "st_blksize", 0)  # absent on Windows
         buffer = max(min(blksize, 8 * 1024 * 1024), io.DEFAULT_BUFFER_SIZE)
-        self.create(self.put(b"%PDF in place " + os.urandom(2 * buffer)))
+        self.create(self.put(b"%PDF-in place " + os.urandom(2 * buffer)))
         result = self.backup()
         archive = r0.open_archive(result.path, staging_dir=self.staging_dir)
         self.addCleanup(archive.close)
@@ -339,7 +339,7 @@ class StagingTests(StagingTestCase):
     def test_the_lease_is_renewed_while_a_member_streams(self) -> None:
         from backend.domain.maintenance.format import IO_CHUNK_SIZE
 
-        self.create(self.put(b"%PDF " + os.urandom(4 * IO_CHUNK_SIZE)))
+        self.create(self.put(b"%PDF-" + os.urandom(4 * IO_CHUNK_SIZE)))
         result = self.backup()
         for key in list(self.objects.iter_keys("asset-objects")):
             self.objects.delete(key)
@@ -367,7 +367,7 @@ class StagingTests(StagingTestCase):
         self.assertGreaterEqual(after_put.count("renew"), 5)
 
     def test_staging_rebuilds_the_library_beside_the_live_tables(self) -> None:
-        obj = self.put(b"%PDF staged")
+        obj = self.put(b"%PDF-staged")
         work_id = self.create(obj)
         tag = tag_commands.create(self.db, self.ctx, "Philosophy")
         tag_commands.tag_work(self.db, self.ctx, work_id, tag["id"])
@@ -393,7 +393,7 @@ class StagingTests(StagingTestCase):
                                   (staged.schema,))[0]["n"], 0)
 
     def test_a_missing_object_is_written_and_a_different_one_is_never_overwritten(self) -> None:
-        obj = self.put(b"%PDF original")
+        obj = self.put(b"%PDF-original")
         self.create(obj)
         result = self.backup()
         self.objects.delete(obj.key)
@@ -401,14 +401,14 @@ class StagingTests(StagingTestCase):
         self.addCleanup(self.drop, staged)
         self.assertEqual(staged.objects_written, 1)
         with self.objects.open_read(obj.key) as handle:
-            self.assertEqual(handle.read(), b"%PDF original")
+            self.assertEqual(handle.read(), b"%PDF-original")
         self.objects.delete(obj.key)
-        self.objects.put_new(obj.key, lambda stream: stream.write(b"%PDF imposter"))
+        self.objects.put_new(obj.key, lambda stream: stream.write(b"%PDF-imposter"))
         with self.assertRaises(ArchiveRefused) as caught:
             self.stage(result.path)
         self.assertEqual(caught.exception.reason, "object_conflict")
         with self.objects.open_read(obj.key) as handle:
-            self.assertEqual(handle.read(), b"%PDF imposter")
+            self.assertEqual(handle.read(), b"%PDF-imposter")
 
     def test_a_parent_missing_from_the_archive_is_refused_even_if_it_exists_live(self) -> None:
         work_id = self.create(self.put())
@@ -457,7 +457,7 @@ class StagingTests(StagingTestCase):
 
     def test_staging_reads_every_member_through_one_open_archive(self) -> None:
         for n in range(3):
-            self.create(self.put(b"%PDF " + bytes([65 + n])))
+            self.create(self.put(b"%PDF-" + bytes([65 + n])))
         result = self.backup()
         for key in list(self.objects.iter_keys("asset-objects")):
             self.objects.delete(key)  # every object is written from the archive
@@ -471,7 +471,7 @@ class StagingTests(StagingTestCase):
     def test_the_lease_is_renewed_while_a_present_object_is_verified(self) -> None:
         from backend.domain.maintenance.format import IO_CHUNK_SIZE
 
-        self.create(self.put(b"%PDF " + os.urandom(4 * IO_CHUNK_SIZE)))
+        self.create(self.put(b"%PDF-" + os.urandom(4 * IO_CHUNK_SIZE)))
         result = self.backup()  # the object stays present, so staging verifies and reuses it
         archive = r0.open_archive(result.path, staging_dir=self.staging_dir)
         self.addCleanup(archive.close)
@@ -501,7 +501,7 @@ class StagingTests(StagingTestCase):
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.restore_run_objects")[0]["n"], 0)
 
     def test_an_asset_object_another_library_names_is_never_reused(self) -> None:
-        obj = self.put(b"%PDF shared bytes")
+        obj = self.put(b"%PDF-shared bytes")
         work_id = self.create(obj)
         result = self.backup()
         work_commands.delete(self.db, self.ctx, work_id)
@@ -511,7 +511,7 @@ class StagingTests(StagingTestCase):
         self.held_elsewhere(result.path)
 
     def test_an_object_another_library_released_is_never_reused(self) -> None:
-        obj = self.put(b"%PDF released bytes")
+        obj = self.put(b"%PDF-released bytes")
         work_id = self.create(obj)
         result = self.backup()
         work_commands.delete(self.db, self.ctx, work_id)
@@ -525,7 +525,7 @@ class StagingTests(StagingTestCase):
         from backend.storage.objects import NAMESPACE_PORTRAITS
 
         portrait = key("P-portrait.webp", NAMESPACE_PORTRAITS)
-        info = self.objects.put_new(portrait, lambda stream: stream.write(b"webp bytes"), hash=True)
+        info = self.objects.put_new(portrait, lambda stream: stream.write(b"RIFF\x04\x00\x00\x00WEBPVP8 "), hash=True)
         person_sql = ("INSERT INTO prks.persons (library_id, id, last_name, image_url, portrait_locator, "
                       "portrait_sha256, portrait_byte_size, portrait_source_url) "
                       "VALUES (%s, %s, 'X', 'https://example.test/p.webp', %s, %s, %s, 'https://example.test/p.webp')")
@@ -539,7 +539,7 @@ class StagingTests(StagingTestCase):
         self.held_elsewhere(result.path)
 
     def test_an_object_another_librarys_restore_is_staging_is_never_reused(self) -> None:
-        obj = self.put(b"%PDF contested bytes")
+        obj = self.put(b"%PDF-contested bytes")
         self.create(obj)
         result = self.backup()
         other = self.other_actor()
@@ -551,7 +551,7 @@ class StagingTests(StagingTestCase):
         self.assertEqual(caught.exception.reason, "object_in_other_library")
 
     def test_a_partial_global_key_held_by_another_library_is_refused(self) -> None:
-        obj = self.put(b"%PDF upload")
+        obj = self.put(b"%PDF-upload")
         item_sql = ("INSERT INTO prks.processing_items (library_id, id, original_filename, object_locator, sha256, "
                     "byte_size, upload_key) VALUES (%s, %s, 'a.pdf', %s, %s, %s, %s)")
         mine = generate("PI")
@@ -603,7 +603,7 @@ class StagingTests(StagingTestCase):
 
 
     def test_rows_must_name_exactly_the_archives_objects(self) -> None:
-        obj = self.put(b"%PDF referenced")
+        obj = self.put(b"%PDF-referenced")
         self.create(obj)
         result = self.backup()
         member = f"objects/asset-objects/{obj.key.name}"
@@ -616,7 +616,7 @@ class StagingTests(StagingTestCase):
             self.stage(missing)
         self.assertEqual(caught.exception.reason, "object_missing")
 
-        stray = b"%PDF stray"
+        stray = b"%PDF-stray"
 
         def add_entry(manifest: dict[str, Any]) -> None:
             manifest["objects"]["asset-objects/stray.pdf"] = {
@@ -633,6 +633,53 @@ class StagingTests(StagingTestCase):
         with self.assertRaises(ArchiveRefused) as caught:
             self.stage(mismatch)
         self.assertEqual(caught.exception.reason, "object_mismatch")
+
+    def test_an_object_that_is_not_the_type_its_name_declares_is_refused(self) -> None:
+        from tests.pg.test_objects_lifecycle import key
+        from backend.storage.objects import NAMESPACE_PORTRAITS, NAMESPACE_REMOTE_IMAGES
+
+        pdf = self.put(b"%PDF-1.7 a real document")
+        self.create(pdf)
+        webp, jpeg = b"RIFF\x10\x00\x00\x00WEBPVP8 tail", b"\xff\xd8\xff\xe0 a jpeg image"
+        portrait = key("P-portrait.webp", NAMESPACE_PORTRAITS)
+        portrait_info = self.objects.put_new(portrait, lambda stream: stream.write(webp), hash=True)
+        self.sql("INSERT INTO prks.persons (library_id, id, last_name, image_url, portrait_locator, portrait_sha256, "
+                 "portrait_byte_size, portrait_source_url) VALUES (%s, %s, 'X', 'https://example.test/p', %s, %s, %s, "
+                 "'https://example.test/p')",
+                 (self.actor.library_id, generate("P"), portrait.name, portrait_info.sha256, portrait_info.size))
+        saved = key("saved.jpg", NAMESPACE_REMOTE_IMAGES)
+        saved_info = self.objects.put_new(saved, lambda stream: stream.write(jpeg), hash=True)
+        self.sql("INSERT INTO prks.remote_images (library_id, source_url, locator, sha256, byte_size) "
+                 "VALUES (%s, 'https://example.test/i', %s, %s, %s)",
+                 (self.actor.library_id, saved.name, saved_info.sha256, saved_info.size))
+        result = self.backup()
+        staged = self.stage(result.path)  # a backup whose objects are what their names say stages
+        self.drop(staged)
+        for stored_key in (pdf.key, portrait, saved):  # each archive below would be written, not compared
+            self.objects.delete(stored_key)
+
+        def swapped(member: str, good: bytes, bad: bytes, table: str) -> str:
+            self.assertEqual(len(bad), len(good))  # only the hash changes in the rows
+            rows = source_text(result.path, table).replace(hashlib.sha256(good).hexdigest(),
+                                                            hashlib.sha256(bad).hexdigest())
+            return rewrite(result.path, self.path(f"{len(bad)}-{member.rsplit('/', 1)[-1]}.zip"),
+                           change={member: bad, table: rows.encode()})
+
+        cases = {
+            "html as a PDF": swapped(f"objects/asset-objects/{pdf.key.name}", b"%PDF-1.7 a real document",
+                                     b"<html><script>alert(1)</script>"[:24], "db/assets.csv"),
+            "a PDF as a WebP portrait": swapped(f"objects/portraits/{portrait.name}", webp,
+                                                b"%PDF-1.7 not an image"[:len(webp)], "db/persons.csv"),
+            "a JPEG under a WebP name": swapped(f"objects/portraits/{portrait.name}", webp,
+                                                (b"\xff\xd8\xff" + b"x" * 30)[:len(webp)], "db/persons.csv"),
+            "SVG as a saved JPEG": swapped(f"objects/remote-images/{saved.name}", jpeg,
+                                           b"<svg onload=alert(1)>  "[:len(jpeg)], "db/remote_images.csv"),
+        }
+        for case, archive in cases.items():
+            with self.subTest(case):
+                with self.assertRaises(ArchiveRefused) as caught:
+                    self.stage(archive)
+                self.assertEqual(caught.exception.reason, "object_type")
 
     def test_role_tiebreaks_are_renumbered_from_the_live_sequence_in_order(self) -> None:
         work_id = self.create(self.put())
@@ -667,7 +714,7 @@ class NewInstanceTests(StagingTestCase):
         return target_db, target, LocalFilesystemStorage(root), name
 
     def test_a_restore_into_a_new_instance_maps_library_users_and_devices(self) -> None:
-        obj = self.put(b"%PDF travelling")
+        obj = self.put(b"%PDF-travelling")
         work_id = self.create(obj)
         self.ledger_row(self.actor, work_id)
         result = self.backup()

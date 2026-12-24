@@ -65,7 +65,7 @@ class BackupJobTests(BackupTestCase):
         return JobRun(self.db, job, lease=timedelta(minutes=5))
 
     def test_an_owner_queues_one_backup_and_the_handler_publishes_it(self) -> None:
-        obj = self.put(b"%PDF backed up")
+        obj = self.put(b"%PDF-backed up")
         self.create(obj)
         first = backup_jobs.request_backup(self.db, self.actor.context)
         self.assertIsNotNone(first)
@@ -226,7 +226,7 @@ class BackupJobTests(BackupTestCase):
         return start
 
     def test_an_originator_who_loses_ownership_during_the_backup_gets_no_archive(self) -> None:
-        self.create(self.put(b"%PDF read before the change"))
+        self.create(self.put(b"%PDF-read before the change"))
         owner = self.actor.context.user_id
         library = self.actor.library_id
         # Another owner who can sign in keeps the Library administered, so only the originator's authority changes.

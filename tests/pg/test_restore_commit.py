@@ -171,14 +171,14 @@ class CommitTests(RestoreTestCase):
                                        actor=self.actor.user_id, library=self.actor.library_id)
 
     def test_a_restore_replaces_the_library_and_queues_its_follow_up_work(self) -> None:
-        kept = self.put(b"%PDF kept")
+        kept = self.put(b"%PDF-kept")
         kept_work = self.create(kept)
         tag = tag_commands.create(self.db, self.ctx, "Philosophy")
         tag_commands.tag_work(self.db, self.ctx, kept_work, tag["id"])
         archive = self.backup().path
         tags_then = self.sql("SELECT id, name, name_key FROM prks.tags ORDER BY id")
         # After the backup: a new Work with a new object, an edit, and a delete.
-        later = self.put(b"%PDF later")
+        later = self.put(b"%PDF-later")
         later_work = self.create(later)
         self.sql("UPDATE prks.works SET title = 'Edited' WHERE id = %s", (kept_work,))
         self.sql("DELETE FROM prks.work_tags")
@@ -228,9 +228,9 @@ class CommitTests(RestoreTestCase):
                                   (self.actor.library_id,)), [])
 
     def test_holds_survive_a_second_restore_of_the_same_archive(self) -> None:
-        self.create(self.put(b"%PDF archived"))
+        self.create(self.put(b"%PDF-archived"))
         archive = self.backup().path
-        replaced = self.put(b"%PDF replaced")
+        replaced = self.put(b"%PDF-replaced")
         self.create(replaced)
         self.restore(archive)
         self.assertTrue(self.claims()[replaced.key.name]["hold"])
@@ -245,8 +245,8 @@ class CommitTests(RestoreTestCase):
 
     def restore_over_orphan_claim(self, *, archived_hold: bool, orphan_hold: bool) -> None:
         """An archived Library claim whose key an orphan claim names on the target (#1541)."""
-        self.create(self.put(b"%PDF archived"))
-        claimed = self.put(b"%PDF claimed")
+        self.create(self.put(b"%PDF-archived"))
+        claimed = self.put(b"%PDF-claimed")
         self.claim(claimed.key, self.actor.library_id, hold=archived_hold)
         archive = self.backup().path
         self.sql("UPDATE prks.object_cleanup_claims SET library_id = NULL, hold = %s WHERE name = %s",
@@ -269,7 +269,7 @@ class CommitTests(RestoreTestCase):
         self.restore_over_orphan_claim(archived_hold=False, orphan_hold=True)
 
     def test_a_staged_object_unlinked_before_the_drain_is_written_again(self) -> None:
-        obj = self.put(b"%PDF reused")
+        obj = self.put(b"%PDF-reused")
         self.create(obj)
         archive = self.backup().path
 
@@ -295,7 +295,7 @@ class CommitTests(RestoreTestCase):
         self.assertEqual(self.library_row()["epoch"], 2)
 
     def test_a_restore_into_a_new_instance_inserts_its_devices(self) -> None:
-        obj = self.put(b"%PDF travelling")
+        obj = self.put(b"%PDF-travelling")
         work_id = self.create(obj)
         self.ledger_row(self.actor, work_id)
         archive = self.backup().path
@@ -530,7 +530,7 @@ class ObjectIsolationTests(RestoreTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.obj = self.put(b"%PDF older backup")
+        self.obj = self.put(b"%PDF-older backup")
 
     def backed_up_then_forgotten(self) -> str:
         """A backup naming the key, which the Library then no longer names or claims."""
@@ -575,7 +575,7 @@ class AbortTests(RestoreTestCase):
         super().setUp()
         self.work = self.create(self.put())
         self.archive = self.backup().path
-        self.later = self.create(self.put(b"%PDF later"))
+        self.later = self.create(self.put(b"%PDF-later"))
         self.before = self.work_ids()
 
     def test_a_fault_inside_r4_leaves_the_library_as_it_was(self) -> None:
@@ -647,7 +647,7 @@ class LeaseTests(RestoreTestCase):
         super().setUp()
         self.work = self.create(self.put())
         self.archive = self.backup().path
-        self.later = self.create(self.put(b"%PDF later"))
+        self.later = self.create(self.put(b"%PDF-later"))
         self.before = self.work_ids()
 
     def test_recovery_takes_over_a_run_that_stalled_before_the_drain(self) -> None:
