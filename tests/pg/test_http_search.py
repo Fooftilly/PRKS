@@ -77,6 +77,27 @@ class SearchHttpTests(HttpAuthTestCase):
         self.assertEqual(res.status, 200, (res.raw, self.logs.getvalue()[-3000:]))
         return [row["title"] for row in res.body]
 
+    def test_a_query_past_a_limit_is_400_in_every_mode(self) -> None:
+        with self.acting():
+            works_fixtures.add_work(self.facade.database, current_context(), self.facade.storage, ",".join("a" * 50))
+        too_long, too_complex = "QUERY_TOO_LONG", "QUERY_TOO_COMPLEX"
+        for query, code in (("a" * 501, too_long), (",".join("a" * 15_000), too_long),
+                            ("+".join("a" * 101), too_complex), (",".join("a" * 51), too_complex)):
+            for others in ("", "&any=1", "&author=nobody", "&any=1&author=nobody"):
+                with self.subTest(code=code, size=len(query), others=others):
+                    res = self.call("GET", f"/api/search?q={query}{others}", cookies=self.cookies)
+                    self.assertEqual((res.status, res.body["code"]), (400, code), res.raw[:300])
+        # Any mode searches the author as keywords when there is no q.
+        res = self.call("GET", "/api/search?any=1&author=" + ",".join("a" * 15_000), cookies=self.cookies)
+        self.assertEqual((res.status, res.body["code"]), (400, too_long))
+
+    def test_a_query_at_every_limit_is_answered(self) -> None:
+        for query in ("a" * 500, "+".join("a" * 100), ",".join("a" * 50), "+" * 20 + "a" * 500):
+            for others in ("", "&any=1"):
+                with self.subTest(size=len(query), others=others):
+                    res = self.call("GET", f"/api/search?q={query}{others}", cookies=self.cookies)
+                    self.assertEqual((res.status, res.body), (200, []), res.raw[:300])
+
     def test_keyword_search_and_its_filters(self) -> None:
         with self.acting():
             works_fixtures.add_work(self.facade.database, current_context(), self.facade.storage, "Quantum notes", author_text="Ann", publisher="Press")
