@@ -291,6 +291,60 @@ async function currentFolderPath() {
     }
 }
 
+/* Offline, only the catalogue search needs a server. Clear and New... write a
+ * durable decision, so they stay live. */
+async function offlineCardsKeepDurableControls() {
+    const runtimeState = global.prksOfflineRuntimeState;
+    const originals = { fetchFolders: global.fetchFolders, fetchPlaylists: global.fetchPlaylists,
+        fetchPlaylistDetails: global.fetchPlaylistDetails };
+    let reads = 0;
+    for (const name of Object.keys(originals)) global[name] = async function () { reads += 1; return []; };
+    global.prksOfflineRuntimeState = function () { return 'offline'; };
+    const disabled = kind => ['search', 'set-btn', 'clear-btn', 'new-btn']
+        .filter(part => document.getElementById('prks-work-' + kind + '-' + part).disabled).join();
+    try {
+        focus('main');
+        const ctx = prksMountTabContext('main', document.getElementById('main-host'));
+        const work = showWork(ctx, 'work-a', { playlist_id: 'list-1' });
+        ownPanel(ctx);
+        await mountFolder(ctx, work);
+        assert('an offline folder card disables only the search and Set', disabled('folder') === 'search,set-btn',
+            disabled('folder'));
+        await mountPlaylist(ctx, work);
+        assert('an offline playlist card disables only the search and Set', disabled('playlist') === 'search,set-btn',
+            disabled('playlist'));
+        assert('an offline card starts no catalogue read', reads === 0, 'reads=' + reads);
+    } finally {
+        global.prksOfflineRuntimeState = runtimeState;
+        Object.assign(global, originals);
+        prksDestroyAllTabContexts();
+    }
+}
+
+/* Home reads the browse caches that other pages filled. A read that filled
+ * them would hide that those pages were never saved for offline use. */
+async function homeGlanceOnlyPeeks() {
+    const names = ['prksOfflinePeekList', 'prksOfflineBrowseFetch', 'prksOfflineWorksBrowseFetch',
+        'prksOfflineRecentlyAddedFetch', 'prksRequest'];
+    const originals = names.map(name => [name, global[name]]);
+    const peeked = [];
+    let fetched = 0;
+    for (const name of names) global[name] = async function () { fetched += 1; return null; };
+    global.prksOfflinePeekList = async function (key) {
+        peeked.push(key);
+        return key === 'recent:index' ? [{ id: 'W', title: 'Seen' }] : null;
+    };
+    try {
+        const parts = await prksCollectFolderLibraryGlanceExtras({});
+        assert('the glance shows a cached recent file', parts.some(part => part.text === 'Seen'));
+        assert('the glance reads both browse caches',
+            peeked.includes('recent:index') && peeked.includes('works-browse:index'), peeked.join());
+        assert('the glance starts no fetch', fetched === 0, 'fetched=' + fetched);
+    } finally {
+        for (const [name, value] of originals) global[name] = value;
+    }
+}
+
 async function deferredFolder(kind) {
     resetCounts();
     focus('main');
@@ -840,6 +894,8 @@ async function folderTagPickerBindingFollowsPanel() {
 async function main() {
     try {
         await currentFolderPath();
+        await offlineCardsKeepDurableControls();
+        await homeGlanceOnlyPeeks();
         await deferredFolder('set');
         await deferredFolder('clear');
         await deferredPlaylist('set');

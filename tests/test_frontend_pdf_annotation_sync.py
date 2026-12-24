@@ -123,6 +123,28 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("checks passed", proc.stdout)
 
+    def test_open_pdf_takes_an_edit_only_when_it_can_be_saved(self):
+        proc = subprocess.run(
+            ["node", str(ROOT / "tests" / "browser" / "run_work_pdf_editing_selftest.js")],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("checks passed", proc.stdout)
+
+    def test_an_export_pass_counts_as_saved_only_with_its_bytes(self):
+        proc = subprocess.run(
+            ["node", str(ROOT / "tests" / "browser" / "run_pdf_export_pass_selftest.js")],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("checks passed", proc.stdout)
+
     def test_same_document_under_a_new_key_keeps_the_viewer(self):
         proc = subprocess.run(
             ["node", str(ROOT / "tests" / "browser" / "run_pdf_stored_export_selftest.js")],

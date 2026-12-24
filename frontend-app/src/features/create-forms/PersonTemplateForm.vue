@@ -283,7 +283,7 @@ onBeforeUnmount(() => {
 .profile-template textarea {
   display: block;
   width: 100%;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: ui-monospace, monospace;
 }
 .profile-template__guide,
 #person-template-feedback { overflow-wrap: anywhere; }

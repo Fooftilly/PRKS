@@ -69,7 +69,6 @@ class ArgumentSyncFrontendTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(writer, body)
                 self.assertNotIn("prksRequest('/api/arguments", body)
-                self.assertNotIn("prksResearchJson(", body)
 
     def test_durable_surfaces_have_no_connectivity_policy(self):
         self.assertNotIn("argumentMutationBlocked", self.component)

@@ -830,33 +830,6 @@ async function patchFolder(folderId, updates) {
     }
 }
 
-/* Canonical Tag boundaries. A cached Work detail embeds `work.tags[]` and a
- * cached Folder detail `folder.tags[]`, so deleting or merging a Tag stales
- * both read models. The server reports exactly which entities were linked, so
- * coherence never depends on the active route, the focused tab, or whether
- * this client had ever loaded those relationships. Only acknowledged canonical
- * success publishes anything: a transport failure, HTTP error, validation
- * error or abort leaves every cached snapshot eligible, because nothing
- * canonical changed. */
-function prksPublishTagCoherence(data) {
-    if (typeof prksOfflineMarkTagsChanged === 'function') prksOfflineMarkTagsChanged();
-    const payload = data && typeof data === 'object' ? data : {};
-    const folders = Array.isArray(payload.affected_folder_ids) ? payload.affected_folder_ids : [];
-    const works = Array.isArray(payload.affected_work_ids) ? payload.affected_work_ids : [];
-    if (folders.length) prksMarkFoldersDomainChanged();
-    if (works.length && typeof prksOfflineMarkEntityChanged === 'function') {
-        works.forEach(function (workId) {
-            prksOfflineMarkEntityChanged('work', workId);
-        });
-    }
-    if (typeof prksOfflineMarkEntityChanged === 'function') {
-        (payload.affected_tag_options_work_ids || works).forEach(workId => prksOfflineMarkEntityChanged('work-tag-options', workId));
-        (payload.affected_tag_options_folder_ids || folders).forEach(folderId =>
-            prksOfflineMarkEntityChanged('folder-tag-options', folderId));
-    }
-    return payload;
-}
-
 async function mergeTags(sourceTagId, targetTagId) {
     if (typeof prksMergeTagDurably !== 'function') {
         throw new Error('Tag merge is not available.');
@@ -1001,18 +974,6 @@ async function bulkUpdateWorks(payload) {
     return data;
 }
 
-async function prksResearchJson(res, fallbackMessage, source) {
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-        const err = new Error((data && data.error) || fallbackMessage);
-        err.httpStatus = res.status;
-        err.code = data && data.code;
-        if (source) prksReportApiClientError(source);
-        throw err;
-    }
-    return data;
-}
-
 /**
  * The Concept vocabulary a user should see: what this device holds, with every
  * unsynchronized intent applied. A Concept created here is real, so it is
@@ -1049,21 +1010,6 @@ function prksMarkConceptsDomainChanged() {
  * hole. Returns the Work's coherence token so the caller can still gate a
  * follow-up complete Work GET.
  */
-/**
- * Coherence hook for a canonical change to the Positions read model. A cached
- * Position detail embeds derived Argument/Stance summaries (name, kind,
- * verdict) and its whole targeting list, so Argument-side changes stale it even
- * Positions domain policy is deliberately conservative: any
- * successful call to one of those helpers invalidates the whole Positions
- * domain rather than working out which Positions were actually affected.
- * Independent of the Concepts domain by construction -- see
- * docs/agent-rules/offline-entity-coherence.md.
- */
-function prksMarkPositionsDomainChanged() {
-    if (typeof prksOfflineMarkPositionsChanged !== 'function') return null;
-    return prksOfflineMarkPositionsChanged();
-}
-
 /**
  * Coherence hook for a canonical change to the Arguments read model. That model
  * is the widest in PRKS: an Argument/Stance embeds its targets' Position and
@@ -1228,11 +1174,6 @@ function prksMarkWorkRoleChanged(workId, roleType) {
             : null;
     prksMarkWorkRoleDependenciesChanged(roleType);
     return token;
-}
-
-/** Former name of prksMarkWorkRoleChanged; kept as a thin delegate only. */
-function prksMarkWorkAuthorDisplayChanged(workId, roleType) {
-    return prksMarkWorkRoleChanged(workId, roleType);
 }
 
 /* --- Durable Concept mutations --------------------------------------------
@@ -1717,7 +1658,6 @@ window.prksMarkResearchGraphPeopleChanged = prksMarkResearchGraphPeopleChanged;
 window.prksMarkConceptsDomainChanged = prksMarkConceptsDomainChanged;
 window.prksMarkWorkTitleChanged = prksMarkWorkTitleChanged;
 window.prksMarkProcessingImportChanged = prksMarkProcessingImportChanged;
-window.prksMarkPositionsDomainChanged = prksMarkPositionsDomainChanged;
 window.prksMarkArgumentsDomainChanged = prksMarkArgumentsDomainChanged;
 window.prksArgumentSaveMessage = prksArgumentSaveMessage;
 window.prksMarkPeopleDomainChanged = prksMarkPeopleDomainChanged;
@@ -1737,7 +1677,6 @@ window.removeTagFromFolder = removeTagFromFolder;
 window.mergeTags = mergeTags;
 window.prksMarkWorkRoleChanged = prksMarkWorkRoleChanged;
 window.prksMarkWorkRoleDependenciesChanged = prksMarkWorkRoleDependenciesChanged;
-window.prksMarkWorkAuthorDisplayChanged = prksMarkWorkAuthorDisplayChanged;
 window.fetchConcepts = fetchConcepts;
 window.createConcept = createConcept;
 window.updateConcept = updateConcept;

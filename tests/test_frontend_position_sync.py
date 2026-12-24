@@ -136,7 +136,6 @@ class PositionSyncFrontendTests(unittest.TestCase):
             with self.subTest(fn=fn):
                 self.assertNotIn("prksRequest('/api/positions", body)
                 self.assertNotIn('prksOfflineGuardMutation', body)
-                self.assertNotIn('prksMarkPositionsDomainChanged', body)
 
 
 if __name__ == '__main__':

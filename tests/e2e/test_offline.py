@@ -1870,6 +1870,13 @@ class OfflineFoundationTests(unittest.TestCase):
         page.wait_for_timeout(150)
         self.assertIn("OFFLINE-LIVE", page.evaluate("() => %s.value()" % _FOCUSED_WORK_NOTES))
 
+        # PRKS paints every toolbar icon itself; EasyMDE's own come from a font on another site.
+        self.assertEqual(
+            page.evaluate(
+                "() => [...document.querySelectorAll('.editor-toolbar button')].filter(b => !b.querySelector('svg')).length"
+            ),
+            0,
+        )
         for cls in ("bold", "italic", "heading", "quote", "unordered-list", "ordered-list", "link", "image"):
             self.assertFalse(
                 page.evaluate(

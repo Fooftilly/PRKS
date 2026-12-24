@@ -112,6 +112,22 @@ async function aRebindKeepsTheSourceWhenTheReadFails() {
     assert.equal(runtime.passageSource, held, 'a failed read keeps the held source');
 }
 
+/* The export changes the file size on every card, and annotation text can link
+ * People to the Work. */
+async function anExportStalesThePagesThatShowTheFile() {
+    const marks = ['prksOfflineMarkPeopleChanged', 'prksOfflineMarkPersonGroupsChanged',
+        'prksMarkWorkBrowseDisplayChanged'];
+    const called = [];
+    for (const name of marks) global[name] = () => { called.push(name); };
+    try {
+        const { exported } = harness({ servedPath: NEW });
+        assert.equal(await exported(), true);
+        assert.deepEqual(called.sort(), [...marks].sort());
+    } finally {
+        for (const name of marks) delete global[name];
+    }
+}
+
 async function aRebindTakesTheLaterAnswer() {
     const { exported, runtime, reads } = harness({ servedPath: NEW });
     await exported();
@@ -153,6 +169,7 @@ async function theStoredCopyReportsWhatTheServerFoundMissing() {
 (async function main() {
     await theStoredCopyReportsWhatTheServerFoundMissing();
     await aRebindKeepsTheSourceWhenTheReadFails();
+    await anExportStalesThePagesThatShowTheFile();
     await aRebindTakesTheLaterAnswer();
     await anExportUnderTheSameKeyKeepsTheSource();
     await aRemountHoldsNoSourceUntilItsRead();

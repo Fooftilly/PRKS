@@ -374,7 +374,7 @@ watch(draft, () => {
   width: 100%;
   height: 32rem;
   position: relative;
-  border: 1px solid var(--border-color, currentColor);
+  border: 1px solid var(--border);
   margin-top: 0.75rem;
 }
 </style>

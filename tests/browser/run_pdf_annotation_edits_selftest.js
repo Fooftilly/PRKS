@@ -32,14 +32,14 @@ function harness(options) {
         liveViewer: () => viewer,
         renderSyncIndicator() {},
         restoreEffective: options.restore,
-        releaseHeldMaterialization() {},
+        releaseHeldMaterialization() { runtime.released = (runtime.released || 0) + 1; },
         workerDestroyed: () => false,
         findViewerAnnotation: () => annotation,
-        viewerAnnotations: () => [annotation],
+        viewerAnnotations: () => (options.onPage && !options.onPage() ? [] : [annotation]),
         commentText: () => 'note',
     });
     const update = { committed: true, kind: 'update', annotationId: 'a1', annotation };
-    return { edits, syncState, update };
+    return { edits, runtime, syncState, update };
 }
 
 async function aRecordedEditWhoseProjectionFailsIsSaved() {
@@ -62,9 +62,23 @@ async function anEditTheQueueRefusesIsNotSaved() {
     assert.equal(syncState.lastError, 'local_save_failed');
 }
 
+async function unsavedMarkupThatLeavesThePageReleasesTheExport() {
+    let onPage = true;
+    const { edits, runtime, update } = harness({
+        save: async () => { throw new Error('quota'); },
+        restore: async () => { onPage = false; return true; },
+        onPage: () => onPage,
+    });
+    edits.onAnnotationEvent({ ...update, kind: 'create' });
+    await edits.whenAnnotationEditRecorded('a1');
+    assert.equal(edits.holdsUnsavedAnnotation(), false);
+    assert.equal(runtime.released, 1);
+}
+
 (async function main() {
     await aRecordedEditWhoseProjectionFailsIsSaved();
     await anEditTheQueueRefusesIsNotSaved();
+    await unsavedMarkupThatLeavesThePageReleasesTheExport();
     console.log('All ' + checks + ' annotation edit checks passed');
 })().catch((err) => {
     console.error(err);
