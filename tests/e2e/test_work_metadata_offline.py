@@ -356,6 +356,19 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.reconnect(page, context)
         self.settled_conflicts(page, 1)
 
+        # From the top of the long form, the shortcut must be on screen before
+        # Playwright can auto-scroll it into view. Jumping must not pick a side.
+        jump = page.get_by_role('button', name='Go to next conflict')
+        jump.wait_for()
+        page.locator('#panel-content').evaluate('panel => panel.scrollTop = 0')
+        self.assertTrue(jump.evaluate('''button => {
+            const bounds = button.getBoundingClientRect();
+            return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+        }'''))
+        jump.click()
+        self.assertTrue(page.locator('[data-prks-work-field-conflict="doi"]').evaluate(
+            'item => item === document.activeElement'))
+
         page.get_by_role('button', name='Apply my value', exact=True).click()
         self.pending(page, 0)
         self.assertEqual(self.server_fields(server, work)['doi'],
@@ -403,8 +416,14 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertIn('DOI', text)
         self.assertIn('device-doi', text, 'the local value is visible')
         self.assertIn('server-doi', text, 'so is the server value')
-        panel.get_by_role('button', name='Discard local change', exact=True).click()
+        conflict = panel.locator('[data-prks-role="field-conflict"]')
+        conflict.get_by_role('button', name='Use mine', exact=True).click()
+        page.locator('#prks-modal-confirm-cancel').click()
+        self.assertEqual(self.operations(page)[0]['status'], 'conflict')
+        conflict.get_by_role('button', name='Keep server', exact=True).click()
+        page.locator('#prks-modal-confirm-ok').click()
         wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        page.wait_for_function("() => document.activeElement.id === 'prks-settings-offline-heading'")
         self.assertEqual(self.server_fields(server, work)['doi'],
                          {'value': 'server-doi', 'revision': 1})
 
@@ -1997,10 +2016,13 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         server, page, context = self.start()
         work = server.ids['work_a']
         self.offline(page, context)
-        page.locator('[data-prks-work-field="abstract"]').fill('D' * 5000)
+        # The first difference lies beyond the default display window but
+        # within the bounded preview supplied by the server.
+        prefix = 'Common text ' * 20
+        page.locator('[data-prks-work-field="abstract"]').fill(prefix + 'Device ' + 'D' * 4753)
         self.save(page)
         self.pending(page, 1)
-        self.db_for(server).run(work_commands.update_metadata, work, {'abstract': 'S' * 5000})
+        self.db_for(server).run(work_commands.update_metadata, work, {'abstract': prefix + 'Server ' + 'S' * 4753})
         self.reconnect(page, context)
         self.settled_conflicts(page, 1)
 
@@ -2011,6 +2033,8 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(row['server_result']['current_bytes'], 5000)
         status = page.locator('[data-prks-role="work-bib-sync"]').inner_text()
         self.assertIn('Abstract differs', status)
+        emphasis = page.locator('[data-prks-work-field-conflict="abstract"] strong').all_text_contents()
+        self.assertEqual([value.split()[0] for value in emphasis], ['Device', 'Server'])
         self.assertLess(len(status), 1200, 'the conflict line stays readable')
 
         page.get_by_role('button', name='Use server', exact=True).click()

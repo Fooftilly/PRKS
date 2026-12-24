@@ -634,17 +634,6 @@ async function prksReindexPdfText() {
     return data;
 }
 
-async function prksLinearizeExistingPdfs(unlinearizedOnly = true) {
-    const res = await prksRequest('/api/works/linearize-existing-pdfs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unlinearized_only: !!unlinearizedOnly }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Could not linearize existing PDFs.');
-    return data;
-}
-
 // The reviewed raw-fetch backup routes are Library mutations: they carry the
 // epoch the request coordinator adds to the others (§10.4).
 async function prksBackupEpochHeaders(headers) {

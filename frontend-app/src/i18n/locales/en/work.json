@@ -42,11 +42,11 @@
     "thumbPage": "Thumbnail page",
     "thumbPageHelp": "Which page of the PDF to use as the card image. Leave empty for page 1.",
     "citationStyle": "Citation style",
-    "citationStyleHelp": "How this file is cited when you copy a formatted citation. The library default is set in Settings.",
-    "libraryDefault": "Library default ({{style}})",
+    "citationStyleHelp": "Choose a style for this file or follow the library default in Settings.",
+    "libraryDefault": "Library default · {{style}}",
     "imported": "Imported",
     "unlistedStyle": "An imported style that is not available (cited in the library default)",
-    "save": "Save changes"
+    "save": "Save"
   },
   "lookup": {
     "field": {
@@ -193,6 +193,15 @@
     "pdfScanIncomplete": "Saved · the PDF file was not updated: the malware scan did not finish"
   },
   "notes": {
+    "find": "Find in Research Notes",
+    "findPlaceholder": "Find in notes…",
+    "headings": "Jump to heading",
+    "line": "Line {{number}}",
+    "closeFind": "Close note search",
+    "findPosition": "{{index}} of {{count}}",
+    "previousMatch": "Previous match",
+    "nextMatch": "Next match",
+    "goToMatch": "Move cursor after match",
     "drafting": "Drafting...",
     "saving": "Saving...",
     "saveError": "Error saving changes",

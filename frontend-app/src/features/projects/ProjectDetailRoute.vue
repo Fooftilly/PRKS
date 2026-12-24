@@ -12,9 +12,13 @@ import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vu
 import PrksState from '../../components/PrksState.vue'
 import type { EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
+import type { ProjectDestination } from '../../routing/route-model'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
+import ProjectMatchBar from './ProjectMatchBar.vue'
 import { projectEditing, projectEditingKey } from './editing'
 import type { ProjectIntents } from './intents'
+import { findInProject, projectFindKey } from './find'
+import ProjectFinder from './ProjectFinder.vue'
 import ProjectLinkItem from './ProjectLinkItem.vue'
 import { useConnected } from './connected'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
@@ -29,6 +33,8 @@ import { jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
   projectId: string
+  destination?: ProjectDestination
+  isFocused: () => boolean
   intents: ProjectIntents
 }>()
 
@@ -46,8 +52,40 @@ const sections = [
 ] as const
 
 function jumpTo(section: typeof sections[number][0]): void {
+  resetFind()
   jumpToSection(rootEl.value?.querySelector<HTMLElement>('[aria-labelledby="prks-project-' + section + '-h"]'))
 }
+
+// Resolve a reference inside this pane once, even when the first read is
+// asynchronous. Subsequent sync updates must not take focus from an editor.
+const missingDestination = computed(() => {
+  const target = props.destination
+  const current = project.value
+  if (!target || !current) return false
+  const records = target.kind === 'question' ? current.questions : current.links
+  return !records.some(record => record.id === target.id)
+})
+function followReference() {
+  const destination = props.destination
+  if (!destination || !project.value || !rootEl.value) return
+  const attr = destination.kind === 'question' ? 'data-prks-project-question' : 'data-prks-project-link'
+  const rows = rootEl.value.querySelectorAll<HTMLElement>('[' + attr + ']')
+  const row = Array.from(rows).find(item => item.getAttribute(attr) === destination.id)
+  if (!row) return
+  if (destination.kind === 'link') revealLink(destination.id)
+  row.setAttribute('data-project-arrival', '')
+  row.tabIndex = -1
+  void nextTick(() => {
+    if (!rootEl.value?.contains(row) || props.destination !== destination || !props.intents.owned()) return
+    if (!props.isFocused()) return
+    row.focus({ preventScroll: true })
+    row.scrollIntoView?.({ block: 'start' })
+  })
+}
+
+onMounted(followReference)
+watch([() => project.value?.id, () => props.destination?.kind, () => props.destination?.id],
+  followReference, { flush: 'post' })
 
 function onViewGraph(): void {
   const hash = window.prksGraphFocusHash?.('project', props.projectId)
@@ -103,6 +141,11 @@ const matchingLinks = computed(() => {
   }
   return ids
 })
+/** Clear the Linked records filter only when it hides this link. */
+function revealLink(id: string): void {
+  if (linkQuery.value && !matchingLinks.value.has(id) &&
+    linkGroups.value.some(group => group.links.some(link => link.id === id))) linkQuery.value = ''
+}
 const visibleLinks = computed(() => {
   const ids = new Set(matchingLinks.value)
   // Keep an inline editor reachable, including a recovered draft.
@@ -110,6 +153,69 @@ const visibleLinks = computed(() => {
     for (const link of group.links) if (editing.isOpen({ kind: 'link', id: link.id })) ids.add(link.id)
   }
   return ids
+})
+
+const finding = ref(false)
+const returnIndex = ref(-1)
+const findQuery = ref('')
+const selected = ref<string | null>(null)
+const results = computed(() => project.value && (finding.value || selected.value)
+  ? findInProject(project.value, findQuery.value) : [])
+const matchIndex = computed(() => results.value.findIndex(result => result.key === selected.value))
+const current = computed(() => results.value[matchIndex.value])
+
+function resetFind() {
+  finding.value = false
+  selected.value = null
+  findQuery.value = ''
+}
+
+watch(() => props.projectId, resetFind)
+watch(linkQuery, () => {
+  if (selected.value?.startsWith('link:') && linkQuery.value) resetFind()
+})
+watch(current, match => {
+  if (!match && selected.value) resetFind()
+})
+
+function showFinder() {
+  returnIndex.value = matchIndex.value
+  finding.value = true
+  selected.value = null
+}
+
+function closeFinder() {
+  resetFind()
+  void nextTick(() => rootEl.value?.querySelector<HTMLButtonElement>('[data-project-find-open]')?.focus())
+}
+
+async function chooseMatch(key: string) {
+  if (key.startsWith('link:')) revealLink(key.slice('link:'.length))
+  selected.value = key
+  finding.value = false
+  await nextTick()
+  const bar = rootEl.value?.querySelector<HTMLElement>('[data-project-match]')
+  bar?.focus({ preventScroll: true })
+  bar?.scrollIntoView?.({ block: 'start' })
+}
+
+provide(projectFindKey, {
+  current,
+  position: computed(() => t('projects.find.position', { index: matchIndex.value + 1, count: results.value.length })),
+  multiple: computed(() => results.value.length > 1),
+  step(direction) {
+    const count = results.value.length
+    if (count) void chooseMatch(results.value[(matchIndex.value + direction + count) % count].key)
+  },
+  back: showFinder,
+  close() {
+    const row = rootEl.value?.querySelector('[data-project-match]')?.parentElement
+    resetFind()
+    if (row) {
+      row.tabIndex = -1
+      row.focus({ preventScroll: true })
+    }
+  },
 })
 
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
@@ -169,6 +275,7 @@ watch(project, refreshIcons, { flush: 'post' })
 
 <template>
   <div ref="rootEl" data-prks-project-detail-view>
+    <p class="prks-sr-only" role="status" data-prks-project-arrival-status>{{ missingDestination ? t('projects.references.missing') : '' }}</p>
     <PrksState v-if="loading" kind="loading" :message="t('projects.detail.loading')" />
     <template v-else-if="loadFailed">
       <PrksState kind="error" :message="t('projects.detail.loadError')">
@@ -200,6 +307,13 @@ watch(project, refreshIcons, { flush: 'post' })
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
+            <PrksButton
+              icon="search"
+              data-project-find-open
+              :compact-label="t('projects.find.open')"
+              :aria-expanded="finding"
+              @click="finding ? closeFinder() : showFinder()"
+            />
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-project-view-graph" @click="onViewGraph" />
             <PrksButton
               icon="trash"
@@ -213,6 +327,9 @@ watch(project, refreshIcons, { flush: 'post' })
           </div>
         </div>
       </div>
+      <PrksInlineMessage v-if="missingDestination">
+        {{ t('projects.references.missing') }}
+      </PrksInlineMessage>
       <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-project-refresh-error>
         {{ t('projects.detail.refreshError') }}
         <PrksButton variant="secondary" size="sm" data-prks-role="project-refresh-retry" @click="retry">
@@ -220,7 +337,15 @@ watch(project, refreshIcons, { flush: 'post' })
         </PrksButton>
       </PrksInlineMessage>
 
-      <nav class="prks-toolbar project-sections" :aria-label="project.title">
+      <ProjectFinder
+        v-if="finding"
+        v-model="findQuery"
+        :results="results"
+        :return-index="returnIndex"
+        @choose="chooseMatch"
+        @close="closeFinder"
+      />
+      <nav v-else class="prks-toolbar project-sections" :aria-label="project.title">
         <PrksButton v-for="[section, label, icon] in sections" :icon="icon" :key="section" @click="jumpTo(section)">
           {{ t(label) }}
         </PrksButton>
@@ -230,6 +355,7 @@ watch(project, refreshIcons, { flush: 'post' })
         <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
       <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
         <section class="research-entity__section" aria-labelledby="prks-project-overview-h">
+          <ProjectMatchBar kind="overview" :id="project.id" />
           <PrksResearchSectionHead
             :title="t('projects.detail.overview')"
             heading-id="prks-project-overview-h"
@@ -392,6 +518,24 @@ watch(project, refreshIcons, { flush: 'post' })
   gap: 0;
   margin-bottom: var(--space-md);
 }
+/* Keep the outline inside the narrow pane. Reserve the inset on arrival
+   so moving focus to Edit or Unlink never shifts a target under a tap. */
+.prks-project :deep([data-project-arrival]) {
+  scroll-margin-top: clamp(8rem, 32svh, 18rem);
+}
+.prks-project :deep(.prks-project-link[data-project-arrival]),
+.prks-project :deep([data-project-arrival] > .prks-project-question__head) {
+  padding: var(--space-sm);
+}
+.prks-project :deep(.prks-project-link[data-project-arrival]:focus),
+.prks-project :deep([data-project-arrival]:focus > .prks-project-question__head) {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.prks-project :deep(.prks-project-question[data-project-arrival]:focus) {
+  outline: none;
+}
 .prks-project > section { scroll-margin-top: 7rem; }
 .prks-project :deep(.prks-project-form) {
   gap: var(--space-md);
@@ -406,6 +550,14 @@ watch(project, refreshIcons, { flush: 'post' })
   margin-top: var(--space-sm);
 }
 @container project (max-width: 36rem) {
+  .page-header__title-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-xs);
+  }
+  .page-header__title-row > :first-child { display: contents; }
+  .page-header__actions { grid-area: 1 / 2; gap: var(--space-xs); }
+  .page-header__title-row > :first-child > :not(.saved-view-detail__kicker) { grid-column: 1 / -1; }
   .project-sections { align-items: stretch; }
   .project-sections .prks-btn {
     flex-direction: column;

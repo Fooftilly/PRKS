@@ -103,6 +103,47 @@ describe('EditorRecoveryReview', () => {
     wrapper.unmount()
   })
 
+  it('appends the current version once after edits without writing or opening the keyboard', async () => {
+    const draft = candidate({ action: 'reconcile', reason: 'base-advanced' })
+    const a = actions({}, [details([draft])])
+    const wrapper = await open(a)
+    expect(wrapper.find('input[type="radio"]').exists()).toBe(false)
+    await wrapper.get('[data-prks-role="editor-recovery-compare-btn"]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[role="dialog"]').element)
+    const field = wrapper.get<HTMLTextAreaElement>('[data-prks-role="editor-recovery-chosen-text"]')
+    const append = wrapper.get<HTMLButtonElement>('[data-prks-role="editor-recovery-append"]')
+    await field.setValue('My edits.')
+    await append.trigger('click')
+    expect(field.element.value).toBe('My edits.\n\nCurrent note.')
+    expect(append.element.disabled).toBe(true)
+    await field.setValue('')
+    await append.trigger('click')
+    expect(field.element.value).toBe('Current note.')
+    expect(a.calls).toEqual([])
+    await wrapper.get('[data-prks-role="editor-recovery-back"]').trigger('click')
+    await flushPromises()
+    expect(a.confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Discard text' }))
+    expect(document.activeElement).toBe(wrapper.get('[data-prks-role="editor-recovery-compare-btn"]').element)
+    wrapper.unmount()
+  })
+
+  it('keeps the selected draft in view during comparison and skips a blank current note', async () => {
+    const d = details([candidate(), candidate({ draftId: 'd-2', action: 'reconcile', body: 'Second.' })])
+    d.current.text = '  '
+    const wrapper = await open(actions({}, [d]))
+    await wrapper.findAll('input[type="radio"]')[1]!.setValue(true)
+    await wrapper.get('[data-prks-role="editor-recovery-compare-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('input[type="radio"]').exists()).toBe(false)
+    expect(wrapper.get<HTMLTextAreaElement>('#recovery-chosen').element.value).toBe('Second.')
+    expect(wrapper.get<HTMLButtonElement>('[data-prks-role="editor-recovery-append"]').element.disabled).toBe(true)
+    await wrapper.get('[data-prks-role="editor-recovery-back"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('input:checked').element.value).toBe('d-2')
+    wrapper.unmount()
+  })
+
   it('reloads and explains when an action is refused because the draft changed', async () => {
     const first = details([candidate()])
     const second = details([candidate({ lineage: 'other-live', action: null, body: null })])
@@ -149,11 +190,11 @@ describe('EditorRecoveryReview', () => {
     expect(wrapper.find('[data-prks-role="editor-recovery-compare"]').exists()).toBe(false)
     await wrapper.get('[data-prks-role="editor-recovery-compare-btn"]').trigger('click')
     await wrapper.get('[data-prks-role="editor-recovery-chosen-text"]').setValue('Combined.')
-    for (const role of ['editor-recovery-cancel', 'editor-recovery-close', 'editor-recovery-review-backdrop', 'editor-recovery-back']) {
+    for (const role of ['editor-recovery-cancel', 'editor-recovery-review-backdrop', 'editor-recovery-back']) {
       await wrapper.get(`[data-prks-role="${role}"]`).trigger('click')
       await flushPromises()
     }
-    expect(confirm).toHaveBeenCalledTimes(4)
+    expect(confirm).toHaveBeenCalledTimes(3)
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Discard text', cancelLabel: 'Keep editing', danger: true }))
     expect(wrapper.emitted('close')).toBeUndefined()
     expect((wrapper.get('[data-prks-role="editor-recovery-chosen-text"]').element as HTMLTextAreaElement).value).toBe('Combined.')

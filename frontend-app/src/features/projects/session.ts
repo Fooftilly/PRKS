@@ -12,7 +12,7 @@ import type { ProjectDetailRouteInstance, ProjectsIndexRouteInstance } from './r
 import { registerProjectDraftLeave } from './leave'
 import { addPassageToProject } from './add-passage'
 import { projectRecords, readProjectTitle } from './records'
-import { projectHref } from './view'
+import { projectHref, type ProjectDestination } from '../../routing/route-model'
 
 const PROJECTS_FEATURE = 'projects'
 const PROJECT_DETAIL_FEATURE = 'project-detail'
@@ -28,6 +28,7 @@ export interface ProjectsIndexPresentInput {
 
 export interface ProjectDetailPresentInput extends ProjectsIndexPresentInput {
   projectId: string
+  destination?: ProjectDestination
 }
 
 /**
@@ -62,11 +63,11 @@ function validProjectId(value: unknown): value is string {
 export function presentProjectDetail(input: ProjectDetailPresentInput): boolean {
   if (!input || !input.owner || typeof input.owner !== 'object' || !validProjectId(input.projectId)) return false
   const owner = input.owner
-  const projectId = input.projectId
+  const { projectId, destination } = input
   const route: Omit<ProjectDetailRouteInstance, 'generation'> & { generation?: number } = {
     name: 'project-detail',
-    canonicalHash: projectHref(projectId),
-    params: { projectId },
+    canonicalHash: projectHref(projectId, destination),
+    params: destination ? { projectId, destination } : { projectId },
     ownsMainShell: input.shell !== false,
     generation: input.generation,
   }
@@ -78,6 +79,8 @@ export function presentProjectDetail(input: ProjectDetailPresentInput): boolean 
       createVNode(ProjectDetailRoute, {
         key: projectId,
         projectId,
+        destination,
+        isFocused: () => window.prksTabContextIsFocused?.(owner) ?? true,
         intents: browserProjectIntents(owner, generation),
       }),
   })
@@ -111,8 +114,8 @@ export function registerProjectsBridge(target: Window = window): void {
     PROJECT_DETAIL_FEATURE,
     (request, host) => {
       if (!isRequest(request, PROJECT_DETAIL_FEATURE)) return false
-      const { owner, projectId, generation, shell } = request
-      return presentProjectDetail({ owner, host, projectId, generation, shell })
+      const { owner, projectId, destination, generation, shell } = request
+      return presentProjectDetail({ owner, host, projectId, destination, generation, shell })
     },
     target,
   )

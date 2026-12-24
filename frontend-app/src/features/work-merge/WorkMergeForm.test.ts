@@ -190,11 +190,11 @@ describe('Merge dialog', () => {
 
   it('previews, waits for every answer, merges with the token, then opens the file kept', async () => {
     await open()
-    expect(confirm().style.display).toBe('none')
+    expect(wrapper!.get('#work-merge-confirm-btn').isVisible()).toBe(false)
     answers.push({ status: 200, body: previewPayload() })
     await pick(TARGET.id)
-    expect(confirm().style.display).not.toBe('none')
-    expect(document.querySelector('[data-prks-role="work-merge-summary"]')?.textContent).toContain('move to “Ethics”')
+    expect(wrapper!.get('#work-merge-confirm-btn').isVisible()).toBe(true)
+    expect(document.querySelector('[data-prks-role="work-merge-summary"]')?.textContent).toContain('“Ethics” receives')
     expect(confirm().disabled).toBe(true)
     await choose('folder', 'target')
     expect(confirm().disabled).toBe(true)
@@ -360,6 +360,7 @@ describe('Merge dialog', () => {
     confirm().click()
     await flush()
     expect(document.getElementById('work-merge-error')?.textContent).toContain('Research Project link')
+    expect(document.activeElement).toBe(document.getElementById('work-merge-error'))
     ;(document.querySelector('[data-prks-role="work-merge-open-project"]') as HTMLButtonElement).click()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith('#/projects/RP-1', { tabId: 'tab-1' })
@@ -502,7 +503,7 @@ describe('Merge dialog', () => {
     expect(JSON.parse(String(init.body))).toEqual({ target_work_id: TARGET.id })
     expect(search.value).toBe(TARGET.title)
     expect(document.getElementById('work-merge-target-results')?.classList.contains('hidden')).toBe(true)
-    expect(document.querySelector('.prks-work-merge .modal-helper strong')?.textContent).toBe('Draft copy')
+    expect(document.querySelector('[data-merge-side="source"] .prks-work-merge__label')?.textContent).toBe('Draft copy')
     expect(confirm().disabled).toBe(false)
     answers.push({ status: 200, body: {
       status: 'merged', work_id: SOURCE.id, target_work_id: TARGET.id, manifestations_moved: 1,
@@ -527,6 +528,39 @@ describe('Merge dialog', () => {
     expect(JSON.parse(String(init.body))).toEqual({ target_work_id: twin.id })
     expect(document.querySelector('[data-merge-side="target"]')?.textContent).toContain('Grace Hopper · 2001 · W-CCCCCCCC')
     expect(document.querySelector('[data-merge-side="source"]')?.textContent).toContain(SOURCE.id)
+  })
+
+  it('jumps to an unanswered choice and clears answers when changing the target', async () => {
+    const other = { id: 'W-CCCCCCCC', title: 'Another edition' }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET, other] })
+    await open()
+    const status = wrapper!.get('.merge-review-actions [role="status"]')
+    expect(status.text()).toBe('')
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    const input = wrapper!.get('#work-merge-target-search')
+    expect(input.isVisible()).toBe(false)
+    await choose('folder', 'target')
+    expect(wrapper!.get('.merge-review-actions [role="status"]').element).toBe(status.element)
+    expect(status.text()).toBe('1 of 2 chosen')
+    await wrapper!.get('.merge-review-actions button').trigger('click')
+    expect(document.activeElement?.closest('fieldset')?.dataset.mergeChoice).toBe('note:research')
+    expect(confirm().disabled).toBe(true)
+    await wrapper!.get('.merge-review-bar button').trigger('click')
+    await flush()
+    expect(document.activeElement).toBe(input.element)
+    expect(input.isVisible()).toBe(true)
+    expect(wrapper!.find('[data-merge-choice]').exists()).toBe(false)
+    expect(confirm().disabled).toBe(true)
+    await input.setValue(other.title)
+    await flush()
+    answers.push({ status: 200, body: previewPayload({ target: other }) })
+    await pick(other.id)
+    const [, init] = fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ target_work_id: other.id })
+    expect(wrapper!.get('[data-merge-side="target"]').text()).toContain(other.title)
+    expect(wrapper!.find('input[type="radio"]:checked').exists()).toBe(false)
+    expect(wrapper!.get('.merge-review-actions [role="status"]').text()).toBe('0 of 2 chosen')
   })
 
   it('lets two notes with one start be compared whole before choosing', async () => {

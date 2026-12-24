@@ -40,6 +40,7 @@
         const style = document.documentElement.style;
         const reduced = viewport && Math.abs(viewport.scale - 1) < 0.02
             && viewport.height > 0 && viewport.height < window.innerHeight;
+        document.documentElement.classList.toggle('prks-reduced-dialog-viewport', !!reduced);
         document.documentElement.classList.toggle('prks-short-dialog-viewport', !!reduced && viewport.height < 360);
         if (reduced) {
             style.setProperty('--prks-dialog-height', viewport.height + 'px');
@@ -2539,51 +2540,67 @@ function prksFormatBytesApprox(n) {
     return prksI18n.t('common.fileSize.megabytes', { size: (num / (1024 * 1024)).toFixed(1) });
 }
 
+let prksOfflineStatusRequest = 0;
 async function prksLoadOfflineCacheStatus() {
+    const request = ++prksOfflineStatusRequest;
+    const active = () => request === prksOfflineStatusRequest;
     const summaryEl = document.getElementById('prks-offline-cache-summary');
+    let cache;
     try {
         if (typeof prksOfflineDiagnostics !== 'function') throw new Error('Offline cache unavailable.');
         const diag = await prksOfflineDiagnostics();
-        if (!summaryEl) return;
-        await prksCheckIndexedDB();
-        // The same sentences as the top bar notices, so both say what this browser cannot do.
-        const workerNote = __prksMissingBrowserFeatures.has('service-worker')
-            ? ' ' + prksI18n.t('shell.ribbon.noServiceWorkerDetail')
-            : '';
-        if (__prksMissingBrowserFeatures.has('indexeddb')) {
-            summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + workerNote;
-            return;
-        }
-        // The offline cache is one database: it can fail to open while the change queue still works.
         // navigator.storage.estimate() reports usage for the WHOLE origin
         // -- the precached app shell and anything else this browser stores
         // for PRKS, not only the rows and PDFs counted above. Labelling it
         // as the size of those items would overstate what Clear removes.
-        summaryEl.textContent = (diag.available
-            ? prksI18n.t('settings.offlineCache.summary', {
-                items: String((diag.entityCount || 0) + (diag.listCount || 0)),
-                pdfs: String(diag.pdfCount || 0),
-                storage: diag.approxBytes != null ? prksFormatBytesApprox(diag.approxBytes) : '—',
-            })
-            : prksI18n.t('settings.offlineCache.unavailable')) + workerNote;
-        if (typeof prksSyncDiagnostics === 'function') {
-            const sync = await prksSyncDiagnostics();
-            summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.unsynchronized', {
-                total: sync.pendingTotal,
-                pending: sync.byStatus.pending,
-                syncing: sync.byStatus.syncing,
-                conflicts: sync.byStatus.conflict,
-            });
-            // Activity events the server refused have no resolution to offer,
-            // so they are consumed rather than parked -- but they are still
-            // worth seeing here rather than vanishing without trace.
-            if (sync.discarded && sync.discarded.length) {
-                summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.dropped', { count: sync.discarded.length });
-            }
-            if (typeof prksRenderSyncDiagnostics === 'function') await prksRenderSyncDiagnostics(summaryEl);
+        cache = !diag.available ? prksI18n.t('settings.offlineCache.unavailable') : prksI18n.t('settings.offlineCache.summary', {
+            items: String((diag.entityCount || 0) + (diag.listCount || 0)),
+            pdfs: String(diag.pdfCount || 0),
+            storage: diag.approxBytes != null ? prksFormatBytesApprox(diag.approxBytes) : '—',
+        });
+    } catch (_) {
+        // A storage error can contain private Library data.
+        console.warn('PRKS offline diagnostics read failed.');
+        cache = prksI18n.t('settings.offlineCache.loadFailed');
+    }
+    if (!summaryEl || !active()) return;
+    await prksCheckIndexedDB();
+    if (!active()) return;
+    // The same sentences as the top bar notices, so both say what this browser cannot do.
+    const workerNote = __prksMissingBrowserFeatures.has('service-worker')
+        ? ' ' + prksI18n.t('shell.ribbon.noServiceWorkerDetail')
+        : '';
+    if (__prksMissingBrowserFeatures.has('indexeddb')) {
+        summaryEl.textContent = prksI18n.t('shell.ribbon.noIndexedDBDetail') + workerNote;
+        return;
+    }
+    summaryEl.textContent = cache + workerNote;
+    // Unsynced changes live in the durable queue, not in the disposable
+    // cache, so they are listed whatever happened to the cache read.
+    if (typeof prksSyncDiagnostics !== 'function') return;
+    try {
+        const sync = await prksSyncDiagnostics();
+        if (!active()) return;
+        summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.unsynchronized', {
+            total: sync.pendingTotal,
+            pending: sync.byStatus.pending,
+            syncing: sync.byStatus.syncing,
+            conflicts: sync.byStatus.conflict,
+        });
+        // Activity events the server refused have no resolution to offer,
+        // so they are consumed rather than parked -- but they are still
+        // worth seeing here rather than vanishing without trace.
+        if (sync.discarded && sync.discarded.length) {
+            summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.dropped', { count: sync.discarded.length });
         }
-    } catch (e) {
-        if (summaryEl) summaryEl.textContent = (e && e.message) || prksI18n.t('settings.offlineCache.loadFailed');
+        if (typeof prksRenderSyncDiagnostics === 'function') await prksRenderSyncDiagnostics(summaryEl, active);
+    } catch (_) {
+        if (!active()) return;
+        console.warn('PRKS unsynced changes read failed.');
+        // The old review's buttons no longer act, and an empty list would
+        // claim nothing is waiting, so the summary says the read failed.
+        summaryEl.parentElement?.querySelector('[data-sync-diagnostics]')?.replaceChildren();
+        summaryEl.textContent += ' ' + prksI18n.t('settings.offlineCache.unsynchronizedFailed');
     }
 }
 window.prksLoadOfflineCacheStatus = prksLoadOfflineCacheStatus;
@@ -3898,6 +3915,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (stale()) return;
                 prksPresentVueRoute(ctx, contentDiv, 'project-detail', {
                     projectId: projectId,
+                    destination: route.params.destination,
                     generation: generation,
                 });
                 if (projectTitle) {
