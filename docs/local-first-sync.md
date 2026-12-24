@@ -107,9 +107,16 @@ The coordinator names no family: adding one is a registration.
   service worker's page bindings, shared by every account in this browser),
   and the feature probe. At page load, before sign-in, the probe
   (`prksIndexedDBUsable`) opens an empty `prks-feature-probe` and deletes
-  it at once; nothing reads it. Named workspaces are outside this
-  subsystem: they have their own fixed-name `prks-workspaces-v1`
-  (`workspace-persistence.js`).
+  it at once; nothing reads it. Workspace layouts are outside this
+  subsystem (`workspace-persistence.js`) but follow the same scope: the
+  autosave `prks.workspace.v1:<scope>`, its link
+  `prks.workspace.active.v1:<scope>`, the closed-page changes
+  `prks.workspace.unsaved.v1:<scope>:<page>:<n>`, the named workspaces in
+  `prks-workspaces-v1:<scope>` and the channel `prks-workspaces:<scope>`.
+  At load the module names them from the last confirmed scope
+  (`prks.scope.v1`, a copy of the record's scope key that changes only
+  when a record write succeeds), and writes nothing until the session read confirms
+  that scope; another account or no session drops the restored layout.
 - **Managed PDFs per tab.** Each page tells the service worker which scope
   it is bound to (`prks-scope-bind`); the worker keeps one binding per
   client in `prks-browser-scope-v1` and serves or stores a page's PDFs only

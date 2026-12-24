@@ -7,6 +7,7 @@
  *   so transactions of different pages interleave in any order, while one page's run in the order it created them.
  * - `createBus()`: BroadcastChannel; messages are delivered automatically or one at a time.
  * - `loadPage(env)`: a fresh page context running the module against those. A closed page runs nothing more.
+ *   The page's last confirmed scope key is `env.scope` (`SCOPE` when not given; null for none).
  */
 'use strict';
 
@@ -17,6 +18,7 @@ const vm = require('vm');
 const rootDir = path.resolve(__dirname, '../../..');
 const SOURCE = fs.readFileSync(path.join(rootDir, 'frontend/js/workspace-persistence.js'), 'utf8');
 const MODEL = require(path.join(rootDir, 'frontend/js/workspace-model.js'));
+const SCOPE = 'IN-test.LIB-test.U-test';
 
 function createStorage() {
     const data = Object.create(null);
@@ -83,7 +85,7 @@ function clone(value) {
 
 function createDatabase() {
     const db = {
-        stores: { records: new Map(), obligations: new Map(), meta: new Map() },
+        stores: { records: new Map(), obligations: new Map() },
         auto: true,
         /* `(job) => true` aborts that transaction after its body ran, as a full disk does. */
         abort: null,
@@ -236,14 +238,26 @@ function createBus() {
 }
 
 /**
- * Runs the module in a fresh context. `env`: `{ storage, db, bus, now, trace, snapshot, globals }`.
+ * Runs the module in a fresh context. `env`: `{ storage, db, bus, now, trace, snapshot, globals, scope, scopeAt, databases }`.
+ * `databases(name)` picks the database for the name the page opens; without it every name opens `db`.
  * Returns the context; `ctx.storage` is the page's storage view and `ctx.closePage(keepQueued)` ends it.
  * With `keepQueued`, transactions the page already queued still run, as one already started does.
  */
+/** The sessionStorage of the page's tab. */
+function tabSessionStorage() {
+    const data = Object.create(null);
+    return {
+        getItem: (k) => (k in data ? data[k] : null),
+        setItem: (k, v) => { data[k] = String(v); },
+        removeItem: (k) => { delete data[k]; },
+    };
+}
+
 function loadPage(env) {
     const storage = pageStorage(env.storage);
     const ctx = {
         localStorage: storage,
+        sessionStorage: tabSessionStorage(),
         prksWorkspaceModel: MODEL,
         setTimeout: setTimeout,
         clearTimeout: clearTimeout,
@@ -253,6 +267,10 @@ function loadPage(env) {
         prksParseRoute: globalThis.prksParseRoute,
         prksEnglishRouteTitle: globalThis.prksEnglishRouteTitle,
         prksRouteSupportsTile: globalThis.prksRouteSupportsTile,
+        prksLastConfirmedScope: function () {
+            const key = env.scope === undefined ? SCOPE : env.scope;
+            return key ? { key: key, at: env.scopeAt === undefined ? 1 : env.scopeAt } : null;
+        },
     };
     if (env.bus) {
         ctx.BroadcastChannel = class extends env.bus.Channel {
@@ -263,7 +281,12 @@ function loadPage(env) {
         };
     }
     ctx.window = ctx;
-    ctx.prksWorkspaceBackendForTest = env.db.handle(ctx);
+    const opened = new Set([env.db]);
+    ctx.prksWorkspaceBackendForTest = function (name) {
+        const db = env.databases ? env.databases(name) : env.db;
+        opened.add(db);
+        return db.handle(ctx);
+    };
     if (env.trace) ctx.prksWorkspaceTraceForTest = (event) => env.trace(ctx, event);
     if (env.snapshot) ctx.prksWorkspaceSnapshot = () => env.snapshot(ctx);
     Object.assign(ctx, env.globals || {});
@@ -275,8 +298,10 @@ function loadPage(env) {
     vm.runInContext(SOURCE, ctx);
     ctx.storage = storage;
     ctx.closePage = function (keepQueued) {
-        if (!keepQueued) env.db.drop(ctx);
-        env.db.closed.add(ctx);
+        opened.forEach((db) => {
+            if (!keepQueued) db.drop(ctx);
+            db.closed.add(ctx);
+        });
         storage.closed = true;
         if (env.bus) env.bus.channels.forEach((ch) => { if (ch.ownerCtx === ctx) ch.close(); });
     };
@@ -288,4 +313,4 @@ async function settle(rounds) {
     for (let i = 0; i < (rounds || 20); i++) await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-module.exports = { createStorage, createDatabase, createBus, loadPage, settle, MODEL };
+module.exports = { createStorage, createDatabase, createBus, loadPage, settle, MODEL, SCOPE };

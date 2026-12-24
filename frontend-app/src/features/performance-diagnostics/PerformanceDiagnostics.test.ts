@@ -262,6 +262,21 @@ describe('PerformanceDiagnostics', () => {
     wrapper.unmount()
   })
 
+  it('tells a member who is not the owner that the server measurements are the owner\'s', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { wrapper } = mountDiagnostics()
+    activatePerformanceDiagnostics()
+    await vi.waitFor(() => {
+      expect(wrapper.get('#prks-perf-status').text()).toBe(
+        "Only the Library owner can see the server's performance measurements.",
+      )
+    })
+    wrapper.unmount()
+  })
+
   it('shows a normalized load error after retryable failures settle', async () => {
     const fetchMock = vi.fn(
       async () => new Response(JSON.stringify({ error: 'unavailable', code: 'busy' }), { status: 503 }),

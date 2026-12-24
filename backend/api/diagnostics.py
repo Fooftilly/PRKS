@@ -1,6 +1,6 @@
 """Diagnostics and the served API description (#1424).
 
-- ``GET /api/diagnostics/performance``: this process's request counters
+- ``GET /api/diagnostics/performance``: owner-only, this process's request counters
   (``backend.runtime.performance``); ``POST /api/diagnostics/performance/reset``
   ``{"confirm": ...}`` clears them.
 - ``GET /api/diagnostics/jobs``: owner-only job diagnostics (§12.4). A
@@ -106,7 +106,8 @@ _TAG = "diagnostics"
 ROUTES: tuple[Route, ...] = (
     route("GET", "/api/diagnostics/performance", performance, contract=Operation(
         "getPerformanceDiagnostics", "Runtime performance diagnostics snapshot", _TAG,
-        {200: ok(PerformanceSnapshot, "Aggregate in-process measurements.")})),
+        {200: ok(PerformanceSnapshot, "Aggregate in-process measurements.")},
+        description="Library owner only.")),
     route("POST", "/api/diagnostics/performance/reset", performance_reset, outcome=Outcome.NO_EFFECT, contract=Operation(
         "resetPerformanceDiagnostics", "Clear the in-process performance window", _TAG,
         {200: ok(PerformanceDiagnosticsReset, "Measurements were reset."),
