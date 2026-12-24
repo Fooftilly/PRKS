@@ -64,6 +64,7 @@ function profile() {
             databases: w.databases,
             bus: w.bus,
             scope: options && Object.prototype.hasOwnProperty.call(options, 'scope') ? options.scope : undefined,
+            scopeAt: options && options.scopeAt,
             snapshot: (ctx) => ctx.live,
             now: w.now || undefined,
             trace: (ctx, event) => w.changes.push(Object.assign({ ctx: ctx }, event)),
@@ -1163,6 +1164,47 @@ async function scopes() {
         assertEq('a page that binds its own scope forgets the reload', tab.getItem('prks.workspace.leftScope.v1'), null);
         await openAs(OTHER);
         assertEq('so a later mismatch reloads again', reloads, 2);
+    }
+    {
+        // The session ended in this tab; the same account then signs in again, and its read answers after the restore.
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        const tab = tabStorage();
+        let reloads = 0;
+        async function openAs(key, options) {
+            const read = sessionRead();
+            const page = await w.open(null, Object.assign({ pending: true, globals: { prksBrowserScope: read.scope, sessionStorage: tab, prksWorkspaceReloadForTest: () => { reloads += 1; } } }, options));
+            read.answer(key);
+            await env.settle();
+            return page;
+        }
+        await openAs(null, { scopeAt: 1 });
+        assertEq('a page whose session ended reloads', reloads, 1);
+        const again = await openAs(env.SCOPE, { scopeAt: 2 });
+        assertEq('a later sign-in of the same account restores its layout', again.restored && again.restored.tabs[0].title, 'a1');
+        await again.prksFlushWorkspacePersistence();
+        assertEq('and keeps its saved layout', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+        assertEq('without another reload', reloads, 1);
+    }
+    {
+        // The copy was cleared (one failed session read); the next read confirms the account after the start.
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        const read = sessionRead();
+        let reloads = 0;
+        const N = await w.open(null, { scope: null, pending: true, globals: { prksBrowserScope: read.scope, prksWorkspaceReloadForTest: () => { reloads += 1; } } });
+        assertEq('a page without a copy restores nothing', N.restored, null);
+        // Its own session read copies the confirmation before it answers.
+        N.prksLastConfirmedScope = () => ({ key: env.SCOPE, at: 2 });
+        read.answer(env.SCOPE);
+        await env.settle();
+        assertEq('a confirmed account with a saved layout reloads to restore it', reloads, 1);
+        N.live = layout('default');
+        N.prksScheduleWorkspacePersistence(N.live);
+        await N.prksFlushWorkspacePersistence();
+        assertEq('the page that reloads never replaces the saved layout', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
     }
     {
         // The session read answers after the startup autosave and a change to the linked workspace were due.
