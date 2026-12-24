@@ -15,8 +15,10 @@
  * Every name this module stores under carries the browser scope key (`frontend/js/browser-scope.js`), so
  * one account never reads another account's layouts. The key is the browser's last confirmed scope, read
  * synchronously because the layout is restored while the page loads; a page without one restores and
- * writes nothing. Once the page binds its scope, a page that has none takes the bound one, and a page
- * that restored another account's layouts reloads.
+ * writes nothing. Until the page's session read confirms that scope, the page writes nothing and opens no
+ * database. Once the page binds its scope, a page that has none takes the bound one, and a page that
+ * restored another account's layouts reloads without restoring that account again. A retired scope stops
+ * every read and write.
  *
  * Other workspace modules must not call localStorage or this database themselves.
  */
@@ -30,7 +32,7 @@
     const DB_VERSION = 1;
     const STORES = ['records', 'obligations'];
     const CHANNEL_NAME = 'prks-workspaces';
-    /* sessionStorage: the scope key a reload already left, so a page whose scope copy cannot change reloads once. */
+    /* sessionStorage: the scope key this tab left, so its reload does not restore that scope again. */
     const LEFT_SCOPE_KEY = 'prks.workspace.leftScope.v1';
     const DEBOUNCE_MS = 200;
     const LEGACY_WRITER = Object.freeze({ page: '', seq: 0 });
@@ -74,6 +76,11 @@
     let scopeKey;
     let watchingScope = false;
     let scopeDropped = false;
+    let scopeAnswered = false;
+    let decideScope = null;
+    const scopeDecision = new Promise(function (resolve) {
+        decideScope = resolve;
+    });
     let channel = null;
     const namedListeners = new Set();
     const pageId = newPageId();
@@ -94,15 +101,34 @@
         } catch (_e) {}
     }
 
-    /** The scope this page's layouts belong to, fixed when first needed, or null. */
+    /**
+     * The scope this page's layouts belong to, fixed when first needed, or null. A scope this tab already
+     * left (its copy did not change across the reload) gives none, so the reload cannot restore it again.
+     * Without sessionStorage that is unknown, so the page restores nothing.
+     */
     function currentScopeKey() {
         if (scopeKey === undefined) {
             scopeKey = null;
             try {
-                if (typeof root.prksLastConfirmedScopeKey === 'function') scopeKey = root.prksLastConfirmedScopeKey() || null;
+                const key = typeof root.prksLastConfirmedScopeKey === 'function' ? root.prksLastConfirmedScopeKey() : null;
+                const session = root.sessionStorage;
+                if (key && session && session.getItem(LEFT_SCOPE_KEY) !== key) scopeKey = key;
             } catch (_e) {}
         }
         return scopeKey;
+    }
+
+    /** True until the page's session read confirms the scope it stores under: nothing is written or read from the database before. */
+    function holding() {
+        const scope = root.prksBrowserScope;
+        return !scopeAnswered && !!scope && typeof scope.resolve === 'function';
+    }
+
+    /** Resolves true once the page may store under its scope, false when it has none. */
+    function scopeDecided() {
+        if (!holding()) return Promise.resolve(!!currentScopeKey());
+        watchScope();
+        return scopeDecision;
     }
 
     function scoped(base) {
@@ -460,6 +486,11 @@
      * replayed entry) is announced once it commits, whoever started it, and this page reads it again.
      */
     function run(mode, body) {
+        if (holding()) {
+            return scopeDecided().then(function (ok) {
+                return ok ? run(mode, body) : Promise.reject(unavailableError());
+            });
+        }
         const db = getBackend();
         if (!db) return Promise.reject(unavailableError());
         let foreign = false;
@@ -790,6 +821,13 @@
     }
 
     function writeSnapshot(state) {
+        if (holding()) {
+            pendingState = state;
+            scopeDecided().then(function (ok) {
+                if (ok && pendingState) prksScheduleWorkspacePersistence(pendingState);
+            });
+            return;
+        }
         const store = getStorage();
         if (!store) {
             if (scopeKey) warnPersist('unavailable');
@@ -1018,9 +1056,9 @@
     }
 
     /**
-     * Compares the scope this page stores under with the scope it binds, once the session read answers.
-     * A retired scope (signed out, or another account signed in) stops every read and write, so a
-     * removal of its stores is not undone by this page.
+     * Compares the scope this page stores under with the scope it binds, once the session read answers. Until
+     * then the page writes nothing and reads no database. A retired scope (signed out, or another account
+     * signed in) stops every read and write for the life of the page.
      */
     function watchScope() {
         const scope = root.prksBrowserScope;
@@ -1038,36 +1076,54 @@
             })
             .then(
                 function (bound) {
-                    const key = bound && typeof bound.key === 'string' ? bound.key : null;
-                    if (key === used) forgetLeftScope();
-                    else if (!used) adoptScope(key);
-                    else if (leaveScope(used)) return;
+                    const key = bound && typeof bound.key === 'string' && !retiredScope(scope) ? bound.key : null;
+                    let reloads = false;
+                    if (key && key === used) forgetLeftScope();
+                    else if (key && !used) adoptScope(key);
+                    else if (used) reloads = leaveScope(used);
+                    else dropScope();
+                    answer();
                     /* Browser tests wait for it: a page that reloads never sets it. */
-                    root.__prksWorkspaceScopeSettled = true;
+                    if (!reloads) root.__prksWorkspaceScopeSettled = true;
                 },
-                function () {}
+                function () {
+                    dropScope();
+                    answer();
+                }
             );
+    }
+
+    function retiredScope(scope) {
+        try {
+            return typeof scope.isRetired === 'function' && scope.isRetired();
+        } catch (_e) {
+            return true;
+        }
+    }
+
+    function answer() {
+        scopeAnswered = true;
+        decideScope(!!scopeKey);
     }
 
     /** A page that loaded without a scope stores its layouts under the scope it bound. It restored nothing, so it shows no other account's layouts. */
     function adoptScope(key) {
-        if (!key || scopeKey || scopeDropped) return;
+        if (scopeDropped) return;
         scopeKey = key;
+        forgetLeftScope();
         openChannel();
         replayEntries(null).then(refresh);
     }
 
     /**
      * The page restored the layouts of scope `used`, but another account (or nobody) holds the session. It stops
-     * reading and writing them, and reloads once, so the open tabs and the named list of `used` leave the page.
-     * Returns true when it reloads.
+     * reading and writing them, and reloads, so the open tabs of `used` leave the page; the reload in this tab
+     * does not restore `used` again. Returns true when it reloads.
      */
     function leaveScope(used) {
         dropScope();
         try {
-            const session = root.sessionStorage || null;
-            if (!session || session.getItem(LEFT_SCOPE_KEY) === used) return false;
-            session.setItem(LEFT_SCOPE_KEY, used);
+            root.sessionStorage.setItem(LEFT_SCOPE_KEY, used);
         } catch (_e) {
             return false;
         }
@@ -1183,6 +1239,11 @@
      * Resolves true once every change of this page is decided; false when a transaction failed.
      */
     function prksFlushWorkspacePersistence() {
+        if (holding()) {
+            return scopeDecided().then(function (ok) {
+                return ok ? prksFlushWorkspacePersistence() : false;
+            });
+        }
         clearTimer();
         const next = pendingState;
         pendingState = null;
@@ -1200,6 +1261,7 @@
 
     function prksClearWorkspaceSnapshot() {
         pendingState = null;
+        if (holding()) return;
         const store = getStorage();
         if (link && store) dropOwnLink(store, link);
         lastWritten = '';
