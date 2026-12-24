@@ -4,6 +4,7 @@ import { t } from '../../i18n'
 import { deviceTrust, readUnsentWork, signOutAndRemoveData, type UnsentWork } from '../../api/account'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { keepInView } from './keep-in-view'
 import { activateSettingsCategory, settingsOpenCount, settingsSignOutRequested } from './navigation'
 
 /**
@@ -20,7 +21,7 @@ type Step = 'idle' | 'checking' | 'asking' | 'removing' | 'kept'
 const step = ref<Step>('idle')
 const unsent = ref<UnsentWork>({ changes: [], drafts: [], workspaces: [] })
 const failed = ref('')
-const confirmButton = ref<InstanceType<typeof PrksButton> | null>(null)
+const question = ref<HTMLElement | null>(null)
 const openButton = ref<InstanceType<typeof PrksButton> | null>(null)
 let asked = 0
 
@@ -53,6 +54,17 @@ function focusButton(button: Ref<InstanceType<typeof PrksButton> | null>): void 
   void nextTick(() => (button.value?.$el as HTMLElement | undefined)?.focus())
 }
 
+/** The question takes focus, not its danger button: the sections above it may still be loading
+ * and push it out of view, and Enter must never confirm a removal the user has not seen. */
+function focusQuestion(): void {
+  void nextTick(() => {
+    const group = question.value
+    if (!group) return
+    group.focus({ preventScroll: true })
+    keepInView(group, document.getElementById('prks-settings-panel-account'), 'nearest')
+  })
+}
+
 async function open(): Promise<void> {
   if (step.value !== 'idle') return
   failed.value = ''
@@ -69,7 +81,7 @@ async function open(): Promise<void> {
     await remove()
     return
   }
-  focusButton(confirmButton)
+  focusQuestion()
 }
 
 function close(): void {
@@ -93,17 +105,17 @@ async function remove(): Promise<void> {
       unsent.value = outcome.unsent
       grew.value = true
       step.value = 'asking'
-      focusButton(confirmButton)
+      focusQuestion()
     } else if (outcome.status === 'refused') {
       step.value = 'asking'
-      focusButton(confirmButton)
+      focusQuestion()
     } else if (!outcome.removal.removed) step.value = 'kept'
   } catch (error) {
     failed.value = error instanceof Error && error.message === 'scope_changed'
       ? t('settings.account.removeData.otherAccount')
       : t('shell.signOut.failed')
     step.value = 'asking'
-    focusButton(confirmButton)
+    focusQuestion()
   }
 }
 
@@ -130,6 +142,8 @@ function continueToSignIn(): void {
     <div
       v-else-if="step === 'asking' || step === 'removing'"
       id="prks-account-remove-data-ask"
+      ref="question"
+      tabindex="-1"
       role="group"
       :aria-label="props.shared ? t('settings.account.signOutHere') : t('settings.account.removeData.action')"
       data-prks-escape-scope
@@ -161,7 +175,6 @@ function continueToSignIn(): void {
       <div class="prks-form-actions">
         <PrksButton
           id="prks-account-remove-data-confirm"
-          ref="confirmButton"
           variant="danger"
           :busy="step === 'removing'"
           :busy-label="t('settings.account.removeData.removing')"

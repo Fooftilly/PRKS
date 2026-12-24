@@ -81,7 +81,7 @@ describe('SettingsRemoveBrowserData', () => {
     expect(signOut).not.toHaveBeenCalled()
     const confirm = wrapper.get('#prks-account-remove-data-confirm')
     expect(confirm.text()).toBe('Remove data and sign out')
-    expect(document.activeElement).toBe(confirm.element)
+    expect(document.activeElement).toBe(wrapper.get('#prks-account-remove-data-ask').element)
     expect(wrapper.find('#prks-account-remove-data-review').exists()).toBe(false)
     await confirm.trigger('click')
     await flushPromises()
@@ -396,6 +396,26 @@ describe('SettingsRemoveBrowserData', () => {
       expect(settingsSignOutRequested.value).toBe(false)
     })
 
+    it('asks a sidebar sign-out with the question in view and focused, never its danger button', async () => {
+      const scroll = vi.fn()
+      vi.stubGlobal('ResizeObserver', undefined)
+      const original = HTMLElement.prototype.scrollIntoView
+      HTMLElement.prototype.scrollIntoView = scroll
+      try {
+        const { signOut } = browser({ workspaces: ['W1'] })
+        settingsSignOutRequested.value = true
+        const wrapper = mountShared()
+        await flushPromises()
+        const question = wrapper.get('#prks-account-remove-data-ask').element
+        expect(signOut).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(question)
+        expect(scroll.mock.contexts).toContain(question)
+        expect(scroll).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+      } finally {
+        HTMLElement.prototype.scrollIntoView = original
+      }
+    })
+
     it('asks instead when another tab recorded this browser as trusted meanwhile', async () => {
       const { signOut } = browser({ trusted: true })
       const wrapper = mountShared()
@@ -420,7 +440,7 @@ describe('SettingsRemoveBrowserData', () => {
       await wrapper.get('#prks-account-remove-data').trigger('click')
       await flushPromises()
       expect(signOut).not.toHaveBeenCalled()
-      expect(document.activeElement?.id).toBe('prks-account-remove-data-confirm')
+      expect(document.activeElement?.id).toBe('prks-account-remove-data-ask')
     })
   })
 

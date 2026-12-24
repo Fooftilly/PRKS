@@ -424,7 +424,7 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertTrue(page.locator("[data-remove-data-drafts]").is_visible())
         confirm = page.locator("#prks-account-remove-data-confirm")
         self.assertEqual(confirm.inner_text().strip(), "Delete unsent work and sign out")
-        self.assertTrue(confirm.evaluate("button => button === document.activeElement"))
+        self.assertTrue(ask.evaluate("question => question === document.activeElement"))
 
         # Cancel keeps everything.
         page.keyboard.press("Escape")
@@ -1365,6 +1365,22 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(page.locator("[data-device-trust]").get_attribute("data-trust"), "shared")
         self.assertEqual(page.locator("#prks-account-sign-out").count(), 0, "a shared device has no sign-out that keeps data")
         self.assertEqual(page.evaluate(_SERVER_SESSION), 200, "nothing is signed out before the person confirms")
+        # The sections above the question load after it opened; it must still be in view, and
+        # Enter must not confirm a removal the person has not seen.
+        for loaded in ("#prks-account-passkeys", "#prks-account-sessions"):
+            page.locator(loaded).wait_for(state="attached")
+        page.wait_for_function(
+            """() => {
+                const pane = document.getElementById('prks-settings-content').getBoundingClientRect()
+                const box = document.getElementById('prks-account-remove-data-confirm').getBoundingClientRect()
+                return Math.round(box.top) >= Math.round(pane.top) && Math.round(box.bottom) <= Math.round(pane.bottom)
+            }""",
+            timeout=5000,
+        )
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "prks-account-remove-data-ask")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 200, "Enter on the question confirms nothing")
+        self.assertTrue(ask.is_visible())
 
         page.locator("#prks-account-remove-data-confirm").click()
         page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
