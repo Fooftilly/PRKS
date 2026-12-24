@@ -47,7 +47,7 @@ class WorkspaceDndProductionContracts(unittest.TestCase):
     def test_packages_pinned_and_no_hitbox(self) -> None:
         pkg = json.loads((_APP / "package.json").read_text(encoding="utf-8"))
         deps = pkg["dependencies"]
-        self.assertEqual(deps["@atlaskit/pragmatic-drag-and-drop"], "4.0.0")
+        self.assertEqual(deps["@atlaskit/pragmatic-drag-and-drop"], "4.0.1")
         self.assertEqual(deps["@atlaskit/pragmatic-drag-and-drop-auto-scroll"], "3.2.1")
         self.assertNotIn("@atlaskit/pragmatic-drag-and-drop-hitbox", deps)
 
