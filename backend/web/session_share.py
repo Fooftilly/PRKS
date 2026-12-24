@@ -22,6 +22,7 @@ from collections import deque
 from typing import Optional
 
 from backend.domain.identity.secret_tokens import HOST_PREFIX, SESSION_COOKIE
+from backend.web.http import cookie_values
 from backend.web.routing import Cost
 
 RUNNING = 2
@@ -35,20 +36,15 @@ def session_cookie_name(secure: bool) -> bytes:
 def session_key(headers: list[tuple[bytes, bytes]], cookie_name: bytes) -> str:
     """A digest of every value of cookie ``cookie_name`` in the request; ``""`` without one.
 
-    Only the name that authentication reads counts, so another cookie cannot
-    move a request to a new lane while its session still admits it.
+    Only the name that authentication reads counts, and each value is read
+    as authentication reads it, so another cookie or another spelling of the
+    same session cannot move a request to a new lane.
     """
-    values: list[bytes] = []
-    for name, value in headers:
-        if name.lower() != b"cookie":
-            continue
-        for pair in value.split(b";"):
-            key, sep, cookie = pair.strip().partition(b"=")
-            if sep and key.strip() == cookie_name:
-                values.append(cookie.strip())
+    lines = (value.decode("latin-1") for name, value in headers if name.lower() == b"cookie")
+    values = cookie_values(lines, cookie_name.decode("latin-1"))
     if not values:
         return ""
-    return hashlib.sha256(b"\0".join(sorted(values))).hexdigest()
+    return hashlib.sha256("\0".join(sorted(values)).encode("utf-8")).hexdigest()
 
 
 class Lane:

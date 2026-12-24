@@ -130,7 +130,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timezone
 from urllib.parse import unquote
-from backend.web.http import Headers, same_origin_fetch
+from backend.web.http import Headers, cookie_values, same_origin_fetch
 from typing import Any, Optional, Union
 
 from backend.db.errors import DatabaseError, TransientDatabaseError
@@ -366,12 +366,7 @@ def _device_cookie(auth: WebAuth, request: HttpRequest, token: str) -> tuple[str
 
 def cookie(request: HttpRequest, name: str) -> Optional[str]:
     """The one value of cookie ``name``; ``None`` when absent or sent more than once."""
-    values = []
-    for header in request.all("Cookie"):
-        for pair in header.split(";"):
-            key, sep, value = pair.strip().partition("=")
-            if sep and key.strip() == name:
-                values.append(value.strip())
+    values = cookie_values(request.all("Cookie"), name)
     return values[0] if len(values) == 1 else None
 
 

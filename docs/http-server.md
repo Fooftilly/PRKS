@@ -24,8 +24,9 @@ One session runs at most two requests of each cost at a time; the others
 wait, without a thread, in the order they came. One session has at most half
 of the server's places (threads plus waiting requests) with costly requests;
 one more gets an immediate 429 `too_many_requests` with `Retry-After`. The
-session is the digest of its cookie, read without the database, so the bounds
-are per session and per web process. `POST /api/client-errors` logs at most 30
+session is the digest of its cookie, read without the database by the same
+parser as authentication, so each spelling that authentication reads as one
+session is one session here. The bounds are per session and per web process. `POST /api/client-errors` logs at most 30
 reports per account in 10 minutes in each process; one more gets 429 and is
 not logged.
 

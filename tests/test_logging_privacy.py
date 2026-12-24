@@ -5,7 +5,9 @@ import re
 import sys
 import tempfile
 import unittest
+import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -30,6 +32,8 @@ from backend.runtime.log_safety import (
 from backend.pdf.pdf_linearize import linearize_pdf_to
 from backend.runtime.restricted_process import Outcome
 from backend.api import diagnostics
+from backend.domain.identity.request_context import RequestContext
+from backend.domain.identity.sessions import ValidSession
 from backend.web.app import App
 from backend.web.dispatch import finalize, internal_error
 from backend.web.http import Headers, Request, Response, error_response
@@ -342,6 +346,8 @@ class TestClientErrorPrivacy(unittest.TestCase):
             "request_id": "abc123",
         }
         request = _request("/api/client-errors", method="POST", headers=[("User-Agent", SECRET_UA)], json=payload)
+        session = ValidSession(uuid.uuid4(), "U-privacy", "L-privacy", datetime.now(timezone.utc))
+        request.context = RequestContext.for_session(session)
         with _capture_formatted("prks.server") as records:
             self.assertEqual(diagnostics.client_error(request).status, 200)
         text = _formatted_text(records)

@@ -120,6 +120,17 @@ def same_origin_fetch(sites: list[str]) -> bool:
     return len(sites) == 1 and sites[0].strip().lower() == "same-origin"
 
 
+def cookie_values(headers: Iterable[str], name: str) -> list[str]:
+    """Every value of cookie ``name`` in the ``Cookie`` header lines, in the one form authentication reads."""
+    values = []
+    for header in headers:
+        for pair in header.split(";"):
+            key, sep, value = pair.strip().partition("=")
+            if sep and key.strip() == name:
+                values.append(value.strip())
+    return values
+
+
 def page_or_user_fetch(sites: list[str]) -> bool:
     """Exactly one ``Sec-Fetch-Site`` line, and it is ``same-origin`` or ``none`` (the user's own navigation)."""
     return len(sites) == 1 and sites[0].strip().lower() in ("same-origin", "none")

@@ -6,11 +6,20 @@ import asyncio
 import unittest
 
 from backend.api.diagnostics import ReportWindows
+from backend.api.session import cookie
 from backend.web.routing import Cost
 from backend.web.session_share import RUNNING, Lane, SessionShares, session_cookie_name, session_key
 
 BARE = session_cookie_name(False)
 HOST = session_cookie_name(True)
+
+
+class _Cookies:
+    def __init__(self, line: str) -> None:
+        self.line = line
+
+    def all(self, name: str) -> list[str]:
+        return [self.line] if name == "Cookie" else []
 
 
 class SessionKeyTests(unittest.TestCase):
@@ -31,6 +40,16 @@ class SessionKeyTests(unittest.TestCase):
                 self.assertEqual(session_key([(b"cookie", b"__Host-prks_session=real; " + extra)], HOST), secure)
         plain = session_key([(b"cookie", b"prks_session=real")], BARE)
         self.assertEqual(session_key([(b"cookie", b"prks_session=real; __Host-prks_session=9")], BARE), plain)
+
+    def test_every_spelling_that_authentication_reads_as_one_session_is_one_key(self) -> None:
+        token = "A" * 43
+        key = session_key([(b"cookie", b"prks_session=" + token.encode())], BARE)
+        for raw in (b"\xa0", b"\x85", b"\x1c", b"\x1f", b"\t"):
+            header = b"prks_session=" + raw + token.encode() + raw + b"; theme=dark"
+            with self.subTest(raw=raw):
+                request = _Cookies(header.decode("latin-1"))
+                self.assertEqual(cookie(request, BARE.decode()), token)  # type: ignore[arg-type]
+                self.assertEqual(session_key([(b"cookie", header)], BARE), key)
 
     def test_no_session_cookie_is_the_empty_key(self) -> None:
         self.assertEqual(session_key([], BARE), "")
