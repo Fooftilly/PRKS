@@ -40,26 +40,40 @@ INERT = "inert"
 ESCAPED_COUNT = 61
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
-# `extraHtml` of the research picker. Each line that sets one is listed: the
-# bridge that forwards it, and each caller, which MUST pass markup from code.
-HTML_OPTION = re.compile(r"\b(?:messageHtml|extraHtml)\s*:")
+# `extraHtml` of the research picker. Each line that names one is listed, in
+# any form (key, shorthand, assignment, read): the bridge that forwards it,
+# the renderer, and each caller, which MUST pass markup from code.
+HTML_OPTION = re.compile(r"\b(?:messageHtml|extraHtml)\b")
 HTML_OPTION_USES: dict[str, tuple[str, ...]] = {
     "frontend/js/ui.js": ("messageHtml: options.messageHtml != null ? String(options.messageHtml) : '',",),
-    "frontend/js/components/works.js": ("messageHtml: prksNotesHelpHtml,",),
+    "frontend/js/components/works.js": (
+        "const extra = opts.extraHtml",
+        "? '<div class=\"prks-research-picker__actions-start\">' + opts.extraHtml + '</div>'",
+        "messageHtml: prksNotesHelpHtml,",
+    ),
     "frontend-app/src/modal/ModalHost.vue": (
         "messageHtml: string",
+        "const messageHtml = computed(() => {",
+        "return session.value?.messageHtml ?? ''",
+        "'prks-modal-confirm__desc--rich': messageHtml.value !== '',",
         "messageHtml: text(options.messageHtml, ''),",
         "messageHtml: '',",
+        '<span v-else-if="messageHtml" v-html="messageHtml"></span>',
     ),
+    "frontend-app/src/modal/types.ts": ("messageHtml?: string",),
 }
 
 JS_SINK = re.compile(
     r"\.(?:inner|outer)HTML\s*\+?=(?!=)|insertAdjacentHTML\s*\(|\bdocument\.write(?:ln)?\s*\("
     r"|createContextualFragment\s*\(|parseFromString\s*\(|\.srcdoc\s*=(?!=)|\b(?:inner|outer)HTML\s*:"
     r"|\b(?:setHTMLUnsafe|parseHTMLUnsafe)\s*\(|setAttribute\(\s*['\"]srcdoc['\"]"
+    # A render-function or `Object.assign` property: keyed, quoted, or shorthand.
+    r"|\bsrcdoc\s*:|['\"](?:inner|outer)HTML|srcdoc['\"]\s*(?::|\]\s*\+?=(?!=))"
+    r"|(?:^|[{,])\s*(?:(?:inner|outer)HTML|srcdoc)\s*(?=[,}]|$)"
 )
 JS_CLEAR = re.compile(r"\b(?:inner|outer)HTML\s*[=:]\s*(?:''|\"\")(?=\s*(?:[;,})]|$))")
-_VUE_VALUE = r"""\s*=\s*(?:"[^"]*"|'[^']*')"""
+_VUE_VALUE = r"""\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)"""
+_SCRIPT = re.compile(r"(<script\b[^>]*>)(.*?)(?=</script>)", re.S)
 CONTINUATION = ("+", "?", ":", "||", "&&", "??", ".")
 VUE_SINK = re.compile(
     r"\bv-html" + _VUE_VALUE
@@ -296,15 +310,26 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+def _blank(text: str) -> str:
+    """``text`` as spaces of the same length, line breaks kept, so positions and line numbers stay."""
+    return re.sub(r"[^\n]", " ", text)
+
+
 def sinks_in(path: str, text: str) -> list[str]:
-    """The listed form of each sink in one source file: the stripped line, or the Vue attribute."""
+    """The listed form of each sink in one source file: the stripped line, or the Vue attribute on one line."""
     found: list[str] = []
     lines = text.splitlines()
-    for index, line in enumerate(lines):
-        if path.endswith(".vue"):
-            found.extend(match.group(0) for match in VUE_SINK.finditer(line))
-            line = VUE_SINK.sub("", line)
-        following = next((rest.strip() for rest in lines[index + 1 :] if rest.strip()), "")
+    scan = lines
+    if path.endswith(".vue"):
+        # A template attribute can span lines; a script block is code, not attributes.
+        template = _SCRIPT.sub(lambda m: m.group(1) + _blank(m.group(2)), text)
+        rest = text
+        for match in VUE_SINK.finditer(template):
+            found.append(" ".join(match.group(0).split()))
+            rest = rest[: match.start()] + _blank(match.group(0)) + rest[match.end() :]
+        scan = rest.splitlines()
+    for index, line in enumerate(scan):
+        following = next((after.strip() for after in lines[index + 1 :] if after.strip()), "")
         # `el.innerHTML = ''` with the value going on below is no clear.
         scanned = line if following.startswith(CONTINUATION) else JS_CLEAR.sub("", line)
         if JS_SINK.search(scanned):
@@ -399,6 +424,39 @@ class HtmlSinkInventoryTests(unittest.TestCase):
         ])
         self.assertEqual(sinks_in("frontend/js/x.js", js), [])
         self.assertEqual(sinks_in("frontend-app/src/X.vue", "<span>{{ label }}</span>"), [])
+        reads = "\n".join([
+            "btn.dataset.restore = btn.innerHTML;",
+            "html: button.innerHTML,",
+            "FORBID_ATTR: ['style', 'srcdoc'],",
+            "// Rewriting innerHTML needlessly drops the caret.",
+        ])
+        self.assertEqual(sinks_in("frontend/js/x.js", reads), [])
+
+    def test_the_scan_finds_shorthand_quoted_and_render_properties(self) -> None:
+        js = [
+            "h('div', { innerHTML })",
+            "h('iframe', { srcdoc: page })",
+            "h('iframe', { srcdoc })",
+            "Object.assign(el, { outerHTML, id })",
+            "el['innerHTML'] = html;",
+            "const props = { 'innerHTML': html };",
+            "  innerHTML,",
+        ]
+        for line in js:
+            with self.subTest(line=line):
+                self.assertEqual(sinks_in("frontend/js/x.js", line), [line.strip()])
+
+    def test_the_scan_finds_a_vue_binding_that_spans_lines(self) -> None:
+        vue = '<template>\n  <span\n    v-html="\n      description\n    "\n  ></span>\n  <iframe :srcdoc\n    ="page"></iframe>\n  <b v-html=raw></b>\n</template>'
+        self.assertEqual(sinks_in("frontend-app/src/X.vue", vue), ['v-html=" description "', ':srcdoc ="page"', "v-html=raw"])
+        script = '<script setup lang="ts">\nconst a = 1\n</script>\n<template><span v-html="x"></span></template>'
+        self.assertEqual(sinks_in("frontend-app/src/X.vue", script), ['v-html="x"'])
+
+    def test_an_html_option_in_any_form_is_seen(self) -> None:
+        for line in ("prksConfirmDialog({ messageHtml })", "options.messageHtml = html;", "opts['extraHtml'] = html",
+                     "messageHtml: html,"):
+            with self.subTest(line=line):
+                self.assertIsNotNone(HTML_OPTION.search(line))
 
     def test_a_new_sink_and_a_stale_entry_are_reported(self) -> None:
         allowed = {"a.js": (("el.innerHTML = icon;", ICON),)}
