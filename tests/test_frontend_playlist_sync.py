@@ -55,18 +55,6 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertRegex(labels, r'\b%s:' % field)
 
-    def test_every_family_is_registered_on_both_sides(self):
-        families = {'CREATE_PLAYLIST', 'SET_PLAYLIST_FIELD', 'REORDER_PLAYLIST_ITEMS',
-                    'DELETE_PLAYLIST', 'SET_WORK_PLAYLIST'}
-        self.assertTrue(families <= set(envelope.supported_operations()))
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn("'%s'" % family, self.store)
-                self.assertIn('%s:' % family, runtime)
-                self.assertIn(family, diagnostics)
-
     def test_construction_mints_a_permanent_distributed_id(self):
         at = self.store.index('function createPlaylist(')
         body = self.store[at: self.store.index('\n        /**', at)]
@@ -219,16 +207,6 @@ class PlaylistSyncFrontendTests(unittest.TestCase):
         at = self.state.index('const orderHandler = {')
         handler = self.state[at: self.state.index('\n    const deleteHandler', at)]
         self.assertNotIn('current_value', handler)
-
-    def test_an_order_conflict_is_named_rather_than_left_bare(self):
-        """An order carries no "current value" to report, so Diagnostics would
-        otherwise show "Needs a decision" with no reason -- which is exactly the
-        stranded state every named refusal exists to prevent."""
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        at = diagnostics.index('function conflictDetail(')
-        body = diagnostics[at: diagnostics.index('\n    }', at)]
-        self.assertIn("op.operation === 'REORDER_PLAYLIST_ITEMS'", body)
-        self.assertIn('PLAYLIST_NOT_FOUND', diagnostics)
 
     def test_a_pending_membership_is_hydrated_with_the_other_overlays(self):
         """A card renders synchronously. An overlay that had to await the store

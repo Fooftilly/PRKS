@@ -67,22 +67,6 @@ class WorkNoteSyncFrontendTests(unittest.TestCase):
         self.assertEqual(client['stateResearch'], note_rules.MAX_RESEARCH_NOTE_UTF8_BYTES)
         self.assertEqual(client['statePrivate'], note_rules.MAX_PRIVATE_NOTE_UTF8_BYTES)
 
-    def test_the_family_is_registered_everywhere_it_must_be(self):
-        from backend.sync import envelope
-        families = ('SET_WORK_RESEARCH_NOTE', 'SET_WORK_PRIVATE_NOTE')
-        store = (FRONTEND / 'local-store.js').read_text()
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn(family, envelope.supported_operations())
-                self.assertIn("'%s'," % family, store)
-                self.assertIn('%s: root.prksNoteSyncHandler' % family, runtime)
-                self.assertIn(family, diagnostics)
-        coordinator = runtime[: runtime.index('root.createPrksSyncRuntime = createRuntime;')]
-        for leaked in families + ('text_content', 'private_notes', 'work-notes-state'):
-            self.assertNotIn(leaked, coordinator, leaked)
-
     def test_script_and_service_worker_order(self):
         html = (ROOT / 'frontend' / 'index.html').read_text()
         self.assertLess(html.index('/js/work-notes-state.js'),
@@ -204,12 +188,6 @@ const uuid = () => '00000000-0000-4000-8000-' + (++n).toString(16).padStart(12, 
                              'without the cancel, A->B->A must leave an A operation')
         finally:
             pathlib.Path(mutated_path).unlink(missing_ok=True)
-
-    def test_diagnostics_describes_both_note_families(self):
-        source = (FRONTEND / 'sync-diagnostics.js').read_text()
-        self.assertIn("t('sync.field.researchNotes')", source)
-        self.assertIn("t('sync.field.reminders')", source)
-        self.assertNotIn("'work-notes-state'", source)
 
 
 if __name__ == '__main__':

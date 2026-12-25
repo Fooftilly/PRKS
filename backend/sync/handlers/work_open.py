@@ -37,4 +37,4 @@ def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: E
                  "effective_opened_at": value, "recent_item": recent_item(scope, work_id)}
 
 
-HANDLER = FamilyHandler(rules.validate, apply)
+HANDLER = FamilyHandler(rules.validate, apply, refusals=frozenset({"ENTITY_NOT_FOUND"}))

@@ -317,7 +317,8 @@ class RetiredSqliteCoverageTests(ConceptSyncTestCase):
             self.create_concept("Complexity")
         result = self.acknowledged(self.parents_op(child, [first, second], 0))
         self.assertEqual((sorted(result["parent_ids"]), result["server_revision"]), (sorted([first, second]), 1))
-        self.assertEqual(self.acknowledged(self.parents_op(child, [second, first], 0))["changed"], False)
+        for same_set in ([second, first], [first, second]):
+            self.assertEqual(self.acknowledged(self.parents_op(child, same_set, 0))["changed"], False)
         status, result = self.send(self.parents_op(child, [second], 0))
         self.assertEqual((status, result["code"], result["current_count"]), (409, "REVISION_CONFLICT", 2))
         self.assertEqual(self.send(self.parents_op(child, [generate("C")], 1)),

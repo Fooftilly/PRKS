@@ -15,7 +15,7 @@ _ROLE_LINK_SAVE = (
 class WorkRoleEditorContractTests(unittest.TestCase):
     def test_confirmations_recheck_the_owner_before_the_durable_call(self):
         still = "prksWorkRoleIntentStill("
-        unlink = _UI[_UI.index("async function prksRemoveWorkRoleLink"):_UI.index("async function prksRefreshUiAfterWorkRoleRemoved")]
+        unlink = _UI[_UI.index("async function prksRemoveWorkRoleLink"):_UI.index("/** A compact action shows only its icon")]
         credit = _UI[_UI.index("async function prksEditRoleCreditOnWork"):_UI.index("function prksSplitTypedPersonName")]
         add = _UI[_UI.index("async function addRoleToWorkFromMetaEditor"):_UI.index("function prksSetTabActive")]
         modal = _UI[_UI.index("async function prksLinkPersonFromRoleModal"):_UI.index("window.prksLinkPersonFromRoleModal")]

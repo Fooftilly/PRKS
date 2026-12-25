@@ -31,7 +31,7 @@ describe('recently added helpers', () => {
     vi.stubGlobal('prksDocTypeMeta', () => ({ label: 'PhD thesis' }))
     try {
       const work = { id: 'w2', primary_editor: 'Singh', published_date: '2019-01-01', status: 'Planned', doc_type: 'phdthesis' }
-      for (const query of ['Singh', '2019', 'planned', 'PhD thesis', 'phdthesis']) {
+      for (const query of ['Singh', '2019', '2019-01', 'planned', 'PhD thesis', 'phdthesis']) {
         expect(recentlyAddedMatchesQuery(work, query, folders)).toBe(true)
       }
     } finally {
