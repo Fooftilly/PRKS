@@ -39,7 +39,7 @@ _SPACES = ["\t", "\n", "\x0b", "\x0c", "\r", "\x1c", "\x1f", " ", "\x85", "\xa0"
            " ", " ", " ", " ", " ", "　", "﻿", "​"]
 _TOKENS = [
     "[[concept:", "[[concept-encoded:", "[[argument:", "]]", "]", "[", "[[", "\\", "\\[[", "|",
-    "`", "``", "```", "~~~", "    ", "\n```\n", "\n~~~~\n", "A-1", "A-x9", "A-", "a-1",
+    "`", "``", "```", "````", "~~~", "%60", "    ", "\n```\n", "\n~~~~\n", "A-1", "A-x9", "A-", "a-1",
     "%41", "%e2%82%ac", "%C3", "%ZZ", "%", "%00", "%7F", "%C2%85", "Concept", "ß", "ẞ", "ı", "İ",
     "Σ", "ς", "é", "\U0001f600", "x" * 30, "y" * 170,
 ] + _SPACES
@@ -96,6 +96,18 @@ class ResearchMarkupDifferential(unittest.TestCase):
     @example(text="`[[concept:a]]` [[concept:b]]\n```\n[[argument:A-1]]\n```\n\\[[concept:c]]")
     def test_both_parsers_find_the_same_references(self, text: str) -> None:
         self.assertEqual(self.ask({"parse": text}), _python_parse(text), repr(text))
+
+    def test_unclosed_backtick_runs_stay_linear(self) -> None:
+        """Every run has its own length, so none closes and each is looked up."""
+        text = "".join("a" + "`" * length for length in range(1, 601)) + "a [[concept:End]]"
+        started = time.monotonic()
+        from_python = _python_parse(text)
+        self.assertLess(time.monotonic() - started, 5)
+        started = time.monotonic()
+        from_js = self.ask({"parse": text})
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(from_js, from_python)
+        self.assertEqual([name for _, _, name in from_python["concepts"]], ["End"])
 
     @FUZZ
     @given(names=st.lists(_NAMES, min_size=2, max_size=6))

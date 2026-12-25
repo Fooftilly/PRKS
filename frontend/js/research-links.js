@@ -116,32 +116,38 @@
         return n;
     }
 
-    function closeInlineCode(text, i) {
-        const n = text.length;
-        if (text.charAt(i) !== '`') return null;
-        let k = i;
-        while (k < n && text.charAt(k) === '`') k += 1;
-        const run = k - i;
-        // No line-start case: liveMask opens a fence there first, and three or
-        // more backticks at a line start always open one.
-        let j = k;
-        while (j < n) {
-            if (text.charAt(j) === '`') {
-                let m = j;
-                while (m < n && text.charAt(m) === '`') m += 1;
-                if (m - j === run) return m;
-                j = m;
-                continue;
-            }
-            j += 1;
+    /* The end of the inline code span that opens at the backtick `i`: the rest
+     * of its run opens the span, and the next whole run of that length closes
+     * it. `i` never decreases, so each backtick run is passed once and a note
+     * of unclosed runs stays linear. */
+    function inlineCodeEnds(text) {
+        const runEnds = [];
+        const startsByLength = new Map();
+        const runs = /`+/g;
+        let match;
+        while ((match = runs.exec(text)) !== null) {
+            const length = match[0].length;
+            runEnds.push(match.index + length);
+            if (!startsByLength.has(length)) startsByLength.set(length, { starts: [], next: 0 });
+            startsByLength.get(length).starts.push(match.index);
         }
-        return null;
+        let run = 0;
+        return function (i) {
+            while (runEnds[run] <= i) run += 1;
+            const opened = runEnds[run];
+            const length = opened - i;
+            const closers = startsByLength.get(length);
+            if (!closers) return null;
+            while (closers.starts[closers.next] < opened) closers.next += 1;
+            return closers.next < closers.starts.length ? closers.starts[closers.next] + length : null;
+        };
     }
 
     function liveMask(text) {
         const n = text.length;
         const flags = new Array(n);
         for (let i = 0; i < n; i++) flags[i] = 'Y';
+        const codeEnd = inlineCodeEnds(text);
         let i = 0;
         while (i < n) {
             if (atLineStart(text, i)) {
@@ -153,7 +159,9 @@
                 }
             }
             if (text.charAt(i) === '`') {
-                const end = closeInlineCode(text, i);
+                // No line-start case: a fence was tried first, and three or
+                // more backticks at a line start always open one.
+                const end = codeEnd(i);
                 if (end != null) {
                     for (let k = i; k < end; k++) flags[k] = 'N';
                     i = end;
