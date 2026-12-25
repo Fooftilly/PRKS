@@ -121,28 +121,51 @@ describe('a removal waits for the recovery writers', () => {
 })
 
 describe("another tab's removal of the account's data (#1784)", () => {
-  type Marks = { prksScopeRemoved?: (key: string) => boolean; PRKS_SCOPE_REMOVED_PREFIX?: string }
+  type Marks = { prksScopeRemovalGeneration?: (key: string) => number | null; PRKS_SCOPE_REMOVED_PREFIX?: string }
   afterEach(() => {
     delete (globalThis as Global).prksBrowserScope
-    delete (globalThis as Marks).prksScopeRemoved
+    delete (globalThis as Marks).prksScopeRemovalGeneration
     delete (globalThis as Marks).PRKS_SCOPE_REMOVED_PREFIX
   })
 
-  it('retires the page as soon as the mark of its own account is written', async () => {
-    const entry = await freshEntry()
-    const removed = new Set<string>()
-    ;(globalThis as Marks).prksScopeRemoved = (key) => removed.has(key)
+  function removals() {
+    const generations = new Map<string, number>()
+    ;(globalThis as Marks).prksScopeRemovalGeneration = (key) => generations.get(key) ?? 0
     ;(globalThis as Marks).PRKS_SCOPE_REMOVED_PREFIX = 'removed:'
+    return (key: string, missed = false) => {
+      generations.set(key, (generations.get(key) ?? 0) + 1)
+      if (!missed) window.dispatchEvent(new StorageEvent('storage', { key: 'removed:' + key, newValue: String(generations.get(key)) }))
+    }
+  }
+
+  it('retires the page as soon as its own account is removed', async () => {
+    const entry = await freshEntry()
+    const remove = removals()
     ;(globalThis as Global).prksBrowserScope = { current: () => ({ key: 'IN-1.LIB-1.U-a' }) }
     const rt = entry.runtime()!
-    removed.add('IN-1.LIB-1.U-b')
-    window.dispatchEvent(new StorageEvent('storage', { key: 'removed:IN-1.LIB-1.U-b', newValue: '1' }))
+    remove('IN-1.LIB-1.U-b')
     expect(rt.isRetired()).toBe(false)
-    removed.add('IN-1.LIB-1.U-a')
-    window.dispatchEvent(new StorageEvent('storage', { key: 'removed:IN-1.LIB-1.U-a', newValue: '1' }))
+    remove('IN-1.LIB-1.U-a')
     expect(rt.isRetired()).toBe(true)
     expect(entry.runtime()).toBeNull()
     expect(entry.diagnostics()).toBeNull()
     await expect(rt.store.listAll()).rejects.toMatchObject({ code: 'retired' })
+  })
+
+  it('lets a page of a later session write, and keeps an earlier page stopped', async () => {
+    const remove = removals()
+    ;(globalThis as Global).prksBrowserScope = { current: () => ({ key: 'IN-1.LIB-1.U-a' }) }
+    const before = (await freshEntry()).runtime()!
+    // A suspended tab misses the event.
+    remove('IN-1.LIB-1.U-a', true)
+    expect(before.isRetired()).toBe(false)
+    // The account signs in again; the new page starts after the removal.
+    const after = (await freshEntry()).runtime()!
+    expect(after.checkRemoved()).toBe(false)
+    expect(after.isRetired()).toBe(false)
+    // The suspended tab resumes: its next write reads the removal, whatever the later session did.
+    expect(before.checkRemoved()).toBe(true)
+    expect(before.isRetired()).toBe(true)
+    after.dispose()
   })
 })

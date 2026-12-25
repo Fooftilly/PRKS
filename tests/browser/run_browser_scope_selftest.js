@@ -1526,8 +1526,8 @@ async function testRemoval() {
         const b = await browser();
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b));
         record('removal reports a complete removal', result.removed === true && result.kept.length === 0, JSON.stringify(result));
-        record('removal marks the scope removed, so another tab\'s late write stores nothing',
-            scopeApi.prksScopeRemoved(KEY_A, b.local) === true && !scopeApi.prksScopeRemoved(KEY_B, b.local));
+        record('removal counts up the scope\'s removal generation, so another tab\'s late write stores nothing',
+            scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === 1 && scopeApi.prksScopeRemovalGeneration(KEY_B, b.local) === 0);
         record('removal deletes every database of the scope', held(b, KEY_A).length === 0, held(b, KEY_A).join());
         record('removal deletes the scope\'s localStorage and sessionStorage names',
             keysOf(b.local, KEY_A).length === 0 && keysOf(b.session, KEY_A).length === 0, keysOf(b.local, KEY_A).join());
@@ -1593,14 +1593,14 @@ async function testRemoval() {
             result.removed === false && result.kept.join() === 'recovery' && b.idb.__databases.has('recovery:' + KEY_A)
             && b.local.getItem('recovery.runtime.' + KEY_A) === 'r', JSON.stringify(result));
         record('the other owners are still removed', !b.idb.__databases.has('workspaces:' + KEY_A));
-        record('a removal that keeps recovery does not mark the scope removed', !scopeApi.prksScopeRemoved(KEY_A, b.local));
+        record('a removal that keeps recovery leaves the removal generation', scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === 0);
     }
     {
         const b = await browser();
         const setItem = b.local.setItem;
         b.local.setItem = (k, v) => { if (k === MARK_A) throw new Error('QuotaExceededError'); setItem(k, v); };
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b));
-        record('a removal mark the browser refuses is reported as kept',
+        record('a removal generation the browser refuses is reported as kept',
             result.removed === false && result.kept.join() === MARK_A && held(b, KEY_A).length === 0, JSON.stringify(result));
     }
     {
@@ -1654,21 +1654,17 @@ async function testRemoval() {
         const page = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: b.local, fetchImpl: logout, removal: removal });
         await page.resolve();
         await page.signOut({ removeData: true });
-        record('a sign-out with removal marks the account removed', scopeApi.prksScopeRemoved(KEY_A, b.local) === true);
-        const other = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: b.local, fetchImpl: sessionFetch([ok(SESSION_B)]) });
-        await other.resolve();
-        record('another account\'s session keeps the mark', scopeApi.prksScopeRemoved(KEY_A, b.local) === true);
+        record('a sign-out with removal counts up the removal generation', scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === 1);
         const later = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: b.local, fetchImpl: sessionFetch([ok(SESSION_A)]) });
         await later.resolve();
-        record('the account\'s next confirmed session clears the mark', scopeApi.prksScopeRemoved(KEY_A, b.local) === false);
-        b.local.setItem(MARK_A, String(Number.MAX_SAFE_INTEGER));
-        const earlier = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: b.local, fetchImpl: sessionFetch([ok(SESSION_A)]) });
-        await earlier.resolve();
-        record('a session read begun before the removal keeps the mark', scopeApi.prksScopeRemoved(KEY_A, b.local) === true);
-        b.local.setItem(MARK_A, '1');
-        const unrecorded = scopeApi.createPrksBrowserScope({ indexedDB: null, storage: b.local, fetchImpl: sessionFetch([ok(SESSION_A)]) });
-        await unrecorded.resolve();
-        record('a confirmed session whose record could not be written still clears the mark', scopeApi.prksScopeRemoved(KEY_A, b.local) === false);
+        record('a later session of the account keeps the generation, so a page of the ended session stays stopped',
+            scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === 1);
+        const again = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: b.local, fetchImpl: logout, removal: removal });
+        await again.resolve();
+        await again.signOut({ removeData: true });
+        record('each removal counts up again', scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === 2);
+        b.local.setItem(MARK_A, 'x');
+        record('an unreadable generation reads as unknown, never as no removal', scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === null);
     }
     {
         const b = await browser();
@@ -1714,7 +1710,7 @@ async function testRemoval() {
             && b.local.getItem('recovery.copy.' + KEY_A + '.p1') === 'text');
         record('and keeps the named workspaces with the changes left for them',
             b.idb.__databases.has('workspaces:' + KEY_A) && b.local.getItem('workspace.unsaved:' + KEY_A + ':p1:1') === 'change');
-        record('and does not mark the scope removed', !scopeApi.prksScopeRemoved(KEY_A, b.local));
+        record('and leaves the removal generation', scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === 0);
     }
     {
         // Two accounts signed in here; the shared one's session ended without a sign-out.

@@ -74,9 +74,10 @@ export interface EditorRecoveryRuntimeOptions {
   /** How long `retire()` waits before reporting writes still pending. Default 10 s. */
   retireWaitMs?: number
   /**
-   * True once every store of this scope was removed on purpose, in any tab
-   * (`prksScopeRemoved`). Read before and after each write: nothing is
-   * written after it, and a write that landed meanwhile is taken back.
+   * True once every store of this scope was removed on purpose, in any tab,
+   * after this page started (`prksScopeRemovalGeneration`). Read before and
+   * after each write: nothing is written after it, and a write that landed
+   * meanwhile is taken back.
    */
   removed?: () => boolean
   /**

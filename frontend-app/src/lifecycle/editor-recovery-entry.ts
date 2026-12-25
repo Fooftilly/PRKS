@@ -39,14 +39,22 @@ function browserScope(): BrowserScopeLike | null {
 }
 
 interface RemovalMarks {
-  prksScopeRemoved?: (key: string) => boolean
+  prksScopeRemovalGeneration?: (key: string) => number | null
   PRKS_SCOPE_REMOVED_PREFIX?: string
 }
 
-/** True once every store of scope `scopeKey` was removed on purpose (`frontend/js/browser-scope.js`). */
-function scopeRemoved(scopeKey: string): boolean {
-  const read = (globalThis as RemovalMarks).prksScopeRemoved
-  return typeof read === 'function' && read(scopeKey) === true
+/** How many times every store of scope `scopeKey` was removed (`frontend/js/browser-scope.js`), or null. */
+function removalGeneration(scopeKey: string): number | null {
+  const read = (globalThis as RemovalMarks).prksScopeRemovalGeneration
+  if (typeof read !== 'function') return null
+  const generation = read(scopeKey)
+  return typeof generation === 'number' ? generation : null
+}
+
+/** True once the scope's stores were removed after `start`, also after the account signed in again. */
+function removedSince(scopeKey: string, start: number | null): boolean {
+  const now = removalGeneration(scopeKey)
+  return start !== null && now !== null && now > start
 }
 
 let watchingRemoval = false
@@ -146,10 +154,11 @@ export function runtime(): EditorRecoveryRuntime | null {
   if (!scopeKey) return null
   watchScope(browserScope())
   watchRemoval(scopeKey)
+  const start = removalGeneration(scopeKey)
   pageRuntime = createEditorRecoveryRuntime({
     names: recoveryNames(scopeKey),
     epoch: pageEpochOf(browserScope()),
-    removed: () => scopeRemoved(scopeKey),
+    removed: () => removedSince(scopeKey, start),
   })
   return pageRuntime
 }

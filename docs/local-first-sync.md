@@ -183,9 +183,9 @@ The coordinator names no family: adding one is a registration.
   changes kept for review after a restore, recovery copies and saved
   workspaces, and after the
   sign-out retired the scope, `prksRemoveScopeStores` deletes every store of
-  that scope (§10.3 of `postgresql-architecture.md`). It marks the scope
-  removed first, so a recovery write that another tab of the ended session
-  retries afterwards stores nothing. Work that appeared
+  that scope (§10.3 of `postgresql-architecture.md`). It counts up the
+  scope's removal generation first, so a recovery write that another tab of
+  the ended session retries afterwards stores nothing. Work that appeared
   after the question opened, or that could not be read then and is readable
   now, or a shown change or recovery copy whose content changed since, asks
   again first. Admission refusals of a sent operation (401, 403, 400

@@ -94,10 +94,12 @@
  * before its session read.
  *
  * A removal of every store of a scope (not one that keeps unsent work) first
- * writes a mark in localStorage (`prksScopeRemoved()`). A tab still open on
- * the ended session can retry a write after the removal; each owner that
- * writes for the scope reads the mark, writes nothing, and takes back a write
- * that landed after it. The next confirmed session of that account clears it.
+ * counts up the scope's removal generation in localStorage
+ * (`prksScopeRemovalGeneration()`). A tab still open on the ended session can
+ * retry a write after the removal, also after the account signed in again. An
+ * owner that writes for the scope reads the generation when its page starts;
+ * while a higher one is stored, it writes nothing and takes back a write that
+ * landed meanwhile. A page of a later session starts with the higher one.
  */
 (function (root) {
     'use strict';
@@ -267,8 +269,8 @@
         }
     }
 
-    /** When a removal of every store of `key` began, or null. */
-    function readRemoved(storage, key) {
+    /** How many times every store of `key` was removed here: 0 for never, null when it cannot be read. */
+    function readGeneration(storage, key) {
         if (!storage || storage === DENIED) return null;
         let value;
         try {
@@ -276,37 +278,29 @@
         } catch (_e) {
             return null;
         }
-        return value !== null && Number(value) >= 0 ? Number(value) : null;
+        if (value === null) return 0;
+        const generation = Number(value);
+        return Number.isSafeInteger(generation) && generation > 0 ? generation : null;
     }
 
-    function markRemoved(storage, key, at) {
+    function markRemoved(storage, key) {
         // A refused storage is already named in `kept`.
         if (!storage || storage === DENIED) return true;
+        const generation = readGeneration(storage, key);
         try {
-            storage.setItem(REMOVED_PREFIX + key, String(at));
+            storage.setItem(REMOVED_PREFIX + key, String((generation || 0) + 1));
             return true;
         } catch (_e) {
             return false;
         }
     }
 
-    /** A session of `key` confirmed by a read begun at `at` ends an earlier removal mark. */
-    function clearRemoved(storage, key, at) {
-        const removedAt = readRemoved(storage, key);
-        if (removedAt === null || removedAt >= at) return;
-        try {
-            storage.removeItem(REMOVED_PREFIX + key);
-        } catch (_e) {
-            // Storage refused: the mark stays until a later confirmed session clears it.
-        }
-    }
-
     /**
-     * True while every store of scope `key` was removed on purpose and the account has not signed in again.
-     * An owner that writes for the scope MUST read it before each write and after it.
+     * The removal generation of scope `key` (`readGeneration`). An owner that writes for the scope MUST read it
+     * when its page starts, and before and after each write: a higher one means its stores were removed.
      */
-    function scopeRemoved(key, storage) {
-        return readRemoved(arguments.length > 1 ? storage : defaultStorage(), key) !== null;
+    function removalGeneration(key, storage) {
+        return readGeneration(arguments.length > 1 ? storage : defaultStorage(), key);
     }
 
     /** Copies the device choice of `key` into the copy, while the copy still names `key`. */
@@ -470,8 +464,8 @@
      * With `env.keepDurable`, the stores that hold what the user made and the server lacks (the operation
      * queue, every `durable` owner's stores and every owner's `durableNames`) are left alone and are not
      * named in `kept`: only the caches and the autosaved layouts go.
-     * Without it, and once every owner's writers stopped, the scope is marked removed (`scopeRemoved`)
-     * before anything is deleted; a mark the browser refuses is named in `kept`.
+     * Without it, and once every owner's writers stopped, the scope's removal generation counts up
+     * (`removalGeneration`) before anything is deleted; a count the browser refuses is named in `kept`.
      */
     function removeScopeStores(key, env) {
         const e = env || {};
@@ -498,10 +492,7 @@
         })).then(function (lists) {
             // A mark would stop writers this removal waits for and delete what it reports as kept.
             const stillWriting = ownerNames.some(function (name, i) { return !lists[i] && owners[name]; });
-            if (!e.keepDurable && !stillWriting) {
-                const at = typeof e.now === 'function' ? e.now() : Date.now();
-                if (!markRemoved(local, key, at)) kept.push(REMOVED_PREFIX + key);
-            }
+            if (!e.keepDurable && !stillWriting && !markRemoved(local, key)) kept.push(REMOVED_PREFIX + key);
             lists.forEach(function (names, i) {
                 if (!names) {
                     kept.push(ownerNames[i]);
@@ -882,11 +873,7 @@
                 };
             };
             if (answer.kind === 'session') {
-                return pointer.write(answer.scope, startedAt, answer.epoch).then(copied(answer.scope.key), written).then(function (outcome) {
-                    // A live session read after the removal: the account signed in again, whatever the record kept.
-                    if (outcome !== 'logged_out') clearRemoved(storage, answer.scope.key, startedAt);
-                    return outcome;
-                });
+                return pointer.write(answer.scope, startedAt, answer.epoch).then(copied(answer.scope.key), written);
             }
             if (answer.kind === 'none') return pointer.forget(startedAt).then(copied(null), written);
             return Promise.resolve('written');
@@ -1070,7 +1057,7 @@
                         }
                         retire('logged_out');
                         if (!removeData) return;
-                        return removeScopeStores(scope.key, Object.assign({ indexedDB: idbFactory, now: now }, options.removal)).then(function (removal) {
+                        return removeScopeStores(scope.key, Object.assign({ indexedDB: idbFactory }, options.removal)).then(function (removal) {
                             if (!removal.removed) return { removal: removal };
                             return pointer.dropDevice(scope.key).catch(function () {}).then(function () {
                                 return { removal: removal };
@@ -1273,7 +1260,7 @@
         prksWatchBrowserScopeLifecycle: watchLifecycle,
         prksLastConfirmedScopeKey: lastConfirmedScopeKey,
         prksLastConfirmedScope: lastConfirmedScope,
-        prksScopeRemoved: scopeRemoved,
+        prksScopeRemovalGeneration: removalGeneration,
         PRKS_SCOPE_REMOVED_PREFIX: REMOVED_PREFIX,
         PRKS_SCOPE_MIRROR_KEY: MIRROR_KEY,
         PRKS_SCOPE_BIND_MESSAGE: BIND_MESSAGE,
