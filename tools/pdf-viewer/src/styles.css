@@ -11,7 +11,7 @@
 
 .prks-pdf-toolbar {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     padding: 4px 8px;
@@ -30,7 +30,8 @@
     gap: 2px 6px;
     min-width: 3rem;
     max-width: 16rem;
-    flex: 1 1 7rem;
+    /* The title takes the space that is left; a wider basis would wrap the controls too early. */
+    flex: 1 1 3rem;
     overflow: hidden;
 }
 
@@ -299,13 +300,11 @@
 @container (max-width: 720px) {
     .prks-pdf-toolbar__identity {
         max-width: 10rem;
-        flex-basis: 5rem;
     }
 }
 
 @container (max-width: 640px) {
     .prks-pdf-toolbar {
-        flex-wrap: wrap;
         gap: 2px;
         padding: 3px 6px;
     }

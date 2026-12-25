@@ -470,12 +470,16 @@ async function assertPassageControls(create, host) {
         onPassageCaptureRequest: () => (selection) => new Promise((saved) => { captures.push({ selection, saved }); }),
         passageProjectLabel: 'Put in a project',
         onPassageProjectRequest: () => (selection) => { projects.push(selection); return false; },
+        documentTitle: 'Retorika',
+        documentTypeLabel: 'Book',
+        onAnnotationDrawerToggle: () => {},
         onPageLabelsRequest: () => {},
     });
     const position = () => host.querySelector('.prks-pdf-toolbar__page-position');
     assert('the page position opens the numbering', position().tagName === 'BUTTON'
         && position().getAttribute('aria-label').startsWith('Page numbering, '), position().outerHTML.slice(0, 200));
     await waitFor(() => painted(host), 20000, 'passage paint');
+    await assertControlsFit(host);
     await selectBand(host, 127);
     await waitFor(() => button('Keep these words') && button('Put in a project'), 4000, 'passage buttons');
     assert('a selection has two handles', [...host.querySelectorAll('.prks-pdf-viewport div')]
@@ -504,6 +508,24 @@ async function assertPassageControls(create, host) {
     viewerRef.setMutationEnabled(false);
     await waitFor(() => position().tagName === 'SPAN', 4000, 'no numbering in a read-only viewer');
     viewerRef.destroy();
+}
+
+/** Every control of a Work reader stays inside it, below and above the width where the tools move into a menu. */
+async function assertControlsFit(host) {
+    const before = host.style.width;
+    const cut = [];
+    for (let width = 300; width <= 900; width += 10) {
+        host.style.width = width + 'px';
+        await sleep(20);
+        const reader = host.getBoundingClientRect();
+        for (const button of host.querySelectorAll('.prks-pdf-toolbar button')) {
+            const box = button.getBoundingClientRect();
+            if (box.width && (box.left < reader.left || box.right > reader.right)) cut.push(`${button.title} at ${width}px`);
+        }
+    }
+    host.style.width = before;
+    await sleep(20);
+    assert('every toolbar control is inside the reader', cut.length === 0, cut.join(', '));
 }
 
 /** The controls wrap at a different place at each width, so a menu can open from either end of the reader. */
