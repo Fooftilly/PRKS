@@ -170,6 +170,23 @@ async function main() {
     global.prksConfirmDestructive = async () => { retired = true; return true; };
     await buttons()[1].onclick();
     check('sign out during confirmation blocks discard', choices.length, 2);
+    retired = false;
+    let tell = null;
+    global.prksBrowserScope = { isRetired: () => retired, subscribe: (listener) => { tell = listener; } };
+    const noElements = global.document.querySelectorAll;
+    global.document.querySelectorAll = (selector) => (selector === '[data-sync-diagnostics]' ? [section] : []);
+    await render([op]);
+    const during = global.prksRenderSyncDiagnostics(host);
+    retired = true;
+    tell({ type: 'retired' });
+    const left = section.children.length;
+    reads.at(-1)([op]);
+    await during;
+    check('a sign out during a refresh removes the rows, and the refresh adds none', [left, section.children.length], [0, 0]);
+    section.appendChild(node('p'));
+    void global.prksRenderSyncDiagnostics(host);
+    check('a refresh after a sign out removes the rows at once', section.children.length, 0);
+    global.document.querySelectorAll = noElements;
 
     const { loadFrontendFunctions } = require('./lib/top_level_function');
     loadFrontendFunctions('js/app.js', ['prksLoadOfflineCacheStatus']);
