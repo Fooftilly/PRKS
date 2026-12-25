@@ -169,12 +169,10 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
 
     def doRollover(self):
         current = int(time.time())
-        t = self.rolloverAt - self.interval
-        time_tuple = time.gmtime(t) if self.utc else time.localtime(t)
-        if not self.utc:
-            dst_now = time.localtime(current)[-1]
-            if dst_now != time_tuple[-1]:
-                time_tuple = time.localtime(t + (3600 if dst_now else -3600))
+        # The last second before the rollover is in the archived day, also when
+        # a clock change made that day an hour shorter or longer.
+        last = self.rolloverAt - 1
+        time_tuple = time.gmtime(last) if self.utc else time.localtime(last)
         dated = self.rotation_filename(self.baseFilename + "." + time.strftime(self.suffix, time_tuple))
         held = None
         if self.stream:

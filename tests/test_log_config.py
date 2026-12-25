@@ -5,7 +5,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import time
 import unittest
 from unittest import mock
 from contextlib import contextmanager
@@ -405,6 +404,27 @@ class SharedLogRotationTests(unittest.TestCase):
         self.assertEqual(self.dated(), ["prks-errors.log.2025-12-04"])
         self.assertEqual(self.read(os.path.join(os.path.dirname(self.path), "prks-errors.log.2025-12-04")), ["a4", "b4"])
         self.assertEqual(self.read(self.path), ["b5", "a5"])
+
+    def test_an_archive_names_its_day_when_the_clock_changes_before_the_next_record(self):
+        def noon(month, day):
+            return time.mktime((2026, month, day, 12, 0, 0, 0, 0, -1))
+
+        # The clock changes on 8 March and 1 November in New York, and at midnight on 6 September in Santiago.
+        for zone, wrote, writes_next in (("America/New_York", (3, 6), (3, 9)), ("America/New_York", (3, 8), (3, 9)),
+                                         ("America/New_York", (10, 30), (11, 2)), ("America/New_York", (11, 1), (11, 2)),
+                                         ("America/Santiago", (9, 5), (9, 7)), ("America/Santiago", (4, 4), (4, 6))):
+            with self.subTest(zone=zone, wrote=wrote), _local_time_zone(zone):
+                for name in os.listdir(os.path.dirname(self.path)):
+                    if name != "prks-errors.log":
+                        os.remove(os.path.join(os.path.dirname(self.path), name))
+                handler = self.handlers[0]
+                self.write(handler, "quiet")
+                os.utime(self.path, (noon(*wrote), noon(*wrote)))
+                handler.rolloverAt = 0
+                with mock.patch.object(log_config.time, "time", lambda now=noon(*writes_next): now):
+                    self.write(handler, "next")
+                self.assertEqual(self.dated(), ["prks-errors.log.2026-%02d-%02d" % wrote])
+                self.assertEqual(self.read(self.path), ["next"])
 
     def test_rotations_due_for_different_days_keep_every_record_and_no_empty_archive(self):
         import threading
