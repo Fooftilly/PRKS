@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 _PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -213,14 +214,25 @@ class HttpSettingsTests(unittest.TestCase):
         self.assertIsInstance(httpd, asgi.UvicornServing)
 
 
+def _stop(httpd, thread):
+    httpd.shutdown()
+    httpd.server_close()
+    thread.join(10)
+
+
 class UvicornTransportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Uvicorn polls for its stop, so each stop takes 0.2 s. The next test has a server of its own.
+        cls.stops = []
+        cls.stopping = ThreadPoolExecutor()
+        cls.addClassCleanup(lambda: [stop.result() for stop in cls.stops])
+
     def setUp(self):
         self.httpd = server_module.make_server(("127.0.0.1", 0), _app(), HttpServerSettings(4))
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
-        self.addCleanup(self.thread.join, 10)
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
+        self.addCleanup(lambda: self.stops.append(self.stopping.submit(_stop, self.httpd, self.thread)))
         self.port = self.httpd.server_address[1]
         self._wait_listening()
 
@@ -1101,7 +1113,7 @@ const handlers = sw.createHandlers({
                 for start in range(0, len(head), piece):
                     sock.sendall(head[start:start + piece])
                     if piece < len(head):
-                        time.sleep(0.01)
+                        time.sleep(0.001)
             except (BrokenPipeError, ConnectionResetError):
                 pass  # refused before the head ended; the answer is already sent
             response = b""

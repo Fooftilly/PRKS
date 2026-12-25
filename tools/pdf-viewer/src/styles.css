@@ -250,6 +250,7 @@
 }
 
 .prks-pdf-toolbar__menu {
+    box-sizing: border-box;
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
@@ -265,9 +266,20 @@
     box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
 }
 
+/* The menu copies of the controls that a narrow toolbar has no room for. */
+.prks-pdf-toolbar__compact {
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+}
+
 .prks-pdf-toolbar__menu--end {
     left: auto;
     right: 0;
+}
+
+.prks-pdf-toolbar__menu--end button {
+    gap: 8px;
 }
 
 .prks-pdf-toolbar__menu-sep {
@@ -294,6 +306,17 @@
 
     .prks-pdf-toolbar__page-input--label {
         max-width: 4.8ch;
+    }
+}
+
+@container (max-width: 750px) {
+    .prks-pdf-toolbar__secondary,
+    .prks-pdf-toolbar__sep--secondary {
+        display: none;
+    }
+
+    .prks-pdf-toolbar__more {
+        display: block;
     }
 }
 
@@ -335,15 +358,6 @@
         margin: 0 1px;
     }
 
-    .prks-pdf-toolbar__secondary,
-    .prks-pdf-toolbar__sep--secondary {
-        display: none;
-    }
-
-    .prks-pdf-toolbar__more {
-        display: block;
-    }
-
     .prks-pdf-toolbar__identity {
         max-width: 7.5rem;
         flex-basis: 3.5rem;
@@ -351,8 +365,17 @@
 }
 
 @container (max-width: 520px) {
-    .prks-pdf-toolbar__sep {
+    .prks-pdf-toolbar {
+        column-gap: 3px;
+    }
+
+    .prks-pdf-toolbar__sep,
+    .prks-pdf-toolbar button.prks-pdf-toolbar__roomy {
         display: none;
+    }
+
+    .prks-pdf-toolbar__compact {
+        display: flex;
     }
 
     .prks-pdf-toolbar__type {

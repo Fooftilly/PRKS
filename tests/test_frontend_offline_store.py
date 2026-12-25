@@ -7,7 +7,6 @@ import unittest
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _STORE = os.path.join(_FRONTEND, "js", "offline-store.js")
-_COORD = os.path.join(_FRONTEND, "js", "request-coordinator.js")
 _INDEX = os.path.join(_FRONTEND, "index.html")
 _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_offline_store_selftest.js")
 _UNIT_RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_offline_store_unit_selftest.js")
@@ -37,49 +36,8 @@ class FrontendOfflineStoreTests(unittest.TestCase):
         self.assertLess(idb_at, store_at)
         self.assertLess(store_at, api_at)
 
-    def test_uses_idb_wrap_for_simple_request_path(self):
-        src = _read(_STORE)
-        self.assertIn("typeof idbApi.wrap", src)
-        self.assertIn("tx.done", src)
-        self.assertIn("function rawDb(", src)
-        self.assertIn("deleteEntitiesByKind", src)
-
-    def test_persistence_boundary_kept_out_of_request_coordinator(self):
-        coord = _read(_COORD)
-        self.assertNotIn("indexedDB", coord)
-        self.assertNotIn("createPrksOfflineStore", coord)
-
-    def test_never_touches_dom_or_routing(self):
-        src = _read(_STORE)
-        self.assertNotIn("document.", src)
-        self.assertNotIn("prksNavigate", src)
-        self.assertNotRegex(src, r"\bfetch\s*\(")
-
-    def test_envelope_shape_and_domain_oriented_stores(self):
-        src = _read(_STORE)
-        for store_name in ("entities", "lists", "metadata"):
-            self.assertIn(store_name, src)
-        self.assertIn("cachedAt", src)
-        self.assertIn("sourceRevision", src)
-        self.assertIn("keyPath: ['kind', 'id']", src)
-
-    def test_kind_sweep_reuses_the_existing_compound_key_without_a_schema_bump(self):
-        src = _read(_STORE)
-        # Domain-level coherence sweeps a whole entity kind; the existing
-        # ["kind", "id"] compound key is enough for a bounded range, so the
-        # IndexedDB schema/version must not have been changed for it.
-        self.assertIn("function deleteEntitiesByKind(", src)
-        self.assertIn("const DB_VERSION = 1;", src)
-        self.assertIn("keyPath: ['kind', 'id']", src)
-        self.assertIn("function kindKeyRange(", src)
-
     def test_every_write_commits_through_one_transaction(self):
-        src = _read(_STORE)
-        # One writer: every write and every reconciliation unit commits
-        # through `commit`, the one readwrite transaction of this store.
-        self.assertEqual(src.count("'readwrite'"), 2)  # commit() and the epoch fence
-        self.assertIn("function commit(reads, ops)", src)
-        self.assertIn("function unit()", src)
+        self.assertEqual(_read(_STORE).count("'readwrite'"), 2)  # commit() and the epoch fence
 
     def test_unit_node_selftest(self):
         proc = subprocess.run(

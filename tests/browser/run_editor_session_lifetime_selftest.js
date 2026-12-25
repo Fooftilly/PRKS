@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
+require('./lib/virtual_time.js').installVirtualTime();
 const fs = require('fs');
 const path = require('path');
 const { installMiniDocument } = require('./mini_document');
@@ -508,6 +509,62 @@ async function metadataUseServerReplacesTheDraft() {
     }
 }
 
+/* A conflict may offer "Apply mine" only when the store will reapply that code. */
+async function reapplyIsOfferedOnlyWhenTheStoreReapplies() {
+    const registry = require(path.join(rootDir, 'frontend/js/local-store.js')).PRKS_LOCAL_REAPPLIABLE_RESULTS;
+    const editors = [
+        {
+            operation: 'SET_WORK_METADATA_FIELD', mount: prksMountWorkMetadataEditor,
+            operations: 'prksWorkMetadataFieldOperations', payload: { field: 'title', value: 'Mine' },
+            codes: ['REVISION_CONFLICT', 'FUTURE_REVISION', 'ENTITY_NOT_FOUND', 'WRONG_OPERATION_FOR_SOURCE'],
+        },
+        {
+            operation: 'SET_WORK_SOURCE', mount: prksMountWorkSourceEditor,
+            operations: 'prksWorkSourceOperations', payload: { source: { url: 'https://example.org/v' } },
+            codes: ['SOURCE_REVISION_CONFLICT', 'FUTURE_REVISION', 'ENTITY_NOT_FOUND',
+                'UNSUPPORTED_SOURCE_TRANSITION', 'INVALID_SOURCE_STATE'],
+        },
+    ];
+    const replaced = ['prksVueApplyWorkMetadataChrome', 'prksVueWorkMetadataEditorOwns',
+        'prksWorkMetadataGroupFields', 'prksWorkMetadataFieldOperations', 'prksWorkSourceOperations'];
+    const previous = replaced.map(function (name) { return global[name]; });
+    let painted = [];
+    global.prksVueApplyWorkMetadataChrome = function (_tab, _work, groups) { painted = groups; };
+    global.prksVueWorkMetadataEditorOwns = function () { return true; };
+    global.prksWorkMetadataGroupFields = function (group) { return group === 'identity' ? ['title'] : []; };
+    try {
+        for (const editor of editors) {
+            prksDestroyAllTabContexts();
+            hosts();
+            const ctx = mountTab('reapply');
+            armMetadataSession(ctx, 'work-reapply');
+            global[editor.operations] = function () {
+                return editor.codes.map(function (code) {
+                    return { op_id: code, status: 'conflict', operation: editor.operation, payload: editor.payload,
+                        server_result: { code: code, current_revision: 4, current_value: 'Theirs',
+                            current_preview: 'Theirs', current_bytes: 6 } };
+                });
+            };
+            painted = [];
+            editor.mount(ctx, 'work-reapply');
+            await flush();
+            const conflicts = [].concat.apply([], painted.map(function (group) { return group.conflicts; }));
+            assertEq(editor.operation + ' shows every conflict',
+                conflicts.map(function (c) { return c.opId; }).join(), editor.codes.join());
+            assertEq(editor.operation + ' offers to reapply what the store reapplies',
+                conflicts.filter(function (c) { return c.actions.some(function (a) { return a.apply; }); })
+                    .map(function (c) { return c.opId; }).join(),
+                registry[editor.operation].join());
+            assert(editor.operation + ' lets every conflict be discarded', conflicts.every(function (c) {
+                return c.actions.some(function (a) { return !a.apply; });
+            }));
+        }
+    } finally {
+        replaced.forEach(function (name, i) { global[name] = previous[i]; });
+        prksDestroyTabContext('reapply');
+    }
+}
+
 async function warmAcknowledgementSurvivesActivation() {
     const previousSnapshot = global.prksWorkspaceSnapshot;
     const previousHtml = global.buildWorkLinkedPersonsHtml;
@@ -721,6 +778,77 @@ async function tagAckReReadRefreshesOptions() {
     } finally {
         global.prksReadWorkTagOptions = previousOptions;
         global.prksOfflineReadEntity = previousRead;
+    }
+}
+
+/* All change types share one queue. The answer to another type of change must
+ * not cancel the read that an editor waits for. */
+async function anotherFamilysAckKeepsTheEditorRead() {
+    const workId = 'work-foreign-ack';
+    const cases = [
+        ['workTagEditor', 'options', 'prksReadWorkTagOptions', { assigned: [], known_absent: {} }, prksMountWorkTags,
+            'SET_WORK_METADATA_FIELD', { field: 'year', value: '2001', server_revision: 3 }],
+        ['workMetadataEditor', 'observed', 'prksReadWorkMetadataState', { fields: {} },
+            (ctx, id) => prksMountWorkMetadataEditor(ctx, id, { editing: true }),
+            'ADD_WORK_TAG', { tag_id: 'tag-1', present: true, server_revision: 3 }],
+    ];
+    for (const [name, slot, reader, value, mount, operation, answer] of cases) {
+        prksDestroyAllTabContexts();
+        hosts();
+        const ctx = mountTab('foreign-' + name);
+        armMetadataSession(ctx, workId);
+        if (name === 'workTagEditor') ctx.ui.workDetailsMode = 'tags';
+        const previous = global[reader];
+        let release = null;
+        let reads = 0;
+        global[reader] = function () {
+            reads += 1;
+            return new Promise(function (resolve) { release = () => resolve({ value, source: 'server' }); });
+        };
+        try {
+            mount(ctx, workId);
+            await flush();
+            assertEq(name + ' waits for one read', reads, 1);
+            emitLive({ acknowledged: Object.assign({ work_id: workId }, answer), operation, op: {} });
+            await flush();
+            release();
+            await flush();
+            const state = ctx.getResource(name);
+            assert(name + ' takes its read after the answer to another type of change', !!(state && state[slot]));
+            assertEq(name + ' does not read again', reads, 1);
+        } finally {
+            global[reader] = previous;
+        }
+    }
+}
+
+/* A section with a failed change says so, also while a second change waits. */
+async function aFailedChangeMarksItsSection() {
+    prksDestroyAllTabContexts();
+    hosts();
+    const ctx = mountTab('failed-section');
+    armMetadataSession(ctx, 'work-failed');
+    let groups = null;
+    const replaced = {
+        prksVueApplyWorkMetadataChrome: function (_tab, _work, value) { groups = value; },
+        prksVueWorkMetadataEditorOwns: function () { return true; },
+        prksWorkMetadataGroupFields: function (name) { return name === 'bib' ? ['doi', 'isbn'] : [name]; },
+        prksWorkMetadataFieldOperations: function () {
+            return [['doi', 'Sync failed; retry scheduled.'], ['isbn', null]].map(([field, last_error]) => ({
+                op_id: field, operation: 'SET_WORK_METADATA_FIELD', status: 'pending', attempt_count: 0,
+                payload: { field, value: 'x' }, last_error }));
+        },
+    };
+    const previous = Object.fromEntries(Object.keys(replaced).map(key => [key, global[key]]));
+    Object.assign(global, replaced);
+    try {
+        prksMountWorkMetadataEditor(ctx, 'work-failed');
+        await flush();
+        assert('the section is painted', !!groups && groups.length > 1);
+        assertEq('only the section of the failed change is marked',
+            groups.filter(group => group.hasError).map(group => group.name).join(), 'bib');
+    } finally {
+        Object.assign(global, previous);
     }
 }
 
@@ -1430,6 +1558,7 @@ async function main() {
         ctx.ui.workMetaEditSession += 1;
     });
     await metadataUseServerReplacesTheDraft();
+    await reapplyIsOfferedOnlyWhenTheStoreReapplies();
     await warmAcknowledgementSurvivesActivation();
 
     prksDestroyAllTabContexts();
@@ -1466,6 +1595,8 @@ async function main() {
     assertEq('no unhandled rejection', unhandled.length, 0);
 
     await tagAckReReadRefreshesOptions();
+    await anotherFamilysAckKeepsTheEditorRead();
+    await aFailedChangeMarksItsSection();
     await tagAckRefreshRejectsInconsistentOptions();
     await crossTabSettlementRefreshesOptions();
     await twoCrossTabSettlementsKeepTheRefresh();

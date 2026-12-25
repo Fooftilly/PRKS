@@ -1107,6 +1107,17 @@ class OfflineFoundationTests(unittest.TestCase):
         )
         self.assertNotIn(WORK_B_TITLE, page.locator("#page-content").inner_text())
 
+        for route, heading in (
+            ("#/views", "Saved Views require a connection"),
+            ("#/views/any-view", "Saved View results require a connection"),
+            ("#/publishers", "Publishers require a connection"),
+            ("#/search?q=text", "Search requires a connection"),
+        ):
+            with self.subTest(route=route):
+                page.evaluate("hash => { void window.prksNavigate(hash); }", route)
+                page.locator("#page-content .prks-page-title", has_text=heading).wait_for()
+                page.locator('#page-content [data-prks-role="offline-unavailable"]').wait_for()
+
     def test_previously_opened_pdf_reopens_offline(self):
         """Scenario 3: a fully opened PDF is cached whole-file; offline, reopening
         the same Work re-renders that same PDF from the service worker's cache."""

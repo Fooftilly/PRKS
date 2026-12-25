@@ -53,6 +53,8 @@ interface CrossingModule {
 // No Node typings in this package, so `node:url` is loaded by name.
 const nodeUrl = 'node:url'
 const { pathToFileURL } = (await import(/* @vite-ignore */ nodeUrl)) as { pathToFileURL(path: string): URL }
+const nodeFs = 'node:fs'
+const { readFileSync } = (await import(/* @vite-ignore */ nodeFs)) as { readFileSync(path: string, encoding: 'utf8'): string }
 const crossingModule = pathToFileURL(`${repoRoot}/scripts/ci/frontend_bridge_crossings.mjs`).href
 const { CLASSIC_DECLARATIONS, VUE_DECLARATIONS, VENDOR_DECLARATIONS, createCrossingCollector, crossingProblems } =
   (await import(/* @vite-ignore */ crossingModule)) as CrossingModule
@@ -63,11 +65,13 @@ const classicEntries = new Set(
   Object.values(buildScripts).flatMap((text) => [...String(text).matchAll(/entry: '(src\/[^']+)'/g)].map((m) => `frontend-app/${m[1]}`)),
 )
 
-/** 'classic' for classic scripts, 'vue' for frontend-app source; tests, stories and classic entries are not Vue. */
+/** Not part of the page, so the check does not read them. */
+const NOT_SHIPPED = ['frontend-app/**/*.test.ts', 'frontend-app/**/*.stories.ts', 'frontend-app/**/test-support/**']
+
+/** 'classic' for classic scripts, 'vue' for frontend-app source; classic entries are not Vue. */
 function side(file: string): 'classic' | 'vue' | null {
   if (file.startsWith('frontend/js/')) return 'classic'
   if (!file.startsWith('frontend-app/src/') || classicEntries.has(file)) return null
-  if (/\.test\.ts$|\.stories\.ts$|\/test-support\//.test(file)) return null
   return 'vue'
 }
 
@@ -95,6 +99,7 @@ function standardWindowNames(): Set<string> {
 
 function collectorConfig(records: CrossingRecord[], classicSource: 'script' | 'module', accessors: Set<string>): Linter.Config[] {
   return [
+    { ignores: NOT_SHIPPED },
     { files: ['frontend/js/**/*.js'], languageOptions: { sourceType: classicSource, ecmaVersion: 'latest' } },
     { files: ['frontend-app/**/*.ts'], languageOptions: { parser: tseslint.parser, sourceType: 'module' } },
     {
@@ -115,16 +120,23 @@ const VUE_SOURCES = ['frontend-app/src/**/*.ts', 'frontend-app/src/**/*.vue']
 
 /** Exported functions that return the window (`runtime()` helpers), so that callers in other files are followed. */
 async function windowAccessors(planted: Array<{ file: string; text: string }> = []): Promise<Set<string>> {
-  // An accessor may return another file's accessor, so runs repeat until no accessor is new.
+  // An accessor may return another file's accessor, which it must name. So a
+  // next run reads only the sources that name a new accessor, until none is new.
   accessors = new Set()
+  let sources = VUE_SOURCES
+  let texts: Map<string, string> | null = null
   for (;;) {
     const records: CrossingRecord[] = []
     const eslint = linter(records, 'module')
-    if (planted.length === 0) await eslint.lintFiles(VUE_SOURCES)
+    if (planted.length === 0) {
+      const results = await eslint.lintFiles(sources)
+      texts ??= new Map(results.map(({ filePath }) => [filePath, readFileSync(filePath, 'utf8')]))
+    }
     for (const { file, text } of planted) await eslint.lintText(text, { filePath: `${repoRoot}/${file}` })
-    const found = new Set(records.filter((record) => record.access === 'accessor').map((record) => `${record.file}#${record.name}`))
-    if ([...found].every((key) => accessors.has(key))) return found
-    accessors = found
+    const found = records.filter((record) => record.access === 'accessor' && !accessors.has(`${record.file}#${record.name}`))
+    if (found.length === 0) return accessors
+    accessors = new Set([...accessors, ...found.map((record) => `${record.file}#${record.name}`)])
+    if (texts) sources = [...texts].filter(([, text]) => found.some(({ name }) => text.includes(name!))).map(([file]) => file)
   }
 }
 

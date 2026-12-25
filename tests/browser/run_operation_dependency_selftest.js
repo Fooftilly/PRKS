@@ -7,6 +7,7 @@
  * succeeded), outcome (a prerequisite the server REFUSED must not unlock
  * anything), and retention (a prerequisite stays until its dependents are gone).
  */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
@@ -220,6 +221,15 @@ async function failedPropagationKeepsDependentUnsent() {
     assert.equal(rows.find(r => r.op_id === created.op_id).server_result.code, 'INVALID_ENVELOPE');
     assert.equal(rows.find(r => r.operation === 'ADD_WORK_PERSON_ROLE').status, 'pending',
         'the failed walk left the dependent unsettled');
+
+    /* The refusal was seen and its row consumed, and the walk fails again. */
+    await store.updateOperationSyncState(created.op_id, {
+        status: 'acknowledged', server_result: { code: 'INVALID_ENVELOPE' } });
+    const consumed = runtimeFor(failingWalk, respond, []);
+    await consumed.wake();
+    await settle();
+    consumed.stop();
+    assert.deepEqual(sent, ['CREATE_PERSON'], 'a consumed refusal is not a success');
 
     walkFails = false;
     const next = runtimeFor(failingWalk, respond, []);

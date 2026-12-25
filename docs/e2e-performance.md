@@ -128,7 +128,7 @@ Families already rationalized, with the browser boundary each keeps (contract-by
 | Work source | 14 scenarios incl. editor `state.observed`, Apply, convergent ACK | `run_work_source_sync_selftest.js`, `test_work_source_rules.py` |
 | Work opens | offline open and reconnect UI | `run_work_open_sync_selftest.js`, `test_work_open_rules.py` |
 | Work notes, metadata, people | editor, reload and conflict UI | `run_work_note_sync_selftest.js`, `test_work_metadata_rules.py`, `run_work_role_domain_coherence_selftest.js` |
-| Concepts, Positions, Arguments, Playlists, Folders | route, cache-visible projection and navigation guards | `run_argument_ack_coherence_selftest.js`, `run_offline_read_model_shape_selftest.js`, `test_frontend_playlist_sync.py`, HTTP tests in `tests/pg/` |
+| Concepts, Positions, Arguments, Playlists, Folders | route, cache-visible projection and navigation guards | `run_argument_ack_coherence_selftest.js`, `run_offline_read_model_shape_selftest.js`, `run_playlist_sync_selftest.js`, HTTP tests in `tests/pg/` |
 
 ## Still worth measuring
 

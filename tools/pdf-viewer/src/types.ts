@@ -3,6 +3,7 @@ export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
 import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
+import type { ToolbarLabels } from './toolbar-labels';
 
 export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
 
@@ -44,6 +45,8 @@ export interface PrksPdfViewerOptions {
     onPassageProjectRequest?: CaptureStart;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageProjectLabel?: string;
+    /** Names of the toolbar controls, in the interface language. */
+    toolbarLabels?: ToolbarLabels;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** Toolbar control. The host owns the page numbering editor. */

@@ -653,6 +653,29 @@ body {
     line-height: var(--line-normal);
 }
 
+/* A checkbox with its label to its right; the row is a 44 px target on narrow and touch screens. */
+.prks-field__check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: 24px;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.prks-field__check input[type="checkbox"] {
+    flex: none;
+    margin: 0;
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+    .prks-field__check {
+        min-height: 44px;
+    }
+}
+
 /* Required marker: text, never color or an asterisk alone. Sits after a label. */
 .prks-field__required {
     margin-left: var(--space-xs);
@@ -2951,13 +2974,6 @@ body.prks-workspace-dragging * {
 .prks-offline-banner__icon {
     display: inline-flex;
     align-items: center;
-}
-
-/* Research Notes toolbar mutation lock (also used when CodeMirror is
- * readOnly for other reasons -- see prksSetEasyMDEToolbarMutationEnabled). */
-.editor-toolbar button.prks-toolbar-btn--disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
 }
 
 /* 10 Dialogs / overlays — structural language; existing .modal rules remain the implementation */
@@ -5437,6 +5453,7 @@ i.prks-icon[data-lucide="x"]::before {
 
 /* 12 Feature layouts */
 .work-detail {
+    container: work-detail / inline-size;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -5464,6 +5481,45 @@ i.prks-icon[data-lucide="x"]::before {
     flex-shrink: 0;
     margin: 0 0 4px;
     padding: 0 2px;
+}
+
+.prks-nav-back-row__title {
+    display: none;
+}
+
+/* A phone-width PDF Work: the Back row owns the title, so the toolbar fits one row. */
+@container work-detail (max-width: 520px) {
+    .prks-nav-back-row--work {
+        display: flex;
+        align-items: center;
+        gap: var(--space-sm);
+    }
+
+    .prks-nav-back-row--work .prks-nav-back {
+        flex: 0 1 auto;
+        max-width: 45%;
+        /* Extends the tap area into the gaps around the row. */
+        padding-block: 6px 4px;
+        margin-block: -6px -4px;
+    }
+
+    .prks-nav-back-row__title {
+        display: block;
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: end;
+        font-size: var(--text-sm);
+        font-weight: 600;
+        line-height: 1.2;
+        color: var(--text-primary);
+    }
+
+    .prks-nav-back-row--work ~ * .prks-pdf-toolbar__identity {
+        display: none;
+    }
 }
 
 /* Tiled: workspace tabs / tile headers own orientation — suppress in-pane Back. */

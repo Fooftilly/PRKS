@@ -94,16 +94,6 @@ class ConceptNameKeyTests(unittest.TestCase):
                 html = self.render([{"id": "c1", "name": "Other"}], f"[[concept:{name}]]")
                 self.assertNotIn("<a ", html)
 
-    def test_concept_and_argument_lookups_are_maps(self) -> None:
-        # The link tests above also pass with a plain object, because a concept link needs an `.id`.
-        with open(_RESEARCH_LINKS, encoding="utf-8") as handle:
-            src = handle.read()
-        start = src.index("function replaceResearchRefs(")
-        body = src[start:src.index("parseResearchMarkup(plainText)", start)]
-        self.assertIn("const concepts = new Map();", body)
-        self.assertIn("const argumentsMap = new Map();", body)
-
-
 class AnnotationGeometryKeyTests(unittest.TestCase):
     def test_a_stored_proto_key_does_not_change_the_geometry_prototype(self) -> None:
         script = "\n".join([

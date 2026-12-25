@@ -110,6 +110,22 @@ class PortraitUrlParityTests(unittest.TestCase):
         differ = [url for url, answer in zip(urls, store) if answer != server_accepts(url)]
         self.assertEqual(differ[:20], [], '%d of %d URLs differ' % (len(differ), len(urls)))
 
+    def assertSameLabelAnswers(self, labels):
+        """Like assertSameAnswers, for `https://<label>.example/a`. The server
+        reads each label of a host alone, so one host proves all the labels
+        the store accepts in it."""
+        store = store_answers(['https://' + label + '.example/a' for label in labels])['accepted']
+        one_by_one = [label for label, answer in zip(labels, store) if not answer]
+        accepted = [label for label, answer in zip(labels, store) if answer]
+        for start in range(0, len(accepted), 200):
+            group = accepted[start:start + 200]
+            if not server_accepts('https://' + '.'.join(group) + '.example/a'):
+                one_by_one += group
+        store_accepts = set(accepted)
+        differ = [label for label in one_by_one
+                  if (label in store_accepts) != server_accepts('https://' + label + '.example/a')]
+        self.assertEqual(differ[:20], [], '%d of %d labels differ' % (len(differ), len(labels)))
+
     def test_the_store_and_the_server_agree_on_every_url(self):
         accepted = store_answers(URLS)['accepted']
         for url, store in zip(URLS, accepted):
@@ -119,9 +135,9 @@ class PortraitUrlParityTests(unittest.TestCase):
     def test_every_unicode_32_character_in_a_host(self):
         """Each character IDNA 2003 knows, alone and inside a label."""
         chars = list(unicode_32_code_points())
-        self.assertSameAnswers(['https://' + ch + '.example/a' for ch in chars])
+        self.assertSameLabelAnswers(chars)
         composing = [ch for ch in chars if ucd_3_2_0.decomposition(ch) or ucd_3_2_0.combining(ch)]
-        self.assertSameAnswers(['https://a' + ch + '\u0301b.example/a' for ch in composing])
+        self.assertSameLabelAnswers(['a' + ch + '\u0301b' for ch in composing])
 
     def test_mixed_labels_near_the_length_limit(self):
         rng = random.Random(370)

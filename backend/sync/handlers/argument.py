@@ -40,7 +40,7 @@ from backend.domain.research import rules as research_rules
 from backend.domain.research import arguments
 from backend.domain.research.rules import ResearchError
 from backend.sync.envelope import is_dict, is_list
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 _VERSIONED_KEYS = frozenset({"work_id", "manifestation_id", "pages"})
 
@@ -144,11 +144,18 @@ def cited_work_ids(op: dict[str, Any]) -> list[str]:
     return sorted({source["work_id"] for source in op["payload"]["sources"]})
 
 
-CREATE_HANDLER = FamilyHandler(validate_create, apply_create, isolation=Isolation.SERIALIZABLE)
-FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field)
-SOURCES_HANDLER = FamilyHandler(validate_sources, apply_sources, isolation=Isolation.SERIALIZABLE)
-TARGETS_HANDLER = FamilyHandler(rules.validate_targets, apply_targets)
-DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete)
+_SOURCES = frozenset({"WORK_NOT_FOUND", "ARGUMENT_SOURCE_VERSION_REQUIRED", "ARGUMENT_SOURCE_VERSION_NOT_FOUND",
+                      "ARGUMENT_SOURCE_VERSION_MISMATCH"})
+_TARGETS = frozenset({"POSITION_NOT_FOUND", "TARGET_NOT_FOUND", "INVALID_VERDICT", "ARGUMENT_CYCLE"})
+
+CREATE_HANDLER = FamilyHandler(validate_create, apply_create, isolation=Isolation.SERIALIZABLE,
+                               refusals=_SOURCES | _TARGETS)
+FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field, refusals=STALE)
+SOURCES_HANDLER = FamilyHandler(validate_sources, apply_sources, isolation=Isolation.SERIALIZABLE,
+                                refusals=STALE | _SOURCES)
+TARGETS_HANDLER = FamilyHandler(rules.validate_targets, apply_targets, refusals=STALE | _TARGETS)
+DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete,
+                               refusals=frozenset({"ARGUMENT_IN_USE", "ARGUMENT_TARGETED"}))
 
 # The operations whose payload names Works.
 CITING = frozenset({"CREATE_ARGUMENT", "SET_ARGUMENT_SOURCES"})

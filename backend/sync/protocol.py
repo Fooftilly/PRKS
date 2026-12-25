@@ -93,6 +93,11 @@ def supported_operations() -> frozenset[str]:
     return frozenset(_HANDLERS)
 
 
+def refusals(operation: str) -> frozenset[str]:
+    """The codes the family of ``operation`` may refuse it with (:attr:`Handler.refusals`)."""
+    return _HANDLERS[operation].refusals
+
+
 class _NotLedgered(Exception):
     """A refusal returned to the client with the claim rolled back."""
 

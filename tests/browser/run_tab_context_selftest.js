@@ -21,6 +21,7 @@ const {
     prksForEachLiveTabContext,
     prksTabContextDebugSnapshot,
     prksContextFromElement,
+    prksApplyOwnedWorkEntity,
 } = tc;
 
 let passed = 0;
@@ -366,6 +367,56 @@ prksDestroyAllTabContexts();
 
     delete globalThis.prksReleaseWorkThumbPreview;
     delete globalThis.__prksWorkThumbPreviewSource;
+    prksDestroyAllTabContexts();
+}
+
+{
+    const owner = prksEnsureTabContext('move-fails');
+    owner.mount(makeHost());
+    owner.beginRoute({ name: 'work', hash: '#/works/move' });
+    const calls = [];
+    const value = {};
+    owner.registerResource(owner.resourceTicket(), {
+        kind: 'pdf',
+        value: value,
+        suspendable: true,
+        suspend: function () { calls.push('suspend'); },
+        resume: function () { calls.push('resume'); },
+        dispose: function () { calls.push('dispose'); },
+    });
+    assertEq('a park without a host is refused', owner.suspend(null), false);
+    assert('a refused park leaves the pane mounted', owner.mounted && !owner.suspended);
+    assertEq('a refused park does not suspend the reader', calls.join(','), '');
+    assert('the pane parks once a host exists', owner.suspend(makeHost()));
+    assertEq('a return without a host is refused', owner.resume(null), false);
+    assert('a refused return leaves the pane parked', owner.suspended && !owner.mounted);
+    assertEq('a refused return does not resume the reader', calls.join(','), 'suspend');
+    prksDestroyAllTabContexts();
+}
+
+{
+    const editing = prksEnsureTabContext('park-editing');
+    editing.mount(makeHost());
+    editing.registerResource(editing.resourceTicket(), { kind: 'pdf', value: {}, suspendable: true, dispose: function () {} });
+    editing.ui.workDetailsMode = 'metadata';
+    assertEq('a tab with an open metadata editor is not kept warm', prksWarmParkTabContext('park-editing', makeHost()), false);
+    assert('its pane stays mounted', editing.mounted);
+    editing.ui.personProfileDraft = { personId: 'person-a' };
+    editing.beginRoute({ name: 'folders', hash: '#/folders' });
+    assertEq('a new route drops the person draft', editing.ui.personProfileDraft, null);
+    prksDestroyAllTabContexts();
+}
+
+{
+    const reader = prksEnsureTabContext('owned-work');
+    reader.mount(makeHost());
+    const shown = { id: 'work-b' };
+    reader.setEntity('work', shown);
+    assertEq('a late read of the previous Work is refused', prksApplyOwnedWorkEntity(reader, 'work-a', { id: 'work-a' }), false);
+    assert('the shown Work stays', reader.getEntity('work') === shown);
+    const fresh = { id: 'work-b', title: 'Fresh' };
+    assertEq('a fresh read of the shown Work is accepted', prksApplyOwnedWorkEntity(reader, 'work-b', fresh), true);
+    assert('the fresh read is shown', reader.getEntity('work') === fresh);
     prksDestroyAllTabContexts();
 }
 

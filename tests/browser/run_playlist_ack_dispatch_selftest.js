@@ -3,6 +3,7 @@
  * coordinator -> ACK validator/reconciler -> renderable cache contract.
  * Previously three Chromium E2Es invoked these wrappers with page.evaluate
  * but inspected only disposable IndexedDB cache footprints. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require("node:assert/strict");
 let checks = 0;
 const assert = Object.assign(

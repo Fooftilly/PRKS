@@ -103,6 +103,11 @@ function sleep(ms) {
     return new Promise((r) => setTimeout(r, ms));
 }
 
+/** A ResizeObserver runs after the frame callbacks, so its work is done at the next one. */
+function observersRan() {
+    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+}
+
 async function waitFor(fn, ms, label) {
     const t0 = Date.now();
     let last;
@@ -454,6 +459,17 @@ function leftoverZoomScale(root) {
     });
 }
 
+const OTHER_LABELS = {
+    previousPage: 'Page before',
+    nextPage: 'Page after',
+    zoomIn: 'Larger',
+    zoomOut: 'Smaller',
+    highlight: 'Mark',
+    underline: 'Line below',
+    undo: 'Take back',
+    redo: 'Do again',
+};
+
 /** The buttons by which the host saves the selected text. */
 async function assertPassageControls(create, host) {
     const captures = [];
@@ -465,6 +481,7 @@ async function assertPassageControls(create, host) {
         src: LARGE,
         mode: 'work',
         assetBaseUrl: ASSET_BASE,
+        toolbarLabels: OTHER_LABELS,
         passageCaptureLabel: 'Keep these words',
         passageCaptureBusyLabel: 'Reading these words',
         onPassageCaptureRequest: () => (selection) => new Promise((saved) => { captures.push({ selection, saved }); }),
@@ -478,6 +495,16 @@ async function assertPassageControls(create, host) {
     const position = () => host.querySelector('.prks-pdf-toolbar__page-position');
     assert('the page position opens the numbering', position().tagName === 'BUTTON'
         && position().getAttribute('aria-label').startsWith('Page numbering, '), position().outerHTML.slice(0, 200));
+    const named = [];
+    for (const menu of ['Zoom level', 'More tools']) {
+        host.querySelector(`.prks-pdf-toolbar button[title="${menu}"]`).click();
+        await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, menu + ' menu');
+        named.push(...[...host.querySelectorAll('.prks-pdf-toolbar button')].flatMap((b) => [b.title, b.getAttribute('aria-label'), b.textContent.trim()]));
+        host.querySelector(`.prks-pdf-toolbar button[title="${menu}"]`).click();
+    }
+    const missing = Object.values(OTHER_LABELS).filter((name) => named.filter((n) => n === name).length < 3);
+    const english = named.filter((n) => /^(Previous page|Next page|Zoom in|Zoom out|Highlight|Underline|Undo|Redo)$/.test(n));
+    assert('the toolbar shows the names of the host', !missing.length && !english.length, JSON.stringify({ missing, english }));
     await waitFor(() => painted(host), 20000, 'passage paint');
     await assertControlsFit(host);
     await selectBand(host, 127);
@@ -514,62 +541,69 @@ async function assertPassageControls(create, host) {
 async function assertControlsFit(host) {
     const before = host.style.width;
     const cut = [];
+    const wrapped = [];
     for (let width = 300; width <= 900; width += 10) {
         host.style.width = width + 'px';
-        await sleep(20);
         const reader = host.getBoundingClientRect();
+        const tops = new Set();
         for (const button of host.querySelectorAll('.prks-pdf-toolbar button')) {
             const box = button.getBoundingClientRect();
+            if (box.width) tops.add(Math.round(box.top + box.height / 2));
             if (box.width && (box.left < reader.left || box.right > reader.right)) cut.push(`${button.title} at ${width}px`);
         }
+        if (width > 520 && tops.size > 1) wrapped.push(`${width}px`);
     }
     host.style.width = before;
-    await sleep(20);
     assert('every toolbar control is inside the reader', cut.length === 0, cut.join(', '));
+    assert('the toolbar of a Work reader wider than 520px takes one row', wrapped.length === 0, wrapped.join(', '));
 }
 
 /** The controls wrap at a different place at each width, so a menu can open from either end of the reader. */
 async function assertMenusStayInside(host) {
     const cut = [];
+    host.style.height = '320px';
     for (let width = 300; width <= 640; width += 10) {
         host.style.width = width + 'px';
-        await sleep(20);
         for (const label of ['Zoom level', 'More tools']) {
             const button = host.querySelector(`.prks-pdf-toolbar button[title="${label}"]`);
             button.click();
             const menu = await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu');
             const reader = host.getBoundingClientRect();
             const box = menu.getBoundingClientRect();
-            if (box.left < reader.left || box.right > reader.right) cut.push(`${label} at ${width}px`);
+            if (box.left < reader.left || box.right > reader.right || box.bottom > reader.bottom) cut.push(`${label} at ${width}px`);
             button.click();
             await waitFor(() => !host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu closes');
         }
     }
+    host.style.height = '';
     assert('a toolbar menu opens inside a narrow reader', cut.length === 0, cut.join(', '));
 }
 
-/** A resize moves the button of an open menu to another row or to the other end of the reader. */
-async function assertOpenMenuFollowsResize(host) {
-    const cut = [];
+/** A phone that turns gives the reader another size under an open menu. */
+async function assertOpenMenuFollowsTheReader(host) {
+    const wrong = [];
     for (const label of ['Zoom level', 'More tools']) {
         const button = host.querySelector(`.prks-pdf-toolbar button[title="${label}"]`);
-        for (const [from, step] of [[300, 10], [640, -10]]) {
-            host.style.width = from + 'px';
-            await sleep(20);
-            button.click();
-            const menu = await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu');
-            for (let width = from; width >= 300 && width <= 640; width += step) {
-                host.style.width = width + 'px';
-                await sleep(20);
-                const reader = host.getBoundingClientRect();
-                const box = menu.getBoundingClientRect();
-                if (box.left < reader.left || box.right > reader.right) cut.push(`${label} at ${width}px from ${from}px`);
-            }
-            button.click();
-            await waitFor(() => !host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu closes');
+        host.style.width = '500px';
+        host.style.height = '700px';
+        button.click();
+        const menu = await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu');
+        for (const [width, height] of [[500, 700], [310, 260], [500, 700]]) {
+            host.style.width = width + 'px';
+            host.style.height = height + 'px';
+            await observersRan();
+            const reader = host.getBoundingClientRect();
+            const box = menu.getBoundingClientRect();
+            const inside = box.left >= reader.left && box.right <= reader.right && box.bottom <= reader.bottom;
+            const scrolls = menu.scrollHeight > menu.clientHeight;
+            if (!inside || scrolls !== (height === 260)) wrong.push(`${label} at ${width}x${height}: inside ${inside}, scrolls ${scrolls}`);
         }
+        button.click();
+        await waitFor(() => !host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu closes');
     }
-    assert('an open toolbar menu stays inside a resized reader', cut.length === 0, cut.join(', '));
+    host.style.width = '';
+    host.style.height = '';
+    assert('an open toolbar menu follows the size of the reader', wrong.length === 0, wrong.join(', '));
 }
 
 async function assertFailedOpenLeavesNothing(create, host) {
@@ -784,23 +818,19 @@ try {
         toolbar ? `${toolbar.scrollWidth}/${toolbar.clientWidth}` : 'no toolbar',
     );
     const pageIndicator = host.querySelector('.prks-pdf-toolbar__pages');
-    const zoomOutBtn = host.querySelector('[aria-label="Zoom out"]');
     const zoomLevelBtnNarrow = host.querySelector('.prks-pdf-toolbar__zoom');
-    const zoomInBtn = host.querySelector('[aria-label="Zoom in"]');
     const pointerIn = inToolbarBounds(toolbar, host.querySelector('[aria-label="Pointer"]'));
     const panIn = inToolbarBounds(toolbar, host.querySelector('[aria-label="Pan"]'));
     const pagesIn = inToolbarBounds(toolbar, pageIndicator);
-    const zoomOutIn = inToolbarBounds(toolbar, zoomOutBtn);
     const zoomPctIn = inToolbarBounds(toolbar, zoomLevelBtnNarrow);
-    const zoomInIn = inToolbarBounds(toolbar, zoomInBtn);
     const moreIn = inToolbarBounds(toolbar, moreBtn);
     assert(
         'narrow primary controls in bounds',
-        pointerIn && panIn && pagesIn && zoomOutIn && zoomPctIn && zoomInIn && moreIn,
-        JSON.stringify({ pointerIn, panIn, pagesIn, zoomOutIn, zoomPctIn, zoomInIn, moreIn }),
+        pointerIn && panIn && pagesIn && zoomPctIn && moreIn,
+        JSON.stringify({ pointerIn, panIn, pagesIn, zoomPctIn, moreIn }),
     );
     await assertMenusStayInside(host);
-    await assertOpenMenuFollowsResize(host);
+    await assertOpenMenuFollowsTheReader(host);
     host.style.width = origHostWidth;
     await sleep(50);
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import localStoreSource from '../../../../frontend/js/local-store.js?raw'
+import uiSource from '../../../../frontend/js/ui.js?raw'
 import { CREATE_FORM_MODAL_IDS } from './types'
 import {
   beginOpening,
@@ -495,6 +496,35 @@ describe('create form host', () => {
     expect(tabId).toBe('tab-9')
   })
 
+  it('suggests aliases from the name until the user writes their own, and again for the next person', async () => {
+    install()
+    const from = uiSource.indexOf('function isNameInitialToken')
+    const to = uiSource.indexOf('\n}\n', uiSource.indexOf('function syncPersonAliasesFromNames')) + 3
+    stubs().syncPersonAliasesFromNames = new Function(
+      `${uiSource.slice(from, to)} return syncPersonAliasesFromNames`,
+    )() as () => void
+    const modal = document.getElementById('person-modal')
+    const type = (id: string, value: string) => {
+      const field = document.getElementById(id) as HTMLInputElement
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const aliases = () => (document.getElementById('person-aliases') as HTMLInputElement).value
+
+    open(modal)
+    type('person-lname', 'Lovelace')
+    expect(aliases()).toContain('Lovelace')
+    type('person-aliases', 'Countess')
+    type('person-lname', 'Byron')
+    expect(aliases()).toBe('Countess')
+
+    hideDialogs()
+    open(modal)
+    await flush()
+    type('person-lname', 'Somerville')
+    expect(aliases()).toContain('Somerville')
+  })
+
   it('requires a group name and a playlist title before the durable create', async () => {
     install()
     const w = stubs()
@@ -652,8 +682,14 @@ describe('create form host', () => {
     w.__prksPendingPlaylistAttach = firstAttach
     w.prksCapturedWorkPanelStill = (pending) => pending === w.__prksPendingPlaylistAttach
     const attached: Array<{ playlistId: string; workId: string }> = []
-    w.addWorkToPlaylist = async (playlistId, workId) => {
+    const owned: boolean[] = []
+    w.addWorkToPlaylist = async (playlistId, workId, still) => {
       attached.push({ playlistId, workId })
+      const pending = w.__prksPendingPlaylistAttach
+      owned.push(still())
+      w.__prksPendingPlaylistAttach = null
+      owned.push(still())
+      w.__prksPendingPlaylistAttach = pending
     }
     let resolveFirst: (id: string) => void = () => {}
     let resolveSecond: (id: string) => void = () => {}
@@ -698,6 +734,7 @@ describe('create form host', () => {
     resolveSecond('PL-NEW')
     await flush()
     expect(attached).toEqual([{ playlistId: 'PL-NEW', workId: 'W-2' }])
+    expect(owned).toEqual([true, false])
     expect(w.__prksPendingPlaylistAttach).toBeNull()
     expect(closed).toBe(1)
   })

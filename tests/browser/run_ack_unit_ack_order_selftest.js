@@ -6,6 +6,7 @@
  * does not leave a body that a newer revision would vouch for. Each case
  * checks the stored values and revisions, whether the operation retires,
  * and what a fresh tab reads offline. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

@@ -400,6 +400,7 @@ async function aReplacementViewerKeepsTheControlsOfTheReader() {
         for (const viewer of world.viewers) {
             assert.equal(viewer.options.passageCaptureLabel, 'passages.capture.action');
             assert.equal(viewer.options.passageCaptureBusyLabel, 'passages.capture.busy');
+            assert.equal(viewer.options.toolbarLabels.nextPage, 'pdfViewer.nextPage');
             assert.deepEqual(viewer.labels, ['i', 'ii']);
             viewer.options.onPageLabelsRequest({ pageNumber: 3 });
             assert.deepEqual(opened.pop(), [WORK, 3]);

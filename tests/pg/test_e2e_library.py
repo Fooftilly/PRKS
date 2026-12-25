@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from typing import LiteralString
 import tempfile
 import unittest
@@ -83,6 +84,15 @@ class E2ELibraryTests(unittest.TestCase):
         self.assertTrue(self.harness.exists(library.database))
         library.drop()
         self.assertFalse(self.harness.exists(library.database))
+
+    def test_a_deleted_root_gets_no_events_of_the_next_library(self) -> None:
+        self.addCleanup(self._drop_quietly, postgres_identity.provision_library(self.root))
+        shutil.rmtree(self.root)
+        os.mkdir(self.root)
+        later = self.root + "-later"
+        os.mkdir(later)
+        self.addCleanup(self._drop_quietly, postgres_identity.provision_library(later))
+        self.assertEqual(os.listdir(self.root), [])
 
     def test_a_root_already_holding_objects_is_refused_and_leaves_no_database(self) -> None:
         # Why the harness pairs the root before copying the seed in.

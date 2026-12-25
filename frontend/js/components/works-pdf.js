@@ -1085,6 +1085,19 @@ window.jumpToPdfAnnotationByIndex = async (idx, ctx) => {
     await window.jumpToPdfAnnotation(id, pageIndex, item, owner);
 };
 
+function prksPdfToolbarLabels() {
+    return {
+        previousPage: prksI18n.t('pdfViewer.previousPage'),
+        nextPage: prksI18n.t('pdfViewer.nextPage'),
+        zoomIn: prksI18n.t('pdfViewer.zoomIn'),
+        zoomOut: prksI18n.t('pdfViewer.zoomOut'),
+        highlight: prksI18n.t('pdfViewer.highlight'),
+        underline: prksI18n.t('pdfViewer.underline'),
+        undo: prksI18n.t('pdfViewer.undo'),
+        redo: prksI18n.t('pdfViewer.redo'),
+    };
+}
+
 /**
  * Rows for CodeMirror hints: { id, displayText } from the current annotation list cache.
  */
@@ -1099,6 +1112,7 @@ window.prksMountPdfPreview = function (target, src, title) {
         src: src,
         mode: 'preview',
         documentTitle: title || 'Document',
+        toolbarLabels: prksPdfToolbarLabels(),
         onError: (err) => console.error('PDF preview failed', err),
     });
 };
@@ -2655,6 +2669,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeLabel: typeMeta && typeMeta.label ? typeMeta.label : '',
         documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
+        toolbarLabels: prksPdfToolbarLabels(),
         onPageChange: (info) => runtime.lastPage && runtime.lastPage.onPageChange(info),
         ...prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, owner),
         onAnnotationDrawerToggle: function () {

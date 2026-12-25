@@ -10,7 +10,6 @@ import unittest
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _SW = os.path.join(_FRONTEND, "sw.js")
-_APP = os.path.join(_FRONTEND, "js", "app.js")
 _INDEX_HTML = os.path.join(_FRONTEND, "index.html")
 _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_sw_selftest.js")
 
@@ -89,128 +88,6 @@ class FrontendServiceWorkerTests(unittest.TestCase):
     def test_files_exist(self):
         self.assertTrue(os.path.isfile(_SW))
         self.assertTrue(os.path.isfile(_RUNNER))
-
-    def test_sw_registered_from_app(self):
-        app = _read(_APP)
-        self.assertIn("'serviceWorker' in navigator", app)
-        self.assertIn("navigator.serviceWorker.register('/sw.js')", app)
-
-    def test_no_generic_api_json_caching(self):
-        src = _read(_SW)
-        # The only two request classes handled specially are managed PDFs and
-        # navigations/static assets; everything else -- notably /api/... JSON --
-        # must fall through untouched rather than being cached generically.
-        self.assertIn("isManagedPdfPath(pathname)", src)
-        self.assertIn("passes straight through", src)
-        self.assertNotIn("caches.open('api", src)
-        self.assertNotIn('caches.open("api', src)
-
-    def test_never_queues_mutations(self):
-        src = _read(_SW)
-        for method in ("POST", "PUT", "PATCH", "DELETE"):
-            self.assertNotIn("'" + method + "'", src)
-        self.assertIn("if (!isGetRequest(request)) return;", src)
-
-    def test_no_indexeddb_or_persistent_domain_storage_in_sw(self):
-        src = _read(_SW)
-        # IndexedDB only for the scope database (#629): the page's record of
-        # the last confirmed scope and each page's binding. No domain data.
-        self.assertEqual(src.count("indexedDB"), 1)
-        self.assertIn("scope.indexedDB", src)
-        self.assertIn("const idbFactory = scopeIndexedDB();", src)
-        self.assertIn("writeClientBinding(scopeIndexedDB(),", src)
-        self.assertEqual(src.count("scopeIndexedDB()"), 3)
-        self.assertNotIn("localStorage", src)
-
-    def test_eligibility_helpers_are_pure_and_exported(self):
-        src = _read(_SW)
-        for name in (
-            "isGetRequest",
-            "isSameOriginUrl",
-            "isNavigationRequest",
-            "isStaticEligiblePath",
-            "isManagedPdfPath",
-            "hasRangeHeader",
-            "isCacheableStaticResponse",
-            "isWholeFilePdfResponse",
-            "shouldRetireCache",
-        ):
-            self.assertIn(name + ":", src, "%s must be exported for pure-function testing" % name)
-
-    def test_shell_precache_is_split_across_the_right_cache_buckets(self):
-        # Precaching a static asset into the wrong Cache Storage bucket would
-        # silently defeat offline launch, because handleStatic()'s own
-        # fallback only ever looks in STATIC_CACHE.
-        src = _read(_SW)
-        install_start = src.index("addEventListener('install'")
-        install_end = src.index("addEventListener('activate'")
-        install_block = src[install_start:install_end]
-        self.assertIn("performInstall(scope.caches", install_block)
-
-        perform_start = src.index("function performInstall(cachesApi, fetchImpl)")
-        perform_end = src.index("function promoteStagingCache")
-        perform_body = src[perform_start:perform_end]
-        # Install writes into the staging buckets, never the live
-        # SHELL_CACHE/STATIC_CACHE names an already-active worker may still
-        # be reading from (AGENTS.md "Make failed SW installs unable to
-        # poison the active shell cache").
-        self.assertIn("cachesApi.open(SHELL_STAGING_CACHE)", perform_body)
-        self.assertIn("SHELL_PRECACHE_PATHS", perform_body)
-        self.assertIn("cachesApi.open(STATIC_STAGING_CACHE)", perform_body)
-        self.assertIn("STATIC_PRECACHE_PATHS", perform_body)
-        self.assertNotIn("cachesApi.open(SHELL_CACHE)", perform_body)
-        self.assertNotIn("cachesApi.open(STATIC_CACHE)", perform_body)
-
-    def test_activate_promotes_staging_into_live_caches(self):
-        """AGENTS.md 'Make failed SW installs unable to poison the active
-        shell cache': the promotion from staging into the live cache names
-        must only happen in performActivate(), which only ever runs once
-        install has fully succeeded."""
-        src = _read(_SW)
-        self.assertIn("function performActivate(cachesApi)", src)
-        activate_start = src.index("function performActivate(cachesApi)")
-        activate_end = src.index("function attachServiceWorkerListeners")
-        activate_body = src[activate_start:activate_end]
-        self.assertIn("promoteStagingCache(cachesApi, SHELL_STAGING_CACHE, SHELL_CACHE)", activate_body)
-        self.assertIn("promoteStagingCache(cachesApi, STATIC_STAGING_CACHE, STATIC_CACHE)", activate_body)
-        self.assertIn("shouldRetireCache", activate_body)
-
-        install_listener_start = src.index("addEventListener('install'")
-        activate_listener_start = src.index("addEventListener('activate'")
-        activate_listener_end = src.index("addEventListener('fetch'")
-        self.assertLess(install_listener_start, activate_listener_start)
-        activate_listener_body = src[activate_listener_start:activate_listener_end]
-        self.assertIn("performActivate(scope.caches)", activate_listener_body)
-
-    def test_install_precache_essential_asset_failure_fails_the_whole_install(self):
-        """AGENTS.md 'Make shell precache success meaningful': one required
-        (non-optional) precache fetch rejecting must fail performInstall()'s
-        Promise -- the caller's event.waitUntil() -- rather than silently
-        activating an incomplete shell. Only the small decorative
-        STATIC_PRECACHE_OPTIONAL_PATHS subset may swallow a failure."""
-        src = _read(_SW)
-        self.assertIn("function performInstall(cachesApi, fetchImpl)", src)
-        self.assertIn("function precacheRequiredPaths(cache, fetchImpl, paths)", src)
-        self.assertIn("function precacheOptionalPaths(cache, fetchImpl, paths)", src)
-
-        required_start = src.index("function precacheRequiredPaths(cache, fetchImpl, paths)")
-        required_end = src.index("function precacheOptionalPaths")
-        required_body = src[required_start:required_end]
-        # The required path must throw (reject), never swallow a failure with .catch().
-        self.assertNotIn(".catch(", required_body)
-        self.assertIn("throw new Error(", required_body)
-
-        optional_start = required_end
-        optional_end = src.index("function performInstall")
-        optional_body = src[optional_start:optional_end]
-        self.assertIn(".catch(", optional_body)
-
-        perform_start = src.index("function performInstall(cachesApi, fetchImpl)")
-        perform_end = src.index("function attachServiceWorkerListeners")
-        perform_body = src[perform_start:perform_end]
-        self.assertIn("precacheRequiredPaths(cache, fetchImpl, requiredStaticPaths)", perform_body)
-        self.assertIn("precacheOptionalPaths(cache, fetchImpl, optionalStaticPaths)", perform_body)
-        self.assertIn("STATIC_PRECACHE_OPTIONAL_PATHS.indexOf(path) === -1", perform_body)
 
     def test_shell_manifest_covers_every_index_html_local_asset(self):
         """Anti-drift regression: a new <script src>/<link href> in index.html

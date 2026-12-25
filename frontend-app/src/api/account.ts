@@ -196,6 +196,7 @@ export async function dismissAccountNotices(shown: readonly AccountNotice[]): Pr
 export interface BrowserScopeSignOut {
   signOut?: (options?: { removeData?: boolean }) => Promise<unknown>
   authMode?: () => string | null
+  trustedDevice?: () => Promise<boolean | null>
   resolve?: () => Promise<unknown>
   subscribe?: (listener: (event: { type?: string }) => void) => () => void
 }
@@ -214,6 +215,27 @@ export async function canSignOut(): Promise<boolean> {
     return false
   }
   return scope.authMode() === 'session'
+}
+
+/**
+ * 'trusted' when this browser keeps the account's data after sign-out, 'shared' when signing out must
+ * remove it (#1784), null while the page has no account.
+ */
+export async function deviceTrust(): Promise<'trusted' | 'shared' | null> {
+  const scope = browserScope()
+  if (!scope?.resolve || !scope.trustedDevice) return null
+  try {
+    await scope.resolve()
+  } catch {
+    return null
+  }
+  let trusted: boolean | null
+  try {
+    trusted = await scope.trustedDevice()
+  } catch {
+    return null
+  }
+  return trusted === true ? 'trusted' : trusted === false ? 'shared' : null
 }
 
 /** Calls `listener` when the page later learns its sign-in mode, as after an offline start. */
@@ -254,9 +276,11 @@ export interface BrowserDataRemoval {
  * change keeps its id when a later save merges into it, and a recovery copy keeps its id across edits, so
  * each entry also names its content. Null where it could not be read: an unknown list is never an empty one.
  */
+/** What a removal deletes that the server has no copy of; null where it cannot be read. */
 export interface UnsentWork {
   changes: string[] | null
   drafts: string[] | null
+  workspaces: string[] | null
 }
 
 /** How a sign-out with removal ended. `changed`: unsent work appeared that the user did not see; nothing changed. */
@@ -277,7 +301,7 @@ function removalOf(result: unknown): BrowserDataRemoval {
 }
 
 /**
- * True when everything unsent now was in `seen`. Where `seen` could not be read, the user agreed to delete
+ * True when everything unsent now, and every named workspace, was in `seen`. Where `seen` could not be read, the user agreed to delete
  * the unknown only while it stays unknown: once readable, any unsent item is shown before it is deleted.
  */
 export function unsentCovered(seen: UnsentWork, now: UnsentWork): boolean {
@@ -285,7 +309,7 @@ export function unsentCovered(seen: UnsentWork, now: UnsentWork): boolean {
     before === null
       ? after === null || after.length === 0
       : after !== null && after.every((id) => before.includes(id))
-  return covered(seen.changes, now.changes) && covered(seen.drafts, now.drafts)
+  return covered(seen.changes, now.changes) && covered(seen.drafts, now.drafts) && covered(seen.workspaces, now.workspaces)
 }
 
 /**
@@ -357,7 +381,16 @@ async function recoveryCopies(): Promise<string[] | null> {
   }
 }
 
+async function savedWorkspaces(): Promise<string[] | null> {
+  if (!window.prksSavedWorkspaceIds) return null
+  try {
+    return await window.prksSavedWorkspaceIds()
+  } catch {
+    return null
+  }
+}
+
 export async function readUnsentWork(): Promise<UnsentWork> {
-  const [changes, drafts] = await Promise.all([unsentChanges(), recoveryCopies()])
-  return { changes, drafts }
+  const [changes, drafts, workspaces] = await Promise.all([unsentChanges(), recoveryCopies(), savedWorkspaces()])
+  return { changes, drafts, workspaces }
 }

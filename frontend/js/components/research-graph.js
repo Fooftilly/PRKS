@@ -1704,6 +1704,7 @@
                 const keep = selectedId || pendingFocus;
                 snapshot = data;
                 statusMessage = '';
+                renderStatusMessage();
                 const kept = keep ? nodeById(snapshot, keep) : null;
                 if (kept && nodeVisible(kept, filters)) pendingFocus = keep;
                 else {

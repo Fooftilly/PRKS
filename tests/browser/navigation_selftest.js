@@ -459,7 +459,7 @@
             try { root.localStorage.removeItem(peopleKey); } catch (_e) {}
             assert('unset + person route auto-expands People', root.prksNavDisclosureExpanded('people', parse('#/people/P-1')) === true);
 
-            [['research', researchKey, '#/concepts'], ['progress', progressKey, '#/progress?status=Paused']].forEach(function (row) {
+            [['research', researchKey, '#/concepts'], ['research', researchKey, '#/graph'], ['progress', progressKey, '#/progress?status=Paused']].forEach(function (row) {
                 const which = row[0];
                 const key = row[1];
                 const familyRoute = parse(row[2]);
