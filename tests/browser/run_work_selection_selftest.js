@@ -498,6 +498,8 @@ document._dispatch('keydown', keyEv);
 assert('enter on work link toggles select', root.prksWorkSelectionGetIds().indexOf('W-1') >= 0);
 assert('enter prevented nav default', !!keyEv.prevented);
 assertEq('enter did not navigate', keyNavCalls.n, 0);
+document._dispatch('keydown', Object.assign({}, keyEv, { key: 'a' }));
+assert('a letter on a work link leaves the selection', root.prksWorkSelectionGetIds().indexOf('W-1') >= 0);
 const spaceEv = {
     key: ' ',
     target: c1Link,
