@@ -112,7 +112,7 @@
   "tests.e2e.test_app.TabContextHostRootTests.test_delayed_playlist_save_cannot_repaint_newer_same_tab_route": 3.811,
   "tests.e2e.test_app.TabContextHostRootTests.test_folder_create_refresh_stays_in_tab_root": 2.756,
   "tests.e2e.test_app.TabContextHostRootTests.test_group_metadata_save_failure_restores_button_for_retry": 4.525,
-  "tests.e2e.test_app.TabContextHostRootTests.test_non_focused_work_render_does_not_steal_right_panel": 5.852,
+  "tests.e2e.test_app.TabContextHostRootTests.test_a_render_in_an_unfocused_pane_does_not_steal_the_right_panel": 5.852,
   "tests.e2e.test_app.TabContextHostRootTests.test_person_edit_keeps_same_tab_root": 3.611,
   "tests.e2e.test_app.TabContextHostRootTests.test_person_group_save_does_not_navigate_other_tab": 3.024,
   "tests.e2e.test_app.TabContextHostRootTests.test_playlist_refresh_keeps_same_tab_root": 3.344,

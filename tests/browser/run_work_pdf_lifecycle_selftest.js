@@ -782,6 +782,69 @@ async function scenarioRoleSwap() {
     assert('role swap does not destroy either viewer', mainViewer.destroyed !== true && sideViewer.destroyed !== true);
 }
 
+async function scenarioAnnotationEditorRequest() {
+    resetWorld();
+    const asked = [];
+    const before = window.openPdfAnnotationEditorById;
+    window.openPdfAnnotationEditorById = function (ctx, id, options) {
+        asked.push([ctx.tabId, id, options.deletable].join(' '));
+    };
+    let request = null;
+    viewerFactory = function (opts) {
+        request = opts.onAnnotationCommentRequest;
+        return defaultViewerFactory(opts);
+    };
+    try {
+        const pane = openTab('comment-pane');
+        openTab('comment-other');
+        initPdfViewerForWork(pane.ctx, { id: 'work-comment', file_path: '/api/assets/AS-comment/content' });
+        flushLiveTimers();
+        await settle();
+        const runtime = pane.ctx.getResource('pdf');
+        runtime.mode = 'preview';
+        request({ annotationId: 'a1', deletable: true });
+        assertEq('a read-only page opens no comment editor', asked.join(','), '');
+        runtime.mode = 'work';
+        request({ annotationId: 'a1', deletable: true });
+        request({ annotationId: 'a2' });
+        assertEq(
+            'the comment editor opens in the pane of its page and knows what may be deleted',
+            asked.join(','),
+            'comment-pane a1 true,comment-pane a2 false'
+        );
+    } finally {
+        window.openPdfAnnotationEditorById = before;
+    }
+}
+
+async function scenarioReplacedRuntime() {
+    resetWorld();
+    const owner = openTab('replaced-runtime');
+    const pending = [];
+    viewerFactory = function (opts) {
+        return new Promise(function (resolve) {
+            pending.push(function () { resolve(defaultViewerFactory(opts)); });
+        });
+    };
+    const work = { id: 'work-a', file_path: '/api/assets/AS-a/content' };
+    initPdfViewerForWork(owner.ctx, work);
+    flushLiveTimers();
+    await settle();
+    const first = owner.ctx.getResource('pdf');
+    initPdfViewerForWork(owner.ctx, work);
+    flushLiveTimers();
+    await settle();
+    const second = owner.ctx.getResource('pdf');
+    assert('a second mount in one route replaces the reader', second && second !== first);
+    pending[0]();
+    await settle();
+    assert('the late viewer of the replaced reader is destroyed', viewers[0] && viewers[0].destroyed === true);
+    assert('the replaced reader keeps no viewer', first.viewer == null);
+    pending[1]();
+    await settle();
+    assert('the current reader gets its viewer', second.viewer === viewers[1] && viewers[1].destroyed !== true);
+}
+
 async function scenarioStaleCompletion() {
     resetWorld();
     const owner = openTab('stale-completion');
@@ -1731,6 +1794,8 @@ async function main() {
     await scenarioPaneIsolation();
     await scenarioRoleSwap();
     await scenarioStaleCompletion();
+    await scenarioAnnotationEditorRequest();
+    await scenarioReplacedRuntime();
     await scenarioWarmPendingLeave();
     await scenarioPassagePageNeedsTheDocumentOfThePassage();
     await scenarioPassageMarksFollowTheDocumentOfTheReader();

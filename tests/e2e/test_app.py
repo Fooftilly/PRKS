@@ -6261,7 +6261,7 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.locator(".editor-toolbar button.prks-insert-concept").click()
-        page.wait_for_selector("#prks-research-picker .prks-dialog")
+        page.wait_for_selector("#prks-research-picker[aria-modal='true'] .prks-dialog")
         q = page.locator("#prks-research-picker input.prks-input")
         self.assertTrue(q.count() >= 1)
         bg = page.evaluate(
@@ -11557,7 +11557,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/folders'")
         self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
 
-    def test_non_focused_work_render_does_not_steal_right_panel(self):
+    def test_a_render_in_an_unfocused_pane_does_not_steal_the_right_panel(self):
         server, page, _collector = self._start_app()
         work_b = server.ids["work_b"]
         _open_work_from_home(page, WORK_A_TITLE)
@@ -11578,14 +11578,19 @@ class TabContextHostRootTests(_BrowserE2E):
                 ctxB.mount(host);
                 const workB = await fetchWorkDetails(workBId);
                 await window.prksMountWorkDetail(ctxB, ctxB.root, workB, { generation: ctxB.generation, workId: workBId });
+                const panelKeptByWork = panel.querySelector('.card-title') === beforeTitle;
+                const bWorkId = ctxB.getEntity('work') && ctxB.getEntity('work').id;
+                await window.prksRenderTabRoute(ctxB, '#/people', {});
                 const afterFocused = window.prksGetFocusedTabContext();
                 const afterWork = afterFocused && afterFocused.getEntity ? afterFocused.getEntity('work') : null;
                 const out = {
                     focusedWorkId: afterWork && afterWork.id,
                     beforeWorkId: beforeWork && beforeWork.id,
-                    bWorkId: ctxB.getEntity && ctxB.getEntity('work') && ctxB.getEntity('work').id,
+                    bWorkId: bWorkId,
+                    bRoute: ctxB.lastResolvedRoute && ctxB.lastResolvedRoute.name,
                     panelOwnerKept: panel.dataset.prksOwnerTabId === beforeOwner,
-                    panelKept: panel.querySelector('.card-title') === beforeTitle,
+                    panelKeptByWork: panelKeptByWork,
+                    panelKeptByRoute: panel.querySelector('.card-title') === beforeTitle,
                 };
                 if (typeof window.prksDestroyTabContext === 'function') {
                     window.prksDestroyTabContext('prks-test-secondary');
@@ -11599,7 +11604,9 @@ class TabContextHostRootTests(_BrowserE2E):
         self.assertEqual(result["bWorkId"], work_b)
         self.assertNotEqual(result["bWorkId"], result["focusedWorkId"])
         self.assertTrue(result["panelOwnerKept"])
-        self.assertTrue(result["panelKept"])
+        self.assertTrue(result["panelKeptByWork"])
+        self.assertEqual(result["bRoute"], "people")
+        self.assertTrue(result["panelKeptByRoute"])
 
     def test_person_group_save_does_not_navigate_other_tab(self):
         _server, page, _collector = self._start_app()
@@ -19051,6 +19058,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         try:
             page.locator("#save-work-btn").click()
             page.locator("#work-folder-error", has_text="no longer exists").wait_for()
+            self.assertEqual(page.evaluate("() => document.activeElement.id"), "work-folder-search")
             page.locator("#upload-status-msg", has_text="The PDF stays in Files for Processing.").wait_for()
             self.assertEqual(page.locator("#work-title").input_value(), "E2E Stale Folder Work")
             self.assertTrue(page.locator("#work-modal").is_visible())

@@ -41,7 +41,7 @@ const store = new MemoryStorage();
 global.localStorage = store;
 global.sessionStorage = new MemoryStorage();
 const SCOPE = 'IN-test.LIB-test.U-test';
-global.prksLastConfirmedScope = function () { return { key: SCOPE, at: 1 }; };
+global.prksLastConfirmedScope = function () { return { key: SCOPE, at: 1, trusted: true }; };
 /* One page: an open channel would keep Node running. */
 global.BroadcastChannel = undefined;
 
@@ -74,7 +74,7 @@ function assert(name, ok, detail) {
 
 const STORAGE_NAMES = ['PRKS_WORKSPACE_PERSISTENCE_KEY', 'PRKS_ACTIVE_WORKSPACE_KEY',
     'PRKS_UNSAVED_WORKSPACE_KEY_PREFIX', 'PRKS_WORKSPACE_DATABASE_NAME', 'PRKS_WORKSPACE_CHANNEL_NAME',
-    'PRKS_WORKSPACE_LEFT_SCOPE_KEY'];
+    'PRKS_WORKSPACE_LEFT_SCOPE_KEY', 'PRKS_WORKSPACE_SHOWN_SCOPE_KEY'];
 assert('page code does not get the workspace storage names',
     STORAGE_NAMES.every(function (name) { return typeof persist[name] === 'string' && !(name in global); }),
     STORAGE_NAMES.filter(function (name) { return name in global; }).join(','));

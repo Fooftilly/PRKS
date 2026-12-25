@@ -125,8 +125,8 @@ the Compose acceptance run checks the deployed roles,
 | Status | L1 | L2 | L3 | Total |
 | --- | --- | --- | --- | --- |
 | Verified | 49 | 100 | 40 | 189 |
-| Partial | 6 | 19 | 23 | 48 |
-| Missing | 1 | 1 | 8 | 10 |
+| Partial | 7 | 20 | 23 | 50 |
+| Missing | 0 | 0 | 8 | 8 |
 | N/A | 13 | 62 | 18 | 93 |
 | Not verified | 1 | 0 | 3 | 4 |
 | Planned | 0 | 1 | 0 | 1 |
@@ -527,9 +527,9 @@ added; reassess them then.
 | 14.2.6 | 3 | Partial | No response carries a secret or hash (8.2.3); diagnostics are owner-only (13.4.5) | **Adopt:** a DTO review for account and member data (who sees login names, session addresses) | #1780 |
 | 14.2.7 | 3 | Partial | One server retention table per data class (TM §4.1): error log 7 rotated copies, security log 90 daily copies by default; staged uploads 1 hour after verification and Settings archives 24 hours after the backup finished, removed by the worker; ended sessions, waiting sign-ins, login devices and limiter windows deleted by the hourly `sessions.prune` job (`tests/pg/test_sessions.py`, `tests/pg/test_jobs_worker.py`); research never pruned; a saved remote image that no content names is dropped by the weekly `remote_images.prune` (not within 1 day of its save) and its bytes by object cleanup, so a backup taken before that still holds it | **Adopt:** browser stores (#1784), and the sync ledger (#66; request outcomes, which can hold research text, are kept while the Library exists) | #1784 |
 | 14.2.8 | 3 | Partial (accepted exception) | Remote fetch: images are re-encoded without metadata (probe: EXIF dropped by `person_image` re-encode). Not covered: restore accepts portrait and remote-image objects byte for byte, checked by namespace, name, size, SHA-256 and file signature (5.2.2), not for metadata, so their metadata is kept unchecked. PDFs are kept byte for byte, metadata included, as immutable originals | **Adopt** (#1801 Level 3 scope): identify sensitive embedded metadata; for image objects that restore accepts, remove or validate their metadata, or record a justified retention policy, with a synthetic restore regression that covers metadata (beside the pixel-limit regression of 5.2.6, #1780); an explicit retention policy and uploader consent for preservation originals; a safe metadata-removal choice for derived, shared and exported copies that never changes the original, its provenance, annotations or page labels; regression tests for each and for image re-encoding. E15 covers only that the original bytes keep their metadata (§4.1) | #1801 |
-| 14.3.1 | 1 | Missing | Offline stores keep Library data after a plain sign-out by design. Settings > Account **Sign out and remove this account's data** removes every store of the account from the browser on request (`prksRemoveScopeStores`; browser scope selftest, E2E `test_browser_scope.py`); it is not the default and does not run on expiry | Restricted-device mode with cleanup; exception E3 for trusted devices | #1784 |
+| 14.3.1 | 1 | Partial (accepted exception) | Each account that signs in is a shared device unless the person ticks **Trusted device** at sign-in (loopback-owner mode, which has no sign-in, is trusted). On a shared device, sign-out removes every store of the account after it shows the unsent work (`prksRemoveScopeStores`); a start that finds nobody signed in removes the caches and autosaved layout of every shared account and keeps its unsent work and saved workspaces, which the server has no copy of; the sign-out question names both; an offline start opens no account (`browser-scope.js` "Device trust"; browser scope selftest, `SettingsRemoveBrowserData.test.ts`, `SettingsAccountSessions.test.ts`, E2E `test_browser_scope.py`). Settings > Account **Sign out and remove this account's data** also removes it on a trusted device | E3 (a trusted device keeps the data after sign-out), accepted 2026-12-24 (§4.1). On a shared device, a session that ends without a sign-out leaves the data until the next start of PRKS in that browser, and the unsent work and the saved workspaces (their names and layouts) of that account until it signs in again | #1784 |
 | 14.3.2 | 2 | Verified | `no-store` on every answer except a frontend file (14.2.2), so the browser HTTP cache keeps no JSON, PDF, thumbnail, portrait or saved image (maintainer decision 2026-12-18). The service worker's account-scoped offline copies are 14.3.1 and 14.3.3 (#1784) | | #1786 |
-| 14.3.3 | 2 | Missing | IndexedDB holds Library content by design (offline-first). Every browser store that holds Library content or layouts is named per account (instance, Library, user), workspace layouts included, so another account on the same browser never reads it (T-OFF-3). Display preferences and per-Work view marks hold ids or settings only and stay unscoped. Typed text is not scoped yet: the People and folder Library filters (`prks-people-library-filter`, `prks-folder-library-filter`, `prks-folder-library-files-filter`) hold the query the user typed, and route states (`prks.routeStates.v1`) hold route addresses, which can carry a search, and Back labels, which can carry a title. They are in `sessionStorage` under fixed names, last for the browser tab and survive sign-out, so the next account in the same tab reads them; Settings > Account "Sign out and remove this account's data" clears them, a plain sign-out does not (remaining work, 5.1 rank 9) | Exception E3 for trusted devices; restricted-device policy | #1784 |
+| 14.3.3 | 2 | Partial (accepted exception) | IndexedDB holds Library content by design (offline-first). Every browser store that holds Library content or layouts is named per account (instance, Library, user), workspace layouts included, so another account on the same browser never reads it (T-OFF-3). On a shared device the account's stores go at sign-out and its caches when its session ended, and nothing opens without the server (14.3.1). Display preferences and per-Work view marks hold ids or settings only and stay unscoped. Typed text is not scoped: the People and folder Library filters (`prks-people-library-filter`, `prks-folder-library-filter`, `prks-folder-library-files-filter`) hold the query the user typed, and route states (`prks.routeStates.v1`) hold route addresses, which can carry a search, and Back labels, which can carry a title. They are in `sessionStorage` under fixed names and last for the browser tab. A removal clears them in its tab, so every sign-out on a shared device and a start without a session on a shared device do; a sign-out on a trusted device leaves them for the next account in the same tab (remaining work, 5.1 rank 9) | As 14.3.1: E3, accepted 2026-12-24 (§4.1) | #1784 |
 
 ### V15 Secure Coding and Architecture
 
@@ -608,7 +608,7 @@ then, the row stays Partial or Missing. An accepted exception is recorded as
 | --- | --- | --- | --- |
 | E1 | 3.3.1, 3.3.3, 12.2.1 | Allow plain HTTP and non-`Secure`, unprefixed cookies on a verified loopback-only direct run (D1, D2). **Accepted 2026-12-10 by the maintainer** (§4.1). Docker Compose (D3) is not covered: it serves HTTPS | Enforced at start and per request (§4.1) |
 | E2 | 3.4.1 (`includeSubDomains`) | Withdrawn: the maintainer chose to send `includeSubDomains` (2026-12-18, #1786). 3.4.1 is Partial (accepted exception) for E20 | |
-| E3 | 14.3.1, 14.3.3 | On a device the user marks as trusted, keep the offline Library copy, pending operations and drafts after sign-out | Store scoping by instance, user, Library; restricted-device mode (#1784) |
+| E3 | 14.3.1, 14.3.3 | On a device the user marks as trusted at sign-in, keep the offline Library copy, pending operations and drafts after sign-out, and open them without a connection while the account is signed in. **Accepted 2026-12-24 by the maintainer** (§4.1) | Shared device by default; store scoping by instance, user, Library; removal at sign-out and session end on a shared device (#1784) |
 | E4 | 3.5.3 | Withdrawn: the two GET routes fill the image cache only for a `Sec-Fetch-Site: same-origin` request (2026-12-18, #1786); 3.5.3 is Verified | |
 | E5 | 14.1.2 (encryption at rest) | No application-level encryption of the database, data root or backups | Operator disk and volume encryption; owner-only backups |
 | E6 | 12.3.1, 12.3.2 | Plain or unverified database connection to the Compose service `db`, a loopback address or a Unix socket. **Accepted 2026-12-14 by the maintainer** (§4.1) | `db` not published, on its own bridge network; SCRAM password from a secrets file; every other host refused without `sslmode=verify-full` |
@@ -893,6 +893,51 @@ terms and the address of a remote image may travel in a query string
 - Review conditions: review E9 when a search can hold data more sensitive
   than Library content, or when ASVS changes 14.2.1.
 
+**E3, rows 14.3.1 and 14.3.3** (accepted by the maintainer, 2026-12-24,
+#1784): on a device the person marks as trusted, PRKS keeps the account's
+offline Library copy, PDF caches, layouts, pending operations and recovery
+drafts after sign-out, and opens them without a connection while the
+account is signed in. After a sign-out, the account opens again only after
+a sign-in that reaches the server.
+
+- Scope: the browser profile where the person ticked **Trusted device** in
+  the sign-in dialog for that account. The choice is per account and per
+  browser; the next sign-in records it again. Loopback-owner mode (no
+  sign-in, one local owner) is trusted. Every other device is shared.
+- Justification: offline research is a core feature (local-first sync).
+  Removing the copy at each sign-out on the person's own device makes the
+  Library unusable offline until it downloads again.
+- Compensating controls: shared is the default. On a shared device:
+  sign-out removes every store of the account after it shows the unsent
+  work, which the person sends, copies or discards on purpose (never
+  silently); a start that finds nobody signed in removes the caches and
+  layouts of every shared account; an offline start opens no account, and
+  reloads once the server answers (`browser-scope.js` "Device trust"). The choice is recorded only for the
+  account the sign-in answer names, also when the session read after it
+  fails. A shared choice whose answer did not arrive is held: the next
+  confirmed start records it, and no account opens offline before that.
+  An account with no choice recorded is shared. Settings reads the choice
+  again before a sign-out that keeps the data. On every device: stores named per
+  account, so another account never opens them (T-OFF-3); every private
+  answer `no-store` (14.3.2); Settings > Account shows the device mode and
+  offers **Sign out and remove this account's data**; the owner can sign a
+  lost device's session out from another browser (Settings > Account,
+  Sessions).
+- Residual risk: on a trusted device, a person with access to the browser
+  profile reads the account's offline copy after sign-out, and a lost
+  device keeps it; revoking the session stops sync, not local reads. On a
+  shared device, a session that ends without a sign-out leaves the data
+  until PRKS next starts in that browser and reaches the server, and the
+  unsent work of that account stays until it signs in again. Before then,
+  an offline start in a tab that already showed that account (also one the
+  browser restored after a restart) shows its saved tabs (titles included) until its session read
+  fails, and then reloads without them; a new tab shows none. A script in the PRKS origin reads
+  every store of the origin. A database another tab keeps open is reported
+  as kept, not removed.
+- Review conditions: review E3 when PRKS adds local encryption with an
+  unlock key, a remote wipe, or another kind of browser store, or when
+  ASVS changes 14.3.1 or 14.3.3.
+
 **E8, rows 1.3.6, 13.2.4 and 13.2.5** (accepted by the maintainer,
 2026-12-21, #1788): a user-named image URL (a Person portrait, a video
 File's thumbnail, a figure in a note) may name any public host. There is no
@@ -968,7 +1013,7 @@ implementation work.
 | 6 | Done: a passkey after the password for every account, recovery codes, the first passkey only with a one-time code, operator passkey reset, passkey and recovery-code changes in Settings after a step-up (7.5.1, 6.5.6), step-up for backup download, restore and membership changes (7.5.3) | 6.3.3, 6.4.4, 6.5.1 to 6.5.4, 6.5.6, 6.7.1, 6.7.2, 7.5.1, 7.5.3 | T-AUTH-4, T-AUTH-8, T-AUTH-9, T-SES-7 | #1782 | P1 |
 | 7 | Response cache and file delivery policy. Done: `no-store` on every private answer (14.2.2, 14.3.2), `sandbox` and `attachment` for data and raw files (3.2.1, 5.4.1), `charset` (4.1.1), served file types and 404 for unknown file paths (13.4.7, 14.2.5), HSTS `includeSubDomains` (3.4.1), COOP and CORP (3.4.8, 3.5.8), image cache filled only by same-origin requests (3.5.3), host name, redirect and access log guidance for the proxy, security headers and HSTS on the answers the server writes before or without dispatch (3.4.1, 3.4.4, 3.4.6), a disposable D4 check of the documented Caddy proxy in deployment validation (3.5.4, 4.1.2, 4.2.1, 11.2.3, 12.1.1, 12.1.2, 12.2.2). Caddy's own parser refusals without headers (E20 accepted 2026-12-19, 3.4.1, 3.4.4, 3.4.6), the browser feature list with the behaviour without each and a lasting notice without a service worker or IndexedDB (3.1.1, 3.7.5) | 3.1.1, 3.4.1, 3.4.4, 3.4.6, 3.5.4, 3.7.5, 4.1.2, 4.2.1, 12.2.1 | T-WEB-3, T-WEB-4, T-OFF-5 | #1786 | P2 |
 | 8 | Security events. Done: one interface, inventory, UTC, sign-in, account, membership, refusal, operator, setup, backup and restore events (web and `admin`), Host, Origin and body refusals, provider TLS, clamd and database privilege failures, repeat collapsing, server retention per data class, tested TLS forwarding (Compose), a local file the PRKS user can change (E18 accepted 2026-12-16, 16.4.2), every authorization grant (`access.granted`, L3 16.3.2), CSP violation reports (3.4.7), in-app security notices to the account holder (6.3.5, 6.3.7). field validation refusals (`invalid_input`, 16.3.3), PostgreSQL TLS failures (`database_tls`, 16.3.4), a deployment without forwarding (E19 accepted 2026-12-17, 16.4.3), operational lines as JSON with the request or job account and Library (16.2.1, 16.2.4) | 16.2.1, 16.2.4, 16.3.2 to 16.4.3 | T-LOG-2 | #1787 | P2 |
-| 9 | Offline data protection: trusted and restricted device modes. Also scope or clear at sign-out the unscoped typed text in `sessionStorage` (Library filters, route states; 14.3.3) | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
+| 9 | Offline data protection. Done: every browser store named per account, layouts included (T-OFF-3); **Sign out and remove this account's data**; a device choice at sign-in, shared by default, where sign-out removes the account's data, a start without a session drops shared accounts' caches and an offline start opens nothing. Trusted devices keep the data: E3 accepted 2026-12-24 (14.3.1, 14.3.3). Open: browser data classes and retention (14.1.2); scope or clear at sign-out the unscoped typed text in `sessionStorage` (Library filters, route states; 14.3.3); the Level 3 rows 8.3.2 and 14.2.7 | 14.3.1, 14.3.3, 14.1.2 | T-OFF-1, T-OFF-4 | #1784 | P2 |
 | 10 | Outbound requests. Done: one client for fixed providers (lookup, oEmbed: no redirects, body bound, total deadline), HTTPS-only image URLs (E12 withdrawn), a URL bound, slots per service and a documented limits table (TM §5.2), a guard on HTTP client imports. Any public image host: E8 accepted 2026-12-21 (1.3.6, 13.2.4, 13.2.5). Web ingestion (#1705, #1706) MUST reuse the image client | 1.3.6, 4.2.5, 12.3.1, 13.1.2, 13.1.3, 13.2.4 to 13.2.6, 15.2.5, 15.3.2 | T-OUT-3, T-OUT-4, T-OUT-5 | #1788 | P2 |
 | 11 | Remediation time frames for vulnerable components | 15.1.1, 15.2.1 | T-SUP-1 | #861 | P3 |
 

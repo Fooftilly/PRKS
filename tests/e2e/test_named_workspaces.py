@@ -366,6 +366,8 @@ class NamedWorkspacesTests(unittest.TestCase):
         self.close_dialog(page)
         self.cycle(page, "BracketRight")
         self.wait_main(page, work_b)
+        # The layout shows before the switch ends; a cycle before its notice reads a switch still in progress.
+        self.assert_notice(page, "Opened workspace “Beta”.")
         self.cycle(page, "BracketRight")
         self.assert_notice(page, "No other saved workspace to switch to.")
         self.assertEqual(self.stored_routes(page, "Alpha"), [work_a, person])

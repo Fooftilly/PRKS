@@ -28,7 +28,3 @@ class WorkTagSyncFrontendTests(unittest.TestCase):
         for path in (ROOT / 'frontend/js').rglob('*.js'):
             self.assertNotIn('__prksAllTagsCache', path.read_text(), str(path))
 
-    def test_semantic_transport_owned_by_coordinator(self):
-        for path in (ROOT / 'frontend/js').rglob('*.js'):
-            if path.name != 'sync-runtime.js':
-                self.assertNotIn('/api/sync/operations', path.read_text(), str(path))

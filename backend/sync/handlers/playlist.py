@@ -24,7 +24,7 @@ from backend.db.database import Isolation
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import playlists
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 
 def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
@@ -69,8 +69,9 @@ def apply_delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
 
 
 CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create)
-FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field)
+FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field, refusals=STALE)
 WORK_PLAYLIST_HANDLER = FamilyHandler(rules.validate_work_playlist, apply_work_playlist,
-                                      isolation=Isolation.SERIALIZABLE)
-ORDER_HANDLER = FamilyHandler(rules.validate_order, apply_order)
+                                      isolation=Isolation.SERIALIZABLE,
+                                      refusals=STALE | {"PLAYLIST_NOT_FOUND"})
+ORDER_HANDLER = FamilyHandler(rules.validate_order, apply_order, refusals=STALE)
 DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete)
