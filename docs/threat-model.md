@@ -224,7 +224,7 @@ Name lookup (at most `outbound.RESOLVING` at once) and every connection
 attempt count against the same total deadline. No outbound HTTP request is retried: the person
 repeats the action. Every client closes its connection after one answer
 (`Connection: close`), also on failure, and gives its slot back. Each
-request sends at most `outbound.MAX_URL_BYTES` (2048) bytes of URL and only
+request sends at most `outbound.MAX_URL_BYTES` (2048) bytes of URL, counted after percent-encoding, and only
 fixed header fields (`Host`, `User-Agent`, `Accept`, `Accept-Encoding`,
 `Connection`), well under the 8 KiB request line that common servers
 accept. No request carries a cookie, a credential or a PRKS header.
