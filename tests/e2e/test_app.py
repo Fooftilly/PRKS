@@ -4175,6 +4175,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
                                " return !!el && !el.dataset.e2eOld; }")
         self.assertEqual(page.locator("#meta-title").input_value(), "Unsaved Work Title")
         self.assertEqual(page.locator("#meta-status").input_value(), "In Progress")
+        self.assertEqual(page.locator("#meta-doc-type").input_value(), "book")
 
         # The page of the same Work refreshes; the second refresh starts before the first one has read it.
         page.evaluate(
