@@ -727,6 +727,8 @@ Dense tiled reading is the primary stress case. Prefer **composition** over indi
 | Stacked PDF (no `.page-header--work`) | PDF toolbar title (and tab strip) | Keep title + type. Wrap the badge within the toolbar when space is tight. |
 | Non-PDF Work | `.page-header--work` title | n/a |
 
+A reader narrower than 640px wraps the PDF toolbar to a second row. Every control stays inside the pane; none is cut off or needs a horizontal scroll.
+
 Do not add a third in-pane title row. Right-panel Details may still show the Title field for editing — that is metadata, not chrome duplication of the tile header.
 
 **Contextual Back:** The `.prks-nav-back-row--work` row is for stacked PDF-without-header navigation. In **tiled** mode, suppress it — workspace tabs and pane chrome already provide orientation. Do not remove Back from stacked PDF Works.

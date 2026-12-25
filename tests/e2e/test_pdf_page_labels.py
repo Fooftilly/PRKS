@@ -118,7 +118,7 @@ class PdfPageLabelTests(unittest.TestCase):
         self._wait_box(viewer, "ii", "PDF 2 / 5")
 
         self._type(viewer, "1")
-        choices = viewer.locator(_MENU + ' [role="menuitem"]')
+        choices = viewer.get_by_role("menu", name="Pages").get_by_role("menuitem")
         choices.first.wait_for(state="visible")
         self.assertEqual(choices.all_inner_texts(), ["1 · PDF page 3", "1 · PDF page 5"])
         box.press("ArrowDown")
@@ -235,6 +235,27 @@ class PdfPageLabelTests(unittest.TestCase):
                 page.keyboard.press("Escape")
                 page.locator(_DIALOG).wait_for(state="hidden")
                 page.wait_for_function("(el) => document.activeElement === el", arg=opener.element_handle())
+
+    def test_a_phone_shows_every_toolbar_control(self):
+        # parity: phone-toolbar
+        server, page = self._start()
+        for width in (390, 320):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 844})
+                viewer = self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+                self._wait_box(viewer, "i", "PDF 1 / 5")
+                cut = viewer.locator(".prks-pdf-toolbar").evaluate("""bar => {
+                    const box = bar.getBoundingClientRect();
+                    return [...bar.querySelectorAll('button, input')].filter(el => {
+                        const r = el.getBoundingClientRect();
+                        return r.width && (r.left < box.left - 1 || r.right > Math.min(box.right, innerWidth) + 1
+                            || r.top < box.top - 1 || r.bottom > box.bottom + 1);
+                    }).map(el => el.getAttribute('aria-label'));
+                }""")
+                self.assertEqual(cut, [])
+                viewer.get_by_role("button", name="More tools").click()
+                viewer.locator('.prks-pdf-toolbar__menu [aria-label="Highlight"]').wait_for()
+                page.keyboard.press("Escape")
 
     def test_editor_numbers_from_the_current_page_and_writes_the_pdf(self):
         server, page = self._start()

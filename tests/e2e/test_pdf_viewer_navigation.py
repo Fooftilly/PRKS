@@ -130,6 +130,7 @@ class PdfViewerNavigationTests(unittest.TestCase):
         self.assertEqual(page.evaluate(_FOCUSED_TITLE), "Chapter 1.1")
         part_one = panel.locator('[role="treeitem"][aria-level="1"]').first
         self.assertEqual(part_one.get_attribute("aria-expanded"), "true")
+        self.assertEqual(part_one.locator('[role="group"] [role="treeitem"]').count(), 3)
 
         page.keyboard.press("ArrowDown")
         self.assertEqual(page.evaluate(_FOCUSED_TITLE), "Section 1.1.1")

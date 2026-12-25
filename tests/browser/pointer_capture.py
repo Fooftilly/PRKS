@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Dev-only real-mouse pointer-capture checks for the PDF viewer fixture.
+"""Browser checks of the PDF viewer on its fixture page.
 
-Not collected by python run_tests.py. Playwright is already used by
-scripts/capture_demo_screenshots.py; it is not a PRKS runtime or Docker
-dependency. If Playwright is missing, this script prints SKIP and exits 0.
+Not collected by python run_tests.py; the E2E gate runs it once. Playwright is
+already used by scripts/capture_demo_screenshots.py; it is not a PRKS runtime
+or Docker dependency. If Playwright is missing, this script prints SKIP and
+exits 0.
 
-Starts tests/browser/serve.py, opens pdf_viewer.html?pointer=1, and uses a
-real mouse for:
+Starts tests/browser/serve.py. First opens pdf_viewer.html, which checks the
+viewer by itself and must report no failed check. Then opens
+pdf_viewer.html?pointer=1 and uses a real mouse for:
 
 1. select → leave page → release → isSelecting() is false → second select ends
 2. pan → drag beyond viewport → release → further move does not keep panning
@@ -89,6 +91,17 @@ def _start_server() -> tuple[subprocess.Popen, str]:
     return proc, origin
 
 
+def _fixture_failures(page: Any, origin: str) -> list[str]:
+    """Run the checks of pdf_viewer.html and return the lines that failed."""
+    page.goto(origin + "/tests/browser/pdf_viewer.html", wait_until="domcontentloaded")
+    page.wait_for_function("() => !!window.__prksPdfFixture", timeout=120000)
+    lines = page.locator("#results li").all_text_contents()
+    for line in lines:
+        print(line)
+    failed = [line for line in lines if not line.startswith("PASS")]
+    return failed if any(line.startswith("PASS") for line in lines) else ["no fixture check ran"]
+
+
 def main() -> int:
     os.environ.setdefault("PLAYWRIGHT_CHROMIUM_USE_HEADLESS_SHELL", "0")
     browsers = ROOT / ".playwright-browsers"
@@ -126,9 +139,9 @@ def main() -> int:
             if browser is None:
                 return _skip(f"Playwright chromium unavailable ({last_err})")
             page = browser.new_page(viewport={"width": 1100, "height": 900})
+            failed = _fixture_failures(page, origin)
             page.goto(url, wait_until="domcontentloaded")
             page.wait_for_function("() => window.__prksPointerReady === true", timeout=30000)
-            failed = []
 
             def ok(name: str, cond: bool, detail: str = "") -> None:
                 if cond:
@@ -226,7 +239,7 @@ def main() -> int:
             if failed:
                 print("FAILED: " + ", ".join(failed))
                 return 1
-            print("PASS pointer capture")
+            print("PASS PDF viewer fixture and pointer capture")
             return 0
     finally:
         if proc is not None:

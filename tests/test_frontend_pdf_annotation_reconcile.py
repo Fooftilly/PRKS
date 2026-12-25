@@ -68,7 +68,6 @@ class PdfAnnotationReconcileContractTests(unittest.TestCase):
     def test_selftests_pass(self) -> None:
         for name, passed in (
             ("run_pdf_annotation_reconcile_selftest.js", "checks passed"),
-            ("run_pdf_viewer_annotation_load_selftest.js", " passed, 0 failed"),
         ):
             with self.subTest(name):
                 proc = subprocess.run(

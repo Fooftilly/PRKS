@@ -49,6 +49,10 @@
         <span data-parity="responsive-toolbar"></span>
         <span data-parity="no-native-drag"></span>
         <span data-parity="wheel-zoom"></span>
+        <span data-parity="fit-width-default"></span>
+        <span data-parity="markup-colors"></span>
+        <span data-parity="annotation-action-locks"></span>
+        <span data-parity="selection-handles"></span>
     </div>
 
     <script type="module">
@@ -115,13 +119,11 @@ function cdnHits() {
 }
 
 function painted(host) {
-    return !!(host.querySelector('canvas') || host.querySelector('img') || host.querySelector('svg'));
+    return !!host.querySelector('.prks-pdf-page img');
 }
 
 function pageHost(root) {
-    const page = root.querySelector('.prks-pdf-page');
-    if (!page) return null;
-    return page.firstElementChild instanceof Element ? page.firstElementChild : page;
+    return root.querySelector('.prks-pdf-page');
 }
 
 function firePointer(el, type, x, y, extra) {
@@ -130,6 +132,8 @@ function firePointer(el, type, x, y, extra) {
         cancelable: true,
         pointerId: extra && extra.pointerId != null ? extra.pointerId : 1,
         pointerType: 'mouse',
+        isPrimary: true,
+        button: type === 'pointermove' ? -1 : 0,
         clientX: x,
         clientY: y,
         buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
@@ -162,8 +166,10 @@ function annotationIds(viewerRef) {
     );
 }
 
+// The viewer lists a new annotation under a passing id until its create event names it.
 function newestAnnotation(viewerRef, before) {
-    return (viewerRef.getAnnotations() || []).find((a) => a && a.id && !before.has(a.id)) || null;
+    const created = events.filter((e) => e && e.committed && e.kind === 'create').map((e) => e.annotationId);
+    return (viewerRef.getAnnotations() || []).find((a) => a && created.includes(a.id) && !before.has(a.id)) || null;
 }
 
 function inToolbarBounds(toolbar, el) {
@@ -180,13 +186,26 @@ function inToolbarBounds(toolbar, el) {
     );
 }
 
+// `y` is in PDF points: the height of a text line on page 1 of LARGE.
 async function selectBand(root, y) {
     const ph = pageHost(root);
     if (!ph) return false;
-    const r = ph.getBoundingClientRect();
-    firePointer(ph, 'pointerdown', r.left + 90, r.top + y);
-    firePointer(ph, 'pointermove', r.left + 300, r.top + y);
-    firePointer(ph, 'pointerup', r.left + 300, r.top + y);
+    let r = null;
+    await waitFor(() => {
+        const last = r;
+        r = ph.getBoundingClientRect();
+        return last && last.top === r.top && last.width === r.width;
+    }, 4000, 'page at rest');
+    const scale = r.width / 612;
+    // The text layout loads after the paint; the cursor shows when text can be selected.
+    await waitFor(() => {
+        firePointer(ph, 'pointermove', r.left + 80 * scale, r.top + y * scale, { buttons: 0 });
+        return getComputedStyle(ph).cursor === 'text';
+    }, 4000, 'selectable text');
+    for (const [type, x] of [['pointerdown', 80], ['pointermove', 200], ['pointermove', 300], ['pointerup', 300]]) {
+        firePointer(ph, type, r.left + x * scale, r.top + y * scale);
+        await sleep(30);
+    }
     await sleep(400);
     return true;
 }
@@ -376,6 +395,38 @@ async function createViaToolbar(viewerRef, root, kind, ySelect) {
     return ann;
 }
 
+/** A lock in the PDF takes away the comment or the delete of a highlight. */
+async function assertLocksLimitTheActions(viewerRef, root) {
+    const deleteButton = () => root.querySelector('.prks-pdf-annotation-menu [aria-label="Delete"]');
+    const anchorOf = (id) => root.querySelector(`[data-prks-role="pdf-annotation-anchor"][data-prks-annotation-id="${id}"]`);
+    viewerRef.goToPage(1);
+    const cases = [
+        ['an unlocked highlight', 9, [], 'comment, can delete'],
+        ['a locked underline', 10, ['locked'], 'comment'],
+        ['an underline with locked contents', 10, ['lockedContents'], 'delete'],
+        ['a highlight with both locks', 9, ['locked', 'lockedContents'], 'nothing'],
+        ['a square', 5, [], 'nothing'],
+    ];
+    for (const [index, [name, type, flags, want]] of cases.entries()) {
+        const id = crypto.randomUUID();
+        const rect = { origin: { x: 72, y: 100 + index * 30 }, size: { width: 160, height: 14 } };
+        viewerRef.createAnnotation(0, { id, type, pageIndex: 0, rect, segmentRects: [rect], color: '#ffcd45', opacity: 1, flags });
+        await waitFor(() => viewerRef.getAnnotations().some((a) => a && a.id === id), 8000, name);
+        const before = commentReqs.length;
+        const selectedBefore = selectedIds.length;
+        viewerRef.selectAnnotation(id);
+        await waitFor(() => selectedIds.slice(selectedBefore).includes(id), 4000, name + ' selected');
+        await sleep(100);
+        const asked = commentReqs.slice(before).find((c) => c && c.annotationId === id);
+        let got = deleteButton() ? 'delete' : 'nothing';
+        if (asked && anchorOf(id)) got = asked.deletable ? 'comment, can delete' : 'comment';
+        assert('actions of ' + name, got === want, got);
+        viewerRef.deselectAnnotation();
+        await waitFor(() => !anchorOf(id) && !deleteButton(), 4000, name + ' deselected');
+    }
+}
+
+let popupLabels = [];
 async function createViaPopup(viewerRef, root, kind, ySelect) {
     const before = annotationIds(viewerRef);
     viewerRef.clearActiveTool();
@@ -387,6 +438,7 @@ async function createViaPopup(viewerRef, root, kind, ySelect) {
         4000,
         'selection popup ' + kind,
     );
+    popupLabels = [...popup.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
     if (!clickPopupAction(root, label)) throw new Error('popup ' + label + ' missing');
     return waitNewest(viewerRef, before, 'popup ' + kind);
 }
@@ -398,6 +450,69 @@ function leftoverZoomScale(root) {
     });
 }
 
+/** The buttons by which the host saves the selected text. */
+async function assertPassageControls(create, host) {
+    const captures = [];
+    const projects = [];
+    const button = (label) => [...host.querySelectorAll('.prks-pdf-selection-popup button')]
+        .find((b) => b.getAttribute('aria-label') === label);
+    const viewerRef = await create({
+        target: host,
+        src: LARGE,
+        mode: 'work',
+        assetBaseUrl: ASSET_BASE,
+        passageCaptureLabel: 'Keep these words',
+        passageCaptureBusyLabel: 'Reading these words',
+        onPassageCaptureRequest: () => (selection) => new Promise((saved) => { captures.push({ selection, saved }); }),
+        passageProjectLabel: 'Put in a project',
+        onPassageProjectRequest: () => (selection) => { projects.push(selection); return false; },
+        onPageLabelsRequest: () => {},
+    });
+    const position = () => host.querySelector('.prks-pdf-toolbar__page-position');
+    assert('the page position opens the numbering', position().tagName === 'BUTTON'
+        && position().getAttribute('aria-label').startsWith('Page numbering, '), position().outerHTML.slice(0, 200));
+    await waitFor(() => painted(host), 20000, 'passage paint');
+    await selectBand(host, 127);
+    await waitFor(() => button('Keep these words') && button('Put in a project'), 4000, 'passage buttons');
+    assert('a selection has two handles', [...host.querySelectorAll('.prks-pdf-viewport div')]
+        .filter((el) => el.style.cursor === 'grab' && el.style.touchAction === 'none').length === 2);
+
+    button('Keep these words').click();
+    const busy = await waitFor(() => captures.length && button('Reading these words'), 4000, 'busy capture');
+    assert('the button is busy while the host saves', busy.disabled && busy.getAttribute('aria-busy') === 'true');
+    assert('no second capture starts', button('Put in a project').disabled);
+    assert('the capture has the selected words', captures[0].selection.text.join(' ').trim().length > 0
+        && captures[0].selection.pages[0].pageIndex === 0, JSON.stringify(captures[0].selection));
+    captures[0].saved(false);
+    await waitFor(() => button('Keep these words') && !button('Keep these words').disabled, 4000, 'refused capture');
+    assert('a refused capture keeps the selection', !button('Keep these words').hasAttribute('aria-busy'));
+
+    button('Put in a project').click();
+    await waitFor(() => projects.length === 1, 4000, 'project capture');
+    await waitFor(() => button('Keep these words') && !button('Keep these words').disabled, 4000, 'project answer');
+    assert('the project button asks for the project', captures.length === 1);
+
+    button('Keep these words').click();
+    await waitFor(() => captures.length === 2, 4000, 'second capture');
+    captures[1].saved(true);
+    await waitFor(() => !host.querySelector('.prks-pdf-selection-popup'), 4000, 'end of the selection');
+    assert('a saved capture ends the selection', projects.length === 1);
+    viewerRef.setMutationEnabled(false);
+    await waitFor(() => position().tagName === 'SPAN', 4000, 'no numbering in a read-only viewer');
+    viewerRef.destroy();
+}
+
+async function assertFailedOpenLeavesNothing(create, host) {
+    let error = null;
+    try {
+        await create({ target: host, src: '/tests/browser/assets/no-such-file.pdf', mode: 'work', assetBaseUrl: ASSET_BASE });
+    } catch (err) {
+        error = err;
+    }
+    assert('a PDF that does not open is an error for the host', !!error);
+    assert('a PDF that does not open leaves no viewer', host.childElementCount === 0, host.innerHTML.slice(0, 200));
+}
+
 const pointerMode = new URLSearchParams(location.search).has('pointer');
 const events = [];
 const commentReqs = [];
@@ -405,6 +520,16 @@ const commentDismisses = [];
 const selectedIds = [];
 // Stand-in for the Vue popup draft. Dismiss is what clears it.
 let activeDraft = '';
+const commentCallbacks = {
+    onAnnotationCommentRequest: (info) => {
+        commentReqs.push(info);
+        if (!activeDraft) activeDraft = 'typed draft';
+    },
+    onAnnotationCommentDismiss: (info) => {
+        commentDismisses.push(info);
+        activeDraft = '';
+    },
+};
 let viewer = null;
 
 try {
@@ -435,14 +560,7 @@ try {
         documentTitle: 'Retorika',
         documentTypeLabel: 'Book',
         onAnnotationChange: (evt) => events.push(evt),
-        onAnnotationCommentRequest: (info) => {
-            commentReqs.push(info);
-            if (!activeDraft) activeDraft = 'typed draft';
-        },
-        onAnnotationCommentDismiss: (info) => {
-            commentDismisses.push(info);
-            activeDraft = '';
-        },
+        ...commentCallbacks,
     });
     viewer.onAnnotationEvent((evt) => events.push(evt));
     const wasmAttr = host.querySelector('.prks-pdf-viewer')?.getAttribute('data-wasm-url') || '';
@@ -451,6 +569,30 @@ try {
     assert('page count', viewer.getPageCount() >= 2, String(viewer.getPageCount()));
     await waitFor(() => painted(host), 20000, 'paint');
     assert('pages painted', painted(host));
+
+    const pages = host.querySelector('.prks-pdf-viewport');
+    assert(
+        'the scroll region has a name and takes the focus',
+        pages.getAttribute('role') === 'region' && pages.getAttribute('aria-label') === 'PDF pages' && pages.tabIndex === 0,
+    );
+    pages.focus({ focusVisible: true });
+    assert('the scroll region shows its focus', getComputedStyle(pages).outlineStyle === 'solid');
+    assert(
+        'the page position is text without a host that numbers pages',
+        host.querySelector('.prks-pdf-toolbar__page-position').tagName === 'SPAN',
+    );
+    const firstPage = host.querySelector('.prks-pdf-page');
+    assert(
+        'a page has a name',
+        firstPage.getAttribute('role') === 'group' && firstPage.getAttribute('aria-label') === 'Page 1',
+    );
+    const zoomLevel = host.querySelector('.prks-pdf-toolbar__zoom');
+    assert(
+        'the name of the zoom button starts with the text it shows',
+        zoomLevel.getAttribute('aria-label').startsWith(zoomLevel.textContent.trim())
+            && zoomLevel.title === 'Zoom level',
+        zoomLevel.outerHTML.slice(0, 200),
+    );
 
     const renderImage = await waitFor(
         () => host.querySelector('.prks-pdf-page img'),
@@ -496,16 +638,20 @@ try {
         await waitFor(() => viewer.getCurrentPage() === 2, 8000, 'restore page 2');
     }
 
-    const beforeZoom = document.querySelector('.prks-pdf-toolbar__zoom-pct')?.textContent
-        || document.querySelector('.prks-pdf-toolbar__zoom')?.textContent
-        || '';
+    const zoomPct = () => parseInt(host.querySelector('.prks-pdf-toolbar__zoom-pct').textContent, 10);
+    const pageWidth = () => host.querySelector('.prks-pdf-page').getBoundingClientRect().width;
+    const paneWidth = host.querySelector('.prks-pdf-viewport').clientWidth;
+    const fitsWidth = () => pageWidth() <= paneWidth && pageWidth() > paneWidth * 0.9;
+    assert('fit width is the first zoom', fitsWidth(), `${pageWidth()} in ${paneWidth}`);
+    const fitPct = zoomPct();
     viewer.zoomIn();
-    await sleep(300);
+    await waitFor(() => zoomPct() > fitPct, 4000, 'zoom in');
+    const zoomedPct = zoomPct();
     viewer.zoomOut();
-    await sleep(200);
+    await waitFor(() => zoomPct() < zoomedPct, 4000, 'zoom out');
     viewer.fitWidth();
-    await sleep(200);
-    assert('zoom controls ran', true, beforeZoom);
+    await waitFor(() => zoomPct() === fitPct, 4000, 'fit width');
+    assert('zoom controls', fitsWidth(), `${pageWidth()} in ${paneWidth}`);
 
     const zoomLevelBtn = host.querySelector('.prks-pdf-toolbar__zoom');
     if (zoomLevelBtn) {
@@ -526,11 +672,32 @@ try {
         const fitWidth = [...host.querySelectorAll('.prks-pdf-toolbar__menu [role="menuitem"]')]
             .find((b) => (b.textContent || '').trim() === 'Fit width');
         if (fitWidth) fitWidth.click();
-        await sleep(300);
-        assert('zoom menu fit width', true);
+        await waitFor(() => zoomPct() === fitPct, 4000, 'zoom menu fit width');
+        assert('zoom menu fit width', fitsWidth(), `${pageWidth()} in ${paneWidth}`);
+        zoomLevelBtn.click();
+        await sleep(50);
+        [...host.querySelectorAll('.prks-pdf-toolbar__menu [role="menuitem"]')]
+            .find((b) => (b.textContent || '').trim() === 'Fit page')?.click();
+        await waitFor(() => zoomPct() < fitPct, 4000, 'zoom menu fit page');
+        assert('zoom menu fit page', true);
+        viewer.fitWidth();
     } else {
         assert('zoom level button', false);
     }
+
+    const pagesPlace = () => {
+        const { top, left } = host.getBoundingClientRect();
+        const box = pages.getBoundingClientRect();
+        return [box.top - top, box.left - left, box.width, box.height].join();
+    };
+    const placeBefore = pagesPlace();
+    const outlineBtn = host.querySelector('.prks-pdf-toolbar [aria-label="Outline"]');
+    const outlineShown = () => !!host.querySelector('[data-prks-role="pdf-outline"]:not([hidden])');
+    outlineBtn.click();
+    await waitFor(outlineShown, 4000, 'outline open');
+    assert('the outline lies over the pages', pagesPlace() === placeBefore, `${pagesPlace()} was ${placeBefore}`);
+    host.querySelector('[data-prks-role="pdf-outline"] [aria-label="Close outline"]').click();
+    await waitFor(() => !outlineShown(), 4000, 'outline closed');
 
     const origHostWidth = host.style.width;
     host.style.width = '360px';
@@ -663,6 +830,8 @@ try {
         await sleep(400);
         assert('ctrl+wheel zooms', pct() !== zoomBefore, `${zoomBefore} -> ${pct()}`);
         assert('ctrl+wheel leaves no CSS scale transform', leftoverZoomScale(host) === false);
+        viewer.fitWidth();
+        await sleep(400);
     } else {
         assert('viewport for ctrl+wheel', false);
     }
@@ -696,14 +865,8 @@ try {
         src: LARGE,
         mode: 'work',
         assetBaseUrl: ASSET_BASE,
-        onAnnotationCommentRequest: (info) => {
-            commentReqs.push(info);
-            if (!activeDraft) activeDraft = 'typed draft';
-        },
-        onAnnotationCommentDismiss: (info) => {
-            commentDismisses.push(info);
-            activeDraft = '';
-        },
+        ...commentCallbacks,
+        onAnnotationDeleteRequest: () => {},
         onAnnotationSelect: (info) => {
             if (info && info.annotationId) selectedIds.push(info.annotationId);
         },
@@ -743,11 +906,23 @@ try {
     );
     await assertScrollAwayKeepsDraft(farViewer, hostFar, farId);
     await assertSelectOtherDismissesScrolledDraft(farViewer, hostFar, farId, otherId);
+    await assertLocksLimitTheActions(farViewer, hostFar);
     farViewer.destroy();
     hostFar.innerHTML = '';
 
-    const annA = await createViaToolbar(viewer, host, 'highlight', 70);
-    const annB = await createViaPopup(viewer, host, 'highlight', 95);
+    viewer.destroy();
+    viewer = await createPrksPdfViewer({
+        target: host,
+        src: LARGE,
+        mode: 'work',
+        assetBaseUrl: ASSET_BASE,
+        onAnnotationChange: (evt) => events.push(evt),
+        ...commentCallbacks,
+    });
+    await waitFor(() => painted(host), 20000, 'markup document paint');
+    const annA = await createViaToolbar(viewer, host, 'highlight', 127);
+    const annB = await createViaPopup(viewer, host, 'highlight', 153);
+    assert('no Passage button without a host that saves', popupLabels.join() === 'Highlight,Underline,Copy', popupLabels.join());
     assert('highlight committed', !!(annA && annA.id && annB && annB.id), JSON.stringify({
         a: annA && annA.id,
         b: annB && annB.id,
@@ -764,7 +939,7 @@ try {
         const commentsBefore = commentReqs.length;
         viewer.selectAnnotation(createdId);
         await waitFor(
-            () => host.querySelector('[data-prks-role="pdf-annotation-anchor"]'),
+            () => host.querySelector(`[data-prks-role="pdf-annotation-anchor"][data-prks-annotation-id="${createdId}"]`),
             4000,
             'annotation anchor',
         );
@@ -812,22 +987,26 @@ try {
         assert('selectAnnotation export', typeof viewer.selectAnnotation === 'function');
     }
 
+    const marks = () => viewer.getAnnotations().length;
+    const marksBefore = marks();
     viewer.undo();
-    await sleep(200);
+    await waitFor(() => marks() === marksBefore + 1, 4000, 'undo of the delete');
     viewer.redo();
-    await sleep(200);
-    assert('undo/redo ran', true);
+    await waitFor(() => marks() === marksBefore, 4000, 'redo of the delete');
+    assert('undo and redo', true);
     const jumpId = (annB && annB.id) || createdId;
     if (jumpId && viewer.getAnnotations().some((a) => a && a.id === jumpId)) {
+        viewer.goToPage(5);
+        await waitFor(() => viewer.getCurrentPage() === 5, 8000, 'page before the jump');
         viewer.jumpToAnnotation(jumpId, 0);
-        await sleep(200);
+        await waitFor(() => viewer.getCurrentPage() === 1, 8000, 'jump to the annotation');
         assert('jumpToAnnotation', true, jumpId);
     } else {
         assert('jumpToAnnotation', false, 'no remaining highlight');
     }
 
-    const annC = await createViaToolbar(viewer, host, 'underline', 120);
-    const annD = await createViaPopup(viewer, host, 'underline', 145);
+    const annC = await createViaToolbar(viewer, host, 'underline', 179);
+    const annD = await createViaPopup(viewer, host, 'underline', 205);
     assert('underline committed', !!(annC && annC.id && annD && annD.id), JSON.stringify({
         c: annC && annC.id,
         d: annD && annD.id,
@@ -838,6 +1017,9 @@ try {
         JSON.stringify({ c: markupFields(annC), d: markupFields(annD) }),
     );
     const unParity = markupFields(annD);
+    // Blend mode 1 is Multiply: the text stays readable under the color.
+    assert('highlight color', hiParity.color === '#ffcd45' && hiParity.blendMode === 1, JSON.stringify(hiParity));
+    assert('underline color', unParity.color === '#2563eb', JSON.stringify(unParity));
 
     await sleep(400);
     const copyWithAnn = await viewer.saveCopy();
@@ -930,6 +1112,10 @@ try {
     viewer = null;
     host.innerHTML = '';
     assert('destroy + recreate', !host.querySelector('.prks-pdf-viewer'));
+
+    await assertPassageControls(createPrksPdfViewer, host);
+    host.innerHTML = '';
+    await assertFailedOpenLeavesNothing(createPrksPdfViewer, host);
 
     const hostLarge = document.getElementById('host-large');
     const largeViewer = await createPrksPdfViewer({

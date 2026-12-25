@@ -13,6 +13,5 @@ export function prksAnnotationActions(input: {
     return {
         deletable: isPrksMarkup && !input.structurallyLocked,
         commentable: isPrksMarkup && !input.contentLocked,
-        editable: isPrksMarkup && !input.structurallyLocked && !input.contentLocked,
     };
 }

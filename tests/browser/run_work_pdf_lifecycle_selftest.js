@@ -1221,13 +1221,15 @@ function annotationQuoteHarness(options) {
         key: window.prksPassageRefusalKey, alert: global.prksAlertDialog,
     };
     const created = [];
+    const named = [];
     const alerts = [];
     const reads = [];
     const read = function (text) { reads.splice(0).forEach(function (resolve) { resolve(text); }); };
     let annotations = [{ id: 'ann-q', pageIndex: 0, raw: {} }];
     window.prksPassageRectsOfAnnotation = function () { return [{ x: 1, y: 1, width: 2, height: 2 }]; };
     window.prksPassageQuotableAnnotation = function () { return opts.quotable !== false; };
-    window.prksPassageCaptureFromSelection = function (_work, _source, selection) {
+    window.prksPassageCaptureFromSelection = function (_work, _source, selection, annotationId) {
+        named.push(annotationId);
         return selection.text.length ? { passage_id: 'PS-' + (created.length + 1), asset_id: 'AS-q' } : null;
     };
     window.prksPassageRefusalKey = function (err, fallback) { return fallback; };
@@ -1250,7 +1252,7 @@ function annotationQuoteHarness(options) {
         isCurrent: function () { return true; }, getResource: function () { return pdf; },
     };
     return {
-        created: created, alerts: alerts, read: read, pdf: pdf, owner: owner,
+        created: created, named: named, alerts: alerts, read: read, pdf: pdf, owner: owner,
         ticket: { generation: 1, annId: 'ann-q', epoch: 1 },
         removeAnnotation: function () { annotations = []; },
         restore: function () {
@@ -1272,6 +1274,7 @@ async function scenarioARepeatedAnnotationQuoteSavesOnePassage() {
     assertEq('the first activation saves the Passage', await answered(first), true);
     assertEq('an activation while it runs is refused', await answered(second), false);
     assertEq('one Passage is queued', h.created.join(), 'PS-1');
+    assertEq('the Passage names its annotation', h.named.join(), 'ann-q');
     const again = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
     h.read(['words']);
     assertEq('a later activation saves again', await answered(again), true);
@@ -1337,6 +1340,88 @@ async function scenarioACorrectionBelongsToTheCaptureThatStartedIt() {
     assertEq('a capture whose correction changed corrects nothing', captures[1] && captures[1].corrects_passage_id, undefined);
     assertEq('the new correction stays', moved.pdf.passageCorrection, other);
     moved.restore();
+}
+
+async function scenarioACaptureOutsideTheReaderThatStartedItIsRefused() {
+    const h = annotationQuoteHarness();
+    const select = function () { return prksPdfPassageCaptureRequest(h.owner, { id: 'work-q' }, h.pdf, 1)()({ text: 'words' }); };
+    h.pdf.mode = 'preview';
+    assertEq('a read-only reader saves no selection', await answered(select()), false);
+    assertEq('a read-only reader quotes no annotation', await answered(window.savePdfAnnotationAsPassage(h.owner, h.ticket)), false);
+    h.pdf.mode = 'work';
+    h.owner.isCurrent = function (generation) { return generation === 2; };
+    assertEq('a reader left for another page saves no selection', await answered(select()), false);
+    assertEq('no Passage is queued', h.created.length, 0);
+    assertEq('nobody is alerted', h.alerts.length, 0);
+    h.restore();
+}
+
+async function scenarioAQuoteEndsWhenItsReaderChanges() {
+    const changes = {
+        'another viewer': function (h) { h.pdf.viewer = Object.assign({}, h.pdf.viewer); },
+        'another page': function (h) { h.owner.isCurrent = function (generation) { return generation === 2; }; },
+    };
+    for (const name of Object.keys(changes)) {
+        const h = annotationQuoteHarness();
+        const answer = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
+        changes[name](h);
+        h.read(['words']);
+        assertEq(name + ' ends the quote', await answered(answer), false);
+        assertEq(name + ' queues no Passage', h.created.length, 0);
+        h.restore();
+    }
+}
+
+async function scenarioARegionBelongsToTheReaderThatWasAsked() {
+    const savedTabs = global.prksGetTabContext;
+    const savedPrompt = global.prksPromptTextDialog;
+    const h = annotationQuoteHarness();
+    h.pdf.viewerFilePath = '/api/assets/AS-q/content';
+    let prompts = 0;
+    let picks = 0;
+    let onPick = function () {};
+    let onPrompt = function () {};
+    h.pdf.viewer.pickPassageRegion = function () {
+        picks += 1;
+        onPick();
+        return Promise.resolve({ pageIndex: 0, rect: [1, 2, 3, 4] });
+    };
+    global.prksGetTabContext = function () { return h.owner; };
+    global.prksPromptTextDialog = function () { prompts += 1; onPrompt(); return Promise.resolve('typed words'); };
+    h.owner.isCurrent = function (generation) { return generation === 1; };
+    const readers = [['another page', 2, 'work-q', 'AS-q'], ['another Work', 1, 'work-z', 'AS-q'], ['another file', 1, 'work-q', 'AS-z'], ['no file', 1, 'work-q', '']];
+    for (const [name, generation, workId, assetId] of readers) {
+        assertEq('no region for ' + name, await answered(window.prksBeginPdfPassageRegion('tab-q', generation, workId, assetId)), 'unavailable');
+        assertEq('no correction for ' + name, window.prksSetPdfPassageCorrection('tab-q', generation, workId, assetId, 'PS-a'), false);
+    }
+    assertEq('the reader starts no pick', picks, 0);
+    assertEq('the reader holds no correction', h.pdf.passageCorrection, undefined);
+
+    const begin = function () { return answered(window.prksBeginPdfPassageRegion('tab-q', 1, 'work-q', 'AS-q')); };
+    const leave = function () { h.owner.suspended = true; };
+    onPick = leave;
+    assertEq('a reader left during the pick', await begin(), 'unavailable');
+    assertEq('it asks for no text', prompts, 0);
+    h.owner.suspended = false;
+    onPick = function () {};
+    onPrompt = leave;
+    assertEq('a reader left during the typing', await begin(), 'unavailable');
+    assertEq('it asked once', prompts, 1);
+    assertEq('no Passage is queued', h.created.length, 0);
+    h.restore();
+    global.prksGetTabContext = savedTabs;
+    global.prksPromptTextDialog = savedPrompt;
+}
+
+async function scenarioACorrectionIsForItsOwnFile() {
+    const captures = [];
+    const h = annotationQuoteHarness({ create: function (capture) { captures.push(capture); return Promise.resolve(); } });
+    const chosen = { passageId: 'PS-old', assetId: 'AS-other' };
+    h.pdf.passageCorrection = chosen;
+    await answered(prksPdfPassageCaptureRequest(h.owner, { id: 'work-q' }, h.pdf, 1)()({ text: 'words' }));
+    assertEq('a capture of another file corrects nothing', captures[0].corrects_passage_id, undefined);
+    assertEq('the correction still waits', h.pdf.passageCorrection, chosen);
+    h.restore();
 }
 
 async function scenarioASelectionKeepsTheCorrectionHeldWhenItStarted() {
@@ -1743,6 +1828,10 @@ async function main() {
     await scenarioACorrectionBelongsToTheCaptureThatStartedIt();
     await scenarioALocallyRefusedCorrectionStaysForTheRetry();
     await scenarioASelectionKeepsTheCorrectionHeldWhenItStarted();
+    await scenarioACaptureOutsideTheReaderThatStartedItIsRefused();
+    await scenarioAQuoteEndsWhenItsReaderChanges();
+    await scenarioARegionBelongsToTheReaderThatWasAsked();
+    await scenarioACorrectionIsForItsOwnFile();
     await scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection();
     await scenarioATranscribedRegionKeepsTheCorrectionHeldWhenItStarted();
     await scenarioParkingEndsTheRegionPickOfItsReader();

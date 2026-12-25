@@ -305,6 +305,7 @@
 
 @container (max-width: 640px) {
     .prks-pdf-toolbar {
+        flex-wrap: wrap;
         gap: 2px;
         padding: 3px 6px;
     }
@@ -351,6 +352,10 @@
 }
 
 @container (max-width: 520px) {
+    .prks-pdf-toolbar__sep {
+        display: none;
+    }
+
     .prks-pdf-toolbar__type {
         display: none;
     }

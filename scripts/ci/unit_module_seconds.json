@@ -197,8 +197,6 @@
  "test_pdf_linearize_durability": 0.1,
  "test_pdf_text_bounded": 3.6,
  "test_pdf_viewer_integration": 0.2,
- "test_pdf_viewer_outline": 0.1,
- "test_pdf_viewer_page_labels": 0.1,
  "test_performance_registry": 0.1,
  "test_person_image_fetch": 0.7,
  "test_person_portrait_encode": 0.1,

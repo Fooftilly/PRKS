@@ -1316,6 +1316,12 @@ class AffectedMappingTests(unittest.TestCase):
         )
         self.assertTrue(policy.ci_pointer_capture("full"))
 
+    def test_a_viewer_change_runs_the_viewer_fixture_page(self):
+        for path in ("tools/pdf-viewer/src/styles.css", "tests/browser/pdf_viewer.html"):
+            with self.subTest(path):
+                plan = policy.plan_ci_e2e([path])
+                self.assertEqual((plan["mode"], plan["pointer_capture"]), ("affected", True))
+
     def test_ci_matrix_include_rows(self):
         self.assertEqual(policy.ci_matrix_include(0, 1), [])
         self.assertEqual(

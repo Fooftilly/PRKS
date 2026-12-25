@@ -101,6 +101,7 @@ CI_POINTER_FEATURES = frozenset(
         "tiling",
         "workspace-drag",
         "pdf-annotations",
+        "pdf-viewer",
     }
 )
 
@@ -640,6 +641,7 @@ AFFECTED_RULES = (
         "name": "pdf-viewer",
         "paths": (
             "tools/pdf-viewer/**",
+            "tests/browser/pdf_viewer.html",
             "tests/browser/assets/outline.pdf",
             "frontend-app/src/features/page-labels/**",
             "frontend-app/src/api/page-labels.ts",
