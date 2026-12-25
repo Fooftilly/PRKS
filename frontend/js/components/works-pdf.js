@@ -1317,36 +1317,10 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             (String(newPath).includes('?') ? '&' : '?') +
             'prksv=' +
             Date.now();
-        const author = typeof getPrksAnnotationAuthor === 'function' ? getPrksAnnotationAuthor() : 'You';
-        const typeMeta = typeof prksDocTypeMeta === 'function' ? prksDocTypeMeta(work.doc_type) : null;
-        const popupViewer = { current: null };
-        const popupCallbacks = prksPdfAnnotationPopupCallbacks(ctx, runtime, ctx && typeof ctx.generation === 'number' ? ctx.generation : 0, popupViewer);
-        const created = await createPrksPdfViewer({
-            target,
-            src,
-            mode: desiredMode,
-            annotationAuthor: author,
-            ownerTabId: ctx && ctx.tabId != null ? String(ctx.tabId) : '',
-            ownerGeneration: ctx && typeof ctx.generation === 'number' ? ctx.generation : '',
-            documentTitle: work.title || 'Document',
-            documentTypeLabel: typeMeta && typeMeta.label ? typeMeta.label : '',
-            documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
-            documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
-            toolbarLabels: prksPdfToolbarLabels(),
-            initialPage: initialPage,
-            onPageChange: (info) => runtime.lastPage && runtime.lastPage.onPageChange(info),
-            onAnnotationCommentRequest: popupCallbacks.onAnnotationCommentRequest,
-            onAnnotationCommentDismiss: popupCallbacks.onAnnotationCommentDismiss,
-            onAnnotationDeleteRequest: popupCallbacks.onAnnotationDeleteRequest,
-            onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
-            onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, ctx.generation),
-            passageCaptureLabel: prksI18n.t('passages.capture.action'),
-            passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
-            onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, ctx.generation),
-            passageProjectLabel: prksI18n.t('passages.capture.toProject'),
-            onError: (err) => console.error('PDF viewer failed', err),
-        });
-        popupViewer.current = created;
+        const generation = ctx && typeof ctx.generation === 'number' ? ctx.generation : 0;
+        const { options, owner } = prksPdfViewerOptions(ctx, work, runtime, generation);
+        const created = await createPrksPdfViewer({ ...options, target, src, mode: desiredMode, initialPage });
+        owner.viewer = created;
         return created;
     }
 
@@ -1387,6 +1361,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         },
         showDocument(next, newPath) {
             prksShowPdfPageLabels(runtime);
+            prksSyncAnnotationDrawer(ctx);
             if (typeof window.prksPassageSourceChanged === 'function') {
                 window.prksPassageSourceChanged(String(workId), prksPdfAssetId(newPath));
             }
@@ -2186,12 +2161,9 @@ function prksAttachPdfSearch(ctx, runtime, viewer, generation) {
  * Selection and comment requests stay on this viewer instance. The popup
  * session lives on the runtime; these callbacks do not create a viewer.
  */
-function prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, viewerRef) {
-    function liveViewer() {
-        return viewerRef && viewerRef.current ? viewerRef.current : null;
-    }
+function prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, owner) {
     function stillThisViewer() {
-        const viewer = liveViewer();
+        const viewer = owner.viewer;
         if (!viewer || !runtime || runtime._destroyed) return false;
         if (runtime.viewer !== viewer) return false;
         if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return false;
@@ -2209,7 +2181,7 @@ function prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, viewerRef) {
         },
         onAnnotationCommentDismiss: function (info) {
             if (!info || !info.annotationId) return;
-            const viewer = liveViewer();
+            const viewer = owner.viewer;
             if (runtime && runtime.viewer && viewer && runtime.viewer !== viewer) return;
             if (typeof window.closePdfAnnotationEditor === 'function') {
                 window.closePdfAnnotationEditor(ctx, { annId: info.annotationId, reason: 'viewer' });
@@ -2681,6 +2653,42 @@ function prksPdfPageLabelsRequest(work, runtime) {
     };
 }
 
+/**
+ * What each viewer of a Work PDF gets, the first one and a replacement. The
+ * caller stores the created viewer in `owner.viewer`: a callback of a viewer
+ * that the page has replaced does nothing.
+ */
+function prksPdfViewerOptions(ctx, work, runtime, generation) {
+    const owner = { viewer: null };
+    const typeMeta = typeof prksDocTypeMeta === 'function' ? prksDocTypeMeta(work.doc_type) : null;
+    const options = {
+        annotationAuthor: typeof getPrksAnnotationAuthor === 'function' ? getPrksAnnotationAuthor() : 'You',
+        ownerTabId: ctx && ctx.tabId != null ? String(ctx.tabId) : '',
+        ownerGeneration: generation,
+        documentTitle: work.title || 'Document',
+        documentTypeLabel: typeMeta && typeMeta.label ? typeMeta.label : '',
+        documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
+        documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
+        toolbarLabels: prksPdfToolbarLabels(),
+        onPageChange: (info) => runtime.lastPage && runtime.lastPage.onPageChange(info),
+        ...prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, owner),
+        onAnnotationDrawerToggle: function () {
+            if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
+            if (!runtime || runtime._destroyed) return;
+            if (runtime.viewer && runtime.viewer !== owner.viewer) return;
+            prksToggleAnnotationDrawer(ctx);
+        },
+        onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
+        onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
+        passageCaptureLabel: prksI18n.t('passages.capture.action'),
+        passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
+        onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, generation),
+        passageProjectLabel: prksI18n.t('passages.capture.toProject'),
+        onError: (err) => console.error('PDF viewer failed', err),
+    };
+    return { options, owner };
+}
+
 /** Builds + awaits one viewer instance for a Work PDF; installs annotation persistence only in 'work' mode. */
 async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, mode) {
     const generation = ctx.generation;
@@ -2692,42 +2700,9 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
         (String(work.file_path || '').includes('?') ? '&' : '?') +
         'prksv=' +
         Date.now();
-    const author = typeof getPrksAnnotationAuthor === 'function' ? getPrksAnnotationAuthor() : 'You';
-    const typeMeta = typeof prksDocTypeMeta === 'function' ? prksDocTypeMeta(work.doc_type) : null;
-    const popupViewer = { current: null };
-    const popupCallbacks = prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, popupViewer);
-    const viewer = await createPrksPdfViewer({
-        target: targetNode,
-        src,
-        mode: mode,
-        annotationAuthor: author,
-        ownerTabId: ctx && ctx.tabId != null ? String(ctx.tabId) : '',
-        ownerGeneration: generation,
-        documentTitle: work.title || 'Document',
-        documentTypeLabel: typeMeta && typeMeta.label ? typeMeta.label : '',
-        documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
-        documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
-        toolbarLabels: prksPdfToolbarLabels(),
-        initialPage: initialPage,
-        onPageChange: (info) => runtime.lastPage && runtime.lastPage.onPageChange(info),
-        onAnnotationCommentRequest: popupCallbacks.onAnnotationCommentRequest,
-        onAnnotationCommentDismiss: popupCallbacks.onAnnotationCommentDismiss,
-        onAnnotationDeleteRequest: popupCallbacks.onAnnotationDeleteRequest,
-        onAnnotationDrawerToggle: function () {
-            if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
-            if (!runtime || runtime._destroyed) return;
-            if (runtime.viewer && runtime.viewer !== viewer) return;
-            prksToggleAnnotationDrawer(ctx);
-        },
-        onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
-        onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
-        passageCaptureLabel: prksI18n.t('passages.capture.action'),
-        passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
-        onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, generation),
-        passageProjectLabel: prksI18n.t('passages.capture.toProject'),
-        onError: (err) => console.error('PDF viewer failed', err),
-    });
-    popupViewer.current = viewer;
+    const { options, owner } = prksPdfViewerOptions(ctx, work, runtime, generation);
+    const viewer = await createPrksPdfViewer({ ...options, target: targetNode, src, mode, initialPage });
+    owner.viewer = viewer;
     if (stale() || (ctx.getResource ? ctx.getResource('pdf') !== runtime : false)) {
         if (viewer && typeof viewer.destroy === 'function') {
             try { viewer.destroy(); } catch (_e) {}
@@ -2742,15 +2717,6 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     prksWatchPdfPageLabels(ctx, work, runtime);
     prksReadPdfPassageSource(work.file_path, runtime);
     prksWatchPdfPassageMarkers(runtime, work.file_path);
-    if (
-        runtime.annotationDrawer &&
-        runtime.annotationDrawer.open &&
-        typeof viewer.setAnnotationDrawerOpen === 'function'
-    ) {
-        try {
-            viewer.setAnnotationDrawerOpen(true);
-        } catch (_eDrawer) {}
-    }
     runtime.viewerSetupToken = (runtime.viewerSetupToken || 0) + 1;
     const setupToken = runtime.viewerSetupToken;
     prksSyncAnnotationDrawer(ctx);

@@ -127,7 +127,6 @@
  "test_frontend_work_open_sync": 0.1,
  "test_frontend_work_pdf_annotation_drawer": 0.1,
  "test_frontend_work_pdf_annotation_popup": 0.1,
- "test_frontend_work_pdf_boundary": 0.1,
  "test_frontend_work_pdf_lifecycle": 0.1,
  "test_frontend_work_pdf_search": 0.2,
  "test_frontend_work_role_domain_coherence": 0.1,

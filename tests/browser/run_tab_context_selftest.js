@@ -110,6 +110,9 @@ prksDestroyTabContext('warm-2');
 assertEq('closing parked warm PDF destroys once', warmDisposeCounts[2], 1);
 prksDestroyAllTabContexts();
 assertEq('warm cache empty after teardown', prksTabContextDebugSnapshot().warmParkedCount, 0);
+const plain = prksMountTabContext('warm-plain', makeHost());
+assert('a page without a PDF is not parked warm', !prksWarmParkTabContext('warm-plain', warmParking) && !plain.suspended);
+prksDestroyAllTabContexts();
 
 const iteratorParking = makeHost();
 const iteratorA = prksEnsureTabContext('iterator-a');

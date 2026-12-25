@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
+import { h, render } from 'vue'
 import WorkPdfAnnotationPopup from './WorkPdfAnnotationPopup.vue'
 
 const state = {
@@ -49,6 +50,42 @@ describe('annotation popup anchor', () => {
     expect(popup.style.left).not.toBe('')
     expect(popup.style.top).not.toBe('')
     wrapper.unmount()
+  })
+
+  it('moves when the annotation list takes a part of the reader', async () => {
+    const rect = (left: number, width: number) => () => new DOMRect(left, 0, width, 40)
+    const pane = document.createElement('div')
+    const host = document.createElement('div')
+    const anchor = document.createElement('div')
+    pane.append(anchor, host)
+    document.body.appendChild(pane)
+    panes.push(pane)
+    const root = document.documentElement
+    Object.defineProperties(root, { clientWidth: { value: 1000, configurable: true }, clientHeight: { value: 800, configurable: true } })
+    let free = 1000
+    host.getBoundingClientRect = () => new DOMRect(0, 0, free, 800)
+    Object.defineProperty(host, 'clientWidth', { get: () => free })
+    Object.defineProperty(host, 'clientHeight', { value: 800 })
+    anchor.getBoundingClientRect = rect(800, 100)
+    render(h(WorkPdfAnnotationPopup, {
+      state, tabId: 'tab-a', anchor: () => anchor, boundary: () => pane,
+      onSave: () => {}, onClose: () => {}, onDelete: () => {},
+    }), host)
+    const popup = host.firstElementChild as HTMLElement
+    Object.defineProperty(popup, 'offsetWidth', { value: 320 })
+    popup.getBoundingClientRect = rect(0, 320)
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+    await flushPromises()
+    await settle()
+    const alone = parseFloat(popup.style.left)
+    free = 650
+    pane.appendChild(document.createElement('aside'))
+    await flushPromises()
+    await settle()
+    expect([alone, parseFloat(popup.style.left)]).toEqual([1000 - 320 - 8, 650 - 320 - 8])
+    render(null, host)
+    Reflect.deleteProperty(root, 'clientWidth')
+    Reflect.deleteProperty(root, 'clientHeight')
   })
 
   it('binds when the same anchor node changes annotation id in place', async () => {

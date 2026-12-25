@@ -426,6 +426,10 @@ async function assertLocksLimitTheActions(viewerRef, root) {
         let got = deleteButton() ? 'delete' : 'nothing';
         if (asked && anchorOf(id)) got = asked.deletable ? 'comment, can delete' : 'comment';
         assert('actions of ' + name, got === want, got);
+        const asks = commentReqs.length;
+        viewerRef.selectAnnotation(id);
+        await sleep(100);
+        assert(name + ' stays selected without another request', commentReqs.length === asks);
         viewerRef.deselectAnnotation();
         await waitFor(() => !anchorOf(id) && !deleteButton(), 4000, name + ' deselected');
     }

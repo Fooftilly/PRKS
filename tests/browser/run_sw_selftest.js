@@ -704,6 +704,8 @@ async function run() {
         assert('authoritative install during in-flight GET commits', installed === true);
         releaseFetch();
         await pending;
+        // The answer goes to the page before its write is queued.
+        await new Promise(setImmediate);
         await sw.settleWholeFilePdfWrites(pathname, PDF_CACHE);
         const cached = Buffer.from(await (await pdfCache.match(pathname)).arrayBuffer());
         assert(

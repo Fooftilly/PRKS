@@ -261,7 +261,7 @@ describe('mountWorkDetail', () => {
     await mountWorkDetail(
       ctx,
       host(),
-      { id: 'v1', title: 'Talk', author_text: 'Ana Lee', source_url: 'https://evil.example/old' },
+      { id: 'v1', title: 'Talk', author_text: 'Ana Lee', file_path: '/files/talk.mp4', source_url: 'https://evil.example/old' },
       { generation: 1, workId: 'v1' },
       async (url) => {
         order.push(url)
