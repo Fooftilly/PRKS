@@ -3,6 +3,7 @@
  * The check reads through the offline runtime, so that 404 also drops the
  * cached record under the runtime's absence rules. Real api.js probe, real
  * offline runtime and store. */
+require('./lib/virtual_time.js').installVirtualTime();
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');

@@ -20,7 +20,7 @@ from backend.domain.research import position_rules as rules
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.research import positions
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 
 def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
@@ -53,5 +53,5 @@ def apply_delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
 
 
 CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create)
-FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field)
-DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete)
+FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field, refusals=STALE)
+DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete, refusals=frozenset({"POSITION_IN_USE"}))

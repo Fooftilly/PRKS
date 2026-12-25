@@ -90,6 +90,8 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
 
         page.evaluate(
             """() => {
+                window.__pageEnters = 0;
+                window.prksPlayPageEnterAnimation = () => { window.__pageEnters += 1; };
                 const ctx = prksGetMainTabContext();
                 return prksRenderTabRoute(ctx, '#/concepts', {
                     leaveApproved: true,
@@ -117,6 +119,7 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
             page.locator(".prks-tile--main [data-prks-concepts-index-view]").count(),
             1,
         )
+        self.assertEqual(page.evaluate("window.__pageEnters"), 0, "a refresh in place is not a new page")
 
         page.evaluate("() => prksNavigate('#/progress?status=Not%20Started')")
         page.wait_for_function("() => location.hash.indexOf('#/progress') === 0")
@@ -128,6 +131,7 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
             page.locator(".prks-tile--main [data-prks-concepts-index-view]").count(),
             0,
         )
+        page.wait_for_function("() => window.__pageEnters === 1")
 
     def _seed_stale_provenance_banner(self, page):
         seeded = page.evaluate(
@@ -224,3 +228,11 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(state["detail"])
         self.assertTrue(state["unavailable"])
         self.assertEqual(state["banners"], 0)
+
+        # The index without a cached copy is unavailable too.
+        self._seed_stale_provenance_banner(page)
+        page.evaluate("async () => { await prksOfflineMarkConceptsChanged(); prksNavigate('#/concepts'); }")
+        page.wait_for_selector(
+            '.prks-tile--main [data-prks-concepts-index-view] [data-prks-role="offline-unavailable"]', timeout=20000)
+        state = self._retained_banner_state(page)
+        self.assertEqual((state["marker"], state["banners"]), ("concepts-host", 0))

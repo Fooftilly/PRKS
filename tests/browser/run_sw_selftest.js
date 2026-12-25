@@ -9,6 +9,7 @@
  * are real, not hand-waved.
  */
 
+require('./lib/virtual_time.js').installVirtualTime();
 const path = require('path');
 const rootDir = path.resolve(__dirname, '../..');
 const sw = require(path.join(rootDir, 'frontend/sw.source.js'));

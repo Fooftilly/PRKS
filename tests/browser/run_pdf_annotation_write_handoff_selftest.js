@@ -18,6 +18,7 @@
  * Drives the real wait helpers from pdf-managed-write.js.
  */
 
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 
 let checks = 0;

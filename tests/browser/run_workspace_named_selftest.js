@@ -2,6 +2,7 @@
 /* Named workspaces across pages of one browser profile: deterministic regressions on the shared memory backend. */
 'use strict';
 
+require('./lib/virtual_time.js').installVirtualTime();
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');
@@ -65,6 +66,7 @@ function profile() {
             bus: w.bus,
             scope: options && Object.prototype.hasOwnProperty.call(options, 'scope') ? options.scope : undefined,
             scopeAt: options && options.scopeAt,
+            scopeTrusted: options && options.scopeTrusted,
             snapshot: (ctx) => ctx.live,
             now: w.now || undefined,
             trace: (ctx, event) => w.changes.push(Object.assign({ ctx: ctx }, event)),
@@ -1188,6 +1190,49 @@ async function scopes() {
         assertEq('without another reload', reloads, 1);
     }
     {
+        // A shared device: the copy is not trusted, so only a tab whose session read confirmed the account restores it.
+        const w = profile();
+        const A = await w.open('a0');
+        await edit(A, 'a1');
+        const tab = tabStorage();
+        let reloads = 0;
+        async function openShared(key, storage) {
+            const read = sessionRead();
+            const page = await w.open(null, { pending: true, scopeTrusted: false, globals: { prksBrowserScope: read.scope, sessionStorage: storage || tab, prksWorkspaceReloadForTest: () => { reloads += 1; } } });
+            const restored = page.restored;
+            read.answer(key);
+            await env.settle();
+            return { page: page, restored: restored };
+        }
+        const away = await openShared(null);
+        assertEq('a shared device restores no layout in a new tab before its session read', away.restored, null);
+        assertEq('and an offline start there does not reload', reloads, 0);
+        await away.page.prksFlushWorkspacePersistence();
+        assertEq('or touch the saved layout', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+        await openShared(env.SCOPE);
+        assertEq('once its session read confirms the account, a saved layout reloads to restore it', reloads, 1);
+        const back = await openShared(env.SCOPE);
+        assertEq('the reload in that tab restores it', back.restored && back.restored.tabs[0].title, 'a1');
+        assertEq('without another reload', reloads, 1);
+        const later = await openShared(null);
+        assertEq('a later start in that tab restores it before its read', later.restored && later.restored.tabs[0].title, 'a1');
+        assertEq('and leaves it when nobody is signed in', reloads, 2);
+        assertEq('which forgets that the tab confirmed the account', tab.getItem('prks.workspace.shownScope.v1'), null);
+        const refused = { getItem: () => null, setItem: () => { throw new Error('denied'); }, removeItem: () => {} };
+        const unnoted = await openShared(env.SCOPE, refused);
+        assertEq('a tab that cannot note the account does not reload, since the reload could not restore it', reloads, 2);
+        unnoted.page.live = layout('default');
+        unnoted.page.prksScheduleWorkspacePersistence(unnoted.page.live);
+        await unnoted.page.prksFlushWorkspacePersistence();
+        assertEq('and its default layout never replaces the saved one', JSON.parse(w.storage.getItem(AUTOSAVE)).tabs[0].title, 'a1');
+        const noLeft = tabStorage();
+        noLeft.setItem('prks.workspace.shownScope.v1', JSON.stringify({ key: env.SCOPE }));
+        const setNote = noLeft.setItem;
+        noLeft.setItem = (k, v) => { if (k === 'prks.workspace.leftScope.v1') throw new Error('denied'); setNote(k, v); };
+        await openShared(null, noLeft);
+        assertEq('a tab that cannot note the account it left still forgets that it confirmed it', noLeft.getItem('prks.workspace.shownScope.v1'), null);
+    }
+    {
         // The copy was cleared (one failed session read); the next read confirms the account after the start.
         const w = profile();
         const A = await w.open('a0');
@@ -1306,6 +1351,33 @@ async function scopes() {
                 keys: ['prks.workspace.v1:' + env.SCOPE, 'prks.workspace.active.v1:' + env.SCOPE],
                 prefixes: ['prks.workspace.unsaved.v1:' + env.SCOPE + ':'],
             }));
+        assertEq('the names a session end keeps are the database and the unsaved changes, not the autosave',
+            JSON.stringify(page.prksWorkspaceSavedNames(env.SCOPE)), JSON.stringify({
+                databases: ['prks-workspaces-v1:' + env.SCOPE],
+                keys: [],
+                prefixes: ['prks.workspace.unsaved.v1:' + env.SCOPE + ':'],
+            }));
+    }
+    {
+        const w = profile();
+        const read = sessionRead();
+        const A = await w.open('a0', { pending: true, globals: { prksBrowserScope: read.scope } });
+        read.answer(env.SCOPE);
+        await env.settle();
+        await A.prksWorkspacePersistenceReady();
+        assertEq('a scope without named workspaces lists no saved id', JSON.stringify(await A.prksSavedWorkspaceIds()), '[]');
+        await edit(A, 'a1');
+        const id = await saved(A, 'Thesis', 'a1');
+        const marks = await A.prksSavedWorkspaceIds();
+        assert('the saved marks name each named workspace', marks.length === 1 && marks[0].includes(id));
+        A.live = layout('a2');
+        assert('the workspace is updated', (await A.prksSaveNamedWorkspace('', A.live, { id: id })).ok);
+        const updated = await A.prksSavedWorkspaceIds();
+        assert('an Update keeps the id and changes the mark', updated.length === 1 && updated[0] !== marks[0]);
+        assert('the workspace is renamed', (await A.prksRenameNamedWorkspace(id, 'Thesis 2')).ok);
+        assert('a rename changes the mark', (await A.prksSavedWorkspaceIds())[0] !== updated[0]);
+        read.retire();
+        assertEq('a retired scope cannot read them', await A.prksSavedWorkspaceIds(), null);
     }
     // The scope retires while an operation waits on its transaction: nothing after it reads or writes.
     async function retiringPage() {

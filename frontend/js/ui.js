@@ -2136,15 +2136,6 @@ function renderRouteContextSidebar(mode) {
         </div>`;
 }
 
-function getActiveRightPanelTab() {
-    const focusedCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-    if (focusedCtx && focusedCtx.ui && focusedCtx.ui.rightPanelTab) {
-        return focusedCtx.ui.rightPanelTab;
-    }
-    const active = document.querySelector('#right-panel .tab-btn.active');
-    return (active && active.getAttribute('data-target')) || 'details';
-}
-
 function prksOwnerTabIsFocused(ctx) {
     if (typeof prksTabContextIsFocused === 'function') return prksTabContextIsFocused(ctx);
     if (!ctx) return false;
@@ -5282,51 +5273,6 @@ async function prksRemoveWorkRoleLink(btn) {
     }
 }
 
-async function prksRefreshUiAfterWorkRoleRemoved(workId, ownerCtx, coherenceToken) {
-    const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
-    const route = ctx && (ctx.lastResolvedRoute || ctx.route);
-    const wIdStr = String(workId);
-    const _cwBefore = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
-    if (
-        route &&
-        route.name === 'work' &&
-        route.params &&
-        String(route.params.workId) === wIdStr &&
-        _cwBefore &&
-        String(_cwBefore.id) === wIdStr
-    ) {
-        if (typeof fetchWorkDetails === 'function') {
-            const _refreshedW = await fetchWorkDetails(wIdStr, { coherenceToken });
-            if (typeof prksApplyOwnedWorkEntity !== 'function' || !prksApplyOwnedWorkEntity(ctx, workId, _refreshedW)) {
-                return;
-            }
-            prksReplaceFocusedWorkDetailsPanel(ctx, _refreshedW);
-        }
-        return;
-    }
-    if (route && route.name === 'person') {
-        const personId = route.params && route.params.personId ? route.params.personId : '';
-        const expectedPerson = ctx && ctx.getEntity ? ctx.getEntity('person') : null;
-        if (personId && typeof fetchPersonDetails === 'function') {
-            try {
-                const person = await fetchPersonDetails(personId);
-                if (!ctx || ctx.destroyed || !ctx.mounted || !ctx.root) return;
-                const routeAfter = ctx.lastResolvedRoute || ctx.route;
-                if (!routeAfter || routeAfter.name !== 'person') return;
-                if (!routeAfter.params || String(routeAfter.params.personId) !== String(personId)) return;
-                const livePerson = ctx.getEntity ? ctx.getEntity('person') : null;
-                if (!livePerson || String(livePerson.id) !== String(personId)) return;
-                if (expectedPerson && String(expectedPerson.id) !== String(personId)) return;
-                if (person && typeof renderPersonDetails === 'function' && prksOwnerTabIsFocused(ctx)) {
-                    renderPersonDetails(ctx, person, ctx.root);
-                }
-            } catch (e) {
-                console.error(e);
-            }
-        }
-    }
-}
-
 /** A compact action shows only its icon; others keep a visible label. */
 function prksWorkSectionAction(mode, icon, label, focusTarget, compact) {
     const name = escapeHtml(label);
@@ -5657,7 +5603,7 @@ function renderFolderDetailsPanel(folder) {
             <div class="tag-add-shell combobox-container prks-panel-tag-picker">
                 <div class="tag-add-shell__field">
                     ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="folder-tag-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
+                    <input type="text" id="folder-tag-search" disabled class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
                     <button type="button" class="tag-add-shell__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}" title="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                 </div>
                 <div id="folder-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>

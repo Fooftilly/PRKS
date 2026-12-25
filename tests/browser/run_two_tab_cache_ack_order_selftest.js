@@ -1,6 +1,7 @@
 'use strict';
 /* #1658: two tabs share one cache. A write from an earlier read never
  * replaces what another tab stored from a later read. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

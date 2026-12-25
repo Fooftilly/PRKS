@@ -3,6 +3,7 @@
  * tabs on a LAN origin. A new tab never takes a claim whose sender is alive;
  * a dead sender's claim is recovered under its original op_id once its lease
  * lapses; a late answer from a sender that lost its claim changes nothing. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

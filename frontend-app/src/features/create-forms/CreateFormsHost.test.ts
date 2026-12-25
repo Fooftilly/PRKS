@@ -682,8 +682,14 @@ describe('create form host', () => {
     w.__prksPendingPlaylistAttach = firstAttach
     w.prksCapturedWorkPanelStill = (pending) => pending === w.__prksPendingPlaylistAttach
     const attached: Array<{ playlistId: string; workId: string }> = []
-    w.addWorkToPlaylist = async (playlistId, workId) => {
+    const owned: boolean[] = []
+    w.addWorkToPlaylist = async (playlistId, workId, still) => {
       attached.push({ playlistId, workId })
+      const pending = w.__prksPendingPlaylistAttach
+      owned.push(still())
+      w.__prksPendingPlaylistAttach = null
+      owned.push(still())
+      w.__prksPendingPlaylistAttach = pending
     }
     let resolveFirst: (id: string) => void = () => {}
     let resolveSecond: (id: string) => void = () => {}
@@ -728,6 +734,7 @@ describe('create form host', () => {
     resolveSecond('PL-NEW')
     await flush()
     expect(attached).toEqual([{ playlistId: 'PL-NEW', workId: 'W-2' }])
+    expect(owned).toEqual([true, false])
     expect(w.__prksPendingPlaylistAttach).toBeNull()
     expect(closed).toBe(1)
   })

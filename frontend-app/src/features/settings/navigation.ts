@@ -85,7 +85,20 @@ export function activateSettingsCategory(
   }
 }
 
+/** A shared device's sign-out started outside Settings (#1784); the Account section runs it and clears this. */
+export const settingsSignOutRequested = ref(false)
+
+/** Opens Settings on Account and starts the sign-out there, where unsent work is shown first. */
+export function openSettingsToSignOut(): void {
+  settingsActiveCategory.value = 'account'
+  window.openModal?.('settings-modal')
+  // Set after the open, so the open's reset of a pending question runs first.
+  settingsSignOutRequested.value = true
+}
+
 export function openSettingsToLastCategory(): void {
+  // A request that no Account section took during its own open is not run by a later open.
+  settingsSignOutRequested.value = false
   syncSettingsNavOrientation()
   activateSettingsCategory(settingsActiveCategory.value)
   settingsOpenCount.value += 1
@@ -114,5 +127,6 @@ export function resetSettingsNavigationForTests(): void {
   diagnosticsActivated = false
   settingsActiveCategory.value = 'general'
   settingsOpenCount.value = 0
+  settingsSignOutRequested.value = false
   settingsNavOrientation.value = 'vertical'
 }

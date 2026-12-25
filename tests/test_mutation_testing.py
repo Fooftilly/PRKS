@@ -500,6 +500,18 @@ class PlantedDefectTests(unittest.TestCase):
         self.assertEqual(sorted(text for _, _, text in seen), sorted([
             _SOURCE.replace("if ok:", "if False:"), _SOURCE.replace("return 0", "return 1")]))
 
+    def test_the_workspace_commit_starts_no_background_maintenance(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, workspace, trace = (Path(folder) / name for name in ("root", "workspace", "trace"))
+            root.mkdir()
+            workspace.mkdir()
+            _git_repo(root, _SOURCE)
+            with mock.patch.dict(os.environ, {"GIT_TRACE": str(trace)}):
+                mutation_testing.prepare_planted_workspace(root, workspace)
+            traced = trace.read_text(encoding="utf-8")
+        self.assertIn("commit", traced)
+        self.assertNotIn("maintenance", traced)
+
     def test_a_stale_defect_or_a_failing_baseline_fails_the_run(self):
         stale = Defect("x-stale", "m.py", "no such text", "", "tests.pg.test_x")
         unbased = Defect("x-unbased", "m.py", "return 0\n", "return 1\n", "tests.pg.test_y")

@@ -357,4 +357,10 @@ describe('Argument intents', () => {
     browserArgumentIntents(owner, 1).cancelEdit()
     expect(owner.ui?.argumentEditing).toBe(false)
   })
+
+  it('opens the graph on the argument', () => {
+    window.prksNavigate = vi.fn()
+    browserArgumentIntents(detailOwner(), 1).viewGraph(argument())
+    expect(window.prksNavigate).toHaveBeenCalledWith('#/graph?focus=argument%3AA1', { tabId: 'tab-main' })
+  })
 })

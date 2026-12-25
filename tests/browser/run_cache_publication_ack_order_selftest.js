@@ -4,6 +4,7 @@
  * entity and for a list, whatever its read order. The operation retires,
  * and a fresh tab opened offline reads the acknowledged value. A read begun
  * after the patch still replaces it. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

@@ -38,7 +38,7 @@ Per-family KEEP / SPLIT / MOVE decisions (rule in `tests/e2e/AGENTS.md`): which 
 
 | Former browser scenario | Replacement fast coverage | Decision |
 | --- | --- | --- |
-| Editing back to the acknowledged body cancels the pending op | Node `coalescingFor(RESEARCH)` A→B→A plus `mutationTestAtoBtoA`; editor-path coverage via `durableSaveThroughObservedBaseCancels` and production `enqueuePathAtoBtoACancels` (`prksEnqueueWorkResearchNotesSave` with editor context → pending returns to zero); static enqueue/flush pins in `run_work_note_sync_selftest.js` / `test_frontend_work_note_sync.py` | MOVE |
+| Editing back to the acknowledged body cancels the pending op | Node `coalescingFor(RESEARCH)` A→B→A plus `mutationTestAtoBtoA`; editor-path coverage via `durableSaveThroughObservedBaseCancels` and production `enqueuePathAtoBtoACancels` (`prksEnqueueWorkResearchNotesSave` with editor context → pending returns to zero); flush on leave via `leaveFlushSendsTheTextThatWaitsForItsTimer` | MOVE |
 | Private ACK does not fence Concepts | Node `reconciliation()` dispatches Private ACK through `prksNoteSyncHandler.reconcile` → `prksOfflineReconcilePrivateNote` (must not advance Concepts/Arguments/Graph generations; patches only `private_notes`) | MOVE |
 | Stale research revision is a conflict (compact body privacy) | Node `handlerContract` rejects body-carrying conflicts; `tests/pg/test_works_mutations.py` `NoteDecisionTests.test_each_row_of_the_decision_table` and `tests/pg/test_works_sync.py` `NoteSyncTests.test_acknowledgements_and_conflicts_carry_sizes_never_prose` | SPLIT → fast layers for shape; thin Chromium retains reconnect park |
 

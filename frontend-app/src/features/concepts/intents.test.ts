@@ -817,4 +817,10 @@ describe('browserConceptIntents', () => {
       expect(changedElsewhereNotice('  ')).toContain('(empty)')
     })
   })
+
+  it('opens the graph on the concept', () => {
+    window.prksNavigate = vi.fn()
+    browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 9).viewGraph(concept())
+    expect(window.prksNavigate).toHaveBeenCalledWith('#/graph?focus=concept%3AC1', { tabId: 't1' })
+  })
 })
