@@ -314,6 +314,37 @@ class SharedLogRotationTests(unittest.TestCase):
         self.assertEqual(self.read(os.path.join(os.path.dirname(self.path), dated)), ["a1", "b1"])
         self.assertEqual(self.read(self.path), ["a2", "b2"])
 
+    def test_a_late_writer_archives_the_log_another_started_on_an_earlier_day(self):
+        import time
+        from unittest import mock
+
+        from backend.runtime import log_config
+
+        def noon(day):
+            return time.mktime((2025, 12, day, 12, 0, 0, 0, 0, -1))
+
+        def write_on(day, handler, message):
+            with mock.patch.object(log_config.time, "time", lambda: noon(day)):
+                self.write(handler, message)
+            os.utime(self.path, (noon(day), noon(day)))
+
+        first, second = self.handlers
+        for handler in self.handlers:
+            handler.backupCount = 2
+            handler.rolloverAt = handler.computeRollover(int(noon(1)))
+        write_on(1, first, "a1")
+        write_on(1, second, "b1")
+        write_on(3, first, "a3")
+        write_on(4, second, "b4")
+        write_on(4, first, "a4")
+        write_on(9, first, "a9")
+        write_on(9, second, "b9")
+        folder = os.path.dirname(self.path)
+        # Two archives are kept, so the first day's is pruned.
+        self.assertEqual({name: self.read(os.path.join(folder, name)) for name in self.dated()},
+                         {"prks-errors.log.2025-12-03": ["a3"], "prks-errors.log.2025-12-04": ["b4", "a4"]})
+        self.assertEqual(self.read(self.path), ["a9", "b9"])
+
     def test_rotations_due_for_different_days_keep_every_record_and_no_empty_archive(self):
         import threading
         import time
