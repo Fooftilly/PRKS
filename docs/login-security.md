@@ -710,6 +710,23 @@ the password; a finished sign-in reloads the page, so the browser scope and
 every store bind to that account from the start. An unreachable
 server, a page bound offline and `loopback-owner` never show it.
 
+**Trusted and shared devices** (#1784). The dialog has a **Trusted device**
+box, off by default. The choice is recorded for the account that the
+sign-in answer names; an account with no choice recorded is shared. A
+shared device keeps nothing of the account after
+sign-out: sign-out removes the account's offline copy, PDF caches, layouts,
+queue and recovery copies from the browser, after it shows the unsent work.
+It opens no account while PRKS does not answer, and every start that
+finds nobody signed in removes the caches and the autosaved layout of an
+account whose session ended without a sign-out, also a layout that a tab
+still open on that account wrote after an earlier cleanup. Its unsent work and its
+saved workspaces wait for that account's next sign-in: the server has no
+copy of them. A trusted device keeps the account's data after sign-out and
+opens it offline (accepted exception E3, `docs/asvs-verification.md`). For
+a lost trusted device, end its session from another browser (Settings >
+Account) or with `end-sessions` below: that stops sync, but the offline copy
+on the device stays readable to whoever holds the browser profile.
+
 **`loopback-owner`** is for development and local testing. Every request acts
 as the one owner through an ordinary server-side session that never leaves
 the process; there is no login or logout. The server does not start when the

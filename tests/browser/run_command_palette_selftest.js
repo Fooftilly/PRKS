@@ -882,7 +882,7 @@ Promise.resolve()
          * other surface uses rather than showing a year the user already
          * changed -- and must not grow its own reading of the durable queue. */
         root.prksEffectiveWorkSync = function (w) {
-            return w && w.id === 'W-1' ? Object.assign({}, w, { year: '2026' }) : w;
+            return w && w.id === 'W-1' ? Object.assign({}, w, { year: '2026', author_text: 'Cicero' }) : w;
         };
         root.prksCloseCommandPalette();
         root.prksOpenCommandPalette();
@@ -896,7 +896,23 @@ Promise.resolve()
             String(work.subtitle).indexOf('2026') !== -1);
         assert('the value it replaced is gone',
             String(work.subtitle).indexOf('1991') === -1);
-        assert('the author is still there', String(work.subtitle).indexOf('Aristotle') !== -1);
+        assert('the pending author replaces the acknowledged one',
+            /Cicero/.test(work.subtitle) && !/Aristotle/.test(work.subtitle));
+
+        // A linked Author outranks the text, so a pending link must be in place before the credit is composed.
+        root.prksEffectiveWorkRoles = function (w) {
+            return w && w.id === 'W-1' ? Object.assign({}, w, { linked_authors: 'Hannah Arendt' }) : w;
+        };
+        root.prksCloseCommandPalette();
+        root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('retorika');
+        return new Promise(function (r) { setTimeout(r, 0); });
+    })
+    .then(function () {
+        const work = root.prksCommandPaletteGetResults()
+            .filter(function (r) { return r.id === 'open-work-W-1'; })[0];
+        assert('the pending linked author is the credit', /Hannah Arendt/.test(work.subtitle));
+        delete root.prksEffectiveWorkRoles;
 
         // Cleared Year, pending Published Date: the displayed year follows it.
         root.prksEffectiveWorkSync = function (w) {
@@ -1119,6 +1135,15 @@ Promise.resolve()
         root.prksOpenCommandPalette();
         assert('such a search offers no Save', ids().indexOf('save-search-view') < 0);
         root.prksCloseCommandPalette();
+
+        [['concept', '#/concepts/C-1'], ['position', '#/positions/P-1'], ['argument', '#/arguments/A-1']].forEach(function (row) {
+            location.hash = row[1];
+            root.prksOpenCommandPalette();
+            const inGraph = root.prksCommandPaletteGetResults().filter(function (r) { return r.id === 'view-record-in-graph'; })[0];
+            assertEq(row[0] + ' opens in the graph on itself', inGraph && inGraph.hash,
+                '#/graph?focus=' + row[0] + '%3A' + row[1].split('/').pop());
+            root.prksCloseCommandPalette();
+        });
 
         root.prksOpenCommandPalette();
         root.prksCommandPaletteSetQuery('culture');

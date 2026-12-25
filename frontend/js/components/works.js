@@ -2104,41 +2104,6 @@ function prksFlushTimerlessResearchNote(owner, id) {
 window.prksEnqueueWorkResearchNotesSave = prksEnqueueWorkResearchNotesSave;
 window.prksFlushPendingWorkResearchNotes = prksFlushPendingWorkResearchNotes;
 
-/**
- * EasyMDE toolbar buttons that alter Markdown content. PRKS's own Concept/
- * Argument buttons call picker/insert logic directly and never consult
- * CodeMirror's readOnly flag at all -- disabling every mutating button here
- * (native `disabled`, blocks both mouse and keyboard activation) is the
- * belt to prksWorkNotesMutationAllowed()'s suspenders. Preview/side-by-side/
- * fullscreen/Help never alter the document and stay available.
- */
-const PRKS_EASYMDE_MUTATING_TOOLBAR_CLASSES = [
-    'bold',
-    'italic',
-    'heading',
-    'quote',
-    'unordered-list',
-    'ordered-list',
-    'link',
-    'image',
-    'prks-insert-concept',
-    'prks-insert-argument',
-];
-
-function prksSetEasyMDEToolbarMutationEnabled(ctx, enabled) {
-    const toolbar = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
-    if (!toolbar) return;
-    toolbar.querySelectorAll('button').forEach((btn) => {
-        const mutating = PRKS_EASYMDE_MUTATING_TOOLBAR_CLASSES.some((cls) => btn.classList.contains(cls));
-        if (!mutating) return;
-        btn.disabled = !enabled;
-        btn.classList.toggle('prks-toolbar-btn--disabled', !enabled);
-        if (enabled) btn.removeAttribute('aria-disabled');
-        else btn.setAttribute('aria-disabled', 'true');
-    });
-    prksNotesToolbarTabStop(toolbar);
-}
-
 function prksDestroyWorkNotesEditor(ctx) {
     const owner = ctx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (!owner || typeof owner.clearResource !== 'function') return;

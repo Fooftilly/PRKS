@@ -25,6 +25,10 @@ function setup() {
   return { state, options: { attachTo: modal, global: { provide: { [NEW_FILE_STATE]: state } } } }
 }
 
+function pressEnter(input: HTMLInputElement): void {
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+}
+
 afterEach(() => {
   document.getElementById('work-modal')?.remove()
   vi.unstubAllGlobals()
@@ -106,6 +110,45 @@ describe('New File tag choices', () => {
     await flushPromises()
     expect(state.tags.value).toEqual([])
     expect(creates).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('creates the typed tag on Enter when nothing matches, and reports it as pending until it is added', async () => {
+    let finish!: (created: { entity_id: string }) => void
+    const create = vi.fn(() => new Promise<{ entity_id: string }>(resolve => { finish = resolve }))
+    vi.stubGlobal('fetchTags', async () => [{ id: 'm', name: 'Marsh' }])
+    vi.stubGlobal('prksCreateTagDurably', create)
+    const { state, options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get<HTMLInputElement>('#upload-tag-search')
+    input.element.focus()
+    await input.setValue('Fen')
+    await flushPromises()
+    pressEnter(input.element)
+    await flushPromises()
+    expect(create).toHaveBeenCalledOnce()
+    const waits = state.pendingQuickCreates(state.currentOpening())
+    expect(waits).toHaveLength(1)
+    finish({ entity_id: 'f' })
+    expect(await waits[0]).toBe(true)
+    expect(state.tags.value).toEqual([{ id: 'f', name: 'Fen' }])
+    wrapper.unmount()
+  })
+
+  it('ignores the answer to an earlier query that arrives after the latest one', async () => {
+    const answers: Array<(tags: unknown[]) => void> = []
+    vi.stubGlobal('fetchTags', () => new Promise(resolve => { answers.push(resolve) }))
+    const { options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get<HTMLInputElement>('#upload-tag-search')
+    await input.setValue('Fe')
+    await input.setValue('Fen')
+    const [earlier, latest] = answers
+    latest([{ id: 'f', name: 'Fen' }])
+    await flushPromises()
+    earlier([])
+    await flushPromises()
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Fen'])
     wrapper.unmount()
   })
 
@@ -211,6 +254,26 @@ describe('New File playlist choices', () => {
     await input.setValue('GROSSE STRASSE')
     expect(wrapper.find('.result-item--create').exists()).toBe(false)
     expect(wrapper.get('.result-item').text()).toContain('Große Straße')
+    wrapper.unmount()
+  })
+
+  it('creates the typed playlist on Enter when nothing matches, and reports it as pending until it is chosen', async () => {
+    let finish!: (id: string) => void
+    vi.stubGlobal('fetchPlaylists', async () => [{ id: 's', title: 'Survey' }])
+    vi.stubGlobal('createPlaylist', () => new Promise<string>(resolve => { finish = resolve }))
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await flushPromises()
+    await input.setValue('Coast')
+    pressEnter(input.element)
+    const waits = state.pendingQuickCreates(state.currentOpening())
+    expect(waits).toHaveLength(1)
+    finish('c')
+    expect(await waits[0]).toBe(true)
+    expect(state.playlistId.value).toBe('c')
     wrapper.unmount()
   })
 

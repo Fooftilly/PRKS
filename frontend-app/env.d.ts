@@ -99,6 +99,8 @@ interface PrksClassicGlobals {
   ) => Promise<boolean>
   /** `workspace-tabs.js`: runs `commit` after every mounted tab may be left; false when one refuses. */
   prksWorkspaceLeaveAll?: (commit: () => Promise<boolean>) => Promise<boolean>
+  /** `workspace-persistence.js`: the id of every named workspace of this page's scope; null when unreadable. */
+  prksSavedWorkspaceIds?: () => Promise<string[] | null>
   prksWorkspaceNotice?: (message: string) => void
   /** `ui.js`: whether any feature modal is open. */
   prksAnyModalOpen?: () => boolean

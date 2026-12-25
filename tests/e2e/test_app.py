@@ -5049,6 +5049,9 @@ class PeopleSearchEmptyRoleTests(_BrowserE2E):
         self.assertEqual(page.locator("#prks-people-library-search-clear").count(), 0)
         self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-people-library-filter')"), "E2E")
 
+        page.evaluate("() => window.prksNavigate('#/people/role/Mentioned')")
+        page.get_by_text("Unknown role filter.").wait_for()
+
 
 class PersonGroupPolishTests(_BrowserE2E):
     def test_mobile_group_edit_uncovers_fields_and_allows_parent_reset(self):
@@ -5481,6 +5484,11 @@ class ResearchGraphChromeTests(_BrowserE2E):
         filters_panel = page.locator('[data-prks-role="graph-filters-panel"]')
         legend_panel = page.locator('[data-prks-role="graph-legend-panel"]')
 
+        for button, panel in ((filters_btn, filters_panel), (legend_btn, legend_panel)):
+            self.assertTrue(panel.get_attribute("id"))
+            self.assertEqual(button.get_attribute("aria-controls"), panel.get_attribute("id"))
+        self.assertEqual(page.locator('[data-prks-role="graph-find"]').evaluate("el => el.labels.length"), 1)
+
         self.assertFalse(filters_panel.is_visible())
         self.assertFalse(legend_panel.is_visible())
 
@@ -5845,9 +5853,11 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.wait_for_function("() => window.prksWorkspaceSnapshot().mode === 'tiled'")
         page.evaluate("(id) => window.prksWorkspaceFocusTab(id)", arg=graph_id)
         page.wait_for_function("(id) => window.prksWorkspaceSnapshot().focusedTabId === id", arg=graph_id)
+        page.locator("#app-container.app-container--hide-right-panel").wait_for()
 
         page.evaluate("(nid) => { window.selectGraphNode(nid, { center: false }); }", arg=node_id)
         page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#app-container:not(.app-container--hide-right-panel)").wait_for()
 
         page.locator("#prks-mobile-details-btn").click()
         page.wait_for_function("() => document.body.classList.contains('prks-right-panel-open')")
@@ -5865,6 +5875,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
 
         page.locator("[data-graph-clear-selection]").click()
         self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), "")
+        page.locator("#app-container.app-container--hide-right-panel").wait_for()
 
 
 class RightPanelNavigationOwnershipTests(_BrowserE2E):
@@ -6266,7 +6277,7 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.locator(".editor-toolbar button.prks-insert-concept").click()
-        page.wait_for_selector("#prks-research-picker .prks-dialog")
+        page.wait_for_selector("#prks-research-picker[aria-modal='true'] .prks-dialog")
         q = page.locator("#prks-research-picker input.prks-input")
         self.assertTrue(q.count() >= 1)
         bg = page.evaluate(
@@ -11562,7 +11573,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/folders'")
         self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
 
-    def test_non_focused_work_render_does_not_steal_right_panel(self):
+    def test_a_render_in_an_unfocused_pane_does_not_steal_the_right_panel(self):
         server, page, _collector = self._start_app()
         work_b = server.ids["work_b"]
         _open_work_from_home(page, WORK_A_TITLE)
@@ -11583,14 +11594,19 @@ class TabContextHostRootTests(_BrowserE2E):
                 ctxB.mount(host);
                 const workB = await fetchWorkDetails(workBId);
                 await window.prksMountWorkDetail(ctxB, ctxB.root, workB, { generation: ctxB.generation, workId: workBId });
+                const panelKeptByWork = panel.querySelector('.card-title') === beforeTitle;
+                const bWorkId = ctxB.getEntity('work') && ctxB.getEntity('work').id;
+                await window.prksRenderTabRoute(ctxB, '#/people', {});
                 const afterFocused = window.prksGetFocusedTabContext();
                 const afterWork = afterFocused && afterFocused.getEntity ? afterFocused.getEntity('work') : null;
                 const out = {
                     focusedWorkId: afterWork && afterWork.id,
                     beforeWorkId: beforeWork && beforeWork.id,
-                    bWorkId: ctxB.getEntity && ctxB.getEntity('work') && ctxB.getEntity('work').id,
+                    bWorkId: bWorkId,
+                    bRoute: ctxB.lastResolvedRoute && ctxB.lastResolvedRoute.name,
                     panelOwnerKept: panel.dataset.prksOwnerTabId === beforeOwner,
-                    panelKept: panel.querySelector('.card-title') === beforeTitle,
+                    panelKeptByWork: panelKeptByWork,
+                    panelKeptByRoute: panel.querySelector('.card-title') === beforeTitle,
                 };
                 if (typeof window.prksDestroyTabContext === 'function') {
                     window.prksDestroyTabContext('prks-test-secondary');
@@ -11604,7 +11620,9 @@ class TabContextHostRootTests(_BrowserE2E):
         self.assertEqual(result["bWorkId"], work_b)
         self.assertNotEqual(result["bWorkId"], result["focusedWorkId"])
         self.assertTrue(result["panelOwnerKept"])
-        self.assertTrue(result["panelKept"])
+        self.assertTrue(result["panelKeptByWork"])
+        self.assertEqual(result["bRoute"], "people")
+        self.assertTrue(result["panelKeptByRoute"])
 
     def test_person_group_save_does_not_navigate_other_tab(self):
         _server, page, _collector = self._start_app()
@@ -19072,6 +19090,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         try:
             page.locator("#save-work-btn").click()
             page.locator("#work-folder-error", has_text="no longer exists").wait_for()
+            self.assertEqual(page.evaluate("() => document.activeElement.id"), "work-folder-search")
             page.locator("#upload-status-msg", has_text="The PDF stays in Files for Processing.").wait_for()
             self.assertEqual(page.locator("#work-title").input_value(), "E2E Stale Folder Work")
             self.assertTrue(page.locator("#work-modal").is_visible())

@@ -556,6 +556,9 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
 
     globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
     assert.equal(await globalThis.prksAcknowledgedFolderBase("F-UNKNOWN", ops), null);
+    globalThis.prksOfflineReadEntity = async (kind, id) => (kind === "folder"
+        ? { value: { id, title: "Shown", description: "" }, source: "cache" } : { value: null, source: "unavailable" });
+    assert.equal(await globalThis.prksAcknowledgedFolderBase("F-UNKNOWN", ops), null, "text without its revisions is no base");
 }
 
 /* ---- the canonical api.js wrappers ---- */

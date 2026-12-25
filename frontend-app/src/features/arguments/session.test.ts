@@ -275,8 +275,9 @@ describe('Arguments route bridge', () => {
           { type: 'argument', id: 'A2', name: 'Pending argument', kind: 'argument', verdict_id: 'opposes' },
         ],
         sources: [{ work_id: 'W1', work_title: 'Renamed work', pages: '4', authors: [] }],
-        responses: [{ id: 'A3', name: 'Pending response', kind: 'argument', verdict_label: 'Opposes' }],
-        mentions: [{ work_id: 'W2', title: 'Mention title' }],
+        responses: ['A3', 'A4', 'A5'].map((id) => (
+          { id, name: 'Pending response', kind: 'argument', verdict_label: 'Opposes' })),
+        mentions: ['W2', 'W3', 'W4', 'W5'].map((id) => ({ work_id: id, title: 'Mention title' })),
       },
       argumentId: 'A1',
       generation: 1,
@@ -297,8 +298,8 @@ describe('Arguments route bridge', () => {
     for (const [heading, count] of [
       ['prks-arg-targets-h', '2'],
       ['prks-arg-sources-h', '1'],
-      ['prks-arg-resp-h', '1'],
-      ['prks-arg-mentions-h', '1'],
+      ['prks-arg-resp-h', '3'],
+      ['prks-arg-mentions-h', '4'],
     ]) {
       expect(el.querySelector(`#${heading}`)?.parentElement?.querySelector('.research-entity__section-count')?.textContent).toBe(count)
     }

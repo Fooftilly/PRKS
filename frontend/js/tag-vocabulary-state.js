@@ -130,10 +130,10 @@
     const createHandler = {
         isResult: function (data, op) {
             if (!data || data.tag_id !== op.entity_id) return false;
-            /* Terminal, and named: only the server sees every Tag name, so a
-             * collision is the first this device can know of it -- and the
-             * answer will be the same forever. */
-            if (data.code === 'NAME_TAKEN') return true;
+            /* Terminal, and named: only the server sees every Tag name and
+             * every id that was deleted or merged, and the answer will be the
+             * same forever. */
+            if (data.code === 'NAME_TAKEN' || data.code === 'TAG_DELETED' || data.code === 'TAG_MERGED') return true;
             return data.code === 'ACKNOWLEDGED' && typeof data.changed === 'boolean' &&
                 !!data.tag && data.tag.id === data.tag_id;
         },
