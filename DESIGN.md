@@ -725,13 +725,14 @@ Dense tiled reading is the primary stress case. Prefer **composition** over indi
 | --- | --- | --- |
 | Tiled | Tile header (and tab strip) | Do **not** repeat the Work title; doc-type badge may remain |
 | Stacked PDF (no `.page-header--work`) | PDF toolbar title (and tab strip) | Keep title + type. Wrap the badge within the toolbar when space is tight. |
+| Stacked PDF, Work 520px wide or narrower | Contextual Back row, title at its end (and tab strip) | None. |
 | Non-PDF Work | `.page-header--work` title | n/a |
 
-A reader narrower than 640px wraps the PDF toolbar to a second row. Every control stays inside the pane; none is cut off or needs a horizontal scroll.
+A PDF toolbar with no room for its controls wraps to a second row. Every control stays inside the pane; none is cut off or needs a horizontal scroll. A reader 520px wide or narrower gives its height to the page: Zoom in and Zoom out move into the zoom menu, and in a Work, Previous and Next page move into More tools. Those four keep their menu open for the next press. The toolbar then fits one row down to a 340px phone. A toolbar menu that is taller than the reader scrolls.
 
 Do not add a third in-pane title row. Right-panel Details may still show the Title field for editing — that is metadata, not chrome duplication of the tile header.
 
-**Contextual Back:** The `.prks-nav-back-row--work` row is for stacked PDF-without-header navigation. In **tiled** mode, suppress it — workspace tabs and pane chrome already provide orientation. Do not remove Back from stacked PDF Works.
+**Contextual Back:** The `.prks-nav-back-row--work` row is for stacked PDF-without-header navigation. In a Work 520px wide or narrower it also shows the title; a long Back label takes at most 45% of the row. In **tiled** mode, suppress it — workspace tabs and pane chrome already provide orientation. Do not remove Back from stacked PDF Works.
 
 **PDF viewer in tiles:** Inside a tiled Work pane, the viewer must honor the pane’s height (`min-height: 0` on `.prks-pdf-viewer`). A large vendor min-height must not force Secondary panes to clip or waste chrome.
 

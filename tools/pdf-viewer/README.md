@@ -28,7 +28,7 @@ The outline panel reads bookmarks from the outline plugin. It ignores the destin
 
 Page labels come from the application through `setPageLabels`. The viewer does not read `/PageLabels` from the document. `src/page-labels.ts` holds the page-box rules and has no imports, so Node can test it alone.
 
-The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px. There the toolbar wraps to a second row, so every control stays in reach on a phone.
+The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px. There the toolbar can wrap to a second row, so every control stays in reach. A pane of 520px or less moves Zoom in and Zoom out into the zoom menu. In Work mode it also moves Previous and Next page into More tools. The other modes have no More tools menu and keep both in the toolbar.
 
 The stage owns scrolling, Ctrl/Cmd+wheel zoom, pinch zoom, pan, word snapping and selection handles. The page area is a camera, not a scroll element: move it with the handle (`goToPage`) or with wheel events on `.prks-pdf-stage-view`, never with `scrollTop`.
 

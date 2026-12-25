@@ -257,6 +257,45 @@ class PdfPageLabelTests(unittest.TestCase):
                 viewer.locator('.prks-pdf-toolbar__menu [aria-label="Highlight"]').wait_for()
                 page.keyboard.press("Escape")
 
+    def test_a_phone_shows_the_title_beside_back_and_one_toolbar_row(self):
+        # parity: phone-toolbar
+        server, page = self._start()
+        page.set_viewport_size({"width": 1280, "height": 844})
+        viewer = self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        self._wait_box(viewer, "i", "PDF 1 / 5")
+        above = page.locator(".prks-nav-back-row--work .prks-nav-back-row__title")
+        inside = viewer.locator(".prks-pdf-toolbar__title")
+        self.assertEqual((above.is_visible(), inside.is_visible()), (False, True))
+
+        for width in (390, 360, 340):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 844})
+                above.wait_for()
+                self.assertEqual((above.inner_text(), inside.is_visible()), (WORK_B_TITLE, False))
+                self.assertEqual(viewer.locator(".prks-pdf-toolbar").evaluate(
+                    "bar => new Set([...bar.querySelectorAll('button, input')].filter(el => el.offsetParent)"
+                    ".map(el => el.getBoundingClientRect().top)).size"
+                ), 1)
+
+        zoom = viewer.locator(".prks-pdf-toolbar__zoom")
+        percent = "() => parseInt(document.querySelector('%s .prks-pdf-toolbar__zoom-pct').textContent, 10)" % _VIEWER
+        start = page.evaluate(percent)
+        zoom.click()
+        viewer.get_by_role("menuitem", name="Zoom in").click()
+        page.wait_for_function("before => (%s)() > before" % percent, arg=start)
+        larger = page.evaluate(percent)
+        viewer.get_by_role("menuitem", name="Zoom out").click()
+        page.wait_for_function("before => (%s)() < before" % percent, arg=larger)
+        page.keyboard.press("Escape")
+
+        viewer.get_by_role("button", name="More tools").click()
+        previous = viewer.get_by_role("button", name="Previous page")
+        self.assertTrue(previous.is_disabled())
+        viewer.get_by_role("button", name="Next page").click()
+        self._wait_box(viewer, "ii", "PDF 2 / 5")
+        previous.click()
+        self._wait_box(viewer, "i", "PDF 1 / 5")
+
     def test_editor_numbers_from_the_current_page_and_writes_the_pdf(self):
         server, page = self._start()
         work_id = server.ids["work_a"]

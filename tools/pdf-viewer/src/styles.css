@@ -249,6 +249,7 @@
 }
 
 .prks-pdf-toolbar__menu {
+    box-sizing: border-box;
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
@@ -262,6 +263,13 @@
     border: 1px solid var(--border, #e2e8f0);
     border-radius: 6px;
     box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+}
+
+/* The menu copies of the controls that a narrow toolbar has no room for. */
+.prks-pdf-toolbar__compact {
+    display: none;
+    flex-direction: column;
+    gap: 2px;
 }
 
 .prks-pdf-toolbar__menu--end {
@@ -352,8 +360,17 @@
 }
 
 @container (max-width: 520px) {
-    .prks-pdf-toolbar__sep {
+    .prks-pdf-toolbar {
+        column-gap: 3px;
+    }
+
+    .prks-pdf-toolbar__sep,
+    .prks-pdf-toolbar button.prks-pdf-toolbar__roomy {
         display: none;
+    }
+
+    .prks-pdf-toolbar__compact {
+        display: flex;
     }
 
     .prks-pdf-toolbar__type {

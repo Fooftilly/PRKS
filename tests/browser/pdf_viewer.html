@@ -505,6 +505,7 @@ async function assertPassageControls(create, host) {
 /** The controls wrap at a different place at each width, so a menu can open from either end of the reader. */
 async function assertMenusStayInside(host) {
     const cut = [];
+    host.style.height = '320px';
     for (let width = 300; width <= 640; width += 10) {
         host.style.width = width + 'px';
         await sleep(20);
@@ -514,11 +515,12 @@ async function assertMenusStayInside(host) {
             const menu = await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu');
             const reader = host.getBoundingClientRect();
             const box = menu.getBoundingClientRect();
-            if (box.left < reader.left || box.right > reader.right) cut.push(`${label} at ${width}px`);
+            if (box.left < reader.left || box.right > reader.right || box.bottom > reader.bottom) cut.push(`${label} at ${width}px`);
             button.click();
             await waitFor(() => !host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu closes');
         }
     }
+    host.style.height = '';
     assert('a toolbar menu opens inside a narrow reader', cut.length === 0, cut.join(', '));
 }
 
@@ -734,20 +736,16 @@ try {
         toolbar ? `${toolbar.scrollWidth}/${toolbar.clientWidth}` : 'no toolbar',
     );
     const pageIndicator = host.querySelector('.prks-pdf-toolbar__pages');
-    const zoomOutBtn = host.querySelector('[aria-label="Zoom out"]');
     const zoomLevelBtnNarrow = host.querySelector('.prks-pdf-toolbar__zoom');
-    const zoomInBtn = host.querySelector('[aria-label="Zoom in"]');
     const pointerIn = inToolbarBounds(toolbar, host.querySelector('[aria-label="Pointer"]'));
     const panIn = inToolbarBounds(toolbar, host.querySelector('[aria-label="Pan"]'));
     const pagesIn = inToolbarBounds(toolbar, pageIndicator);
-    const zoomOutIn = inToolbarBounds(toolbar, zoomOutBtn);
     const zoomPctIn = inToolbarBounds(toolbar, zoomLevelBtnNarrow);
-    const zoomInIn = inToolbarBounds(toolbar, zoomInBtn);
     const moreIn = inToolbarBounds(toolbar, moreBtn);
     assert(
         'narrow primary controls in bounds',
-        pointerIn && panIn && pagesIn && zoomOutIn && zoomPctIn && zoomInIn && moreIn,
-        JSON.stringify({ pointerIn, panIn, pagesIn, zoomOutIn, zoomPctIn, zoomInIn, moreIn }),
+        pointerIn && panIn && pagesIn && zoomPctIn && moreIn,
+        JSON.stringify({ pointerIn, panIn, pagesIn, zoomPctIn, moreIn }),
     );
     await assertMenusStayInside(host);
     host.style.width = origHostWidth;

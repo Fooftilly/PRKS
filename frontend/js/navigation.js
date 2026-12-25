@@ -512,6 +512,20 @@
         return !!(container.querySelector('.work-detail') && !container.querySelector('.page-header--work'));
     }
 
+    /** Names the Work beside Back. The stylesheet shows it where the PDF toolbar has no room for it. */
+    function prksNameWorkBackRow(el, title) {
+        const row = el.querySelector('.prks-nav-back-row--work');
+        if (!row) return;
+        let name = row.querySelector('.prks-nav-back-row__title');
+        if (!name) {
+            name = document.createElement('span');
+            name.className = 'prks-nav-back-row__title';
+            row.appendChild(name);
+        }
+        name.textContent = title;
+        name.title = title;
+    }
+
     function prksMountContextualBack(ctx, route, generation, container) {
         if (ctx && typeof ctx.isCurrent === 'function' && typeof generation === 'number' && !ctx.isCurrent(generation)) return;
         const el = container || (ctx && ctx.root ? ctx.root : null);
@@ -805,13 +819,14 @@
         prksMountContextualBack(ctx, route, generation, contentDiv);
 
         const cd = contentDiv || (ctx && ctx.root ? ctx.root : null);
+        const resolvedTitle = prksResolvedRouteTitle(route, opts);
+        if (cd && cd.querySelector) prksNameWorkBackRow(cd, resolvedTitle);
         if (cd && cd.removeAttribute) cd.removeAttribute('aria-busy');
         if (ctx.root && ctx.root.removeAttribute) ctx.root.removeAttribute('aria-busy');
         if (typeof root.prksSetFolderPendingOwnerInert === 'function') {
             root.prksSetFolderPendingOwnerInert(ctx, cd, false);
         }
 
-        const resolvedTitle = prksResolvedRouteTitle(route, opts);
         const builtInTitle = !opts.notFound && !(opts.entityTitle != null && String(opts.entityTitle).trim());
         const routeHash = route ? route.canonicalHash || route.hash : '';
         if (typeof root.prksWorkspaceSetResolvedTitleForTab === 'function') {

@@ -5437,6 +5437,7 @@ i.prks-icon[data-lucide="x"]::before {
 
 /* 12 Feature layouts */
 .work-detail {
+    container: work-detail / inline-size;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -5464,6 +5465,45 @@ i.prks-icon[data-lucide="x"]::before {
     flex-shrink: 0;
     margin: 0 0 4px;
     padding: 0 2px;
+}
+
+.prks-nav-back-row__title {
+    display: none;
+}
+
+/* A phone-width PDF Work: the Back row owns the title, so the toolbar fits one row. */
+@container work-detail (max-width: 520px) {
+    .prks-nav-back-row--work {
+        display: flex;
+        align-items: center;
+        gap: var(--space-sm);
+    }
+
+    .prks-nav-back-row--work .prks-nav-back {
+        flex: 0 1 auto;
+        max-width: 45%;
+        /* Extends the tap area into the gaps around the row. */
+        padding-block: 6px 4px;
+        margin-block: -6px -4px;
+    }
+
+    .prks-nav-back-row__title {
+        display: block;
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: end;
+        font-size: var(--text-sm);
+        font-weight: 600;
+        line-height: 1.2;
+        color: var(--text-primary);
+    }
+
+    .prks-nav-back-row--work ~ * .prks-pdf-toolbar__identity {
+        display: none;
+    }
 }
 
 /* Tiled: workspace tabs / tile headers own orientation — suppress in-pane Back. */

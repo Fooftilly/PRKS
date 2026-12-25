@@ -12,8 +12,9 @@ import { usePageLabels } from './page-labels-context';
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
 /**
- * Moves a menu that opens past an edge of the reader back inside. The controls
- * wrap in a narrow reader, so its button can be near either edge.
+ * Moves a menu that opens past an edge of the reader back inside, and lets it
+ * scroll when it is taller than the reader. The controls wrap in a narrow
+ * reader, so its button can be near either edge.
  */
 function keepInReader(menu: HTMLDivElement | null) {
     const bar = menu?.closest('.prks-pdf-toolbar')?.getBoundingClientRect();
@@ -22,6 +23,11 @@ function keepInReader(menu: HTMLDivElement | null) {
     const margin = 4;
     const shift = Math.max(bar.left + margin - box.left, Math.min(0, bar.right - margin - box.right));
     if (shift) menu.style.translate = `${shift}px`;
+    const reader = menu.closest('.prks-pdf-viewer')?.getBoundingClientRect();
+    if (reader && box.bottom > reader.bottom - margin) {
+        menu.style.maxHeight = `${reader.bottom - margin - box.top}px`;
+        menu.style.overflowY = 'auto';
+    }
 }
 
 function MarkupTools({
@@ -528,6 +534,7 @@ export function Toolbar({
             <div className="prks-pdf-toolbar__group">
                 <button
                     type="button"
+                    className={work ? 'prks-pdf-toolbar__roomy' : ''}
                     title="Previous page"
                     aria-label="Previous page"
                     disabled={page <= 1}
@@ -547,6 +554,7 @@ export function Toolbar({
                 />
                 <button
                     type="button"
+                    className={work ? 'prks-pdf-toolbar__roomy' : ''}
                     title="Next page"
                     aria-label="Next page"
                     disabled={!total || page >= total}
@@ -557,7 +565,13 @@ export function Toolbar({
             </div>
             <span className="prks-pdf-toolbar__sep" />
             <div className="prks-pdf-toolbar__group">
-                <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => stage.zoomOut()}>
+                <button
+                    type="button"
+                    className="prks-pdf-toolbar__roomy"
+                    title="Zoom out"
+                    aria-label="Zoom out"
+                    onClick={() => stage.zoomOut()}
+                >
                     <Icon d={ICONS.minus} />
                 </button>
                 <div className="prks-pdf-toolbar__cluster" ref={zoomWrap}>
@@ -578,6 +592,15 @@ export function Toolbar({
                     </button>
                     {zoomOpen ? (
                         <div ref={keepInReader} className="prks-pdf-toolbar__menu" role="menu">
+                            <div className="prks-pdf-toolbar__compact" role="none">
+                                <button type="button" role="menuitem" onClick={() => stage.zoomIn()}>
+                                    Zoom in
+                                </button>
+                                <button type="button" role="menuitem" onClick={() => stage.zoomOut()}>
+                                    Zoom out
+                                </button>
+                                <span className="prks-pdf-toolbar__menu-sep" />
+                            </div>
                             {ZOOM_PRESETS.map((level) => (
                                 <button
                                     key={level}
@@ -615,7 +638,13 @@ export function Toolbar({
                         </div>
                     ) : null}
                 </div>
-                <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => stage.zoomIn()}>
+                <button
+                    type="button"
+                    className="prks-pdf-toolbar__roomy"
+                    title="Zoom in"
+                    aria-label="Zoom in"
+                    onClick={() => stage.zoomIn()}
+                >
                     <Icon d={ICONS.plus} />
                 </button>
             </div>
@@ -655,6 +684,27 @@ export function Toolbar({
                         </button>
                         {moreOpen ? (
                             <div ref={keepInReader} className="prks-pdf-toolbar__menu prks-pdf-toolbar__menu--end" role="menu">
+                                <div className="prks-pdf-toolbar__compact" role="none">
+                                    <button
+                                        type="button"
+                                        title="Previous page"
+                                        aria-label="Previous page"
+                                        disabled={page <= 1}
+                                        onClick={() => go(page - 1)}
+                                    >
+                                        <Icon d={ICONS.prev} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        title="Next page"
+                                        aria-label="Next page"
+                                        disabled={!total || page >= total}
+                                        onClick={() => go(page + 1)}
+                                    >
+                                        <Icon d={ICONS.next} />
+                                    </button>
+                                    <span className="prks-pdf-toolbar__menu-sep" />
+                                </div>
                                 <MarkupTools toolId={markupId} onHighlight={markup.onHighlight} onUnderline={markup.onUnderline} />
                                 <HistoryTools onUndo={markup.onUndo} onRedo={markup.onRedo} />
                             </div>
