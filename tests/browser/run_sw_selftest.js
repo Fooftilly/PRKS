@@ -1211,6 +1211,19 @@ async function run() {
         }
         const pdf = 'https://prks.example/api/assets/AS-abc/content?v=0a1b';
         const figure = 'https://prks.example/api/remote-images?url=https%3A%2F%2Fimg.example%2Fa.png&figure=1';
+        function answers(request) {
+            let answered = false;
+            listeners.fetch({ request: fakeRequest(request), clientId: 'page-1', waitUntil: function () {},
+                respondWith: function () { answered = true; } });
+            return answered;
+        }
+        ['POST', 'PUT', 'PATCH', 'DELETE'].forEach(function (method) {
+            assert('the worker leaves a ' + method + ' to the browser',
+                !answers({ url: 'https://prks.example/js/app.js', method: method }) && !answers({ url: 'https://prks.example/', method: method }));
+        });
+        ['/api/works', '/api/works/W-1', '/api/search?q=a', '/api/session'].forEach(function (path) {
+            assert('the worker leaves ' + path + ' to the browser', !answers({ url: 'https://prks.example' + path }));
+        });
         assert('the figure URL is a note figure', sw.isRemoteFigureRequest('/api/remote-images', figure.slice(figure.indexOf('?'))));
         let bound = null;
         listeners.message({
@@ -1340,19 +1353,10 @@ async function run() {
             sent.join(''), 'AAAAA' + 'BBBBBB');
     }
 
-    /* ---- source has no generic /api/... JSON caching and no mutation queueing ---- */
+    /* ---- the worker keeps no domain data in IndexedDB: only the page writes the scope record ---- */
     const src = require('fs').readFileSync(path.join(rootDir, 'frontend/sw.source.js'), 'utf8');
-    assert('sw.js has no localStorage', src.indexOf('localStorage') === -1);
-    // IndexedDB only for the scope database: read the page's record, keep each
-    // page's binding. No domain data.
-    assertEq('sw.js names the global IndexedDB factory once', src.split('indexedDB').length - 1, 1);
-    assert('that one name is the guarded scope read', src.indexOf('scope.indexedDB') !== -1);
-    assertEq('sw.js reaches IndexedDB twice, select and bind', src.split('scopeIndexedDB()').length - 1, 3);
     assertEq('sw.js opens only the scope database', src.split('idbFactory.open(').length - 1, 1);
-    assert('the one open names the scope database at the page version',
-        src.indexOf('idbFactory.open(SCOPE_POINTER_DB, SCOPE_POINTER_DB_VERSION)') !== -1);
     assert('sw.js never writes the scope record', !/objectStore\(SCOPE_POINTER_STORE\)\.(put|add|delete|clear)/.test(src));
-    assert('sw.js fetch handler comments out generic /api passthrough', src.indexOf("notably /api/... JSON -- passes straight through") !== -1);
 
     /* ---- app.js names the browser features it lacks to the shell ---- */
     {

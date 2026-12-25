@@ -253,7 +253,10 @@ describe('app chrome presentation', () => {
     const before = list.hidden
     await click(`[data-nav-disclosure-toggle="${name}"]`)
     expect(list.hidden).toBe(!before)
+    expect(toggle.getAttribute('aria-expanded')).toBe(String(before))
     expect(localStorage.getItem(`prks.nav.${name}Expanded`)).toBe(before ? '1' : '0')
+    await click(`[data-nav-disclosure-toggle="${name}"]`)
+    expect(list.hidden).toBe(before)
   })
 
   it('opens the tiled rail from a full-row disclosure without toggling it shut', async () => {

@@ -210,6 +210,10 @@ assert('warm-suspended error tab still shows a status pill', !!bErrorStatus);
 if (bErrorStatus) assertEq('warm-suspended tab status is error', bErrorStatus.className.indexOf('--error') !== -1, true);
 assertEq('warm error tab name says Save error', tabWraps['tab-b'].activateEl.statusText(), ', Save error');
 
+contexts['tab-b'] = makeCtx({ mounted: true, notes: savingNotes(), pdf: { syncState: { lastError: 'refused' } } });
+wsApi.prksWorkspaceRefreshTabStatus('tab-b');
+assertEq('a PDF error shows while the notes still save', tabWraps['tab-b'].activateEl.statusText(), ', Save error');
+
 /* An idle warm-suspended tab (nothing pending) must not show a stale status. */
 contexts['tab-a'] = makeCtx({ mounted: true, notes: idleNotes() });
 wsApi.prksWorkspaceRefreshTabStatus('tab-a');

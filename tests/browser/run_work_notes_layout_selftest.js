@@ -171,6 +171,8 @@ ctxB.registerResource(ctxB.resourceTicket(), {
 });
 
 const documentListeners = Object.create(null);
+const windowListeners = Object.create(null);
+const observers = [];
 const sandbox = {
     prksI18n: globalThis.prksI18n,
     window: {},
@@ -199,13 +201,13 @@ const sandbox = {
     requestAnimationFrame: function (fn) {
         fn();
     },
-    addEventListener: function () {},
+    addEventListener: function (type, fn) { (windowListeners[type] || (windowListeners[type] = [])).push(fn); },
     console: console,
     setTimeout: setTimeout,
     clearTimeout: clearTimeout,
     ResizeObserver: function () {
-        this.observe = function () {};
-        this.disconnect = function () {};
+        this.observe = function () { observers.push(this); };
+        this.disconnect = function () { observers.splice(observers.indexOf(this), 1); };
     },
     prksGetFocusedTabContext: function () {
         throw new Error('must not depend on focusedTabId');
@@ -764,6 +766,29 @@ function runHorizontalSplitterCleanup() {
     assertEq('post-unmount pointer move cannot alter detached height', ws._vars['--work-notes-height'], '320px');
 }
 
+function runSplitFollowsTheViewport() {
+    prksDestroyAllTabContexts();
+    const before = observers.length;
+    const mounted = ['notes-view-a', 'notes-view-b'].map(function (id) {
+        const ctx = prksEnsureTabContext(id);
+        const ws = makeWorkspace(id);
+        ctx.root = makeRoot(ws);
+        ctx.mounted = true;
+        ctx.query = function (sel) { return ctx.root.querySelector(sel); };
+        sandbox.setupWorkNotesSplitResize(ctx, id);
+        return { ctx: ctx, ws: ws };
+    });
+    assertEq('each notes split watches its size', observers.length, before + 2);
+    assertEq('one resize listener serves the page', (windowListeners.resize || []).length, 1);
+    mounted.forEach(function (one) { one.ws.clientWidth = 500; });
+    windowListeners.resize[0]();
+    mounted.forEach(function (one) {
+        assert('a narrower window turns the notes of ' + one.ctx.tabId + ' into a drawer', one.ws._classes.has('work-workspace--notes-drawer'));
+        one.ctx.unmount('park');
+    });
+    assertEq('a parked tab watches nothing', observers.length, before);
+}
+
 function runNotesAnchorIsNotABox() {
     const css = fs.readFileSync(path.join(rootDir, 'frontend/css/style.css'), 'utf8');
     const anchorAt = css.indexOf('[data-prks-role="work-research-notes-anchor"]');
@@ -789,6 +814,7 @@ function runNotesAnchorIsNotABox() {
         runDebounceBookkeeping();
         testResearchPickerRanking();
         runHorizontalSplitterCleanup();
+        runSplitFollowsTheViewport();
     } catch (err) {
         console.error(err);
         process.exit(1);

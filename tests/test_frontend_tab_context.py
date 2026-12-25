@@ -36,7 +36,7 @@ def files_with(pattern: re.Pattern[str]) -> set[str]:
 
 class TabContextTests(unittest.TestCase):
     def test_selftests(self):
-        for name in ("tab_context", "pdf_runtime"):
+        for name in ("tab_context", "pdf_runtime", "work_notes_layout"):
             with self.subTest(selftest=name):
                 result = subprocess.run(
                     ["node", str(ROOT / "tests" / "browser" / f"run_{name}_selftest.js")],

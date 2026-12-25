@@ -14,6 +14,7 @@ const path = require('path');
 const rootDir = path.resolve(__dirname, '..', '..');
 const scopeApi = require(path.join(rootDir, 'frontend/js/browser-scope.js'));
 require(path.join(rootDir, 'frontend/js/i18n.js'));
+const { createPrksRequestCoordinator } = require(path.join(rootDir, 'frontend/js/request-coordinator.js'));
 const signInApi = require(path.join(rootDir, 'frontend/js/sign-in.js'));
 const sw = require(path.join(rootDir, 'frontend/sw.source.js'));
 const { createFakeIndexedDBFactory } = require(path.join(rootDir, 'tests/browser/lib/fake_indexeddb.js'));
@@ -561,6 +562,26 @@ async function testVerify() {
 
     const unbound = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([status(401)]) });
     record('a page without a scope is unbound', (await unbound.verify()) === 'unbound');
+
+    // The page's own transport: a check that joined a read sent before the sign-in would get its old answer.
+    let releaseOld;
+    const old = new Promise((resolve) => { releaseOld = () => resolve(json(SESSION_A)); });
+    const transport = createPrksRequestCoordinator({ fetchImpl: sessionFetch([ok(SESSION_A), () => old, ok(SESSION_B)]) });
+    globalThis.prksRequest = transport.prksRequest;
+    try {
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory() });
+        await page.resolve();
+        const before = transport.prksRequest('/api/session', {
+            method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+        });
+        const check = page.verify();
+        setImmediate(() => setImmediate(releaseOld));
+        record('verify sends its own read', (await check) === 'changed');
+        await before;
+    } finally {
+        delete globalThis.prksRequest;
+    }
+
     record('a page that found nobody signed in does not await the server', !unbound.awaitingServer());
 
     // A shared device opens nothing while the server is away, and reloads once the server answers.

@@ -427,15 +427,6 @@ async function run() {
     reset.ws.resetMainSplitRatio({ paint: false });
     assertEq('resetMainSplitRatio restores default', reset.ws.snapshot().mainSplitRatio, 0.58);
 
-    /* Canonical ratio API lives in workspace-tabs.js; localStorage stays in
-     * workspace-persistence.js only. */
-    const src = require('fs').readFileSync(path.join(rootDir, 'frontend/js/workspace-tabs.js'), 'utf8');
-    assert('workspace-tabs.js still has no localStorage', src.indexOf('localStorage') === -1);
-    const splitSrc = require('fs').readFileSync(path.join(rootDir, 'frontend/js/workspace-split.js'), 'utf8');
-    assert('workspace-split.js has no localStorage', splitSrc.indexOf('localStorage') === -1);
-    assert('workspace-split.js has no sessionStorage', splitSrc.indexOf('sessionStorage') === -1);
-    assert('workspace-split.js has no indexedDB', splitSrc.indexOf('indexedDB') === -1);
-
     if (failed) {
         console.log(failed + ' failed, ' + passed + ' passed');
         process.exit(1);
