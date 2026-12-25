@@ -37,6 +37,11 @@ class AnnotationHttpTestCase(ServerApiTestCase):
     def pdf_work(self, title: str) -> str:
         return self.create_pdf_work(title, title, f"{title[:12]}.pdf", status="Planned")["id"]
 
+    def source(self, work_id: str) -> str:
+        """The document an open viewer of the Work shows."""
+        snapshot = self.ok(self.get(f"/api/works/{work_id}/annotations-snapshot"))
+        return snapshot["source_sha256"] or "0" * 64
+
     def materialization(self, work_id: str) -> dict[str, Any]:
         with self.acting():
             return require(annotation_commands.materialization(self.facade.database, current_context(), work_id))
@@ -55,11 +60,6 @@ class AnnotationHttpTestCase(ServerApiTestCase):
         payload = self.ok(self.get(f"/api/works/{work_id}/annotations"))
         self.assertEqual(payload.get("work_id"), work_id)
         return json.loads(payload["annotations_json"])
-
-    def source(self, work_id: str) -> str:
-        """The document an open viewer of the Work shows."""
-        snapshot = self.ok(self.get(f"/api/works/{work_id}/annotations-snapshot"))
-        return snapshot["source_sha256"] or "0" * 64
 
     def post_pdf(self, work_id: str, text: str, **query: Any):
         if "materialized_annotation_set_revision" in query and "source_sha256" not in query:
