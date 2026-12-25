@@ -7,7 +7,7 @@ import json
 import re
 import time
 import unittest
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from urllib.parse import unquote, urlparse
 
 from tests.e2e.fixtures import (
@@ -4171,6 +4171,22 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.locator('#panel-content .prks-doc-type-menu__option[data-value="book"]').click()
         page.evaluate("() => { document.getElementById('meta-title').dataset.e2eOld = '1';"
                       " prksRefreshFocusedRightPanel(); }")
+        page.wait_for_function("() => { const el = document.getElementById('meta-title');"
+                               " return !!el && !el.dataset.e2eOld; }")
+        self.assertEqual(page.locator("#meta-title").input_value(), "Unsaved Work Title")
+        self.assertEqual(page.locator("#meta-status").input_value(), "In Progress")
+        self.assertEqual(page.locator("#meta-doc-type").input_value(), "book")
+
+        # The page of the same Work refreshes; the second refresh starts before the first one has read it.
+        page.evaluate(
+            """async () => {
+                document.getElementById('meta-title').dataset.e2eOld = '1';
+                const ctx = prksGetMainTabContext();
+                const refresh = () => prksRenderTabRoute(ctx, ctx.route.canonicalHash,
+                    { leaveApproved: true, internalRefresh: true });
+                await Promise.all([refresh(), refresh()]);
+            }"""
+        )
         page.wait_for_function("() => { const el = document.getElementById('meta-title');"
                                " return !!el && !el.dataset.e2eOld; }")
         self.assertEqual(page.locator("#meta-title").input_value(), "Unsaved Work Title")
@@ -18448,13 +18464,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             arg=work_id,
         )
 
-    def test_new_file_destination_stays_above_the_phone_keyboard(self):
-        _server, page, _collector = self._start_app()
-        page.set_viewport_size({"width": 320, "height": 720})
-        page.locator("#prks-ribbon-new-file").click()
-        self._wait_work_modal_uncategorized(page)
-        page.locator("#work-folder-search").fill("unc")
-        page.wait_for_selector("#folder-results.is-open .result-item")
+    @contextmanager
+    def _phone_keyboard(self, page):
+        """The keyboard leaves the 420 px below y = 52 visible."""
         try:
             page.evaluate("""() => {
                 const v = window.visualViewport;
@@ -18463,6 +18475,32 @@ class WorkCreateWorkflowTests(_BrowserE2E):
                 v.dispatchEvent(new Event('resize'));
                 v.dispatchEvent(new Event('scroll'));
             }""")
+            yield
+        finally:
+            page.evaluate("""() => {
+                delete window.visualViewport.height;
+                delete window.visualViewport.offsetTop;
+                window.visualViewport.dispatchEvent(new Event('resize'));
+            }""")
+
+    def test_new_file_destination_and_palette_stay_above_the_phone_keyboard(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.keyboard.press("Control+k")
+        page.locator(".prks-command-palette__option").first.wait_for()
+        with self._phone_keyboard(page):
+            page.wait_for_function("""() => {
+                const panel = document.querySelector('.prks-command-palette__panel').getBoundingClientRect();
+                return panel.top >= 52 && panel.height > 0 && panel.bottom <= 472;
+            }""")
+        page.keyboard.press("Escape")
+        page.locator("#prks-command-palette").wait_for(state="hidden")
+
+        page.locator("#prks-ribbon-new-file").click()
+        self._wait_work_modal_uncategorized(page)
+        page.locator("#work-folder-search").fill("unc")
+        page.wait_for_selector("#folder-results.is-open .result-item")
+        with self._phone_keyboard(page):
             page.wait_for_function("""() => {
                 const rect = selector => document.querySelector(selector).getBoundingClientRect();
                 const body = rect('#work-modal .modal-body--scroll');
@@ -18470,12 +18508,6 @@ class WorkCreateWorkflowTests(_BrowserE2E):
                 return rect('#work-modal').top >= 52 && rect('#save-work-btn').bottom <= 472
                     && rect('#work-folder-search').top >= body.top && first.height > 0
                     && first.bottom <= body.bottom;
-            }""")
-        finally:
-            page.evaluate("""() => {
-                delete window.visualViewport.height;
-                delete window.visualViewport.offsetTop;
-                window.visualViewport.dispatchEvent(new Event('resize'));
             }""")
 
     def test_default_folder_visible_destination_matches_stored_destination(self):

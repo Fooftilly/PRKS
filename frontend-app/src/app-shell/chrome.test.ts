@@ -243,6 +243,19 @@ describe('app chrome presentation', () => {
     expect(people?.classList.contains('nav-disclosure--contains-current')).toBe(false)
   })
 
+  it.each(['people', 'progress', 'research'])('opens and remembers its own list for %s', async (name) => {
+    publish('#/folders')
+    await nextTick()
+    const toggle = document.querySelector(`[data-nav-disclosure-toggle="${name}"]`)!
+    const list = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(toggle.closest('[data-nav-disclosure]')!.contains(list)).toBe(true)
+    expect(list.querySelectorAll('a').length).toBeGreaterThan(1)
+    const before = list.hidden
+    await click(`[data-nav-disclosure-toggle="${name}"]`)
+    expect(list.hidden).toBe(!before)
+    expect(localStorage.getItem(`prks.nav.${name}Expanded`)).toBe(before ? '1' : '0')
+  })
+
   it('opens the tiled rail from a full-row disclosure without toggling it shut', async () => {
     document.getElementById('app-container')?.classList.add('app-container--tiled')
     localStorage.setItem('prks.nav.researchExpanded', '1')
@@ -377,6 +390,18 @@ describe('app chrome presentation', () => {
     await settle()
     expect(createMenu()).toBeNull()
     expect(modals).toEqual(['work-modal', 'folder-modal'])
+  })
+
+  it.each([
+    ['new-folder', 'folder-modal'],
+    ['new-person', 'person-modal'],
+    ['new-group', 'group-modal'],
+  ])('opens the form of %s from the create menu', async (id, modal) => {
+    const open = vi.fn()
+    window.openModal = open
+    await pressOn(document.getElementById('prks-ribbon-new-more')!, 'ArrowDown')
+    await pressOn(document.querySelector(`[data-create-id="${id}"]`), 'Enter')
+    expect(open.mock.calls).toEqual([[modal]])
   })
 
   it('reports the bottom Create button expanded only while it owns the menu', async () => {
