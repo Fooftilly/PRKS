@@ -83,6 +83,11 @@ export function loadImportedStyles(force = false): Promise<void> {
   return load
 }
 
+/** Read the imported styles and the Library's default style again, after another session changed them. */
+export async function refreshCitationStyles(): Promise<void> {
+  await Promise.all([loadImportedStyles(true), window.prksRefreshCitationStyle?.()])
+}
+
 /** Tests start from no imported styles. */
 export function resetImportedStylesForTests(): void {
   importedStyles.value = []

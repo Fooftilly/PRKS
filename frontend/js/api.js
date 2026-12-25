@@ -605,6 +605,14 @@ function prksLoadAppSettings() {
     return __prksAppSettingsPromise;
 }
 
+/** Reads the Library's default citation style again. Rejects when the settings cannot be read. */
+async function prksRefreshCitationStyle() {
+    const res = await prksRequest('/api/settings');
+    if (!res.ok) throw new Error('settings read failed');
+    const data = await res.json();
+    if (data && typeof data.citation_style === 'string') prksSetCitationStyleCache(data.citation_style);
+}
+
 async function prksPatchAppSettings(partial) {
     const res = await prksRequest('/api/settings', {
         method: 'PATCH',

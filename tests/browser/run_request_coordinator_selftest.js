@@ -1614,6 +1614,7 @@ async function testSearchRefusalMessage() {
 
 async function testSettingsReadRetry() {
     const apiSrc = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf8');
+    const settings = { bibtex_export_fields: { doi: false } };
     const answers = [500, 500, 200]; // the first is the load-time prefetch
     const reads = [];
     const sandbox = {
@@ -1633,7 +1634,7 @@ async function testSettingsReadRetry() {
         prksRequest: function (url) {
             reads.push(url);
             const status = answers.length ? answers.shift() : 200;
-            return Promise.resolve(jsonResponse({ bibtex_export_fields: { doi: false } }, status));
+            return Promise.resolve(jsonResponse(settings, status));
         },
         prksIsAbortError: function () { return false; },
     };
@@ -1648,6 +1649,14 @@ async function testSettingsReadRetry() {
         JSON.stringify(reads));
     await sandbox.prksLoadAppSettings();
     record('a successful read is kept', reads.length === 3, JSON.stringify(reads));
+    settings.citation_style = 'ieee';
+    await sandbox.prksRefreshCitationStyle();
+    record('a refresh reads the citation style again', reads.length === 4 && sandbox.__prksCitationStyle === 'ieee',
+        JSON.stringify([reads.length, sandbox.__prksCitationStyle]));
+    answers.push(500);
+    let refused = false;
+    try { await sandbox.prksRefreshCitationStyle(); } catch (_) { refused = true; }
+    record('a refused refresh rejects and keeps the last style', refused && sandbox.__prksCitationStyle === 'ieee');
 }
 
 async function testLibraryEpoch() {
