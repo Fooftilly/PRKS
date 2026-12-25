@@ -485,7 +485,8 @@ async function run() {
         };
         const before = mod.createPrksOfflineStore({ idb: idbApi, indexedDB: idb, scope: scopeAt('1') });
         assertEq('a cache write under epoch 1 commits', await before.putEntity('work', 'W-1', { title: 'Before' }, 'r1'), true);
-        assertEq('the cache opens only the database of the offline base', Array.from(asked), ['offline']);
+        assertEq('the cache asks only for the database of the offline base', Array.from(asked), ['offline']);
+        assertEq('and opens only that database', Array.from(idb.__databases.keys()), ['prks-offline-v3:IN-a.LIB-a.U-a']);
         await before.putList('works', [{ id: 'W-1' }], 'r1');
         assertEq('the envelope records the epoch it was cached under', (await before.getEntity('work', 'W-1')).libraryEpoch, '1');
 

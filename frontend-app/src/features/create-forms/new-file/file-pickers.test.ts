@@ -113,7 +113,7 @@ describe('New File tag choices', () => {
     wrapper.unmount()
   })
 
-  it('creates the typed tag on Enter when nothing matches, and Create File waits for it', async () => {
+  it('creates the typed tag on Enter when nothing matches, and reports it as pending until it is added', async () => {
     let finish!: (created: { entity_id: string }) => void
     const create = vi.fn(() => new Promise<{ entity_id: string }>(resolve => { finish = resolve }))
     vi.stubGlobal('fetchTags', async () => [{ id: 'm', name: 'Marsh' }])
@@ -257,7 +257,7 @@ describe('New File playlist choices', () => {
     wrapper.unmount()
   })
 
-  it('creates the typed playlist on Enter when nothing matches, and Create File waits for it', async () => {
+  it('creates the typed playlist on Enter when nothing matches, and reports it as pending until it is chosen', async () => {
     let finish!: (id: string) => void
     vi.stubGlobal('fetchPlaylists', async () => [{ id: 's', title: 'Survey' }])
     vi.stubGlobal('createPlaylist', () => new Promise<string>(resolve => { finish = resolve }))

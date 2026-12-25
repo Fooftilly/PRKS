@@ -136,6 +136,46 @@ describe('New File form', () => {
     expect(create.mock.calls[0][1]).toEqual({ tags: [{ id: 'T-1', name: 'Marsh' }] })
   })
 
+  it('saves the file only after its new tag and playlist exist, and with both', async () => {
+    let finishTag!: (created: { entity_id: string }) => void
+    let finishPlaylist!: (id: string) => void
+    const create = vi.fn(async (_fields: unknown, _options: unknown) => ({ create: { entity_id: 'W-1' } }))
+    vi.stubGlobal('prksCreateWorkDurably', create)
+    vi.stubGlobal('prksNavigate', vi.fn())
+    vi.stubGlobal('prksExtractYoutubeVideoId', () => 'id')
+    vi.stubGlobal('prksTagMatchesQuery', () => false)
+    vi.stubGlobal('fetchTags', async () => [])
+    vi.stubGlobal('fetchPlaylists', async () => [])
+    vi.stubGlobal('prksCreateTagDurably', () => new Promise(resolve => { finishTag = resolve }))
+    vi.stubGlobal('createPlaylist', () => new Promise(resolve => { finishPlaylist = resolve }))
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ title: 'Lecture' })))
+    open()
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-kind="video"]')?.click()
+    byId('work-video-url').value = 'https://youtu.be/id'
+    for (const [id, name] of [['upload-tag-search', 'Fen'], ['work-video-playlist-search', 'Coast']]) {
+      const input = byId(id)
+      input.focus()
+      input.value = name
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+      document.querySelector('#work-modal .result-item--create')
+        ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      await flushPromises()
+    }
+    byId('save-work-btn').click()
+    await flushPromises()
+    finishPlaylist('P-1')
+    await flushPromises()
+    expect(create).not.toHaveBeenCalled()
+    finishTag({ entity_id: 'T-1' })
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create.mock.calls[0]).toMatchObject([
+      { playlist_id: 'P-1' },
+      { tags: [{ id: 'T-1', name: 'Fen' }] },
+    ])
+  })
+
   it('stales the cached pages that show a new file, and never Recent', async () => {
     const called: string[] = []
     for (const name of [

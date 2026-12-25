@@ -82,14 +82,16 @@ async function run() {
         assert('local DB base differs from the offline cache DB base',
             scope.PRKS_SCOPE_STORE_BASES.local !== scope.PRKS_SCOPE_STORE_BASES.offline);
         const asked = [];
-        const store = mod.createPrksLocalStore({ indexedDB: createFakeIndexedDBFactory(), uuid: seqUuid, scope: {
+        const idb = createFakeIndexedDBFactory();
+        const store = mod.createPrksLocalStore({ indexedDB: idb, uuid: seqUuid, scope: {
             dbName: function (name) { asked.push(name); return Promise.resolve('scoped:' + name); },
             pageEpoch: function () { return '1'; },
             subscribe: function () { return function () {}; },
         } });
         assertEq('the scoped store opens empty', await store.listOperations(), []);
-        assertEq('the durable store opens only the database of the local base',
+        assertEq('the durable store asks only for the database of the local base',
             Array.from(new Set(asked)), ['local']);
+        assertEq('and opens only that database', Array.from(idb.__databases.keys()), ['scoped:local']);
     }
 
     /* ---- device identity ---- */
