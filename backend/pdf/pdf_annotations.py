@@ -251,10 +251,10 @@ def _canonical_type(item: dict) -> str:
     if value is None:
         return ""
     if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    if isinstance(value, int):
-        return str(value)
-    return str(value)
+        value = int(value)
+    text = str(value)
+    parse_digits(text.strip().removeprefix("-"), "Annotation type is invalid.")
+    return text
 
 
 def _canonical_content(item: dict) -> str:
@@ -297,6 +297,24 @@ def _geometry_payload(item: dict) -> dict:
     return geometry
 
 
+#: More digits than any page index or annotation type has.
+_MAX_DIGITS = 18
+
+
+def parse_digits(text: str, error: str) -> Optional[int]:
+    """The integer an all-digit ``text`` spells; None when it is not digits.
+
+    ``str.isdigit`` also accepts digits ``int`` refuses (superscripts) or reads
+    from other scripts: those and over-long runs are malformed, never a type
+    name.
+    """
+    if not text.isdigit():
+        return None
+    if not text.isascii() or len(text) > _MAX_DIGITS:
+        raise WorkAnnotationError(_MALFORMED, error)
+    return int(text)
+
+
 def _parse_page_index(value: Any) -> Optional[int]:
     if value is None:
         return None
@@ -314,11 +332,9 @@ def _parse_page_index(value: Any) -> Optional[int]:
         text = value.strip()
         if not text:
             return None
-        if text.startswith("-"):
-            raise WorkAnnotationError(_MALFORMED, "Annotation page index is invalid.")
-        if not text.isdigit():
-            raise WorkAnnotationError(_MALFORMED, "Annotation page index is invalid.")
-        return int(text)
+        page = parse_digits(text, "Annotation page index is invalid.")
+        if page is not None:
+            return page
     raise WorkAnnotationError(_MALFORMED, "Annotation page index is invalid.")
 
 
@@ -360,6 +376,7 @@ def _restore_type(stored: Any) -> Any:
     text = str(stored)
     if not text:
         return ""
-    if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
+    digits = text.removeprefix("-")
+    if digits.isascii() and digits.isdigit() and len(digits) <= _MAX_DIGITS:
         return int(text)
     return text

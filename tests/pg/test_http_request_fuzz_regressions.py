@@ -63,6 +63,24 @@ class RequestFuzzRegressionTests(ServerApiTestCase):
                 self.assertEqual(self.refused(res, 400), {"error": "invalid_json", "code": "invalid_request"})
         self.assertEqual(self.position_names(), [])
 
+    def test_nul_in_a_json_body_is_invalid_json_and_nothing_is_stored(self) -> None:
+        """PostgreSQL text holds no NUL: a body id or field with one was a 500."""
+        folder = self.ok(self.send("POST", "/api/folders", {"title": "Kept"}))["id"]
+        work = self.ok(self.send("POST", "/api/works", {"title": "Kept work"}))["id"]
+        for method, path, body in (
+                ("POST", "/api/folders", {"title": "x", "parent_id": "a\x00b"}),
+                ("PATCH", f"/api/folders/{folder}", {"parent_id": "\x00"}),
+                ("POST", "/api/works", {"title": "x", "folder_id": "a\x00b"}),
+                ("PATCH", f"/api/works/{work}", {"folder_id": "\x00"}),
+                ("POST", f"/api/folders/{folder}/works", {"work_id": "\x00"}),
+                ("POST", "/api/positions", {"name": "a", "\x00": 1})):
+            with self.subTest(method=method, path=path, body=body):
+                self.assertEqual(self.refused(self.send(method, path, body), 400),
+                                 {"error": "invalid_json", "code": "invalid_request"})
+        self.assertEqual({row["title"] for row in self.sql("SELECT title FROM folders")}, {"Kept", "Uncategorized"})
+        self.assertEqual([row["title"] for row in self.sql("SELECT title FROM works")], ["Kept work"])
+        self.assertEqual(self.position_names(), [])
+
     def test_a_surrogate_pair_is_still_text(self) -> None:
         res = self.raw_post("/api/positions", b'{"name": "a\\ud83d\\ude00"}')
         self.ok(res, 201)
