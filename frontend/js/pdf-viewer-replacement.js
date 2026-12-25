@@ -37,6 +37,9 @@ export function createPdfViewerReplacement(deps) {
     // A path whose cache seed has not succeeded. Its seed's own remount
     // follows; a failed seed fails the export, whose retry seeds again.
     let unseededPath = '';
+    // The file of a document that replaced this one. The catch-up opens it
+    // and retries, because only it knows when the old viewer can go.
+    let replacedPath = '';
 
     function isCurrentTarget(path) {
         const want = prksManagedPdfApiPath(path);
@@ -112,6 +115,7 @@ export function createPdfViewerReplacement(deps) {
                 void Promise.resolve(deps.applyCapability()).catch(function () {});
                 return;
             }
+            if (replacedPath === want) return;
             void (async function () {
                 const ok = await remountPdfViewerAfterCowRetarget(want);
                 if (!stillLive() || ok === SUPERSEDED) return;
@@ -137,9 +141,11 @@ export function createPdfViewerReplacement(deps) {
      * live viewer to that path without restarting annotation persistence
      * (do not bump viewerSetupToken). Create into a staging host first so a
      * failed remount keeps the previous viewer (mutation-disabled) instead of
-     * leaving the runtime permanently viewer-less.
+     * leaving the runtime permanently viewer-less. `requireReady` throws
+     * while the old viewer must stay. It runs right before each step that
+     * drops what the user holds there: the popup, then the viewer.
      */
-    async function remountPdfViewerAfterCowRetarget(newPath) {
+    async function remountPdfViewerAfterCowRetarget(newPath, requireReady) {
         const oldViewer = liveAnnotationViewer();
         const targetNode = deps.viewerHost();
         const keepLocked = !!(runtime && runtime._annotationMaterializing);
@@ -157,6 +163,7 @@ export function createPdfViewerReplacement(deps) {
             return false;
         }
 
+        if (requireReady) requireReady();
         const staging = document.createElement('div');
         staging.setAttribute('data-prks-role', 'pdf-viewer-cow-staging');
         staging.hidden = true;
@@ -199,6 +206,17 @@ export function createPdfViewerReplacement(deps) {
             keepOldViewerMutationDisabled();
             lockViewerPendingCowRemount(newPath);
             return false;
+        }
+
+        if (requireReady) {
+            try {
+                requireReady();
+            } catch (notReady) {
+                try { newViewer.destroy(); } catch (_eHeld) {}
+                try { staging.remove(); } catch (_eStHeld) {}
+                throw notReady;
+            }
+            deps.closeAnnotationPopup();
         }
 
         // Staging mount succeeded — only now detach the shared-URL viewer and
@@ -275,7 +293,7 @@ export function createPdfViewerReplacement(deps) {
         return true;
     }
 
-    async function applyCowPdfRetarget(newPath, buffer) {
+    async function applyCowPdfRetarget(newPath, buffer, requireReady) {
         const path = prksManagedPdfApiPath(newPath);
         if (!path) return false;
         const prev = prksManagedPdfApiPath(runtime && runtime.filePath);
@@ -301,7 +319,7 @@ export function createPdfViewerReplacement(deps) {
         // Retries that waited for the seed are not spent on its remount.
         retryAttempts = 0;
         if (!stillLive() || !isCurrentTarget(path)) return false;
-        const remounted = await remountPdfViewerAfterCowRetarget(path);
+        const remounted = await remountPdfViewerAfterCowRetarget(path, requireReady);
         if (remounted === SUPERSEDED) return false;
         if (!remounted) {
             scheduleCowViewerRemount(path);
@@ -315,22 +333,23 @@ export function createPdfViewerReplacement(deps) {
     /**
      * Opens the document that replaced the one this viewer shows. Throws
      * when it does not open: the old viewer stays, locked. `requireReady`
-     * throws while the old viewer must stay; it runs again after the read,
-     * which can take long.
+     * throws while the old viewer must stay; it runs again after each wait.
      */
     async function openReplacedDocument(newPath, requireReady) {
         const path = prksManagedPdfApiPath(newPath);
         if (!path) throw new Error('PDF_REPLACED_WITHOUT_FILE');
         requireReady();
+        replacedPath = path;
         if (isCurrentTarget(path) && unseededPath !== path) {
-            const remounted = viewerBoundToManagedPath(path) || await remountPdfViewerAfterCowRetarget(path);
+            const remounted = viewerBoundToManagedPath(path) ||
+                await remountPdfViewerAfterCowRetarget(path, requireReady);
             if (remounted !== true) throw new Error('PDF_COW_REMOUNT_FAILED');
             return;
         }
         const bytes = await prksReadManagedPdfBytes(path);
         if (!stillLive()) return;
         requireReady();
-        await applyCowPdfRetarget(path, bytes);
+        await applyCowPdfRetarget(path, bytes, requireReady);
     }
 
     return {

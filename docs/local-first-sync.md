@@ -3299,8 +3299,10 @@ its file (`file_path`). A stored rendering or a page numbering write keeps
 `source_sha256`; a replacement changes it. A viewer that loaded that
 `file_path` shows that document. A page MUST open the named document before it
 projects the set, adopts byte-only markup or exports; until it opens, markup
-stays read-only and the page tries again. It MUST NOT open while the old
-viewer holds an unrecorded edit or an unsaved comment. `POST /api/works/:id/pdf` takes a
+stays read-only, through failed reads too, and the page tries again. It MUST
+NOT open while the old viewer holds an unrecorded edit or an unsaved comment;
+the page checks this again right before it removes the old viewer. Byte-only
+markup of the opened document is adopted as at the first open. `POST /api/works/:id/pdf` takes a
 rendering only with the document it shows, and refuses another one
 (`ANNOTATION_DOCUMENT_REPLACED`) under the Work and Asset locks. The page
 labels belong to the document too: when another document opens, the page drops

@@ -339,6 +339,8 @@ class AccessTests(AnnotationTestCase):
     def test_another_library_neither_sees_nor_reaches_annotations(self) -> None:
         work_id = self.add_pdf_work()
         self.create(work_id, HIGHLIGHT)
+        owned = require(annotation_commands.snapshot(self.db, self.ctx, work_id))
+        self.assertTrue(owned["file_path"] and owned["source_sha256"])
         other = self.other_actor()
         with facade_context.acting_as(other.context):
             self.assertIsNone(annotation_commands.snapshot(self.db, self.ctx, work_id))
@@ -351,7 +353,7 @@ class AccessTests(AnnotationTestCase):
         status, result = self.send(dict(self.op("DELETE_PDF_ANNOTATION", work_id, HIGHLIGHT, 0),
                                         device_id=str(other.context.device_id)), other.context)
         self.assertEqual((status, result["code"]), (404, "ENTITY_NOT_FOUND"))
-        self.assertEqual(len(self.listed(work_id)), 1)
+        self.assertEqual(annotation_commands.snapshot(self.db, self.ctx, work_id), owned)
 
     def test_a_reader_reads_but_never_writes(self) -> None:
         work_id = self.add_pdf_work()

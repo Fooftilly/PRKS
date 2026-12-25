@@ -99,6 +99,8 @@ export function createPdfAnnotationCatchUp(deps) {
                 source_sha256: String(snapBody.source_sha256 || ''),
             };
             runtime.annotationDocumentReplaced = !viewerShowsAnnotationDocument();
+            // The base names the new pages: no edit of the old ones may use it.
+            if (runtime.annotationDocumentReplaced) runtime._annotationCatchUpBlocksMutation = true;
         }
         // The snapshot lacks this page's pending changes. Painting it alone
         // would show a pending delete's row again, or drop a pending create.
@@ -137,6 +139,9 @@ export function createPdfAnnotationCatchUp(deps) {
         if (!stillLive()) return;
         if (!viewerShowsAnnotationDocument()) throw new Error('ANNOTATION_DOCUMENT_NOT_OPEN');
         runtime.annotationDocumentReplaced = false;
+        // The setup's adoption read the old viewer.
+        await adoptByteMarkup(liveAnnotationViewer(), stillLive);
+        if (stillLive() && !viewerShowsAnnotationDocument()) throw new Error('ANNOTATION_DOCUMENT_NOT_OPEN');
     }
 
     /** The setup's base read. False when the setup is no longer eligible. */
@@ -198,8 +203,14 @@ export function createPdfAnnotationCatchUp(deps) {
     }
 
     /** A read-only page only shows the set; the catch-up projects it for editing. */
-    function showAcknowledgedAnnotations() {
+    async function showAcknowledgedAnnotations() {
         if (runtime.annotationMutationDurable) return maybeCatchUpMaterialization();
+        if (runtime._annotationCatchUpBlocksMutation) {
+            // No catch-up will open the document that this block waits for.
+            runtime._annotationCatchUpBlocksMutation = false;
+            await applyCapability();
+            renderSyncIndicator();
+        }
         return restoreEffectiveViewerAnnotations().catch(function () { return false; });
     }
 
@@ -260,9 +271,10 @@ export function createPdfAnnotationCatchUp(deps) {
      * widgets stay out of the annotations table. Offline skips (server needed).
      * Never adopt from known-stale PDF bytes, and never while unresolved PDF
      * annotation ops exist (pending local intent is not adoption authority).
-     * False when the setup is no longer eligible.
+     * False when `eligible` no longer holds: the setup's rule, or the live
+     * runtime's for a viewer mounted later.
      */
-    async function adoptByteMarkup(viewer) {
+    async function adoptByteMarkup(viewer, eligible = setupEligible) {
         if (!isOnlineRuntime() || typeof viewer.getAnnotations !== 'function') return true;
         try {
             // A viewer can be ready before it lists the PDF's own annotations: adopting then sends none.
@@ -278,7 +290,7 @@ export function createPdfAnnotationCatchUp(deps) {
                     adoptBlocked = true;
                 }
             }
-            if (!setupEligible()) return false;
+            if (!eligible()) return false;
             // The unresolved-op read above yields to IndexedDB: connectivity
             // can change while it is pending. Never send a byte-adoption write
             // after transitioning offline/reconnecting, even when this viewer
@@ -308,14 +320,14 @@ export function createPdfAnnotationCatchUp(deps) {
                             },
                             { dedupe: false, retry: false, freshForMs: 0, cancellableMutation: true }
                         );
-                        if (!controller.signal.aborted && setupEligible() && adoptRes && adoptRes.ok) {
+                        if (!controller.signal.aborted && eligible() && adoptRes && adoptRes.ok) {
                             const adoptBody = await adoptRes.json().catch(function () { return null; });
-                            if (adoptBody && Number(adoptBody.adopted_count) > 0 && setupEligible()) {
+                            if (adoptBody && Number(adoptBody.adopted_count) > 0 && eligible()) {
                                 const { response: refreshed, mark: snapMark, fence: snapFence } =
                                     await prksRequestAnnotationSnapshot(workId, runtime);
-                                if (setupEligible() && refreshed && refreshed.ok) {
+                                if (eligible() && refreshed && refreshed.ok) {
                                     const snapBody = await refreshed.json();
-                                    if (setupEligible() &&
+                                    if (eligible() &&
                                         applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) {
                                         await publishSnapshot(snapBody, snapMark);
                                     }
@@ -331,7 +343,7 @@ export function createPdfAnnotationCatchUp(deps) {
             // Adoption failure must not block viewing; byte-only markup remains
             // in the viewer and reconciler preserves unknown legacy IDs.
         }
-        return setupEligible();
+        return eligible();
     }
 
     /**

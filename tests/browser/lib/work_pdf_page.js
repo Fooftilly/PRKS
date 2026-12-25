@@ -177,7 +177,7 @@ function stubViewer(options, items) {
 
 /**
  * Opens the Work's PDF. `options.items` are its saved annotations, `options.server` more of the
- * server's state, `options.imported` markup that only the file holds. `options.on` answers
+ * server's state, `options.imported` markup that only the file holds (or a function of the mount). `options.on` answers
  * 'snapshot', 'pdf' or 'adopt' requests in place of the server; `options.files` are the stored files.
  */
 async function open(options = {}) {
@@ -237,7 +237,8 @@ async function open(options = {}) {
         if (options.mounting) await options.mounting();
         mounts += 1;
         if (world.onMount) world.onMount(mounts);
-        const viewer = stubViewer(opts, [...items, ...(options.imported || [])]);
+        const imported = typeof options.imported === 'function' ? options.imported(mounts) : options.imported || [];
+        const viewer = stubViewer(opts, [...items, ...imported]);
         Object.assign(viewer, options.viewer, world.nextViewer);
         world.viewers.push(viewer);
         return viewer;
@@ -334,7 +335,7 @@ async function run(label, scenarios) {
 }
 
 module.exports = {
-    FILE, SOURCE, WORK, assert, connect, held, highlight, holdWrites, managedWrite, ok, open, refused, run, settle, snapshotOf, stubViewer, wait,
+    FILE, SOURCE, WORK, assert, connect, held, highlight, holdWrites, managedWrite, ok, open, refused, run, serverOf, settle, snapshotOf, stubViewer, wait,
     /** The tabs that hear a connectivity change or an acknowledgement. */
     setLiveTabs(tabs) { liveTabs = tabs; },
 };
