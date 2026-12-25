@@ -12,16 +12,24 @@ import { usePageLabels } from './page-labels-context';
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
 /**
- * Moves a menu that opens past an edge of the reader back inside. The controls
- * wrap in a narrow reader, so its button can be near either edge.
+ * Keeps an open menu inside the reader. The controls wrap in a narrow reader,
+ * so its button can be near either edge, and a resize can move it to the other.
  */
-function keepInReader(menu: HTMLDivElement | null) {
-    const bar = menu?.closest('.prks-pdf-toolbar')?.getBoundingClientRect();
-    if (!menu || !bar) return;
-    const box = menu.getBoundingClientRect();
-    const margin = 4;
-    const shift = Math.max(bar.left + margin - box.left, Math.min(0, bar.right - margin - box.right));
-    if (shift) menu.style.translate = `${shift}px`;
+function keepInReader(menu: HTMLDivElement) {
+    const bar = menu.closest('.prks-pdf-toolbar');
+    if (!bar) return;
+    const place = () => {
+        menu.style.translate = '';
+        const box = menu.getBoundingClientRect();
+        const edge = bar.getBoundingClientRect();
+        const margin = 4;
+        const shift = Math.max(edge.left + margin - box.left, Math.min(0, edge.right - margin - box.right));
+        if (shift) menu.style.translate = `${shift}px`;
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(bar);
+    return () => resized.disconnect();
 }
 
 function MarkupTools({

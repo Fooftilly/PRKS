@@ -548,6 +548,30 @@ async function assertMenusStayInside(host) {
     assert('a toolbar menu opens inside a narrow reader', cut.length === 0, cut.join(', '));
 }
 
+/** A resize moves the button of an open menu to another row or to the other end of the reader. */
+async function assertOpenMenuFollowsResize(host) {
+    const cut = [];
+    for (const label of ['Zoom level', 'More tools']) {
+        const button = host.querySelector(`.prks-pdf-toolbar button[title="${label}"]`);
+        for (const [from, step] of [[300, 10], [640, -10]]) {
+            host.style.width = from + 'px';
+            await sleep(20);
+            button.click();
+            const menu = await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu');
+            for (let width = from; width >= 300 && width <= 640; width += step) {
+                host.style.width = width + 'px';
+                await sleep(20);
+                const reader = host.getBoundingClientRect();
+                const box = menu.getBoundingClientRect();
+                if (box.left < reader.left || box.right > reader.right) cut.push(`${label} at ${width}px from ${from}px`);
+            }
+            button.click();
+            await waitFor(() => !host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu closes');
+        }
+    }
+    assert('an open toolbar menu stays inside a resized reader', cut.length === 0, cut.join(', '));
+}
+
 async function assertFailedOpenLeavesNothing(create, host) {
     let error = null;
     try {
@@ -776,6 +800,7 @@ try {
         JSON.stringify({ pointerIn, panIn, pagesIn, zoomOutIn, zoomPctIn, zoomInIn, moreIn }),
     );
     await assertMenusStayInside(host);
+    await assertOpenMenuFollowsResize(host);
     host.style.width = origHostWidth;
     await sleep(50);
 
