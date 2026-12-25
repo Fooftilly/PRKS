@@ -19,6 +19,7 @@ write's maintenance and epoch fence in ``library_command``.
 
 from __future__ import annotations
 
+from backend.api.common import typed_body
 from backend.api_contract.operation import Operation, Param, body, error, ok, revalidated
 from backend.api_contract.organization import (
     Done,
@@ -69,9 +70,11 @@ def folder_tag_options(req: Request) -> Response:
 def merge(req: Request) -> Response:
     from backend.domain.organization import tag_commands
 
-    data = req.data
-    sid = (data.get("source_tag_id") or "").strip()
-    tid = (data.get("target_tag_id") or "").strip()
+    data, refused = typed_body(req, TagMergeRequest)
+    if refused is not None:
+        return refused
+    sid = data["source_tag_id"].strip()
+    tid = data["target_tag_id"].strip()
     try:
         out = tag_commands.merge(*req.actor, sid, tid)
     except ValueError as e:
@@ -82,8 +85,11 @@ def merge(req: Request) -> Response:
 def add_alias(req: Request) -> Response:
     from backend.domain.organization import tag_commands
 
+    data, refused = typed_body(req, TagAliasRequest)
+    if refused is not None:
+        return refused
     try:
-        tag_commands.add_alias(*req.actor, req.params["tag_id"], (req.data.get("alias") or "").strip())
+        tag_commands.add_alias(*req.actor, req.params["tag_id"], data["alias"].strip())
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
     return json_response(req, 200, {"status": "added"})
@@ -92,9 +98,11 @@ def add_alias(req: Request) -> Response:
 def create(req: Request) -> Response:
     from backend.domain.organization import tag_commands
 
-    data = req.data
+    data, refused = typed_body(req, TagCreateRequest)
+    if refused is not None:
+        return refused
     try:
-        out = tag_commands.create(*req.actor, data.get("name"), data.get("color", "#6d6cf7"))
+        out = tag_commands.create(*req.actor, data["name"], data.get("color", "#6d6cf7"))
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
     return json_response(req, 200, out)
@@ -103,8 +111,11 @@ def create(req: Request) -> Response:
 def tag_work(req: Request) -> Response:
     from backend.domain.organization import tag_commands
 
+    data, refused = typed_body(req, TagLinkRequest)
+    if refused is not None:
+        return refused
     try:
-        tag_commands.tag_work(*req.actor, req.params["owner_id"], req.data.get("tag_id"))
+        tag_commands.tag_work(*req.actor, req.params["owner_id"], data["tag_id"])
     except ValueError as e:
         # A missing Work, Folder or Tag (e.g. a Tag whose creation is still
         # queued on the client) is a refusal, not a server error.
@@ -115,8 +126,11 @@ def tag_work(req: Request) -> Response:
 def tag_folder(req: Request) -> Response:
     from backend.domain.organization import tag_commands
 
+    data, refused = typed_body(req, TagLinkRequest)
+    if refused is not None:
+        return refused
     try:
-        tag_commands.tag_folder(*req.actor, req.params["owner_id"], req.data.get("tag_id"))
+        tag_commands.tag_folder(*req.actor, req.params["owner_id"], data["tag_id"])
     except ValueError as e:
         return json_response(req, 404, {"error": str(e)})
     return json_response(req, 200, {"status": "added"})

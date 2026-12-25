@@ -91,7 +91,11 @@ def remove(req: Request) -> Response:
         return json_response(req, 400, {"error": "order_index must be an integer"})
     if not person_id or not role_type:
         return json_response(req, 400, {"error": "person_id and role_type are required"})
-    if role_commands.remove(*req.actor, req.params["work_id"], person_id, role_type):
+    try:
+        removed = role_commands.remove(*req.actor, req.params["work_id"], person_id, role_type)
+    except ValueError as e:
+        return json_response(req, 400, {"error": str(e)})
+    if removed:
         return json_response(req, 200, {"status": "removed"})
     return json_response(req, 404, {"error": "role link not found"})
 
@@ -137,7 +141,7 @@ ROUTES = (
         request=body(RoleCreditRequest))),
     route("DELETE", "/api/works/{work_id}/roles", remove, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "removeRole", "Remove a Person's role from a Work", _TAG,
-        {200: ok(RoleDone, "Removed."), 400: error("A missing person_id or role_type, or a bad order_index."),
+        {200: ok(RoleDone, "Removed."), 400: error("A missing person_id or role_type, an unknown role_type, or a bad order_index."),
          404: _NO_LINK},
         params=(Param("person_id", required=True), Param("role_type", required=True),
                 Param("order_index", description="Checked to be an integer, else ignored.")))),

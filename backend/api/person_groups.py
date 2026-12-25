@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from urllib.parse import unquote
 
-from backend.api.common import revalidated
+from backend.api.common import revalidated, typed_body
 from backend.api_contract.operation import Operation, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import Created, Done
@@ -78,8 +78,11 @@ def person_state(req: Request) -> Response:
 def update(req: Request) -> Response:
     from backend.domain.people import group_commands
 
+    data, refused = typed_body(req, PersonGroupPatch)
+    if refused is not None:
+        return refused
     try:
-        group_commands.update(*req.actor, req.params["group_id"], req.data)
+        group_commands.update(*req.actor, req.params["group_id"], data)
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
     return json_response(req, 200, {"status": "updated"})
@@ -88,14 +91,16 @@ def update(req: Request) -> Response:
 def create(req: Request) -> Response:
     from backend.domain.people import group_commands
 
-    data = req.data
+    data, refused = typed_body(req, PersonGroupCreateRequest)
+    if refused is not None:
+        return refused
     pid = data.get("parent_id")
     if pid == "":
         pid = None
     try:
         g_id = group_commands.create(
             *req.actor,
-            name=data.get("name", ""),
+            name=data["name"],
             parent_id=pid,
             parent_name=None if pid else data.get("parent_name"),
             description=data.get("description", "") or "",
@@ -108,8 +113,11 @@ def create(req: Request) -> Response:
 def add_member(req: Request) -> Response:
     from backend.domain.people import group_commands
 
+    data, refused = typed_body(req, GroupMemberRequest)
+    if refused is not None:
+        return refused
     try:
-        group_commands.add_member(*req.actor, req.params["group_id"], req.data.get("person_id", ""))
+        group_commands.add_member(*req.actor, req.params["group_id"], data["person_id"])
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
     return json_response(req, 200, {"status": "added"})

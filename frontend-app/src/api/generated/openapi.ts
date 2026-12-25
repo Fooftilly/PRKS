@@ -19375,7 +19375,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoleDone"];
                 };
             };
-            /** @description A missing person_id or role_type, or a bad order_index. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A missing person_id or role_type, an unknown role_type, or a bad order_index. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

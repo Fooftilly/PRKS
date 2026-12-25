@@ -26,7 +26,7 @@ import logging
 from typing import Any, Optional
 from urllib.parse import unquote
 
-from backend.api.common import objects, revalidated
+from backend.api.common import objects, revalidated, typed_body
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import Created, Done
@@ -145,15 +145,15 @@ def update(req: Request) -> Response:
     from backend.domain.people.errors import PersonNotFoundError
 
     p_id = unquote(req.params["person_id"])
-    data = dict(req.data)
+    data, refused = typed_body(req, PersonPatch)
+    if refused is not None:
+        return refused
     group_ids = data.pop("group_ids", None)
     if "image_url" in data:
         try:
             data["image_url"] = normalize_person_image_url(data.get("image_url"))
         except PersonImageUrlError:
             return json_response(req, 400, {"error": "Invalid image_url"})
-    if group_ids is not None and not isinstance(group_ids, list):
-        return json_response(req, 400, {"error": "group_ids must be a JSON array"})
     # Metadata and memberships commit or roll back together, so an unknown
     # group id cannot leave the profile half-updated. A failed request must
     # not have changed canonical state -- that is what makes "failed
@@ -170,7 +170,9 @@ def update(req: Request) -> Response:
 def create(req: Request) -> Response:
     from backend.domain.people import person_commands
 
-    data = req.data
+    data, refused = typed_body(req, PersonCreateRequest)
+    if refused is not None:
+        return refused
     try:
         image_url = normalize_person_image_url(data.get("image_url", "") or "")
     except PersonImageUrlError:

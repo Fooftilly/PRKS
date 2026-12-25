@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import Any, Optional
 from urllib.parse import unquote
 
-from backend.api.common import revalidated
+from backend.api.common import revalidated, typed_body
 from backend.api_contract.operation import Operation, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import (
@@ -88,8 +88,11 @@ def work_state(req: Request) -> Response:
 def update(req: Request) -> Response:
     from backend.domain.organization import playlist_commands
 
+    data, refused = typed_body(req, PlaylistPatch)
+    if refused is not None:
+        return refused
     try:
-        playlist_commands.update(*req.actor, req.params["playlist_id"], req.data)
+        playlist_commands.update(*req.actor, req.params["playlist_id"], data)
     except PlaylistRuleError as e:  # a refused value
         return json_response(req, 400, {"error": str(e)})
     except ValueError as e:  # no such Playlist
@@ -108,7 +111,9 @@ def _position(data: dict[str, Any]) -> Optional[int]:
 def create(req: Request) -> Response:
     from backend.domain.organization import playlist_commands
 
-    data = req.data
+    data, refused = typed_body(req, PlaylistCreateRequest)
+    if refused is not None:
+        return refused
     try:
         pl_id = playlist_commands.create(
             *req.actor,
@@ -137,11 +142,11 @@ def post_item(req: Request) -> Response:
 def reorder(req: Request) -> Response:
     from backend.domain.organization import playlist_commands
 
-    work_ids = req.data.get("work_ids", [])
-    if not isinstance(work_ids, list):
-        return json_response(req, 400, {"error": "work_ids must be a JSON array"})
+    data, refused = typed_body(req, PlaylistReorderRequest)
+    if refused is not None:
+        return refused
     try:
-        playlist_commands.reorder(*req.actor, req.params["playlist_id"], [str(x) for x in work_ids])
+        playlist_commands.reorder(*req.actor, req.params["playlist_id"], data.get("work_ids", []))
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
     return json_response(req, 200, {"status": "reordered"})
