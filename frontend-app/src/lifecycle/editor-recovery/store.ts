@@ -186,11 +186,6 @@ export interface RecoveryStore {
    * flight. Nothing stored is removed; the account reads it after signing in.
    */
   retire(): void
-  /**
-   * Every store of the browser scope was removed on purpose: retires, then
-   * deletes this database, which a write that landed after the removal made again.
-   */
-  remove(): void
   isRetired(): boolean
 }
 
@@ -710,16 +705,6 @@ export function createRecoveryStore(options: RecoveryStoreOptions): RecoveryStor
     retire() {
       retired = true
       close()
-    },
-    remove() {
-      retired = true
-      close()
-      if (!factory) return
-      try {
-        factory.deleteDatabase(name)
-      } catch {
-        /* the removal that marked the scope reports what it could not delete */
-      }
     },
     isRetired: () => retired,
   }

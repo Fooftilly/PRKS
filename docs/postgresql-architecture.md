@@ -1656,8 +1656,9 @@ account's queued intents or recovered drafts to another. Recommendation:
   starts, and again before and after every write: once a higher one is
   stored, a write retried after the removal stores nothing, also after the
   account signed in again, and one that landed as the removal began is
-  taken back (its emergency key removed, the database deleted again). A
-  page of a later session starts with the higher generation and writes. The
+  taken back (its emergency key and the draft it stored are deleted; a
+  later session's drafts in the same database stay). A page of a later
+  session starts with the higher generation and writes. The
   generation's `storage` event stops those writers and their leave guard
   at once. A generation the browser refuses to store is reported as kept.
   It holds a count under the scope key, never content, and stays in the

@@ -22,7 +22,7 @@ import {
   type DraftRecord,
   type RecoveryNames,
 } from './schema'
-import { createRecoveryStore, forkedDraftId, RecoveryStoreError, type AdoptOutcome, type DeleteOutcome, type RecoveryStore, type RecoveryStoreOptions } from './store'
+import { createRecoveryStore, forkedDraftId, RecoveryStoreError, type AdoptOutcome, type DeleteOutcome, type RecoveryStore, type RecoveryStoreOptions, type WriteOutcome } from './store'
 import { createWriterRegistry, type WriterEvent, type WriterRegistry, type WriterRegistryOptions } from './writer'
 
 /** What a reviewer saw of one record; an action on it applies only while it still holds. */
@@ -165,8 +165,9 @@ export interface EditorRecoveryRuntime {
   /**
    * Reads whether the scope's stores were removed (`removed`). Once they
    * were, the runtime retires at once without finishing any write: the
-   * writers, their retries and the leave guard stop, and this scope's
-   * database is deleted again. True from then on.
+   * writers, their retries and the leave guard stop. A draft this runtime
+   * wrote as the removal began is deleted again; what a later session wrote
+   * stays. True from then on.
    */
   checkRemoved(): boolean
   isRetired(): boolean
@@ -183,9 +184,9 @@ export function createEditorRecoveryRuntime(options: EditorRecoveryRuntimeOption
   const epoch = options.epoch ?? null
   const rawStore = createRecoveryStore({ ...options.store, name: names.dbName })
   // What everything but the writers uses: refused from the moment of retirement.
-  const store = retirableStore(rawStore, () => retired || checkRemoved())
+  const store = retirableStore(rawStore, () => retired || checkRemoved(), takeBack)
   // The writers finish the text typed before a retirement, but never after a removal.
-  const writerStore = retirableStore(rawStore, checkRemoved)
+  const writerStore = retirableStore(rawStore, checkRemoved, takeBack)
   const identity = createPageIdentity({ ...options.identity, names })
   /** Retired: nothing outside the writers' last writes reads or writes this scope. */
   let retired = false
@@ -238,10 +239,20 @@ export function createEditorRecoveryRuntime(options: EditorRecoveryRuntimeOption
     void Promise.resolve().then(() => {
       writers.dispose()
       identity.dispose()
-      rawStore.remove()
+      rawStore.retire()
       retiring = Promise.resolve('closed')
     })
     return true
+  }
+
+  /**
+   * Deletes a draft this runtime wrote as the removal began. Its own
+   * connection, as this runtime's store is retired by then; the database is
+   * named by the account alone, so a later session's drafts in it stay.
+   */
+  function takeBack(draftId: string): void {
+    const own = createRecoveryStore({ ...options.store, name: names.dbName })
+    void own.discard(draftId).catch(() => undefined).then(() => own.close())
   }
 
   // Serialized so two scans never apply the same key's entries concurrently.
@@ -479,21 +490,30 @@ function retiredError(): RecoveryStoreError {
 /**
  * `store`, refusing every operation once `isRetired()` holds, and refusing
  * the result of one that was in flight then: nothing read before a
- * retirement is handed out after it.
+ * retirement is handed out after it. A draft written as it began to hold
+ * goes to `takeBack`.
  */
-function retirableStore(store: RecoveryStore, isRetired: () => boolean): RecoveryStore {
-  function guard<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+function retirableStore(store: RecoveryStore, isRetired: () => boolean, takeBack: (draftId: string) => void): RecoveryStore {
+  function guard<A extends unknown[], R>(
+    fn: (...args: A) => Promise<R>,
+    written?: (value: R, ...args: A) => string | null,
+  ): (...args: A) => Promise<R> {
     return (...args: A) => {
       if (isRetired()) return Promise.reject(retiredError())
       return fn(...args).then((value) => {
-        if (isRetired()) throw retiredError()
+        if (isRetired()) {
+          const draftId = written ? written(value, ...args) : null
+          if (draftId) takeBack(draftId)
+          throw retiredError()
+        }
         return value
       })
     }
   }
+  const ownWrite = (outcome: WriteOutcome, input: { draftId: string }) => (outcome === 'ok' ? input.draftId : null)
   return {
-    writeGeneration: guard(store.writeGeneration),
-    updateLineage: guard(store.updateLineage),
+    writeGeneration: guard(store.writeGeneration, ownWrite),
+    updateLineage: guard(store.updateLineage, ownWrite),
     adopt: guard(store.adopt),
     get: guard(store.get),
     getBody: guard(store.getBody),
@@ -504,11 +524,13 @@ function retirableStore(store: RecoveryStore, isRetired: () => boolean): Recover
     discard: guard(store.discard),
     clearTombstone: guard(store.clearTombstone),
     tombstoneIfAbsent: guard(store.tombstoneIfAbsent),
-    applyEmergencyEntry: guard(store.applyEmergencyEntry),
+    applyEmergencyEntry: guard(store.applyEmergencyEntry, (outcome, _payload, entry) => {
+      if (outcome === 'written' || outcome === 'created') return entry.draftId
+      return outcome === 'forked' ? forkedDraftId(entry.draftId, entry.generation) : null
+    }),
     lastDurability: () => store.lastDurability(),
     close: () => store.close(),
     retire: () => store.retire(),
-    remove: () => store.remove(),
     isRetired: () => isRetired() || store.isRetired(),
   }
 }
