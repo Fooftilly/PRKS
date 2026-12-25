@@ -125,28 +125,27 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
             sys.stderr.write(OperationalFormatter().format(notice) + "\n")
 
     def _reopen_if_moved(self) -> None:
-        """Reopen when another process rotated the file this handler holds."""
-        if self.stream is None:
-            return
-        try:
-            held = os.fstat(self.stream.fileno())
-        except (OSError, ValueError):
-            return
-        try:
-            if os.path.samestat(held, os.stat(self.baseFilename)):
+        """Open the log when this handler holds no file, or one another process rotated."""
+        if self.stream is not None:
+            try:
+                held = os.fstat(self.stream.fileno())
+            except (OSError, ValueError):
                 return
-        except FileNotFoundError:
-            pass
-        except OSError:
-            return
-        self.stream.close()
-        # A failed reopen leaves no closed stream behind: the next record
-        # then opens the log again (FileHandler.emit).
-        self.stream = None
+            try:
+                if os.path.samestat(held, os.stat(self.baseFilename)):
+                    return
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return
+            self.stream.close()
+            # A failed open leaves no closed stream behind: the next record
+            # opens the log again.
+            self.stream = None
         self.stream = self._open()
-        # The rollover this process was due for was the rotated file's. The
-        # log it holds now is due the midnight after its own last record, as
-        # for a process that starts on it.
+        # The log it holds now is due the midnight after its own last record,
+        # as for a process that starts on it. A date kept from another file
+        # would archive this one under the wrong day.
         self.rolloverAt = self.computeRollover(int(os.fstat(self.stream.fileno()).st_mtime))
 
     def doRollover(self):

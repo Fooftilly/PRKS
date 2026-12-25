@@ -345,6 +345,35 @@ class SharedLogRotationTests(unittest.TestCase):
                          {"prks-errors.log.2025-12-03": ["a3"], "prks-errors.log.2025-12-04": ["b4", "a4"]})
         self.assertEqual(self.read(self.path), ["a9", "b9"])
 
+    def test_a_reopen_after_a_failed_one_takes_over_the_day_of_the_log_it_opens(self):
+        import time
+        from unittest import mock
+
+        from backend.runtime import log_config
+
+        def write_on(day, handler, message):
+            noon = time.mktime((2025, 12, day, 12, 0, 0, 0, 0, -1))
+            with mock.patch.object(log_config.time, "time", lambda: noon):
+                self.write(handler, message)
+            os.utime(self.path, (noon, noon))
+
+        first, second = self.handlers
+        for handler in self.handlers:
+            handler.rolloverAt = handler.computeRollover(
+                int(time.mktime((2025, 12, 1, 12, 0, 0, 0, 0, -1))))
+        write_on(1, first, "a1")
+        write_on(1, second, "b1")
+        write_on(3, first, "a3")
+        with (mock.patch.object(second, "_open", side_effect=OSError("gone")),
+              mock.patch("sys.stderr")):
+            write_on(3, second, "dropped")
+        write_on(4, second, "b4")
+        write_on(4, first, "a4")
+        folder = os.path.dirname(self.path)
+        self.assertEqual({name: self.read(os.path.join(folder, name)) for name in self.dated()},
+                         {"prks-errors.log.2025-12-01": ["a1", "b1"], "prks-errors.log.2025-12-03": ["a3"]})
+        self.assertEqual(self.read(self.path), ["b4", "a4"])
+
     def test_rotations_due_for_different_days_keep_every_record_and_no_empty_archive(self):
         import threading
         import time
