@@ -7284,6 +7284,27 @@ _ANNOTATION_POPUP_STATE_JS = """() => {
 }"""
 
 
+_READER_LAYOUT_JS = """() => {
+    const box = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const r = element.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
+    };
+    return {
+        placement: document.querySelector('.work-pdf-pane').dataset.prksAnnotationDrawer,
+        pane: box('.work-pdf-pane'),
+        viewer: box('.work-pdf-pane [data-prks-role="pdf-viewer"]'),
+        list: box('[data-prks-role="pdf-annotation-drawer"]'),
+        popup: box('[data-prks-role="pdf-annotation-popup"]'),
+        listInFront: (() => {
+            const { left, right, top } = box('[data-prks-role="pdf-annotation-drawer"]');
+            return !!document.elementFromPoint((left + right) / 2, top + 12).closest('[data-prks-role="pdf-annotation-drawer"]');
+        })(),
+    };
+}"""
+
+
 def _open_annotation_popup(page, ann_id):
     _close_annotation_popup(page)
     page.evaluate(
@@ -8765,6 +8786,59 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         # A later session edits the same annotation again.
         self._edit_comment_repeatedly(page, server, work_id, ann_id, ["fourth comment"])
         self.assertEqual(_server_annotation(page, work_id, ann_id)["contents"], "fourth comment")
+
+    def test_the_annotation_list_and_the_comment_popup_share_the_reader(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 2000, "height": 900})
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _open_focused_pdf_annotation_drawer(page)
+
+        def layout(width, placement):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_function(
+                "(want) => document.querySelector('.work-pdf-pane').dataset.prksAnnotationDrawer === want", arg=placement
+            )
+            popup = _open_annotation_popup(page, ann_id)
+            page.wait_for_function("(popup) => popup.style.left !== ''", arg=popup.element_handle())
+            popup.get_by_role("button", name="Save comment").click(trial=True)
+            return page.evaluate(_READER_LAYOUT_JS)
+
+        page.get_by_role("button", name="Pin", exact=True).click()
+        at = layout(2000, "pinned")
+        self.assertAlmostEqual(at["viewer"]["right"], at["list"]["left"], delta=1)
+        self.assertAlmostEqual(at["viewer"]["left"], at["pane"]["left"], delta=1)
+        self.assertEqual((at["viewer"]["top"], at["viewer"]["bottom"]), (at["list"]["top"], at["list"]["bottom"]))
+        self.assertLessEqual(at["popup"]["right"], at["list"]["left"])
+
+        # The list leaves less than the popup needs: the popup may cover the edge of the list, up to 160px.
+        at = layout(1400, "overlay")
+        self.assertEqual(at["viewer"]["width"], at["pane"]["width"])
+        self.assertTrue(at["listInFront"], "the PDF toolbar covers the list")
+        free = at["list"]["left"] - at["pane"]["left"]
+        self.assertTrue(0 < free < 160, free)
+        self.assertGreater(at["popup"]["width"], 140)
+        self.assertGreaterEqual(at["popup"]["left"], at["pane"]["left"])
+        self.assertLessEqual(at["popup"]["right"], at["pane"]["left"] + 160)
+
+        # An open popup moves out of the way when the list opens.
+        page.get_by_role("button", name="Close", exact=True).click()
+        page.wait_for_selector('[data-prks-role="pdf-annotation-drawer"]', state="detached")
+        beside_the_list = """([limit, want]) => {
+            const popup = document.querySelector('[data-prks-role="pdf-annotation-popup"]');
+            return (popup.getBoundingClientRect().right <= limit) === want;
+        }"""
+        _open_annotation_popup(page, ann_id)
+        page.wait_for_function(beside_the_list, arg=[at["pane"]["left"] + 160, False])
+        _open_focused_pdf_annotation_drawer(page)
+        page.wait_for_function(beside_the_list, arg=[at["pane"]["left"] + 160, True])
+
+        at = layout(390, "sheet")
+        self.assertEqual((at["list"]["left"], at["list"]["right"]), (at["pane"]["left"], at["pane"]["right"]))
+        self.assertGreater(at["popup"]["width"], 300)
+        self.assertLessEqual(at["popup"]["right"], at["pane"]["right"])
 
     def test_second_save_while_the_first_is_still_writing_keeps_the_latest_comment(self):
         server, page, _collector = self._start_app()
@@ -12514,6 +12588,10 @@ class WorkspaceTilingTests(_BrowserE2E):
         close_btn = page.locator("#prks-right-panel-close")
         self.assertTrue(close_btn.is_visible())
         self.assertEqual(close_btn.get_attribute("aria-label"), "Close details")
+        # The overlay covers the end of the secondary toolbar; Annotations stays in reach.
+        page.locator(
+            '.prks-tab-root[data-prks-tab-id="%s"] .prks-pdf-toolbar [aria-label="Annotations"]' % ids["secondaryTabId"]
+        ).click(trial=True, timeout=5000)
 
         # The entire scrollport must stay clear, even when a control scrolls
         # to its first visible pixel. Compare within the same animation frame.

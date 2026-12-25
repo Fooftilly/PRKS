@@ -1164,7 +1164,7 @@ describe('annotation delete confirm focus', () => {
     otherDelete.type = 'button'
     otherDelete.className = 'annotation-row__delete'
     other.appendChild(otherDelete)
-    document.body.appendChild(other)
+    document.body.prepend(other)
     const drawer = wrapper.get('[data-prks-role="pdf-annotation-drawer"]').element
     deleteButton.remove()
     const fresh = document.createElement('button')

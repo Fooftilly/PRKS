@@ -184,7 +184,7 @@ function makeHarness(opts) {
     const renders = [];
     const published = [];
     const announcements = [];
-    const life = { mount: [], park: [], destroy: [], warmPark: [], warmResume: [] };
+    const life = { mount: [], park: [], destroy: [], warmPark: [], warmResume: [], panel: [] };
     const mounted = Object.create(null);
     const warm = Object.create(null);
     let canLeave = true;
@@ -253,6 +253,7 @@ function makeHarness(opts) {
                   return true;
               }
             : undefined,
+        refreshFocusedPanel: function () { life.panel.push(ws.snapshot().focusedTabId); },
         onChange: function () {
             if (typeof opts.onChange === 'function') opts.onChange();
         },
@@ -1988,7 +1989,11 @@ async function run() {
         assertSecondaryLeavesTileable('deep make main leaves tileable', snap);
 
         /* Close-collapse: close C -> nested split collapses to a bare A leaf. */
+        const ended = [];
+        globalThis.prksDestroyTabContext = function (id) { ended.push('destroy ' + id); };
+        globalThis.prksUnmountTabContext = function (id, reason) { ended.push(reason + ' ' + id); };
         await h.ws.closeTab(C);
+        assertEq('close C destroys its page', ended.splice(0).join(), 'destroy ' + C);
         snap = h.ws.snapshot();
         assert('close C tree valid', !!snap.secondaryTree);
         assertEq('close C leaves B,A', [snap.secondaryTree.first.tabId, snap.secondaryTree.second.tabId].join(','), [B, A].join(','));
@@ -2001,7 +2006,11 @@ async function run() {
         await h.ws.focusTab(B);
         const hideOk = await h.ws.hideLeaf(B);
         assert('hide leaf ok', hideOk === true);
+        assertEq('hide leaf parks its page', ended.join(), 'park ' + B);
+        delete globalThis.prksDestroyTabContext;
+        delete globalThis.prksUnmountTabContext;
         snap = h.ws.snapshot();
+        assertEq('hide leaf shows the panel of the page that has focus', h.life.panel.pop(), snap.focusedTabId);
         assertEq('hide leaf tree collapses to bare leaf', snap.secondaryTree.type, 'leaf');
         assertEq('hide leaf remaining is A', snap.secondaryTree.tabId, A);
         assert('hidden B logical tab still open', !!snap.tabs.find(function (t) { return t.id === B; }));

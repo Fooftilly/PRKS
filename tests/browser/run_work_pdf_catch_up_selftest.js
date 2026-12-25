@@ -1,0 +1,549 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * How an open Work PDF follows the server's annotation set and writes it into
+ * its PDF file. The markup tools stay locked from the moment newer annotations
+ * are read until the page shows them, and through the export that follows.
+ */
+
+const {
+    FILE, WORK, assert, connect, held, highlight, holdWrites, managedWrite, ok, open, refused, run, settle, snapshotOf, wait,
+} = require('./lib/work_pdf_page.js');
+
+/** The viewer lists the file's own annotations only after `show()`. */
+function slowViewer() {
+    let show = null;
+    const loaded = new Promise((resolve) => { show = resolve; });
+    return { whenAnnotationsLoaded: () => loaded, show: async () => { show(); await settle(); } };
+}
+
+/** Another device changes the set: the file still holds the older one. */
+function changeElsewhere(world, items, fields) {
+    Object.assign(world.server, { items, revision: world.server.revision + 1, ...fields });
+}
+
+function operation(kind, id, fields) {
+    return { op_id: 'op-' + id, operation: kind + '_PDF_ANNOTATION', entity_type: 'work', entity_id: WORK, payload: { annotation_id: id }, base_revision: 1, ...fields };
+}
+
+function acknowledged(id, annotation, revision) {
+    return {
+        code: 'ACKNOWLEDGED', work_id: WORK, annotation_id: id, changed: true, annotation, present: !!annotation,
+        server_revision: annotation ? revision : 2, canonical_annotation_set_revision: 2,
+    };
+}
+
+async function theListShowsTheSavedSetBeforeTheViewerCanDrawIt() {
+    for (const [items, shown] of [[[], ''], [[highlight('a', 'first')], 'a']]) {
+        const viewer = slowViewer();
+        const world = await open({ items, viewer });
+        assert.equal(world.runtime.annotationList.published, true);
+        assert.equal(world.painted.at(-1), shown);
+        await viewer.show();
+    }
+}
+
+async function aPendingDeleteStaysOutOfTheList() {
+    const world = await open();
+    await world.viewer.deleteAnnotation('a');
+    await settle();
+    assert.deepEqual(await world.queued(), ['DELETE_PDF_ANNOTATION a']);
+    world.painted.length = 0;
+    world.notify({});
+    await settle();
+    assert.ok(world.sent('snapshot').length > 1);
+    assert.deepEqual([...new Set(world.painted)], ['b']);
+}
+
+async function theToolsStayLockedUntilNewerAnnotationsShow() {
+    const world = await open({ cached: false });
+    changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2 });
+    const { whenAnnotationsLoaded, show } = slowViewer();
+    world.viewer.whenAnnotationsLoaded = whenAnnotationsLoaded;
+    world.notify({});
+    await settle();
+    connect('offline');
+    await settle();
+    connect('online');
+    await settle();
+    assert.equal(world.viewer.enabled, false, 'a reconnect meanwhile does not unlock');
+    assert.equal(world.viewer.text('a'), 'first');
+    await show();
+    await wait(400);
+    assert.equal(world.viewer.text('a'), 'theirs');
+    assert.equal(world.viewer.text('b'), null);
+    assert.equal(world.viewer.enabled, true);
+}
+
+async function aFailedReadGivesTheToolsBack() {
+    const world = await open();
+    world.on.snapshot = () => refused(503);
+    world.notify({});
+    await settle();
+    assert.equal(world.viewer.switches.at(-2), false);
+    assert.equal(world.viewer.enabled, true);
+}
+
+async function theToolsStayLockedBetweenCatchUpAndExport() {
+    const world = await open({ cached: false });
+    const release = holdWrites(world);
+    const post = held(() => ok({ file_path: FILE }));
+    world.on.pdf = post.wait;
+    await world.save('b', 'mine');
+    changeElsewhere(world, [highlight('a', 'theirs'), highlight('b', 'other')]);
+    const before = world.viewer.switches.length;
+    world.notify({});
+    await settle();
+    assert.equal(world.viewer.text('a'), 'theirs');
+    connect('offline');
+    await settle();
+    connect('online');
+    await settle();
+    assert.equal(world.sent('pdf').length, 0, 'the export waits for the running save');
+    assert.deepEqual(world.viewer.switches.slice(before).filter(Boolean), [], 'no gap in the lock');
+    await release();
+    assert.equal(world.sent('pdf').length, 0, 'a change the server does not have stays out of the file');
+    assert.equal(world.viewer.enabled, true);
+    assert.equal(world.viewer.text('b'), 'mine');
+}
+
+async function anAcknowledgementReachesThePageWhenTheReadFails() {
+    const cases = [
+        ['CREATE', 'c', highlight('c', 'new'), 1, 'a,b,c'],
+        ['SET', 'a', highlight('a', 'saved'), 2, 'a,b'],
+        ['DELETE', 'a', null, 2, 'b'],
+    ];
+    for (const [kind, id, annotation, revision, shown] of cases) {
+        const world = await open();
+        world.on.snapshot = () => refused(503);
+        world.notify({ op: operation(kind, id), acknowledged: acknowledged(id, annotation, revision) });
+        await settle();
+        assert.equal(world.painted.at(-1).split(',').sort().join(), shown, kind);
+        assert.equal(world.viewer.text(id), annotation && annotation.contents, kind);
+    }
+}
+
+async function markupOfTheFileThatAnotherTabDeletedLeavesThePage() {
+    const world = await open({ imported: [highlight('imported', 'from the file')] });
+    world.on.snapshot = () => refused(503);
+    world.notify({ op: operation('DELETE', 'imported'), acknowledged: acknowledged('imported', null) });
+    await settle();
+    assert.equal(world.viewer.text('imported'), null);
+}
+
+async function anotherWorksAcknowledgementStartsACatchUp() {
+    const world = await open();
+    await world.save('b', 'mine');
+    const before = world.sent('snapshot').length;
+    world.notify({ op: operation('SET', 'a'), acknowledged: acknowledged('a', highlight('a', 'saved'), 2) });
+    await settle();
+    assert.equal(world.sent('snapshot').length, before, 'this Work still has a change to send');
+    world.notify({ op: operation('SET', 'z', { entity_id: 'W-2' }), acknowledged: { ...acknowledged('z', highlight('z', ''), 2), work_id: 'W-2' } });
+    await settle();
+    assert.equal(world.sent('snapshot').length, before + 1);
+}
+
+async function theReadSetIsKeptForAnOfflineReload() {
+    global.prksOfflineReadMark = async () => 'before the read';
+    const kept = [];
+    const world = await open();
+    global.prksOfflineCacheServerEntity = async (type, id, value, mark) => { kept.push([type, id, value, mark]); };
+    world.notify({});
+    await settle();
+    delete global.prksOfflineReadMark;
+    assert.deepEqual(kept, [['work-annotations-snapshot', WORK, snapshotOf(world.server), 'before the read']]);
+    const first = await open();
+    assert.deepEqual(first.published.value, snapshotOf(first.server), 'the first read too');
+}
+
+async function aFailedFirstReadIsTriedAgain() {
+    const failures = {
+        status: () => refused(503),
+        network: () => { throw new TypeError('Failed to fetch'); },
+    };
+    for (const [name, answer] of Object.entries(failures)) {
+        const world = await open({ on: { snapshot: answer } });
+        assert.equal(world.viewer.enabled, false, name);
+        delete world.on.snapshot;
+        await wait(400);
+        assert.equal(world.viewer.enabled, true, name);
+        await world.save('a', 'after the retry');
+        assert.deepEqual(await world.queued(), ['SET_PDF_ANNOTATION a'], name);
+    }
+}
+
+async function anAnswerWithoutASetIsNoBase() {
+    const world = await open({ on: { snapshot: () => ok({}) } });
+    assert.equal(world.viewer.enabled, false);
+}
+
+async function markupOfAnOlderFileIsNotAdopted() {
+    const imported = [highlight('imported', 'from the file')];
+    assert.equal((await open({ imported })).sent('adopt').length, 1, 'a file that holds the set');
+    assert.equal((await open({ imported, server: { revision: 2 } })).sent('adopt').length, 0, 'an older file');
+}
+
+async function anAnnotationDeletedElsewhereLeavesThePage() {
+    const imported = [highlight('gone', 'still in the file')];
+    const world = await open({ imported, server: { knownAbsent: { gone: 2 } } });
+    assert.equal(world.viewer.text('gone'), null);
+    assert.equal(world.viewer.text('a'), 'first');
+}
+
+/** Opens a page whose file is behind the set, with the export answered by `pdf`. */
+async function openBehind(pdf, options = {}) {
+    return open({ ...options, server: { revision: 2, ...options.server }, on: { pdf } });
+}
+
+async function theExportHoldsTheAcknowledgedSet() {
+    const post = held(() => ok({ file_path: FILE }));
+    const world = await openBehind(post.wait);
+    const [request] = world.sent('pdf');
+    assert.equal(request.url, `/api/works/${WORK}/pdf?materialized_annotation_set_revision=2`);
+    assert.equal(world.viewer.enabled, false, 'no edit while the file is written');
+    const list = world.runtime.annotationList;
+    let gateHeld = null;
+    const { setMutationEnabled } = world.viewer;
+    world.viewer.setMutationEnabled = (on) => {
+        setMutationEnabled(on);
+        if (on) queueMicrotask(() => { gateHeld = world.runtime._annotationMaterializing; });
+    };
+    await post.answer();
+    assert.equal(world.viewer.enabled, true);
+    assert.equal(gateHeld, false, 'an edit never finds the tools on and the save refused');
+    assert.equal(world.runtime.annotationList, list, 'the list is not drawn again');
+    assert.equal(world.sent('pdf').length, 1);
+}
+
+async function theExportFollowsTheOneThatRuns() {
+    const world = await open();
+    const release = holdWrites(world);
+    await world.viewer.updateAnnotation('a', { color: '#00ff00' });
+    changeElsewhere(world, [highlight('a', 'theirs')]);
+    world.notify({});
+    await settle();
+    managedWrite.prksBeginAnnotationMaterializationGate(world.runtime);
+    await release('fail');
+    assert.equal(world.sent('pdf').length, 0);
+    managedWrite.prksEndAnnotationMaterializationGate(world.runtime);
+    await wait(50);
+    assert.equal(world.sent('pdf').length, 1);
+    assert.equal(world.viewer.enabled, true);
+}
+
+async function aRepeatedExportLocksTheTools() {
+    const post = held(() => ok({ file_path: FILE }));
+    const world = await openBehind(() => refused(500));
+    assert.equal(world.viewer.enabled, true, 'a refused file does not stop the reader');
+    world.on.pdf = post.wait;
+    await wait(3000);
+    assert.equal(world.sent('pdf').length, 2);
+    assert.equal(world.viewer.enabled, false);
+    await post.answer();
+    assert.equal(world.viewer.enabled, true);
+}
+
+function saveInAnotherTab(world) {
+    return world.store.savePdfAnnotation(WORK, { annotation_id: 'a', annotation: highlight('a', 'other tab') },
+        { annotation_id: 'a', present: true, revision: 1, annotation: highlight('a', 'first') });
+}
+
+async function aChangeOfAnotherTabStaysOutOfTheFile() {
+    const world = await openBehind(() => refused(500));
+    const { whenAnnotationsLoaded, show } = slowViewer();
+    world.viewer.whenAnnotationsLoaded = whenAnnotationsLoaded;
+    await wait(2500);
+    assert.ok(await saveInAnotherTab(world));
+    await show();
+    assert.equal(world.sent('pdf').length, 1, 'no second file');
+}
+
+async function aFileIsNotWrittenFromAPageThatCannotShowTheSet() {
+    const world = await open();
+    const release = holdWrites(world);
+    await world.viewer.updateAnnotation('b', { color: '#00ff00' });
+    changeElsewhere(world, [highlight('a', 'theirs')]);
+    world.notify({});
+    await settle();
+    world.viewer.whenAnnotationsLoaded = async () => { throw new Error('the file cannot be read'); };
+    await release('fail');
+    assert.equal(world.sent('pdf').length, 0);
+}
+
+const NEW_FILE = '/api/assets/AS-2/content';
+
+async function aFileThatIsNotThisExportOpensAgain() {
+    const world = await openBehind(() => ok({ file_path: NEW_FILE }), {
+        server: { items: [highlight('a', 'theirs')], knownAbsent: { b: 2 } },
+    });
+    const [first, second] = world.viewers;
+    assert.equal(world.runtime.viewer, second);
+    assert.equal(world.runtime.work.file_path, NEW_FILE);
+    assert.ok(second.options.src.startsWith(NEW_FILE + '?'));
+    assert.equal(first.destroyed, true);
+    assert.equal(first.listeners.length, 0);
+    assert.equal(second.text('a'), 'theirs');
+    assert.equal(second.text('b'), null);
+    assert.equal(second.enabled, true);
+    assert.equal(second.listeners.length, 1);
+    await world.save('a', 'mine');
+    assert.deepEqual(await world.queued(), ['SET_PDF_ANNOTATION a'], 'edits are still saved');
+    second.options.onAnnotationDrawerToggle();
+    assert.equal(world.runtime.readAnnotationDrawer().open, true);
+    assert.equal(second.drawerOpen, true);
+    first.options.onAnnotationDrawerToggle();
+    assert.equal(world.runtime.readAnnotationDrawer().open, true, 'the replaced viewer has no say');
+}
+
+async function theReopenedFileKeepsThePageAndTheOpenList() {
+    const post = held(() => ok({ file_path: NEW_FILE }));
+    const world = await openBehind(post.wait);
+    world.viewer.options.onAnnotationDrawerToggle();
+    world.runtime.pageSession.pageNumber = 5;
+    await post.answer();
+    assert.equal(world.viewers.length, 2);
+    assert.equal(world.viewers[1].startedIn, 'preview', 'the export still holds the tools');
+    assert.equal(world.viewers[1].options.initialPage, 5);
+    assert.equal(world.viewers[1].drawerOpen, true);
+}
+
+async function aFileThatDoesNotOpenKeepsThePageReadOnly() {
+    const post = held(() => ok({ file_path: NEW_FILE }));
+    const world = await openBehind(post.wait);
+    world.onMount = () => { throw new Error('the file did not open'); };
+    const before = world.viewer.switches.length;
+    await post.answer();
+    assert.equal(world.status(), 'Materialization failed');
+    world.cached.clear();
+    connect('offline');
+    await settle();
+    connect('online');
+    await settle();
+    assert.equal(world.runtime.viewer, world.viewer);
+    assert.equal(world.viewer.destroyed, false);
+    assert.deepEqual(world.viewer.switches.slice(before).filter(Boolean), [], 'an edit would reach the old file');
+    world.onMount = null;
+    await wait(500);
+    assert.equal(world.runtime.viewer, world.viewers.at(-1));
+    assert.equal(world.runtime.viewer.enabled, true);
+}
+
+async function aViewerMountedDuringACatchUpWaitsForTheSet() {
+    const world = await openBehind(() => ok({ file_path: NEW_FILE }), {
+        server: { items: [highlight('a', 'theirs')] },
+        onMount: (count) => { if (count === 1) throw new Error('the file did not open'); },
+    });
+    const old = slowViewer();
+    const next = slowViewer();
+    world.viewer.whenAnnotationsLoaded = old.whenAnnotationsLoaded;
+    world.nextViewer = { whenAnnotationsLoaded: next.whenAnnotationsLoaded };
+    world.server.materialized = 2;
+    world.notify({});
+    await wait(500);
+    const [, mounted] = world.viewers;
+    assert.equal(world.runtime.viewer, mounted);
+    await old.show();
+    assert.equal(mounted.text('a'), 'first');
+    assert.equal(mounted.enabled, false);
+    await next.show();
+    await wait(800);
+    assert.equal(mounted.text('a'), 'theirs');
+    assert.equal(mounted.enabled, true);
+}
+
+async function aRefusedExportStillFollowsTheFile() {
+    for (const code of ['ANNOTATION_MATERIALIZATION_STALE', 'STORAGE_FAILED']) {
+        const answers = [refused(409, { code, file_path: NEW_FILE })];
+        const world = await openBehind(() => answers.shift() || refused(500));
+        assert.equal(world.runtime.viewerFilePath, NEW_FILE, code);
+        assert.equal(world.runtime.viewer.enabled, true, code);
+    }
+}
+
+async function toolsStayOffWhenEditingEndedDuringTheExport() {
+    const post = held(() => refused(500));
+    const world = await openBehind(post.wait, { cached: false });
+    connect('offline');
+    await settle();
+    await post.answer();
+    assert.equal(world.viewer.enabled, false);
+}
+
+/** The server refused the queued change, without the text it holds. */
+async function refuseChange(world) {
+    const [op] = await world.store.listOperations();
+    await world.store.updateOperationSyncState(op.op_id, {
+        status: 'conflict',
+        server_result: { code: 'REVISION_CONFLICT', current_revision: 2, current_state: true },
+    });
+    world.notify({});
+    await settle();
+}
+
+async function keepingTheServersCopyReadsItFirst() {
+    const world = await open();
+    await world.save('a', 'mine');
+    await refuseChange(world);
+    changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2 });
+    world.on.snapshot = () => refused(503);
+    void world.conflict('a')['work.annotations.keepServer']();
+    await settle();
+    assert.equal(world.viewer.enabled, false, 'the shown text is neither copy');
+    connect('online');
+    await settle();
+    assert.equal(world.viewer.enabled, false);
+    delete world.on.snapshot;
+    await wait(800);
+    assert.equal(world.viewer.text('a'), 'theirs');
+    assert.equal(world.viewer.enabled, true);
+    assert.deepEqual(await world.queued(), []);
+}
+
+async function anExportDoesNotEndTheWaitForTheServersCopy() {
+    const post = held(() => ok({ file_path: FILE }));
+    const world = await openBehind(post.wait);
+    await saveInAnotherTab(world);
+    await refuseChange(world);
+    const read = held(() => ok(snapshotOf(world.server)));
+    world.on.snapshot = read.wait;
+    void world.conflict('a')['work.annotations.keepServer']();
+    await settle();
+    const before = world.viewer.switches.length;
+    await post.answer();
+    assert.deepEqual(world.viewer.switches.slice(before).filter(Boolean), []);
+    await read.answer();
+    await wait(400);
+    assert.equal(world.viewer.enabled, true);
+}
+
+async function theCacheHoldsTheStoredFile() {
+    const stored = '%PDF rewritten by the server';
+    const { createHash } = require('node:crypto');
+    const content_sha256 = createHash('sha256').update(stored).digest('hex');
+    const export_sha256 = createHash('sha256').update('%PDF').digest('hex');
+    const answers = {
+        'the same path': { file_path: FILE, content_sha256, export_sha256 },
+        'a new path of the same document': { file_path: NEW_FILE, content_sha256, export_sha256 },
+        'another document': { file_path: NEW_FILE, content_sha256 },
+    };
+    for (const [name, answer] of Object.entries(answers)) {
+        const world = await openBehind(() => ok(answer), { files: { [answer.file_path]: stored } });
+        assert.equal(world.cached.get(answer.file_path), stored, name);
+        assert.equal(world.viewers.length, name === 'another document' ? 2 : 1, name);
+    }
+}
+
+async function aFullCacheKeepsTheExportDue() {
+    const world = await open();
+    world.cacheFull = true;
+    changeElsewhere(world, [highlight('a', 'theirs')]);
+    world.notify({});
+    await settle();
+    assert.equal(world.sent('pdf').length, 1);
+    assert.equal(world.status(), 'Materialization failed');
+    world.cacheFull = false;
+    await wait(3000);
+    assert.equal(world.sent('pdf').length, 2);
+    assert.equal(world.status(), 'work.annotations.pdfUpdatedAt');
+}
+
+/** A service worker that stores the file it gets, or refuses it. */
+function serviceWorker(stores) {
+    const received = [];
+    Object.defineProperty(global.navigator, 'serviceWorker', {
+        configurable: true,
+        value: { controller: { postMessage(message, [port]) { received.push(message.pathname); port.postMessage({ ok: stores }); } } },
+    });
+    return received;
+}
+
+async function theServiceWorkerStoresTheFile() {
+    for (const stores of [true, false]) {
+        const received = serviceWorker(stores);
+        const world = await openBehind(() => ok({ file_path: FILE }), { cached: false });
+        await new Promise((resolve) => setImmediate(resolve));
+        await settle();
+        delete global.navigator.serviceWorker;
+        assert.deepEqual(received, [FILE]);
+        assert.equal(world.cached.size, 0, 'the page leaves the cache to it');
+        assert.equal(world.status(), stores ? 'work.annotations.pdfUpdatedAt' : 'Materialization failed');
+    }
+}
+
+async function anExportMarksWhatShowsTheFile() {
+    const marked = [];
+    global.prksOfflineMarkEntityChanged = (...args) => { marked.push(args); };
+    const world = await openBehind(() => ok({ file_path: FILE }));
+    delete global.prksOfflineMarkEntityChanged;
+    assert.equal(world.sent('pdf').length, 1);
+    assert.deepEqual(marked, [['work', WORK, { refill: true }]]);
+}
+
+async function savesRunOneAtATime() {
+    const world = await open();
+    const started = [];
+    const real = world.store.savePdfAnnotation.bind(world.store);
+    const finish = [];
+    world.store.savePdfAnnotation = async (...args) => {
+        started.push(args[1].annotation_id);
+        await new Promise((resolve) => finish.push(resolve));
+        return real(...args);
+    };
+    await world.save('a', 'a1');
+    await world.save('b', 'b1');
+    assert.deepEqual(started, ['a']);
+    finish.shift()();
+    await settle();
+    assert.deepEqual(started, ['a', 'b']);
+}
+
+async function anEditDoesNotWaitForAClosedOrPausedPage() {
+    const { prksWaitOutAnnotationMaterialization: waitOut, prksBeginAnnotationMaterializationGate: begin } = managedWrite;
+    for (const state of [{ destroyed: true }, { paused: true }]) {
+        const page = { annotationPersistence: {} };
+        begin(page);
+        let over = false;
+        waitOut(page).then(() => { over = true; });
+        await wait(100);
+        assert.equal(over, false);
+        Object.assign(page.annotationPersistence, state);
+        await wait(50);
+        assert.equal(over, true, Object.keys(state)[0]);
+    }
+}
+
+void run('Work PDF catch-up', [
+    theListShowsTheSavedSetBeforeTheViewerCanDrawIt,
+    aPendingDeleteStaysOutOfTheList,
+    theToolsStayLockedUntilNewerAnnotationsShow,
+    aFailedReadGivesTheToolsBack,
+    theToolsStayLockedBetweenCatchUpAndExport,
+    anAcknowledgementReachesThePageWhenTheReadFails,
+    markupOfTheFileThatAnotherTabDeletedLeavesThePage,
+    anotherWorksAcknowledgementStartsACatchUp,
+    theReadSetIsKeptForAnOfflineReload,
+    aFailedFirstReadIsTriedAgain,
+    anAnswerWithoutASetIsNoBase,
+    markupOfAnOlderFileIsNotAdopted,
+    anAnnotationDeletedElsewhereLeavesThePage,
+    theExportHoldsTheAcknowledgedSet,
+    theExportFollowsTheOneThatRuns,
+    aRepeatedExportLocksTheTools,
+    aChangeOfAnotherTabStaysOutOfTheFile,
+    aFileIsNotWrittenFromAPageThatCannotShowTheSet,
+    aFileThatIsNotThisExportOpensAgain,
+    theReopenedFileKeepsThePageAndTheOpenList,
+    aFileThatDoesNotOpenKeepsThePageReadOnly,
+    aViewerMountedDuringACatchUpWaitsForTheSet,
+    aRefusedExportStillFollowsTheFile,
+    toolsStayOffWhenEditingEndedDuringTheExport,
+    keepingTheServersCopyReadsItFirst,
+    anExportDoesNotEndTheWaitForTheServersCopy,
+    theCacheHoldsTheStoredFile,
+    aFullCacheKeepsTheExportDue,
+    theServiceWorkerStoresTheFile,
+    anExportMarksWhatShowsTheFile,
+    savesRunOneAtATime,
+    anEditDoesNotWaitForAClosedOrPausedPage,
+]);
