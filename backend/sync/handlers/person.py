@@ -31,7 +31,7 @@ from backend.db.database import Isolation
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.people import lifecycle, persons, queries
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 # A create finds the id taken but no row of its own Library at most this
 # often before it concludes the id is another Library's.
@@ -92,5 +92,6 @@ def apply_field(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
 
 CREATE_HANDLER = FamilyHandler(rules.validate, apply_create)
 DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete, isolation=Isolation.SERIALIZABLE,
-                               retry_constraints=frozenset({"roles_person_fkey"}))
-FIELD_HANDLER = FamilyHandler(field_rules.validate, apply_field)
+                               retry_constraints=frozenset({"roles_person_fkey"}),
+                               refusals=frozenset({"PERSON_HAS_LINKS"}))
+FIELD_HANDLER = FamilyHandler(field_rules.validate, apply_field, refusals=STALE)

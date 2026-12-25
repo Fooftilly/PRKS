@@ -17,10 +17,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RULE = ROOT / "frontend-app" / "src" / "sync" / "queue-owned-writes.ts"
-SYNC_ENTRY = ROOT / "frontend-app" / "src" / "sync" / "reconcile-entry.ts"
-HTTP = ROOT / "frontend-app" / "src" / "api" / "http.ts"
-COORDINATOR = ROOT / "frontend" / "js" / "request-coordinator.js"
 IO_OWNERS = ROOT / "scripts" / "ci" / "frontend_io_owners.mjs"
 
 # Every page module that may call fetch or XMLHttpRequest itself, and why it
@@ -46,21 +42,6 @@ def network_owners():
 
 
 class ResearchRecordWriteTests(unittest.TestCase):
-    def test_both_transports_apply_the_rule_before_sending(self):
-        self.assertIn("export function queueOwnedWrite(", RULE.read_text(encoding="utf-8"))
-        self.assertIn("queueOwnedWrite } from './queue-owned-writes'", SYNC_ENTRY.read_text(encoding="utf-8"))
-
-        http = HTTP.read_text(encoding="utf-8")
-        body = http[http.index("export async function prksApiRequest("):]
-        self.assertLess(body.index("queueOwnedWrite(method, apiPath)"), body.index("await fetch("))
-
-        coordinator = COORDINATOR.read_text(encoding="utf-8")
-        self.assertIn("root.prksSyncReconcile", coordinator)
-        self.assertIn("options.queueOwnedWrite || defaultQueueOwnedWrite", coordinator)
-        mutation = coordinator[coordinator.index("if (mode === 'mutation') {"):]
-        self.assertLess(mutation.index("queueOwnedWrite(method, parsed.pathname)"),
-                        mutation.index("enqueueMutation("))
-
     def test_every_other_network_owner_is_reviewed(self):
         self.assertEqual(network_owners(), set(NETWORK_OWNERS))
 

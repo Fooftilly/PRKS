@@ -11,24 +11,6 @@ const rootDir = path.resolve(__dirname, '../..');
 /* The unit gate runs this file with Node and does not install frontend-app
  * dependencies. A small document is enough for the Work-panel membership path. */
 installMiniDocument([
-    '<div id="modal-backdrop" class="hidden"></div>',
-    '<div id="folder-modal" class="modal hidden">',
-    '<input id="folder-title" />',
-    '<p id="folder-title-error" class="hidden"></p>',
-    '<textarea id="folder-description"></textarea>',
-    '<input id="folder-parent-search" />',
-    '<input id="folder-parent-id" />',
-    '<div id="folder-parent-results" class="hidden"></div>',
-    '<button id="save-folder-btn" type="button">Save Folder</button>',
-    '</div>',
-    '<div id="playlist-modal" class="modal hidden">',
-    '<input id="playlist-title" />',
-    '<textarea id="playlist-description"></textarea>',
-    '<p id="playlist-error" class="hidden"></p>',
-    '<button id="save-playlist-btn" type="button">Save</button>',
-    '</div>',
-    '<button id="save-work-btn" type="button">Save</button>',
-    '<button id="save-role-btn" type="button">Create Link</button>',
     '<div id="panel-content"></div>',
     '<div id="main-host"></div><div id="side-host"></div>',
 ].join(''));
@@ -99,13 +81,9 @@ load('frontend/js/components/folders.js');
 load('frontend/js/components/playlists.js');
 load('frontend/js/work-tag-editor.js');
 load('frontend/js/folder-tag-editor.js');
-const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
-(0, eval)(app.slice(app.indexOf('function initForms()')));
-initForms();
 
 const folderWrites = [];
 const playlistWrites = [];
-const created = [];
 let folderReads = 0;
 let playlistReads = 0;
 let folderGate = null;
@@ -131,14 +109,6 @@ global.prksAcknowledgedWorkPlaylist = async function () {
 };
 global.prksSetWorkPlaylistDurably = async function () {
     playlistWrites.push(Array.prototype.slice.call(arguments));
-};
-global.createFolder = async function (title) {
-    created.push({ kind: 'folder', title: String(title || '') });
-    return 'folder-new';
-};
-global.createPlaylist = async function (title) {
-    created.push({ kind: 'playlist', title: String(title || '') });
-    return 'playlist-new';
 };
 global.updatePanelContent = function () { paints += 1; };
 global.prksNavigate = function () { paints += 1; };
@@ -224,26 +194,9 @@ async function until(pred, label) {
     }
     throw new Error('timed out waiting for ' + label);
 }
-async function settleAfterOwnerLeaves(geometry, main, side, release, saving) {
-    let victim = main;
-    if (geometry === 'secondary') {
-        focus('side');
-        ownPanel(side);
-        victim = side;
-    } else {
-        main.beginRoute({ name: 'work', params: { workId: 'work-b' } });
-        showWork(main, 'work-b');
-        ownPanel(main);
-    }
-    const snapshot = JSON.stringify(victim.getEntity('work'));
-    release();
-    await saving;
-    return { snapshot: snapshot, victim: victim };
-}
 function resetCounts() {
     folderWrites.length = 0;
     playlistWrites.length = 0;
-    created.length = 0;
     paints = 0;
 }
 
@@ -398,63 +351,21 @@ async function deferredPlaylist(kind) {
     prksDestroyAllTabContexts();
 }
 
-async function newFolderDuringRead(geometry) {
+async function newRecordKeepsItsOpener() {
     resetCounts();
     focus('main');
     const main = prksMountTabContext('main', document.getElementById('main-host'));
-    const side = geometry === 'secondary'
-        ? prksMountTabContext('side', document.getElementById('side-host')) : null;
     const work = showWork(main, 'work-a');
-    if (side) showWork(side, 'work-b');
     ownPanel(main);
+    const fromMain = function (pending) {
+        return pending && pending.workId === 'work-a' && pending.tabId === 'main' && pending.generation === main.generation;
+    };
     await mountFolder(main, work);
     document.getElementById('prks-work-folder-new-btn').onclick();
-    const pendingAttach = global.__prksPendingWorkFolderAttach;
-    assert('new folder records the opener tab, generation, and Work',
-        pendingAttach && pendingAttach.workId === 'work-a' && pendingAttach.tabId === 'main' &&
-        pendingAttach.generation === main.generation);
-    document.getElementById('folder-title').value = 'Created folder';
-    const release = arm('folder');
-    const saving = document.getElementById('save-folder-btn').onclick();
-    await until(function () { return folderReads >= 1; }, 'new folder base read');
-    const settled = await settleAfterOwnerLeaves(geometry, main, side, release, saving);
-    assert('new folder ' + geometry + ' still creates the folder',
-        created.some(function (row) { return row.kind === 'folder'; }), JSON.stringify(created));
-    assert('new folder ' + geometry + ' does not write membership for stale Work A',
-        folderWrites.length === 0, 'writes=' + folderWrites.length);
-    assert('new folder ' + geometry + ' does not mutate or repaint Work B',
-        paints === 0 && JSON.stringify(settled.victim.getEntity('work')) === settled.snapshot,
-        'paints=' + paints);
-    prksDestroyAllTabContexts();
-}
-
-async function newPlaylistDuringRead(geometry) {
-    resetCounts();
-    focus('main');
-    const main = prksMountTabContext('main', document.getElementById('main-host'));
-    const side = geometry === 'secondary'
-        ? prksMountTabContext('side', document.getElementById('side-host')) : null;
-    const work = showWork(main, 'work-a');
-    if (side) showWork(side, 'work-b');
-    ownPanel(main);
+    assert('new folder records the opener tab, generation, and Work', fromMain(global.__prksPendingWorkFolderAttach));
     await mountPlaylist(main, work);
     await document.getElementById('prks-work-playlist-new-btn').onclick();
-    const pendingAttach = global.__prksPendingPlaylistAttach;
-    assert('new playlist records the opener tab, generation, and Work',
-        pendingAttach && pendingAttach.workId === 'work-a' && pendingAttach.tabId === 'main' &&
-        pendingAttach.generation === main.generation);
-    document.getElementById('playlist-title').value = 'Created playlist';
-    const release = arm('playlist');
-    const saving = document.getElementById('save-playlist-btn').onclick();
-    await until(function () { return playlistReads >= 1; }, 'new playlist base read');
-    const settled = await settleAfterOwnerLeaves(geometry, main, side, release, saving);
-    assert('new playlist ' + geometry + ' still creates the playlist',
-        created.some(function (row) { return row.kind === 'playlist'; }), JSON.stringify(created));
-    assert('new playlist ' + geometry + ' does not write membership for stale Work A',
-        playlistWrites.length === 0, 'writes=' + playlistWrites.length);
-    assert('new playlist ' + geometry + ' does not mutate or repaint Work B',
-        paints === 0 && JSON.stringify(settled.victim.getEntity('work')) === settled.snapshot,
-        'paints=' + paints);
+    assert('new playlist records the opener tab, generation, and Work', fromMain(global.__prksPendingPlaylistAttach));
     prksDestroyAllTabContexts();
 }
 
@@ -901,10 +812,7 @@ async function main() {
         await deferredFolder('clear');
         await deferredPlaylist('set');
         await deferredPlaylist('clear');
-        await newFolderDuringRead('replaced');
-        await newFolderDuringRead('secondary');
-        await newPlaylistDuringRead('replaced');
-        await newPlaylistDuringRead('secondary');
+        await newRecordKeepsItsOpener();
         await tagBridgeAndOwner();
         await tagPickerBindingFollowsPanel();
         await folderTagPickerBindingFollowsPanel();

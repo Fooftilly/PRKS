@@ -4,8 +4,11 @@
  * not only after the route restores the draft. The real route render
  * (`prksCommitTabRouteRender` in `app.js`), TabContext, `people.js` and the
  * page leave guard run; every other app global is a no-op stand-in.
+ *
+ * The same stand-ins check what the Person route shows for a person deleted or
+ * created on this device, and when a returning connection repaints a page.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import appSource from '../../../frontend/js/app.js?raw'
 import ownerResourceSource from '../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../frontend/js/tab-context.js?raw'
@@ -19,6 +22,7 @@ type Ctx = {
   root: HTMLElement
   ui: { personDetailEditing: boolean; personProfileDraft: Record<string, unknown> | null }
   setEntity: (type: string, value: unknown) => void
+  getEntity: (type: string) => unknown
   beginRoute: (route: unknown) => number
   lastResolvedRoute: unknown
 }
@@ -34,6 +38,7 @@ const win = window as unknown as W
 
 let render: (ctx: Ctx, hash: string, options: object) => Promise<unknown>
 let releaseDetail: ((value: unknown) => void) | null
+let maybeRefresh: () => Promise<void>
 let ctx: Ctx
 
 function person() {
@@ -71,9 +76,11 @@ beforeAll(() => {
   // The person page paints through Vue; this checks the draft session only.
   win.renderPersonDetails = () => undefined
   win.updatePanelContent = () => undefined
-  const start = appSource.indexOf('async function prksCommitTabRouteRender(')
-  const end = appSource.indexOf('\n}\n', start) + 3
-  expect(start).toBeGreaterThan(-1)
+  const slice = (declaration: string) => {
+    const start = appSource.indexOf(declaration)
+    expect(start).toBeGreaterThan(-1)
+    return appSource.slice(start, appSource.indexOf('\n}\n', start) + 3)
+  }
   // Any other free name is a no-op, so only the person route's own steps run.
   const scope = new Proxy(app, {
     has: (target, name) => typeof name === 'string' && !(name in globalThis) ? true : name in target,
@@ -83,7 +90,11 @@ beforeAll(() => {
       return name in globalThis ? (globalThis as Record<string | symbol, unknown>)[name] : () => undefined
     },
   })
-  render = new Function('scope', 'with (scope) { ' + appSource.slice(start, end) + ' return prksCommitTabRouteRender; }')(scope)
+  const load = (name: string, ...declarations: string[]) =>
+    new Function('scope', 'with (scope) { ' + declarations.map(slice).join('') + ' return ' + name + '; }')(scope)
+  render = load('prksCommitTabRouteRender', 'async function prksCommitTabRouteRender(')
+  maybeRefresh = load('prksOfflineMaybeRefreshFocusedRoute',
+    'async function prksOfflineMaybeRefreshFocusedRoute(', 'function prksOfflineRefreshableRoute(')
 })
 
 beforeEach(() => {
@@ -152,5 +163,96 @@ describe('Person profile reload warning across a same-Person refresh', () => {
     expect(unloadWarns()).toBe(false)
     releaseDetail!({ value: { ...person(), id: 'P2' }, source: 'server', cachedAt: null })
     await done
+  })
+})
+
+describe('The Person page and the changes that wait on this device', () => {
+  const present = vi.fn()
+  const show = vi.fn()
+
+  beforeEach(() => {
+    present.mockClear()
+    show.mockClear()
+    app.prksPresentVueRoute = present
+    win.renderPersonDetails = show
+  })
+
+  afterEach(() => {
+    delete app.prksPresentVueRoute
+    delete app.prksPendingCreatedPerson
+    win.renderPersonDetails = () => undefined
+    app.prksPendingPersonDeletions = () => new Set()
+    app.prksPendingPersonCreates = () => []
+    app.prksHydratePendingWorkMetadata = async () => undefined
+  })
+
+  it('has no page for a person deleted here, also when the server still sends one', async () => {
+    app.prksPendingPersonDeletions = () => new Set([PERSON])
+    const done = render(ctx, '#/person/' + PERSON, { internalRefresh: true })
+    await vi.waitFor(() => expect(releaseDetail).not.toBeNull())
+    releaseDetail!({ value: person(), source: 'server', cachedAt: null })
+    await done
+    expect(show).not.toHaveBeenCalled()
+    expect(present).toHaveBeenCalledWith(ctx, expect.anything(), 'person',
+      expect.objectContaining({ availability: 'unavailable', person: null }))
+    expect(ctx.getEntity('person')).toBeNull()
+  })
+
+  it('shows a person created here and does not ask the server for them', async () => {
+    const created = { ...person(), first_name: 'New' }
+    app.prksPendingPersonCreates = () => [{ entity_id: PERSON }]
+    app.prksPendingCreatedPerson = async () => created
+    await render(ctx, '#/person/' + PERSON, { internalRefresh: true })
+    expect(releaseDetail).toBeNull()
+    expect(show).toHaveBeenCalledWith(ctx, created, expect.anything())
+  })
+
+  it('reads the waiting file changes before it shows the files', async () => {
+    const steps: string[] = []
+    show.mockImplementationOnce(() => steps.push('show'))
+    app.prksHydratePendingWorkMetadata = async () => { steps.push('read') }
+    const done = render(ctx, '#/person/' + PERSON, { internalRefresh: true })
+    await vi.waitFor(() => expect(releaseDetail).not.toBeNull())
+    releaseDetail!({ value: person(), source: 'server', cachedAt: null })
+    await done
+    expect(steps).toEqual(['read', 'show'])
+  })
+})
+
+describe('A cached page when the connection returns', () => {
+  const repaint = vi.fn()
+
+  beforeEach(() => {
+    repaint.mockClear()
+    app.prksGetFocusedTabContext = () => ctx
+    app.prksRenderTabRoute = repaint
+    app.prksOfflineRuntimeState = () => 'online'
+    ctx.root.innerHTML = '<div data-prks-role="offline-provenance-banner"></div>'
+    ctx.ui.personDetailEditing = false
+  })
+
+  afterEach(() => {
+    delete app.prksGetFocusedTabContext
+    delete app.prksRenderTabRoute
+    delete app.prksOfflineRuntimeState
+  })
+
+  it('reads again', async () => {
+    await maybeRefresh()
+    expect(repaint).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    'personDetailEditing', 'argumentEditing', 'personGroupEditing', 'personGroupMembersEditing', 'playlistEditing',
+  ])('stays as it is while %s is on', async (mode) => {
+    Object.assign(ctx.ui, { [mode]: true })
+    await maybeRefresh()
+    expect(repaint).not.toHaveBeenCalled()
+  })
+
+  it('stays as it is while the file details are edited', async () => {
+    Object.assign(ctx.ui, { workDetailsMode: 'metadata' })
+    await maybeRefresh()
+    expect(repaint).not.toHaveBeenCalled()
   })
 })

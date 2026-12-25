@@ -18,10 +18,10 @@ installMiniDocument([
     '<input id="role-work-id" />',
     '<input id="role-type" value="Author" />',
     '</div>',
-    '<button id="save-work-btn" type="button">Save</button>',
     '<div id="panel-content"></div>',
     '<button id="credit-btn" type="button"></button>',
     '<button id="unlink-btn" type="button"></button>',
+    '<input id="meta-role-person-id" /><input id="meta-role-type" />',
     '<div id="main-host"></div><div id="side-host"></div>',
 ].join(''));
 
@@ -72,11 +72,6 @@ global.prksAlertMessage = async function () {};
 global.updatePanelContent = function () {};
 global.prksPromptTextDialog = async function () { return null; };
 global.prksConfirmDestructive = async function () { return false; };
-
-const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
-const initAt = app.indexOf('function initForms()');
-(0, eval)(app.slice(initAt));
-initForms();
 
 let passed = 0;
 let failed = 0;
@@ -162,6 +157,60 @@ async function openedOnAThenOwnerChangesBeforeSave() {
     await saveClick();
     assert('role modal opened on A does not write after the owner changes', writes.length === 0,
         'writes=' + writes.length);
+    prksDestroyAllTabContexts();
+}
+
+/* A read here would race the acknowledgement and could bring back the list without the new link. */
+async function savedLinkShowsThePeoplePanelFromTheOpenFile() {
+    writes.length = 0;
+    resetModal();
+    focus('main');
+    const main = prksMountTabContext('main', document.getElementById('main-host'));
+    showWork(main, 'work-a');
+    ownPanel(main);
+    openModal('role-modal');
+    fillRole('person-1', 'work-a');
+    const result = await saveClick();
+    assert('the link is saved', result.code === 'saved' && writes.length === 1, 'code=' + result.code);
+    assert('the panel shows People', main.ui.workDetailsMode === 'people', 'mode=' + main.ui.workDetailsMode);
+    prksDestroyAllTabContexts();
+}
+
+/* The link is fine. PRKS refused the person it names, and only this message says so. */
+async function everyRoleActionNamesTheRefusedPerson() {
+    const save = global.prksSync.store.saveWorkPersonRole;
+    const messages = [];
+    global.prksSync.store.saveWorkPersonRole = async function () {
+        throw Object.assign(new Error('refused'), { prksLocalStoreCode: 'dependency_failed' });
+    };
+    global.prksAlertMessage = async function (message) { messages.push(String(message)); };
+    global.prksPromptTextDialog = async function () { return 'Pen Name'; };
+    global.prksConfirmDestructive = async function () { return true; };
+    resetModal();
+    focus('main');
+    const main = prksMountTabContext('main', document.getElementById('main-host'));
+    showWork(main, 'work-a');
+    ownPanel(main);
+    openModal('role-modal');
+    fillRole('person-1', 'work-a');
+    assert('a new link to a refused person has its own code', (await saveClick()).code === 'dependency-failed');
+    for (const [action, button] of [[prksEditRoleCreditOnWork, 'credit-btn'], [prksRemoveWorkRoleLink, 'unlink-btn']]) {
+        const el = document.getElementById(button);
+        el.setAttribute('data-work-id', 'work-a');
+        el.setAttribute('data-person-id', 'person-1');
+        el.setAttribute('data-role-type', 'Author');
+        await action(el);
+    }
+    document.getElementById('meta-role-person-id').value = 'person-1';
+    document.getElementById('meta-role-type').value = 'Author';
+    await addRoleToWorkFromMetaEditor('work-a');
+    const expected = prksI18n.t('createForms.roleLink.failure.dependencyFailed');
+    assert('each role action on the file names it', messages.length === 3 && messages.every(message => message === expected),
+        JSON.stringify(messages));
+    global.prksSync.store.saveWorkPersonRole = save;
+    global.prksAlertMessage = async function () {};
+    global.prksPromptTextDialog = async function () { return null; };
+    global.prksConfirmDestructive = async function () { return false; };
     prksDestroyAllTabContexts();
 }
 
@@ -608,6 +657,8 @@ void (async function () {
         await staleCreditAndUnlinkDoNotSave();
         await personUnlinkDuringBaseReadDoesNotSave();
         await olderRoleModalDoesNotSettleNewerOpening();
+        await savedLinkShowsThePeoplePanelFromTheOpenFile();
+        await everyRoleActionNamesTheRefusedPerson();
         await mountedSaveRefusesReplacedOwner();
         ownedReadPublishesEffectiveRoles();
         await tagsModeUpdatesClassicHost();

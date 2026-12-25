@@ -12,6 +12,7 @@ const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 const readOrder = require('./lib/read_order.js');
+const { loadFrontendFunctions } = require('./lib/top_level_function.js');
 readOrder.install();
 require('../../frontend/js/i18n.js');
 require('../../frontend/js/work-notes-state.js');
@@ -422,6 +423,33 @@ const STILL_SYNCING = 'Still syncing — wait or resolve the conflict in Diagnos
 /** A TabContext-shaped owner for the production Research Notes save path:
  * generation, timers, cleanups and the `workNotes` slot behave like
  * tab-context.js so retry ownership is observable. */
+async function leaveFlushSendsTheTextThatWaitsForItsTimer() {
+    const h = await busyNoteHarness('timer-leave', { noA: true });
+    h.type('Typed just now');
+    assert.equal(h.ctx.timers.has('saveNotesTimeout'), true);
+    globalThis.prksFlushPendingWorkResearchNotes(h.ctx);
+    assert.equal(h.ctx.timers.has('saveNotesTimeout'), false);
+    await until(() => h.session().state === 'committed', 'the flushed save to settle');
+    assert.deepEqual((await h.rows()).map(r => r.payload.text), ['Typed just now']);
+    h.done();
+}
+
+/* The page comes back to a file and reads the body from before the save it
+ * made: the session keeps the saved text. */
+function aRemountKeepsTheSavedReminderOverAnOlderRead() {
+    loadFrontendFunctions('js/ui.js', ['prksEnsurePrivateNoteSession', 'prksPrivateNoteSessionCurrent', 'prksPrivateNoteSessionKey',
+        'prksPrivateNoteRecoveryHook', 'prksPrivateNoteUnsaved', 'prksRememberUnsavedPrivateNote', 'prksTakeRememberedPrivateNote']);
+    const family = { entityType: 'work', idField: 'workId', sessionSlot: 'note', holdsSlot: 'holds' };
+    for (const [read, shown] of [['Before', 'Saved'], ['From another device', 'From another device']]) {
+        const canonical = { id: 'W', private_notes: read, sources: { private: 'server' } };
+        const ctx = { tabId: 'tab', generation: 2, ui: {}, getResource: key => (key === 'workNotesCanonical' ? canonical : null) };
+        ctx.ui.note = Object.assign(globalThis.prksNoteSave.createNoteSave('Saved'), { entityType: 'work', entityId: 'W',
+            ownerTabId: 'tab', ownerGeneration: 1, state: 'committed', dirty: false, retired: false, promise: null,
+            latestSaveToken: 1, settledSaveToken: 1, settledBase: { value: 'Before', revision: 4 } });
+        assert.equal(globalThis.prksEnsurePrivateNoteSession(family, ctx, 'W', read).text, shown);
+    }
+}
+
 async function busyNoteHarness(tabId, options) {
     ensureWorksEnqueueLoaded();
     globalThis.prksResetResearchDraftsForTest();
@@ -1763,6 +1791,8 @@ async function main() {
     await scopeBusyBodyRetriesAfterBlockingSaveSettles();
     await ackOfOlderBodyNeverPaintsSaved();
     await leaveFlushSendsBlockedBodyWithoutTimer();
+    await leaveFlushSendsTheTextThatWaitsForItsTimer();
+    aRemountKeepsTheSavedReminderOverAnOlderRead();
     await busyRetryIsOwnerScoped();
     await blockedRetryKeepsItsBaseOverAForeignRefresh();
     await refreshedBaseCountsOnlyForThisSessionsOwnBlockingSave();

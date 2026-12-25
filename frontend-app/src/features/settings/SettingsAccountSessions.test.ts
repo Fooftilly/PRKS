@@ -105,6 +105,7 @@ describe('SettingsAccountSessions', () => {
 
   it('lists the sessions and marks this browser', async () => {
     answers({ status: 200, body: {} })
+    vi.stubGlobal('prksBrowserScope', { signOut: vi.fn(), resolve: async () => ({}), trustedDevice: async () => true })
     const wrapper = await mountPanel()
     const rows = wrapper.findAll('#prks-account-sessions li')
     expect(rows).toHaveLength(2)
@@ -185,16 +186,70 @@ describe('SettingsAccountSessions', () => {
     expect(wrapper.find('#prks-account-sessions-form').exists()).toBe(false)
   })
 
-  it('signs this browser out through the browser scope', async () => {
+  it('signs a trusted device out through the browser scope and keeps its data', async () => {
     answers({ status: 200, body: {} })
-    const signOut = vi.fn(async () => undefined)
-    vi.stubGlobal('prksBrowserScope', { signOut })
+    const signOut = vi.fn(async (_options?: { removeData?: boolean }) => undefined)
+    vi.stubGlobal('prksBrowserScope', { signOut, resolve: async () => ({}), trustedDevice: async () => true })
     const reload = vi.fn()
     vi.stubGlobal('location', { ...window.location, reload })
     const wrapper = await mountPanel()
+    expect(wrapper.get('[data-device-trust]').text()).toContain('trusted device')
+    expect(wrapper.get('#prks-account-remove-data').text()).toBe("Sign out and remove this account's data")
     await wrapper.get('#prks-account-sign-out').trigger('click')
     await flushPromises()
     expect(signOut).toHaveBeenCalledOnce()
+    expect(signOut.mock.calls[0]?.[0]).toBeUndefined()
     expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the data only while the device is still trusted when Sign out is pressed', async () => {
+    answers({ status: 200, body: {} })
+    const signOut = vi.fn(async (_options?: { removeData?: boolean }) => undefined)
+    let trusted = true
+    vi.stubGlobal('prksBrowserScope', { signOut, resolve: async () => ({}), trustedDevice: async () => trusted })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    const wrapper = await mountPanel(true)
+    trusted = false
+    await wrapper.get('#prks-account-sign-out').trigger('click')
+    await flushPromises()
+    expect(signOut).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-device-trust]').attributes('data-trust')).toBe('shared')
+    expect(wrapper.find('#prks-account-sign-out').exists()).toBe(false)
+    expect(document.activeElement?.id).toBe('prks-account-remove-data')
+  })
+
+  it('offers a shared device only the sign-out that removes its data', async () => {
+    answers({ status: 200, body: {} })
+    const signOut = vi.fn(async (_options?: { removeData?: boolean }) => ({ removal: { removed: true, kept: [] } }))
+    vi.stubGlobal('prksBrowserScope', { signOut, resolve: async () => ({}), trustedDevice: async () => false })
+    vi.stubGlobal('prksSync', { store: { listOperations: async () => [], listRestored: async () => [] } })
+    vi.stubGlobal('prksEditorRecovery', {
+      diagnostics: () => ({
+        inventory: async () => ({ storage: 'ok', emergencyStorage: 'ok', drafts: [], unreadable: [], emergency: [], unreadableEmergency: [] }),
+      }),
+    })
+    vi.stubGlobal('prksSavedWorkspaceIds', async () => [])
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    const wrapper = await mountPanel()
+    expect(wrapper.get('[data-device-trust]').text()).toContain('shared device')
+    expect(wrapper.find('#prks-account-sign-out').exists()).toBe(false)
+    const button = wrapper.get('#prks-account-remove-data')
+    expect(button.text()).toBe('Sign out of this browser')
+    await button.trigger('click')
+    await flushPromises()
+    expect(signOut).toHaveBeenCalledWith({ removeData: true })
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('offers no sign-out that keeps the data while the device is not known', async () => {
+    answers({ status: 200, body: {} })
+    vi.stubGlobal('prksBrowserScope', { signOut: vi.fn(), resolve: async () => null, trustedDevice: async () => null })
+    const wrapper = await mountPanel()
+    expect(wrapper.find('[data-device-trust]').exists()).toBe(false)
+    expect(wrapper.find('#prks-account-sign-out').exists()).toBe(false)
+    expect(wrapper.get('#prks-account-remove-data').text()).toBe('Sign out of this browser')
   })
 })

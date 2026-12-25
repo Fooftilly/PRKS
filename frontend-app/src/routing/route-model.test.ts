@@ -94,7 +94,9 @@ describe('route model', () => {
   })
 
   it('validates graph focus', () => {
-    expect(parseGraphFocus('focus=concept:a1')).toBe('concept:a1')
+    for (const type of ['concept', 'position', 'argument', 'work', 'person', 'project']) {
+      expect(parseGraphFocus(`focus=${type}:a1`)).toBe(`${type}:a1`)
+    }
     expect(parseGraphFocus('focus=bad:1')).toBe('')
     expect(graphFocusHash('concept', 'a1')).toBe('#/graph?focus=concept%3Aa1')
     expect(graphFocusHash('project', 'RP-1')).toBe('#/graph?focus=project%3ARP-1')

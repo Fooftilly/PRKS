@@ -81,3 +81,54 @@ it('matches and ranks an alias that differs only by case folding like an exact a
   expect(state.roles.value.map(role => role.person_id)).toEqual(['alias'])
   wrapper.unmount()
 })
+
+it('holds the search while a typed person is created, then adds them', async () => {
+  const state = createNewFileState()
+  const modal = document.createElement('div')
+  modal.id = 'work-modal'
+  document.body.appendChild(modal)
+  state.persons.value = [{ id: 'lee', first_name: 'Ann', last_name: 'Lee' }]
+  let finish!: (id: string) => void
+  let stillApplies!: () => boolean
+  vi.stubGlobal('prksQuickCreatePersonForSearchField', (_name: string, _search: string, idField: string, _note: string,
+    options: { stillApplies: () => boolean }) => new Promise<void>(resolve => {
+    stillApplies = options.stillApplies
+    finish = (id) => {
+      ;(document.getElementById(idField) as HTMLInputElement).value = id
+      resolve()
+    }
+  }))
+  const wrapper = mount(NewFilePeople, { attachTo: modal, global: { provide: { [NEW_FILE_STATE]: state } } })
+  const input = wrapper.get<HTMLInputElement>('#upload-person-search')
+  input.element.focus()
+  await input.setValue('Lee')
+  const listed = wrapper.get('.result-item--person-pick')
+  await input.setValue('Novel Person')
+  input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  await nextTick()
+  expect(input.element.readOnly).toBe(true)
+  await listed.trigger('mousedown')
+  expect(state.roles.value).toEqual([])
+  await input.trigger('focus')
+  expect(wrapper.find('#person-results.is-open').exists()).toBe(false)
+
+  const opening = state.currentOpening()
+  const pending = state.pendingPerson(opening)
+  expect(pending).not.toBeNull()
+  expect(state.pendingPerson('another opening')).toBeNull()
+  expect(stillApplies()).toBe(true)
+  finish('novel')
+  expect(await pending).toBe(true)
+  await nextTick()
+  expect(state.roles.value.map(role => role.person_id)).toEqual(['novel'])
+  expect(input.element.readOnly).toBe(false)
+  expect(state.pendingPerson(opening)).toBeNull()
+
+  await input.setValue('Late Person')
+  input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  modal.dataset.prksOpenGeneration = 'next'
+  state.reset()
+  expect(state.personLocked.value).toBe(false)
+  expect(stillApplies()).toBe(false)
+  wrapper.unmount()
+})

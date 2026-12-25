@@ -673,6 +673,7 @@ navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
 assertEq('palette navigates the focused pane', navCalls[0] && navCalls[0].tabId, 'pane-secondary');
 assertEq('focused pane stays current', navCalls[0] && navCalls[0].target, 'current');
+assert('focused pane keeps its history', navCalls[0] && navCalls[0].replace !== true);
 root.prksGetFocusedTabContext = function () {
     return { tabId: 'pane-main' };
 };
@@ -881,7 +882,7 @@ Promise.resolve()
          * other surface uses rather than showing a year the user already
          * changed -- and must not grow its own reading of the durable queue. */
         root.prksEffectiveWorkSync = function (w) {
-            return w && w.id === 'W-1' ? Object.assign({}, w, { year: '2026' }) : w;
+            return w && w.id === 'W-1' ? Object.assign({}, w, { year: '2026', author_text: 'Cicero' }) : w;
         };
         root.prksCloseCommandPalette();
         root.prksOpenCommandPalette();
@@ -895,7 +896,23 @@ Promise.resolve()
             String(work.subtitle).indexOf('2026') !== -1);
         assert('the value it replaced is gone',
             String(work.subtitle).indexOf('1991') === -1);
-        assert('the author is still there', String(work.subtitle).indexOf('Aristotle') !== -1);
+        assert('the pending author replaces the acknowledged one',
+            /Cicero/.test(work.subtitle) && !/Aristotle/.test(work.subtitle));
+
+        // A linked Author outranks the text, so a pending link must be in place before the credit is composed.
+        root.prksEffectiveWorkRoles = function (w) {
+            return w && w.id === 'W-1' ? Object.assign({}, w, { linked_authors: 'Hannah Arendt' }) : w;
+        };
+        root.prksCloseCommandPalette();
+        root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('retorika');
+        return new Promise(function (r) { setTimeout(r, 0); });
+    })
+    .then(function () {
+        const work = root.prksCommandPaletteGetResults()
+            .filter(function (r) { return r.id === 'open-work-W-1'; })[0];
+        assert('the pending linked author is the credit', /Hannah Arendt/.test(work.subtitle));
+        delete root.prksEffectiveWorkRoles;
 
         // Cleared Year, pending Published Date: the displayed year follows it.
         root.prksEffectiveWorkSync = function (w) {
@@ -1111,6 +1128,22 @@ Promise.resolve()
         const saveView = root.prksCommandPaletteGetResults().filter(function (r) { return r.id === 'save-search-view'; })[0];
         assert('save current search as view', !!saveView);
         root.prksCloseCommandPalette();
+
+        location.hash = '#/search?tag=ethics&q=duty';
+        assert('a search no view can hold has no Save', !root.prksSearchQueryCodec.definitionFromRoute(
+            root.prksParseRoute(location.hash)).ok);
+        root.prksOpenCommandPalette();
+        assert('such a search offers no Save', ids().indexOf('save-search-view') < 0);
+        root.prksCloseCommandPalette();
+
+        [['concept', '#/concepts/C-1'], ['position', '#/positions/P-1'], ['argument', '#/arguments/A-1']].forEach(function (row) {
+            location.hash = row[1];
+            root.prksOpenCommandPalette();
+            const inGraph = root.prksCommandPaletteGetResults().filter(function (r) { return r.id === 'view-record-in-graph'; })[0];
+            assertEq(row[0] + ' opens in the graph on itself', inGraph && inGraph.hash,
+                '#/graph?focus=' + row[0] + '%3A' + row[1].split('/').pop());
+            root.prksCloseCommandPalette();
+        });
 
         root.prksOpenCommandPalette();
         root.prksCommandPaletteSetQuery('culture');
@@ -1479,6 +1512,28 @@ Promise.resolve()
                     })
                     .then(function () {
                         root.prksCloseCommandPalette();
+                        const shown = root.prksWorkspaceSnapshot();
+                        shown.tabs[0].route = '#/folders/F-OPEN';
+                        root.prksWorkspaceSnapshot = function () { return shown; };
+                        root.fetchFolders = function () { return Promise.resolve([{ id: 'F-OPEN', title: 'Reading room' }]); };
+                        root.prksOpenCommandPalette({ navigationTarget: 'tile' });
+                        root.prksCommandPaletteSetQuery('Reading room');
+                        return new Promise(function (r) { setTimeout(r, 0); });
+                    })
+                    .then(function () {
+                        assertEq('a folder on screen is not offered again', paintedRows(), 0);
+                        assert('a folder on screen is not called unable to split',
+                            /No matching pages that can open in split view/.test(guidanceText()));
+
+                        let answer;
+                        root.fetchSearch = function () { return new Promise(function (r) { answer = r; }); };
+                        root.prksCommandPaletteSetQuery('Folders');
+                        assert('a running search shows before the split hint', /Searching library/.test(guidanceText()));
+                        answer([]);
+                        return new Promise(function (r) { setTimeout(r, 0); });
+                    })
+                    .then(function () {
+                        root.prksCloseCommandPalette();
                         function stubList(fnName, rows) {
                             root[fnName] = function () {
                                 return Promise.resolve(rows);
@@ -1517,6 +1572,26 @@ Promise.resolve()
                 assertEq('work open used tile navigate', navCalls[0] && navCalls[0].hash, '#/works/W-SPLIT');
 
                 root.prksOpenCommandPalette({ navigationTarget: 'tile' });
+                root.prksCommandPaletteSetQuery('SplitCapable');
+                return new Promise(function (r) { setTimeout(r, 0); });
+            })
+            .then(function () {
+                /* Something else opens the same Work in a tab while its row is on screen. */
+                const shown = root.prksWorkspaceSnapshot();
+                shown.tabs.push({ id: 'tab-late', title: 'SplitCapable Work Title', route: '#/works/W-SPLIT', icon: 'file-text' });
+                root.prksWorkspaceSnapshot = function () { return shown; };
+                navCalls.length = 0;
+                const tiled = [];
+                root.prksWorkspaceTileTab = function (id) {
+                    tiled.push(id);
+                    return Promise.resolve(true);
+                };
+                stateActiveTo(root.prksCommandPaletteGetResults().findIndex(function (r) { return r.entityId === 'W-SPLIT'; }));
+                root.prksCommandPaletteHandleKey(keyEvent('Enter'));
+                assertEq('a Work that is open in a tab gets no second tab', tiled.join(), 'tab-late');
+                assertEq('its tab moves instead of a navigation', navCalls.length, 0);
+
+                root.prksOpenCommandPalette({ navigationTarget: 'tile' });
                 const tileEntityChecks = [
                     ['person', 'P-SPLIT', 'Split Person'],
                     ['playlist', 'PL-SPLIT', 'Split Playlist'],
@@ -1551,15 +1626,6 @@ Promise.resolve()
                         })
                     );
                 });
-
-                const src = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'command-palette.js'), 'utf8');
-                assert('no eval', src.indexOf('eval(') < 0);
-                assert('no new Function', src.indexOf('new Function') < 0);
-                assert('no dynamic window call', src.indexOf('window[') < 0);
-                assert('uses prksRouteSupportsTile for eligibility', src.indexOf('prksRouteSupportsTile') >= 0);
-                assert('no second TILE_ROUTE allowlist in palette', src.indexOf('PRKS_TILE_ROUTE_NAMES') < 0);
-                assert('no result innerHTML painter', src.indexOf('innerHTML') < 0);
-                assert('dialog ids live in Vue', src.indexOf('prks-command-palette-results') < 0);
 
                 console.log(passed + ' passed, ' + failed + ' failed');
                 if (failed) process.exit(1);

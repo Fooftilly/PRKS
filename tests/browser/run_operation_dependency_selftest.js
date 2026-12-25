@@ -222,6 +222,15 @@ async function failedPropagationKeepsDependentUnsent() {
     assert.equal(rows.find(r => r.operation === 'ADD_WORK_PERSON_ROLE').status, 'pending',
         'the failed walk left the dependent unsettled');
 
+    /* The refusal was seen and its row consumed, and the walk fails again. */
+    await store.updateOperationSyncState(created.op_id, {
+        status: 'acknowledged', server_result: { code: 'INVALID_ENVELOPE' } });
+    const consumed = runtimeFor(failingWalk, respond, []);
+    await consumed.wake();
+    await settle();
+    consumed.stop();
+    assert.deepEqual(sent, ['CREATE_PERSON'], 'a consumed refusal is not a success');
+
     walkFails = false;
     const next = runtimeFor(failingWalk, respond, []);
     await next.wake();

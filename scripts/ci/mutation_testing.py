@@ -650,7 +650,9 @@ def prepare_planted_workspace(root: Path, workspace: Path) -> None:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, dest)
     git = ["git", "-c", "user.name=pg-planted", "-c", "user.email=pg-planted@localhost",
-           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+           # Maintenance outlives the commit and changes .git while the tree is copied.
+           "-c", "maintenance.auto=false"]
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "pg-planted"]):
         subprocess.run([*git, *args], cwd=workspace, check=True, capture_output=True)  # nosec B603 - fixed git argv
 

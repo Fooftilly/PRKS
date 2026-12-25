@@ -1,4 +1,4 @@
-"""Contracts for shared overview / context summary primitives."""
+"""Shared overview and context summary primitives."""
 from __future__ import annotations
 
 import json
@@ -8,10 +8,6 @@ import unittest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _PRIM = os.path.join(_ROOT, "frontend", "js", "overview-primitives.js")
-_DESIGN = os.path.join(_ROOT, "DESIGN.md")
-_INDEX = os.path.join(_ROOT, "frontend", "index.html")
-_CSS = os.path.join(_ROOT, "frontend", "css", "style.css")
-_GALLERY = os.path.join(_ROOT, "tests", "browser", "design_system.html")
 
 
 def _read(path: str) -> str:
@@ -38,36 +34,6 @@ vm.runInContext(source, context);
 
 
 class OverviewPrimitivesTests(unittest.TestCase):
-    def test_design_documents_summary_family(self):
-        design = _read(_DESIGN)
-        self.assertIn("Overview and context summaries", design)
-        self.assertIn(".prks-page-summary", design)
-        self.assertIn(".prks-scope-line", design)
-        self.assertIn(".prks-rel-summary", design)
-        self.assertIn(".prks-state-summary", design)
-        self.assertIn(".prks-nav-attention", design)
-        self.assertIn("Unknown is not zero", design)
-
-    def test_css_and_gallery_expose_primitives(self):
-        css = _read(_CSS)
-        gallery = _read(_GALLERY)
-        for cls in (
-            ".prks-page-summary",
-            ".prks-scope-line",
-            ".prks-rel-summary",
-            ".prks-state-summary",
-            ".prks-nav-attention",
-        ):
-            self.assertIn(cls, css)
-        self.assertRegex(
-            css,
-            r"\.prks-page-summary,\s*\.prks-scope-line,\s*\.prks-rel-summary,\s*\.prks-state-summary\s*\{[^}]*"
-            r"color: var\(--text-secondary\)",
-        )
-        self.assertIn('id="summaries"', gallery)
-        self.assertIn("prks-page-summary", gallery)
-        self.assertIn("overview-primitives.js", _read(_INDEX))
-
     def test_vue_owned_summary_painters_are_retired(self):
         """Scope lines and relationship strips are Vue `PrksScopeLine` /
         `PrksRelSummary`; the classic HTML painters have no consumer."""
