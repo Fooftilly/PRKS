@@ -153,6 +153,9 @@ class ConfinementTests(unittest.TestCase):
     def test_a_result_past_its_bound_is_not_read(self) -> None:
         self.assertEqual(self.run_probe("big", result_bytes=1024).status, "crashed")
 
+    def test_a_deeply_nested_result_is_no_result(self) -> None:
+        self.assertEqual(self.run_probe("nested").status, "crashed")
+
     def test_a_child_that_cannot_confine_itself_is_reported_unconfined(self) -> None:
         self.assertEqual(self.run_probe("unconfined").status, "unconfined")
 
@@ -406,6 +409,39 @@ class CallerTests(unittest.TestCase):
 
         with mock.patch.object(restricted_process, "run", side_effect=run):
             self.assertEqual(pdf_thumbnail.render_bounded("/data/a.pdf", 1).status, "failed")
+
+    def test_a_malformed_result_is_a_failure_of_that_document(self) -> None:
+        from backend.media import pdf_thumbnail
+        from backend.pdf import pdf_page_labels
+
+        def run(result):
+            def child(module, args, **kwargs):
+                with open(kwargs["output_to"], "wb") as handle:
+                    handle.write(b"image")
+                return restricted_process.Outcome("ok", result, kwargs["output_to"])
+            return child
+
+        image = {"subtype": "webp", "render_ns": 1, "encode_ns": 1, "page_count": 2}
+        with mock.patch.object(restricted_process, "run", side_effect=run(image)):
+            self.assertEqual(pdf_thumbnail.render_bounded("/data/a.pdf", 1),
+                             pdf_thumbnail.Thumbnail("ok", b"image", "webp", 1, 1, 2))
+        for changed in ({"subtype": ["webp"]}, {"render_ns": "soon"}, {"encode_ns": None}, {"page_count": -1},
+                        {"page_count": True}):
+            with self.subTest(thumbnail=changed), \
+                    mock.patch.object(restricted_process, "run", side_effect=run(image | changed)):
+                self.assertEqual(pdf_thumbnail.render_bounded("/data/a.pdf", 1).status, "failed")
+        with mock.patch.object(restricted_process, "run", side_effect=run({})):
+            self.assertEqual(pdf_thumbnail.render_bounded("/data/a.pdf", 1).status, "failed")
+
+        rule = [0, "D", "", 1]
+        with self.outcome("ok", {"page_count": 3, "rules": [rule]}):
+            self.assertEqual(pdf_page_labels.read("/data/a.pdf"), (3, [(0, "D", "", 1)]))
+        for result in ({"other": 1}, {"page_count": "3", "rules": [rule]}, {"page_count": 0, "rules": [rule]},
+                       {"page_count": 3, "rules": None}, {"page_count": 3, "rules": [rule[:3]]},
+                       {"page_count": 3, "rules": [[-1, "D", "", 1]]}, {"page_count": 3, "rules": [[0, 1, "", 1]]}):
+            with self.subTest(labels=result), self.outcome("ok", result), \
+                    self.assertRaises(pdf_page_labels.PageLabelsTimeout):
+                pdf_page_labels.read("/data/a.pdf")
 
     def test_an_image_is_decoded_only_in_a_child_that_reads_nothing_else(self) -> None:
         from backend.media import person_image
