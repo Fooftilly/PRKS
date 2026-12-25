@@ -119,3 +119,30 @@ describe('a removal waits for the recovery writers', () => {
     expect(entry.runtime()).toBeNull()
   })
 })
+
+describe("another tab's removal of the account's data (#1784)", () => {
+  type Marks = { prksScopeRemoved?: (key: string) => boolean; PRKS_SCOPE_REMOVED_PREFIX?: string }
+  afterEach(() => {
+    delete (globalThis as Global).prksBrowserScope
+    delete (globalThis as Marks).prksScopeRemoved
+    delete (globalThis as Marks).PRKS_SCOPE_REMOVED_PREFIX
+  })
+
+  it('retires the page as soon as the mark of its own account is written', async () => {
+    const entry = await freshEntry()
+    const removed = new Set<string>()
+    ;(globalThis as Marks).prksScopeRemoved = (key) => removed.has(key)
+    ;(globalThis as Marks).PRKS_SCOPE_REMOVED_PREFIX = 'removed:'
+    ;(globalThis as Global).prksBrowserScope = { current: () => ({ key: 'IN-1.LIB-1.U-a' }) }
+    const rt = entry.runtime()!
+    removed.add('IN-1.LIB-1.U-b')
+    window.dispatchEvent(new StorageEvent('storage', { key: 'removed:IN-1.LIB-1.U-b', newValue: '1' }))
+    expect(rt.isRetired()).toBe(false)
+    removed.add('IN-1.LIB-1.U-a')
+    window.dispatchEvent(new StorageEvent('storage', { key: 'removed:IN-1.LIB-1.U-a', newValue: '1' }))
+    expect(rt.isRetired()).toBe(true)
+    expect(entry.runtime()).toBeNull()
+    expect(entry.diagnostics()).toBeNull()
+    await expect(rt.store.listAll()).rejects.toMatchObject({ code: 'retired' })
+  })
+})

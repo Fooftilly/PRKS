@@ -9,6 +9,8 @@
  * request itself with one and leaves the abort to the caller; `throwOnDelete: n` makes
  * the nth next `delete()` throw a DataError synchronously. `rejectOptions` makes
  * `transaction()` throw when given an options argument (no durability support).
+ * `onCommit` runs as a readwrite transaction commits. `deleteDatabase` fires
+ * `versionchange` on the open connection, then drops the database.
  */
 
 import type { IdbApi } from '../store'
@@ -31,6 +33,9 @@ export interface FakeIdbControls {
   openFails: boolean
   /** Opens fire `blocked` and never succeed. */
   openBlocked: boolean
+  onCommit: (() => void) | null
+  /** Whether a database of that name exists. */
+  has(dbName: string): boolean
   rows(dbName: string, store: string): Row[]
 }
 
@@ -141,6 +146,7 @@ class FakeTx extends EventTarget {
         fire(this, 'abort')
       } else {
         if (this.mode === 'readwrite') {
+          if (this.db.controls.onCommit) this.db.controls.onCommit()
           for (const [name, rows] of this.staged) (this.db.stores.get(name) as StoreDef).rows = rows
         }
         fire(this, 'complete')
@@ -256,6 +262,8 @@ export function createFakeIdb(): FakeIdbControls {
     rejectOptions: false,
     openFails: false,
     openBlocked: false,
+    onCommit: null,
+    has: (dbName) => databases.has(dbName),
     rows(dbName, store) {
       const db = databases.get(dbName)
       const def = db && db.stores.get(store)
@@ -283,6 +291,16 @@ export function createFakeIdb(): FakeIdbControls {
         }
         req.result = db
         if (fresh && version >= 1) fire(req, 'upgradeneeded')
+        fire(req, 'success')
+      })
+      return req
+    },
+    deleteDatabase(name: string) {
+      const req = new FakeRequest()
+      tick(() => {
+        const db = databases.get(name)
+        if (db) fire(db, 'versionchange')
+        databases.delete(name)
         fire(req, 'success')
       })
       return req

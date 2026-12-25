@@ -38,6 +38,30 @@ function browserScope(): BrowserScopeLike | null {
   return (globalThis as { prksBrowserScope?: BrowserScopeLike }).prksBrowserScope || null
 }
 
+interface RemovalMarks {
+  prksScopeRemoved?: (key: string) => boolean
+  PRKS_SCOPE_REMOVED_PREFIX?: string
+}
+
+/** True once every store of scope `scopeKey` was removed on purpose (`frontend/js/browser-scope.js`). */
+function scopeRemoved(scopeKey: string): boolean {
+  const read = (globalThis as RemovalMarks).prksScopeRemoved
+  return typeof read === 'function' && read(scopeKey) === true
+}
+
+let watchingRemoval = false
+
+/** Another tab's removal stops this page's writers at once, not at their next retry. */
+function watchRemoval(scopeKey: string): void {
+  const prefix = (globalThis as RemovalMarks).PRKS_SCOPE_REMOVED_PREFIX
+  if (watchingRemoval || typeof prefix !== 'string' || typeof globalThis.addEventListener !== 'function') return
+  watchingRemoval = true
+  globalThis.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key !== prefix + scopeKey || event.newValue === null || !pageRuntime) return
+    if (pageRuntime.checkRemoved()) retirePage()
+  })
+}
+
 /**
  * Retires the page's recovery (#629): explicit sign-out of this account, or
  * another account signing in under this page. The runtime, its store, its
@@ -121,7 +145,12 @@ export function runtime(): EditorRecoveryRuntime | null {
   const scopeKey = confirmedScopeKey()
   if (!scopeKey) return null
   watchScope(browserScope())
-  pageRuntime = createEditorRecoveryRuntime({ names: recoveryNames(scopeKey), epoch: pageEpochOf(browserScope()) })
+  watchRemoval(scopeKey)
+  pageRuntime = createEditorRecoveryRuntime({
+    names: recoveryNames(scopeKey),
+    epoch: pageEpochOf(browserScope()),
+    removed: () => scopeRemoved(scopeKey),
+  })
   return pageRuntime
 }
 

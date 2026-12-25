@@ -1648,9 +1648,17 @@ account's queued intents or recovered drafts to another. Recommendation:
   a database another tab keeps open, or a failed call is reported as kept,
   never as removed. This page's recovery writers stop first
   (`prksEditorRecovery.retirement`); while one still retries, recovery is
-  kept. Recovery writers of other tabs retire on the broadcast and are not
-  waited for, so a write one of them retries after the removal can store
-  its copy again. Before it, Settings shows the counts of unsent changes
+  kept. Once every owner's writers stopped, the removal first marks the
+  scope removed in localStorage (`prksScopeRemoved`,
+  `prks.scope.removed.v1:<scope key>`), then deletes. Recovery writers of
+  other tabs retire on the broadcast and are not waited for: each reads the
+  mark before and after every write, so a write retried after the removal
+  stores nothing, and one that landed as the removal began is taken back
+  (its emergency key removed, the database deleted again). The mark's
+  `storage` event stops those writers and their leave guard at once. A
+  mark the browser refuses is reported as kept. The mark holds the scope
+  key and a time, never content, and stays until that account's next
+  confirmed session. Before it, Settings shows the counts of unsent changes
   (queued, and kept for review after a restore) and recovery copies
   (unknown counts as unsent), so the user sends, copies or deletes them on
   purpose.

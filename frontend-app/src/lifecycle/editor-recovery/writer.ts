@@ -1167,6 +1167,8 @@ export function createWriterRegistry(options: WriterRegistryOptions): WriterRegi
       disposed = true
       identity.setLineageResponder(null)
       if (identity.setContestListener) identity.setContestListener(null)
+      // A retirement waiting for the disposed writers' last writes stops waiting.
+      if (drained) drained()
     },
   }
   return registry
