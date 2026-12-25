@@ -314,18 +314,23 @@ export function createPdfViewerReplacement(deps) {
 
     /**
      * Opens the document that replaced the one this viewer shows. Throws
-     * when it does not open: the old viewer stays, locked.
+     * when it does not open: the old viewer stays, locked. `requireReady`
+     * throws while the old viewer must stay; it runs again after the read,
+     * which can take long.
      */
-    async function openReplacedDocument(newPath) {
+    async function openReplacedDocument(newPath, requireReady) {
         const path = prksManagedPdfApiPath(newPath);
         if (!path) throw new Error('PDF_REPLACED_WITHOUT_FILE');
+        requireReady();
         if (isCurrentTarget(path) && unseededPath !== path) {
             const remounted = viewerBoundToManagedPath(path) || await remountPdfViewerAfterCowRetarget(path);
             if (remounted !== true) throw new Error('PDF_COW_REMOUNT_FAILED');
             return;
         }
         const bytes = await prksReadManagedPdfBytes(path);
-        if (stillLive()) await applyCowPdfRetarget(path, bytes);
+        if (!stillLive()) return;
+        requireReady();
+        await applyCowPdfRetarget(path, bytes);
     }
 
     return {

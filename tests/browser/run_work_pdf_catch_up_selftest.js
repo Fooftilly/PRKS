@@ -446,6 +446,36 @@ async function aReplacementWaitsForAnEditThatIsNotRecorded() {
     assert.equal(world.runtime.viewer, world.viewers[1]);
 }
 
+async function aReplacementKeepsACommentThatIsBeingWritten() {
+    for (const typed of ['before the replacement', 'while the new file is read']) {
+        let unsaved = typed === 'before the replacement';
+        let typing = !unsaved;
+        const world = await open({ files: {
+            get [NEW_FILE]() {
+                if (typing) unsaved = true;
+                return DOCUMENT_B;
+            },
+        } });
+        window.prksVueWorkPdfCommentUnsaved = () => unsaved;
+        world.runtime.openAnnotationPopup({ annId: 'a', comment: 'first' });
+        replaceElsewhere(world);
+        world.notify({});
+        await wait(1000);
+        assert.equal(world.viewers.length, 1, typed + ': the old document stays');
+        assert.equal(world.runtime.annotationPopup.open, true, typed);
+        assert.equal(world.viewer.enabled, false, typed);
+        assert.equal(world.status(), 'work.annotations.documentReplacedComment', typed);
+        assert.equal(world.sent('pdf').length, 0, typed);
+
+        unsaved = false;
+        typing = false;
+        world.runtime.closeAnnotationPopup('a');
+        await settle();
+        assert.equal(world.runtime.viewer, world.viewers[1], typed + ': the new document opens at once');
+        delete window.prksVueWorkPdfCommentUnsaved;
+    }
+}
+
 async function aRenderRefusedForItsDocumentReadsTheSetAgain() {
     const world = await open({ files: { [NEW_FILE]: DOCUMENT_B } });
     world.on.pdf = () => {
@@ -660,6 +690,7 @@ void run('Work PDF catch-up', [
     aReplacedDocumentOpensBeforeAnyExport,
     aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain,
     aReplacementWaitsForAnEditThatIsNotRecorded,
+    aReplacementKeepsACommentThatIsBeingWritten,
     aRenderRefusedForItsDocumentReadsTheSetAgain,
     aNewFileOfTheSameDocumentKeepsTheViewer,
     markupOfAReplacedDocumentIsNotAdopted,

@@ -5,6 +5,7 @@ import {
   assessAnnotationCommentLeave,
   dismissWorkPdfAnnotationPopup,
   syncWorkPdfAnnotationPopup,
+  workPdfCommentUnsaved,
   type AnnotationPopupOwner,
 } from './pdf-annotation-popup'
 
@@ -47,8 +48,11 @@ describe('annotation comment leave guard', () => {
     expect(pageLeaveGuard().held()).toEqual([])
     await type('Draft')
     expect(pageLeaveGuard().held()).toEqual(['pdf-annotation-comment:tab-a'])
+    expect(workPdfCommentUnsaved(ctx)).toBe(true)
+    expect(workPdfCommentUnsaved({ tabId: 'tab-b' })).toBe(false)
     await type('Saved')
     expect(pageLeaveGuard().held()).toEqual([])
+    expect(workPdfCommentUnsaved(ctx)).toBe(false)
     await type('Draft again')
     ctx.popup.open = false
     syncWorkPdfAnnotationPopup(ctx)

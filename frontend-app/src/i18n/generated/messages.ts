@@ -3224,6 +3224,7 @@ export interface MessageParams {
   'work.annotations.discardBody': never
   'work.annotations.discardTitle': never
   'work.annotations.documentReplaced': never
+  'work.annotations.documentReplacedComment': never
   'work.annotations.drawer': never
   'work.annotations.editComment': never
   'work.annotations.empty': never

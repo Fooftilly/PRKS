@@ -30,7 +30,8 @@ tracks `canonical_annotation_set_revision` vs
 (`ANNOTATION_MATERIALIZATION_STALE`).
 
 When you replace a PDF on one device, a reader that is open on another device
-opens the new file before you can annotate again. If the new file cannot be
+opens the new file before you can annotate again. If you are writing a comment
+there, the old file stays until you close the comment, so you can copy it. If the new file cannot be
 loaded, the reader stays read-only, says so, and tries again.
 
 ## PDF text search

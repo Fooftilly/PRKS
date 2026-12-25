@@ -110,15 +110,30 @@ export function createPdfAnnotationCatchUp(deps) {
         return prksViewerShowsSnapshotDocument(runtime, runtime.annotationDocument);
     }
 
+    /** The mount closes the comment popup and drops the old viewer's edits. */
+    function requireNoLocalEdits() {
+        runtime.annotationDocumentAwaitsComment = deps.holdsUnsavedComment();
+        if (runtime.annotationDocumentAwaitsComment || deps.holdsLocalEdits()) {
+            throw new Error('ANNOTATION_EDIT_UNRECORDED');
+        }
+    }
+
+    function commentClosed() {
+        if (!runtime.annotationDocumentAwaitsComment) return;
+        runtime.annotationDocumentAwaitsComment = false;
+        runtime._annotationCatchUpRetryAttempt = 0;
+        void maybeCatchUpMaterialization();
+    }
+
     /**
      * Mounts the document the read set belongs to when the viewer shows
      * another one: a viewer kept through a replacement would export its old
      * pages under the new set revision.
      */
     async function openAnnotationDocument() {
+        runtime.annotationDocumentAwaitsComment = false;
         if (viewerShowsAnnotationDocument()) return;
-        if (deps.holdsLocalEdits()) throw new Error('ANNOTATION_EDIT_UNRECORDED');
-        await deps.openDocument(runtime.annotationDocument.file_path);
+        await deps.openDocument(runtime.annotationDocument.file_path, requireNoLocalEdits);
         if (!stillLive()) return;
         if (!viewerShowsAnnotationDocument()) throw new Error('ANNOTATION_DOCUMENT_NOT_OPEN');
         runtime.annotationDocumentReplaced = false;
@@ -691,6 +706,7 @@ export function createPdfAnnotationCatchUp(deps) {
         showAcknowledged: showAcknowledgedAnnotations,
         catchUp: maybeCatchUpMaterialization,
         catchUpFromStaleBase,
+        commentClosed,
         onSyncEvent,
         onConnectivityChange,
         effectiveAnnotations,
