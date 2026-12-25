@@ -147,6 +147,11 @@ export function queueChanged(): void {
   for (const listener of syncListeners) listener({})
 }
 
+/** For a script whose test reset makes it subscribe again. */
+export function forgetQueueListeners(): void {
+  syncListeners.clear()
+}
+
 export function setReachable(value: boolean): void {
   reachable = value
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value)

@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  answers, type ClassicContext, closeClassicPage, loadClassicPage, openClassicPage, page, queueChanged, render, requests, setReachable,
+  answers, type ClassicContext, closeClassicPage, forgetQueueListeners, loadClassicPage, openClassicPage, page, queueChanged, render, requests,
+  setReachable,
 } from './test-support/classic-page'
 
 interface Snapshot { status: string; rows: { id: string; title: string }[]; selectedId: string }
@@ -40,6 +41,7 @@ beforeAll(async () => {
 beforeEach(() => {
   ctx = openClassicPage()
   ;(page.prksFolderHierarchyNavResetForTests as () => void)()
+  forgetQueueListeners()
   navigate.mockReset()
   answers.set('/api/folders', folders)
 })
