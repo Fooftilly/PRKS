@@ -6331,9 +6331,15 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.keyboard.press("Escape")
-        wait_for_async(page, """() => prksSync.store.listOperations()
-            .then(rows => rows.some(row => row.operation === 'SET_WORK_RESEARCH_NOTE'))""",
-                       message="The note was not saved")
+        wait_for_async(
+            page,
+            """async (id) => {
+                const work = await (await prksRequest('/api/works/' + encodeURIComponent(id))).json();
+                return work.text_content.includes('E2E Search Created Stance') && work.text_content === (%s).value();
+            }""" % _FOCUSED_WORK_NOTES,
+            arg=server.ids["work_a"],
+            message="The server never got the final note",
+        )
         self.assertTrue(
             page.evaluate("() => (%s).viewer === window.__prksViewerBeforeInsert" % _FOCUSED_PDF),
             "inserting markup and saving the note keep the open PDF",

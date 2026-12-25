@@ -119,6 +119,10 @@ class EditorRecoveryStoreTests(unittest.TestCase):
         page.wait_for_function(_RECOVERY_READY)
         return page
 
+    def _wait_keys_visible(self, page, keys):
+        """Another tab's localStorage write reaches this tab through the browser's storage process, so later."""
+        page.wait_for_function("(keys) => keys.every((key) => localStorage.getItem(key) !== null)", arg=keys)
+
     def reload(self, page):
         page.reload(wait_until='domcontentloaded')
         page.wait_for_function(_RECOVERY_READY)
@@ -179,9 +183,10 @@ class EditorRecoveryStoreTests(unittest.TestCase):
             p.evaluate(_HOLD_WRITES)
             p.evaluate(_EDIT, ['W-DUP', 1, 'typed in page %d' % i])
             self.assertEqual(p.evaluate("() => window.prksEditorRecovery.runtime().writers.writeEmergencyNow()"), 'written')
-        keys = one.evaluate(_EMERGENCY_KEYS)
         pages = [p.evaluate("() => window.prksEditorRecovery.runtime().identity.pageInstanceId") for p in (one, two)]
-        self.assertEqual(keys, sorted(names['emergencyPrefix'] + pid for pid in pages))
+        keys = sorted(names['emergencyPrefix'] + pid for pid in pages)
+        self._wait_keys_visible(one, keys)
+        self.assertEqual(one.evaluate(_EMERGENCY_KEYS), keys)
         claims = [p.evaluate("async () => (await window.__start).claim.runtimeId") for p in (one, two)]
         self.assertNotEqual(claims[0], claims[1])
         self.assertIn(COPIED_RUNTIME, claims)
@@ -218,6 +223,7 @@ class EditorRecoveryStoreTests(unittest.TestCase):
         self.assertEqual(other.evaluate("() => window.prksEditorRecovery.runtime().writers.writeEmergencyNow()"), 'written')
         other_page = other.evaluate("() => window.prksEditorRecovery.runtime().identity.pageInstanceId")
         key = _names(page)['emergencyPrefix'] + other_page
+        self._wait_keys_visible(page, [key])
         # The other page is alive: a scan leaves its key alone.
         page.evaluate("async () => { await window.prksEditorRecovery.runtime().scanEmergency(); }")
         self.assertEqual(page.evaluate(_EMERGENCY_KEYS), [key])
