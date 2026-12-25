@@ -103,6 +103,11 @@ function sleep(ms) {
     return new Promise((r) => setTimeout(r, ms));
 }
 
+/** A ResizeObserver runs after the frame callbacks, so its work is done at the next one. */
+function observersRan() {
+    return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+}
+
 async function waitFor(fn, ms, label) {
     const t0 = Date.now();
     let last;
@@ -535,7 +540,6 @@ async function assertControlsFit(host) {
     const wrapped = [];
     for (let width = 300; width <= 900; width += 10) {
         host.style.width = width + 'px';
-        await sleep(20);
         const reader = host.getBoundingClientRect();
         const tops = new Set();
         for (const button of host.querySelectorAll('.prks-pdf-toolbar button')) {
@@ -546,7 +550,6 @@ async function assertControlsFit(host) {
         if (width > 520 && tops.size > 1) wrapped.push(`${width}px`);
     }
     host.style.width = before;
-    await sleep(20);
     assert('every toolbar control is inside the reader', cut.length === 0, cut.join(', '));
     assert('the toolbar of a Work reader wider than 520px takes one row', wrapped.length === 0, wrapped.join(', '));
 }
@@ -557,7 +560,6 @@ async function assertMenusStayInside(host) {
     host.style.height = '320px';
     for (let width = 300; width <= 640; width += 10) {
         host.style.width = width + 'px';
-        await sleep(20);
         for (const label of ['Zoom level', 'More tools']) {
             const button = host.querySelector(`.prks-pdf-toolbar button[title="${label}"]`);
             button.click();
@@ -580,13 +582,12 @@ async function assertOpenMenuFollowsTheReader(host) {
         const button = host.querySelector(`.prks-pdf-toolbar button[title="${label}"]`);
         host.style.width = '500px';
         host.style.height = '700px';
-        await sleep(50);
         button.click();
         const menu = await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu');
         for (const [width, height] of [[500, 700], [310, 260], [500, 700]]) {
             host.style.width = width + 'px';
             host.style.height = height + 'px';
-            await sleep(50);
+            await observersRan();
             const reader = host.getBoundingClientRect();
             const box = menu.getBoundingClientRect();
             const inside = box.left >= reader.left && box.right <= reader.right && box.bottom <= reader.bottom;
