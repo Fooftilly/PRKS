@@ -5657,7 +5657,7 @@ function renderFolderDetailsPanel(folder) {
             <div class="tag-add-shell combobox-container prks-panel-tag-picker">
                 <div class="tag-add-shell__field">
                     ${typeof prksTagSearchIconHtml === 'function' ? prksTagSearchIconHtml() : '<span class="tag-add-shell__icon"></span>'}
-                    <input type="text" id="folder-tag-search" class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
+                    <input type="text" id="folder-tag-search" disabled class="tag-add-shell__input" placeholder="${escapeHtml(prksI18n.t('folders.panel.tagSearch'))}" maxlength="120" autocomplete="off" aria-label="${escapeHtml(prksI18n.t('work.panel.tagSearchLabel'))}">
                     <button type="button" class="tag-add-shell__clear" aria-label="${escapeHtml(prksI18n.t('common.clearSearch'))}" title="${escapeHtml(prksI18n.t('common.clearSearch'))}">&times;</button>
                 </div>
                 <div id="folder-tag-search-results" class="combobox-results combobox-results--tag-panel hidden"></div>

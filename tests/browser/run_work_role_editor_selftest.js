@@ -18,7 +18,6 @@ installMiniDocument([
     '<input id="role-work-id" />',
     '<input id="role-type" value="Author" />',
     '</div>',
-    '<button id="save-work-btn" type="button">Save</button>',
     '<div id="panel-content"></div>',
     '<button id="credit-btn" type="button"></button>',
     '<button id="unlink-btn" type="button"></button>',
@@ -72,11 +71,6 @@ global.prksAlertMessage = async function () {};
 global.updatePanelContent = function () {};
 global.prksPromptTextDialog = async function () { return null; };
 global.prksConfirmDestructive = async function () { return false; };
-
-const app = fs.readFileSync(path.join(rootDir, 'frontend/js/app.js'), 'utf8');
-const initAt = app.indexOf('function initForms()');
-(0, eval)(app.slice(initAt));
-initForms();
 
 let passed = 0;
 let failed = 0;

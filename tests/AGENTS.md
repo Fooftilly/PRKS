@@ -30,6 +30,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 - A test that fails on two unrelated branches gets an issue that names the
   cause. A rerun is not a fix.
 - One Node selftest has one Python wrapper.
+- To test the classic scripts together (`frontend/js`), open the page in Vitest
+  with `frontend-app/src/test-support/classic-page.ts`.
 
 ## Code Review Rules
 
