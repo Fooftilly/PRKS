@@ -321,11 +321,18 @@
         ARGUMENT_IN_USE: 'sync.refusal.argumentInUse',
         ARGUMENT_TARGETED: 'sync.refusal.argumentTargeted',
         ARGUMENT_SOURCE_VERSION_REQUIRED: 'sync.refusal.argumentSourceVersionRequired',
+        ARGUMENT_SOURCE_VERSION_NOT_FOUND: 'sync.refusal.argumentSourceVersionNotFound',
+        ARGUMENT_SOURCE_VERSION_MISMATCH: 'sync.refusal.argumentSourceVersionMismatch',
         CONCEPT_EXISTS: 'sync.refusal.conceptExists',
         AMBIGUOUS_CONCEPT: 'sync.refusal.ambiguousConcept',
         ALIAS_CONFLICT: 'sync.refusal.aliasConflict',
         CONCEPT_CYCLE: 'sync.refusal.conceptCycle',
         CONCEPT_IN_USE: 'sync.refusal.conceptInUse',
+        ROLE_NOT_PRESENT: 'sync.refusal.roleNotPresent',
+        UNSUPPORTED_SOURCE_TRANSITION: 'sync.refusal.sourceNotVideo',
+        INVALID_SOURCE_STATE: 'sync.refusal.sourceUnreadable',
+        WRONG_OPERATION_FOR_SOURCE: 'sync.refusal.fieldNotForSource',
+        UNSATISFIED_DEPENDENCY: 'sync.refusal.dependencyFailed',
         ENTITY_NOT_FOUND: 'sync.refusal.entityNotFound',
         INVALID_ENVELOPE: 'sync.refusal.invalidEnvelope',
     });
@@ -335,6 +342,8 @@
         PROJECT_NOT_FOUND: 'sync.refusal.project.projectNotFound',
         QUESTION_NOT_FOUND: 'sync.refusal.project.questionNotFound',
         PARENT_NOT_FOUND: 'sync.refusal.project.parentNotFound',
+        PARENT_CYCLE: 'sync.refusal.project.parentCycle',
+        NOT_A_CORRECTION: 'sync.refusal.project.notACorrection',
         TARGET_NOT_FOUND: 'sync.refusal.project.targetNotFound',
         DUPLICATE_LINK: 'sync.refusal.project.duplicateLink',
         ORDER_CHANGED: 'sync.refusal.project.orderChanged',
@@ -389,12 +398,14 @@
         /* An order carries no "current value" to report -- a long playlist's
          * ids would not fit the durable result -- so it says what actually
          * happened instead of leaving a bare "Needs a decision". */
-        if (op.operation === 'REORDER_PLAYLIST_ITEMS') {
+        if (op.operation === 'REORDER_PLAYLIST_ITEMS' &&
+            (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
             return ' ' + t('sync.refusal.playlistReordered');
         }
         /* The hierarchy carries no "current value" either -- a deep one's ids
          * would not fit the durable result -- so it says what happened. */
-        if (op.operation === 'SET_CONCEPT_PARENTS') {
+        if (op.operation === 'SET_CONCEPT_PARENTS' &&
+            (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
             return ' ' + t('sync.refusal.conceptReparented');
         }
         if (op.operation === 'SET_ARGUMENT_SOURCES' &&
@@ -427,8 +438,10 @@
                 size: Math.ceil((result.current_bytes || 0) / 1024),
             });
         }
-        if (typeof result.current_value !== 'string') return '';
-        return ' ' + t('sync.refusal.serverValue', { value: bounded(result.current_value) });
+        if (typeof result.current_value === 'string') {
+            return ' ' + t('sync.refusal.serverValue', { value: bounded(result.current_value) });
+        }
+        return result.code ? ' ' + t('sync.refusal.other', { code: result.code }) : '';
     }
 
     /**
@@ -741,12 +754,15 @@
         const turn = (renders.get(section) || 0) + 1;
         renders.set(section, turn);
         const current = () => renders.get(section) === turn && active();
-        section.replaceChildren();
         clearOnRetire();
-        if (scopeRetired()) return;
+        if (scopeRetired()) {
+            section.replaceChildren();
+            return;
+        }
         const operations = (await root.prksSync.store.listOperations())
             .filter(op => op.status !== 'acknowledged');
         if (scopeRetired() || !current()) return;
+        section.replaceChildren();
         // Decisions stay ahead of routine queue traffic, in their original relative order.
         operations.sort((a, b) => Number(b.status === 'conflict') - Number(a.status === 'conflict'));
         for (const op of operations) {

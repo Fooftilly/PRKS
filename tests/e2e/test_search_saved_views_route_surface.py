@@ -340,10 +340,11 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
                 held.append(route)
 
         page.route("**/api/search?**", hold_first_search)
-        with page.expect_request(lambda request: "/api/search?" in request.url, timeout=15000):
+        with page.expect_request(lambda request: "/api/search?" in request.url, timeout=15000) as search:
             page.evaluate(
                 "(id) => { void prksNavigate('#/views/' + encodeURIComponent(id)); }", second_id
             )
+        self.assertIn("any=1", search.value.url, "an all-fields view searches all fields")
         page.evaluate(
             """async (id) => window.prksSavedViewRecords.update(id, {
                 name: 'E2E Second Renamed',
@@ -361,6 +362,13 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
             timeout=15000,
         )
         page.unroute("**/api/search?**", hold_first_search)
+
+        page.route("**/api/saved-views/unreadable", lambda route: route.fulfill(status=500, json={"error": "x"}))
+        page.evaluate("() => { void prksNavigate('#/views/unreadable'); }")
+        page.locator(".prks-tile--main [data-prks-saved-view-load-error]").wait_for()
+        self.assertEqual(page.locator("[data-prks-saved-view-not-found]").count(), 0)
+        page.evaluate("(id) => { void prksNavigate('#/views/' + encodeURIComponent(id)); }", second_id)
+
         page.locator(".prks-tile--main #prks-saved-view-delete").click()
         page.wait_for_selector("#prks-modal-confirm-ok", state="visible", timeout=15000)
         page.locator("#prks-modal-confirm-ok").click()

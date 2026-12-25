@@ -1,4 +1,5 @@
 "use strict";
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require("assert/strict");
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
@@ -15,7 +16,7 @@ globalThis.window = globalThis;
     const { loadFrontendFunctions } = require("./lib/top_level_function.js");
     loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
     loadFrontendFunctions("js/api.js", ["prksArgumentSaveMessage", "prksArgumentBaseUnavailable",
-        "updateArgument"]);
+        "createArgument", "updateArgument", "deleteArgument", "putArgumentSources", "putArgumentTargets"]);
 }
 
 let sequence = 0;
@@ -1457,6 +1458,31 @@ async function argumentDeletionMustNotRequireSuccessOfDiscardedEdits() {
             'both refused source-independent edits remain visible in Diagnostics');
     }
 }
+/* The wrappers are what the page calls. No request function exists here, so one that sends fails. */
+async function theCanonicalWrappersQueueTheirIntent() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    const id = "A-" + "D".repeat(32);
+    const sources = [{ work_id: "W-1", pages: "3" }];
+    const targets = [{ type: "position", id: "P-1", verdict_id: "supports" }];
+    const base = { fields: fieldBase({ name: "Old" }, { name: 4 }), sources: sourcesBase([], 5), targets: targetsBase([], 6) };
+
+    const created = await globalThis.createArgument({ name: "New", kind: "stance", main_text: "Body", sources, targets });
+    await globalThis.updateArgument(id, { name: "Renamed" }, { operations: [], base });
+    await globalThis.putArgumentSources(id, sources, { operations: [], base });
+    await globalThis.putArgumentTargets(id, targets, { operations: [], base });
+    const queued = async () => (await operations(store)).map((op) => [op.operation, op.entity_id, op.payload, op.base_revision]);
+    assert.deepEqual(await queued(), [
+        ["CREATE_ARGUMENT", created.id, { name: "New", kind: "stance", main_text: "Body", sources, targets }, null],
+        ["SET_ARGUMENT_FIELD", id, { field: "name", value: "Renamed" }, 4],
+        ["SET_ARGUMENT_SOURCES", id, { sources }, 5],
+        ["SET_ARGUMENT_TARGETS", id, { targets }, 6],
+    ]);
+    await globalThis.deleteArgument(id, "Renamed");
+    assert.deepEqual((await queued()).slice(1), [["DELETE_ARGUMENT", id, {}, null]]);
+    delete globalThis.prksSync;
+}
+
 async function main() {
     argumentDetailUsesGuardedOfflineRead();
     await constructionAndDependencies();
@@ -1483,6 +1509,7 @@ async function main() {
     await aRetryComparesRowsAsTheWriterStoresThem();
     await anotherTabsRowQueuedMidSaveIsNeverReplaced();
     await theSessionFollowsTheEditItShowed();
+    await theCanonicalWrappersQueueTheirIntent();
     console.log("All " + checks + " argument checks passed");
 }
 

@@ -12,6 +12,7 @@ const runtimeModule = require('../../frontend/js/offline-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/person-metadata-state.js');
 require('../../frontend/js/person-group-state.js');
+require('../../frontend/js/position-state.js');
 const readOrder = require('./lib/read_order.js');
 readOrder.install();
 
@@ -71,6 +72,10 @@ const personField = (field, value) => async ({ cache, offline }) => {
 const groupField = (field, value) => ({ offline }) => offline.reconcilePersonGroupField({ code: 'ACKNOWLEDGED',
     group_id: 'G', field, server_revision: 1, changed: true }, readOrder.operation({ payload: { field, value } }));
 
+/* An Argument shows the name of each Position it answers, never its description. */
+const positionField = field => ({ offline }) => offline.reconcilePositionField({ position_id: 'ROW', field,
+    server_revision: 1, changed: true }, readOrder.operation({ base_revision: 0, payload: { field, value: 'New' } }));
+
 /* `expect`: every domain whose pages the ACK patches or drops; a patch also
  * outdates the reads that began before it.
  * `sweeps`: the ACK patches nothing, so every page of the staled domains goes. */
@@ -115,6 +120,16 @@ const CASES = [
         expect: ['positions', 'research-graph-core'],
         run: ({ offline }) => offline.reconcileCreatedPosition({ position_id: 'X', position: { id: 'X', name: 'N' },
             changed: true }, readOrder.operation()),
+    },
+    {
+        name: 'Position rename',
+        expect: ['positions', 'arguments'],
+        run: positionField('name'),
+    },
+    {
+        name: 'Position description',
+        expect: ['positions'],
+        run: positionField('description'),
     },
     {
         name: 'Work filing',

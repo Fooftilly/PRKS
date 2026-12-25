@@ -2,6 +2,7 @@
 /* A Research Project acknowledgement in the offline cache: an edit is ordered
  * by the revision its record carries; a create, a move and a count are
  * written only into a copy read before the operation was queued. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

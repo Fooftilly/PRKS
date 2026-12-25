@@ -838,6 +838,165 @@ function installEditorRuntime() {
   })
 }
 
+describe('one Save of an edit session', () => {
+  type Write = { group: string; changes: unknown; base: unknown }
+
+  /** The editor of `work-a` with `draft` typed, over a store whose writes wait for `answer`. */
+  function typing(draft: Record<string, string>, dirty: Record<string, string> = draft) {
+    installEditorRuntime()
+    const ctx = mount()
+    const metadata = editorState(ctx, 'workMetadataEditor')
+    const source = editorState(ctx, 'workSourceEditor')
+    source.observed = { revision: 1, identity: 'old' }
+    Object.assign(ctx.ui.workMetaDraft!, draft)
+    const writes: Write[] = []
+    const answer = deferred<void>()
+    const write = (group: string) => (_id: string, changes: unknown, base: unknown) => {
+      writes.push({ group, changes, base })
+      return answer.promise
+    }
+    panelWindow.prksSync = {
+      changed: () => {},
+      store: {
+        saveWorkMetadataFields: write('metadata'),
+        saveWorkSource: write('source'),
+        resolveConflict: () => answer.promise,
+      },
+    }
+    panelWindow.prksWorkFieldToCanonical = (_field, value) => value
+    panelWindow.prksDirtyWorkMetadataFields = () => dirty
+    panelWindow.prksObservedWorkFields = () => ({ title: 'Alpha' })
+    panelWindow.prksWorkFieldLimitError = () => null
+    panelWindow.prksCanonicalWorkSource = (value) => ({ source_url: value, provider: 'youtube', provider_id: value })
+    panelWindow.prksWorkSourceIdentity = (item) => item.provider_id || ''
+    panelWindow.prksEffectiveWorkSource = (item) => item
+    return { ctx, metadata, source, writes, answer }
+  }
+
+  const save = {
+    metadata: () => panelWindow.prksSaveWorkMetadataFields('work-a', 'identity'),
+    source: () => panelWindow.prksSaveWorkSource('work-a'),
+  }
+
+  /** Another tab takes the shared panel; the edit session of this one goes on. */
+  function showOtherTab() {
+    document.getElementById('panel-content')!.dataset.prksOwnerTabId = 'tab-b'
+  }
+
+  it('counts a field as saved when the write lands after another tab took the panel', async () => {
+    const { ctx, metadata, answer } = typing({ title: 'New title' })
+    metadata.errors = { identity: 'Shown before' }
+    const pending = save.metadata()
+    showOtherTab()
+    answer.resolve()
+    await pending
+    expect(ctx.ui.workMetaBaseline?.title).toBe('New title')
+    expect(metadata.errors.identity).toBe('Shown before')
+  })
+
+  it('counts a typed value as saved when it is only another spelling of the stored one', async () => {
+    const { ctx, answer } = typing({ title: ' Alpha ' }, {})
+    answer.resolve()
+    await save.metadata()
+    expect(ctx.ui.workMetaBaseline?.title).toBe(' Alpha ')
+  })
+
+  it.each(['metadata', 'source'] as const)('writes no %s when the session ends while its base is read', async (group) => {
+    const editor = typing({ title: 'New title', source_url: 'newvideo1' })
+    const base = deferred<void>()
+    editor[group].preparing = base.promise
+    const pending = save[group]()
+    panelWindow.prksEndWorkMetaSession(editor.ctx)
+    base.resolve()
+    await pending
+    expect(editor.writes).toEqual([])
+  })
+
+  it('measures a field against the revision of the open Work', async () => {
+    const { ctx, writes, answer } = typing({ title: 'New title' })
+    const pinned = { title: { value: 'Alpha', revision: 4 } }
+    panelWindow.prksObservedWorkFields = ((_state: unknown, record: unknown) =>
+      (record === ctx.getEntity('work') ? pinned : {})) as LifecycleWindow['prksObservedWorkFields']
+    answer.resolve()
+    await save.metadata()
+    expect(writes).toEqual([{ group: 'metadata', changes: { title: 'New title' }, base: pinned }])
+  })
+
+  it('adopts no server source when the session ends while that source is read', async () => {
+    const { ctx, source, answer } = typing({})
+    source.operations = [{
+      op_id: 'src-1',
+      payload: { source: { url: 'https://youtu.be/mine' } },
+      server_result: { code: 'SOURCE_REVISION_CONFLICT', current_revision: 4, current_preview: 'https://youtu.be/old' },
+      status: 'conflict',
+    }]
+    const read = deferred<{ source: string; value: WorkRecord }>()
+    const asked = deferred<void>()
+    panelWindow.prksOfflineReadEntity = (type: string) => {
+      if (type === 'work-source-state') asked.resolve()
+      return read.promise
+    }
+    panelWindow.prksAcknowledgedWorkSource = (item) => item
+    answer.resolve()
+    const pending = panelWindow.prksResolveWorkSourceConflict('src-1', false)
+    await asked.promise
+    panelWindow.prksEndWorkMetaSession(ctx)
+    read.resolve({ source: 'server', value: { ...work(), work_id: 'work-a', revision: 4, source_kind: 'video', provider: 'youtube',
+      provider_id: 'server1', source_url: 'https://youtu.be/server1' } as unknown as WorkRecord })
+    await pending
+    expect(source.observed).toBeNull()
+    expect(ctx.getEntity('work')?.source_url).toBe(work().source_url)
+  })
+
+  it('says that the field still syncs when the queue is busy with it, and that the save failed otherwise', async () => {
+    const busy = typing({ title: 'New title' })
+    busy.answer.reject(Object.assign(new Error('busy'), { prksLocalStoreCode: 'scope_busy' }))
+    await save.metadata()
+    const waiting = busy.metadata.errors?.identity
+    expect(waiting).toContain('syncing')
+    expect(busy.ctx.ui.workMetaBaseline?.title).toBe('Alpha')
+    panelWindow.prksDestroyAllTabContexts()
+    const failed = typing({ title: 'New title' })
+    failed.answer.reject(new Error('disk'))
+    await save.metadata()
+    expect(failed.metadata.errors?.identity).toBeTruthy()
+    expect(failed.metadata.errors?.identity).not.toBe(waiting)
+  })
+
+  it('leaves the message of the next session alone when an older decision lands', async () => {
+    const { ctx, metadata, answer } = typing({})
+    metadata.operations = [{
+      op_id: 'op-1',
+      payload: { field: 'title', value: 'Mine' },
+      server_result: { code: 'REVISION_CONFLICT', current_value: 'Server title', current_revision: 2 },
+      status: 'conflict',
+    }]
+    const pending = panelWindow.prksResolveWorkMetadataFieldConflict('op-1', true, 'identity')
+    panelWindow.prksEndWorkMetaSession(ctx)
+    metadata.errors = { identity: 'fresh-error' }
+    answer.resolve()
+    await pending
+    expect(metadata.errors.identity).toBe('fresh-error')
+  })
+
+  it('keeps the newer observed base when an older metadata read answers late', async () => {
+    installEditorRuntime()
+    const ctx = mount()
+    const reads = [deferred<{ value: unknown }>(), deferred<{ value: unknown }>()]
+    let calls = 0
+    panelWindow.prksReadWorkMetadataState = () => reads[calls++].promise
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    const state = ctx.getResource('workMetadataEditor')!
+    const older = state.preparing
+    panelWindow.prksMountWorkMetadataEditor(ctx, 'work-a', { editing: true })
+    reads[1].resolve({ value: { fields: { doi: 'Newer doi' } } })
+    await state.preparing
+    reads[0].resolve({ value: { fields: { doi: 'Older doi' } } })
+    await older
+    expect(state.observed).toMatchObject({ fields: { doi: 'Newer doi' } })
+  })
+})
+
 describe('work metadata ACK corrections (#1425)', () => {
   type Ack = { code: string; work_id: string; field: string; value: string; server_revision: number; changed: boolean }
   type Fields = Record<string, { value?: string; revision: number }>

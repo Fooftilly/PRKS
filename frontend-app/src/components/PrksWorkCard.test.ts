@@ -27,6 +27,11 @@ describe('Work-card helpers', () => {
     }
     expect(workCardCreditText(work)).toBe('Author: Theodor W. Adorno')
     expect(workCardCreditText({ author_text: 'A & B <C>' })).toBe('Author: A & B <C>')
+    // A linked Author, then the typed author, then a linked Editor.
+    const credits = { linked_authors: 'Linked', author_text: 'Typed', primary_editor: 'Editor' }
+    expect(workCardCreditText(credits)).toBe('Author: Linked')
+    expect(workCardCreditText({ ...credits, linked_authors: '' })).toBe('Author: Typed')
+    expect(workCardCreditText({ ...credits, linked_authors: '', author_text: '' })).toBe('Editor: Editor')
     expect(workCardYearPlain(work)).toBe('1972')
     expect(workCardYearPlain({ id: 'W-2', published_date: '2001-06-01' })).toBe('2001')
     expect(workCardYearPlain({ id: 'W-bad', year: [] })).toBe('')
@@ -102,6 +107,7 @@ describe('PrksWorkCard', () => {
     expect(wrapper.get('.work-card__thumb').attributes('data-prks-thumb-preview-kind')).toBe('pdf')
     expect(wrapper.get('.work-card__thumb').attributes('data-prks-thumb-page')).toBe('1')
     expect(wrapper.get('img').attributes('data-prks-thumb-lazy')).toBe('1')
+    expect(wrapper.get('img').attributes('alt')).toBe('')
     expect(wrapper.html()).not.toContain('data-prks-thumb-preview-src')
     expect(wrapper.html()).not.toContain('data-prks-thumb-src=')
   })

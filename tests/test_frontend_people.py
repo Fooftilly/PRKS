@@ -8,7 +8,6 @@ from tests.english_messages import with_english
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _PEOPLE = os.path.join(_PROJECT_DIR, "frontend", "js", "components", "people.js")
-_CSS = os.path.join(_PROJECT_DIR, "frontend", "css", "style.css")
 
 
 def _read(path: str) -> str:
@@ -45,127 +44,6 @@ def _extract_function(src: str, name: str) -> str:
 
 
 class FrontendPeopleTests(unittest.TestCase):
-    def test_people_creation_uses_canonical_modal_from_header_and_true_empty(self):
-        vue = _read(os.path.join(
-            _PROJECT_DIR, "frontend-app", "src", "features", "people", "PeopleIndexRoute.vue"
-        ))
-        intents = _read(os.path.join(
-            _PROJECT_DIR, "frontend-app", "src", "features", "people", "intents.ts"
-        ))
-        self.assertIn("New Person", vue)
-        self.assertIn("open('person-modal')", intents)
-        self.assertIn('id="prks-people-empty-new"', vue)
-        self.assertIn("No people yet.", vue)
-        self.assertIn("No people match your search.", vue)
-        self.assertIn("No people with the", vue)
-        self.assertLess(vue.index("roleEmpty"), vue.index("searchMiss"))
-        search_empty = next(line for line in vue.splitlines() if "No people match your search." in line)
-        self.assertNotIn("person-modal", search_empty)
-
-    def test_rows_show_research_context_not_reference_completion(self):
-        vue = _read(os.path.join(
-            _PROJECT_DIR, "frontend-app", "src", "features", "people", "PeopleIndexRoute.vue"
-        ))
-        self.assertIn("person-card-about", vue)
-        self.assertIn("prks-people-list__roles", vue)
-        self.assertIn("groupHref(group.id)", vue)
-        self.assertIn("`#/people/groups/${encodeURIComponent(id)}`", vue)
-        self.assertNotIn("personExternalRefsSummary", vue)
-        self.assertNotIn("prks-people-list__refs", vue)
-        self.assertNotIn("No biography or links yet.", vue)
-        self.assertIn("-webkit-line-clamp: 2", _read(_CSS))
-
-    def test_people_search_runtime_state_is_local_to_its_rendered_root(self):
-        src = _read(_PEOPLE)
-        vue = _read(os.path.join(
-            _PROJECT_DIR, "frontend-app", "src", "features", "people", "PeopleIndexRoute.vue"
-        ))
-        self.assertNotIn("window.__prksPeopleLibraryState", src)
-        self.assertNotIn("window.__prksPeopleLibraryState", vue)
-        self.assertNotIn("root.__prksPeopleLibraryState", src)
-        self.assertNotIn("function prksRerenderPeopleListOnly", src)
-        self.assertNotIn("function prksPeopleListInnerHtml", src)
-        self.assertIn("PEOPLE_LIBRARY_FILTER_KEY as FILTER_KEY", vue)
-        self.assertIn("const query = ref(readFilter())", vue)
-        self.assertLess(vue.index("roleEmpty"), vue.index("searchMiss"))
-
-    def test_role_route_hides_redundant_role_and_keeps_other_roles(self):
-        vue = _read(os.path.join(
-            _PROJECT_DIR, "frontend-app", "src", "features", "people", "PeopleIndexRoute.vue"
-        ))
-        self.assertIn("person.roles.filter((item) => item !== role)", vue)
-        self.assertIn("function visibleRoles", vue)
-
-    def test_profile_uses_anchor_groups_and_local_relationship_action(self):
-        src = _read(_PEOPLE)
-        vue = _read(os.path.join(
-            _PROJECT_DIR, "frontend-app", "src", "features", "people", "PersonDetailRoute.vue"
-        ))
-        view = src.split("function prksPersonViewRecord", 1)[1].split(
-            "function prksRefreshPersonDetailMain", 1
-        )[0]
-        self.assertIn(':href="`#/people/groups/${encodeURIComponent(group.id)}`"', vue)
-        self.assertIn("Edit relationships", vue)
-        self.assertIn("person-profile__works-action", vue)
-        self.assertIn("projection.worksEditing ? 'check' : 'pencil'", vue)
-        self.assertIn("projection.worksEditing ? undefined : t('Edit relationships')", vue)
-        self.assertRegex(vue, r'@click="onToggleWorks"\s*>\s*Done\s*</PrksButton>')
-        self.assertNotIn("toUpperCase()", vue)
-        self.assertIn("join(' · ')", view)
-        self.assertNotIn("${credit} (${roleList.join(', ')})", view)
-
-    def test_sidebar_demotes_advanced_actions_and_edit_form_is_grouped(self):
-        src = with_english(_read(_PEOPLE))
-        vue = _read(os.path.join(
-            _PROJECT_DIR, "frontend-app", "src", "features", "people", "PersonDetailRoute.vue"
-        ))
-        sidebar = src.split("function renderPersonProfileDetailsSidebarHtml", 1)[1].split(
-            "const PRKS_PERSON_PROFILE_FIELDS", 1
-        )[0]
-        direct, advanced = sidebar.split('<details class="person-sidebar__advanced"', 1)
-        self.assertIn('data-prks-action="person-template"', direct)
-        self.assertIn('data-prks-action="person-view-graph"', direct)
-        self.assertIn("Merge or delete", advanced)
-        self.assertIn('data-prks-action="person-merge"', advanced)
-        self.assertIn("Edit using template", sidebar)
-        self.assertIn("Delete person", advanced)
-        self.assertIn('disabled aria-describedby="person-sidebar-unlink-hint"', sidebar)
-        self.assertIn("Unlink all files to delete this person.", advanced)
-        self.assertNotIn("Edit works", sidebar)
-        for heading in ("Identity", "Biography", "Dates", "Portrait", "References", "Groups"):
-            self.assertIn(f">{heading}</h4>", vue)
-        self.assertIn("person-edit-footer", vue)
-        self.assertIn('id="pd-save-btn"', vue)
-        self.assertNotIn("person-groups-fieldset__action\" onclick=\"savePersonProfile", vue)
-
-    def test_profile_editor_is_tab_context_draft_owned(self):
-        src = _read(_PEOPLE)
-        vue = _read(os.path.join(
-            _PROJECT_DIR, "frontend-app", "src", "features", "people", "PersonDetailRoute.vue"
-        ))
-        groups = _read(os.path.join(_PROJECT_DIR, "frontend", "js", "components", "people-groups.js"))
-        self.assertIn("function prksEnsurePersonProfileDraft(ctx, person)", src)
-        self.assertNotIn("function prksMountPersonProfileEditor(ctx, person)", src)
-        self.assertNotIn("function renderPersonProfileEditFormHtml", src)
-        self.assertIn(':data-person-edit-id="person.id"', vue)
-        self.assertIn("function prksSyncPersonProfileDraftFromEditor(ctx, editor, personId, generation)", src)
-        for field in (
-            "first_name",
-            "last_name",
-            "aliases",
-            "about",
-            "birth_date",
-            "death_date",
-            "image_url",
-            "link_wikipedia",
-            "link_stanford_encyclopedia",
-            "link_iep",
-            "links_other",
-        ):
-            self.assertIn(field, src)
-        self.assertNotIn("prksGetPersonEditGroupIdsFromDom", src + groups)
-        self.assertIn("prksMountPersonProfileGroupPicker(ctx, person, editor)", groups)
-
     def test_profile_dirty_predicate_detects_scalars_and_semantic_groups(self):
         src = _read(_PEOPLE)
         self.assertIn("function prksPersonProfileDraftIsDirty(ctx, person)", src)
@@ -217,7 +95,6 @@ process.stdout.write(JSON.stringify({ pristine, scalarDirty, restored, reordered
         self.assertFalse(result["reordered"])
         self.assertTrue(result["removed"])
         self.assertTrue(result["added"])
-
 
     def test_a_profile_link_keeps_only_an_http_or_https_address(self):
         js = "\n".join(

@@ -894,9 +894,11 @@
     /* Named refusals only. Anything outside this vocabulary is not an answer
      * this family understands, and is treated as a transport failure so the
      * operation stays retryable rather than being silently consumed. */
-    const CREATE_REFUSALS = ['WORK_NOT_FOUND', 'POSITION_NOT_FOUND', 'TARGET_NOT_FOUND',
-                             'INVALID_VERDICT', 'ARGUMENT_CYCLE', 'ARGUMENT_SOURCE_VERSION_REQUIRED'];
-    const SOURCES_REFUSALS = ['WORK_NOT_FOUND', 'ENTITY_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_REQUIRED'];
+    const CITATION_REFUSALS = ['WORK_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_REQUIRED',
+                               'ARGUMENT_SOURCE_VERSION_NOT_FOUND', 'ARGUMENT_SOURCE_VERSION_MISMATCH'];
+    const CREATE_REFUSALS = CITATION_REFUSALS.concat(['POSITION_NOT_FOUND', 'TARGET_NOT_FOUND',
+                                                      'INVALID_VERDICT', 'ARGUMENT_CYCLE']);
+    const SOURCES_REFUSALS = CITATION_REFUSALS.concat(['ENTITY_NOT_FOUND']);
     const TARGETS_REFUSALS = ['POSITION_NOT_FOUND', 'TARGET_NOT_FOUND', 'INVALID_VERDICT',
                               'ARGUMENT_CYCLE', 'ENTITY_NOT_FOUND'];
     const DELETE_REFUSALS = ['ARGUMENT_IN_USE', 'ARGUMENT_TARGETED'];

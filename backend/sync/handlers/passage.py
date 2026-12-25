@@ -22,7 +22,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.page_labels import commands as page_labels
 from backend.domain.passages import operations, passages
 from backend.storage.objects import StorageObjectError
-from backend.sync.families import Environment, FamilyHandler, Reread, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Reread, Result
 
 
 def _pages(database: Database, ctx: RequestContext, op: dict[str, Any],
@@ -61,6 +61,8 @@ def _delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env:
     return operations.apply_delete(scope, op["entity_id"])
 
 
-CREATE_HANDLER = FamilyHandler(operations.validate_create, _create, read_fn=_pages)
-FIELDS_HANDLER = FamilyHandler(operations.validate_fields, _fields)
+CREATE_HANDLER = FamilyHandler(operations.validate_create, _create, read_fn=_pages, refusals=frozenset({
+    "ANNOTATION_NOT_FOUND", "CORRECTED_PASSAGE_NOT_FOUND", "PAGE_OUT_OF_RANGE", "SOURCE_CHANGED", "SOURCE_NOT_FOUND",
+    "SOURCE_UNAVAILABLE", "SOURCE_UNREADABLE", "TOO_MANY_PASSAGES"}))
+FIELDS_HANDLER = FamilyHandler(operations.validate_fields, _fields, refusals=STALE)
 DELETE_HANDLER = FamilyHandler(operations.validate_delete, _delete)

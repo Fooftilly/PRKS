@@ -423,8 +423,8 @@ describe('Vue modal host', () => {
       document.body.appendChild(tile)
       return { aside, button }
     }
-    const side = drawer('side')
     const main = drawer('main')
+    const side = drawer('side')
     window.prksWorkspaceSnapshot = () => ({ focusedTabId: 'side' })
     side.button.focus()
     const pending = host().confirm({ title: 'Delete annotation?', danger: true, confirmLabel: 'Delete' })
@@ -439,6 +439,14 @@ describe('Vue modal host', () => {
     await pending
     expect(document.activeElement).toBe(fresh)
     expect(document.activeElement).not.toBe(main.button)
+
+    const again = host().confirm({ title: 'Delete annotation?', danger: true })
+    await settleFocus()
+    fresh.replaceWith(side.button)
+    window.prksWorkspaceSnapshot = () => ({ focusedTabId: 'main' })
+    document.getElementById('prks-modal-confirm-cancel')?.click()
+    await again
+    expect(document.activeElement).not.toBe(side.button)
   })
 
   it('does not move focus into a tile that no longer owns the workspace', async () => {

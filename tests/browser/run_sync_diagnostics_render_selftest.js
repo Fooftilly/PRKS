@@ -81,6 +81,12 @@ async function main() {
     const rows = section.children.filter((child) => child && child.dataset && child.dataset.prksRole === 'merged-change');
     check('an older render that ends last adds no second row', rows.length, 1);
 
+    const refresh = global.prksRenderSyncDiagnostics(host);
+    check('the listed changes stay while a refresh reads the queue', section.children.length, 1);
+    reads.pop()([op]);
+    await refresh;
+    check('a refresh lists each change once', section.children.length, 1);
+
     restoredReads = [];
     const restored = { op_id: 'op-r', operation: 'SET_WORK_PRIVATE_NOTE', entity_type: 'work', entity_id: 'W-3', payload: { text: 'old' } };
     const older = global.prksRenderSyncDiagnostics(host);
@@ -164,6 +170,23 @@ async function main() {
     global.prksConfirmDestructive = async () => { retired = true; return true; };
     await buttons()[1].onclick();
     check('sign out during confirmation blocks discard', choices.length, 2);
+    retired = false;
+    let tell = null;
+    global.prksBrowserScope = { isRetired: () => retired, subscribe: (listener) => { tell = listener; } };
+    const noElements = global.document.querySelectorAll;
+    global.document.querySelectorAll = (selector) => (selector === '[data-sync-diagnostics]' ? [section] : []);
+    await render([op]);
+    const during = global.prksRenderSyncDiagnostics(host);
+    retired = true;
+    tell({ type: 'retired' });
+    const left = section.children.length;
+    reads.at(-1)([op]);
+    await during;
+    check('a sign out during a refresh removes the rows, and the refresh adds none', [left, section.children.length], [0, 0]);
+    section.appendChild(node('p'));
+    void global.prksRenderSyncDiagnostics(host);
+    check('a refresh after a sign out removes the rows at once', section.children.length, 0);
+    global.document.querySelectorAll = noElements;
 
     const { loadFrontendFunctions } = require('./lib/top_level_function');
     loadFrontendFunctions('js/app.js', ['prksLoadOfflineCacheStatus']);

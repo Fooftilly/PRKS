@@ -85,6 +85,36 @@ async function run() {
     assertEq('present engine rejection stays cancelled', present.direct && present.direct.reason, 'unsaved-edit');
     assertEq('present engine rejection does not commit', present.committed, 0);
 
+    // An engine that asks, and saves the notes only of an owner that may leave.
+    Object.assign(context.prksTabLeave, {
+        blocked: null,
+        seen: [],
+        run: async function (attempt) {
+            const blocker = await attempt.assess();
+            if (blocker) return blocker;
+            attempt.flushNotes();
+            attempt.commit();
+            return { status: 'approved' };
+        },
+        assessOwner: function (ctx, destination) {
+            context.prksTabLeave.seen.push(ctx.tabId + ' to ' + destination);
+            return context.prksTabLeave.blocked;
+        },
+        flushOwner: function (ctx) { context.prksTabLeave.seen.push(ctx.tabId + ' saved'); },
+    });
+    async function leave(blocked) {
+        Object.assign(context.prksTabLeave, { blocked: blocked, seen: [] });
+        context.committed = 0;
+        context.owner = { root: {}, destroyed: false, tabId: 't', generation: 1 };
+        const route = await vm.runInContext("prksRenderTabRoute(owner, '#/folders', {})", context);
+        const may = await vm.runInContext("prksCanLeaveTabContext(owner, '#/people')", context);
+        return JSON.stringify([route && route.reason, context.committed, may, context.prksTabLeave.seen]);
+    }
+    assertEq('a dirty owner keeps its route', await leave({ status: 'rejected-unsaved-edit' }),
+        JSON.stringify(['unsaved-edit', 0, false, ['t to #/folders', 't to #/people']]));
+    assertEq('a clean owner saves its notes and goes', await leave(null),
+        JSON.stringify([undefined, 1, true, ['t to #/folders', 't saved', 't to #/people', 't saved']]));
+
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
     process.exit(failed ? 1 : 0);
 }

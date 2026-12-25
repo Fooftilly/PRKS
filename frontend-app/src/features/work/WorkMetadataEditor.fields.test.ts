@@ -152,6 +152,15 @@ describe('WorkMetadataEditor field inputs', () => {
     wrapper.unmount()
   })
 
+  it('has one control for every field', () => {
+    const wrapper = mount(WorkMetadataEditor, {
+      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: {}, fieldError: null } },
+    })
+    const fields = wrapper.findAll('[data-prks-work-field]').map((control) => control.attributes('data-prks-work-field'))
+    expect(fields.sort()).toEqual(Object.keys(blankWorkMetaDraft()).sort())
+    wrapper.unmount()
+  })
+
   it('disables only the input of the field the editor holds off', () => {
     const groups = {
       identity: workMetaGroupFields('identity', 'pdf'),

@@ -1,0 +1,149 @@
+"use strict";
+/* A deletion never overtakes a change that PRKS may already have received,
+ * and never throws one away. The rule holds for each record type and for
+ * each kind of change that names the record. */
+const assert = require("node:assert/strict");
+const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
+const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
+require("../../frontend/js/sync-runtime.js");
+require("../../frontend/js/person-group-state.js");
+require("../../frontend/js/playlist-state.js");
+require("../../frontend/js/position-state.js");
+require("../../frontend/js/folder-state.js");
+require("../../frontend/js/tag-vocabulary-state.js");
+require("../../frontend/js/argument-state.js");
+
+let sequence = 0;
+const uuid = () => "00000000-0000-4000-8000-" + (++sequence).toString(16).padStart(12, "0");
+const field = (name, value) => ({ [name]: { value, revision: 4 } });
+
+const FAMILIES = {
+    DELETE_PERSON_GROUP: {
+        handler: globalThis.prksPersonGroupDeleteSyncHandler,
+        remove: (store) => store.deletePersonGroup("X"),
+        own: {
+            creation: (store) => store.createPersonGroup({ name: "Group" }),
+            name: async (store) => (await store.savePersonGroupFields("X", { name: "New" }, field("name", "Old")))[0],
+            member: (store) => store.setPersonGroupMember("X", "P-1", true, { present: false, revision: 4 }),
+        },
+        others: {
+            "a child group": (store) => store.createPersonGroup({ name: "Child", parent_id: "X" }),
+            "a group moved under it": async (store) =>
+                (await store.savePersonGroupFields("PG-2", { parent_id: "X" }, field("parent_id", "")))[0],
+        },
+    },
+    DELETE_PLAYLIST: {
+        handler: globalThis.prksPlaylistDeleteSyncHandler,
+        remove: (store) => store.deletePlaylist("X"),
+        own: {
+            creation: (store) => store.createPlaylist({ title: "Playlist" }),
+            title: async (store) => (await store.savePlaylistFields("X", { title: "New" }, field("title", "Old")))[0],
+            order: (store) => store.reorderPlaylistItems("X", ["W-2", "W-1"], { work_ids: ["W-1", "W-2"], revision: 4 }),
+            file: (store) => store.setWorkPlaylist("W-1", "X", { playlist_id: "", revision: 4 }),
+        },
+    },
+    DELETE_POSITION: {
+        handler: globalThis.prksPositionDeleteSyncHandler,
+        remove: (store) => store.deletePosition("X"),
+        own: {
+            creation: (store) => store.createPosition({ name: "Position" }),
+            name: async (store) => (await store.savePositionFields("X", { name: "New" }, field("name", "Old")))[0],
+        },
+    },
+    DELETE_FOLDER: {
+        handler: globalThis.prksFolderDeleteSyncHandler,
+        remove: (store) => store.deleteFolder("X"),
+        own: {
+            creation: (store) => store.createFolder({ title: "Folder" }),
+            title: async (store) => (await store.saveFolderFields("X", { title: "New" }, field("title", "Old")))[0],
+            file: (store) => store.setWorkFolder("W-1", "X", { folder_id: "", revision: 4 }),
+        },
+    },
+    DELETE_TAG: {
+        handler: globalThis.prksTagDeleteSyncHandler,
+        remove: (store) => store.deleteTag("X"),
+        own: {
+            creation: (store) => store.createTag({ name: "Tag" }, []),
+            attachment: (store) => store.coalesceWorkTag("W-1", "X", true, false, 4, { id: "X", name: "Tag" }),
+        },
+    },
+    DELETE_ARGUMENT: {
+        handler: globalThis.prksArgumentDeleteSyncHandler,
+        remove: (store) => store.deleteArgument("X"),
+        own: {
+            creation: (store) => store.createArgument({ name: "Argument" }),
+            name: async (store) => (await store.saveArgumentFields("X", { name: "New" }, field("name", "Old")))[0],
+            sources: (store) => store.setArgumentSources("X", [{ work_id: "W-1", pages: "" }], { sources: [], revision: 4 }),
+            targets: (store) => store.setArgumentTargets("X", [{ type: "position", id: "P-1", verdict_id: "supports" }],
+                { targets: [], revision: 4 }),
+        },
+    },
+};
+
+/** What the page sends when the queue is read with the newest change first. */
+async function sentBy(store, handler) {
+    const list = store.listOperations.bind(store);
+    store.listOperations = async () => (await list()).reverse();
+    const sent = [];
+    const accepts = { isResult: () => true, terminal: () => null, reconcile: async () => true };
+    const handlers = Object.fromEntries((await list()).map(({ operation }) =>
+        [operation, operation.startsWith("DELETE_") ? Object.assign({}, handler, accepts) : accepts]));
+    const runtime = globalThis.createPrksSyncRuntime({
+        store, handlers, online: () => true,
+        request: async (_url, options) => {
+            sent.push(JSON.parse(options.body).op_id);
+            return { ok: true, status: 200, json: async () => ({ code: "ACKNOWLEDGED", changed: true, server_revision: 5 }) };
+        },
+    });
+    await runtime.wake();
+    for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+    runtime.stop();
+    store.listOperations = list;
+    return sent;
+}
+
+/** The queue with one change and the deletion made after it. `prepare` says how far the change got. */
+async function queueWith(family, change, prepare) {
+    const store = createPrksLocalStore({ dbName: "prks-local-v2:test", indexedDB: createFakeIndexedDBFactory(), uuid,
+        now: () => Date.now() - 60000 });
+    let edit = await change(store);
+    const named = JSON.stringify([edit.entity_id, edit.payload]).includes('"X"');
+    if (prepare) await prepare(store, edit);
+    edit = (await store.listOperations())[0];
+    const record = named ? "X" : edit.entity_id;
+    const deletion = await family.remove(new Proxy(store, { get: (target, name) =>
+        (name.startsWith("delete") ? (_id) => target[name](record) : target[name]) }));
+    return { store, edit, deletion };
+}
+
+const attempted = async (store, edit) => {
+    await store.updateOperationSyncState(edit.op_id, { status: "syncing", bump_attempt: true });
+    await store.updateOperationSyncState(edit.op_id, { status: "pending" });
+};
+const inFlightInAnotherTab = (store, edit) =>
+    store.claimOperation(edit.op_id, { owner: "another tab", until: Date.now() + 60000 });
+
+async function main() {
+    for (const [operation, family] of Object.entries(FAMILIES)) {
+        for (const [kind, change] of Object.entries(Object.assign({}, family.own, family.others))) {
+            const what = operation + " after " + kind;
+            const { store, edit, deletion } = await queueWith(family, change, attempted);
+            assert.equal(deletion.operation, operation, what);
+            assert.equal(deletion.base_revision, null, what + " measures nothing");
+            assert.deepEqual((await store.listOperations()).find((row) => row.op_id === edit.op_id), edit,
+                what + " leaves a change that may have arrived as it is");
+            assert.deepEqual(await sentBy(store, family.handler), [edit.op_id, deletion.op_id], what);
+
+            const busy = await queueWith(family, change, inFlightInAnotherTab);
+            assert.deepEqual(await sentBy(busy.store, family.handler), [], what + ", still in flight");
+        }
+        for (const [kind, change] of Object.entries(family.others || {})) {
+            const { store, edit, deletion } = await queueWith(family, change);
+            assert.deepEqual(await sentBy(store, family.handler), [edit.op_id, deletion.op_id],
+                operation + " after " + kind + " that was never sent");
+        }
+    }
+    console.log("delete ordering checks passed");
+}
+
+main().then(() => process.exit(0)).catch((error) => { console.error(error); process.exit(1); });

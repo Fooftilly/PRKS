@@ -179,6 +179,7 @@ def provision_library(
     from backend.db.config import DatabaseConfig
     from backend.db.database import Database
     from backend.domain.identity import bootstrap_tokens, root_pairing
+    from backend.runtime import security_events
     from backend.storage.config import StorageConfig
     from backend.storage.root_binding import acquire_shared_root_lease, open_storage_root
     from tests.pg.harness import get_harness
@@ -219,6 +220,9 @@ def provision_library(
             )
         finally:
             db.close()
+            # bootstrap() attached this root's log. Left attached, it takes the next Library's
+            # events and can return to a root that is being deleted.
+            security_events.detach()
     except BaseException:
         harness.drop_database(name)
         raise

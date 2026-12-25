@@ -94,8 +94,10 @@ The coordinator names no family: adding one is a registration.
   account's pending rows wait in their own database until that account signs
   in here again. It fails closed: only a 200 session gives a scope. A server
   that cannot be reached (network error, 502/503/504) reuses the last
-  confirmed scope, recorded in `prks-browser-scope-v1` (ids only), so an
-  offline reload still opens that account's data; any other answer (401, 403,
+  confirmed scope, recorded in `prks-browser-scope-v1` (ids only), only when
+  that account's device record says trusted, so an offline reload on a trusted
+  device still opens that account's data and a shared device opens none
+  (see below for its layouts); any other answer (401, 403,
   404, a malformed body) gives no scope and forgets the record. The read
   goes through the request coordinator, never deduplicated, and is bounded
   (10 s): past the deadline it counts as unreachable and its late answer is
@@ -158,12 +160,33 @@ The coordinator names no family: adding one is a registration.
   Another account signed in: the page retires. A retired
   page's stores close and refuse reads and writes, the runtime holds for the
   life of the page, nothing is deleted, and a reload binds whoever is signed
-  in. Only **Sign out and remove this account's data** (Settings > Account)
+  in. A shared device (the default; the sign-in dialog's **Trusted device**
+  box records a trusted one, browser-scope.js "Device trust") opens no
+  account offline. A page that opened no account because the server did not
+  answer its first session read asks again on `online`, on focus and every
+  5 seconds, and reloads once when the server answers, so the reload opens
+  whoever is signed in. Layouts restore before the session read, so the copy of
+  the last confirmed scope carries the device choice: on a shared device a
+  page restores that account's layout only in a tab whose session read
+  confirmed the account (sessionStorage), and an offline start in a new tab
+  shows none. A tab the browser restores after a restart, or a duplicated
+  tab, keeps that note. An offline start in such a tab shows the saved tabs until its
+  session read fails, then reloads without them (a residual of exception E3
+  in `docs/asvs-verification.md`). A start that finds nobody signed in
+  removes every shared account's caches and autosaved layout, never its
+  queue, recovery copies or saved workspaces (the server has no copy of
+  them; they stay in the browser until that account signs in and signs
+  out).
+  Otherwise only **Sign out and remove this account's data** (Settings >
+  Account), which is the only sign-out on a shared device,
   deletes: after the user confirmed the shown counts of queued changes,
-  changes kept for review after a restore and recovery copies, and after the
+  changes kept for review after a restore, recovery copies and saved
+  workspaces, and after the
   sign-out retired the scope, `prksRemoveScopeStores` deletes every store of
   that scope (§10.3 of `postgresql-architecture.md`). Work that appeared
-  after the question opened asks again first. Admission refusals of a sent operation (401, 403, 400
+  after the question opened, or that could not be read then and is readable
+  now, or a shown change or recovery copy whose content changed since, asks
+  again first. Admission refusals of a sent operation (401, 403, 400
   `LIBRARY_EPOCH_REQUIRED`, 409 `LIBRARY_EPOCH_CHANGED`) were never
   executed, so they hold the row as pending with the attempt count from
   before the send (a never-sent row stays editable) and are never settled,
@@ -3152,7 +3175,10 @@ these have already cost a defect somewhere above.
    result the client cannot durably store is read as a failed sync and retried
    forever.
 10. **Conflict and refusal codes** -- explicit per family; no generic fallback
-    string. Diagnostics must be able to name the reason.
+    string. Diagnostics must be able to name the reason. The server handler
+    declares them in `refusals`. The PostgreSQL tests fail on a code that is
+    not declared, and `tests/test_frontend_sync_operations.py` fails on a
+    declared code that the page does not take or explain.
 11. **Lifecycle after deletion** -- what happens to pending operations naming an
     entity that no longer exists.
 12. **Pending overlay** -- every surface the intent must reach before it is

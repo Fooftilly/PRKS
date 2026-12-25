@@ -6,6 +6,7 @@ const path = require('path');
 
 require(path.join(__dirname, '../../frontend/js/i18n.js'));
 
+const { prksCreateArgumentFromWork } = require('../../frontend/js/components/arguments.js');
 const conceptsPath = path.join(__dirname, '../../frontend/js/components/concepts.js');
 
 function loadApi(root) {
@@ -105,6 +106,22 @@ async function main() {
         assert.strictEqual(JSON.stringify(created), JSON.stringify({ id: 'C-late' }));
         assert.strictEqual(JSON.stringify(creates), JSON.stringify([{ name: 'Late Concept' }]));
         assert.strictEqual(navigate.length, 0);
+    }
+
+    {
+        const creates = [];
+        const navigate = [];
+        global.createArgument = async (body) => {
+            creates.push(body);
+            return { id: 'A-1' };
+        };
+        global.prksNavigate = (hash) => navigate.push(hash);
+        const created = await prksCreateArgumentFromWork({ name: ' Stance ', kind: 'stance', workId: 'W-1', pages: '4' });
+        assert.deepStrictEqual(created, { id: 'A-1' });
+        assert.deepStrictEqual(creates, [
+            { name: 'Stance', kind: 'stance', main_text: '', sources: [{ work_id: 'W-1', pages: '4' }] },
+        ]);
+        assert.deepStrictEqual(navigate, [], 'the author stays in the note');
     }
 
     console.log('concept create-flow selftest ok');

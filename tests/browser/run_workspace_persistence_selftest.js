@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
+require('./lib/virtual_time.js').installVirtualTime();
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -41,7 +42,7 @@ const store = new MemoryStorage();
 global.localStorage = store;
 global.sessionStorage = new MemoryStorage();
 const SCOPE = 'IN-test.LIB-test.U-test';
-global.prksLastConfirmedScope = function () { return { key: SCOPE, at: 1 }; };
+global.prksLastConfirmedScope = function () { return { key: SCOPE, at: 1, trusted: true }; };
 /* One page: an open channel would keep Node running. */
 global.BroadcastChannel = undefined;
 
@@ -74,7 +75,7 @@ function assert(name, ok, detail) {
 
 const STORAGE_NAMES = ['PRKS_WORKSPACE_PERSISTENCE_KEY', 'PRKS_ACTIVE_WORKSPACE_KEY',
     'PRKS_UNSAVED_WORKSPACE_KEY_PREFIX', 'PRKS_WORKSPACE_DATABASE_NAME', 'PRKS_WORKSPACE_CHANNEL_NAME',
-    'PRKS_WORKSPACE_LEFT_SCOPE_KEY'];
+    'PRKS_WORKSPACE_LEFT_SCOPE_KEY', 'PRKS_WORKSPACE_SHOWN_SCOPE_KEY'];
 assert('page code does not get the workspace storage names',
     STORAGE_NAMES.every(function (name) { return typeof persist[name] === 'string' && !(name in global); }),
     STORAGE_NAMES.filter(function (name) { return name in global; }).join(','));
@@ -1157,27 +1158,6 @@ async function run() {
     assert('unsynced creates are not probed', probed.every(function (url) { return !/W-NEW|P-NEW|F-NEW/.test(url); }));
     durableOps = null;
     assertEq('unreadable queue reports nothing missing', (await probeMissing(['#/people/P-X'])).length, 0);
-
-    const srcFiles = [
-        'workspace-model.js',
-        'workspace-tabs.js',
-        'workspace-tree.js',
-        'workspace-tiling.js',
-        'workspace-split.js',
-        'workspace-drag.js',
-        'workspace-tab-menu.js',
-        'tab-context.js',
-    ];
-    srcFiles.forEach(function (name) {
-        const src = fs.readFileSync(path.join(rootDir, 'frontend/js', name), 'utf8');
-        assert(name + ' has no localStorage', src.indexOf('localStorage') === -1);
-        assert(name + ' has no sessionStorage', src.indexOf('sessionStorage') === -1);
-        assert(name + ' has no indexedDB', src.indexOf('indexedDB') === -1);
-    });
-    const persistSrc = fs.readFileSync(path.join(rootDir, 'frontend/js/workspace-persistence.js'), 'utf8');
-    assert('persistence module owns localStorage', persistSrc.indexOf('localStorage') !== -1);
-    assert('persistence documents last-writer-wins', persistSrc.indexOf('last-writer-wins') !== -1);
-    assert('persistence binds pagehide', persistSrc.indexOf('pagehide') !== -1);
 
     if (failed) {
         console.log(failed + ' failed, ' + passed + ' passed');

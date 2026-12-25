@@ -8,6 +8,7 @@ type PresentCall = {
     workId: string
     surface: {
       kind?: string
+      relSummaryParts?: unknown[]
       video?: { provider: string; providerId: string; sourceUrl: string } | null
     } | null
     attach: (() => void) | null
@@ -86,6 +87,40 @@ describe('mountWorkDetail', () => {
     expect(fields?.surface?.kind).toBe('pdf')
     fields?.attach?.()
     expect(order.indexOf('present')).toBeLessThan(order.indexOf('pdf'))
+  })
+
+  it.each([
+    { pane: 'focused', focused: true, painted: ['notes'] },
+    { pane: 'unfocused', focused: false, painted: [] },
+  ])('fills the shared right panel only from the focused pane ($pane)', async ({ focused, painted }) => {
+    const presented: PresentCall[] = []
+    const panels: unknown[] = []
+    const shown: unknown[] = []
+    g.prksInferWorkSourceKind = () => 'none'
+    g.prksTabContextIsFocused = () => focused
+    g.updatePanelContent = (tab: unknown) => {
+      panels.push(tab)
+    }
+    g.prksPresentVueRoute = (_ctx: unknown, _host: unknown, feature: string, fields: PresentCall['fields']) => {
+      presented.push({ feature, fields })
+    }
+    const work = { id: 'w1', title: 'Paper' }
+    await mountWorkDetail(
+      {
+        generation: 1,
+        ui: { rightPanelTab: 'notes' },
+        isCurrent: () => true,
+        setEntity: (type: string, value: unknown) => {
+          shown.push([type, value])
+        },
+      },
+      host(),
+      work,
+      { generation: 1, workId: 'w1' },
+    )
+    presented[0]?.fields.attach?.()
+    expect(panels).toEqual(painted)
+    expect(shown).toEqual([['work', work]])
   })
 
   it('does not present after the generation moves during the viewer import', async () => {
@@ -197,7 +232,7 @@ describe('mountWorkDetail', () => {
     })
   })
 
-  it('applies the effective video source and does not load a classic viewer', async () => {
+  it('shows and holds the effective video source, credits its author, and does not load a classic viewer', async () => {
     const order: string[] = []
     const presented: PresentCall[] = []
     g.prksInferWorkSourceKind = () => 'video'
@@ -214,18 +249,19 @@ describe('mountWorkDetail', () => {
       order.push('present')
       presented.push({ feature, fields })
     }
+    const setEntity = vi.fn()
     const ctx = {
       generation: 1,
       ui: {},
       isCurrent: () => true,
       resourceTicket: () => 'ticket',
-      setEntity() {},
+      setEntity,
       domId: (name: string) => name,
     }
     await mountWorkDetail(
       ctx,
       host(),
-      { id: 'v1', title: 'Talk', source_url: 'https://evil.example/old' },
+      { id: 'v1', title: 'Talk', author_text: 'Ana Lee', source_url: 'https://evil.example/old' },
       { generation: 1, workId: 'v1' },
       async (url) => {
         order.push(url)
@@ -238,6 +274,8 @@ describe('mountWorkDetail', () => {
       providerId: 'abcdefghijk',
       sourceUrl: 'https://youtu.be/abcdefghijk',
     })
+    expect(presented[0]?.fields.surface?.relSummaryParts).toContain('Author: Ana Lee')
+    expect(setEntity).toHaveBeenCalledExactlyOnceWith('work', expect.objectContaining({ id: 'v1', provider: 'youtube' }))
   })
 
   it('logs related-folder load failures with the caught error and suppresses aborts', async () => {

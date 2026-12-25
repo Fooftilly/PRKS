@@ -495,6 +495,15 @@ async function testOptInCancellableMutation() {
         clearReachabilitySpies();
     }
 
+    const images = makeDeferredFetch();
+    const imageCoordinator = makeCoordinator({ fetchBundle: images });
+    const asked = ['/api/works/W/thumbnail?page=2', '/api/persons/P/profile-image?v=1', '/api/works/W']
+        .flatMap(url => [imageCoordinator.prksRequest(url), imageCoordinator.prksRequest(url)]);
+    await waitUntil(() => images.calls.length >= 3);
+    await drain(images, asked);
+    record('each image read goes to the server, also with a query; equal reads of a record are joined',
+        images.calls.length === 5, images.calls.map(call => call.url).join(' '));
+
     // Even the first mutation may be waiting on the async Library epoch
     // lookup. Cancellation must propagate through that adapter before fetch.
     let sessionStarted = false;
@@ -1450,6 +1459,15 @@ async function testReachabilitySignalling() {
             signals.success === 0 && signals.failure === 0,
             's=' + signals.success + ' f=' + signals.failure
         );
+    } finally {
+        clearReachabilitySpies();
+    }
+    try {
+        const signals = installReachabilitySpies();
+        const coord = makeCoordinator({ fetchImpl: function () { return Promise.reject(new TypeError('network')); } });
+        const refused = await coord.prksRequest('/api/assets/AS-example-pdf/content').then(function () { return false; }, function () { return true; });
+        record('a failed managed PDF read does not report the server unreachable',
+            refused && signals.success === 0 && signals.failure === 0, 's=' + signals.success + ' f=' + signals.failure);
     } finally {
         clearReachabilitySpies();
     }

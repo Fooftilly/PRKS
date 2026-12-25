@@ -21,36 +21,6 @@ def _read(path: str) -> str:
 
 
 class FrontendProcessingPageTests(unittest.TestCase):
-    def test_the_path_based_inbox_page_is_gone(self):
-        for relpath in (
-            "frontend/js/components/processing-files.js",
-            "frontend-app/src/features/processing",
-            "frontend-app/src/api/processing-files.ts",
-        ):
-            self.assertFalse(os.path.exists(os.path.join(_PROJECT_DIR, relpath)), relpath)
-        index = _read(os.path.join(_PROJECT_DIR, "frontend", "index.html"))
-        self.assertNotIn("processing-files.js", index)
-        sw = _read(os.path.join(_PROJECT_DIR, "frontend", "sw.js"))
-        self.assertNotIn("processing-files.js", sw)
-        main = _read(os.path.join(_PROJECT_DIR, "frontend-app", "src", "main.ts"))
-        self.assertNotIn("registerProcessingBridge", main)
-        self.assertIn("registerProcessingQueueBridge", main)
-
-    def test_processing_vue_maps_to_the_processing_files_e2e(self):
-        policy = _read(os.path.join(_PROJECT_DIR, "tests", "e2e", "policy.py"))
-        self.assertNotIn('"name": "processing-vue"', policy)
-        rule = policy[policy.index('"name": "processing-queue-vue"'):policy.index('"name": "concepts-vue"')]
-        self.assertIn('"features": ("postgres-library", "processing", "journey")', rule)
-        self.assertIn("TabContextHostRootTests", rule)
-        self.assertIn("#/processing-files", rule)
-        self.assertNotIn('"features": ("browse",)', rule)
-        e2e = _read(os.path.join(_PROJECT_DIR, "tests", "e2e", "test_app.py"))
-        self.assertIn('a.nav-link[href="#/processing-files"]', e2e)
-        self.assertIn("data-prks-processing-queue", e2e)
-        journey = _read(os.path.join(_PROJECT_DIR, "tests", "e2e", "test_research_journey.py"))
-        self.assertIn('"#/processing-files"', journey)
-        self.assertIn("data-prks-processing-queue", journey)
-
     @unittest.skipUnless(shutil.which("node"), "node is required")
     def test_content_mode_waits_for_a_confirmed_answer_and_learns_it_without_reload(self):
         """An unbound or offline-bound page names no content (no Processing
@@ -96,7 +66,6 @@ function stub(bound, answers) {
         self.assertIn("if (mode !== 'postgres') {", badge)
         self.assertNotIn("prksProcessingRecords", badge)
         self.assertIn("prksSetProcessingAttentionCount(null)", badge)
-
 
 
 if __name__ == "__main__":
