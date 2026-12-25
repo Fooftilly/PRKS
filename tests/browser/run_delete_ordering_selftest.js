@@ -123,7 +123,93 @@ const attempted = async (store, edit) => {
 const inFlightInAnotherTab = (store, edit) =>
     store.claimOperation(edit.op_id, { owner: "another tab", until: Date.now() + 60000 });
 
+const VIDEO = { title: "Talk", doc_type: "video", source: { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } };
+globalThis.prksIsValidYoutubeUrl = (url) => url.includes("youtube.com/watch");
+const createVideo = async (store, fields) => (await store.createWork(Object.assign({}, VIDEO, fields))).create;
+const linkTo = (type) => async (store, id) => {
+    const project = (await store.createProject({ title: "Project" })).entity_id;
+    return store.createProjectLink(project, { target: { type, id }, question_id: null, role: "related" }, { label: "Linked" });
+};
+
+/* A record that was never sent, and a change of another record that waits for
+ * its creation. The change is kept when it has a meaning without the record. */
+const UNSENT = {
+    "a Playlist with a new Work": {
+        create: (store) => store.createPlaylist({ title: "Playlist" }),
+        waiting: (store, id) => createVideo(store, { playlist_id: id }),
+        remove: (store, id) => store.deletePlaylist(id),
+        kept: true,
+    },
+    "a Position with an Argument": {
+        create: (store) => store.createPosition({ name: "Position" }),
+        waiting: (store, id) => store.createArgument({ name: "Argument",
+            targets: [{ type: "position", id, verdict_id: "supports" }] }),
+        remove: (store, id) => store.deletePosition(id),
+        kept: true,
+    },
+    "a Work with a Project link": {
+        create: (store) => createVideo(store),
+        waiting: linkTo("work"),
+        remove: (store, id) => store.deleteWork(id),
+    },
+    "a Concept with a Project link": {
+        create: (store) => store.createConcept({ name: "Concept" }),
+        waiting: linkTo("concept"),
+        remove: (store, id) => store.deleteConcept(id),
+    },
+};
+
+async function unsentRecordsLeaveNothingStranded() {
+    for (const [what, { create, waiting, remove, kept }] of Object.entries(UNSENT)) {
+        const store = createPrksLocalStore({ dbName: "prks-local-v2:test", indexedDB: createFakeIndexedDBFactory(), uuid });
+        const creation = await create(store);
+        const change = await waiting(store, creation.entity_id);
+        assert.ok(change.depends_on.includes(creation.op_id), what);
+        const deletion = await remove(store, creation.entity_id);
+
+        const rows = await store.listOperations();
+        const ids = rows.map((row) => row.op_id);
+        for (const row of rows) {
+            for (const dep of row.depends_on) assert.ok(ids.includes(dep), what + ": " + row.operation + " waits for a queued row");
+        }
+        const other = rows.filter((row) => row.operation === "CREATE_PROJECT").map((row) => row.op_id);
+        const expected = kept ? [creation.op_id, change.op_id, deletion.op_id] : other;
+        assert.deepEqual(ids, expected, what);
+        assert.equal(deletion === null, !kept, what);
+
+        const sent = [];
+        const accepts = { isResult: () => true, terminal: () => null, reconcile: async () => true };
+        const runtime = globalThis.createPrksSyncRuntime({
+            store, online: () => true, handlers: Object.fromEntries(rows.map(({ operation }) => [operation, accepts])),
+            request: async (_url, options) => {
+                sent.push(JSON.parse(options.body).op_id);
+                return { ok: true, status: 200, json: async () => ({ code: "ACKNOWLEDGED", server_revision: 1 }) };
+            },
+        });
+        await runtime.wake();
+        runtime.stop();
+        assert.deepEqual(sent, expected, what + " sends everything that is left, in order");
+        assert.deepEqual(await store.listOperations(), [], what + " empties the queue");
+    }
+}
+
+/* Another Concept's parent set loses the deleted parent and stays queued. */
+async function aParentSetOutlivesAnUnsentParent() {
+    const store = createPrksLocalStore({ dbName: "prks-local-v2:test", indexedDB: createFakeIndexedDBFactory(), uuid });
+    const parent = await store.createConcept({ name: "Parent" });
+    const child = await store.setConceptParents("C-1", [parent.entity_id, "C-2"], { parent_ids: [], revision: 3 });
+    await linkTo("concept")(store, parent.entity_id);
+    assert.equal(await store.deleteConcept(parent.entity_id), null);
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map((row) => [row.operation, row.status]),
+        [["SET_CONCEPT_PARENTS", "pending"], ["CREATE_PROJECT", "pending"]]);
+    assert.equal(rows[0].op_id, child.op_id);
+    assert.deepEqual([rows[0].payload.parent_ids, rows[0].depends_on], [["C-2"], []]);
+}
+
 async function main() {
+    await unsentRecordsLeaveNothingStranded();
+    await aParentSetOutlivesAnUnsentParent();
     for (const [operation, family] of Object.entries(FAMILIES)) {
         for (const [kind, change] of Object.entries(Object.assign({}, family.own, family.others))) {
             const what = operation + " after " + kind;
