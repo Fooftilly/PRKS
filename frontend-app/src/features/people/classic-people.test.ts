@@ -39,6 +39,8 @@ const page = window as unknown as {
   prksTogglePersonGroupMembersEdit: (ctx: Ctx) => void
   prksRetainPersonGroupEditAcrossRefresh: (ctx: Ctx, keepEditing: boolean, keepMembers: boolean) => void
   mountPersonGroupAddMemberControls: (group: object, ctx: Ctx) => Promise<void>
+  pagePeople: (rows?: object[]) => object[]
+  allPersons: object[]
 }
 
 const linked: Work = { id: 'W1', title: 'Notes', role_type: 'Author', credit_name: 'A. A. L.' }
@@ -49,7 +51,11 @@ const navigate = vi.fn()
 let ctx: Ctx
 
 beforeAll(() => {
-  for (const source of [syncReconcileSource, ownerResourceSource, tabContextSource, peopleSource, peopleGroupsSource]) page.eval(source)
+  for (const source of [syncReconcileSource, ownerResourceSource, tabContextSource, peopleSource]) page.eval(source)
+  // ui.js declares this list, and the picker writes it beside the window property of the same name.
+  page.eval(`let allPersons = []
+${peopleGroupsSource}
+function pagePeople(rows) { return rows ? (allPersons = rows) : allPersons }`)
 })
 
 function openPerson(works: Work[] = []) {
@@ -248,6 +254,8 @@ describe('a group page', () => {
 describe('the member picker of a group', () => {
   const group: { id: string; members: { id: string }[] } = { id: 'G1', members: [] }
   const bind = vi.fn()
+  const known = [{ id: 'P1' }]
+  const read = [{ id: 'P9' }]
   let finish: (people: { value: object[] }) => void
 
   function mountPicker() {
@@ -261,17 +269,19 @@ describe('the member picker of a group', () => {
   beforeEach(() => {
     bind.mockReset()
     group.members = []
-    vi.stubGlobal('allPersons', [])
+    page.pagePeople(known)
+    vi.stubGlobal('allPersons', known)
     vi.stubGlobal('initSearchableCombobox', bind)
     vi.stubGlobal('prksOfflinePeopleFetch', () => new Promise((resolve) => { finish = resolve }))
   })
 
   it('offers the people this device knows', async () => {
     const mounted = mountPicker()
-    finish({ value: [{ id: 'P9' }] })
+    finish({ value: read })
     await mounted
     expect(bind).toHaveBeenCalledOnce()
-    expect(window).toHaveProperty('allPersons', [{ id: 'P9' }])
+    expect(page.pagePeople()).toBe(read)
+    expect(page.allPersons).toBe(read)
   })
 
   it('offers a removed member again', async () => {
@@ -299,9 +309,10 @@ describe('the member picker of a group', () => {
   ])('stays unbound when %s during the read', async (_name, change) => {
     const mounted = mountPicker()
     change()
-    finish({ value: [{ id: 'P9' }] })
+    finish({ value: read })
     await mounted
     expect(bind).not.toHaveBeenCalled()
-    expect(window).not.toHaveProperty('allPersons', [{ id: 'P9' }])
+    expect(page.pagePeople()).toBe(known)
+    expect(page.allPersons).toBe(known)
   })
 })
