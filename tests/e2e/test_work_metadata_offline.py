@@ -722,13 +722,17 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         """A reload empties the overlay map of the page, so the page that opens
         first has to read the queue before it paints. Without that it shows the
         value the user replaced until some other page reads the queue."""
+        from backend.domain.research import argument_commands
         server, page, context = self.start(seed_folders_library)
         work = server.ids['work_a']
         renamed = 'A Rename Read After Reload'
+        argument = self.db_for(server).run(argument_commands.create, name='Cites the File', kind='argument',
+                                           sources=[{'work_id': work, 'pages': '1'}])['id']
         routes = {
             '#/people/' + quote(server.ids['person'], safe=''): ('person', server.ids['person']),
             '#/playlists/' + quote(server.ids['playlist_a'], safe=''): ('playlist', server.ids['playlist_a']),
             '#/folders/' + quote(server.ids['folder_parent'], safe=''): ('folder', server.ids['folder_parent']),
+            '#/arguments/' + quote(argument, safe=''): ('argument', argument),
             '#/types/book': None,
             '#/recent': None,
             self.PROGRESS: None,
@@ -742,6 +746,8 @@ class OfflineWorkMetadataTests(unittest.TestCase):
             if entity:
                 self.navigate(page, route)
                 o._wait_entity_cached(page, *entity)
+        self.navigate(page, '#/graph')
+        o._wait_entity_cached(page, 'research-graph-core', 'snapshot')
         o._open_work_from_home(page, WORK_A_TITLE)
         self.edit(page)
         self.offline(page, context)
@@ -755,6 +761,11 @@ class OfflineWorkMetadataTests(unittest.TestCase):
                 page.reload()
                 o._wait_content_contains(page, renamed)
                 self.assertEqual(page.locator('#page-content', has_text=WORK_A_TITLE).count(), 0)
+        self.navigate(page, '#/graph')
+        page.reload()
+        page.wait_for_function("() => !!prksGetResearchGraphDebug?.()?.cy?.nodes().length")
+        self.assertEqual(page.evaluate(
+            "id => prksGetResearchGraphDebug().cy.getElementById('work:' + id).data('label')", work), renamed)
         self.pending(page, 1)
 
     def test_acknowledgement_patches_every_cached_representation(self):

@@ -898,6 +898,21 @@ Promise.resolve()
         assert('the pending author replaces the acknowledged one',
             /Cicero/.test(work.subtitle) && !/Aristotle/.test(work.subtitle));
 
+        // A linked Author outranks the text, so a pending link must be in place before the credit is composed.
+        root.prksEffectiveWorkRoles = function (w) {
+            return w && w.id === 'W-1' ? Object.assign({}, w, { linked_authors: 'Hannah Arendt' }) : w;
+        };
+        root.prksCloseCommandPalette();
+        root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('retorika');
+        return new Promise(function (r) { setTimeout(r, 0); });
+    })
+    .then(function () {
+        const work = root.prksCommandPaletteGetResults()
+            .filter(function (r) { return r.id === 'open-work-W-1'; })[0];
+        assert('the pending linked author is the credit', /Hannah Arendt/.test(work.subtitle));
+        delete root.prksEffectiveWorkRoles;
+
         // Cleared Year, pending Published Date: the displayed year follows it.
         root.prksEffectiveWorkSync = function (w) {
             return w && w.id === 'W-1'
