@@ -213,6 +213,31 @@ class PdfAnnotationSyncFrontendTests(unittest.TestCase):
         self.assertEqual(writers, [])
         self.assertTrue(write.search(owner.read_text(encoding="utf-8")))
 
+    @staticmethod
+    def _page_files_with(pattern):
+        found = []
+        for root in (ROOT / "frontend" / "js", ROOT / "frontend-app" / "src"):
+            for path in root.rglob("*"):
+                if path.suffix not in (".js", ".ts", ".vue") or ".test." in path.name or "generated" in path.parts:
+                    continue
+                if pattern.search(path.read_text(encoding="utf-8")):
+                    found.append(path.relative_to(ROOT).as_posix())
+        return sorted(found)
+
+    def test_only_the_state_module_stores_an_annotation_edit(self):
+        """Another caller would leave its edit without the wake that sends it."""
+        self.assertEqual(
+            self._page_files_with(re.compile(r"\.savePdfAnnotation\b")), ["frontend/js/pdf-annotation-state.js"]
+        )
+
+    def test_the_page_does_not_use_the_whole_list_annotation_route(self):
+        """A POST there replaces every annotation and skips the queued edits."""
+        whole_list = re.compile(r"/annotations['\"`?]")
+        for refused in ("`/api/works/${id}/annotations`", "base + '/annotations'", '"/annotations?x=1"'):
+            self.assertRegex(refused, whole_list)
+        self.assertNotRegex("`/api/works/${id}/annotations/adopt`", whole_list)
+        self.assertEqual(self._page_files_with(whole_list), [])
+
     def test_only_the_state_module_writes_the_confirmed_annotation_set(self):
         """`annotationCache` (confirmed bodies) and `annotationState` (their
         revisions and tombstones) change only through the commands of
