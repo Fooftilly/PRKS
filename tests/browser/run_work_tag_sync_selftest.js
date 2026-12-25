@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 /* Counted assertions: the run reports how many checks actually executed, so a
  * section that silently stops running cannot pass as green. */

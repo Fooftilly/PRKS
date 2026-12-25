@@ -30,6 +30,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 - A test that fails on two unrelated branches gets an issue that names the
   cause. A rerun is not a fix.
 - One Node selftest has one Python wrapper.
+- A test SHOULD NOT wait for real time. A Node selftest whose code uses timers
+  installs `tests/browser/lib/virtual_time.js` before it loads that code.
 
 ## Code Review Rules
 

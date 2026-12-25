@@ -9,6 +9,7 @@
  * export bytes applies only to the viewer that made the export.
  */
 
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 const { loadViewerReplacement } = require('./pdf_module_loader.js');
 

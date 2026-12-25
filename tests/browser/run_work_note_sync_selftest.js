@@ -1,4 +1,5 @@
 "use strict";
+require('./lib/virtual_time.js').installVirtualTime();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

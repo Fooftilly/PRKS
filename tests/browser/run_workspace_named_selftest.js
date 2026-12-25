@@ -2,6 +2,7 @@
 /* Named workspaces across pages of one browser profile: deterministic regressions on the shared memory backend. */
 'use strict';
 
+require('./lib/virtual_time.js').installVirtualTime();
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '../..');

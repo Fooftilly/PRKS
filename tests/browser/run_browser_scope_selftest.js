@@ -8,6 +8,7 @@
  */
 'use strict';
 
+require('./lib/virtual_time.js').installVirtualTime();
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..', '..');
@@ -57,6 +58,9 @@ function sessionFetch(answers) {
     fetchImpl.calls = calls;
     return fetchImpl;
 }
+
+/** Only a session read that starts after a recorded sign-out ends it. */
+const afterSignOut = () => new Promise((resolve) => setTimeout(resolve, 1));
 
 const ok = (body) => () => json(body, 200);
 const status = (code, body) => () => json(body || { error: 'x' }, code);
@@ -189,6 +193,7 @@ async function testSignOut() {
 
     // The same account signing in again ends the sign-out record: a later
     // expiry holds again instead of retiring.
+    await afterSignOut();
     const again = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: fetchFor([ok(SESSION_A), signedOut]) });
     await again.resolve();
     record('after signing in again an expiry only holds', (await again.verify()) === 'signed_out' && !again.isRetired());
@@ -1514,6 +1519,7 @@ async function testRemoval() {
         await kept.resolve();
         const plain = await kept.signOut();
         record('a sign-out without removal deletes nothing', plain === undefined && held(b, KEY_A).length === 4);
+        await afterSignOut();
         const result = await page.signOut({ removeData: true });
         record('a sign-out with removal retires the page first', page.isRetired() && page.retiredReason() === 'logged_out');
         record('a sign-out with removal deletes the scope\'s stores',

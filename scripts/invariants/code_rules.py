@@ -1167,30 +1167,32 @@ def check_source(source: str, relpath: str) -> list[Finding]:
     # so re-run the walk until they stop changing; they only ever grow.
     class_registry: dict[int, _ClassInfo] = {}
     function_registry: dict[int, _FuncInfo] = {}
-    previous: object = None
+    previous = _registry_facts(class_registry, function_registry)
     findings: list[Finding] = []
     for _ in range(_MAX_ANALYSIS_PASSES):
         visitor = _InvariantVisitor(relpath, class_registry, function_registry)
         visitor.visit(tree)
         findings = visitor.findings
-        snapshot = _registry_snapshot(class_registry, function_registry)
-        if snapshot == previous:
+        facts = _registry_facts(class_registry, function_registry)
+        if facts == previous:
             break
-        previous = snapshot
+        previous = facts
     return findings + _isolation_setting_findings(tree, relpath) + _owned_write_findings(tree, relpath)
 
 
 _MAX_ANALYSIS_PASSES = 10
 
 
-def _registry_snapshot(
+def _registry_facts(
     class_registry: dict[int, _ClassInfo], function_registry: dict[int, _FuncInfo]
 ) -> object:
+    """What a walk learned. An entry without a fact reads like a missing one."""
     return (
-        frozenset((key, info.returns_archive) for key, info in function_registry.items()),
+        frozenset(key for key, info in function_registry.items() if info.returns_archive),
         frozenset(
             (key, frozenset(info.archive_attrs), info.zip_base)
             for key, info in class_registry.items()
+            if info.archive_attrs or info.zip_base
         ),
     )
 
