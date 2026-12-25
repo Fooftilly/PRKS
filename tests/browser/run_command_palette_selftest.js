@@ -1112,6 +1112,15 @@ Promise.resolve()
         assert('save current search as view', !!saveView);
         root.prksCloseCommandPalette();
 
+        [['concept', '#/concepts/C-1'], ['position', '#/positions/P-1'], ['argument', '#/arguments/A-1']].forEach(function (row) {
+            location.hash = row[1];
+            root.prksOpenCommandPalette();
+            const inGraph = root.prksCommandPaletteGetResults().filter(function (r) { return r.id === 'view-record-in-graph'; })[0];
+            assertEq(row[0] + ' opens in the graph on itself', inGraph && inGraph.hash,
+                '#/graph?focus=' + row[0] + '%3A' + row[1].split('/').pop());
+            root.prksCloseCommandPalette();
+        });
+
         root.prksOpenCommandPalette();
         root.prksCommandPaletteSetQuery('culture');
         return new Promise(function (r) { setTimeout(r, 0); })

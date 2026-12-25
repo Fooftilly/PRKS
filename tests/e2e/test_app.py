@@ -5033,6 +5033,9 @@ class PeopleSearchEmptyRoleTests(_BrowserE2E):
         self.assertEqual(page.locator("#prks-people-library-search-clear").count(), 0)
         self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-people-library-filter')"), "E2E")
 
+        page.evaluate("() => window.prksNavigate('#/people/role/Mentioned')")
+        page.get_by_text("Unknown role filter.").wait_for()
+
 
 class PersonGroupPolishTests(_BrowserE2E):
     def test_mobile_group_edit_uncovers_fields_and_allows_parent_reset(self):
@@ -5465,6 +5468,11 @@ class ResearchGraphChromeTests(_BrowserE2E):
         filters_panel = page.locator('[data-prks-role="graph-filters-panel"]')
         legend_panel = page.locator('[data-prks-role="graph-legend-panel"]')
 
+        for button, panel in ((filters_btn, filters_panel), (legend_btn, legend_panel)):
+            self.assertTrue(panel.get_attribute("id"))
+            self.assertEqual(button.get_attribute("aria-controls"), panel.get_attribute("id"))
+        self.assertEqual(page.locator('[data-prks-role="graph-find"]').evaluate("el => el.labels.length"), 1)
+
         self.assertFalse(filters_panel.is_visible())
         self.assertFalse(legend_panel.is_visible())
 
@@ -5829,9 +5837,11 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.wait_for_function("() => window.prksWorkspaceSnapshot().mode === 'tiled'")
         page.evaluate("(id) => window.prksWorkspaceFocusTab(id)", arg=graph_id)
         page.wait_for_function("(id) => window.prksWorkspaceSnapshot().focusedTabId === id", arg=graph_id)
+        page.locator("#app-container.app-container--hide-right-panel").wait_for()
 
         page.evaluate("(nid) => { window.selectGraphNode(nid, { center: false }); }", arg=node_id)
         page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#app-container:not(.app-container--hide-right-panel)").wait_for()
 
         page.locator("#prks-mobile-details-btn").click()
         page.wait_for_function("() => document.body.classList.contains('prks-right-panel-open')")
@@ -5849,6 +5859,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
 
         page.locator("[data-graph-clear-selection]").click()
         self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), "")
+        page.locator("#app-container.app-container--hide-right-panel").wait_for()
 
 
 class RightPanelNavigationOwnershipTests(_BrowserE2E):
