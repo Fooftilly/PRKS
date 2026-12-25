@@ -350,7 +350,6 @@ class PullPostgresTests(unittest.TestCase):
         }
         if shutil.which("timeout"):
             cls._waiting |= {
-                "slow creation": pool.submit(cls._start, "none", slow="run", PRKS_POSTGRES_CALL_SECONDS="1"),
                 "stalled run": pool.submit(cls._start, "run", PRKS_POSTGRES_START_SECONDS="3"),
                 "stalled exec": pool.submit(cls._start, "exec", PRKS_POSTGRES_START_SECONDS="3"),
             }
@@ -438,16 +437,20 @@ class PullPostgresTests(unittest.TestCase):
         self.assertGreaterEqual(elapsed, 2)
 
     @classmethod
-    def _start(cls, stalled: str, slow: str = "none", **limits: str) -> ScriptRun:
-        """.github/actions/postgres/start.sh with a cached image and a fake docker whose ``stalled`` verb hangs
-        and whose ``slow`` verb answers after 3 seconds."""
+    def _start(cls, stalled: str, **limits: str) -> ScriptRun:
+        """.github/actions/postgres/start.sh with a cached image and a fake docker whose ``stalled`` verb hangs.
+        ``calls`` holds the arguments of each ``timeout``."""
         with tempfile.TemporaryDirectory() as folder:
             bin_dir = Path(folder)
+            log = bin_dir / "calls"
+            limiter = bin_dir / "timeout"
+            limiter.write_text(f'#!/usr/bin/env bash\necho "$*" >> "{log}"\nexec "{shutil.which("timeout")}" "$@"\n',
+                               encoding="utf-8")
+            limiter.chmod(0o755)
             fake = bin_dir / "docker"
             fake.write_text(
                 "#!/usr/bin/env bash\n"
                 f'if [[ "$1" == {stalled} ]]; then trap "" TERM; exec sleep 30; fi\n'
-                f'if [[ "$1" == {slow} ]]; then sleep 3; fi\n'
                 'case "$1" in\n'
                 f'  image) [[ "${{@: -1}}" == "{cls.PRIMARY}" ]] ;;\n'
                 "  inspect) echo true ;;\n"
@@ -461,7 +464,8 @@ class PullPostgresTests(unittest.TestCase):
                 ["bash", str(ROOT / ".github/actions/postgres/start.sh")],
                 capture_output=True, text=True, env=env, check=False, timeout=60)
             elapsed = time.monotonic() - started
-        return ScriptRun(result, [], elapsed)
+            calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        return ScriptRun(result, calls, elapsed)
 
     @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
     def test_the_server_start_answers_when_docker_does(self):
@@ -470,8 +474,12 @@ class PullPostgresTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
     def test_a_slow_container_creation_has_the_whole_deadline(self):
-        result = self._waiting["slow creation"].result().result
+        result, calls, elapsed = self._start("none", PRKS_POSTGRES_START_SECONDS="1000")
         self.assertEqual(result.returncode, 0, result.stderr)
+        limits = [int(found[1]) for call in calls if (found := re.search(r"(\d+) docker run ", call))]
+        self.assertEqual(len(limits), 1, calls)
+        # The script counts whole seconds, so one more can have passed.
+        self.assertGreaterEqual(limits[0], 1000 - elapsed - 1)
 
     @unittest.skipUnless(shutil.which("timeout"), "start.sh runs on Linux runners, which have GNU timeout")
     def test_a_stalled_docker_ends_the_server_start_at_its_deadline(self):
