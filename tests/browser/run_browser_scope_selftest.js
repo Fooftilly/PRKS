@@ -1682,10 +1682,12 @@ async function testRemoval() {
         await page.resolve();
         await page.signOut({ removeData: true });
         record('a sign-out with removal counts up the removal generation', scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === 1);
+        await afterSignOut();
         const later = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: b.local, fetchImpl: sessionFetch([ok(SESSION_A)]) });
         await later.resolve();
         record('a later session of the account keeps the generation, so a page of the ended session stays stopped',
             scopeApi.prksScopeRemovalGeneration(KEY_A, b.local) === 1);
+        await afterSignOut();
         const again = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: b.local, fetchImpl: logout, removal: removal });
         await again.resolve();
         await again.signOut({ removeData: true });
