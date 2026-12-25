@@ -48,8 +48,9 @@ function installVirtualTime() {
     const clear = (timer) => {
         if (timer !== undefined && timer !== null) timers.delete(Number(timer));
     };
+    // FSReqCallback, FSReqPromise and CloseReq (the close of a file handle).
     const busy = () => immediates.size > 0
-        || process.getActiveResourcesInfo().some((name) => name.startsWith('FSReq'));
+        || process.getActiveResourcesInfo().some((name) => name.includes('Req'));
 
     function fireNext() {
         let next = null;

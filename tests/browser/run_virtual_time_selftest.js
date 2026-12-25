@@ -2,6 +2,7 @@
 /* The clock of lib/virtual_time.js. Every selftest that installs it relies on
  * these rules, so a mistake here could hide a failure there. */
 const strict = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const realNow = Date.now;
 require('./lib/virtual_time.js').installVirtualTime();
@@ -31,8 +32,19 @@ async function main() {
     // A deadline waits for work that is still running, however many turns it takes.
     let outcome = await Promise.race([turns(500).then(() => 'work'), sleep(1).then(() => 'deadline')]);
     strict.equal(outcome, 'work');
-    outcome = await Promise.race([fs.promises.readFile(__filename).then(() => 'read'), sleep(1).then(() => 'deadline')]);
-    strict.equal(outcome, 'read');
+    // File work waits behind slow jobs here, as on a machine under load.
+    const fileWork = {
+        read: () => fs.promises.readFile(__filename),
+        'callback read': () => new Promise((resolve) => fs.readFile(__filename, resolve)),
+        close: async (handle) => handle.close(),
+    };
+    for (const [name, work] of Object.entries(fileWork)) {
+        const handle = await fs.promises.open(__filename);
+        for (let i = 0; i < 8; i++) crypto.pbkdf2('p', 's', 20000, 64, 'sha512', () => {});
+        outcome = await Promise.race([work(handle).then(() => name), sleep(1).then(() => 'deadline')]);
+        strict.equal(outcome, name);
+        await handle.close();
+    }
     outcome = await Promise.race([new Promise(() => {}), sleep(1).then(() => 'deadline')]);
     strict.equal(outcome, 'deadline');
 
