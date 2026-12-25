@@ -335,16 +335,15 @@ class PullPostgresTests(unittest.TestCase):
         stalled_pulls = frozenset({f"pull --quiet {cls.PRIMARY}", f"pull --quiet {cls.MIRROR}"})
         all_calls = frozenset(f"{verb} {ref}" for verb in ("image inspect", "pull --quiet")
                               for ref in (cls.PRIMARY, cls.MIRROR, cls.ECR))
-        budget = {"PRKS_PULL_BUDGET_SECONDS": "20"}
         pool = ThreadPoolExecutor(max_workers=8)
         cls.addClassCleanup(pool.shutdown)
         cls._waiting = {
             "stalled registry, ci": pool.submit(cls._run, set(), {cls.ECR}, stalled_pulls,
-                                                PRKS_PULL_ATTEMPT_SECONDS="2", **budget),
+                                                PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="20"),
             "stalled registry, local": pool.submit(cls._run, set(), {cls.ECR}, stalled_pulls, ci=False,
-                                                   PRKS_PULL_ATTEMPT_SECONDS="2", **budget),
+                                                   PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="20"),
             "stalled probe": pool.submit(cls._run, set(), {cls.MIRROR}, frozenset({f"image inspect {cls.PRIMARY}"}),
-                                         PRKS_PULL_ATTEMPT_SECONDS="1", **budget),
+                                         PRKS_PULL_ATTEMPT_SECONDS="1", PRKS_PULL_BUDGET_SECONDS="20"),
             "all stalled": pool.submit(cls._run, set(), set(), all_calls,
                                        PRKS_PULL_ATTEMPT_SECONDS="2", PRKS_PULL_BUDGET_SECONDS="3"),
             "second round": pool.submit(cls._run, set(), set(), PRKS_PULL_RETRY_SECONDS="2"),

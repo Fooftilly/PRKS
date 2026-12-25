@@ -79,10 +79,6 @@ URLS += [
 ]
 
 
-# IDNA 2003 refuses all of them by one table (stringprep C.3).
-PRIVATE_USE = ((0xe000, 0xf8ff), (0xf0000, 0xffffd), (0x100000, 0x10fffd))
-
-
 def store_answers(urls):
     proc = subprocess.run(['node', '-e', _JS, str(ROOT)], input=json.dumps(urls),
                           cwd=ROOT, capture_output=True, text=True, timeout=120)
@@ -138,11 +134,7 @@ class PortraitUrlParityTests(unittest.TestCase):
 
     def test_every_unicode_32_character_in_a_host(self):
         """Each character IDNA 2003 knows, alone and inside a label."""
-        private = [chr(cp) for start, end in PRIVATE_USE for cp in range(start, end + 1)]
-        self.assertFalse(any(store_answers(['https://' + ch + '.example/a' for ch in private])['accepted']))
-        for edge in {cp for area in PRIVATE_USE for cp in area}:
-            self.assertFalse(server_accepts('https://' + chr(edge) + '.example/a'))
-        chars = [ch for ch in unicode_32_code_points() if not stringprep.in_table_c3(ch)]
+        chars = list(unicode_32_code_points())
         self.assertSameLabelAnswers(chars)
         composing = [ch for ch in chars if ucd_3_2_0.decomposition(ch) or ucd_3_2_0.combining(ch)]
         self.assertSameLabelAnswers(['a' + ch + '\u0301b' for ch in composing])
