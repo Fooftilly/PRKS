@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
 import {
+  deviceTrust,
   endAccountSessions,
   endSessionsError,
   listAccountSessions,
@@ -53,6 +54,17 @@ const status = ref('')
 const busy = ref<string | null>(null)
 const signingOut = ref(false)
 const removingData = ref(false)
+// Until it is known, only the sign-out that removes the data is offered. Read again on each open: a
+// sign-in in another tab can change it.
+const trust = ref<'trusted' | 'shared' | null>(null)
+let trustRead = 0
+async function readTrust(): Promise<void> {
+  const at = ++trustRead
+  const value = await deviceTrust()
+  if (at === trustRead) trust.value = value
+}
+onMounted(readTrust)
+watch(settingsOpenCount, readTrust)
 
 const selected = ref<string | null>(null)
 const selectedSession = computed(() => others.value.find((row) => row.id === selected.value))
@@ -135,6 +147,16 @@ async function signOutHere(): Promise<void> {
   formError.value = ''
   signingOut.value = true
   try {
+    // A sign-in in another tab can have made this a shared device since Settings opened.
+    const current = await deviceTrust()
+    if (current !== 'trusted') {
+      trustRead++
+      trust.value = current
+      signingOut.value = false
+      await nextTick()
+      document.getElementById('prks-account-remove-data')?.focus()
+      return
+    }
     if (!(await signOutThisBrowser())) signingOut.value = false
   } catch {
     formError.value = t('shell.signOut.failed')
@@ -146,7 +168,10 @@ async function signOutHere(): Promise<void> {
 <template>
   <section class="prks-settings-section" aria-labelledby="prks-settings-sessions-heading">
     <PrksSectionHeader id="prks-settings-sessions-heading">{{ t('settings.account.sessionsHeading') }}</PrksSectionHeader>
-    <div class="prks-form-actions">
+    <p v-if="trust" class="prks-settings-hint" data-device-trust :data-trust="trust">
+      {{ trust === 'trusted' ? t('settings.account.device.trusted') : t('settings.account.device.shared') }}
+    </p>
+    <div v-if="trust === 'trusted'" class="prks-form-actions">
       <PrksButton
         id="prks-account-sign-out"
         icon="log-out"
@@ -159,7 +184,7 @@ async function signOutHere(): Promise<void> {
         {{ t('settings.account.signOutHere') }}
       </PrksButton>
     </div>
-    <SettingsRemoveBrowserData :disabled="signingOut" @busy="removingData = $event" />
+    <SettingsRemoveBrowserData :disabled="signingOut" :shared="trust !== 'trusted'" @busy="removingData = $event" />
     <template v-if="list.isError.value">
       <PrksInlineMessage tone="error" status>{{ t('settings.account.sessionsFailed') }}</PrksInlineMessage>
       <PrksButton variant="secondary" @click="retryWithFocus($event, list.refetch)">{{ t('settings.account.retry') }}</PrksButton>

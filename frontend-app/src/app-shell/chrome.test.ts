@@ -7,6 +7,7 @@ import AppChrome from './AppChrome.vue'
 import * as projectRecords from '../features/projects/records'
 import { isRecognizedRoute, parseRoute } from '../routing/route-model'
 import { activeNavHref, emptyShellChrome } from './chrome'
+import { resetSettingsNavigationForTests, settingsActiveCategory, settingsSignOutRequested } from '../features/settings/navigation'
 
 /** Classic navigation globals that only this test calls; Vue reads none of them. */
 const classicWindow = window as Window & {
@@ -105,10 +106,14 @@ describe('app chrome presentation', () => {
     await nextTick()
   }
 
-  async function remountWithScope(authMode: string | null, signOut = async () => undefined): Promise<void> {
+  async function remountWithScope(
+    authMode: string | null,
+    signOut = async () => undefined,
+    trusted: boolean | null = true,
+  ): Promise<void> {
     wrapper?.unmount()
     hosts()
-    const scope = { resolve: async () => ({}), authMode: () => authMode, signOut }
+    const scope = { resolve: async () => ({}), authMode: () => authMode, signOut, trustedDevice: async () => trusted }
     ;(window as Window & { prksBrowserScope?: unknown }).prksBrowserScope = scope
     onTestFinished(() => {
       delete (window as Window & { prksBrowserScope?: unknown }).prksBrowserScope
@@ -167,6 +172,20 @@ describe('app chrome presentation', () => {
     const hrefs = Array.from(document.querySelectorAll('#sidebar a[href^="#/"]'), link => link.getAttribute('href') ?? '')
     expect(hrefs).toEqual(expect.arrayContaining(['#/folders', '#/concepts', '#/arguments', '#/positions', '#/graph']))
     expect(hrefs.filter(href => !isRecognizedRoute(parseRoute(href)))).toEqual([])
+  })
+
+  it('opens Settings on Account to sign out of a shared device', async () => {
+    onTestFinished(resetSettingsNavigationForTests)
+    const opened: string[] = []
+    window.openModal = (id: string) => { opened.push(id) }
+    let calls = 0
+    await remountWithScope('session', async () => { calls += 1 }, false)
+    await click('#prks-sign-out-btn')
+    await flushPromises()
+    expect(calls).toBe(0)
+    expect(opened).toEqual(['settings-modal'])
+    expect(settingsActiveCategory.value).toBe('account')
+    expect(settingsSignOutRequested.value).toBe(true)
   })
 
   it('marks one sidebar destination from the published Main route', async () => {

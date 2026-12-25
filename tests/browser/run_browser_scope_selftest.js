@@ -41,6 +41,8 @@ const SESSION_B = Object.assign({}, SESSION_A, {
     user: { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', display_name: 'B' },
 });
 const KEY_A = SESSION_A.instance_id + '.' + SESSION_A.library.id + '.' + SESSION_A.user.id;
+// The body of a successful sign-in answer (`_signed_in`): the account is in `session`.
+const signInAnswer = (session) => ({ signed_in: true, session: session });
 
 function json(body, status) {
     return new Response(JSON.stringify(body), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
@@ -72,11 +74,76 @@ async function testResolve() {
         && (await a.dbName('offline')) === 'prks-offline-v3:' + KEY_A
         && (await a.dbName('pdf')) === 'prks-pdf-v3:' + KEY_A + ':1');
     record('an unknown store kind has no name', (await a.dbName('other')) === null);
+    record('a session sign-in with no recorded choice is a shared device', (await a.trustedDevice()) === false);
 
-    // Offline reload: the last confirmed scope, read from the record.
+    // A shared device opens nothing without the server.
+    const shared = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([offline()]) });
+    record('a shared device opens no scope offline', (await shared.resolve()) === null);
+    record('a shared device names no store offline', (await shared.dbName('local')) === null);
+
+    // Loopback-owner mode has no sign-in: its browser is trusted.
+    const ownerIdb = createFakeIndexedDBFactory();
+    const ownerBody = Object.assign({}, SESSION_A, { auth_mode: 'loopback-owner' });
+    const ownerPage = scopeApi.createPrksBrowserScope({ indexedDB: ownerIdb, fetchImpl: sessionFetch([ok(ownerBody)]) });
+    await ownerPage.resolve();
+    const ownerOffline = scopeApi.createPrksBrowserScope({ indexedDB: ownerIdb, fetchImpl: sessionFetch([offline()]) });
+    record('a loopback-owner browser is trusted and opens its scope offline',
+        (await ownerPage.trustedDevice()) === true && !!(await ownerOffline.resolve()));
+
+    const pageOf = (db, answers) => scopeApi.createPrksBrowserScope({ indexedDB: db, fetchImpl: sessionFetch(answers) });
+
+    // The last choice wins: a later sign-in as a shared device takes the trust back, also when the
+    // session read after it is not answered.
+    const again = createFakeIndexedDBFactory();
+    await pageOf(again, [ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+    record('a trusted sign-in opens its account offline', !!(await pageOf(again, [offline()]).resolve()));
+    await pageOf(again, [offline()]).confirmSession({ trusted: false, signedIn: signInAnswer(SESSION_A) });
+    record('a later sign-in as a shared device opens nothing offline, though its session read failed',
+        (await pageOf(again, [offline()]).resolve()) === null);
+    const sharedAgain = pageOf(again, [ok(SESSION_A)]);
+    await sharedAgain.resolve();
+    record('and the next confirmed start finds it shared', (await sharedAgain.trustedDevice()) === false);
+
+    // A sign-in answer that did not arrive names no account: a shared choice is held for the next
+    // confirmed start, and no account opens offline before it.
+    const lost = createFakeIndexedDBFactory();
+    await pageOf(lost, [ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+    await pageOf(lost, [offline()]).confirmSession({ trusted: false, signedIn: {} });
+    record('a shared sign-in whose answer was lost opens no trusted account offline',
+        (await pageOf(lost, [offline()]).resolve()) === null);
+    const heldFor = pageOf(lost, [ok(SESSION_A)]);
+    await heldFor.resolve();
+    record('the next confirmed start records the held shared choice', (await heldFor.trustedDevice()) === false);
+    await pageOf(lost, [ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+    const usedOnce = pageOf(lost, [ok(SESSION_A)]);
+    await usedOnce.resolve();
+    record('a held shared choice is recorded once', (await usedOnce.trustedDevice()) === true);
+    await pageOf(lost, [ok(SESSION_A)]).confirmSession({ trusted: false });
+    record('a shared sign-in without an answer body is held too', (await pageOf(lost, [offline()]).resolve()) === null);
+
+    // The choice is recorded only for the account the sign-in answer names.
+    const other = createFakeIndexedDBFactory();
+    await pageOf(other, [ok(SESSION_A)]).resolve();
+    await pageOf(other, [ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_B) });
+    await pageOf(other, [ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: {} });
+    await pageOf(other, [ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: SESSION_A });
+    const otherA = pageOf(other, [ok(SESSION_A)]);
+    await otherA.resolve();
+    record('a trusted choice made for another account, for no named account or in a session body records nothing',
+        (await otherA.trustedDevice()) === false);
+    const otherB = pageOf(other, [ok(SESSION_B)]);
+    await otherB.resolve();
+    record('the account the sign-in answer named records its choice', (await otherB.trustedDevice()) === true);
+
+    // Offline reload on a trusted device: the last confirmed scope, read from the record.
+    const before = await a.trustedDevice();
+    await a.confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+    record('a page reads the device choice again after another tab changed it',
+        before === false && (await a.trustedDevice()) === true);
     const b = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([offline()]) });
     const reused = await b.resolve();
-    record('an unreachable server reuses the last confirmed scope', !!reused && reused.key === KEY_A);
+    record('an unreachable server reuses the last confirmed scope of a trusted device', !!reused && reused.key === KEY_A);
+    record('an offline start on a trusted device knows it is trusted', (await b.trustedDevice()) === true);
     const c = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([status(503)]) });
     record('a 503 is unreachable too', !!(await c.resolve()));
 
@@ -114,7 +181,7 @@ async function testResolve() {
 
 async function testBoundedRead() {
     const idb = createFakeIndexedDBFactory();
-    await scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([ok(SESSION_A)]) }).resolve();
+    await scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([ok(SESSION_A)]) }).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
     let signal = null;
     const stalled = scopeApi.createPrksBrowserScope({
         indexedDB: idb, sessionTimeoutMs: 20,
@@ -262,6 +329,8 @@ async function testSignOut() {
         clock = 3000;
         const tabB = scopeApi.createPrksBrowserScope({ indexedDB: idb4, now, fetchImpl: fetchFor([ok(SESSION_B)]) });
         await tabB.resolve(); // B signs in and is confirmed by a later read
+        await scopeApi.createPrksBrowserScope({ indexedDB: idb4, fetchImpl: fetchFor([ok(SESSION_B)]) })
+            .confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_B) });
         clock = 4000;
         late401.release();
         const verdictA = await pendingA;
@@ -441,6 +510,20 @@ async function testAnnounceAndLifecycle() {
     win.fire('focus');
     record('a detached watcher checks nothing', verifies === 3);
 
+    // A page that awaits the server asks again every `reconnectMs`, which a 502 needs: it fires no event.
+    let awaiting = true;
+    let asked = 0;
+    const waiting = { isRetired: () => false, awaitingServer: () => awaiting, verify: async () => { asked += 1; return 'unbound'; } };
+    const stopWaiting = scopeApi.prksWatchBrowserScopeLifecycle(waiting, target(), null,
+        { minIntervalMs: 0, pollMs: 3600000, reconnectMs: 5 });
+    await new Promise((r) => setTimeout(r, 40));
+    record('a page that awaits the server asks again soon', asked >= 2, String(asked));
+    awaiting = false;
+    asked = 0;
+    await new Promise((r) => setTimeout(r, 40));
+    stopWaiting();
+    record('a bound page keeps the long poll', asked === 0, String(asked));
+
     // An idle page with an empty queue notices another account on focus.
     const idle = scopeApi.createPrksBrowserScope({
         indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([ok(SESSION_A), ok(SESSION_B)]),
@@ -473,6 +556,29 @@ async function testVerify() {
 
     const unbound = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([status(401)]) });
     record('a page without a scope is unbound', (await unbound.verify()) === 'unbound');
+    record('a page that found nobody signed in does not await the server', !unbound.awaitingServer());
+
+    // A shared device opens nothing while the server is away, and reloads once the server answers.
+    const idb = createFakeIndexedDBFactory();
+    await scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([ok(SESSION_A)]) }).resolve();
+    const away = scopeApi.createPrksBrowserScope({
+        indexedDB: idb, fetchImpl: sessionFetch([offline(), status(502), ok(SESSION_A)]),
+    });
+    const awayEvents = [];
+    away.subscribe((event) => awayEvents.push(event.type));
+    record('an unreachable start on a shared device binds nothing and awaits the server',
+        (await away.resolve()) === null && away.awaitingServer());
+    record('it stays unbound while the server does not answer',
+        (await away.verify()) === 'unbound' && away.awaitingServer() && awayEvents.length === 0);
+    record('the first answer asks for one reload',
+        (await away.verify()) === 'reachable' && !away.awaitingServer() && awayEvents.join(',') === 'reachable',
+        awayEvents.join(','));
+    record('after that it is unbound until the reload', (await away.verify()) === 'unbound' && awayEvents.length === 1);
+    const nobody = scopeApi.createPrksBrowserScope({
+        indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([offline(), status(401, { error: 'not_authenticated' })]),
+    });
+    await nobody.resolve();
+    record('a 401 after an unreachable start also asks for the reload', (await nobody.verify()) === 'reachable');
 }
 
 /** A session stub for stores and the runtime. */
@@ -901,6 +1007,7 @@ async function testEpoch() {
     const idb = createFakeIndexedDBFactory();
     const a = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([ok(SESSION_A)]) });
     await a.resolve();
+    await a.confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
     record('the page binds its session\'s epoch', a.pageEpoch() === '1' && a.latestEpoch() === '1',
         String(a.pageEpoch()) + '/' + String(a.latestEpoch()));
     const offlineReload = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([offline()]) });
@@ -919,7 +1026,7 @@ async function testEpoch() {
     // A page that started offline binds the recorded scope without content,
     // then learns it from its first confirmed same-scope answer, no reload.
     const pgIdb = createFakeIndexedDBFactory();
-    await scopeApi.createPrksBrowserScope({ indexedDB: pgIdb, fetchImpl: sessionFetch([ok(pg)]) }).resolve();
+    await scopeApi.createPrksBrowserScope({ indexedDB: pgIdb, fetchImpl: sessionFetch([ok(pg)]) }).confirmSession({ trusted: true, signedIn: signInAnswer(pg) });
     const lateStart = scopeApi.createPrksBrowserScope({ indexedDB: pgIdb, fetchImpl: sessionFetch([offline(), ok(pg)]) });
     const lateBound = await lateStart.resolve();
     const lateBefore = lateStart.libraryContent();
@@ -1123,7 +1230,7 @@ async function testSignIn() {
     record('a sign-in posts JSON to /api/login', !!req && req.url === '/api/login' && req.init.method === 'POST'
         && req.init.headers['Content-Type'] === 'application/json'
         && JSON.stringify(JSON.parse(req.init.body)) === JSON.stringify({ login: 'alice', password: 'pw' }));
-    record('a 200 sign-in is ok', done.ok === true);
+    record('a 200 sign-in is ok and carries the answer', done.ok === true && done.body.signed_in === true);
     record('a sign-in binds nothing (the page reloads)', good.current() === null);
 
     const wrong = await scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(),
@@ -1442,6 +1549,13 @@ async function testRemoval() {
         record('the default owners include the tab\'s filters and visited routes',
             result.removed === true && b.session.getItem('prks-folder-library-filter') === null && b.session.getItem('prks.routeStates.v1') === null,
             JSON.stringify(result));
+        global.prksWorkspaceSavedNames = (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] });
+        const ended = await browser();
+        const kept = await scopeApi.prksRemoveScopeStores(KEY_A, env(ended, { owners: undefined, keepDurable: true }));
+        record('the default workspace owner keeps the named workspaces when a session only ended',
+            kept.removed === true && ended.idb.__databases.has('workspaces:' + KEY_A) && ended.local.getItem('workspace:' + KEY_A) === null,
+            JSON.stringify(kept));
+        delete global.prksWorkspaceSavedNames;
         delete global.prksLibraryFilterStoredNames;
         const missing = await scopeApi.prksRemoveScopeStores(KEY_A, env(await browser(), { owners: undefined }));
         record('a page without the filter owner reports it as kept', missing.kept.indexOf('libraryFilters') !== -1, JSON.stringify(missing));
@@ -1546,6 +1660,95 @@ async function testRemoval() {
             error && error.message === 'scope_changed' && posted.length === 0 && held(b, KEY_A).length === 4 && held(b, KEY_B).length === 4,
             error && error.message);
     }
+    const durableOwners = {
+        recovery: Object.assign({ durable: true }, owners.recovery),
+        workspaces: Object.assign({ durableNames: (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] }) }, owners.workspaces),
+    };
+    const signedOut = () => status(401, { error: 'not_authenticated' });
+    const settled = () => new Promise((r) => setTimeout(r, 20));
+    const pdfOf = (b, key) => Array.from(b.caches.held).filter((name) => name.indexOf(key) !== -1);
+    {
+        const b = await browser();
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: durableOwners, keepDurable: true }));
+        record('a removal that keeps unsent work removes the caches and the autosaved layout',
+            result.removed === true && !b.idb.__databases.has('prks-offline-v3:' + KEY_A)
+            && b.local.getItem('workspace:' + KEY_A) === null && pdfOf(b, KEY_A).length === 0, JSON.stringify(result));
+        record('and keeps the operation queue and the recovery drafts',
+            b.idb.__databases.has('prks-local-v2:' + KEY_A) && b.idb.__databases.has('recovery:' + KEY_A)
+            && b.local.getItem('recovery.copy.' + KEY_A + '.p1') === 'text');
+        record('and keeps the named workspaces with the changes left for them',
+            b.idb.__databases.has('workspaces:' + KEY_A) && b.local.getItem('workspace.unsaved:' + KEY_A + ':p1:1') === 'change');
+    }
+    {
+        // Two accounts signed in here; the shared one's session ended without a sign-out.
+        const b = await browser();
+        const removal = { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: durableOwners };
+        const page = (answers, extra) => scopeApi.createPrksBrowserScope(Object.assign(
+            { indexedDB: b.idb, storage: memoryStorage(), fetchImpl: sessionFetch(answers), removal: removal }, extra));
+        await page([ok(SESSION_A)]).confirmSession({ trusted: false, signedIn: signInAnswer(SESSION_A) });
+        await page([ok(SESSION_B)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_B) });
+        await page([signedOut()], { removal: Object.assign({}, removal, { owners: { recovery: durableOwners.recovery, workspaces: null } }) }).resolve();
+        await settled();
+        record('a cleanup that could not remove a layout owner keeps the caches it reached and tries again later',
+            !b.idb.__databases.has('prks-offline-v3:' + KEY_A) && b.idb.__databases.has('workspaces:' + KEY_A));
+        await page([signedOut()]).resolve();
+        await settled();
+        record('a start with nobody signed in removes a shared account\'s caches and autosaved layout',
+            !b.idb.__databases.has('prks-offline-v3:' + KEY_A) && b.local.getItem('workspace:' + KEY_A) === null && pdfOf(b, KEY_A).length === 0);
+        record('it keeps that account\'s unsent work and named workspaces',
+            b.idb.__databases.has('prks-local-v2:' + KEY_A) && b.idb.__databases.has('recovery:' + KEY_A)
+            && b.local.getItem('recovery.copy.' + KEY_A + '.p1') === 'text' && b.idb.__databases.has('workspaces:' + KEY_A));
+        record('it keeps a trusted account\'s data', held(b, KEY_B).length === 4 && pdfOf(b, KEY_B).length === 1);
+        // A tab still open on the ended session writes its layout and cache again after the cleanup.
+        (await openDatabase(b.idb, 'prks-offline-v3:' + KEY_A)).close();
+        b.local.setItem('workspace:' + KEY_A, 'layout');
+        await page([signedOut()]).resolve();
+        await settled();
+        record('the next signed-out start removes what an open tab wrote after a cleanup',
+            !b.idb.__databases.has('prks-offline-v3:' + KEY_A) && b.local.getItem('workspace:' + KEY_A) === null);
+        (await openDatabase(b.idb, 'prks-offline-v3:' + KEY_A)).close();
+        await page([ok(SESSION_A)]).resolve();
+        await settled();
+        record('a start with a live session cleans nothing', b.idb.__databases.has('prks-offline-v3:' + KEY_A));
+    }
+    {
+        // No choice was recorded for the account: the first confirmed start records shared.
+        const b = await browser();
+        const removal = { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: durableOwners };
+        await scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: sessionFetch([ok(SESSION_A)]), removal: removal }).resolve();
+        await scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: sessionFetch([signedOut()]), removal: removal }).resolve();
+        await settled();
+        record('an account with no recorded choice is cleaned at a signed-out start',
+            !b.idb.__databases.has('prks-offline-v3:' + KEY_A) && b.idb.__databases.has('prks-local-v2:' + KEY_A));
+    }
+    {
+        // A sign-in records trust while the cleanup runs: the record stays trusted.
+        const b = await browser();
+        let page = null;
+        const racing = Object.assign({}, durableOwners.workspaces, {
+            settle: () => page([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) }).then(() => 'closed'),
+        });
+        const removal = { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: { recovery: durableOwners.recovery, workspaces: racing } };
+        page = (answers) => scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: sessionFetch(answers), removal: removal });
+        await page([ok(SESSION_A)]).confirmSession({ trusted: false, signedIn: signInAnswer(SESSION_A) });
+        await page([signedOut()]).resolve();
+        await settled();
+        record('a cleanup keeps a trusted choice recorded while it ran',
+            (await page([offline()]).resolve()) !== null);
+    }
+    {
+        const b = await browser();
+        const logout = (url, init) => (url === '/api/logout' ? Promise.resolve(json({ signed_out: true })) : sessionFetch([ok(SESSION_A)])(url, init));
+        const removal = { caches: b.caches, localStorage: b.local, sessionStorage: b.session, owners: owners };
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: logout, removal: removal });
+        await page.confirmSession({ trusted: false, signedIn: signInAnswer(SESSION_A) });
+        await page.resolve();
+        await page.signOut({ removeData: true });
+        (await openDatabase(b.idb, 'prks-offline-v3:' + KEY_A)).close();
+        await scopeApi.createPrksBrowserScope({ indexedDB: b.idb, storage: memoryStorage(), fetchImpl: sessionFetch([signedOut()]), removal: removal }).resolve();
+        await settled();
+        record('a sign-out that removed everything also drops the device record', b.idb.__databases.has('prks-offline-v3:' + KEY_A));
+    }
 }
 
 async function testMirror() {
@@ -1571,6 +1774,50 @@ async function testMirror() {
         const refused = scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch([status(401, { error: 'not_authenticated' })]) });
         await refused.resolve();
         record('a refusal removes the copied key', last(storage) === null);
+    }
+    {
+        // The copy carries the device choice, so a shared device restores nothing before its session read.
+        const copy = scopeApi.prksLastConfirmedScope;
+        const idb = createFakeIndexedDBFactory();
+        const storage = memoryStorage();
+        const pageOf = (answers) => scopeApi.createPrksBrowserScope({ indexedDB: idb, storage: storage, fetchImpl: sessionFetch(answers) });
+        await pageOf([ok(SESSION_A)]).resolve();
+        record('a confirmed session of a shared device copies its key as not trusted', copy(storage).key === KEY_A && copy(storage).trusted === false);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        record('a trusted sign-in copies its choice', copy(storage).trusted === true);
+        await pageOf([ok(SESSION_A)]).resolve();
+        record('a later confirmed start of the same account keeps it', copy(storage).trusted === true);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: false, signedIn: signInAnswer(SESSION_A) });
+        record('a later shared sign-in takes it back', copy(storage).trusted === false);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: false, signedIn: {} });
+        const held = pageOf([ok(SESSION_A)]);
+        await held.resolve();
+        record('a held shared choice takes it back at the next confirmed start', copy(storage).trusted === false);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        await pageOf([offline()]).confirmSession({ trusted: false, signedIn: {} });
+        record('a shared sign-in that names no account takes it back at once', copy(storage).trusted === false);
+        await pageOf([offline()]).confirmSession({ trusted: true, signedIn: {} });
+        record('a trusted sign-in that names no account copies nothing trusted', copy(storage).trusted === false);
+        const denied = { open: () => { throw new Error('denied'); } };
+        await scopeApi.createPrksBrowserScope({ indexedDB: denied, storage: storage, fetchImpl: sessionFetch([ok(SESSION_A)]) })
+            .confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        record('a trusted choice that was not recorded copies nothing trusted', copy(storage).trusted === false);
+        const trustedIdb = createFakeIndexedDBFactory();
+        const trustedStorage = memoryStorage();
+        const trustedPage = (answers) => scopeApi.createPrksBrowserScope({ indexedDB: trustedIdb, storage: trustedStorage, fetchImpl: sessionFetch(answers) });
+        await trustedPage([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        trustedStorage.setItem(scopeApi.PRKS_SCOPE_MIRROR_KEY, JSON.stringify({ key: KEY_A, at: copy(trustedStorage).at }));
+        await trustedPage([offline()]).resolve();
+        record('an offline start of a trusted device copies its choice', copy(trustedStorage).trusted === true);
+        await pageOf([ok(SESSION_A)]).confirmSession({ trusted: true, signedIn: signInAnswer(SESSION_A) });
+        await pageOf([ok(SESSION_B)]).resolve();
+        record('another account starts as not trusted', copy(storage).key !== KEY_A && copy(storage).trusted === false);
+        const owner = Object.assign({}, SESSION_A, { auth_mode: 'loopback-owner' });
+        await pageOf([ok(owner)]).resolve();
+        record('a loopback-owner start copies its key as trusted', copy(storage).key === KEY_A && copy(storage).trusted === true);
+        storage.setItem(scopeApi.PRKS_SCOPE_MIRROR_KEY, JSON.stringify({ key: KEY_A, at: 1, trusted: 'yes' }));
+        record('only a true trust flag counts', copy(storage).trusted === false);
     }
     {
         // The copy follows the record: a record write that fails leaves the copy as it was.
