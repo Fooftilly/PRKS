@@ -3302,7 +3302,9 @@ projects the set, adopts byte-only markup or exports; until it opens, markup
 stays read-only and the page tries again. It MUST NOT open while the old
 viewer holds an unrecorded edit or an unsaved comment. `POST /api/works/:id/pdf` takes a
 rendering only with the document it shows, and refuses another one
-(`ANNOTATION_DOCUMENT_REPLACED`) under the Work and Asset locks.
+(`ANNOTATION_DOCUMENT_REPLACED`) under the Work and Asset locks. The page
+labels belong to the document too: when another document opens, the page drops
+the labels it shows and reads them again.
 
 The viewer cannot draw every annotation kind (a stamp needs its image). Such
 an annotation stays stored and listed, and it does not block the export of the

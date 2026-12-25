@@ -1360,7 +1360,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             if (viewer === old) viewer = null;
         },
         showDocument(next, newPath) {
+            if (runtime.annotationDocumentReplaced) runtime.pageLabels = null;
             prksShowPdfPageLabels(runtime);
+            if (runtime.annotationDocumentReplaced) prksWatchPdfPageLabels(ctx, { id: workId }, runtime);
             prksSyncAnnotationDrawer(ctx);
             if (typeof window.prksPassageSourceChanged === 'function') {
                 window.prksPassageSourceChanged(String(workId), prksPdfAssetId(newPath));

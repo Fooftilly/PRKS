@@ -7912,12 +7912,35 @@ class PdfAnnotationLoadFidelityTests(_BrowserE2E):
         self.assertEqual(stored[0]["flags"], 4 | 32)
 
 
+_SHOWS_PAGE_LABEL = """(pattern) => {
+    const box = document.querySelector('.prks-pdf-toolbar__page-input');
+    return !!box && new RegExp(pattern).test(box.value);
+}"""
+
+
 class PdfViewerReplacementTests(_BrowserE2E):
     """A stored PDF write the page cannot prove is its own export replaces the viewer.
 
     The new viewer shows the stored annotations and takes the next edit to the
     server and into the managed PDF.
     """
+
+    def _number_first_page(self, page, work_id, prefix):
+        return page.evaluate(
+            """async ([workId, prefix]) => {
+                const path = '/api/works/' + encodeURIComponent(workId) + '/page-labels';
+                const held = await (await fetch(path)).json();
+                const res = await prksRequest(path, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        base_revision: held.revision, base_document_version: held.document_version,
+                        ranges: [{ page_index: 0, style: 'decimal', prefix, first_number: 1 }],
+                    }),
+                });
+                return res.status;
+            }""",
+            [work_id, prefix],
+        )
 
     def test_markup_made_after_the_viewer_is_replaced_is_saved(self):
         server, page, collector = self._start_app()
@@ -7973,9 +7996,17 @@ class PdfViewerReplacementTests(_BrowserE2E):
         server, page, collector = self._start_app()
         self.collector = collector
         work_id = server.ids["work_a"]
+        self.assertEqual(self._number_first_page(page, work_id, "OLD-"), 200)
+        wait_for_async(
+            page,
+            """async (id) => (await (await fetch('/api/works/' + encodeURIComponent(id) + '/page-labels')).json())
+                .pdf_current === true""",
+            arg=work_id, message="PRKS did not write the page labels into the stored PDF",
+        )
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
         _wait_pdf_annotation_durable(page)
+        page.wait_for_function(_SHOWS_PAGE_LABEL, arg=r"^OLD-\d+$", timeout=15000)
         _commit_pdf_highlight(page)
         kept = _only_viewer_annotation_id(page)
         _wait_server_annotation(page, work_id, kept)
@@ -8022,6 +8053,7 @@ class PdfViewerReplacementTests(_BrowserE2E):
             timeout=30000,
         )
         _wait_pdf_viewer(page)
+        page.wait_for_function(_SHOWS_PAGE_LABEL, arg=r"^\d+$", timeout=15000)
         _wait_pdf_annotation_ops_drained(page, work_id)
         _wait_pdf_materialized(page, work_id)
         self.assertEqual({a["name"] for a in _managed_pdf_annotations(page, work_id)}, {kept, added})

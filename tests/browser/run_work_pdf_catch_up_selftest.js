@@ -476,6 +476,33 @@ async function aReplacementKeepsACommentThatIsBeingWritten() {
     }
 }
 
+async function aReplacedDocumentReadsItsOwnPageLabels() {
+    const watches = [];
+    window.prksPageLabels = {
+        watch: (work, show) => {
+            const watch = { work, show, stopped: false };
+            watches.push(watch);
+            return () => { watch.stopped = true; };
+        },
+    };
+    try {
+        const world = await open({ files: { [NEW_FILE]: DOCUMENT_B } });
+        watches[0].show(['old i', 'old ii']);
+        replaceElsewhere(world);
+        world.notify({});
+        await wait(1000);
+        const next = world.runtime.viewer;
+        assert.equal(next, world.viewers[1]);
+        assert.equal(next.labels, null, 'the old labels never show on the new document');
+        assert.equal(world.runtime.pageLabels, null);
+        assert.deepEqual(watches.map((watch) => [watch.work, watch.stopped]), [[WORK, true], [WORK, false]]);
+        watches[1].show(['1', '2']);
+        assert.deepEqual(next.labels, ['1', '2']);
+    } finally {
+        delete window.prksPageLabels;
+    }
+}
+
 async function aRenderRefusedForItsDocumentReadsTheSetAgain() {
     const world = await open({ files: { [NEW_FILE]: DOCUMENT_B } });
     world.on.pdf = () => {
@@ -691,6 +718,7 @@ void run('Work PDF catch-up', [
     aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain,
     aReplacementWaitsForAnEditThatIsNotRecorded,
     aReplacementKeepsACommentThatIsBeingWritten,
+    aReplacedDocumentReadsItsOwnPageLabels,
     aRenderRefusedForItsDocumentReadsTheSetAgain,
     aNewFileOfTheSameDocumentKeepsTheViewer,
     markupOfAReplacedDocumentIsNotAdopted,
