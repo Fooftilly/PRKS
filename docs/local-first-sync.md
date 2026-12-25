@@ -2531,7 +2531,8 @@ playlist" can discover it was overtaken.
 Deleting cancels every unsynchronized operation naming the playlist that was
 never attempted -- including a video added TO it, which is work the deletion
 would only undo. A new Work that waits for the creation of an unsent Playlist
-is not cancelled: the creation is sent, then the Work, then the deletion.
+is not cancelled: the creation is sent, then the Work, then the deletion. The
+deletion is held only while such a Work can still be sent.
 
 The client finds the released members the same way as for a rename: the
 cached detail, and every cached Work or membership revision that names the
@@ -2755,7 +2756,9 @@ entity TYPE is registered with the operation rather than inferred.
 
 `POSITION_IN_USE` is unchanged: a Position an Argument still targets is refused,
 because deleting it would leave that Argument aimed at nothing. The deletion is
-a tombstone, so a refusal makes the Position visible again.
+a tombstone, so a refusal makes the Position visible again. A queued Argument
+that targets the Position is sent first, and the deletion is held only while
+such an Argument can still be sent.
 
 ### What a pending change reaches
 

@@ -54,6 +54,8 @@ export interface QueuedOperation {
   status?: string
   sequence?: number
   created_at?: string
+  depends_on?: readonly string[]
+  server_result?: unknown
 }
 
 export function isRevision(value: unknown): value is Revision {
@@ -198,6 +200,25 @@ export function pendingFor<Op extends QueuedOperation>(
       return a.index - b.index
     })
     .map((row) => row.op)
+}
+
+/**
+ * Whether a row can still reach the server: unsent or in flight, with every
+ * prerequisite succeeded or itself still able to send. A deletion that waits
+ * for such rows only is never held by a refused one.
+ */
+export function canStillSend(
+  op: QueuedOperation | null | undefined,
+  byId: ReadonlyMap<string, QueuedOperation>,
+  seen: ReadonlySet<QueuedOperation> = new Set(),
+): boolean {
+  if (!op || (op.status !== 'pending' && op.status !== 'syncing') || seen.has(op)) return false
+  const path = new Set(seen).add(op)
+  return (op.depends_on ?? []).every((id) => {
+    const dep = byId.get(id)
+    if (dep?.status === 'acknowledged' && !dep.server_result) return true
+    return canStillSend(dep, byId, path)
+  })
 }
 
 /** The acknowledged base with every matching pending operation folded over it, oldest first. */

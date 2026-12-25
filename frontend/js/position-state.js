@@ -462,7 +462,20 @@
         reconcile: (data, op) => root.prksOfflineReconcilePositionField(data, op),
     };
 
+    /* An Argument that targets this Position goes first: the deletion would
+     * make the server refuse it. One that can no longer be sent holds nothing. */
+    function positionDeleteReadyToSend(deletion, byId) {
+        for (const other of byId.values()) {
+            if (other.operation !== 'CREATE_ARGUMENT' && other.operation !== 'SET_ARGUMENT_TARGETS') continue;
+            const targets = other.payload && Array.isArray(other.payload.targets) ? other.payload.targets : [];
+            if (targets.some(t => t && t.type === 'position' && t.id === deletion.entity_id) &&
+                reconcileCore.canStillSend(other, byId)) return false;
+        }
+        return true;
+    }
+
     const deleteHandler = {
+        readyToSend: positionDeleteReadyToSend,
         isResult: function (data, op) {
             if (!data || data.position_id !== op.entity_id) return false;
             if (data.code === 'POSITION_IN_USE') return true;

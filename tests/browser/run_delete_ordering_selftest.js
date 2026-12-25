@@ -193,6 +193,66 @@ async function unsentRecordsLeaveNothingStranded() {
     }
 }
 
+/* The waiting change also waits for a creation that another tab is sending.
+ * The deletion must not overtake it, and must not wait for it once that
+ * creation is refused. */
+const TWO_CREATIONS = {
+    "a Playlist and a Folder with a new Work": {
+        handler: globalThis.prksPlaylistDeleteSyncHandler,
+        create: (store) => store.createPlaylist({ title: "Playlist" }),
+        other: (store) => store.createFolder({ title: "Folder" }),
+        waiting: (store, id, other) => createVideo(store, { playlist_id: id, folder_id: other }),
+        remove: (store, id) => store.deletePlaylist(id),
+    },
+    "two Positions with an Argument": {
+        handler: globalThis.prksPositionDeleteSyncHandler,
+        create: (store) => store.createPosition({ name: "Position" }),
+        other: (store) => store.createPosition({ name: "Other" }),
+        waiting: (store, id, other) => store.createArgument({ name: "Argument",
+            targets: [id, other].map((target) => ({ type: "position", id: target, verdict_id: "supports" })) }),
+        remove: (store, id) => store.deletePosition(id),
+    },
+};
+
+async function aDeletionWaitsForAChangeHeldElsewhere() {
+    for (const [what, { handler, create, other, waiting, remove }] of Object.entries(TWO_CREATIONS)) {
+        for (const refused of [false, true]) {
+            const store = createPrksLocalStore({ dbName: "prks-local-v2:test", indexedDB: createFakeIndexedDBFactory(), uuid });
+            const creation = await create(store);
+            const elsewhere = await other(store);
+            const change = await waiting(store, creation.entity_id, elsewhere.entity_id);
+            assert.deepEqual([...change.depends_on].sort(), [creation.op_id, elsewhere.op_id].sort(), what);
+            const deletion = await remove(store, creation.entity_id);
+            await inFlightInAnotherTab(store, elsewhere);
+
+            const sent = [];
+            const accepts = { isResult: () => true, terminal: () => null, reconcile: async () => true };
+            const handlers = Object.fromEntries((await store.listOperations()).map(({ operation }) =>
+                [operation, operation.startsWith("DELETE_") ? Object.assign({}, handler, accepts) : accepts]));
+            const runtime = globalThis.createPrksSyncRuntime({
+                store, handlers, online: () => true,
+                request: async (_url, options) => {
+                    sent.push(JSON.parse(options.body).op_id);
+                    return { ok: true, status: 200, json: async () => ({ code: "ACKNOWLEDGED", server_revision: 1 }) };
+                },
+            });
+            await runtime.wake();
+            assert.deepEqual(sent, [creation.op_id], what + ": the deletion waits for the other tab");
+
+            if (refused) {
+                await store.updateOperationSyncState(elsewhere.op_id, { status: "conflict", server_result: { code: "REFUSED" } });
+                await store.markDependentsFailed(elsewhere.op_id);
+            } else {
+                await store.updateOperationSyncState(elsewhere.op_id, { status: "acknowledged" });
+            }
+            await runtime.wake();
+            runtime.stop();
+            assert.deepEqual(sent, refused ? [creation.op_id, deletion.op_id]
+                : [creation.op_id, change.op_id, deletion.op_id], what + (refused ? " (refused)" : ""));
+        }
+    }
+}
+
 /* Another Concept's parent set loses the deleted parent and stays queued. */
 async function aParentSetOutlivesAnUnsentParent() {
     const store = createPrksLocalStore({ dbName: "prks-local-v2:test", indexedDB: createFakeIndexedDBFactory(), uuid });
@@ -209,6 +269,7 @@ async function aParentSetOutlivesAnUnsentParent() {
 
 async function main() {
     await unsentRecordsLeaveNothingStranded();
+    await aDeletionWaitsForAChangeHeldElsewhere();
     await aParentSetOutlivesAnUnsentParent();
     for (const [operation, family] of Object.entries(FAMILIES)) {
         for (const [kind, change] of Object.entries(Object.assign({}, family.own, family.others))) {
