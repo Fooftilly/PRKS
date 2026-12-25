@@ -532,18 +532,23 @@ async function assertPassageControls(create, host) {
 async function assertControlsFit(host) {
     const before = host.style.width;
     const cut = [];
+    const wrapped = [];
     for (let width = 300; width <= 900; width += 10) {
         host.style.width = width + 'px';
         await sleep(20);
         const reader = host.getBoundingClientRect();
+        const tops = new Set();
         for (const button of host.querySelectorAll('.prks-pdf-toolbar button')) {
             const box = button.getBoundingClientRect();
+            if (box.width) tops.add(Math.round(box.top + box.height / 2));
             if (box.width && (box.left < reader.left || box.right > reader.right)) cut.push(`${button.title} at ${width}px`);
         }
+        if (width > 520 && tops.size > 1) wrapped.push(`${width}px`);
     }
     host.style.width = before;
     await sleep(20);
     assert('every toolbar control is inside the reader', cut.length === 0, cut.join(', '));
+    assert('the toolbar of a Work reader wider than 520px takes one row', wrapped.length === 0, wrapped.join(', '));
 }
 
 /** The controls wrap at a different place at each width, so a menu can open from either end of the reader. */

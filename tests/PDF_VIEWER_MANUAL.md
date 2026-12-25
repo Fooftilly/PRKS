@@ -55,4 +55,4 @@ Each item is a command. Check it off when the behavior matches.
 
 - [ ] On a touch or coarse pointer, selection can start and end. The popup appears. Highlight and Underline work. A second selection works. Pan can be entered and left. `[manual:touch-selection]`
 - [ ] Select a few words. Drag the end handle a few characters further. The selection and the copied text grow by those characters. Drag the start handle back; the selection grows at the start. `[manual:selection-handles]`
-- [ ] Narrow the PDF pane near 640px. Pointer, page, and zoom −/+ stay visible. Highlight, Underline, Undo, and Redo sit behind More tools. Below 520px, zoom −/+ sit in the zoom menu, and Previous and Next page sit behind More tools. The toolbar is not a long horizontal scroller. `[manual:responsive-toolbar]`
+- [ ] Narrow the PDF pane below 750px. Pointer, page, and zoom −/+ stay visible. Highlight, Underline, Undo, and Redo sit behind More tools. Below 520px, zoom −/+ sit in the zoom menu, and Previous and Next page sit behind More tools. The toolbar is not a long horizontal scroller. `[manual:responsive-toolbar]`

@@ -30,7 +30,7 @@ Page labels come from the application through `setPageLabels`. The viewer does n
 
 The application passes the names of the page, zoom, markup and history controls in `toolbarLabels`, from its message catalog (`pdfViewer.*`). `src/toolbar-labels.ts` holds the English names for a host that passes none.
 
-The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px. The toolbar wraps to a second row at any width where its controls do not fit, so every control stays in reach. A pane of 520px or less moves Zoom in and Zoom out into the zoom menu. In Work mode it also moves Previous and Next page into More tools. The other modes have no More tools menu and keep both in the toolbar.
+The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 750px. The toolbar wraps to a second row at any width where its controls do not fit, so every control stays in reach. A pane of 520px or less moves Zoom in and Zoom out into the zoom menu. In Work mode it also moves Previous and Next page into More tools. The other modes have no More tools menu and keep both in the toolbar.
 
 The stage owns scrolling, Ctrl/Cmd+wheel zoom, pinch zoom, pan, word snapping and selection handles. The page area is a camera, not a scroll element: move it with the handle (`goToPage`) or with wheel events on `.prks-pdf-stage-view`, never with `scrollTop`.
 

@@ -309,6 +309,17 @@
     }
 }
 
+@container (max-width: 750px) {
+    .prks-pdf-toolbar__secondary,
+    .prks-pdf-toolbar__sep--secondary {
+        display: none;
+    }
+
+    .prks-pdf-toolbar__more {
+        display: block;
+    }
+}
+
 @container (max-width: 720px) {
     .prks-pdf-toolbar__identity {
         max-width: 10rem;
@@ -345,15 +356,6 @@
 
     .prks-pdf-toolbar__sep {
         margin: 0 1px;
-    }
-
-    .prks-pdf-toolbar__secondary,
-    .prks-pdf-toolbar__sep--secondary {
-        display: none;
-    }
-
-    .prks-pdf-toolbar__more {
-        display: block;
     }
 
     .prks-pdf-toolbar__identity {

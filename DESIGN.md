@@ -728,7 +728,7 @@ Dense tiled reading is the primary stress case. Prefer **composition** over indi
 | Stacked PDF, Work 520px wide or narrower | Contextual Back row, title at its end (and tab strip) | None. |
 | Non-PDF Work | `.page-header--work` title | n/a |
 
-A PDF toolbar with no room for its controls wraps to a second row. Every control stays inside the pane; none is cut off or needs a horizontal scroll. A reader 520px wide or narrower gives its height to the page: Zoom in and Zoom out move into the zoom menu, and in a Work, Previous and Next page move into More tools. Those four keep their menu open for the next press. Each entry of More tools shows its icon and its name. The toolbar then fits one row down to a 340px phone. A toolbar menu that is taller than the reader scrolls.
+A PDF toolbar with no room for its controls wraps to a second row. Every control stays inside the pane; none is cut off or needs a horizontal scroll. In a Work reader 750px wide or narrower, Highlight, Underline, Undo and Redo move into More tools, so the toolbar keeps one row on a phone held sideways. A reader 520px wide or narrower gives its height to the page: Zoom in and Zoom out move into the zoom menu, and in a Work, Previous and Next page move into More tools. Those four keep their menu open for the next press. Each entry of More tools shows its icon and its name. The toolbar then fits one row down to a 340px phone. A toolbar menu that is taller than the reader scrolls.
 
 Do not add a third in-pane title row. Right-panel Details may still show the Title field for editing — that is metadata, not chrome duplication of the tile header.
 
