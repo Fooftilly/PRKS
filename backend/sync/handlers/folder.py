@@ -37,7 +37,7 @@ from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import folders, playlists
 from backend.domain.entity_ids import generate
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 from backend.sync.handlers.work_role import RoleFiling
 
 
@@ -114,9 +114,14 @@ class FolderFiling:
         return self.roles.file(scope, work_id, fields, prepared)
 
 
-CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create)
+_PLACED = frozenset({"PARENT_NOT_FOUND", "PARENT_CYCLE", "TITLE_TAKEN"})
+
+CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create, refusals=_PLACED)
 FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field,
-                              retry_constraints=frozenset({folders.TITLE_KEY}))
+                              retry_constraints=frozenset({folders.TITLE_KEY}),
+                              refusals=STALE | _PLACED)
 WORK_FOLDER_HANDLER = FamilyHandler(rules.validate_work_folder, apply_work_folder,
-                                    isolation=Isolation.SERIALIZABLE)
-DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete)
+                                    isolation=Isolation.SERIALIZABLE,
+                                    refusals=STALE | {"FOLDER_NOT_FOUND"})
+DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete,
+                               refusals=frozenset({"FOLDER_NOT_EMPTY", "FOLDER_HAS_SUBFOLDERS"}))

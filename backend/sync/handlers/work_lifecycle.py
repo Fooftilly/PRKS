@@ -105,7 +105,8 @@ def ledgered_delete(op: dict[str, Any], result: dict[str, Any]) -> dict[str, Any
     return {"code": result["code"], "work_id": result["work_id"], "changed": result["changed"]}
 
 
-CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create, isolation=Isolation.SERIALIZABLE)
+CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create, isolation=Isolation.SERIALIZABLE,
+                               refusals=frozenset({"FOLDER_NOT_FOUND", "PLAYLIST_NOT_FOUND", "PERSON_NOT_FOUND"}))
 DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete, ledger_fn=ledgered_delete)
 
 
@@ -123,4 +124,6 @@ def apply_merge(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
     return 200, {"code": "ACKNOWLEDGED", "changed": True, **merged}
 
 
-MERGE_HANDLER = FamilyHandler(rules.validate_merge, apply_merge, isolation=Isolation.SERIALIZABLE)
+MERGE_HANDLER = FamilyHandler(rules.validate_merge, apply_merge, isolation=Isolation.SERIALIZABLE, refusals=frozenset({
+    "ENTITY_NOT_FOUND", "MERGE_BLOCKED", "MERGE_CHOICE_REQUIRED", "MERGE_LINK_NOTE_TOO_LONG", "MERGE_NOTE_TOO_LONG",
+    "MERGE_PLAN_CHANGED", "MERGE_SAME_WORK"}))

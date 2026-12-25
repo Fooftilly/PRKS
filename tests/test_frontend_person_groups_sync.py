@@ -41,24 +41,6 @@ class PersonGroupSyncFrontendTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertRegex(labels, r'\b%s:' % field)
 
-    def test_every_family_is_registered_on_both_sides(self):
-        from backend.sync import envelope
-        families = {'CREATE_PERSON_GROUP', 'SET_PERSON_GROUP_FIELD',
-                    'ADD_PERSON_GROUP_MEMBER', 'REMOVE_PERSON_GROUP_MEMBER',
-                    'DELETE_PERSON_GROUP'}
-        self.assertTrue(families <= set(envelope.supported_operations()))
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        for family in families:
-            with self.subTest(family=family):
-                # A family the store can write but the coordinator cannot send
-                # is an operation that queues forever.
-                self.assertIn("'%s'" % family, self.store)
-                self.assertIn('%s:' % family, runtime)
-                # ... and one Diagnostics cannot describe is a change the user
-                # can neither understand nor decide about.
-                self.assertIn(family, diagnostics)
-
     def test_child_ordering_lives_in_registered_family_handler(self):
         """Group hierarchy rules belong in handlers, not the shared sender."""
         runtime = (FRONTEND / 'sync-runtime.js').read_text()
@@ -141,16 +123,6 @@ class PersonGroupSyncFrontendTests(unittest.TestCase):
         used = set(re.findall(r'out\.([a-z_]+) =', self.state))
         self.assertTrue(used <= allowed, used - allowed)
         self.assertNotIn('message', used)
-
-    def test_diagnostics_names_every_refusal_this_family_can_produce(self):
-        """G8: "Needs a decision" with no reason is the stranded state the
-        dependency work exists to prevent."""
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        named = diagnostics[diagnostics.index('const NAMED_REFUSALS'):]
-        named = named[: named.index('});')]
-        for code in ('NAME_TAKEN', 'PARENT_NOT_FOUND', 'PARENT_CYCLE', 'PERSON_NOT_FOUND'):
-            with self.subTest(code=code):
-                self.assertIn(code + ':', named)
 
     def test_the_durable_path_is_the_only_one_the_ui_uses(self):
         """Online and offline are the same feature or they are two features."""

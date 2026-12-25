@@ -88,6 +88,40 @@ describe('mountWorkDetail', () => {
     expect(order.indexOf('present')).toBeLessThan(order.indexOf('pdf'))
   })
 
+  it.each([
+    { pane: 'focused', focused: true, painted: ['notes'] },
+    { pane: 'unfocused', focused: false, painted: [] },
+  ])('fills the shared right panel only from the focused pane ($pane)', async ({ focused, painted }) => {
+    const presented: PresentCall[] = []
+    const panels: unknown[] = []
+    const shown: unknown[] = []
+    g.prksInferWorkSourceKind = () => 'none'
+    g.prksTabContextIsFocused = () => focused
+    g.updatePanelContent = (tab: unknown) => {
+      panels.push(tab)
+    }
+    g.prksPresentVueRoute = (_ctx: unknown, _host: unknown, feature: string, fields: PresentCall['fields']) => {
+      presented.push({ feature, fields })
+    }
+    const work = { id: 'w1', title: 'Paper' }
+    await mountWorkDetail(
+      {
+        generation: 1,
+        ui: { rightPanelTab: 'notes' },
+        isCurrent: () => true,
+        setEntity: (type: string, value: unknown) => {
+          shown.push([type, value])
+        },
+      },
+      host(),
+      work,
+      { generation: 1, workId: 'w1' },
+    )
+    presented[0]?.fields.attach?.()
+    expect(panels).toEqual(painted)
+    expect(shown).toEqual([['work', work]])
+  })
+
   it('does not present after the generation moves during the viewer import', async () => {
     let current = true
     const presented: unknown[] = []

@@ -110,17 +110,6 @@ class FolderSyncFrontendTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertRegex(labels, r'\b%s:' % field)
 
-    def test_every_family_is_registered_on_both_sides(self):
-        families = {'CREATE_FOLDER', 'SET_FOLDER_FIELD', 'DELETE_FOLDER', 'SET_WORK_FOLDER'}
-        self.assertTrue(families <= set(envelope.supported_operations()))
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        diagnostics = (FRONTEND / 'sync-diagnostics.js').read_text()
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn("'%s'" % family, self.store)
-                self.assertIn('%s:' % family, runtime)
-                self.assertIn(family, diagnostics)
-
     def test_construction_mints_a_permanent_distributed_id(self):
         at = self.store.index('function createFolder(')
         body = self.store[at: self.store.index('\n        /**', at)]

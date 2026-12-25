@@ -16,7 +16,7 @@ from backend.domain.works import note_rules as rules
 from backend.db.database import Isolation
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.works import notes
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 
 def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: Environment) -> Result:
@@ -26,4 +26,4 @@ def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: E
 
 
 # A first note adds a work_notes row, a peer table of the Work merge (§7.1).
-HANDLER = FamilyHandler(rules.validate, apply, Isolation.SERIALIZABLE)
+HANDLER = FamilyHandler(rules.validate, apply, Isolation.SERIALIZABLE, refusals=STALE)

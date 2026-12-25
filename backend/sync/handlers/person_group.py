@@ -29,7 +29,7 @@ from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.people import groups, queries
 from backend.domain.people.group_rules import GroupRuleError
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 _NAME_KEY = "person_groups_library_id_name_key_key"
 # How often a create finds the id taken but no group of its own Library
@@ -92,9 +92,14 @@ def apply_delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
                  "changed": groups.delete_group(scope, group_id)}
 
 
-CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create)
+_PLACED = frozenset({"PARENT_NOT_FOUND", "PARENT_CYCLE", "NAME_TAKEN"})
+_MEMBER = STALE | {"PERSON_NOT_FOUND"}
+
+CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create, refusals=_PLACED)
 FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field,
-                              retry_constraints=frozenset({_NAME_KEY}))
-ADD_MEMBER_HANDLER = FamilyHandler(rules.validate_member, apply_member, isolation=Isolation.SERIALIZABLE)
-REMOVE_MEMBER_HANDLER = FamilyHandler(rules.validate_member, apply_member)
+                              retry_constraints=frozenset({_NAME_KEY}),
+                              refusals=STALE | _PLACED)
+ADD_MEMBER_HANDLER = FamilyHandler(rules.validate_member, apply_member, isolation=Isolation.SERIALIZABLE,
+                                   refusals=_MEMBER)
+REMOVE_MEMBER_HANDLER = FamilyHandler(rules.validate_member, apply_member, refusals=_MEMBER)
 DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete)
