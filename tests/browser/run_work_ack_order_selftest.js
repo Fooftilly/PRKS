@@ -3,6 +3,7 @@
  * must never replace newer data this browser already read. Covers the cached
  * Work, browse rows and embedded summaries, the revision projections, and
  * the live owners (parked Work source, Work notes subscription). */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

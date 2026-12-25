@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
+require('./lib/virtual_time.js').installVirtualTime();
 const fs = require('fs');
 const path = require('path');
 const { installMiniDocument } = require('./mini_document');

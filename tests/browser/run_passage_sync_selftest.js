@@ -1,6 +1,7 @@
 "use strict";
 /* Passages (#50): the three durable operations, the pending overlay of a
  * Work's Passage list, and what an ACK writes into the cached list. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require("assert/strict");
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

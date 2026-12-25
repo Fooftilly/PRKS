@@ -1,4 +1,5 @@
 "use strict";
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require("assert/strict");
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

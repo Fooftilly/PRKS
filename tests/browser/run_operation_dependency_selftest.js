@@ -7,6 +7,7 @@
  * succeeded), outcome (a prerequisite the server REFUSED must not unlock
  * anything), and retention (a prerequisite stays until its dependents are gone).
  */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },
