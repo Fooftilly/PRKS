@@ -754,12 +754,15 @@
         const turn = (renders.get(section) || 0) + 1;
         renders.set(section, turn);
         const current = () => renders.get(section) === turn && active();
-        section.replaceChildren();
         clearOnRetire();
-        if (scopeRetired()) return;
+        if (scopeRetired()) {
+            section.replaceChildren();
+            return;
+        }
         const operations = (await root.prksSync.store.listOperations())
             .filter(op => op.status !== 'acknowledged');
         if (scopeRetired() || !current()) return;
+        section.replaceChildren();
         // Decisions stay ahead of routine queue traffic, in their original relative order.
         operations.sort((a, b) => Number(b.status === 'conflict') - Number(a.status === 'conflict'));
         for (const op of operations) {

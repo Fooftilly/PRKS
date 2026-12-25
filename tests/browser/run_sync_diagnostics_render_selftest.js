@@ -81,6 +81,12 @@ async function main() {
     const rows = section.children.filter((child) => child && child.dataset && child.dataset.prksRole === 'merged-change');
     check('an older render that ends last adds no second row', rows.length, 1);
 
+    const refresh = global.prksRenderSyncDiagnostics(host);
+    check('the listed changes stay while a refresh reads the queue', section.children.length, 1);
+    reads.pop()([op]);
+    await refresh;
+    check('a refresh lists each change once', section.children.length, 1);
+
     restoredReads = [];
     const restored = { op_id: 'op-r', operation: 'SET_WORK_PRIVATE_NOTE', entity_type: 'work', entity_id: 'W-3', payload: { text: 'old' } };
     const older = global.prksRenderSyncDiagnostics(host);

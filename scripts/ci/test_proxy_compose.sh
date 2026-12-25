@@ -2,10 +2,12 @@
 # PRKS behind the documented Caddy proxy (D4), checked from outside.
 #
 # Runs docker-compose.yml with the Compose override and the Caddyfile that
-# docs/https.md documents, plus its access log directive. Two changes make
+# docs/https.md documents, plus its access log directive. Three changes make
 # them run in CI: Caddy issues the certificate from its own local CA instead
-# of a public one, and the override reads the Caddyfile from a temporary
-# directory. scripts/ci/proxy_check.py then checks headers, redirects,
+# of a public one, the override reads the Caddyfile from a temporary
+# directory, and Caddy publishes its ports on 127.0.0.1 only, because a process
+# of the GitHub runner can hold port 443 of another loopback address.
+# scripts/ci/proxy_check.py then checks headers, redirects,
 # request framing and TLS, and checks the answer Caddy writes while PRKS is
 # stopped. Caddy's log must keep no request path or query string.
 #
@@ -74,10 +76,13 @@ wait_for() {
 [[ "$temp" != *:* ]] || fail "the temporary path holds ':', which a Compose volume cannot carry: $temp"
 export PRKS_PROXY_CADDYFILE="$temp/Caddyfile"
 block proxy-compose | awk '
-  { at = index($0, "./Caddyfile:"); if (at) $0 = substr($0, 1, at - 1) "${PRKS_PROXY_CADDYFILE}:" substr($0, at + 12); print }
+  { at = index($0, "./Caddyfile:"); if (at) $0 = substr($0, 1, at - 1) "${PRKS_PROXY_CADDYFILE}:" substr($0, at + 12) }
+  /^ *- "(80:80|443:443|443:443\/udp)"$/ { sub(/"/, "\"127.0.0.1:") }
+  { print }
 ' > "$temp/proxy.yml"
 grep -qF -e '${PRKS_PROXY_CADDYFILE}:/etc/caddy/Caddyfile:ro' -- "$temp/proxy.yml" \
   || fail "no Compose override with a Caddyfile mount"
+[[ "$(grep -cF -e '- "127.0.0.1:' -- "$temp/proxy.yml")" == 3 ]] || fail "the Compose override does not publish 80, 443 and 443/udp"
 # Caddy's local CA instead of a public certificate; the access log directive in the HTTPS site.
 block proxy-access-log > "$temp/access-log"
 [[ -s "$temp/access-log" ]] || fail "no access log directive"
