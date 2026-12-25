@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import time
 import unittest
 from unittest import mock
 from contextlib import contextmanager
@@ -285,6 +286,13 @@ class SharedLogRotationTests(unittest.TestCase):
         with open(path, encoding="utf-8") as handle:
             return handle.read().split()
 
+    def midnight_passed(self, *handlers, path=None):
+        """The log's last record is from yesterday, and each handler's rollover is due."""
+        yesterday = time.time() - 86400
+        os.utime(path or self.path, (yesterday, yesterday))
+        for handler in handlers:
+            handler.rolloverAt = 0
+
     def dated(self):
         return sorted(name for name in os.listdir(os.path.dirname(self.path))
                       if name not in ("prks-errors.log", "prks-errors.log.rotate.lock"))
@@ -293,8 +301,7 @@ class SharedLogRotationTests(unittest.TestCase):
         first, second = self.handlers
         self.write(first, "a1")
         self.write(second, "b1")
-        for handler in self.handlers:
-            handler.rolloverAt = 0  # midnight passed for both
+        self.midnight_passed(first, second)
         self.write(first, "a2")  # rotates
         self.write(second, "b2")  # finds the day rotated: reopens, rotates nothing
         self.write(first, "a3")
@@ -307,7 +314,7 @@ class SharedLogRotationTests(unittest.TestCase):
         first, second = self.handlers
         self.write(first, "a1")
         self.write(second, "b1")
-        first.rolloverAt = 0
+        self.midnight_passed(first)
         self.write(first, "a2")
         self.write(second, "b2")  # its own rollover is not due, but its file was rotated away
         (dated,) = self.dated()
@@ -315,7 +322,6 @@ class SharedLogRotationTests(unittest.TestCase):
         self.assertEqual(self.read(self.path), ["a2", "b2"])
 
     def test_a_late_writer_archives_the_log_another_started_on_an_earlier_day(self):
-        import time
         from unittest import mock
 
         from backend.runtime import log_config
@@ -346,7 +352,6 @@ class SharedLogRotationTests(unittest.TestCase):
         self.assertEqual(self.read(self.path), ["a9", "b9"])
 
     def test_a_reopen_after_a_failed_one_takes_over_the_day_of_the_log_it_opens(self):
-        import time
         from unittest import mock
 
         from backend.runtime import log_config
@@ -374,9 +379,35 @@ class SharedLogRotationTests(unittest.TestCase):
                          {"prks-errors.log.2025-12-01": ["a1", "b1"], "prks-errors.log.2025-12-03": ["a3"]})
         self.assertEqual(self.read(self.path), ["b4", "a4"])
 
+    def test_the_first_lines_in_an_empty_shared_log_stay_in_the_current_log(self):
+        from unittest import mock
+
+        from backend.runtime import log_config
+
+        def noon(day):
+            return time.mktime((2025, 12, day, 12, 0, 0, 0, 0, -1))
+
+        def write_on(day, handler, message):
+            with mock.patch.object(log_config.time, "time", lambda: noon(day)):
+                self.write(handler, message)
+            os.utime(self.path, (noon(day), noon(day)))
+
+        first, second = self.handlers
+        os.utime(self.path, (noon(1), noon(1)))
+        for handler in self.handlers:
+            handler.rolloverAt = handler.computeRollover(int(noon(1)))
+        write_on(4, first, "a4")
+        write_on(4, second, "b4")
+        self.assertEqual(self.dated(), [])
+        self.assertEqual(self.read(self.path), ["a4", "b4"])
+        write_on(5, second, "b5")
+        write_on(5, first, "a5")
+        self.assertEqual(self.dated(), ["prks-errors.log.2025-12-04"])
+        self.assertEqual(self.read(os.path.join(os.path.dirname(self.path), "prks-errors.log.2025-12-04")), ["a4", "b4"])
+        self.assertEqual(self.read(self.path), ["b5", "a5"])
+
     def test_rotations_due_for_different_days_keep_every_record_and_no_empty_archive(self):
         import threading
-        import time
         from unittest import mock
 
         from backend.runtime import log_config
@@ -391,8 +422,14 @@ class SharedLogRotationTests(unittest.TestCase):
         self.write(first, "a1")
         self.write(second, "b1")
         # A quiet writer is still due for an earlier day than a busy one.
-        first.rolloverAt = int(time.mktime((2026, 11, 20, 0, 0, 0, 0, 0, -1)))  # archives 2026-11-19
-        second.rolloverAt = int(time.mktime((2026, 11, 21, 0, 0, 0, 0, 0, -1)))  # would archive 2026-11-20
+        noon = time.mktime((2026, 11, 19, 12, 0, 0, 0, 0, -1))
+        os.utime(self.path, (noon, noon))
+        first.rolloverAt = second.rolloverAt = 0
+        due = [int(time.mktime((2026, 11, 21, 0, 0, 0, 0, 0, -1)))]  # would archive 2026-11-20
+        compute = second.computeRollover
+        moved = mock.patch.object(second, "computeRollover", lambda moment: due.pop() if due else compute(moment))
+        moved.start()
+        self.addCleanup(moved.stop)
         real_link, real_acquire = os.link, log_config.ExclusiveFileLock.acquire
         other = threading.Thread(target=self.write, args=(second, "b2"))
         waiting, populated = threading.Event(), threading.Event()
@@ -437,7 +474,7 @@ class SharedLogRotationTests(unittest.TestCase):
         first, second = self.handlers
         self.write(first, "a1")
         self.write(second, "b1")
-        first.rolloverAt = 0
+        self.midnight_passed(first)
         self.write(first, "a2")  # rotates: the second now holds the rotated file
         import io
 
@@ -507,7 +544,7 @@ class SharedLogRotationTests(unittest.TestCase):
         handler.setFormatter(logging.Formatter("%(message)s"))
         self.addCleanup(handler.close)
         self.write(handler, "before")
-        handler.rolloverAt = 0
+        self.midnight_passed(handler, path=target)
         self.write(handler, "after")
         self.assertTrue(os.path.islink(link))
         self.assertEqual(self.read(link), ["after"])

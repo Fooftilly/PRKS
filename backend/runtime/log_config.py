@@ -90,8 +90,9 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
     without reopening, so it keeps writing into the rotated file and retries
     on every record. Here a rollover hard-links the file to its dated name,
     which only one process can do for a given day, and every process reopens
-    the log when the name no longer points at the file it holds, and takes
-    over that file's rollover, so each archive holds the day it names.
+    the log when the name no longer points at the file it holds. The last
+    record in the held file decides its day, so each archive holds the day
+    it names.
 
     A configured symlink is resolved once, here: opening, rotating and
     pruning all act on the file it names, so the link itself stays in place.
@@ -143,10 +144,28 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
             # opens the log again.
             self.stream = None
         self.stream = self._open()
-        # The log it holds now is due the midnight after its own last record,
-        # as for a process that starts on it. A date kept from another file
+        # As for a process that starts on it. A date kept from another file
         # would archive this one under the wrong day.
         self.rolloverAt = self.computeRollover(int(os.fstat(self.stream.fileno()).st_mtime))
+
+    def shouldRollover(self, record):
+        """Whether the held file's last record is from an earlier day.
+
+        The kept date alone is not enough: processes that start on one empty
+        log all keep that day, whenever its first record comes.
+        """
+        if not super().shouldRollover(record):
+            return False
+        if self.stream is None:
+            return True
+        try:
+            held = os.fstat(self.stream.fileno())
+        except (OSError, ValueError):
+            return True
+        now = int(time.time())
+        # An empty log has no day to archive.
+        self.rolloverAt = self.computeRollover(int(held.st_mtime) if held.st_size else now)
+        return now >= self.rolloverAt
 
     def doRollover(self):
         current = int(time.time())
