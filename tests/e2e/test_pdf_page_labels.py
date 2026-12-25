@@ -289,6 +289,10 @@ class PdfPageLabelTests(unittest.TestCase):
         page.keyboard.press("Escape")
 
         viewer.get_by_role("button", name="More tools").click()
+        self.assertEqual(
+            viewer.locator(".prks-pdf-toolbar__menu button").all_inner_texts(),
+            ["Previous page", "Next page", "Highlight", "Underline", "Undo", "Redo"],
+        )
         previous = viewer.get_by_role("button", name="Previous page")
         self.assertTrue(previous.is_disabled())
         viewer.get_by_role("button", name="Next page").click()

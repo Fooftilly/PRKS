@@ -1096,6 +1096,11 @@ async function scenarioAddToProjectSavesThroughTheProjectChoice() {
         runtime.passageSource = { asset_id: 'AS-p', document_version: 'doc-1', source_sha256: 'hash-1' };
         runtime.passageCorrection = { passageId: 'PS-old', assetId: 'AS-p' };
         assertEq('the reader names the control', options.passageProjectLabel, 'passages.capture.toProject');
+        assertEq('the reader names the toolbar', options.toolbarLabels.zoomIn, 'pdfViewer.zoomIn');
+        const readerOptions = options;
+        await window.prksMountPdfPreview(pane.node, 'blob:queued', 'Queued');
+        assertEq('a preview names the toolbar', options.toolbarLabels.zoomIn, 'pdfViewer.zoomIn');
+        options = readerOptions;
         const linked = await options.onPassageProjectRequest()({ text: ['the text'], pages: [] });
         assertEq('a linked capture is saved', linked, true);
         assertEq('the capture goes through the Project choice', JSON.stringify(saved.added), JSON.stringify([['the text', '', 'Prisms']]));

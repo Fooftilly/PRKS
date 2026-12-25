@@ -450,6 +450,17 @@ function leftoverZoomScale(root) {
     });
 }
 
+const OTHER_LABELS = {
+    previousPage: 'Page before',
+    nextPage: 'Page after',
+    zoomIn: 'Larger',
+    zoomOut: 'Smaller',
+    highlight: 'Mark',
+    underline: 'Line below',
+    undo: 'Take back',
+    redo: 'Do again',
+};
+
 /** The buttons by which the host saves the selected text. */
 async function assertPassageControls(create, host) {
     const captures = [];
@@ -461,6 +472,7 @@ async function assertPassageControls(create, host) {
         src: LARGE,
         mode: 'work',
         assetBaseUrl: ASSET_BASE,
+        toolbarLabels: OTHER_LABELS,
         passageCaptureLabel: 'Keep these words',
         passageCaptureBusyLabel: 'Reading these words',
         onPassageCaptureRequest: () => (selection) => new Promise((saved) => { captures.push({ selection, saved }); }),
@@ -471,6 +483,16 @@ async function assertPassageControls(create, host) {
     const position = () => host.querySelector('.prks-pdf-toolbar__page-position');
     assert('the page position opens the numbering', position().tagName === 'BUTTON'
         && position().getAttribute('aria-label').startsWith('Page numbering, '), position().outerHTML.slice(0, 200));
+    const named = [];
+    for (const menu of ['Zoom level', 'More tools']) {
+        host.querySelector(`.prks-pdf-toolbar button[title="${menu}"]`).click();
+        await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, menu + ' menu');
+        named.push(...[...host.querySelectorAll('.prks-pdf-toolbar button')].flatMap((b) => [b.title, b.getAttribute('aria-label'), b.textContent.trim()]));
+        host.querySelector(`.prks-pdf-toolbar button[title="${menu}"]`).click();
+    }
+    const missing = Object.values(OTHER_LABELS).filter((name) => named.filter((n) => n === name).length < 3);
+    const english = named.filter((n) => /^(Previous page|Next page|Zoom in|Zoom out|Highlight|Underline|Undo|Redo)$/.test(n));
+    assert('the toolbar shows the names of the host', !missing.length && !english.length, JSON.stringify({ missing, english }));
     await waitFor(() => painted(host), 20000, 'passage paint');
     await selectBand(host, 127);
     await waitFor(() => button('Keep these words') && button('Put in a project'), 4000, 'passage buttons');
@@ -522,6 +544,34 @@ async function assertMenusStayInside(host) {
     }
     host.style.height = '';
     assert('a toolbar menu opens inside a narrow reader', cut.length === 0, cut.join(', '));
+}
+
+/** A phone that turns gives the reader another size under an open menu. */
+async function assertOpenMenuFollowsTheReader(host) {
+    const wrong = [];
+    for (const label of ['Zoom level', 'More tools']) {
+        const button = host.querySelector(`.prks-pdf-toolbar button[title="${label}"]`);
+        host.style.width = '500px';
+        host.style.height = '700px';
+        await sleep(50);
+        button.click();
+        const menu = await waitFor(() => host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu');
+        for (const [width, height] of [[500, 700], [310, 260], [500, 700]]) {
+            host.style.width = width + 'px';
+            host.style.height = height + 'px';
+            await sleep(50);
+            const reader = host.getBoundingClientRect();
+            const box = menu.getBoundingClientRect();
+            const inside = box.left >= reader.left && box.right <= reader.right && box.bottom <= reader.bottom;
+            const scrolls = menu.scrollHeight > menu.clientHeight;
+            if (!inside || scrolls !== (height === 260)) wrong.push(`${label} at ${width}x${height}: inside ${inside}, scrolls ${scrolls}`);
+        }
+        button.click();
+        await waitFor(() => !host.querySelector('.prks-pdf-toolbar__menu'), 2000, label + ' menu closes');
+    }
+    host.style.width = '';
+    host.style.height = '';
+    assert('an open toolbar menu follows the size of the reader', wrong.length === 0, wrong.join(', '));
 }
 
 async function assertFailedOpenLeavesNothing(create, host) {
@@ -748,6 +798,7 @@ try {
         JSON.stringify({ pointerIn, panIn, pagesIn, zoomPctIn, moreIn }),
     );
     await assertMenusStayInside(host);
+    await assertOpenMenuFollowsTheReader(host);
     host.style.width = origHostWidth;
     await sleep(50);
 

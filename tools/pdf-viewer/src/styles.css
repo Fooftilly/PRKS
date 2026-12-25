@@ -277,6 +277,10 @@
     right: 0;
 }
 
+.prks-pdf-toolbar__menu--end button {
+    gap: 8px;
+}
+
 .prks-pdf-toolbar__menu-sep {
     height: 1px;
     margin: 4px 0;
