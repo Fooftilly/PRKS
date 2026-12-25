@@ -11,6 +11,19 @@ import { usePageLabels } from './page-labels-context';
 
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
+/**
+ * Moves a menu that opens past an edge of the reader back inside. The controls
+ * wrap in a narrow reader, so its button can be near either edge.
+ */
+function keepInReader(menu: HTMLDivElement | null) {
+    const bar = menu?.closest('.prks-pdf-toolbar')?.getBoundingClientRect();
+    if (!menu || !bar) return;
+    const box = menu.getBoundingClientRect();
+    const margin = 4;
+    const shift = Math.max(bar.left + margin - box.left, Math.min(0, bar.right - margin - box.right));
+    if (shift) menu.style.translate = `${shift}px`;
+}
+
 function MarkupTools({
     toolId,
     onHighlight,
@@ -252,6 +265,7 @@ function PageField({
             </PagePosition>
             {choices.length ? (
                 <div
+                    ref={keepInReader}
                     className="prks-pdf-toolbar__menu prks-pdf-toolbar__page-menu"
                     role="menu"
                     aria-label={`Pages that match ${draft.trim()}`}
@@ -288,7 +302,7 @@ function PageField({
                 </div>
             ) : null}
             {missing ? (
-                <div id={hintId} className="prks-pdf-toolbar__menu prks-pdf-toolbar__page-menu" role="status">
+                <div ref={keepInReader} id={hintId} className="prks-pdf-toolbar__menu prks-pdf-toolbar__page-menu" role="status">
                     <span className="prks-pdf-toolbar__page-hint">
                         No page has the label “{missing}”. Type # and a number for a PDF page.
                     </span>
@@ -563,7 +577,7 @@ export function Toolbar({
                         <Icon d={ICONS.chevronDown} size={12} />
                     </button>
                     {zoomOpen ? (
-                        <div className="prks-pdf-toolbar__menu" role="menu">
+                        <div ref={keepInReader} className="prks-pdf-toolbar__menu" role="menu">
                             {ZOOM_PRESETS.map((level) => (
                                 <button
                                     key={level}
@@ -640,7 +654,7 @@ export function Toolbar({
                             ⋯
                         </button>
                         {moreOpen ? (
-                            <div className="prks-pdf-toolbar__menu prks-pdf-toolbar__menu--end" role="menu">
+                            <div ref={keepInReader} className="prks-pdf-toolbar__menu prks-pdf-toolbar__menu--end" role="menu">
                                 <MarkupTools toolId={markupId} onHighlight={markup.onHighlight} onUnderline={markup.onUnderline} />
                                 <HistoryTools onUndo={markup.onUndo} onRedo={markup.onRedo} />
                             </div>
