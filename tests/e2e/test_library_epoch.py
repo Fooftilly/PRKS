@@ -486,6 +486,8 @@ class LibraryEpochPdfCacheTests(unittest.TestCase):
         PageCollector(page, self.server.origin)
         page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
         page.wait_for_function("() => !!window.prksBrowserScope")
+        # A new tab reloads once when the account already has a saved layout.
+        page.wait_for_function("() => window.__prksWorkspaceScopeSettled === true")
         page.evaluate("() => navigator.serviceWorker.ready.then(() => true)")
         page.wait_for_function("() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)")
         page.evaluate("() => prksBrowserScope.resolve()")

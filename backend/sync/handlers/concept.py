@@ -29,7 +29,7 @@ from backend.domain.research import concept_rules as rules
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.research import concepts
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 
 def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
@@ -76,8 +76,10 @@ def apply_delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
 
 _KEYS = frozenset({concepts.KEY_INDEX})
 
-CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create)
-FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field)
-IDENTITY_HANDLER = FamilyHandler(rules.validate_identity, apply_identity, retry_constraints=_KEYS)
-PARENTS_HANDLER = FamilyHandler(rules.validate_parents, apply_parents)
-DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete)
+CREATE_HANDLER = FamilyHandler(rules.validate_create, apply_create, refusals=frozenset({"CONCEPT_EXISTS"}))
+FIELD_HANDLER = FamilyHandler(rules.validate_field, apply_field, refusals=STALE)
+IDENTITY_HANDLER = FamilyHandler(rules.validate_identity, apply_identity, retry_constraints=_KEYS,
+                                 refusals=STALE | {"CONCEPT_EXISTS", "ALIAS_CONFLICT"})
+PARENTS_HANDLER = FamilyHandler(rules.validate_parents, apply_parents,
+                                refusals=STALE | {"PARENT_NOT_FOUND", "CONCEPT_CYCLE"})
+DELETE_HANDLER = FamilyHandler(rules.validate_delete, apply_delete, refusals=frozenset({"CONCEPT_IN_USE"}))

@@ -21,4 +21,6 @@ def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: E
                                          op["base_revision"])
 
 
-HANDLER = FamilyHandler(rules.validate, apply)
+HANDLER = FamilyHandler(rules.validate, apply, refusals=frozenset({
+    "ENTITY_NOT_FOUND", "FUTURE_REVISION", "INVALID_SOURCE_STATE", "SOURCE_REVISION_CONFLICT",
+    "UNSUPPORTED_SOURCE_TRANSITION"}))

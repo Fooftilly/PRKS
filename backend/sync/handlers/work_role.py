@@ -24,7 +24,7 @@ from backend.domain.people import role_rules as rules
 from backend.db.database import Isolation
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.people import lifecycle, roles
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 
 def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: Environment) -> Result:
@@ -35,8 +35,10 @@ def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: E
                                       op["base_revision"])
 
 
-HANDLER = FamilyHandler(rules.validate, apply)
-ADD_HANDLER = FamilyHandler(rules.validate, apply, isolation=Isolation.SERIALIZABLE)
+_REFUSALS = STALE | {"PERSON_NOT_FOUND", "ROLE_NOT_PRESENT"}
+
+HANDLER = FamilyHandler(rules.validate, apply, refusals=_REFUSALS)
+ADD_HANDLER = FamilyHandler(rules.validate, apply, isolation=Isolation.SERIALIZABLE, refusals=_REFUSALS)
 
 
 class RoleFiling:

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { canSignOut, onSignInModeLearned, signOutThisBrowser } from '../api/account'
+import { canSignOut, deviceTrust, onSignInModeLearned, signOutThisBrowser } from '../api/account'
+import { openSettingsToSignOut } from '../features/settings/navigation'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import {
   GROUP_LINK,
@@ -104,6 +105,12 @@ async function signOut(): Promise<void> {
   signingOut.value = true
   signOutFailed.value = false
   try {
+    // A shared device removes the account's data on sign-out; Settings shows unsent work first.
+    if ((await deviceTrust()) !== 'trusted') {
+      signingOut.value = false
+      openSettingsToSignOut()
+      return
+    }
     if (!(await signOutThisBrowser())) signingOut.value = false
   } catch {
     signingOut.value = false

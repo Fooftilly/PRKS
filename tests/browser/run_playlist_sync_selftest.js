@@ -30,7 +30,7 @@ globalThis.window = globalThis;
     loadFrontendFunctions("js/components/playlists.js", [
         "prksPlaylistSaveMessage", "prksPlaylistBaseUnavailable",
         "createPlaylist", "updatePlaylist", "prksPinPlaylistEdit", "prksSetWorkPlaylist",
-        "addWorkToPlaylist", "reorderPlaylist", "deletePlaylistCanonical",
+        "addWorkToPlaylist", "reorderPlaylist", "deletePlaylistCanonical", "deletePlaylistFromDetail",
         "prksPlaylistRuntimeOnline", "prksPreparePlaylistOrderBase"
     ]);
 }
@@ -1087,6 +1087,64 @@ async function playlistApiCancellationOrderMembershipAndDeleteContract() {
     delete globalThis.prksSync;
 }
 
+async function onlyPlaylistFieldsAreWritable() {
+    const store = newStore();
+    for (const field of ["id", "item_count", ""]) {
+        await assert.rejects(() => store.savePlaylistFields("PL-1", { [field]: "x" }, { [field]: { value: "", revision: 1 } }),
+            error => error.prksLocalStoreCode === "unknown_field", field);
+    }
+}
+
+/* PRKS answered that it has no such playlist, so the pair of an earlier visit is no base. */
+async function aPlaylistThatIsGoneHasNoBase() {
+    const id = "PL-GONE";
+    await globalThis.prksOfflineCacheEditBase("playlist-edit-base", id, { fields: baseAt({ title: 4 }, { title: "Held" }) });
+    globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "unavailable" });
+    assert.equal((await globalThis.prksAcknowledgedPlaylistBase(id, [])).title.revision, 4, "offline, that pair is the base");
+    globalThis.prksOfflineReadEntity = async () => ({ value: null, source: "server" });
+    assert.equal(await globalThis.prksAcknowledgedPlaylistBase(id, []), null);
+}
+
+async function aVideoNamesItsPlaylistAsSoonAsItIsFiled() {
+    globalThis.prksSync = { store: newStore() };
+    await globalThis.prksSetWorkPlaylistDurably("W-1", "PL-1", { playlist_id: "", revision: 0 }, { title: "Lectures" });
+    assert.equal(globalThis.prksApplyPendingWorkPlaylists([{ id: "W-1", playlist_id: "" }])[0].playlist_id, "PL-1");
+    delete globalThis.prksSync;
+}
+
+/* Delete on the playlist page. Another route may open in the pane while the
+ * question is shown, or while the deletion is stored. */
+async function deleteOnThePageAsksAndThenLeaves() {
+    const cases = [
+        { name: "confirmed", deleted: 1, left: ["#/playlists"] },
+        { name: "refused", answer: false, deleted: 0, left: [] },
+        { name: "another route opened during the question", leaves: "question", deleted: 0, left: [] },
+        { name: "another route opened during the deletion", leaves: "deletion", deleted: 1, left: [] },
+    ];
+    for (const { name, answer = true, leaves, deleted, left } of cases) {
+        const store = newStore();
+        const visited = [];
+        const asked = [];
+        let owns = true;
+        globalThis.prksSync = { store, changed: () => { if (leaves === "deletion") owns = false; } };
+        globalThis.prksTabContextOwnsEntityRoute = (_ctx, generation, kind, id) =>
+            owns && generation === 3 && kind === "playlist" && id === "PL-1";
+        globalThis.prksConfirmDestructive = async (question) => {
+            asked.push(question.message);
+            if (leaves === "question") owns = false;
+            return answer;
+        };
+        globalThis.prksNavigate = (hash) => { visited.push(hash); };
+        const ctx = { tabId: "main", generation: 3, ui: { playlistEditing: true } };
+        await globalThis.deletePlaylistFromDetail(ctx, { id: "PL-1", title: "Lectures", items: [item("W-1"), item("W-2")] });
+        assert.deepEqual(asked, [globalThis.prksI18n.t("playlists.delete.withItems", { title: "Lectures", count: 2 })], name);
+        assert.equal((await rowsFor(store, "DELETE_PLAYLIST")).length, deleted, name);
+        assert.deepEqual(visited, left, name);
+        assert.equal(ctx.ui.playlistEditing, !left.length, name);
+    }
+    for (const key of ["prksSync", "prksTabContextOwnsEntityRoute", "prksConfirmDestructive", "prksNavigate"]) delete globalThis[key];
+}
+
 async function main() {
     await aPlaylistIsAValidDestinationImmediately();
     await anEmptyTitleBecomesThePlaceholder();
@@ -1108,6 +1166,10 @@ async function main() {
     await theOrderBaseIsOnePair();
     await anOnlineOpenKeepsTheOrderPair();
     await playlistApiCancellationOrderMembershipAndDeleteContract();
+    await onlyPlaylistFieldsAreWritable();
+    await aPlaylistThatIsGoneHasNoBase();
+    await aVideoNamesItsPlaylistAsSoonAsItIsFiled();
+    await deleteOnThePageAsksAndThenLeaves();
     console.log("All " + checks + " playlist checks passed");
 }
 

@@ -1889,6 +1889,55 @@ async function embeddedReconciliation() {
     assert.equal(await cache.getEntity('person', 'P1'), null, 'and nothing is fabricated');
 }
 
+/* The ACK carries a page as text. Every cached copy holds an integer. */
+async function anAcknowledgedPageStaysAnInteger() {
+    const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+    const row = () => ({ id: 'W-P', title: 'Paper', thumb_page: 1 });
+    await cache.putEntity('work', 'W-P', row());
+    await cache.putEntity('work-metadata-state', 'W-P', { work_id: 'W-P', fields: base() });
+    await cache.putEntity('folder', 'F1', { id: 'F1', works: [row()] });
+    await cache.putList('recent:index', [row()], '');
+    const offline = createPrksOfflineRuntime({ store: cache, window: null,
+        prksRequest: async () => { throw new Error('no reads in this scenario'); } });
+    assert.equal(await offline.reconcileWorkField({ code: 'ACKNOWLEDGED', work_id: 'W-P', field: 'thumb_page',
+        value: '3', server_revision: 1, changed: true }, opNow()), true);
+    assert.equal((await cache.getEntity('work', 'W-P')).value.thumb_page, 3);
+    assert.equal((await cache.getEntity('folder', 'F1')).value.works[0].thumb_page, 3);
+    assert.equal((await cache.getList('recent:index')).value[0].thumb_page, 3);
+    assert.equal((await cache.getEntity('work-metadata-state', 'W-P')).value.fields.thumb_page.value, '3');
+}
+
+/* The rows every page renders: links first, then the fields, then names. */
+async function pageRowsCarryEveryPendingEdit() {
+    const { loadFrontendFunctions } = require('./lib/top_level_function.js');
+    require('../../frontend/js/work-role-state.js');
+    loadFrontendFunctions('js/app.js', ['prksEffectiveWorkRows', 'prksEffectiveWorkRowPersonNames', 'prksEffectiveWorkSummaryRows',
+        'prksEffectiveBrowseRows', 'prksEffectiveSearchResults', 'prksHydratePendingWorkMetadata']);
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    globalThis.prksSync = { store };
+    const row = { id: 'W-1', title: 'Old title', year: '1990', linked_people: [] };
+    await store.saveWorkMetadataFields('W-1', { title: 'New title', year: '2001' },
+        resolved(base({ title: { value: 'Old title', revision: 1 }, year: { value: '1990', revision: 1 } })));
+    await store.saveWorkPersonRole('W-1',
+        { person_id: 'P-1', role_type: 'Author', state: '' }, { state: null, revision: 0 },
+        { person: { canonical_name: 'Ada Lovelace' } });
+    globalThis.fetchSearch = async (query, tag, options) => {
+        assert.deepEqual([query, tag, options], ['old', '', { mode: 'all', signal: null }]);
+        return [row];
+    };
+    const found = await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => false);
+    assert.deepEqual([found[0].title, found[0].year], ['New title', '2001'],
+        'a search result shows the edit that the server does not have yet');
+    assert.deepEqual(await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => true), []);
+    for (const rows of [globalThis.prksEffectiveWorkSummaryRows([row]), globalThis.prksEffectiveBrowseRows([row], 'works-browse')]) {
+        assert.deepEqual([rows[0].title, rows[0].year], ['New title', '2001']);
+        assert.equal(rows[0].linked_authors, 'Ada Lovelace');
+    }
+    assert.equal(row.title, 'Old title');
+    delete globalThis.prksSync;
+    delete globalThis.fetchSearch;
+}
+
 /* An acknowledgement cannot retire while a cached representation of it is
  * unreadable: the durable operation stays, and the next attempt reconciles. */
 async function unreadableSummariesBlockRetirement() {
@@ -2834,6 +2883,8 @@ async function main() {
     everyEffectiveHelperIsTyped();
     metadataStateWireValidation();
     await embeddedReconciliation();
+    await anAcknowledgedPageStaysAnInteger();
+    await pageRowsCarryEveryPendingEdit();
     await unreadableSummariesBlockRetirement();
     await staleEmbeddedRead();
     await graphReferenceReconciliation();
