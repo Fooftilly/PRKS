@@ -2,16 +2,16 @@
 
 /**
  * One open Work PDF for Node selftests: the shipped PDF modules together over
- * a stub viewer and a stub server. The clock is a stub: `wait(ms)` moves it.
+ * a stub viewer and a stub server. The clock is virtual: `wait(ms)` costs no time.
  */
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const strict = require('assert/strict');
-const { mock } = require('node:test');
+const { installVirtualTime } = require('./virtual_time.js');
 
-mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+installVirtualTime();
 
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); }, {
@@ -117,10 +117,7 @@ async function settle() {
 }
 
 async function wait(ms) {
-    for (let left = ms; left > 0; left -= 25) {
-        mock.timers.tick(Math.min(25, left));
-        await new Promise((resolve) => setImmediate(resolve));
-    }
+    await new Promise((resolve) => setTimeout(resolve, ms));
     await settle();
 }
 
