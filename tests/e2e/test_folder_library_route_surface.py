@@ -66,15 +66,21 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
             }"""
         )
 
+        refresh = """() => {
+            const ctx = prksGetMainTabContext();
+            return prksRenderTabRoute(ctx, '#/folders', {
+                leaveApproved: true,
+                internalRefresh: true,
+            });
+        }"""
         page.evaluate(
             """() => {
-                const ctx = prksGetMainTabContext();
-                return prksRenderTabRoute(ctx, '#/folders', {
-                    leaveApproved: true,
-                    internalRefresh: true,
-                });
+                const play = window.prksPlayPageEnterAnimation;
+                window.__pageEnters = 0;
+                window.prksPlayPageEnterAnimation = (root) => { window.__pageEnters += 1; play(root); };
             }"""
         )
+        page.evaluate(refresh)
         page.wait_for_function(
             """() => {
                 const tile = document.querySelector('.prks-tile--main');
@@ -93,6 +99,16 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
         self.assertEqual(
             page.locator("#prks-folder-library-search").input_value(),
             "zzz-nonexistent-folder-query",
+        )
+        self.assertEqual(page.evaluate("() => window.__pageEnters"), 0, "a refresh in place does not animate")
+
+        self.assertTrue(page.evaluate("() => !!window.__prksFolderDashboardState"))
+        page.evaluate("() => { window.prksEffectiveFolderRows = () => Promise.reject(new Error('read failed')); }")
+        page.evaluate(refresh)
+        page.locator(".prks-tile--main [data-prks-folder-library-view]").wait_for(state="detached")
+        self.assertFalse(
+            page.evaluate("() => !!window.__prksFolderDashboardState"),
+            "the error page that replaces the library also unmounts it",
         )
 
     def test_recently_added_preview_released_when_switching_to_folders_tab(self):

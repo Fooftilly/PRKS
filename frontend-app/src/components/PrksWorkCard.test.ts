@@ -102,6 +102,7 @@ describe('PrksWorkCard', () => {
     expect(wrapper.get('.work-card__thumb').attributes('data-prks-thumb-preview-kind')).toBe('pdf')
     expect(wrapper.get('.work-card__thumb').attributes('data-prks-thumb-page')).toBe('1')
     expect(wrapper.get('img').attributes('data-prks-thumb-lazy')).toBe('1')
+    expect(wrapper.get('img').attributes('alt')).toBe('')
     expect(wrapper.html()).not.toContain('data-prks-thumb-preview-src')
     expect(wrapper.html()).not.toContain('data-prks-thumb-src=')
   })

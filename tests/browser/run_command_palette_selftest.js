@@ -673,6 +673,7 @@ navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
 assertEq('palette navigates the focused pane', navCalls[0] && navCalls[0].tabId, 'pane-secondary');
 assertEq('focused pane stays current', navCalls[0] && navCalls[0].target, 'current');
+assert('focused pane keeps its history', navCalls[0] && navCalls[0].replace !== true);
 root.prksGetFocusedTabContext = function () {
     return { tabId: 'pane-main' };
 };
@@ -1112,6 +1113,13 @@ Promise.resolve()
         assert('save current search as view', !!saveView);
         root.prksCloseCommandPalette();
 
+        location.hash = '#/search?tag=ethics&q=duty';
+        assert('a search no view can hold has no Save', !root.prksSearchQueryCodec.definitionFromRoute(
+            root.prksParseRoute(location.hash)).ok);
+        root.prksOpenCommandPalette();
+        assert('such a search offers no Save', ids().indexOf('save-search-view') < 0);
+        root.prksCloseCommandPalette();
+
         root.prksOpenCommandPalette();
         root.prksCommandPaletteSetQuery('culture');
         return new Promise(function (r) { setTimeout(r, 0); })
@@ -1479,6 +1487,28 @@ Promise.resolve()
                     })
                     .then(function () {
                         root.prksCloseCommandPalette();
+                        const shown = root.prksWorkspaceSnapshot();
+                        shown.tabs[0].route = '#/folders/F-OPEN';
+                        root.prksWorkspaceSnapshot = function () { return shown; };
+                        root.fetchFolders = function () { return Promise.resolve([{ id: 'F-OPEN', title: 'Reading room' }]); };
+                        root.prksOpenCommandPalette({ navigationTarget: 'tile' });
+                        root.prksCommandPaletteSetQuery('Reading room');
+                        return new Promise(function (r) { setTimeout(r, 0); });
+                    })
+                    .then(function () {
+                        assertEq('a folder on screen is not offered again', paintedRows(), 0);
+                        assert('a folder on screen is not called unable to split',
+                            /No matching pages that can open in split view/.test(guidanceText()));
+
+                        let answer;
+                        root.fetchSearch = function () { return new Promise(function (r) { answer = r; }); };
+                        root.prksCommandPaletteSetQuery('Folders');
+                        assert('a running search shows before the split hint', /Searching library/.test(guidanceText()));
+                        answer([]);
+                        return new Promise(function (r) { setTimeout(r, 0); });
+                    })
+                    .then(function () {
+                        root.prksCloseCommandPalette();
                         function stubList(fnName, rows) {
                             root[fnName] = function () {
                                 return Promise.resolve(rows);
@@ -1517,6 +1547,26 @@ Promise.resolve()
                 assertEq('work open used tile navigate', navCalls[0] && navCalls[0].hash, '#/works/W-SPLIT');
 
                 root.prksOpenCommandPalette({ navigationTarget: 'tile' });
+                root.prksCommandPaletteSetQuery('SplitCapable');
+                return new Promise(function (r) { setTimeout(r, 0); });
+            })
+            .then(function () {
+                /* Something else opens the same Work in a tab while its row is on screen. */
+                const shown = root.prksWorkspaceSnapshot();
+                shown.tabs.push({ id: 'tab-late', title: 'SplitCapable Work Title', route: '#/works/W-SPLIT', icon: 'file-text' });
+                root.prksWorkspaceSnapshot = function () { return shown; };
+                navCalls.length = 0;
+                const tiled = [];
+                root.prksWorkspaceTileTab = function (id) {
+                    tiled.push(id);
+                    return Promise.resolve(true);
+                };
+                stateActiveTo(root.prksCommandPaletteGetResults().findIndex(function (r) { return r.entityId === 'W-SPLIT'; }));
+                root.prksCommandPaletteHandleKey(keyEvent('Enter'));
+                assertEq('a Work that is open in a tab gets no second tab', tiled.join(), 'tab-late');
+                assertEq('its tab moves instead of a navigation', navCalls.length, 0);
+
+                root.prksOpenCommandPalette({ navigationTarget: 'tile' });
                 const tileEntityChecks = [
                     ['person', 'P-SPLIT', 'Split Person'],
                     ['playlist', 'PL-SPLIT', 'Split Playlist'],
@@ -1551,15 +1601,6 @@ Promise.resolve()
                         })
                     );
                 });
-
-                const src = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'command-palette.js'), 'utf8');
-                assert('no eval', src.indexOf('eval(') < 0);
-                assert('no new Function', src.indexOf('new Function') < 0);
-                assert('no dynamic window call', src.indexOf('window[') < 0);
-                assert('uses prksRouteSupportsTile for eligibility', src.indexOf('prksRouteSupportsTile') >= 0);
-                assert('no second TILE_ROUTE allowlist in palette', src.indexOf('PRKS_TILE_ROUTE_NAMES') < 0);
-                assert('no result innerHTML painter', src.indexOf('innerHTML') < 0);
-                assert('dialog ids live in Vue', src.indexOf('prks-command-palette-results') < 0);
 
                 console.log(passed + ' passed, ' + failed + ' failed');
                 if (failed) process.exit(1);

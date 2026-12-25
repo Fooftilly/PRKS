@@ -179,6 +179,7 @@
             let preview = document.getElementById('prks-work-thumb-preview');
             let img = preview && preview.querySelector('.work-card-preview__img');
             assert('first show creates preview', !!(preview && !preview.hidden));
+            assertEq('a screen reader skips the preview', preview && preview.getAttribute('aria-hidden'), 'true');
             assert(
                 'first show assigns img src',
                 !!(img && img.src && String(img.src).indexOf('/thumbnail?page=1') !== -1)
