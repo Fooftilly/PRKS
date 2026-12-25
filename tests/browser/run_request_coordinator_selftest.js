@@ -1617,6 +1617,7 @@ async function testSettingsReadRetry() {
     const settings = { bibtex_export_fields: { doi: false } };
     const answers = [500, 500, 200]; // the first is the load-time prefetch
     const reads = [];
+    let held = null; // the answers a test delivers itself, in its own order
     const sandbox = {
         window: null,
         globalThis: null,
@@ -1634,7 +1635,8 @@ async function testSettingsReadRetry() {
         prksRequest: function (url) {
             reads.push(url);
             const status = answers.length ? answers.shift() : 200;
-            return Promise.resolve(jsonResponse(settings, status));
+            const answer = jsonResponse(Object.assign({}, settings), status);
+            return held ? new Promise(function (resolve) { held.push(function () { resolve(answer); }); }) : Promise.resolve(answer);
         },
         prksIsAbortError: function () { return false; },
     };
@@ -1657,6 +1659,26 @@ async function testSettingsReadRetry() {
     let refused = false;
     try { await sandbox.prksRefreshCitationStyle(); } catch (_) { refused = true; }
     record('a refused refresh rejects and keeps the last style', refused && sandbox.__prksCitationStyle === 'ieee');
+
+    held = [];
+    const older = sandbox.prksRefreshCitationStyle();
+    settings.citation_style = 'apa';
+    const saved = sandbox.prksPatchAppSettings({ citation_style: 'apa' });
+    held[1]();
+    await saved;
+    held[0]();
+    await older;
+    record('a refresh that started before a save never undoes it', sandbox.__prksCitationStyle === 'apa',
+        sandbox.__prksCitationStyle);
+    held = [];
+    const first = sandbox.prksRefreshCitationStyle();
+    settings.citation_style = 'ieee';
+    const second = sandbox.prksRefreshCitationStyle();
+    held[0]();
+    await first;
+    held[1]();
+    await second;
+    record('the later of two refreshes is kept', sandbox.__prksCitationStyle === 'ieee', sandbox.__prksCitationStyle);
 }
 
 async function testLibraryEpoch() {

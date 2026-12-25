@@ -558,8 +558,17 @@ function prksSetBibtexExportFieldsCache(obj) {
     window.__prksBibtexExportFields = obj && typeof obj === 'object' ? { ...obj } : {};
 }
 
-/** The Library's default citation style id from GET/PATCH /api/settings (read by the Vue citation formatter). */
-function prksSetCitationStyleCache(style) {
+let __prksCitationStyleClock = 0;
+let __prksCitationStyleAt = 0;
+
+/**
+ * The Library's default citation style id from GET/PATCH /api/settings (read by the Vue citation formatter).
+ * A read passes the clock value it started at: it never replaces a style set since.
+ */
+function prksSetCitationStyleCache(style, started) {
+    const at = started || ++__prksCitationStyleClock;
+    if (at < __prksCitationStyleAt) return;
+    __prksCitationStyleAt = at;
     const next = typeof style === 'string' ? style : '';
     if (window.__prksCitationStyle === next) return;
     window.__prksCitationStyle = next;
@@ -607,10 +616,11 @@ function prksLoadAppSettings() {
 
 /** Reads the Library's default citation style again. Rejects when the settings cannot be read. */
 async function prksRefreshCitationStyle() {
+    const started = ++__prksCitationStyleClock;
     const res = await prksRequest('/api/settings');
     if (!res.ok) throw new Error('settings read failed');
     const data = await res.json();
-    if (data && typeof data.citation_style === 'string') prksSetCitationStyleCache(data.citation_style);
+    if (data && typeof data.citation_style === 'string') prksSetCitationStyleCache(data.citation_style, started);
 }
 
 async function prksPatchAppSettings(partial) {

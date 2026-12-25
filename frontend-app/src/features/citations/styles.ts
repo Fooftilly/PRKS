@@ -83,9 +83,14 @@ export function loadImportedStyles(force = false): Promise<void> {
   return load
 }
 
-/** Read the imported styles and the Library's default style again, after another session changed them. */
+/**
+ * Read the Library's default style and the imported styles again, after
+ * another session changed them. The default comes first: a list without the
+ * cached default would cite in the fallback style before the new one is known.
+ */
 export async function refreshCitationStyles(): Promise<void> {
-  await Promise.all([loadImportedStyles(true), window.prksRefreshCitationStyle?.()])
+  await window.prksRefreshCitationStyle?.()
+  await loadImportedStyles(true)
 }
 
 /** Tests start from no imported styles. */

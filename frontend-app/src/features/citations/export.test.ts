@@ -98,6 +98,20 @@ describe('exportCitations', () => {
       expect(citationsBridge().libraryStyleLabel()).toContain(label)
     })
 
+    it('copies nothing until the Library default can be read again', async () => {
+      await loadImportedStyles()
+      deleted = true
+      const refresh = vi.fn().mockRejectedValueOnce(new Error('settings read failed')).mockImplementation(async () => {
+        ;(globalThis as { __prksCitationStyle?: string }).__prksCitationStyle = 'modern-language-association'
+      })
+      window.prksRefreshCitationStyle = refresh
+      await expect(exportCitations(['W-1'], 'formatted')).rejects.toThrow()
+      expect(copied).toEqual([])
+      await expect(exportCitations(['W-1'], 'formatted')).resolves.toEqual({ cited: 1, missing: 0 })
+      expect(refresh).toHaveBeenCalledTimes(2)
+      expect(copied).toEqual(['Byron, Ada. A Book. 1999.'])
+    })
+
     it('reports a refused read and other failures, and copies nothing', async () => {
       await expect(exportCitations(['W-1'], 'formatted')).rejects.toMatchObject({ status: 404 })
       deleted = true
