@@ -7,6 +7,7 @@
  * family's discard for an activity event. Either way its dependents can never
  * succeed, including after a crash between the settle and the dependent walk.
  */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

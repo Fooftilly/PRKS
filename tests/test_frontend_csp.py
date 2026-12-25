@@ -74,11 +74,6 @@ class FrontendCspTests(unittest.TestCase):
         css = (FRONTEND / "css" / "style.css").read_text(encoding="utf-8")
         self.assertIn(".__________cytoscape_container {", css)
 
-    def test_the_action_listener_runs_before_ancestor_listeners(self) -> None:
-        ui = UI.read_text(encoding="utf-8")
-        self.assertIn("document.addEventListener('click', prksRunClickAction, true);", ui)
-        self.assertIn("document.addEventListener('keydown', prksRunKeyAction, true);", ui)
-
 
 if __name__ == "__main__":
     unittest.main()

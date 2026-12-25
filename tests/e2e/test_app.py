@@ -7,7 +7,7 @@ import json
 import re
 import time
 import unittest
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from urllib.parse import unquote, urlparse
 
 from tests.e2e.fixtures import (
@@ -4176,6 +4176,22 @@ class WorkDetailsPolishTests(_BrowserE2E):
         self.assertEqual(page.locator("#meta-title").input_value(), "Unsaved Work Title")
         self.assertEqual(page.locator("#meta-status").input_value(), "In Progress")
         self.assertEqual(page.locator("#meta-doc-type").input_value(), "book")
+
+        # The page of the same Work refreshes; the second refresh starts before the first one has read it.
+        page.evaluate(
+            """async () => {
+                document.getElementById('meta-title').dataset.e2eOld = '1';
+                const ctx = prksGetMainTabContext();
+                const refresh = () => prksRenderTabRoute(ctx, ctx.route.canonicalHash,
+                    { leaveApproved: true, internalRefresh: true });
+                await Promise.all([refresh(), refresh()]);
+            }"""
+        )
+        page.wait_for_function("() => { const el = document.getElementById('meta-title');"
+                               " return !!el && !el.dataset.e2eOld; }")
+        self.assertEqual(page.locator("#meta-title").input_value(), "Unsaved Work Title")
+        self.assertEqual(page.locator("#meta-status").input_value(), "In Progress")
+        self.assertEqual(page.locator("#meta-doc-type").input_value(), "book")
         page.locator('#panel-content .prks-segmented__btn[data-value="Completed"]').click()
         self.assertEqual(page.locator("#meta-status").input_value(), "Completed")
         page.locator("#meta-doc-type-trigger").click()
@@ -5033,6 +5049,9 @@ class PeopleSearchEmptyRoleTests(_BrowserE2E):
         self.assertEqual(page.locator("#prks-people-library-search-clear").count(), 0)
         self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-people-library-filter')"), "E2E")
 
+        page.evaluate("() => window.prksNavigate('#/people/role/Mentioned')")
+        page.get_by_text("Unknown role filter.").wait_for()
+
 
 class PersonGroupPolishTests(_BrowserE2E):
     def test_mobile_group_edit_uncovers_fields_and_allows_parent_reset(self):
@@ -5465,6 +5484,11 @@ class ResearchGraphChromeTests(_BrowserE2E):
         filters_panel = page.locator('[data-prks-role="graph-filters-panel"]')
         legend_panel = page.locator('[data-prks-role="graph-legend-panel"]')
 
+        for button, panel in ((filters_btn, filters_panel), (legend_btn, legend_panel)):
+            self.assertTrue(panel.get_attribute("id"))
+            self.assertEqual(button.get_attribute("aria-controls"), panel.get_attribute("id"))
+        self.assertEqual(page.locator('[data-prks-role="graph-find"]').evaluate("el => el.labels.length"), 1)
+
         self.assertFalse(filters_panel.is_visible())
         self.assertFalse(legend_panel.is_visible())
 
@@ -5829,9 +5853,11 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.wait_for_function("() => window.prksWorkspaceSnapshot().mode === 'tiled'")
         page.evaluate("(id) => window.prksWorkspaceFocusTab(id)", arg=graph_id)
         page.wait_for_function("(id) => window.prksWorkspaceSnapshot().focusedTabId === id", arg=graph_id)
+        page.locator("#app-container.app-container--hide-right-panel").wait_for()
 
         page.evaluate("(nid) => { window.selectGraphNode(nid, { center: false }); }", arg=node_id)
         page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#app-container:not(.app-container--hide-right-panel)").wait_for()
 
         page.locator("#prks-mobile-details-btn").click()
         page.wait_for_function("() => document.body.classList.contains('prks-right-panel-open')")
@@ -5849,6 +5875,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
 
         page.locator("[data-graph-clear-selection]").click()
         self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), "")
+        page.locator("#app-container.app-container--hide-right-panel").wait_for()
 
 
 class RightPanelNavigationOwnershipTests(_BrowserE2E):
@@ -6243,6 +6270,8 @@ class ResearchPickerTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
         page.wait_for_selector(".editor-toolbar button.prks-insert-concept")
+        _wait_pdf_viewer(page)
+        page.evaluate("() => { window.__prksViewerBeforeInsert = (%s).viewer; }" % _FOCUSED_PDF)
         page.evaluate(
             """() => {
                 localStorage.setItem('prks-theme', 'dark');
@@ -6250,7 +6279,7 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.locator(".editor-toolbar button.prks-insert-concept").click()
-        page.wait_for_selector("#prks-research-picker .prks-dialog")
+        page.wait_for_selector("#prks-research-picker[aria-modal='true'] .prks-dialog")
         q = page.locator("#prks-research-picker input.prks-input")
         self.assertTrue(q.count() >= 1)
         bg = page.evaluate(
@@ -6307,6 +6336,13 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.locator(".editor-toolbar button.prks-insert-argument").click()
+        page.locator("#prks-research-picker input.prks-input").fill("E2E Picker Argument")
+        page.locator("#prks-research-picker input.prks-input").press("Enter")
+        page.wait_for_function(
+            "() => { const ed = %s; return ed.value().split('|E2E Picker Argument]]').length === 3; }"
+            % _FOCUSED_WORK_NOTES
+        )
+        page.locator(".editor-toolbar button.prks-insert-argument").click()
         page.wait_for_selector("#prks-research-picker")
         page.locator("#prks-research-picker input.prks-input").fill("E2E Search Created Stance")
         self.assertGreaterEqual(page.locator("#prks-research-picker [data-create='stance']").count(), 1)
@@ -6322,6 +6358,19 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.keyboard.press("Escape")
+        wait_for_async(
+            page,
+            """async (id) => {
+                const work = await (await prksRequest('/api/works/' + encodeURIComponent(id))).json();
+                return work.text_content.includes('E2E Search Created Stance') && work.text_content === (%s).value();
+            }""" % _FOCUSED_WORK_NOTES,
+            arg=server.ids["work_a"],
+            message="The server never got the final note",
+        )
+        self.assertTrue(
+            page.evaluate("() => (%s).viewer === window.__prksViewerBeforeInsert" % _FOCUSED_PDF),
+            "inserting markup and saving the note keep the open PDF",
+        )
 
 
 def _wait_pdf_annotation_gates_idle(page, timeout=20000):
@@ -7258,6 +7307,27 @@ _ANNOTATION_POPUP_STATE_JS = """() => {
                        mode: pdf.mode },
         popups: shown('pdf-annotation-popup'),
         anchors: shown('pdf-annotation-anchor'),
+    };
+}"""
+
+
+_READER_LAYOUT_JS = """() => {
+    const box = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const r = element.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
+    };
+    return {
+        placement: document.querySelector('.work-pdf-pane').dataset.prksAnnotationDrawer,
+        pane: box('.work-pdf-pane'),
+        viewer: box('.work-pdf-pane [data-prks-role="pdf-viewer"]'),
+        list: box('[data-prks-role="pdf-annotation-drawer"]'),
+        popup: box('[data-prks-role="pdf-annotation-popup"]'),
+        listInFront: (() => {
+            const { left, right, top } = box('[data-prks-role="pdf-annotation-drawer"]');
+            return !!document.elementFromPoint((left + right) / 2, top + 12).closest('[data-prks-role="pdf-annotation-drawer"]');
+        })(),
     };
 }"""
 
@@ -8743,6 +8813,59 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         # A later session edits the same annotation again.
         self._edit_comment_repeatedly(page, server, work_id, ann_id, ["fourth comment"])
         self.assertEqual(_server_annotation(page, work_id, ann_id)["contents"], "fourth comment")
+
+    def test_the_annotation_list_and_the_comment_popup_share_the_reader(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 2000, "height": 900})
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _commit_pdf_highlight(page)
+        ann_id = _only_viewer_annotation_id(page)
+        _open_focused_pdf_annotation_drawer(page)
+
+        def layout(width, placement):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_function(
+                "(want) => document.querySelector('.work-pdf-pane').dataset.prksAnnotationDrawer === want", arg=placement
+            )
+            popup = _open_annotation_popup(page, ann_id)
+            page.wait_for_function("(popup) => popup.style.left !== ''", arg=popup.element_handle())
+            popup.get_by_role("button", name="Save comment").click(trial=True)
+            return page.evaluate(_READER_LAYOUT_JS)
+
+        page.get_by_role("button", name="Pin", exact=True).click()
+        at = layout(2000, "pinned")
+        self.assertAlmostEqual(at["viewer"]["right"], at["list"]["left"], delta=1)
+        self.assertAlmostEqual(at["viewer"]["left"], at["pane"]["left"], delta=1)
+        self.assertEqual((at["viewer"]["top"], at["viewer"]["bottom"]), (at["list"]["top"], at["list"]["bottom"]))
+        self.assertLessEqual(at["popup"]["right"], at["list"]["left"])
+
+        # The list leaves less than the popup needs: the popup may cover the edge of the list, up to 160px.
+        at = layout(1400, "overlay")
+        self.assertEqual(at["viewer"]["width"], at["pane"]["width"])
+        self.assertTrue(at["listInFront"], "the PDF toolbar covers the list")
+        free = at["list"]["left"] - at["pane"]["left"]
+        self.assertTrue(0 < free < 160, free)
+        self.assertGreater(at["popup"]["width"], 140)
+        self.assertGreaterEqual(at["popup"]["left"], at["pane"]["left"])
+        self.assertLessEqual(at["popup"]["right"], at["pane"]["left"] + 160)
+
+        # An open popup moves out of the way when the list opens.
+        page.get_by_role("button", name="Close", exact=True).click()
+        page.wait_for_selector('[data-prks-role="pdf-annotation-drawer"]', state="detached")
+        beside_the_list = """([limit, want]) => {
+            const popup = document.querySelector('[data-prks-role="pdf-annotation-popup"]');
+            return (popup.getBoundingClientRect().right <= limit) === want;
+        }"""
+        _open_annotation_popup(page, ann_id)
+        page.wait_for_function(beside_the_list, arg=[at["pane"]["left"] + 160, False])
+        _open_focused_pdf_annotation_drawer(page)
+        page.wait_for_function(beside_the_list, arg=[at["pane"]["left"] + 160, True])
+
+        at = layout(390, "sheet")
+        self.assertEqual((at["list"]["left"], at["list"]["right"]), (at["pane"]["left"], at["pane"]["right"]))
+        self.assertGreater(at["popup"]["width"], 300)
+        self.assertLessEqual(at["popup"]["right"], at["pane"]["right"])
 
     def test_second_save_while_the_first_is_still_writing_keeps_the_latest_comment(self):
         server, page, _collector = self._start_app()
@@ -12499,6 +12622,10 @@ class WorkspaceTilingTests(_BrowserE2E):
         close_btn = page.locator("#prks-right-panel-close")
         self.assertTrue(close_btn.is_visible())
         self.assertEqual(close_btn.get_attribute("aria-label"), "Close details")
+        # The overlay covers the end of the secondary toolbar; Annotations stays in reach.
+        page.locator(
+            '.prks-tab-root[data-prks-tab-id="%s"] .prks-pdf-toolbar [aria-label="Annotations"]' % ids["secondaryTabId"]
+        ).click(trial=True, timeout=5000)
 
         # The entire scrollport must stay clear, even when a control scrolls
         # to its first visible pixel. Compare within the same animation frame.
@@ -18437,13 +18564,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             arg=work_id,
         )
 
-    def test_new_file_destination_stays_above_the_phone_keyboard(self):
-        _server, page, _collector = self._start_app()
-        page.set_viewport_size({"width": 320, "height": 720})
-        page.locator("#prks-ribbon-new-file").click()
-        self._wait_work_modal_uncategorized(page)
-        page.locator("#work-folder-search").fill("unc")
-        page.wait_for_selector("#folder-results.is-open .result-item")
+    @contextmanager
+    def _phone_keyboard(self, page):
+        """The keyboard leaves the 420 px below y = 52 visible."""
         try:
             page.evaluate("""() => {
                 const v = window.visualViewport;
@@ -18452,6 +18575,32 @@ class WorkCreateWorkflowTests(_BrowserE2E):
                 v.dispatchEvent(new Event('resize'));
                 v.dispatchEvent(new Event('scroll'));
             }""")
+            yield
+        finally:
+            page.evaluate("""() => {
+                delete window.visualViewport.height;
+                delete window.visualViewport.offsetTop;
+                window.visualViewport.dispatchEvent(new Event('resize'));
+            }""")
+
+    def test_new_file_destination_and_palette_stay_above_the_phone_keyboard(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.keyboard.press("Control+k")
+        page.locator(".prks-command-palette__option").first.wait_for()
+        with self._phone_keyboard(page):
+            page.wait_for_function("""() => {
+                const panel = document.querySelector('.prks-command-palette__panel').getBoundingClientRect();
+                return panel.top >= 52 && panel.height > 0 && panel.bottom <= 472;
+            }""")
+        page.keyboard.press("Escape")
+        page.locator("#prks-command-palette").wait_for(state="hidden")
+
+        page.locator("#prks-ribbon-new-file").click()
+        self._wait_work_modal_uncategorized(page)
+        page.locator("#work-folder-search").fill("unc")
+        page.wait_for_selector("#folder-results.is-open .result-item")
+        with self._phone_keyboard(page):
             page.wait_for_function("""() => {
                 const rect = selector => document.querySelector(selector).getBoundingClientRect();
                 const body = rect('#work-modal .modal-body--scroll');
@@ -18459,12 +18608,6 @@ class WorkCreateWorkflowTests(_BrowserE2E):
                 return rect('#work-modal').top >= 52 && rect('#save-work-btn').bottom <= 472
                     && rect('#work-folder-search').top >= body.top && first.height > 0
                     && first.bottom <= body.bottom;
-            }""")
-        finally:
-            page.evaluate("""() => {
-                delete window.visualViewport.height;
-                delete window.visualViewport.offsetTop;
-                window.visualViewport.dispatchEvent(new Event('resize'));
             }""")
 
     def test_default_folder_visible_destination_matches_stored_destination(self):
@@ -19047,6 +19190,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         try:
             page.locator("#save-work-btn").click()
             page.locator("#work-folder-error", has_text="no longer exists").wait_for()
+            self.assertEqual(page.evaluate("() => document.activeElement.id"), "work-folder-search")
             page.locator("#upload-status-msg", has_text="The PDF stays in Files for Processing.").wait_for()
             self.assertEqual(page.locator("#work-title").input_value(), "E2E Stale Folder Work")
             self.assertTrue(page.locator("#work-modal").is_visible())

@@ -9,6 +9,7 @@
  * false; a value it could not delete MUST NOT be served offline in this
  * session. Once the kind heals, the same ACK MUST return true and leave the
  * projection at the ACK. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

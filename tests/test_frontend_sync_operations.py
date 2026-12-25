@@ -22,12 +22,32 @@ QUEUE_READERS = [
     "frontend-app/src/features/refused-changes/RefusedChangesNotice.vue",
     "frontend/js/components/works-pdf.js",
 ]
+# How often each file asks for a connection. No operation covers these actions: aliases of a Tag, relationships and merges
+# of People, bulk organize, publishers, saved views and new files with a PDF.
+NEED_A_CONNECTION = {
+    "frontend-app/src/features/create-forms/NewFileForm.vue": 1,
+    "frontend-app/src/features/create-forms/new-file/save.ts": 1,
+    "frontend-app/src/features/publishers/intents.ts": 2,
+    "frontend-app/src/features/saved-views/SavedViewForm.vue": 1,
+    "frontend-app/src/features/saved-views/records.ts": 1,
+    "frontend/js/api.js": 1,
+    "frontend/js/components/people.js": 3,
+    "frontend/js/components/tags.js": 2,
+    "frontend/js/components/works-pdf.js": 1,
+    "frontend/js/ui.js": 1,
+}
+ASKS_FOR_A_CONNECTION = re.compile(
+    r"(?<!function )\b(?:prksOfflineGuardMutation|prksPersonMutationBlocked|offlineBlocked|offlineRefused)(?:\?\.)?\(")
 
 
 def page_sources() -> list[Path]:
     """The scripts of the page, without the tests and the types generated from the API."""
     return [path for root in (FRONTEND, ROOT / "frontend-app" / "src") for path in sorted(root.rglob("*"))
             if path.suffix in {".js", ".ts", ".vue"} and ".test." not in path.name and "generated" not in path.parts]
+
+
+def files_with(name: str) -> list[str]:
+    return sorted(path.relative_to(ROOT).as_posix() for path in page_sources() if name in path.read_text(encoding="utf-8"))
 
 
 def domain_words(source: str) -> set[str]:
@@ -89,9 +109,17 @@ class SyncOperationTests(unittest.TestCase):
         self.assertEqual(sorted(readers), QUEUE_READERS)
 
     def test_only_the_coordinator_sends_operations(self) -> None:
-        senders = [path.relative_to(ROOT).as_posix() for path in page_sources()
-                   if "/api/sync/operations" in path.read_text(encoding="utf-8")]
-        self.assertEqual(senders, ["frontend/js/sync-runtime.js"])
+        self.assertEqual(files_with("/api/sync/operations"), ["frontend/js/sync-runtime.js"])
+
+    def test_only_the_store_queues_an_operation(self) -> None:
+        """Its writer for each family joins, cancels and orders the changes. A bare enqueue leaves two for one value."""
+        self.assertEqual(files_with("enqueueOperation"), ["frontend/js/local-store.js"])
+
+    def test_no_new_action_needs_a_connection(self) -> None:
+        """A change that goes through the queue works offline, so it never asks for a connection."""
+        asks = {path.relative_to(ROOT).as_posix(): len(ASKS_FOR_A_CONNECTION.findall(path.read_text(encoding="utf-8")))
+                for path in page_sources()}
+        self.assertEqual({path: count for path, count in asks.items() if count}, NEED_A_CONNECTION)
 
 
 if __name__ == "__main__":

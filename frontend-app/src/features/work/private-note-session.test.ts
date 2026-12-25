@@ -758,6 +758,32 @@ describe('work private notes owner lifetime', () => {
     expect(saves).toHaveLength(1)
   })
 
+  it('listens to the queue for as long as its field is there', () => {
+    const { ownerA } = bound('saved')
+    const listeners = countingSync()
+    notesField(ownerA, 'work-a')
+    panelWindow.initPrksPrivateNotesEditor('work', 'work-a', ownerA)
+    expect(listeners.size).toBe(1)
+    ownerA.unmount('park')
+    expect(listeners.size).toBe(0)
+  })
+
+  it('starts no busy retry for an owner destroyed during the save', async () => {
+    const { ownerA, notes } = bound('saved')
+    const listeners = countingSync()
+    let release: (result: { code: string }) => void = () => {}
+    panelWindow.prksSaveWorkNoteDurably = () => new Promise((resolve) => { release = resolve })
+    notes.value = 'Closed while saving'
+    notes.dispatchEvent(new Event('input', { bubbles: true }))
+    panelWindow.prksFlushPendingPrivateNotes(ownerA)
+    await flushMicrotasks()
+    panelWindow.prksDestroyAllTabContexts()
+    release({ code: 'scope_busy' })
+    await flushMicrotasks()
+    expect(listeners.size).toBe(0)
+    expect(busyRetryTimers(ownerA)).toEqual([])
+  })
+
   it('stops the busy retry listener when its timer fires', async () => {
     vi.useFakeTimers()
     const { ownerA, listeners, saves } = await busyRetryFromSessionSaver()

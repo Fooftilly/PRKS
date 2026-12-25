@@ -38,6 +38,12 @@ function codecParity() {
     assert.equal(view.content, 'Hello');
     assert.equal(view.custom.prksComment, 'Hello');
     assert.ok(globalThis.prksPdfAnnotationsSemanticallyEqual(raw, globalThis.prksRoundTripPdfAnnotation(raw)));
+    for (const shape of ['inkList', 'vertices']) {
+        const drawn = { ...raw, type: 15, [shape]: [{ x: 1, y: 2 }] };
+        const redrawn = { ...drawn, [shape]: [{ x: 1, y: 3 }] };
+        assert.equal(globalThis.prksPdfAnnotationsSemanticallyEqual(drawn, redrawn), false, shape);
+        assert.deepEqual(globalThis.prksRoundTripPdfAnnotation(drawn)[shape], drawn[shape]);
+    }
 }
 
 function effectiveOverlay() {
@@ -372,6 +378,9 @@ function handlerShapes() {
         current_revision: 3,
     }, createOp));
     assert.equal(h.isResult({ code: 'ACKNOWLEDGED', work_id: 'W-1' }, createOp), false);
+    for (const code of ['ANNOTATION_EXISTS', 'ANNOTATION_ID_REUSED', 'ANNOTATION_ID_CONFLICT', 'ENTITY_NOT_FOUND']) {
+        assert.equal(h.isResult({ code, work_id: 'W-1', annotation_id: 'ann-1' }, createOp), true, code);
+    }
     // #1472 C3: the revision is validated before any ACK ordering decision.
     for (const revision of ['1', -1, 1.5, null, undefined]) {
         assert.equal(h.isResult({
@@ -587,6 +596,19 @@ function acknowledgedStateOnlyMovesForward() {
     }
 }
 
+// Another device changed an annotation this page does not hold yet: the page
+// must not claim to hold the set the ACK names.
+async function anAckAfterAMissedChangeDoesNotCompleteTheSet() {
+    const runtime = liveRuntime('ann-1', highlight('ann-1', 'old'), 1);
+    globalThis.prksNotePdfAnnotationSnapshot(runtime,
+        { canonical_annotation_set_revision: 1, materialized_pdf_annotation_revision: 1 });
+    await withLiveRuntime(runtime, () => {
+        globalThis.prksApplyPdfAnnotationAckToLiveRuntimes(ack('ann-1', highlight('ann-1', 'new'), 2, 3));
+        assert.equal(runtime.annotationCache.items[0].contents, 'new');
+        assert.equal(globalThis.prksClaimPdfAnnotationExport(runtime), false);
+    });
+}
+
 async function main() {
     codecParity();
     effectiveOverlay();
@@ -599,6 +621,7 @@ async function main() {
     handlerShapes();
     await conflictTerminalSettlesThroughStore();
     applyAckUpdatesLiveRuntimeRevision();
+    await anAckAfterAMissedChangeDoesNotCompleteTheSet();
     acknowledgedStateOnlyMovesForward();
     console.log(checks + ' checks passed');
 }

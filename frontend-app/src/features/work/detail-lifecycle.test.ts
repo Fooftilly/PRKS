@@ -8,6 +8,7 @@ type PresentCall = {
     workId: string
     surface: {
       kind?: string
+      relSummaryParts?: unknown[]
       video?: { provider: string; providerId: string; sourceUrl: string } | null
     } | null
     attach: (() => void) | null
@@ -231,7 +232,7 @@ describe('mountWorkDetail', () => {
     })
   })
 
-  it('applies the effective video source and does not load a classic viewer', async () => {
+  it('shows and holds the effective video source, credits its author, and does not load a classic viewer', async () => {
     const order: string[] = []
     const presented: PresentCall[] = []
     g.prksInferWorkSourceKind = () => 'video'
@@ -248,18 +249,19 @@ describe('mountWorkDetail', () => {
       order.push('present')
       presented.push({ feature, fields })
     }
+    const setEntity = vi.fn()
     const ctx = {
       generation: 1,
       ui: {},
       isCurrent: () => true,
       resourceTicket: () => 'ticket',
-      setEntity() {},
+      setEntity,
       domId: (name: string) => name,
     }
     await mountWorkDetail(
       ctx,
       host(),
-      { id: 'v1', title: 'Talk', source_url: 'https://evil.example/old' },
+      { id: 'v1', title: 'Talk', author_text: 'Ana Lee', file_path: '/files/talk.mp4', source_url: 'https://evil.example/old' },
       { generation: 1, workId: 'v1' },
       async (url) => {
         order.push(url)
@@ -272,6 +274,8 @@ describe('mountWorkDetail', () => {
       providerId: 'abcdefghijk',
       sourceUrl: 'https://youtu.be/abcdefghijk',
     })
+    expect(presented[0]?.fields.surface?.relSummaryParts).toContain('Author: Ana Lee')
+    expect(setEntity).toHaveBeenCalledExactlyOnceWith('work', expect.objectContaining({ id: 'v1', provider: 'youtube' }))
   })
 
   it('logs related-folder load failures with the caught error and suppresses aborts', async () => {

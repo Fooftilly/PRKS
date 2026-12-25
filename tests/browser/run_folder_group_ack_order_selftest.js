@@ -2,6 +2,7 @@
 /* #1081 / #1079 / #1425: a delayed or replayed Folder field, Work filing,
  * Person field or Person Group ACK must never replace newer cached values, and a membership
  * ACK must never count a change twice. */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

@@ -6,6 +6,7 @@
  * so it settles once as a conflict that names both Persons, and its
  * dependents can never succeed.
  */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require('assert/strict');
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

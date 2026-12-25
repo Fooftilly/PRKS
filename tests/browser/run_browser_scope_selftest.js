@@ -8,11 +8,13 @@
  */
 'use strict';
 
+require('./lib/virtual_time.js').installVirtualTime();
 const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..', '..');
 const scopeApi = require(path.join(rootDir, 'frontend/js/browser-scope.js'));
 require(path.join(rootDir, 'frontend/js/i18n.js'));
+const { createPrksRequestCoordinator } = require(path.join(rootDir, 'frontend/js/request-coordinator.js'));
 const signInApi = require(path.join(rootDir, 'frontend/js/sign-in.js'));
 const sw = require(path.join(rootDir, 'frontend/sw.source.js'));
 const { createFakeIndexedDBFactory } = require(path.join(rootDir, 'tests/browser/lib/fake_indexeddb.js'));
@@ -59,6 +61,9 @@ function sessionFetch(answers) {
     fetchImpl.calls = calls;
     return fetchImpl;
 }
+
+/** Only a session read that starts after a recorded sign-out ends it. */
+const afterSignOut = () => new Promise((resolve) => setTimeout(resolve, 1));
 
 const ok = (body) => () => json(body, 200);
 const status = (code, body) => () => json(body || { error: 'x' }, code);
@@ -256,6 +261,7 @@ async function testSignOut() {
 
     // The same account signing in again ends the sign-out record: a later
     // expiry holds again instead of retiring.
+    await afterSignOut();
     const again = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: fetchFor([ok(SESSION_A), signedOut]) });
     await again.resolve();
     record('after signing in again an expiry only holds', (await again.verify()) === 'signed_out' && !again.isRetired());
@@ -556,6 +562,26 @@ async function testVerify() {
 
     const unbound = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([status(401)]) });
     record('a page without a scope is unbound', (await unbound.verify()) === 'unbound');
+
+    // The page's own transport: a check that joined a read sent before the sign-in would get its old answer.
+    let releaseOld;
+    const old = new Promise((resolve) => { releaseOld = () => resolve(json(SESSION_A)); });
+    const transport = createPrksRequestCoordinator({ fetchImpl: sessionFetch([ok(SESSION_A), () => old, ok(SESSION_B)]) });
+    globalThis.prksRequest = transport.prksRequest;
+    try {
+        const page = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory() });
+        await page.resolve();
+        const before = transport.prksRequest('/api/session', {
+            method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+        });
+        const check = page.verify();
+        setImmediate(() => setImmediate(releaseOld));
+        record('verify sends its own read', (await check) === 'changed');
+        await before;
+    } finally {
+        delete globalThis.prksRequest;
+    }
+
     record('a page that found nobody signed in does not await the server', !unbound.awaitingServer());
 
     // A shared device opens nothing while the server is away, and reloads once the server answers.
@@ -1640,6 +1666,7 @@ async function testRemoval() {
         await kept.resolve();
         const plain = await kept.signOut();
         record('a sign-out without removal deletes nothing', plain === undefined && held(b, KEY_A).length === 4);
+        await afterSignOut();
         const result = await page.signOut({ removeData: true });
         record('a sign-out with removal retires the page first', page.isRetired() && page.retiredReason() === 'logged_out');
         record('a sign-out with removal deletes the scope\'s stores',

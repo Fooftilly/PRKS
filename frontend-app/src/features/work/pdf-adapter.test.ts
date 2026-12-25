@@ -511,6 +511,39 @@ describe('work PDF adapter', () => {
     delete (window as unknown as { prksRestoreAnnotationDrawerWidth?: unknown }).prksRestoreAnnotationDrawerWidth
   })
 
+  it('drops a resize that began before the viewer was replaced', async () => {
+    type Ticket = { viewerToken: number }
+    type Separator = { capture: () => Ticket; onCommit: (width: number, captured: Ticket) => void }
+    const host = window as unknown as { prksBindDrawerWidthSeparator?: (element: HTMLElement, config: Separator) => unknown }
+    const separators: Separator[] = []
+    host.prksBindDrawerWidthSeparator = (_element, config) => {
+      separators.push(config)
+      return { release() {}, refresh() {} }
+    }
+    const ctx = mount('drawer-gesture')
+    const runtime = pdfWindow.createWorkPdfRuntime({ workId: 'work-a' }) as unknown as WorkPdfRuntime & {
+      openAnnotationDrawer: () => boolean
+      viewerSetupToken: number
+      destroy: () => void
+    }
+    runtime.viewerSetupToken = 2
+    ctx.registerResource(ctx.resourceTicket(), { kind: 'pdf', value: runtime, suspendable: true, dispose: () => runtime.destroy() })
+    expect(runtime.openAnnotationDrawer()).toBe(true)
+    syncWorkPdfAnnotationDrawer(ctx)
+    await nextTick()
+    const separator = separators[0]!
+    const before = separator.capture()
+    runtime.viewerSetupToken = 3
+    syncWorkPdfAnnotationDrawer(ctx)
+    await nextTick()
+    separator.onCommit(300, before)
+    expect(readWorkPdfAnnotationDrawer(ctx).width).toBe(352)
+    separator.onCommit(300, separator.capture())
+    expect(readWorkPdfAnnotationDrawer(ctx).width).toBe(300)
+    resetWorkPdfAnnotationDrawerForTests()
+    delete host.prksBindDrawerWidthSeparator
+  })
+
   it('returns the in-flight drawer delete', async () => {
     const ctx = mount('drawer-delete')
     const runtime = pdfWindow.createWorkPdfRuntime({ workId: 'work-a' }) as unknown as WorkPdfRuntime & {

@@ -485,6 +485,16 @@ class EngineeringInvariantTests(unittest.TestCase):
                 "archive: zipfile.ZipFile = zipfile.ZipFile(path)\n"
                 "archive.extractall(dest)\n"
             ),
+            "attribute_returned_before_the_method_that_sets_it": (
+                "import zipfile\n"
+                "class Reader:\n"
+                "    def unpack(self, dest):\n"
+                "        self._archive().extractall(dest)\n"
+                "    def _archive(self):\n"
+                "        return self.archive\n"
+                "    def open(self, path):\n"
+                "        self.archive = zipfile.ZipFile(path)\n"
+            ),
             "walrus": (
                 "import zipfile\n"
                 "if (archive := zipfile.ZipFile(path)):\n"

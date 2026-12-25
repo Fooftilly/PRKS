@@ -118,7 +118,7 @@ class PdfPageLabelTests(unittest.TestCase):
         self._wait_box(viewer, "ii", "PDF 2 / 5")
 
         self._type(viewer, "1")
-        choices = viewer.locator(_MENU + ' [role="menuitem"]')
+        choices = viewer.get_by_role("menu", name="Pages").get_by_role("menuitem")
         choices.first.wait_for(state="visible")
         self.assertEqual(choices.all_inner_texts(), ["1 · PDF page 3", "1 · PDF page 5"])
         box.press("ArrowDown")
@@ -235,6 +235,74 @@ class PdfPageLabelTests(unittest.TestCase):
                 page.keyboard.press("Escape")
                 page.locator(_DIALOG).wait_for(state="hidden")
                 page.wait_for_function("(el) => document.activeElement === el", arg=opener.element_handle())
+
+    def test_a_phone_shows_every_toolbar_control(self):
+        # parity: phone-toolbar
+        server, page = self._start()
+        for width in (390, 320):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 844})
+                viewer = self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+                self._wait_box(viewer, "i", "PDF 1 / 5")
+                # A reader opens in preview mode, whose toolbar has other controls.
+                viewer.get_by_role("button", name="More tools").wait_for()
+                cut = viewer.locator(".prks-pdf-toolbar").evaluate("""bar => {
+                    const box = bar.getBoundingClientRect();
+                    return [...bar.querySelectorAll('button, input')].filter(el => {
+                        const r = el.getBoundingClientRect();
+                        return r.width && (r.left < box.left - 1 || r.right > Math.min(box.right, innerWidth) + 1
+                            || r.top < box.top - 1 || r.bottom > box.bottom + 1);
+                    }).map(el => el.getAttribute('aria-label'));
+                }""")
+                self.assertEqual(cut, [])
+                viewer.get_by_role("button", name="More tools").click()
+                viewer.locator('.prks-pdf-toolbar__menu [aria-label="Highlight"]').wait_for()
+                page.keyboard.press("Escape")
+
+    def test_a_phone_shows_the_title_beside_back_and_one_toolbar_row(self):
+        # parity: phone-toolbar
+        server, page = self._start()
+        page.set_viewport_size({"width": 1280, "height": 844})
+        viewer = self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        self._wait_box(viewer, "i", "PDF 1 / 5")
+        above = page.locator(".prks-nav-back-row--work .prks-nav-back-row__title")
+        inside = viewer.locator(".prks-pdf-toolbar__title")
+        self.assertEqual((above.is_visible(), inside.is_visible()), (False, True))
+
+        for width in (390, 360, 340):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 844})
+                above.wait_for()
+                # A reader opens in preview mode, whose toolbar has other controls.
+                viewer.get_by_role("button", name="More tools").wait_for()
+                self.assertEqual((above.inner_text(), inside.is_visible()), (WORK_B_TITLE, False))
+                self.assertEqual(viewer.locator(".prks-pdf-toolbar").evaluate(
+                    "bar => new Set([...bar.querySelectorAll('button, input')].filter(el => el.offsetParent)"
+                    ".map(el => el.getBoundingClientRect().top)).size"
+                ), 1)
+
+        zoom = viewer.locator(".prks-pdf-toolbar__zoom")
+        percent = "() => parseInt(document.querySelector('%s .prks-pdf-toolbar__zoom-pct').textContent, 10)" % _VIEWER
+        start = page.evaluate(percent)
+        zoom.click()
+        viewer.get_by_role("menuitem", name="Zoom in").click()
+        page.wait_for_function("before => (%s)() > before" % percent, arg=start)
+        larger = page.evaluate(percent)
+        viewer.get_by_role("menuitem", name="Zoom out").click()
+        page.wait_for_function("before => (%s)() < before" % percent, arg=larger)
+        page.keyboard.press("Escape")
+
+        viewer.get_by_role("button", name="More tools").click()
+        self.assertEqual(
+            viewer.locator(".prks-pdf-toolbar__menu button").all_inner_texts(),
+            ["Previous page", "Next page", "Highlight", "Underline", "Undo", "Redo"],
+        )
+        previous = viewer.get_by_role("button", name="Previous page")
+        self.assertTrue(previous.is_disabled())
+        viewer.get_by_role("button", name="Next page").click()
+        self._wait_box(viewer, "ii", "PDF 2 / 5")
+        previous.click()
+        self._wait_box(viewer, "i", "PDF 1 / 5")
 
     def test_editor_numbers_from_the_current_page_and_writes_the_pdf(self):
         server, page = self._start()

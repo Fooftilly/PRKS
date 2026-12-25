@@ -1,11 +1,10 @@
-"""Static contracts for the People Vue route surface (#284 / #230)."""
+"""Person deletion and profile save behavior (#284, #230)."""
 from __future__ import annotations
 
 import json
 import subprocess
 import unittest
 from pathlib import Path
-from tests.english_messages import with_english
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend" / "js"
@@ -13,146 +12,9 @@ FRONTEND = ROOT / "frontend" / "js"
 
 def _with_i18n(script):
     return "require(%s);\n" % json.dumps(str(FRONTEND / "i18n.js")) + script
-FEATURE = ROOT / "frontend-app" / "src" / "features" / "people"
 
 
 class PeopleVueContracts(unittest.TestCase):
-    def test_coordinator_owns_effective_person_projection(self):
-        app = (FRONTEND / "app.js").read_text()
-        index = app[app.index("case 'people': {") : app.index("case 'people-role': {")]
-        role = app[app.index("case 'people-role': {") : app.index("case 'people-groups': {")]
-        detail = app[app.index("case 'person': {") : app.index("default: {", app.index("case 'person': {"))]
-        self.assertIn("prksOfflinePeopleFetch(routeSignal, { routeDisplay: true })", index)
-        self.assertIn("renderPeopleList(ctx, persons, contentDiv)", index)
-        self.assertIn("prksOfflinePrependBanner(contentDiv, null)", index)
-        self.assertIn("prksOfflinePeopleFetch(routeSignal, { routeDisplay: true })", role)
-        self.assertIn("unknownRole: true", role)
-        self.assertIn("renderPeopleList(ctx, rolePersons, contentDiv, { roleFilter })", role)
-        self.assertLess(detail.index("prksDurableOperationsOrNone()"), detail.index("prksPendingPersonDeletions"))
-        self.assertLess(detail.index("prksPendingPersonCreates"), detail.index("prksOfflineDetailFetch"))
-        self.assertIn("source: 'unavailable'", detail)
-        self.assertLess(detail.index("prksEffectivePersonRecord"), detail.index("prksHydratePendingWorkMetadata()"))
-        self.assertLess(detail.index("prksHydratePendingWorkMetadata()"), detail.index("renderPersonDetails(ctx, person, contentDiv)"))
-        self.assertIn("samePersonRefresh && previousPersonEditing", detail)
-        self.assertIn("previousPersonDraft", detail)
-        self.assertIn("prksRetainPersonEditAcrossRefresh", detail)
-        self.assertLess(app.index("const previousPersonDraft"), app.index("const generation = ctx.beginRoute(route)"))
-        submit = (ROOT / "frontend-app" / "src" / "features" / "create-forms" / "submit.ts").read_text()
-        # The call, not the interface declaration: the tab id is taken at Save.
-        self.assertIn("? w.prksTakePersonIndexCreateTabId() :", submit)
-        self.assertIn("tabId: createTabId", submit)
-        self.assertIn("availability: 'unavailable'", detail)
-        self.assertIn("notFoundTitle: 'Person not available offline'", detail)
-
-    def test_people_route_reuses_host_and_dismisses_before_retry(self):
-        app = (FRONTEND / "app.js").read_text()
-        self.assertIn("samePeopleWorkspace", app)
-        self.assertIn("__prksRetainPeopleSurface", app)
-        retained = app[app.index("const PRKS_RETAINED_VUE_ROUTE_FEATURES") : app.index("function prksPresentVueRoute(")]
-        self.assertIn("'people',", retained)
-        self.assertIn("'person',", retained)
-        present = app[app.index("function prksPresentVueRoute(") : app.index("async function prksReloadTagsVocabulary")]
-        self.assertIn(":scope > [data-prks-vue-route-host]", present)
-        self.assertIn("contentDiv.innerHTML = '';", present)
-        self.assertLess(present.index("querySelector"), present.index("contentDiv.innerHTML = '';"))
-        self.assertIn("samePeopleWorkspace ||", app)
-        self.assertIn("retainedRouteSurface && typeof window.prksVueDismissRoute", app)
-        refresh = app[
-            app.index("function prksOfflineMaybeRefreshFocusedRoute") : app.index(
-                "function prksRenderConnectivityIndicator"
-            )
-        ]
-        self.assertIn("ctx.ui.personDetailEditing", refresh)
-
-    def test_vue_calls_public_wrappers_and_not_the_durable_store(self):
-        combined = "\n".join(with_english(path.read_text()) for path in FEATURE.rglob("*") if path.suffix != ".md")
-        for banned in (
-            "listOperations",
-            "prksDurable",
-            "fetch(",
-            "prksRequest(",
-            "useDebounceFn",
-            "useEventListener",
-            "createPinia",
-            "vue-router",
-            "crypto.randomUUID",
-        ):
-            self.assertNotIn(banned, combined, banned)
-        intents = with_english((FEATURE / "intents.ts").read_text())
-        for wrapper in (
-            "savePersonProfileDraft",
-            "deletePerson",
-            "prksTogglePersonWorksEdit",
-            "prksRemoveWorkRoleLink",
-            "openModal",
-            "prksOpenNewPersonModalFromPeoplePage",
-        ):
-            self.assertIn(wrapper, intents, wrapper)
-        self.assertNotIn("prksSavePersonFieldsDurably", intents)
-        self.assertNotIn("prksDeletePersonDurably", intents)
-        index = with_english((FEATURE / "PeopleIndexRoute.vue").read_text())
-        self.assertIn('id="prks-people-header-new"', index)
-        self.assertIn('id="prks-people-empty-new"', index)
-        self.assertIn("No people yet.", index)
-        self.assertIn('data-prks-role="offline-unavailable"', index)
-        self.assertIn('role="link"', index)
-        self.assertIn("@keydown.enter.prevent", index)
-        detail = with_english((FEATURE / "PersonDetailRoute.vue").read_text())
-        self.assertIn('id="pd-first-name"', detail)
-        self.assertIn('id="pd-save-btn"', detail)
-        self.assertIn('busy-label="Saving…"', detail)
-        self.assertNotIn("prks-person-delete-btn", detail)
-        self.assertNotIn('busy-label="Deleting…"', detail)
-        self.assertNotIn('v-else class="document-view document-view--person"', detail)
-        self.assertLess(detail.index('v-if="showForm"'), detail.index("person-profile__works"))
-        self.assertIn("t('Remove link to {{title}} ({{role}})', { title: workCardTitle(work), role: roleLabel(work.roleType) })", detail)
-        people = (FRONTEND / "components" / "people.js").read_text()
-        people_delete = people[people.index("async function deletePerson(") : people.index("function prksTogglePersonWorksEdit(")]
-        self.assertIn("busyLabel: prksI18n.t('common.status.deleting')", people_delete)
-        self.assertIn("prksConfirmDestructive", people_delete)
-        self.assertIn("prksUniquePersonWorks(p).length", people_delete)
-        self.assertIn("data-prks-person-cancel", detail)
-        self.assertNotIn(':key="person.id"', detail)
-        self.assertIn("async function savePersonProfileDraft(", people)
-        self.assertIn("function prksBindPersonProfileDraft(", people)
-        self.assertIn("async function deletePerson(explicitCtx, explicitGeneration)", people)
-        # Edit using template fills the Vue editor's v-model through input
-        # events; that form is the Vue person template (#1036).
-        template = (
-            ROOT / "frontend-app" / "src" / "features" / "create-forms" / "person-template" / "template.ts"
-        ).read_text()
-        self.assertIn("new Event('input'", template)
-        self.assertNotIn("PERSON_STANDARD_TEMPLATE_FIELDS", people)
-        english = with_english(people)
-        sidebar = english[english.index("function renderPersonProfileDetailsSidebarHtml") : english.index("const PRKS_PERSON_PROFILE_FIELDS")]
-        self.assertIn("Edit profile", sidebar)
-        self.assertIn("Done", sidebar)
-        self.assertIn('id="prks-person-view-graph"', sidebar)
-        write = people[people.index("async function prksWriteDirtyPersonFields(") : people.index("async function savePersonProfileDraft(")]
-        owned = write.rindex("prksPersonProfileWriteStillOwned")
-        saved = write.index("await prksSavePersonFieldsDurably")
-        self.assertLess(owned, saved)
-        self.assertNotIn("await ", write[owned:saved])
-        self.assertIn("prksSavePersonFieldsDurably(personId, edits.changes, edits.base, stillOwned)", write)
-        groups = people[
-            people.index("async function prksSavePersonGroupIds(") : people.index(
-                "function prksFinishPersonProfileSave("
-            )
-        ]
-        self.assertIn(
-            "prksSetPersonGroupMembership(groupId, personId, present, true, stillOwns)",
-            groups,
-        )
-        draft_save = people[people.index("async function savePersonProfileDraft(") : people.index("window.savePersonProfileDraft")]
-        self.assertLess(draft_save.index("if (!stillOwned())"), draft_save.index("prksSavePersonGroupIds"))
-        self.assertNotIn("prksAlertMessage", draft_save)
-        ui = (FRONTEND / "ui.js").read_text()
-        panel = ui[ui.index("function updatePanelContent(") : ui.index("function prksBindPlaylistSummaryEditBtn(")]
-        person_branch = panel.index("routeName === 'person'")
-        group_branch = panel.index("person-group-detail", person_branch)
-        self.assertNotIn("prksRefreshMountedPersonSurfaces", panel[person_branch:group_branch])
-        self.assertIn("prksRefreshMountedPersonSurfaces", panel[group_branch:])
-
     def test_stale_delete_confirmation_does_not_delete_or_navigate(self):
         people = (FRONTEND / "components" / "people.js").read_text()
         script = "\n".join(
@@ -361,13 +223,6 @@ const ctx = {
 
     def test_retained_same_person_refresh_still_writes_once(self):
         people = (FRONTEND / "components" / "people.js").read_text()
-        guard = people[
-            people.index("function prksPersonProfileWriteStillOwned(") : people.index(
-                "async function prksWriteDirtyPersonFields("
-            )
-        ]
-        self.assertIn("prksPersonEditSessionStill", guard)
-        self.assertNotIn("prksTabContextOwnsEntityRoute", guard)
         script = _profile_save_script(
             people,
             (

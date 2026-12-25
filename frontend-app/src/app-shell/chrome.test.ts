@@ -5,6 +5,7 @@ import routeSource from '../../../frontend/js/route-model.js?raw'
 import navSource from '../../../frontend/js/navigation.js?raw'
 import AppChrome from './AppChrome.vue'
 import * as projectRecords from '../features/projects/records'
+import { isRecognizedRoute, parseRoute } from '../routing/route-model'
 import { activeNavHref, emptyShellChrome } from './chrome'
 import { resetSettingsNavigationForTests, settingsActiveCategory, settingsSignOutRequested } from '../features/settings/navigation'
 
@@ -167,6 +168,12 @@ describe('app chrome presentation', () => {
     expect(document.querySelector('#sidebar [role="alert"]')?.textContent).toBe('PRKS could not sign you out. Try again.')
   })
 
+  it('links every sidebar destination to a page of the app', () => {
+    const hrefs = Array.from(document.querySelectorAll('#sidebar a[href^="#/"]'), link => link.getAttribute('href') ?? '')
+    expect(hrefs).toEqual(expect.arrayContaining(['#/folders', '#/concepts', '#/arguments', '#/positions', '#/graph']))
+    expect(hrefs.filter(href => !isRecognizedRoute(parseRoute(href)))).toEqual([])
+  })
+
   it('opens Settings on Account to sign out of a shared device', async () => {
     onTestFinished(resetSettingsNavigationForTests)
     const opened: string[] = []
@@ -234,6 +241,22 @@ describe('app chrome presentation', () => {
     await nextTick()
     expect(people?.classList.contains('nav-disclosure--open')).toBe(true)
     expect(people?.classList.contains('nav-disclosure--contains-current')).toBe(false)
+  })
+
+  it.each(['people', 'progress', 'research'])('opens and remembers its own list for %s', async (name) => {
+    publish('#/folders')
+    await nextTick()
+    const toggle = document.querySelector(`[data-nav-disclosure-toggle="${name}"]`)!
+    const list = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(toggle.closest('[data-nav-disclosure]')!.contains(list)).toBe(true)
+    expect(list.querySelectorAll('a').length).toBeGreaterThan(1)
+    const before = list.hidden
+    await click(`[data-nav-disclosure-toggle="${name}"]`)
+    expect(list.hidden).toBe(!before)
+    expect(toggle.getAttribute('aria-expanded')).toBe(String(before))
+    expect(localStorage.getItem(`prks.nav.${name}Expanded`)).toBe(before ? '1' : '0')
+    await click(`[data-nav-disclosure-toggle="${name}"]`)
+    expect(list.hidden).toBe(before)
   })
 
   it('opens the tiled rail from a full-row disclosure without toggling it shut', async () => {
@@ -370,6 +393,18 @@ describe('app chrome presentation', () => {
     await settle()
     expect(createMenu()).toBeNull()
     expect(modals).toEqual(['work-modal', 'folder-modal'])
+  })
+
+  it.each([
+    ['new-folder', 'folder-modal'],
+    ['new-person', 'person-modal'],
+    ['new-group', 'group-modal'],
+  ])('opens the form of %s from the create menu', async (id, modal) => {
+    const open = vi.fn()
+    window.openModal = open
+    await pressOn(document.getElementById('prks-ribbon-new-more')!, 'ArrowDown')
+    await pressOn(document.querySelector(`[data-create-id="${id}"]`), 'Enter')
+    expect(open.mock.calls).toEqual([[modal]])
   })
 
   it('reports the bottom Create button expanded only while it owns the menu', async () => {

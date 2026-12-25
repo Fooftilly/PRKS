@@ -7,6 +7,7 @@
  * a group reasons about every unsynchronized operation naming it rather than
  * leaving the server work whose result the next operation destroys.
  */
+require('./lib/virtual_time.js').installVirtualTime();
 const strict = require("assert/strict");
 let checks = 0;
 const assert = new Proxy(function (...args) { checks += 1; return strict(...args); },

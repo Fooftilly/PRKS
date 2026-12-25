@@ -1462,6 +1462,15 @@ async function testReachabilitySignalling() {
     } finally {
         clearReachabilitySpies();
     }
+    try {
+        const signals = installReachabilitySpies();
+        const coord = makeCoordinator({ fetchImpl: function () { return Promise.reject(new TypeError('network')); } });
+        const refused = await coord.prksRequest('/api/assets/AS-example-pdf/content').then(function () { return false; }, function () { return true; });
+        record('a failed managed PDF read does not report the server unreachable',
+            refused && signals.success === 0 && signals.failure === 0, 's=' + signals.success + ' f=' + signals.failure);
+    } finally {
+        clearReachabilitySpies();
+    }
     // A late response from an earlier reachability generation must identify
     // WHEN its fetch began, for both GET and durable POST. The runtime can
     // therefore ignore it after a newer confirmed disconnect.
