@@ -881,7 +881,7 @@ Promise.resolve()
          * other surface uses rather than showing a year the user already
          * changed -- and must not grow its own reading of the durable queue. */
         root.prksEffectiveWorkSync = function (w) {
-            return w && w.id === 'W-1' ? Object.assign({}, w, { year: '2026' }) : w;
+            return w && w.id === 'W-1' ? Object.assign({}, w, { year: '2026', author_text: 'Cicero' }) : w;
         };
         root.prksCloseCommandPalette();
         root.prksOpenCommandPalette();
@@ -895,7 +895,8 @@ Promise.resolve()
             String(work.subtitle).indexOf('2026') !== -1);
         assert('the value it replaced is gone',
             String(work.subtitle).indexOf('1991') === -1);
-        assert('the author is still there', String(work.subtitle).indexOf('Aristotle') !== -1);
+        assert('the pending author replaces the acknowledged one',
+            /Cicero/.test(work.subtitle) && !/Aristotle/.test(work.subtitle));
 
         // Cleared Year, pending Published Date: the displayed year follows it.
         root.prksEffectiveWorkSync = function (w) {

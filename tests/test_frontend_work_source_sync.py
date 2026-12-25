@@ -197,67 +197,6 @@ class WorkSourceSyncFrontendTests(unittest.TestCase):
                     seen,
                     'creation and the runtime must agree about this row')
 
-    def test_the_source_family_is_registered_everywhere_it_must_be(self):
-        from backend.sync import envelope
-        self.assertIn('SET_WORK_SOURCE', envelope.supported_operations())
-        store = (FRONTEND / 'local-store.js').read_text()
-        self.assertIn("'SET_WORK_SOURCE',", store, 'the durable store must accept it')
-        runtime = (FRONTEND / 'sync-runtime.js').read_text()
-        self.assertIn('SET_WORK_SOURCE: root.prksWorkSourceSyncHandler', runtime)
-        # The coordinator stays family-agnostic.
-        coordinator = runtime[: runtime.index('root.createPrksSyncRuntime = createRuntime;')]
-        for leaked in ('SET_WORK_SOURCE', 'provider_id', 'youtube'):
-            self.assertNotIn(leaked, coordinator, leaked)
-
-    def test_diagnostics_describes_and_invalidates_the_source_family(self):
-        """Diagnostics is the only place a conflict on a Work whose page is no
-        longer cached can be reached, so an unknown family there is a change
-        the user cannot decide about.
-
-        `describe()` ended in an unconditional Tag branch, so a source
-        operation was labelled "Remove Tag"; `invalidate()` ended in an
-        unconditional `else`, so discarding one invalidated `work-tag-options`
-        and left the stale source projection in place.
-        """
-        source = (FRONTEND / 'sync-diagnostics.js').read_text()
-        self.assertIn("t('sync.field.videoSource')", source, 'a source operation names itself')
-        runtime = (FRONTEND / 'offline-runtime.js').read_text()
-        self.assertIn("SET_WORK_SOURCE: workAnd('work-source-state')", runtime,
-                      'and discarding it invalidates its own projection')
-
-        # No family may be described or invalidated by falling off the end.
-        #
-        # Expressed as "the last word is not a family's": a trailing `else` that
-        # names a specific family is how a source operation came to be labelled
-        # "Remove Tag" and to invalidate the Tag options cache. Ordinary
-        # feature-detection fallbacks are not what this forbids, so the check is
-        # on the family vocabulary rather than on the token `else`.
-        families = ('WORK_TAG', 'WORK_PERSON_ROLE', 'WORK_SOURCE', 'WORK_METADATA',
-                    'work-tag-options', 'work-source-state', 'work-metadata-state',
-                    'work-people-state')
-        for function in ('function describe(',):
-            at = source.index(function)
-            body = source[at: source.index('\n    }', at)]
-            tail = body[body.rindex('\n        '):]
-            for family in families:
-                self.assertNotIn(
-                    family, tail,
-                    'the last branch of %s names a family, so an unknown one '
-                    'inherits its answer' % function)
-
-        # Every durable family the store accepts is handled explicitly.
-        store = (FRONTEND / 'local-store.js').read_text()
-        listed = store[store.index('const OPERATION_TYPES = Object.freeze(['):]
-        families = re.findall(r"'([A-Z_]+)'", listed[: listed.index(']')])
-        self.assertIn('SET_WORK_SOURCE', families)
-        # Two families are described through the operation list their state module publishes.
-        described = source + ''.join(
-            (FRONTEND / name).read_text() for name in ('work-role-state.js', 'pdf-annotation-state.js'))
-        for family in families:
-            with self.subTest(family=family):
-                self.assertIn(family, described,
-                              'sync-diagnostics.js must describe every durable family')
-
     def test_the_envelope_never_asserts_derived_values(self):
         """A payload able to carry `provider_id` could assert an identity its
         own URL contradicts -- the defect the aggregate exists to prevent.

@@ -25,7 +25,7 @@ from backend.domain.organization import work_tag_rules
 from backend.db.database import Isolation
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import links
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 _ADDS = frozenset({"ADD_WORK_TAG", "ADD_FOLDER_TAG"})
 
@@ -39,8 +39,11 @@ def _applier(link: links.Link) -> Callable[[LibraryScope, dict[str, Any], dateti
     return apply
 
 
-ADD_WORK_HANDLER = FamilyHandler(work_tag_rules.validate, _applier(links.WORK), isolation=Isolation.SERIALIZABLE)
-REMOVE_WORK_HANDLER = FamilyHandler(work_tag_rules.validate, _applier(links.WORK))
+_REFUSALS = STALE | {"TAG_DELETED", "TAG_MERGED"}
+
+ADD_WORK_HANDLER = FamilyHandler(work_tag_rules.validate, _applier(links.WORK), isolation=Isolation.SERIALIZABLE,
+                                 refusals=_REFUSALS)
+REMOVE_WORK_HANDLER = FamilyHandler(work_tag_rules.validate, _applier(links.WORK), refusals=_REFUSALS)
 ADD_FOLDER_HANDLER = FamilyHandler(folder_tag_rules.validate, _applier(links.FOLDER),
-                                   isolation=Isolation.SERIALIZABLE)
-REMOVE_FOLDER_HANDLER = FamilyHandler(folder_tag_rules.validate, _applier(links.FOLDER))
+                                   isolation=Isolation.SERIALIZABLE, refusals=_REFUSALS)
+REMOVE_FOLDER_HANDLER = FamilyHandler(folder_tag_rules.validate, _applier(links.FOLDER), refusals=_REFUSALS)

@@ -3175,7 +3175,10 @@ these have already cost a defect somewhere above.
    result the client cannot durably store is read as a failed sync and retried
    forever.
 10. **Conflict and refusal codes** -- explicit per family; no generic fallback
-    string. Diagnostics must be able to name the reason.
+    string. Diagnostics must be able to name the reason. The server handler
+    declares them in `refusals`. The PostgreSQL tests fail on a code that is
+    not declared, and `tests/test_frontend_sync_operations.py` fails on a
+    declared code that the page does not take or explain.
 11. **Lifecycle after deletion** -- what happens to pending operations naming an
     entity that no longer exists.
 12. **Pending overlay** -- every surface the intent must reach before it is

@@ -11546,7 +11546,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/folders'")
         self.assertEqual(page.locator("#prks-modal-confirm:not(.hidden)").count(), 0)
 
-    def test_non_focused_work_render_does_not_steal_right_panel(self):
+    def test_a_render_in_an_unfocused_pane_does_not_steal_the_right_panel(self):
         server, page, _collector = self._start_app()
         work_b = server.ids["work_b"]
         _open_work_from_home(page, WORK_A_TITLE)
@@ -11567,14 +11567,19 @@ class TabContextHostRootTests(_BrowserE2E):
                 ctxB.mount(host);
                 const workB = await fetchWorkDetails(workBId);
                 await window.prksMountWorkDetail(ctxB, ctxB.root, workB, { generation: ctxB.generation, workId: workBId });
+                const panelKeptByWork = panel.querySelector('.card-title') === beforeTitle;
+                const bWorkId = ctxB.getEntity('work') && ctxB.getEntity('work').id;
+                await window.prksRenderTabRoute(ctxB, '#/people', {});
                 const afterFocused = window.prksGetFocusedTabContext();
                 const afterWork = afterFocused && afterFocused.getEntity ? afterFocused.getEntity('work') : null;
                 const out = {
                     focusedWorkId: afterWork && afterWork.id,
                     beforeWorkId: beforeWork && beforeWork.id,
-                    bWorkId: ctxB.getEntity && ctxB.getEntity('work') && ctxB.getEntity('work').id,
+                    bWorkId: bWorkId,
+                    bRoute: ctxB.lastResolvedRoute && ctxB.lastResolvedRoute.name,
                     panelOwnerKept: panel.dataset.prksOwnerTabId === beforeOwner,
-                    panelKept: panel.querySelector('.card-title') === beforeTitle,
+                    panelKeptByWork: panelKeptByWork,
+                    panelKeptByRoute: panel.querySelector('.card-title') === beforeTitle,
                 };
                 if (typeof window.prksDestroyTabContext === 'function') {
                     window.prksDestroyTabContext('prks-test-secondary');
@@ -11588,7 +11593,9 @@ class TabContextHostRootTests(_BrowserE2E):
         self.assertEqual(result["bWorkId"], work_b)
         self.assertNotEqual(result["bWorkId"], result["focusedWorkId"])
         self.assertTrue(result["panelOwnerKept"])
-        self.assertTrue(result["panelKept"])
+        self.assertTrue(result["panelKeptByWork"])
+        self.assertEqual(result["bRoute"], "people")
+        self.assertTrue(result["panelKeptByRoute"])
 
     def test_person_group_save_does_not_navigate_other_tab(self):
         _server, page, _collector = self._start_app()
@@ -19989,6 +19996,8 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
     def test_close_restores_focus_to_launcher_not_category_tab(self):
         _server, page, _collector = self._start_app()
         _open_settings(page)
+        # Settings save as they change, so an edited field asks for no discard.
+        page.fill("#annotation-author-input", "Typed before closing")
         page.locator("#prks-settings-tab-backup").click()
         page.wait_for_selector("#prks-settings-panel-backup:not([hidden])")
         page.locator("#settings-modal .close-btn").click()
@@ -20029,13 +20038,25 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
             "() => getComputedStyle(document.getElementById('prks-settings-nav').parentElement).display"
         )
         self.assertEqual(workspace_display, "flex")
+        # A long category scrolls inside the dialog, and the dialog stays on the page.
+        page.set_viewport_size({"width": 1280, "height": 480})
+        page.locator("#prks-settings-tab-export").click()
+        page.wait_for_function(
+            """() => {
+                const content = document.getElementById('prks-settings-content');
+                const dialog = document.getElementById('settings-modal').getBoundingClientRect();
+                content.scrollTop = content.scrollHeight;
+                return content.scrollTop > 0 && dialog.width > 700 && dialog.top >= 0 && dialog.bottom <= innerHeight;
+            }"""
+        )
 
     def test_nav_orientation_updates_on_runtime_viewport_transition(self):
         _server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1280, "height": 800})
         _open_settings(page)
         _wait_settings_nav_orientation(page, "vertical", "column")
-        page.set_viewport_size({"width": 420, "height": 800})
+        # The script and the stylesheet switch at the same width.
+        page.set_viewport_size({"width": 640, "height": 800})
         _wait_settings_nav_orientation(page, "horizontal", "row")
-        page.set_viewport_size({"width": 1280, "height": 800})
+        page.set_viewport_size({"width": 641, "height": 800})
         _wait_settings_nav_orientation(page, "vertical", "column")

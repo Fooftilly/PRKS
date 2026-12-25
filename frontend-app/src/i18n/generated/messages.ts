@@ -3012,6 +3012,8 @@ export interface MessageParams {
   'sync.refusal.ambiguousConcept': never
   'sync.refusal.argumentCycle': never
   'sync.refusal.argumentInUse': never
+  'sync.refusal.argumentSourceVersionMismatch': never
+  'sync.refusal.argumentSourceVersionNotFound': never
   'sync.refusal.argumentSourceVersionRequired': never
   'sync.refusal.argumentTargeted': never
   'sync.refusal.concept.parentNotFound': never
@@ -3021,6 +3023,7 @@ export interface MessageParams {
   'sync.refusal.conceptReparented': never
   'sync.refusal.dependencyFailed': never
   'sync.refusal.entityNotFound': never
+  'sync.refusal.fieldNotForSource': never
   'sync.refusal.folder.parentCycle': never
   'sync.refusal.folder.parentNotFound': never
   'sync.refusal.folderHasSubfolders': never
@@ -3029,6 +3032,7 @@ export interface MessageParams {
   'sync.refusal.invalidEnvelope': never
   'sync.refusal.invalidVerdict': never
   'sync.refusal.nameTaken': never
+  'sync.refusal.other': { code: string | number }
   'sync.refusal.parentCycle': never
   'sync.refusal.parentNotFound': never
   'sync.refusal.passage.annotationNotFound': never
@@ -3051,7 +3055,9 @@ export interface MessageParams {
   'sync.refusal.project.duplicateLink': never
   'sync.refusal.project.fieldsChanged': { fields: string | number }
   'sync.refusal.project.gone': never
+  'sync.refusal.project.notACorrection': never
   'sync.refusal.project.orderChanged': never
+  'sync.refusal.project.parentCycle': never
   'sync.refusal.project.parentNotFound': never
   'sync.refusal.project.projectNotFound': never
   'sync.refusal.project.questionNotFound': never
@@ -3062,8 +3068,11 @@ export interface MessageParams {
   'sync.refusal.relationshipPresent': never
   'sync.refusal.remindersChanged': { bytes: string | number; revision: string | number }
   'sync.refusal.researchNotesChanged': { bytes: string | number; revision: string | number }
+  'sync.refusal.roleNotPresent': never
   'sync.refusal.serverPreview': { size: string | number; value: string | number }
   'sync.refusal.serverValue': { value: string | number }
+  'sync.refusal.sourceNotVideo': never
+  'sync.refusal.sourceUnreadable': never
   'sync.refusal.sourcesChanged': { revision: string | number }
   'sync.refusal.tagDeleted': never
   'sync.refusal.tagMerged': never

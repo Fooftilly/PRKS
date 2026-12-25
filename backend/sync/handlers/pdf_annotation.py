@@ -16,7 +16,7 @@ from backend.domain.annotations import rules as rules
 from backend.domain.annotations import operations, store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.pdf.pdf_annotations import WorkAnnotationError, normalize_annotation
-from backend.sync.families import Environment, FamilyHandler, Result
+from backend.sync.families import STALE, Environment, FamilyHandler, Result
 
 
 def _storable(rule: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
@@ -47,6 +47,7 @@ def _delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env:
     return operations.apply_delete(scope, op["entity_id"], op["payload"]["annotation_id"], op["base_revision"])
 
 
-CREATE_HANDLER = FamilyHandler(_storable(rules.validate_create), _create)
-SET_HANDLER = FamilyHandler(_storable(rules.validate_set), _set)
-DELETE_HANDLER = FamilyHandler(rules.validate_delete, _delete)
+CREATE_HANDLER = FamilyHandler(_storable(rules.validate_create), _create, refusals=frozenset({
+    "ENTITY_NOT_FOUND", "ANNOTATION_EXISTS", "ANNOTATION_ID_REUSED"}))
+SET_HANDLER = FamilyHandler(_storable(rules.validate_set), _set, refusals=STALE)
+DELETE_HANDLER = FamilyHandler(rules.validate_delete, _delete, refusals=STALE)
