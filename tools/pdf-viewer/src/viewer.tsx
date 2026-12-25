@@ -624,6 +624,7 @@ function Reader({
             <SelectionClipboard target={host} />
             <Toolbar
                 mode={mode}
+                labels={options.toolbarLabels}
                 documentTitle={options.documentTitle}
                 documentTypeLabel={options.documentTypeLabel}
                 documentTypeColor={options.documentTypeColor}

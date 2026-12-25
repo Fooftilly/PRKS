@@ -13,6 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const strict = require('assert/strict');
+const { createHash } = require('node:crypto');
 const { mock } = require('node:test');
 
 mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
@@ -112,12 +113,13 @@ function stubViewer(options, items) {
     const objects = new Map(items.map((item) => [item.id, clone(item)]));
     let programmatic = 0;
     const viewer = {
-        startedIn: options.mode, enabled: options.mode === 'work', switches: [], listeners: [], destroyed: false,
+        options, labels: null, startedIn: options.mode, enabled: options.mode === 'work', switches: [], listeners: [], destroyed: false,
         userWrites: [], commits: true, listenersWhenEnabled: null,
         text: (id) => (objects.has(id) ? objects.get(id).contents : null),
         getAnnotations: () => [...objects.values()].map((raw) => ({ id: raw.id, pageIndex: raw.pageIndex, raw })),
         getAnnotation: (id) => viewer.getAnnotations().find((item) => item.id === id) || null,
         saveCopy: async () => new Uint8Array([37, 80, 68, 70]).buffer,
+        setPageLabels(labels) { viewer.labels = labels; },
         setMutationEnabled(on) {
             if (on && !viewer.enabled) viewer.listenersWhenEnabled = viewer.listeners.length;
             viewer.enabled = on;
@@ -569,6 +571,111 @@ async function aDeleteReachesOnlyTheViewerItWasAskedIn() {
     }
 }
 
+/** The globals in `fakes` stand while `run` does. */
+async function withGlobals(fakes, run) {
+    const before = Object.keys(fakes).map((name) => [name, global[name]]);
+    Object.assign(global, fakes);
+    try {
+        await run();
+    } finally {
+        for (const [name, value] of before) global[name] = value;
+    }
+}
+
+const EXPORT_SHA256 = createHash('sha256').update(Buffer.from([37, 80, 68, 70])).digest('hex');
+const PAGES = (assetId) => ({ value: { asset_id: assetId, content_url: '/api/assets/' + assetId + '/content' } });
+
+/** Opens the PDF with annotations that its file does not have yet, then exports it. The server answers with `saved`. */
+async function openAndExport(saved) {
+    const world = await open({ snapshot: (items) => async () => ({
+        ok: true, json: async () => ({ ...snapshotOf(items), canonical_annotation_set_revision: 2 }),
+    }) });
+    const pane = { parentNode: { insertBefore() {} }, nextSibling: null, replaceWith() {} };
+    const query = world.ctx.query;
+    world.ctx.query = (selector) => (String(selector).includes('pdf-viewer') ? pane : query(selector));
+    global.prksOfflinePdfCacheName = async () => null;
+    global.prksRequest = async () => ({ ok: true, json: async () => ({ pdf_missing_annotation_ids: [], ...saved }) });
+    // The real digest runs on another thread, which the stub clock does not wait for.
+    const digest = mock.method(crypto.subtle, 'digest', async () => Buffer.from(EXPORT_SHA256, 'hex'));
+    void world.runtime._flushAnnotationsImpl();
+    await wait(1000);
+    digest.mock.restore();
+    return world;
+}
+
+async function aReplacementViewerKeepsTheControlsOfTheReader() {
+    const reads = [];
+    const opened = [];
+    const captured = [];
+    await withGlobals({
+        prksReadAssetPages: async (assetId) => { reads.push(assetId); return PAGES(assetId); },
+        prksPageLabels: {
+            watch: (_work, show) => { show(['i', 'ii']); return () => {}; },
+            open: (work, info) => opened.push([work.id, info.pageNumber]),
+        },
+        prksPassageCaptureFromSelection: (work, source) => ({ work, asset_id: source.asset_id }),
+        prksCreatePassageDurably: async (capture) => { captured.push([capture.work, capture.asset_id]); },
+        document: { ...document, createElement: () => ({ ...element(), setAttribute() {}, remove() {} }) },
+    }, async () => {
+        const world = await openAndExport({ file_path: '/api/assets/AS-2/content' });
+        assert.equal(world.viewers.length, 2, 'the file at the new key opens in a new viewer');
+        assert.deepEqual(reads, ['AS-1', 'AS-2'], 'each viewer reads its own document once');
+        for (const viewer of world.viewers) {
+            assert.equal(viewer.options.passageCaptureLabel, 'passages.capture.action');
+            assert.equal(viewer.options.passageCaptureBusyLabel, 'passages.capture.busy');
+            assert.equal(viewer.options.toolbarLabels.nextPage, 'pdfViewer.nextPage');
+            assert.deepEqual(viewer.labels, ['i', 'ii']);
+            viewer.options.onPageLabelsRequest({ pageNumber: 3 });
+            assert.deepEqual(opened.pop(), [WORK, 3]);
+            assert.equal(await viewer.options.onPassageCaptureRequest()({ text: ['words'] }), true);
+            assert.deepEqual(captured.pop(), [WORK, 'AS-2'], 'a capture names the document the reader shows');
+        }
+    });
+}
+
+async function labelsThatChangeReachTheOpenReaderAndItsAnnotationList() {
+    let show = null;
+    let drawn = 0;
+    await withGlobals({
+        prksPageLabels: { watch: (_work, fn) => { show = fn; return () => {}; } },
+        prksVueSyncWorkPdfAnnotationDrawer: () => { drawn += 1; },
+    }, async () => {
+        const world = await open();
+        const before = drawn;
+        show(['i', 'ii']);
+        assert.deepEqual(world.viewer.labels, ['i', 'ii']);
+        assert.equal(drawn, before + 1);
+        show(null);
+        assert.equal(world.viewer.labels, null);
+    });
+}
+
+async function aHiddenPageDoesNotMoveTheRememberedPosition() {
+    const { viewer, runtime } = await open();
+    viewer.options.onPageChange({ pageNumber: 3, pageCount: 9 });
+    assert.equal(runtime.pageSession.pageNumber, 3);
+    document.visibilityState = 'hidden';
+    viewer.options.onPageChange({ pageNumber: 7, pageCount: 9 });
+    document.visibilityState = 'visible';
+    assert.equal(runtime.pageSession.pageNumber, 3);
+}
+
+async function aStoredExportKeepsTheDocumentUntilItIsReadAgain() {
+    const answers = [];
+    const read = () => new Promise((resolve) => { answers.push(resolve); });
+    await withGlobals({
+        prksReadAssetPages: async (assetId) => (answers.length ? read() : (answers.push(null), PAGES(assetId))),
+    }, async () => {
+        const world = await openAndExport({ file_path: '/api/assets/AS-2/content', export_sha256: EXPORT_SHA256 });
+        assert.equal(world.viewers.length, 1, 'the viewer already shows these bytes');
+        assert.equal(answers.length, 2, 'the document is read again after the export');
+        assert.equal(world.runtime.passageSource.asset_id, 'AS-1');
+        answers[1](PAGES('AS-2'));
+        await settle();
+        assert.equal(world.runtime.passageSource.asset_id, 'AS-2');
+    });
+}
+
 // A scenario that never settles lets Node stop early: that run failed.
 process.exitCode = 1;
 (async function main() {
@@ -600,6 +707,10 @@ process.exitCode = 1;
         aReadOnlyPageRefusesEveryEdit,
         aPageThatLocksWhileTheEditWaitsRefusesIt,
         aDeleteReachesOnlyTheViewerItWasAskedIn,
+        aReplacementViewerKeepsTheControlsOfTheReader,
+        labelsThatChangeReachTheOpenReaderAndItsAnnotationList,
+        aHiddenPageDoesNotMoveTheRememberedPosition,
+        aStoredExportKeepsTheDocumentUntilItIsReadAgain,
     ]) {
         try {
             await scenario();

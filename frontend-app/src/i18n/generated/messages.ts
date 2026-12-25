@@ -1397,6 +1397,14 @@ export interface MessageParams {
   'passages.untitled': { quote: string | number }
   'passages.waiting': never
   'passages.wholeQuote': never
+  'pdfViewer.highlight': never
+  'pdfViewer.nextPage': never
+  'pdfViewer.previousPage': never
+  'pdfViewer.redo': never
+  'pdfViewer.underline': never
+  'pdfViewer.undo': never
+  'pdfViewer.zoomIn': never
+  'pdfViewer.zoomOut': never
   'people.date.bc': { year: string | number }
   'people.date.long': { day: string | number; month: string | number; year: string | number }
   'people.delete.alreadyDeleting': never

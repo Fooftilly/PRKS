@@ -6270,6 +6270,8 @@ class ResearchPickerTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)
         page.wait_for_selector(".editor-toolbar button.prks-insert-concept")
+        _wait_pdf_viewer(page)
+        page.evaluate("() => { window.__prksViewerBeforeInsert = (%s).viewer; }" % _FOCUSED_PDF)
         page.evaluate(
             """() => {
                 localStorage.setItem('prks-theme', 'dark');
@@ -6334,6 +6336,13 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.locator(".editor-toolbar button.prks-insert-argument").click()
+        page.locator("#prks-research-picker input.prks-input").fill("E2E Picker Argument")
+        page.locator("#prks-research-picker input.prks-input").press("Enter")
+        page.wait_for_function(
+            "() => { const ed = %s; return ed.value().split('|E2E Picker Argument]]').length === 3; }"
+            % _FOCUSED_WORK_NOTES
+        )
+        page.locator(".editor-toolbar button.prks-insert-argument").click()
         page.wait_for_selector("#prks-research-picker")
         page.locator("#prks-research-picker input.prks-input").fill("E2E Search Created Stance")
         self.assertGreaterEqual(page.locator("#prks-research-picker [data-create='stance']").count(), 1)
@@ -6349,6 +6358,19 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.keyboard.press("Escape")
+        wait_for_async(
+            page,
+            """async (id) => {
+                const work = await (await prksRequest('/api/works/' + encodeURIComponent(id))).json();
+                return work.text_content.includes('E2E Search Created Stance') && work.text_content === (%s).value();
+            }""" % _FOCUSED_WORK_NOTES,
+            arg=server.ids["work_a"],
+            message="The server never got the final note",
+        )
+        self.assertTrue(
+            page.evaluate("() => (%s).viewer === window.__prksViewerBeforeInsert" % _FOCUSED_PDF),
+            "inserting markup and saving the note keep the open PDF",
+        )
 
 
 def _wait_pdf_annotation_gates_idle(page, timeout=20000):

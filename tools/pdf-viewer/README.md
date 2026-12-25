@@ -10,7 +10,7 @@ python scripts/build_frontend.py --island pdf-viewer
 
 Pins EmbedPDF **3.6.0** (`@embedpdf/react` and `@embedpdf/engine`, one exact version) and React **19.3.1** / React DOM **19.3.1**. React exists only inside the generated bundle.
 
-The build copies the engine files from `node_modules` into the output folder: `embedpdf.wasm`, `embedpdf-worker.js` and `encoder-worker.js`. `src/plugins.ts` names each of them, so the engine never falls back to a CDN. `defaultFallbackFonts` is `false`: no CDN latin/CJK font packs. esbuild splits the code the engine loads on demand into `chunks/`. `BUILD-MANIFEST.json` lists every chunk with its SHA-256. The service worker reads that list when it caches `prks-pdf-viewer.js` and caches every engine file and chunk, so a document opened offline later finds the parts it needs. A part that fails does not stop the fill. Each viewer opened online in a page that a service worker controls asks the worker to fill again, until one pass caches every part. Until such a pass, a document opened offline can miss a part.
+The build copies the engine files from `node_modules` into the output folder: `embedpdf.wasm`, `embedpdf-worker.js` and `encoder-worker.js`. `src/plugins.ts` names each of them, so the engine never falls back to a CDN. `defaultFallbackFonts` is `false`: the reader does not load the Hebrew and Arabic fallback fonts at start. esbuild splits the code the engine loads on demand into `chunks/`. `BUILD-MANIFEST.json` lists every chunk with its SHA-256. The service worker reads that list when it caches `prks-pdf-viewer.js` and caches every engine file and chunk, so a document opened offline later finds the parts it needs. A part that fails does not stop the fill. Each viewer opened online in a page that a service worker controls asks the worker to fill again, until one pass caches every part. Until such a pass, a document opened offline can miss a part.
 
 The viewer applies no patches to EmbedPDF and runs no install scripts. Do not add `@embedpdf/snippet`. Do not fork the EmbedPDF repository.
 
@@ -28,8 +28,10 @@ The outline panel reads bookmarks from the outline plugin. It ignores the destin
 
 Page labels come from the application through `setPageLabels`. The viewer does not read `/PageLabels` from the document. `src/page-labels.ts` holds the page-box rules and has no imports, so Node can test it alone.
 
-The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 640px.
+The application passes the names of the page, zoom, markup and history controls in `toolbarLabels`, from its message catalog (`pdfViewer.*`). `src/toolbar-labels.ts` holds the English names for a host that passes none.
+
+The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 750px. The toolbar wraps to a second row at any width where its controls do not fit, so every control stays in reach. A pane of 520px or less moves Zoom in and Zoom out into the zoom menu. In Work mode it also moves Previous and Next page into More tools. The other modes have no More tools menu and keep both in the toolbar.
 
 The stage owns scrolling, Ctrl/Cmd+wheel zoom, pinch zoom, pan, word snapping and selection handles. The page area is a camera, not a scroll element: move it with the handle (`goToPage`) or with wheel events on `.prks-pdf-stage-view`, never with `scrollTop`.
 
-Real-mouse leave-page / leave-viewport checks live in `tests/browser/pointer_capture.py` (Playwright, not a runtime dependency, not collected by `python run_tests.py`). Synthetic events in `tests/browser/pdf_viewer.html` do not prove pointer capture.
+`tests/browser/pdf_viewer.html` checks the built viewer by itself. `python tests/browser/pointer_capture.py` runs it, then the real-mouse leave-page / leave-viewport checks (Playwright, not a runtime dependency, not collected by `python run_tests.py`). The E2E gate runs that script once. Synthetic events in `tests/browser/pdf_viewer.html` do not prove pointer capture.

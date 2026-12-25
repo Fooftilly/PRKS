@@ -17,7 +17,7 @@ Classification:
 Coverage tokens use a prefix and a slug. KEEP coverage cannot be empty or `—`.
 
 ```text
-browser:slug       data-parity="slug" in tests/browser/pdf_viewer.html
+browser:slug       data-parity="slug" in tests/browser/pdf_viewer.html, which pointer_capture.py opens
 playwright:slug    # parity: slug in tests/browser/pointer_capture.py
 python:slug        # parity: slug in tests/test_*.py
 e2e:slug           # parity: slug in tests/e2e/test_*.py
@@ -32,20 +32,20 @@ Comma-separated tokens are allowed. Future viewer changes that keep, drop, or re
 |---|---|---|
 | PDF rendering | KEEP | browser:pdf-render |
 | Continuous vertical scrolling | KEEP | browser:large-pdf-scroll |
-| Fit-width default | KEEP | python:fit-width-default |
+| Fit-width default | KEEP | browser:fit-width-default |
 | Zoom in/out | KEEP | browser:zoom-controls |
 | Pointer and text-selection mode | KEEP | browser:pointer-mode |
 | Pan mode | KEEP | browser:pan-mode |
-| Highlight | KEEP | browser:highlight-committed, browser:markup-highlight-equal, python:markup-source-parity |
-| Underline | KEEP | browser:underline-committed, browser:markup-underline-equal, python:markup-source-parity |
+| Highlight | KEEP | browser:highlight-committed, browser:markup-highlight-equal, browser:markup-colors |
+| Underline | KEEP | browser:underline-committed, browser:markup-underline-equal, browser:markup-colors |
 | Undo | KEEP | browser:undo-redo |
 | Redo | KEEP | browser:undo-redo |
 | Selected-text Copy | KEEP | manual:copy-selected-text |
 | Existing embedded annotation rendering | KEEP | manual:embedded-annotations |
 | Annotation selection | KEEP | browser:annotation-select-menu |
-| Annotation deletion | KEEP | browser:annotation-delete, python:delete-annotation-api, python:annotation-action-locks |
+| Annotation deletion | KEEP | browser:annotation-delete, browser:annotation-action-locks |
 | Annotation sidebar | KEEP | manual:annotation-sidebar |
-| Annotation comment editing | KEEP | browser:annotation-edit-comment, manual:annotation-comment, python:annotation-action-locks |
+| Annotation comment editing | KEEP | browser:annotation-edit-comment, manual:annotation-comment, browser:annotation-action-locks |
 | `[[pdf:id]]` | KEEP | python:pdf-wiki-link |
 | Jump to annotation | KEEP | browser:jump-to-annotation |
 | Last-page memory | KEEP | manual:last-page-memory |
@@ -54,14 +54,14 @@ Comma-separated tokens are allowed. Future viewer changes that keep, drop, or re
 | Save confirmation | KEEP | manual:save-confirm |
 | Coarse-pointer selection lifecycle | KEEP | playwright:selection-outside-release, playwright:pan-outside-release, playwright:no-native-drag, manual:touch-selection |
 | Word snapping on coarse pointer | KEEP | e2e:touch-word-snap, python:touch-selection-api-probe |
-| Selection adjustment handles | KEEP | python:selection-handles, manual:selection-handles, manual:touch-selection |
+| Selection adjustment handles | KEEP | browser:selection-handles, manual:selection-handles, manual:touch-selection |
 | Zoom percentage control | KEEP | browser:zoom-menu, manual:zoom-menu |
 | Fit width and fit page | KEEP | browser:zoom-menu, manual:fit-commands |
-| Responsive toolbar | KEEP | python:responsive-toolbar, browser:responsive-toolbar, manual:responsive-toolbar |
+| Responsive toolbar | KEEP | browser:responsive-toolbar, e2e:phone-toolbar, manual:responsive-toolbar |
 | Selection release outside the page | KEEP | playwright:selection-outside-release, browser:selection-in-page |
 | Pan release outside the viewport | KEEP | playwright:pan-outside-release |
 | Native page ghost-drag suppressed | KEEP | browser:no-native-drag, playwright:no-native-drag |
-| Ctrl/Cmd+wheel zoom | KEEP | python:wheel-zoom, browser:wheel-zoom |
+| Ctrl/Cmd+wheel zoom | KEEP | browser:wheel-zoom |
 | Generic EmbedPDF search UI | INTENTIONALLY_REMOVED | — |
 | Document outline | PRKS_REPLACEMENT | python:pdf-outline-model, manual:outline-panel |
 | Page labels | PRKS_REPLACEMENT | python:pdf-page-label-rules, manual:page-labels |
