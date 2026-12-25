@@ -244,6 +244,8 @@ class PdfPageLabelTests(unittest.TestCase):
                 page.set_viewport_size({"width": width, "height": 844})
                 viewer = self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
                 self._wait_box(viewer, "i", "PDF 1 / 5")
+                # A reader opens in preview mode, whose toolbar has other controls.
+                viewer.get_by_role("button", name="More tools").wait_for()
                 cut = viewer.locator(".prks-pdf-toolbar").evaluate("""bar => {
                     const box = bar.getBoundingClientRect();
                     return [...bar.querySelectorAll('button, input')].filter(el => {
@@ -271,6 +273,8 @@ class PdfPageLabelTests(unittest.TestCase):
             with self.subTest(width=width):
                 page.set_viewport_size({"width": width, "height": 844})
                 above.wait_for()
+                # A reader opens in preview mode, whose toolbar has other controls.
+                viewer.get_by_role("button", name="More tools").wait_for()
                 self.assertEqual((above.inner_text(), inside.is_visible()), (WORK_B_TITLE, False))
                 self.assertEqual(viewer.locator(".prks-pdf-toolbar").evaluate(
                     "bar => new Set([...bar.querySelectorAll('button, input')].filter(el => el.offsetParent)"
