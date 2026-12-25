@@ -6250,7 +6250,7 @@ class ResearchPickerTests(_BrowserE2E):
             }"""
         )
         page.locator(".editor-toolbar button.prks-insert-concept").click()
-        page.wait_for_selector("#prks-research-picker .prks-dialog")
+        page.wait_for_selector("#prks-research-picker[aria-modal='true'] .prks-dialog")
         q = page.locator("#prks-research-picker input.prks-input")
         self.assertTrue(q.count() >= 1)
         bg = page.evaluate(
@@ -19047,6 +19047,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         try:
             page.locator("#save-work-btn").click()
             page.locator("#work-folder-error", has_text="no longer exists").wait_for()
+            self.assertEqual(page.evaluate("() => document.activeElement.id"), "work-folder-search")
             page.locator("#upload-status-msg", has_text="The PDF stays in Files for Processing.").wait_for()
             self.assertEqual(page.locator("#work-title").input_value(), "E2E Stale Folder Work")
             self.assertTrue(page.locator("#work-modal").is_visible())
