@@ -32,7 +32,7 @@ projection, and is proven by focused E2E coverage.
 | Research Projects | `CREATE_PROJECT`, `SET_PROJECT_FIELDS`, `DELETE_PROJECT`, `CREATE_PROJECT_QUESTION`, `SET_PROJECT_QUESTION_FIELDS`, `MOVE_PROJECT_QUESTION`, `DELETE_PROJECT_QUESTION`, `CREATE_PROJECT_LINK`, `SET_PROJECT_LINK_FIELDS`, `MOVE_PROJECT_LINK`, `DELETE_PROJECT_LINK` | each Project, question and link is one aggregate on its own revision; a move names its neighbour and has no base; client-minted `RP-`, `RQ-`, `RL-` ids; an open editor's unsaved text is kept in editor recovery storage (`project-record`) |
 | Work notes | `SET_WORK_RESEARCH_NOTE`, `SET_WORK_PRIVATE_NOTE` | independent whole-document aggregates; Research ACK fences Concept/Argument/Graph when the body changed or the revision advanced past the observed base; Private ACK does not; a Research Note another tab sent reaches the writing tab as a relayed ACK |
 | Passages | `CREATE_PASSAGE`, `SET_PASSAGE_FIELDS`, `DELETE_PASSAGE` | captured from a PDF text selection, listed, renamed and deleted in the Work panel; a capture is immutable, `title` is its one revisioned field; a Work's cached list shows waiting captures, titles and deletions |
-| PDF annotations | `CREATE_PDF_ANNOTATION`, `SET_PDF_ANNOTATION`, `DELETE_PDF_ANNOTATION` | per-annotation aggregate on already-available PDFs; PDF bytes never in the durable queue; offline edits require cached `prks-pdf-v3:<scope>:<epoch>` bytes + acknowledged annotation base + durable store; materialization may lag (`ANNOTATION_MATERIALIZATION_STALE`); a PDF save re-reads the cached Work it dropped |
+| PDF annotations | `CREATE_PDF_ANNOTATION`, `SET_PDF_ANNOTATION`, `DELETE_PDF_ANNOTATION` | per-annotation aggregate on already-available PDFs; PDF bytes never in the durable queue; offline edits require cached `prks-pdf-v3:<scope>:<epoch>` bytes + acknowledged annotation base + durable store; materialization may lag (`ANNOTATION_MATERIALIZATION_STALE`); a PDF save re-reads the cached Work it dropped; after a replacement elsewhere, markup is read-only until the reader opens the new document, which waits for an unrecorded edit or an unsaved comment |
 
 ## What one overnight pass added
 
@@ -139,7 +139,8 @@ the server — not a claim that the rest of PRKS is read-only offline.
   `PUT /api/works/:id/page-labels` need a connection. The browser does not
   cache labels. A Work opened while PRKS is unreachable shows PDF page
   positions. An open reader keeps the labels it read until the Work is
-  opened again. While PRKS is unreachable, the **Page numbering** dialog
+  opened again, or until it opens a document that replaced the PDF; it then
+  reads them again. While PRKS is unreachable, the **Page numbering** dialog
   shows "Page numbering needs a connection to PRKS." and saves nothing. A
   save drops the cached Work and reads it again, and stales the browse,
   Folder, People and Person Group projections. The server writes the
