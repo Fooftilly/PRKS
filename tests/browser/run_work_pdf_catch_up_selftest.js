@@ -189,6 +189,15 @@ async function anAnnotationDeletedElsewhereLeavesThePage() {
     const world = await open({ imported, server: { knownAbsent: { gone: 2 } } });
     assert.equal(world.viewer.text('gone'), null);
     assert.equal(world.viewer.text('a'), 'first');
+    const offline = await open({
+        imported,
+        cachedBase: true,
+        server: { revision: 3, knownAbsent: { gone: 2 } },
+        beforeTimer: () => connect('offline'),
+        on: { snapshot: () => { throw new TypeError('Failed to fetch'); } },
+    });
+    assert.equal(offline.viewer.text('gone'), null, 'offline, from the cached set');
+    assert.equal(offline.viewer.text('a'), 'first', 'offline, from the cached set');
 }
 
 /** Opens a page whose file is behind the set, with the export answered by `pdf`. */
