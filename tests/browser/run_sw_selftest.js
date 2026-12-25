@@ -449,6 +449,18 @@ async function run() {
                 await Promise.all(waited);
             }
         }
+        const viewer = '/vendor/prks-pdf-viewer/prks-pdf-viewer.js';
+        for (const [fault, caches] of [
+            ['a cache that will not open', { open: () => Promise.reject(new Error('denied')) }],
+            ['an open that throws', { open: () => { throw new Error('denied'); } }],
+            ['no cache storage', undefined],
+        ]) {
+            const kept = [];
+            const res = await sw.createHandlers({ caches: caches, fetchImpl: async () => served(viewer, 'live') })
+                .handleStatic(fakeRequest({ url: 'https://prks.example' + viewer }), (p) => kept.push(p));
+            assertEq('PDF viewer: online with ' + fault, await res.text(), 'live');
+            await Promise.all(kept);
+        }
         const denied = { open: () => Promise.reject(new Error('denied')) };
         const live = async () => new Response('part', { status: 206, headers: { 'Content-Type': 'application/pdf' } });
         const rangeRequest = fakeRequest({ url: 'https://prks.example' + pdfPath, headers: { range: 'bytes=0-3' } });

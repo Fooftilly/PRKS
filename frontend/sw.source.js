@@ -838,8 +838,8 @@
             if (viewerBuildComplete) return Promise.resolve(true);
             if (!viewerBuildFill) {
                 const url = entryUrl || new URL(PDF_VIEWER_ENTRY, env.origin || 'http://localhost/').href;
-                viewerBuildFill = cachesApi.open(STATIC_CACHE)
-                    .then(function (cache) { return cacheViewerBuild(url, cache); })
+                viewerBuildFill = openCache(STATIC_CACHE)
+                    .then(function (cache) { return cache ? cacheViewerBuild(url, cache) : false; })
                     .catch(function () { return false; })
                     .then(function (complete) {
                         viewerBuildComplete = complete;
