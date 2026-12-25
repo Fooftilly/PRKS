@@ -377,6 +377,26 @@
         return true;
     }
 
+    function mediaTypeOf(response) {
+        const type = response && response.headers && typeof response.headers.get === 'function'
+            ? response.headers.get('Content-Type') : '';
+        return String(type || '').split(';')[0].trim().toLowerCase();
+    }
+
+    /**
+     * Whether `response` can be the file at `pathname`. A proxy or a server
+     * may answer any path with 200 and an HTML page; cached as a script or a
+     * style sheet, that page would break the app offline.
+     */
+    function isExpectedStaticFile(pathname, response) {
+        if (!isCacheableStaticResponse(response)) return false;
+        const type = mediaTypeOf(response);
+        if (/\/$|\.html$/.test(pathname)) return type === 'text/html';
+        if (/\.m?js$/.test(pathname)) return /^(?:text|application)\/(?:x-)?(?:java|ecma)script$/.test(type);
+        if (/\.css$/.test(pathname)) return type === 'text/css';
+        return type !== 'text/html';
+    }
+
     // Per-cache, per-path generation for whole-file writes into a scoped PDF
     // cache. The page and the network GET do not share a heap, so every
     // whole-file put goes through this worker: a post-save install advances
@@ -518,7 +538,7 @@
 
     /** Only a complete (non-Range) 200 PDF response may enter the whole-file PDF cache. */
     function isWholeFilePdfResponse(request, response) {
-        if (!response || response.status !== 200) return false;
+        if (!isCacheableStaticResponse(response) || mediaTypeOf(response) !== 'application/pdf') return false;
         if (hasRangeHeader(request)) return false;
         if (response.headers && typeof response.headers.get === 'function' && response.headers.get('content-range')) {
             return false;
@@ -734,25 +754,45 @@
         // store the new account's bytes under the old scope.
         const confirmScope = env.confirmScope || function () { return Promise.resolve(true); };
 
-        async function handleNavigation(request) {
+        // The cache is optional: a browser that cannot open or read it must
+        // still get the network's answer, so these resolve null, never reject.
+        function openCache(name) {
+            return Promise.resolve().then(function () { return cachesApi.open(name); }).catch(function () { return null; });
+        }
+
+        async function matchCached(opened, key) {
+            const cache = await opened;
+            if (!cache) return null;
+            try {
+                return (await cache.match(key)) || null;
+            } catch (_e) {
+                return null;
+            }
+        }
+
+        // The browser may stop the worker once the page has its answer;
+        // `waitUntil` keeps it until the copy is stored. A failed write is no error.
+        function storeInBackground(waitUntil, write) {
+            const done = Promise.resolve(write).catch(function () {});
+            if (typeof waitUntil === 'function') waitUntil(done);
+        }
+
+        async function handleNavigation(request, waitUntil) {
+            const opened = openCache(SHELL_CACHE);
             try {
                 const res = await fetchImpl(request);
                 // Only an actual HTML shell response can refresh the offline shell.
                 // Navigation to API or non-shell paths must not poison '/'.
                 const path = pathnameOf(request.url, env.origin || 'http://localhost/');
-                const type = res && res.headers && typeof res.headers.get === 'function'
-                    ? (res.headers.get('Content-Type') || '') : '';
                 // The setup page of a first run (#612) is not the application shell.
                 const setupPage = isSetupPage(res);
-                if ((path === '/' || path === '/index.html') && !setupPage &&
-                    /^text\/html(?:\s*;|$)/i.test(type) && isCacheableStaticResponse(res)) {
-                    const cache = await cachesApi.open(SHELL_CACHE);
-                    cache.put('/', res.clone()).catch(function () {});
+                if ((path === '/' || path === '/index.html') && !setupPage && isExpectedStaticFile(path, res)) {
+                    const copy = res.clone();
+                    storeInBackground(waitUntil, opened.then(function (cache) { return cache && cache.put('/', copy); }));
                 }
                 return res;
             } catch (_e) {
-                const cache = await cachesApi.open(SHELL_CACHE);
-                const cached = (await cache.match('/')) || (await cache.match('/index.html'));
+                const cached = (await matchCached(opened, '/')) || (await matchCached(opened, '/index.html'));
                 if (cached) return cached;
                 return new Response('PRKS is offline and no cached app shell is available yet.', {
                     status: 503,
@@ -780,7 +820,7 @@
                 if (await cache.match(url)) continue;
                 try {
                     const res = await fetchImpl(url);
-                    if (isCacheableStaticResponse(res)) await cache.put(url, res);
+                    if (isExpectedStaticFile(new URL(url).pathname, res)) await cache.put(url, res);
                     else complete = false;
                 } catch (_err) {
                     complete = false;
@@ -811,19 +851,20 @@
         }
 
         async function handleStatic(request, waitUntil) {
-            const cache = await cachesApi.open(STATIC_CACHE);
+            const opened = openCache(STATIC_CACHE);
             try {
                 const res = await fetchImpl(request);
-                if (isCacheableStaticResponse(res)) {
-                    cache.put(request, res.clone()).catch(function () {});
-                    if (typeof waitUntil === 'function' &&
-                            pathnameOf(request.url, env.origin || 'http://localhost/') === PDF_VIEWER_ENTRY) {
+                const path = pathnameOf(request.url, env.origin || 'http://localhost/');
+                if (isExpectedStaticFile(path, res)) {
+                    const copy = res.clone();
+                    storeInBackground(waitUntil, opened.then(function (cache) { return cache && cache.put(request, copy); }));
+                    if (typeof waitUntil === 'function' && path === PDF_VIEWER_ENTRY) {
                         waitUntil(fillViewerBuild(request.url));
                     }
                 }
                 return res;
             } catch (err) {
-                const cached = await cache.match(request);
+                const cached = await matchCached(opened, request);
                 if (cached) return cached;
                 throw err;
             }
@@ -861,7 +902,7 @@
             });
         }
 
-        async function handlePdfRequest(request, pathname, clientId) {
+        async function handlePdfRequest(request, pathname, clientId, waitUntil) {
             const cacheName = await pdfCacheName(clientId || '', false);
             // Snapshot this cache's generation before the fetch starts, so an
             // install into the same cache that lands while this GET is still
@@ -876,7 +917,7 @@
                     return new Response(null, { status: 503, statusText: 'PDF is not available offline.' });
                 }
             }
-            const cache = await cachesApi.open(cacheName);
+            const opened = openCache(cacheName);
             if (hasRangeHeader(request)) {
                 // Range requests never write to the whole-file cache entry -- only a complete
                 // 200 response (below) may do that. Offline, a Range request is instead served
@@ -885,7 +926,7 @@
                 try {
                     return await fetchImpl(request);
                 } catch (_e) {
-                    const cached = await cache.match(pathname);
+                    const cached = await matchCached(opened, pathname);
                     if (cached) {
                         try {
                             return await servePartialFromCached(cached, request.headers.get('range'));
@@ -907,15 +948,15 @@
                         cloned = null;
                     }
                     if (cloned) {
-                        Promise.all([confirmedBefore, confirmScope(cacheName)]).then(function (checks) {
-                            if (!checks[0] || !checks[1]) return false;
-                            return commitNetworkWholeFilePdf(cache, pathname, cloned, generationAtStart, cacheName);
-                        }).catch(function () {});
+                        storeInBackground(waitUntil, Promise.all([confirmedBefore, confirmScope(cacheName), opened]).then(function (checks) {
+                            if (!checks[0] || !checks[1] || !checks[2]) return false;
+                            return commitNetworkWholeFilePdf(checks[2], pathname, cloned, generationAtStart, cacheName);
+                        }));
                     }
                 }
                 return res;
             } catch (_e) {
-                const cached = await cache.match(pathname);
+                const cached = await matchCached(opened, pathname);
                 if (cached) return cached;
                 return new Response(null, { status: 503, statusText: 'PDF is not available offline.' });
             }
@@ -1041,7 +1082,7 @@
         return Promise.all(
             paths.map(function (path) {
                 return Promise.resolve(fetchImpl(path)).then(function (response) {
-                    if (!response || !response.ok) {
+                    if (!isExpectedStaticFile(path, response)) {
                         throw new Error('required shell precache fetch failed: ' + path);
                     }
                     // A first run's setup page (#612) is not the application
@@ -1062,7 +1103,7 @@
             paths.map(function (path) {
                 return Promise.resolve(fetchImpl(path))
                     .then(function (response) {
-                        if (!response || !response.ok) return undefined;
+                        if (!isExpectedStaticFile(path, response)) return undefined;
                         return cache.put(path, response.clone ? response.clone() : response);
                     })
                     .catch(function () {
@@ -1283,24 +1324,23 @@
             if (!isSameOriginUrl(url, origin)) return;
             const pathname = pathnameOf(url, origin);
             const search = searchOf(url, origin);
+            const keepAlive = typeof event.waitUntil === 'function' ? event.waitUntil.bind(event) : null;
             // A managed PDF is cached under its versioned URL (#1427).
             const pdfKey = managedPdfKey(pathname, search);
 
             if (pdfKey) {
-                event.respondWith(handlers.handlePdfRequest(request, pdfKey, event.clientId || ''));
+                event.respondWith(handlers.handlePdfRequest(request, pdfKey, event.clientId || '', keepAlive));
                 return;
             }
             if (isRemoteFigureRequest(pathname, search)) {
-                const keepAlive = typeof event.waitUntil === 'function' ? event.waitUntil.bind(event) : null;
                 event.respondWith(handlers.handleRemoteFigureRequest(request, pathname + search, event.clientId || '', keepAlive));
                 return;
             }
             if (pathname === '/' || pathname === '/index.html' || isNavigationRequest(request)) {
-                event.respondWith(handlers.handleNavigation(request));
+                event.respondWith(handlers.handleNavigation(request, keepAlive));
                 return;
             }
             if (isStaticEligiblePath(pathname)) {
-                const keepAlive = typeof event.waitUntil === 'function' ? event.waitUntil.bind(event) : null;
                 event.respondWith(handlers.handleStatic(request, keepAlive));
             }
             // Everything else -- notably /api/... JSON -- passes straight through.
@@ -1371,6 +1411,7 @@
         hasRangeHeader: hasRangeHeader,
         byteRangeAnswer: byteRangeAnswer,
         isCacheableStaticResponse: isCacheableStaticResponse,
+        isExpectedStaticFile: isExpectedStaticFile,
         isWholeFilePdfResponse: isWholeFilePdfResponse,
         shouldRetireCache: shouldRetireCache,
         installAuthoritativeWholeFilePdf: installAuthoritativeWholeFilePdf,

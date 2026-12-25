@@ -108,6 +108,21 @@ function makeFakeCacheStorage() {
     };
 }
 
+const FILE_TYPES = {
+    '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',
+    '.json': 'application/json; charset=utf-8', '.wasm': 'application/wasm', '.woff2': 'font/woff2',
+    '.svg': 'image/svg+xml; charset=utf-8', '.png': 'image/png',
+    '.webmanifest': 'application/manifest+json; charset=utf-8',
+};
+
+/** A 200 answer with the Content-Type the server gives the file at `url`. */
+function served(url, body, headers) {
+    const name = new URL(url, 'https://prks.example').pathname;
+    const type = FILE_TYPES[name.endsWith('/') ? '.html' : path.extname(name)];
+    if (!type) throw new Error('no Content-Type for ' + name);
+    return new Response(body, { status: 200, headers: Object.assign({ 'Content-Type': type }, headers || {}) });
+}
+
 async function run() {
     /* ---- isGetRequest ---- */
     assert('GET is a get request', sw.isGetRequest(fakeRequest({ method: 'GET' })));
@@ -197,19 +212,19 @@ async function run() {
     /* ---- isWholeFilePdfResponse ---- */
     assert(
         'plain 200 pdf response is whole-file',
-        sw.isWholeFilePdfResponse(fakeRequest({}), { status: 200, headers: fakeHeaders({}) })
+        sw.isWholeFilePdfResponse(fakeRequest({}), { status: 200, headers: fakeHeaders({ 'content-type': 'application/pdf' }) })
     );
     assert(
         'ranged request response not whole-file',
-        !sw.isWholeFilePdfResponse(fakeRequest({ headers: { range: 'bytes=0-1' } }), { status: 200, headers: fakeHeaders({}) })
+        !sw.isWholeFilePdfResponse(fakeRequest({ headers: { range: 'bytes=0-1' } }), { status: 200, headers: fakeHeaders({ 'content-type': 'application/pdf' }) })
     );
     assert(
         'content-range response not whole-file',
-        !sw.isWholeFilePdfResponse(fakeRequest({}), { status: 200, headers: fakeHeaders({ 'content-range': 'bytes 0-1/2' }) })
+        !sw.isWholeFilePdfResponse(fakeRequest({}), { status: 200, headers: fakeHeaders({ 'content-type': 'application/pdf', 'content-range': 'bytes 0-1/2' }) })
     );
     assert(
         '206 response not whole-file',
-        !sw.isWholeFilePdfResponse(fakeRequest({}), { status: 206, headers: fakeHeaders({}) })
+        !sw.isWholeFilePdfResponse(fakeRequest({}), { status: 206, headers: fakeHeaders({ 'content-type': 'application/pdf' }) })
     );
 
     /* ---- shouldRetireCache ---- */
@@ -240,15 +255,15 @@ async function run() {
             const url = typeof input === 'string' ? input : input.url;
             fetched.push(url);
             if (missing.has(url)) return Promise.resolve(new Response('gone', { status: 404 }));
-            if (url === base + 'BUILD-MANIFEST.json') return Promise.resolve(new Response(JSON.stringify(manifest), { status: 200 }));
-            return Promise.resolve(new Response('part ' + url, { status: 200 }));
+            if (url === base + 'BUILD-MANIFEST.json') return Promise.resolve(served(url, JSON.stringify(manifest)));
+            return Promise.resolve(served(url, 'part ' + url));
         };
         const staticCache = await cacheStorage.open(sw.PRKS_SW_STATIC_CACHE);
         await staticCache.put(base + 'embedpdf.wasm', new Response('held wasm', { status: 200 }));
         const handlers = sw.createHandlers({ caches: cacheStorage, fetchImpl: fetchImpl, origin: 'https://prks.example' });
         const kept = [];
         await handlers.handleStatic(fakeRequest({ url: base + 'prks-pdf-viewer.js' }), function (p) { kept.push(p); });
-        assertEq('viewer entry keeps one build fill alive', kept.length, 1);
+        assertEq('viewer entry keeps its own write and one build fill alive', kept.length, 2);
         await Promise.all(kept);
         assert('viewer build caches the chunks', !!(await staticCache.match(base + 'chunks/font-a.js')));
         assert('viewer build caches the engine worker', !!(await staticCache.match(base + 'embedpdf-worker.js')));
@@ -258,7 +273,8 @@ async function run() {
 
         const other = [];
         await handlers.handleStatic(fakeRequest({ url: 'https://prks.example/js/app.js' }), function (p) { other.push(p); });
-        assertEq('another static file fills nothing', other.length, 0);
+        await Promise.all(other);
+        assertEq('another static file fills nothing', fetched.filter((url) => url === base + 'BUILD-MANIFEST.json').length, 1);
         const offline = sw.createHandlers({ caches: cacheStorage, fetchImpl: () => Promise.reject(new Error('offline')), origin: 'https://prks.example' });
         const offlineKept = [];
         const res = await offline.handleStatic(fakeRequest({ url: base + 'prks-pdf-viewer.js' }), function (p) { offlineKept.push(p); });
@@ -276,8 +292,8 @@ async function run() {
             const url = typeof input === 'string' ? input : input.url;
             fetched.push(url);
             if (down.has(url)) return Promise.reject(new TypeError('network error'));
-            if (url === base + 'BUILD-MANIFEST.json') return Promise.resolve(new Response(JSON.stringify(manifest), { status: 200 }));
-            return Promise.resolve(new Response('part ' + url, { status: 200 }));
+            if (url === base + 'BUILD-MANIFEST.json') return Promise.resolve(served(url, JSON.stringify(manifest)));
+            return Promise.resolve(served(url, 'part ' + url));
         };
         const handlers = sw.createHandlers({ caches: cacheStorage, fetchImpl: fetchImpl, origin: 'https://prks.example' });
         const staticCache = await cacheStorage.open(sw.PRKS_SW_STATIC_CACHE);
@@ -304,7 +320,7 @@ async function run() {
             caches: cacheStorage,
             fetchImpl: function () {
                 networkCalls += 1;
-                return Promise.resolve(new Response('body-a', { status: 200 }));
+                return Promise.resolve(served('/js/app.js', 'body-a'));
             },
         });
         const req = fakeRequest({ url: 'https://prks.example/js/app.js' });
@@ -355,6 +371,96 @@ async function run() {
         await handlers.handleStatic(req);
         const staticCache = await cacheStorage.open(sw.PRKS_SW_STATIC_CACHE);
         assert('handleStatic never caches a 404 response', !(await staticCache.match(req)));
+    }
+
+    /* ---- a page answered in place of a file is passed on, never cached ---- */
+    {
+        const page = { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } };
+        const pdfPath = '/api/assets/AS-abc/content?v=0a1b';
+        const redirected = (body, type) => {
+            const res = new Response(body, { status: 200, headers: { 'Content-Type': type } });
+            Object.defineProperty(res, 'redirected', { value: true });
+            return res;
+        };
+        const cases = [
+            ['a script', '/js/app.js', () => new Response('<html>', page)],
+            ['a script module', '/vendor/a.mjs', () => new Response('<html>', page)],
+            ['a style sheet', '/css/style.css', () => new Response('<html>', page)],
+            ['a font', '/vendor/inter/InterVariable.woff2', () => new Response('<html>', page)],
+            ['a redirected script', '/js/app.js', () => redirected('x', 'text/javascript')],
+            ['a JSON script', '/js/app.js', () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })],
+            ['a PDF', pdfPath, () => new Response('<html>', page)],
+            ['a JSON PDF', pdfPath, () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })],
+            ['a redirected PDF', pdfPath, () => redirected('x', 'application/pdf')],
+        ];
+        for (const [name, target, answer] of cases) {
+            const caches = makeFakeCacheStorage();
+            const url = 'https://prks.example' + target;
+            const isPdf = target === pdfPath;
+            const cache = await caches.open(isPdf ? PDF_CACHE : sw.PRKS_SW_STATIC_CACHE);
+            await cache.put(isPdf ? target : url, new Response('good'));
+            const handlers = sw.createHandlers({ caches: caches, pdfCacheName: scopedPdfCacheName, fetchImpl: async () => answer() });
+            const kept = [];
+            const keep = (p) => kept.push(p);
+            const res = isPdf ? await handlers.handlePdfRequest(fakeRequest({ url: url }), target, '', keep)
+                : await handlers.handleStatic(fakeRequest({ url: url }), keep);
+            await Promise.all(kept);
+            assertEq('the page still gets the answer for ' + name, res.status, 200);
+            assertEq('the good copy of ' + name + ' stays', await (await cache.match(isPdf ? target : url)).text(), 'good');
+        }
+    }
+
+    /* ---- a cache write is kept alive until it ends, and its failure is no failure of the answer ---- */
+    {
+        const pdfPath = '/api/assets/AS-abc/content?v=0a1b';
+        const asked = [
+            ['navigation', (h, keep) => h.handleNavigation(fakeRequest({ mode: 'navigate' }), keep), () => served('/', 'live')],
+            ['static', (h, keep) => h.handleStatic(fakeRequest({ url: 'https://prks.example/js/app.js' }), keep), () => served('/js/app.js', 'live')],
+            ['pdf', (h, keep) => h.handlePdfRequest(fakeRequest({ url: 'https://prks.example' + pdfPath }), pdfPath, '', keep),
+                () => new Response('live', { status: 200, headers: { 'Content-Type': 'application/pdf' } })],
+        ];
+        for (const [name, ask, answer] of asked) {
+            let finish;
+            let written = false;
+            const put = () => new Promise((resolve) => { finish = resolve; }).then(() => { written = true; });
+            const slow = { open: async () => ({ put: put, match: async () => undefined }) };
+            const kept = [];
+            const live = async () => answer();
+            const res = await ask(sw.createHandlers({ caches: slow, pdfCacheName: scopedPdfCacheName, fetchImpl: live }), (p) => kept.push(p));
+            assertEq(name + ': the answer does not wait for the write', [await res.text(), written], ['live', false]);
+            assertEq(name + ': the write is handed to waitUntil', kept.length, 1);
+            let settled = false;
+            const all = Promise.all(kept).then(() => { settled = true; });
+            await new Promise(setImmediate);
+            assertEq(name + ': waitUntil is pending while the write runs', settled, false);
+            finish();
+            await all;
+            assert(name + ': waitUntil ends after the write', written);
+
+            for (const [fault, caches] of [
+                ['a write that fails', { open: async () => ({ put: () => Promise.reject(new Error('quota')), match: async () => undefined }) }],
+                ['a cache that will not open', { open: () => Promise.reject(new Error('denied')) }],
+                ['an open that throws', { open: () => { throw new Error('denied'); } }],
+                ['no cache storage', undefined],
+            ]) {
+                const waited = [];
+                const online = await ask(sw.createHandlers({ caches: caches, pdfCacheName: scopedPdfCacheName, fetchImpl: live }), (p) => waited.push(p));
+                assertEq(name + ': online with ' + fault, await online.text(), 'live');
+                await Promise.all(waited);
+            }
+        }
+        const denied = { open: () => Promise.reject(new Error('denied')) };
+        const live = async () => new Response('part', { status: 206, headers: { 'Content-Type': 'application/pdf' } });
+        const rangeRequest = fakeRequest({ url: 'https://prks.example' + pdfPath, headers: { range: 'bytes=0-3' } });
+        const ranged = await sw.createHandlers({ caches: denied, pdfCacheName: scopedPdfCacheName, fetchImpl: live })
+            .handlePdfRequest(rangeRequest, pdfPath, '');
+        assertEq('range: online with a cache that will not open', ranged.status, 206);
+        const down = sw.createHandlers({ caches: denied, pdfCacheName: scopedPdfCacheName, fetchImpl: () => Promise.reject(new Error('offline')) });
+        assertEq('offline without a cache, a navigation is 503', (await down.handleNavigation(fakeRequest({ mode: 'navigate' }))).status, 503);
+        assertEq('offline without a cache, a PDF is 503', (await down.handlePdfRequest(fakeRequest({}), pdfPath, '')).status, 503);
+        assertEq('offline without a cache, a PDF range is 503', (await down.handlePdfRequest(rangeRequest, pdfPath, '')).status, 503);
+        await assertRejectsOrThrows('offline without a cache, a static file fails as the network does', () =>
+            down.handleStatic(fakeRequest({ url: 'https://prks.example/js/app.js' })));
     }
 
     /* ---- handleNavigation: network first, cached shell fallback, 503 if nothing cached ---- */
@@ -969,7 +1075,7 @@ async function run() {
         const fetched = [];
         await sw.performInstall(cacheStorage, function (path) {
             fetched.push(path);
-            return Promise.resolve(new Response('body:' + path, { status: 200 }));
+            return Promise.resolve(served(path, 'body:' + path));
         });
         const shellStaging = await cacheStorage.open(sw.PRKS_SW_SHELL_STAGING_CACHE);
         const staticStaging = await cacheStorage.open(sw.PRKS_SW_STATIC_STAGING_CACHE);
@@ -995,7 +1101,7 @@ async function run() {
             const optional = sw.PRKS_SW_STATIC_PRECACHE_OPTIONAL_PATHS;
             await sw.performInstall(cacheStorage, function (path) {
                 if (path === requiredBootScript) return Promise.reject(new Error('network down'));
-                return Promise.resolve(new Response('body:' + path, { status: 200 }));
+                return Promise.resolve(served(path, 'body:' + path));
             });
         }
     );
@@ -1005,22 +1111,34 @@ async function run() {
             const cacheStorage = makeFakeCacheStorage();
             await sw.performInstall(cacheStorage, function (path) {
                 if (path === '/css/style.css') return Promise.resolve(new Response('nope', { status: 404 }));
-                return Promise.resolve(new Response('body:' + path, { status: 200 }));
+                return Promise.resolve(served(path, 'body:' + path));
             });
         }
     );
+    for (const wrong of ['/css/style.css', requiredBootScript, '/index.html']) {
+        const cacheStorage = makeFakeCacheStorage();
+        const live = await cacheStorage.open(sw.PRKS_SW_STATIC_CACHE);
+        await live.put(wrong, new Response('good'));
+        await assertRejectsOrThrows('performInstall rejects another kind of file at ' + wrong, async function () {
+            await sw.performInstall(cacheStorage, function (path) {
+                const type = path === '/index.html' ? 'application/json' : 'text/html';
+                return Promise.resolve(served(path, 'body:' + path, path === wrong ? { 'Content-Type': type } : {}));
+            });
+        });
+        assertEq('the refused install leaves the live copy of ' + wrong, await (await live.match(wrong)).text(), 'good');
+    }
     await assertRejectsOrThrows('performInstall rejects when a shell navigation path fetch fails', async function () {
         const cacheStorage = makeFakeCacheStorage();
         await sw.performInstall(cacheStorage, function (path) {
             if (path === '/index.html') return Promise.reject(new Error('network down'));
-            return Promise.resolve(new Response('body:' + path, { status: 200 }));
+            return Promise.resolve(served(path, 'body:' + path));
         });
     });
     await assertRejectsOrThrows('performInstall rejects a setup page served in place of the shell (#612)', async function () {
         const cacheStorage = makeFakeCacheStorage();
         await sw.performInstall(cacheStorage, function (path) {
             const headers = path === '/' || path === '/index.html' ? { 'X-PRKS-Shell': 'setup' } : {};
-            return Promise.resolve(new Response('body:' + path, { status: 200, headers: headers }));
+            return Promise.resolve(served(path, 'body:' + path, headers));
         });
     });
     for (const setupPath of ['/', '/index.html']) {
@@ -1031,7 +1149,7 @@ async function run() {
                 const cacheStorage = makeFakeCacheStorage();
                 await sw.performInstall(cacheStorage, function (path) {
                     const headers = path === setupPath ? { 'X-PRKS-Shell': 'setup' } : {};
-                    return Promise.resolve(new Response('body:' + path, { status: 200, headers: headers }));
+                    return Promise.resolve(served(path, 'body:' + path, headers));
                 });
             }
         );
@@ -1044,7 +1162,7 @@ async function run() {
         const optionalSet = new Set(sw.PRKS_SW_STATIC_PRECACHE_OPTIONAL_PATHS);
         await sw.performInstall(cacheStorage, function (path) {
             if (optionalSet.has(path)) return Promise.reject(new Error('icon missing'));
-            return Promise.resolve(new Response('body:' + path, { status: 200 }));
+            return Promise.resolve(served(path, 'body:' + path));
         });
         const staticStaging = await cacheStorage.open(sw.PRKS_SW_STATIC_STAGING_CACHE);
         let allRequiredCached = true;
@@ -1066,7 +1184,7 @@ async function run() {
     {
         const cacheStorage = makeFakeCacheStorage();
         await sw.performInstall(cacheStorage, function (path) {
-            return Promise.resolve(new Response('body:' + path, { status: 200 }));
+            return Promise.resolve(served(path, 'body:' + path));
         });
         await sw.performActivate(cacheStorage);
         const shellLive = await cacheStorage.open(sw.PRKS_SW_SHELL_CACHE);
@@ -1099,7 +1217,7 @@ async function run() {
         await cacheStorage.open('prks-shell-v0');
         await cacheStorage.open('prks-static-v0');
         await sw.performInstall(cacheStorage, function (path) {
-            return Promise.resolve(new Response('body:' + path, { status: 200 }));
+            return Promise.resolve(served(path, 'body:' + path));
         });
         await sw.performActivate(cacheStorage);
         assertEq('performActivate retires an old-versioned shell cache', cacheStorage._stores.has('prks-shell-v0'), false);
@@ -1135,7 +1253,7 @@ async function run() {
         await assertRejectsOrThrows('rollback: new-worker install rejects on one failing required file', async function () {
             await sw.performInstall(cacheStorage, function (path) {
                 if (path === requiredBootScript) return Promise.reject(new Error('network down'));
-                return Promise.resolve(new Response('NEW:' + path, { status: 200 }));
+                return Promise.resolve(served(path, 'NEW:' + path));
             });
         });
 
@@ -1166,7 +1284,7 @@ async function run() {
         // cache becomes complete with the new content, and staging is
         // cleaned up.
         await sw.performInstall(cacheStorage, function (path) {
-            return Promise.resolve(new Response('NEW:' + path, { status: 200 }));
+            return Promise.resolve(served(path, 'NEW:' + path));
         });
         await sw.performActivate(cacheStorage);
         let liveComplete = true;
@@ -1210,6 +1328,17 @@ async function run() {
             });
             assert('the worker answers ' + url, !!answer);
             return (await answer).status;
+        }
+        for (const [url, body] of [['https://prks.example/', 'live'], ['https://prks.example/js/app.js', 'live']]) {
+            const real = scope.fetch;
+            scope.fetch = async function () { return served(url, body); };
+            const kept = [];
+            let answer = null;
+            listeners.fetch({ request: fakeRequest({ url: url }), clientId: 'page-1',
+                respondWith: function (p) { answer = p; }, waitUntil: function (p) { kept.push(p); } });
+            await answer;
+            scope.fetch = real;
+            assertEq('the fetch event stays alive for the write of ' + url, kept.length, 1);
         }
         const pdf = 'https://prks.example/api/assets/AS-abc/content?v=0a1b';
         const figure = 'https://prks.example/api/remote-images?url=https%3A%2F%2Fimg.example%2Fa.png&figure=1';
