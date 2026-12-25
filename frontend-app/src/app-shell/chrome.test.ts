@@ -5,6 +5,7 @@ import routeSource from '../../../frontend/js/route-model.js?raw'
 import navSource from '../../../frontend/js/navigation.js?raw'
 import AppChrome from './AppChrome.vue'
 import * as projectRecords from '../features/projects/records'
+import { isRecognizedRoute, parseRoute } from '../routing/route-model'
 import { activeNavHref, emptyShellChrome } from './chrome'
 import { resetSettingsNavigationForTests, settingsActiveCategory, settingsSignOutRequested } from '../features/settings/navigation'
 
@@ -165,6 +166,12 @@ describe('app chrome presentation', () => {
     await flushPromises()
     expect(calls).toBe(1)
     expect(document.querySelector('#sidebar [role="alert"]')?.textContent).toBe('PRKS could not sign you out. Try again.')
+  })
+
+  it('links every sidebar destination to a page of the app', () => {
+    const hrefs = Array.from(document.querySelectorAll('#sidebar a[href^="#/"]'), link => link.getAttribute('href') ?? '')
+    expect(hrefs).toEqual(expect.arrayContaining(['#/folders', '#/concepts', '#/arguments', '#/positions', '#/graph']))
+    expect(hrefs.filter(href => !isRecognizedRoute(parseRoute(href)))).toEqual([])
   })
 
   it('opens Settings on Account to sign out of a shared device', async () => {

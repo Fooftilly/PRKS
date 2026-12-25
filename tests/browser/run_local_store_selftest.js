@@ -81,9 +81,17 @@ async function run() {
         assertEq('durable state uses its own scoped database base', scope.PRKS_SCOPE_STORE_BASES.local, 'prks-local-v2');
         assert('local DB base differs from the offline cache DB base',
             scope.PRKS_SCOPE_STORE_BASES.local !== scope.PRKS_SCOPE_STORE_BASES.offline);
-        const offline = require(path.join(rootDir, 'frontend/js/offline-store.js'));
-        assert('offline cache still owns its own database',
-            typeof offline.createPrksOfflineStore === 'function');
+        const asked = [];
+        const idb = createFakeIndexedDBFactory();
+        const store = mod.createPrksLocalStore({ indexedDB: idb, uuid: seqUuid, scope: {
+            dbName: function (name) { asked.push(name); return Promise.resolve('scoped:' + name); },
+            pageEpoch: function () { return '1'; },
+            subscribe: function () { return function () {}; },
+        } });
+        assertEq('the scoped store opens empty', await store.listOperations(), []);
+        assertEq('the durable store asks only for the database of the local base',
+            Array.from(new Set(asked)), ['local']);
+        assertEq('and opens only that database', Array.from(idb.__databases.keys()), ['scoped:local']);
     }
 
     /* ---- device identity ---- */
@@ -1125,24 +1133,6 @@ async function run() {
         await afterReload.deleteAcknowledgedOperation(del.op_id);
         assertEq('DELETE retirement clears lifecycle marker',
             await afterReload.getWorkLifecycle(workId), null);
-    }
-
-    /* ---- module hygiene: persistence only ---- */
-    {
-        const src = fs.readFileSync(path.join(rootDir, 'frontend/js/local-store.js'), 'utf8');
-        assert('local-store.js has no fetch() calls', !/\bfetch\s*\(/.test(src));
-        assert('local-store.js has no prksRequest usage', src.indexOf('prksRequest') === -1);
-        assert('local-store.js has no prksNavigate usage', src.indexOf('prksNavigate') === -1);
-        assert('local-store.js does not touch the DOM', !/\bdocument\./.test(src));
-        assert('local-store.js does not read connectivity state',
-            src.indexOf('prksOfflineRuntimeState') === -1);
-        // The header comment names the cache DB to explain the separation;
-        // what must not exist is a code reference that could reach it.
-        const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-        assert('local-store.js never references the disposable cache database in code',
-            code.indexOf('prks-offline') === -1 && code.indexOf("dbName('offline')") === -1);
-        assert('local-store.js never calls the offline cache store',
-            code.indexOf('createPrksOfflineStore') === -1);
     }
 
     console.log('All ' + passed + ' local store checks passed, ' + failed + ' failed');

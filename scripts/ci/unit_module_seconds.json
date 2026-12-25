@@ -131,7 +131,6 @@
  "test_frontend_wiki_link_autocomplete": 0.1,
  "test_frontend_work_card_credit": 0.1,
  "test_frontend_work_cards": 0.1,
- "test_frontend_work_create": 0.3,
  "test_frontend_work_main_surface": 0.1,
  "test_frontend_work_membership_editors": 0.9,
  "test_frontend_work_metadata_editor": 0.1,
