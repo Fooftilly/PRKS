@@ -58,6 +58,10 @@ class AnnotationsSnapshot(AnnotationsState):
     materialized_pdf_annotation_revision: int
     pdf_missing_annotation_ids: list[str] = Field(
         description="Annotations of the materialized set whose name the PDF bytes do not hold.")
+    file_path: str = Field(description="``/api/assets/<id>/content?v=<version>``, empty without a managed PDF.")
+    source_sha256: Optional[str] = Field(
+        description="The document the annotations belong to: the bytes as uploaded. A replacement changes it; "
+                    "a stored rendering does not.")
 
 
 class Materialization(BaseModel):
@@ -149,11 +153,11 @@ PdfWritten = Union[PdfReplaced, PdfMaterialized]
 
 
 class MaterializationStale(BaseModel):
-    """The claimed set revision is not the current one."""
+    """The claimed set revision is not the current one, or the rendered document was replaced."""
 
     model_config = _FORBID
 
     error: str
-    code: Literal["ANNOTATION_MATERIALIZATION_STALE"]
+    code: Literal["ANNOTATION_MATERIALIZATION_STALE", "ANNOTATION_DOCUMENT_REPLACED"]
     canonical_annotation_set_revision: Optional[int]
     materialized_pdf_annotation_revision: Optional[int]

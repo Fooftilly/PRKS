@@ -12,7 +12,10 @@ Equal ⇒ PDF bytes match metadata. Canonical ahead ⇒
 
 Materialization may only claim an *acknowledged* generation: the client must
 send `materialized_annotation_set_revision` equal to the current canonical
-generation. A future or arbitrary generation must never clear stale.
+generation. A future or arbitrary generation must never clear stale. It also
+names the document the viewer rendered (`source_sha256`): an open viewer can
+learn the current generation of a document that replaced its own.
 """
 
 STALE_CODE = "ANNOTATION_MATERIALIZATION_STALE"
+DOCUMENT_REPLACED_CODE = "ANNOTATION_DOCUMENT_REPLACED"

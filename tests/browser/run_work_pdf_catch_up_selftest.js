@@ -8,7 +8,7 @@
  */
 
 const {
-    FILE, WORK, assert, connect, held, highlight, holdWrites, managedWrite, ok, open, refused, run, settle, snapshotOf, wait,
+    FILE, SOURCE, WORK, assert, connect, held, highlight, holdWrites, managedWrite, ok, open, refused, run, settle, snapshotOf, wait,
 } = require('./lib/work_pdf_page.js');
 
 /** The viewer lists the file's own annotations only after `show()`. */
@@ -209,7 +209,7 @@ async function theExportHoldsTheAcknowledgedSet() {
     const post = held(() => ok({ file_path: FILE }));
     const world = await openBehind(post.wait);
     const [request] = world.sent('pdf');
-    assert.equal(request.url, `/api/works/${WORK}/pdf?materialized_annotation_set_revision=2`);
+    assert.equal(request.url, `/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&source_sha256=${SOURCE}`);
     assert.equal(world.viewer.enabled, false, 'no edit while the file is written');
     const list = world.runtime.annotationList;
     let gateHeld = null;
@@ -339,10 +339,16 @@ async function aFileThatDoesNotOpenKeepsThePageReadOnly() {
 }
 
 async function aViewerMountedDuringACatchUpWaitsForTheSet() {
-    const world = await openBehind(() => ok({ file_path: NEW_FILE }), {
-        server: { items: [highlight('a', 'theirs')] },
+    const world = await open({
         onMount: (count) => { if (count === 1) throw new Error('the file did not open'); },
     });
+    world.on.pdf = () => {
+        world.server.path = NEW_FILE;
+        return ok({ file_path: NEW_FILE });
+    };
+    changeElsewhere(world, [highlight('a', 'theirs')]);
+    world.notify({});
+    await settle();
     const old = slowViewer();
     const next = slowViewer();
     world.viewer.whenAnnotationsLoaded = old.whenAnnotationsLoaded;
@@ -364,10 +370,115 @@ async function aViewerMountedDuringACatchUpWaitsForTheSet() {
 async function aRefusedExportStillFollowsTheFile() {
     for (const code of ['ANNOTATION_MATERIALIZATION_STALE', 'STORAGE_FAILED']) {
         const answers = [refused(409, { code, file_path: NEW_FILE })];
-        const world = await openBehind(() => answers.shift() || refused(500));
+        const world = await open();
+        world.on.pdf = () => {
+            world.server.path = NEW_FILE;
+            return answers.shift() || refused(500);
+        };
+        changeElsewhere(world, [highlight('a', 'theirs')]);
+        world.notify({});
+        await wait(100);
         assert.equal(world.runtime.viewerFilePath, NEW_FILE, code);
         assert.equal(world.runtime.viewer.enabled, true, code);
     }
+}
+
+const OTHER_SOURCE = 'b'.repeat(64);
+const DOCUMENT_B = '%PDF document B';
+
+/** Another client replaces the PDF: the set stays, under a later revision that no file holds. */
+function replaceElsewhere(world) {
+    changeElsewhere(world, world.server.items, { materialized: 0, path: NEW_FILE, source: OTHER_SOURCE });
+}
+
+async function aReplacedDocumentOpensBeforeAnyExport() {
+    const world = await open({ files: { [NEW_FILE]: DOCUMENT_B } });
+    const [oldViewer] = world.viewers;
+    oldViewer.saveCopy = async () => { throw new Error('the replaced document was exported'); };
+    connect('offline');
+    await settle();
+    replaceElsewhere(world);
+    connect('online');
+    await wait(100);
+    const [, next] = world.viewers;
+    assert.equal(world.runtime.viewer, next);
+    assert.equal(oldViewer.destroyed, true);
+    assert.ok(next.options.src.startsWith(NEW_FILE + '?'));
+    assert.deepEqual(world.sent('pdf').map((request) => request.url),
+        [`/api/works/${WORK}/pdf?materialized_annotation_set_revision=2&source_sha256=${OTHER_SOURCE}`]);
+    assert.equal(next.text('a'), 'first');
+    assert.equal(next.enabled, true);
+}
+
+async function aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain() {
+    const files = {};
+    const world = await open({ files });
+    replaceElsewhere(world);
+    world.notify({});
+    await wait(1000);
+    assert.equal(world.runtime.viewer, world.viewer, 'the page still shows a document');
+    assert.equal(world.viewer.enabled, false);
+    assert.equal(world.status(), 'work.annotations.documentReplaced');
+    assert.equal(world.sent('pdf').length, 0);
+    files[NEW_FILE] = DOCUMENT_B;
+    world.onMount = () => { throw new Error('the file did not open'); };
+    await wait(5000);
+    assert.equal(world.viewer.enabled, false);
+    assert.equal(world.sent('pdf').length, 0);
+    world.onMount = null;
+    await wait(60000);
+    assert.equal(world.runtime.viewer, world.viewers.at(-1));
+    assert.equal(world.runtime.viewer.enabled, true);
+    assert.equal(world.sent('pdf').length, 1);
+}
+
+async function aReplacementWaitsForAnEditThatIsNotRecorded() {
+    const world = await open({ files: { [NEW_FILE]: DOCUMENT_B } });
+    const release = holdWrites(world);
+    await world.viewer.updateAnnotation('a', { color: '#00ff00' });
+    replaceElsewhere(world);
+    world.notify({});
+    await settle();
+    assert.equal(world.runtime.viewer, world.viewer);
+    await release();
+    assert.deepEqual(await world.queued(), ['SET_PDF_ANNOTATION a']);
+    await wait(2000);
+    assert.equal(world.runtime.viewer, world.viewers[1]);
+}
+
+async function aRenderRefusedForItsDocumentReadsTheSetAgain() {
+    const world = await open({ files: { [NEW_FILE]: DOCUMENT_B } });
+    world.on.pdf = () => {
+        replaceElsewhere(world);
+        delete world.on.pdf;
+        return refused(409, { code: 'ANNOTATION_DOCUMENT_REPLACED' });
+    };
+    changeElsewhere(world, [highlight('a', 'theirs')]);
+    world.notify({});
+    await wait(500);
+    assert.equal(world.viewers.length, 2);
+    assert.ok(world.sent('pdf').at(-1).url.endsWith('source_sha256=' + OTHER_SOURCE));
+    assert.equal(world.runtime.viewer.enabled, true);
+}
+
+async function aNewFileOfTheSameDocumentKeepsTheViewer() {
+    const world = await open();
+    changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2, path: NEW_FILE });
+    world.notify({});
+    await settle();
+    assert.equal(world.viewers.length, 1);
+    assert.equal(world.viewer.text('a'), 'theirs');
+    assert.equal(world.viewer.enabled, true);
+}
+
+async function markupOfAReplacedDocumentIsNotAdopted() {
+    const world = await open({
+        imported: [highlight('imported', 'from the file')],
+        server: { items: [], path: NEW_FILE, source: OTHER_SOURCE },
+        files: { [NEW_FILE]: DOCUMENT_B },
+    });
+    assert.equal(world.sent('adopt').length, 0);
+    assert.equal(world.viewers.length, 2);
 }
 
 async function toolsStayOffWhenEditingEndedDuringTheExport() {
@@ -546,6 +657,12 @@ void run('Work PDF catch-up', [
     aFileThatDoesNotOpenKeepsThePageReadOnly,
     aViewerMountedDuringACatchUpWaitsForTheSet,
     aRefusedExportStillFollowsTheFile,
+    aReplacedDocumentOpensBeforeAnyExport,
+    aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain,
+    aReplacementWaitsForAnEditThatIsNotRecorded,
+    aRenderRefusedForItsDocumentReadsTheSetAgain,
+    aNewFileOfTheSameDocumentKeepsTheViewer,
+    markupOfAReplacedDocumentIsNotAdopted,
     toolsStayOffWhenEditingEndedDuringTheExport,
     keepingTheServersCopyReadsItFirst,
     anExportDoesNotEndTheWaitForTheServersCopy,

@@ -56,7 +56,14 @@ class AnnotationHttpTestCase(ServerApiTestCase):
         self.assertEqual(payload.get("work_id"), work_id)
         return json.loads(payload["annotations_json"])
 
+    def source(self, work_id: str) -> str:
+        """The document an open viewer of the Work shows."""
+        snapshot = self.ok(self.get(f"/api/works/{work_id}/annotations-snapshot"))
+        return snapshot["source_sha256"] or "0" * 64
+
     def post_pdf(self, work_id: str, text: str, **query: Any):
+        if "materialized_annotation_set_revision" in query and "source_sha256" not in query:
+            query["source_sha256"] = self.source(work_id)
         suffix = "?" + urlencode(query) if query else ""
         return self.send("POST", f"/api/works/{work_id}/pdf{suffix}", pdf_bytes(text))
 
@@ -311,11 +318,48 @@ class MaterializationClaimTests(AnnotationHttpTestCase):
         self.ok(self.post_pdf(work_id, "bytes", materialized_annotation_set_revision=tip))
         self.assertFalse(self.materialization(work_id)["stale"])
 
+    def test_a_render_and_the_document_it_shows_are_named_together(self) -> None:
+        work_id = self.pdf_work("Render Source")
+        tip = self.save(work_id, [row("r1", "A")])["canonical_annotation_set_revision"]
+        source = self.source(work_id)
+        before = self.ok(self.get(f"/api/works/{work_id}"))["file_path"]
+        url = f"/api/works/{work_id}/pdf?"
+        for query in (f"materialized_annotation_set_revision={tip}", f"source_sha256={source}",
+                      f"materialized_annotation_set_revision={tip}&source_sha256={source.upper()}",
+                      f"materialized_annotation_set_revision={tip}&source_sha256={source}&source_sha256={source}",
+                      "source_sha256="):
+            with self.subTest(query=query):
+                refused = self.refused(self.send("POST", url + query, pdf_bytes("render")), 400)
+                self.assertEqual(refused["error"], "source_sha256 and the materialization revision go together")
+        self.assertEqual(self.ok(self.get(f"/api/works/{work_id}"))["file_path"], before)
+
+    def test_a_viewer_of_a_replaced_document_cannot_restore_it(self) -> None:
+        """#1829: an open viewer of A learns the set revision B's upload made."""
+        work_id = self.pdf_work("Two Clients")
+        gen = self.save(work_id, [row("r1", "kept")])["canonical_annotation_set_revision"]
+        document_a = self.source(work_id)
+        self.ok(self.post_pdf(work_id, "A annotated", materialized_annotation_set_revision=gen))
+        self.assertEqual(self.source(work_id), document_a, "a stored rendering is the same document")
+        self.ok(self.post_pdf(work_id, "document B"))
+        snapshot = self.ok(self.get(f"/api/works/{work_id}/annotations-snapshot"))
+        self.assertNotEqual(snapshot["source_sha256"], document_a)
+        self.assertEqual([item["id"] for item in snapshot["items"]], ["r1"])
+        self.assertEqual(snapshot["file_path"], self.ok(self.get(f"/api/works/{work_id}"))["file_path"])
+        tip = snapshot["canonical_annotation_set_revision"]
+        state, stored = self.materialization(work_id), self.get(snapshot["file_path"]).raw
+        refused = self.refused(self.post_pdf(work_id, "A again", materialized_annotation_set_revision=tip,
+                                             source_sha256=document_a), 409)
+        self.assertEqual((refused["code"], refused["canonical_annotation_set_revision"]),
+                         ("ANNOTATION_DOCUMENT_REPLACED", tip))
+        self.assertEqual(self.materialization(work_id), state)
+        self.assertEqual(self.get(snapshot["file_path"]).raw, stored)
+        self.ok(self.post_pdf(work_id, "B annotated", materialized_annotation_set_revision=tip))
+
     def test_the_server_records_the_annotations_the_bytes_lack(self) -> None:
         work_id = self.pdf_work("Missing Stamp")
         tip = self.save(work_id, [row("hi-1", "A"), row("stamp-1", "B")])["canonical_annotation_set_revision"]
-        done = self.ok(self.send("POST", f"/api/works/{work_id}/pdf?materialized_annotation_set_revision={tip}",
-                                 rendered("hi-1")))
+        done = self.ok(self.send("POST", f"/api/works/{work_id}/pdf?materialized_annotation_set_revision={tip}"
+                                         f"&source_sha256={self.source(work_id)}", rendered("hi-1")))
         self.assertEqual((done["stale"], done["pdf_missing_annotation_ids"]), (False, ["stamp-1"]))
         state = self.materialization(work_id)
         self.assertEqual((state["stale"], state["pdf_missing_annotation_ids"]), (False, ["stamp-1"]))

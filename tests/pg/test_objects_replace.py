@@ -28,7 +28,7 @@ from backend.domain.objects.ingest import IngestedPdf
 from backend.domain.objects.lifecycle import ObjectMissing, Settled
 from backend.domain.works import commands
 from backend.domain.entity_ids import generate
-from backend.pdf.pdf_materialization import STALE_CODE
+from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE, STALE_CODE
 from backend.library import PostgresLibrary
 from tests import acting_context as facade_context
 from backend.storage.objects import LocalFilesystemStorage, StorageKey, WriteSink
@@ -388,17 +388,42 @@ class ConcurrencyTests(ReplaceTestCase):
         work_id = self.add_pdf_work()
         canonical = self.edited(work_id)
         # The viewer renders the old document; the replacement commits meanwhile.
-        self.assert_refused(STALE_CODE, lambda: self.materialize(
+        self.assert_refused(DOCUMENT_REPLACED_CODE, lambda: self.materialize(
             work_id, canonical, before=lambda: self.replace(work_id)))
         after = self.full_asset(work_id)
         self.assertEqual((self.read(after["storage_locator"]), after["materialized"]), (NEW, 0))
 
+    def test_a_render_of_the_replaced_document_is_refused_at_the_current_revision(self) -> None:
+        work_id = self.add_pdf_work()
+        self.edited(work_id)
+        replaced_source = self.shown_document(work_id)
+        self.replace(work_id)
+        before = self.full_asset(work_id)
+
+        def search_state() -> Any:
+            return (self.sql("SELECT * FROM derived.asset_text"),
+                    self.sql("SELECT count(*) AS n FROM prks.jobs WHERE kind = 'text.extract'"))
+
+        search = search_state()
+        self.assert_refused(DOCUMENT_REPLACED_CODE, lambda: self.materialize(
+            work_id, before["canonical"], source=replaced_source))
+        written = self.written(RENDERED)
+        self.assertEqual(self.run_command(lambda scope: materialize.commit(
+            scope, self.objects, work_id, written, before["canonical"], replaced_source, frozenset())),
+            DOCUMENT_REPLACED_CODE)
+        self.assertEqual((self.full_asset(work_id), search_state()), (before, search))
+        self.assertIn(written.working.key.name, self.claims())
+        for _ in range(2):
+            self.materialize(work_id, before["canonical"])
+        self.assertEqual(self.full_asset(work_id)["ingest_sha256"], before["ingest_sha256"])
+
     def test_a_materialization_holding_the_locks_then_a_replacement(self) -> None:
         work_id = self.add_pdf_work()
         canonical = self.edited(work_id)
+        source = self.shown_document(work_id)
         rendered, written = self.written(RENDERED), self.written(NEW)
         done, replaced = self.hold_work_then(
-            lambda scope: materialize.commit(scope, self.objects, work_id, rendered, canonical, frozenset()),
+            lambda scope: materialize.commit(scope, self.objects, work_id, rendered, canonical, source, frozenset()),
             lambda scope: self.replace_in(scope, work_id, written))
         self.assertIsInstance(done, materialize.Materialized)
         self.assertEqual((replaced.canonical, replaced.materialized), (canonical + 1, 0))

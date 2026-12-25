@@ -3292,6 +3292,17 @@ on a multi-MB PDF upload. Per-Work
 tracks lag (`ANNOTATION_MATERIALIZATION_STALE`); rebuild the PDF, never raise a
 user-facing binary conflict.
 
+A set revision does not name a document: a viewer that stays open while
+another client replaces the PDF reads the new revision too. The snapshot
+therefore names the document (`source_sha256`, the hash of the upload) and
+its file (`file_path`). A stored rendering or a page numbering write keeps
+`source_sha256`; a replacement changes it. A viewer that loaded that
+`file_path` shows that document. A page MUST open the named document before it
+projects the set, adopts byte-only markup or exports; until it opens, markup
+stays read-only and the page tries again. `POST /api/works/:id/pdf` takes a
+rendering only with the document it shows, and refuses another one
+(`ANNOTATION_DOCUMENT_REPLACED`) under the Work and Asset locks.
+
 The viewer cannot draw every annotation kind (a stamp needs its image). Such
 an annotation stays stored and listed, and it does not block the export of the
 others. The server reads the `/NM` names in the exported bytes and keeps each

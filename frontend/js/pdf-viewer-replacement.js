@@ -3,13 +3,15 @@
  * annotation persistence. After a copy-on-write retarget the viewer is
  * remounted on the Work's exclusive path; markup stays locked until the
  * live viewer is bound to it. When the new key holds this viewer's own
- * export, the viewer stays mounted and is only rebound. works-pdf.js
+ * export, the viewer stays mounted and is only rebound. A document replaced
+ * elsewhere is read and mounted in its place. works-pdf.js
  * builds the viewer and binds its labels, Passages and search.
  */
 
 import {
     prksCacheManagedPdfBytes,
     prksManagedPdfApiPath,
+    prksReadManagedPdfBytes,
     prksViewerBoundToManagedPath,
 } from '/js/pdf-managed-write.js';
 
@@ -310,7 +312,24 @@ export function createPdfViewerReplacement(deps) {
         return true;
     }
 
+    /**
+     * Opens the document that replaced the one this viewer shows. Throws
+     * when it does not open: the old viewer stays, locked.
+     */
+    async function openReplacedDocument(newPath) {
+        const path = prksManagedPdfApiPath(newPath);
+        if (!path) throw new Error('PDF_REPLACED_WITHOUT_FILE');
+        if (isCurrentTarget(path) && unseededPath !== path) {
+            const remounted = viewerBoundToManagedPath(path) || await remountPdfViewerAfterCowRetarget(path);
+            if (remounted !== true) throw new Error('PDF_COW_REMOUNT_FAILED');
+            return;
+        }
+        const bytes = await prksReadManagedPdfBytes(path);
+        if (stillLive()) await applyCowPdfRetarget(path, bytes);
+    }
+
     return {
+        openDocument: openReplacedDocument,
         lockPendingRemount: lockViewerPendingCowRemount,
         scheduleRemount: scheduleCowViewerRemount,
         rebindToStoredExport: rebindViewerToStoredExport,

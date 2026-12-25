@@ -111,9 +111,15 @@ class MaterializeTestCase(AnnotationTestCase):
 
     # -- writes -----------------------------------------------------------------
 
-    def materialize(self, work_id: str, claim: Any, data: bytes = RENDERED, before: Any = None) -> dict[str, Any]:
+    def shown_document(self, work_id: str) -> str:
+        """The document the viewer renders; a Work without one still gets an answer about the Work."""
+        rows = self.sql("SELECT ingest_sha256 FROM prks.assets WHERE work_id = %s", (work_id,))
+        return str(rows[0]["ingest_sha256"]) if rows else "0" * 64
+
+    def materialize(self, work_id: str, claim: Any, data: bytes = RENDERED, before: Any = None,
+                    source: Optional[str] = None) -> dict[str, Any]:
         return annotation_commands.materialize_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), work_id,
-                                                   writing(data, before), claim)
+                                                   writing(data, before), claim, source or self.shown_document(work_id))
 
     def put(self, data: bytes) -> StoredObject:
         key = StorageKey(NAMESPACE_ASSET_OBJECTS, uuid.uuid4().hex + ".pdf")
@@ -130,7 +136,7 @@ class MaterializeTestCase(AnnotationTestCase):
         return self.run_command(lambda scope: self.commit_in(scope, work_id, written, claim), ctx)
 
     def commit_in(self, scope: LibraryScope, work_id: str, written: IngestedPdf, claim: Any) -> Any:
-        return materialize.commit(scope, self.objects, work_id, written, claim, frozenset({HIGHLIGHT["id"]}))
+        return materialize.commit(scope, self.objects, work_id, written, claim, self.shown_document(work_id), frozenset({HIGHLIGHT["id"]}))
 
     def assert_refused(self, code: str, call: Any) -> None:
         error = LookupError if code == materialize.NOT_FOUND else ValueError
@@ -497,7 +503,8 @@ class FailureTests(MaterializeTestCase):
             raise OSError("the upload broke off")
 
         with self.assertRaises(OSError):
-            annotation_commands.materialize_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), work_id, broken, canonical)
+            annotation_commands.materialize_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), work_id, broken, canonical,
+                                                self.shown_document(work_id))
         self.assertEqual((self.asset(work_id), self.names(), self.claims()), (before, names, set()))
 
 
@@ -700,7 +707,8 @@ class RestartTests(MaterializeTestCase):
         self.assertEqual(require(work_commands.detail(library.database, current_context(), work_id))["file_path"], done["file_path"])
         self.assertEqual(self.read(self.asset(work_id)["storage_locator"]), RENDERED)
         self.assertEqual((self.claims(), self.asset(work_id)["source_locator"]), (set(), "p.pdf"))
-        annotation_commands.materialize_pdf(library.database, current_context(), works_fixtures.objects(library.storage), work_id, writing(RENDERED + b"later"), canonical + 1)
+        annotation_commands.materialize_pdf(library.database, current_context(), works_fixtures.objects(library.storage), work_id, writing(RENDERED + b"later"), canonical + 1,
+                                            self.shown_document(work_id))
         self.assertEqual(works_fixtures.mark_materialized_if_claim_current(library.database, current_context(), library.storage, work_id, canonical + 1), canonical + 1)
 
 

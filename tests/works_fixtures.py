@@ -127,11 +127,15 @@ def materialize_refused(result: Any) -> Any:
 
 def accept_materialization_claim(database: Database, ctx: RequestContext, work_id: str,
                                  claimed_revision: Any) -> Any:
-    """The claim check a PDF materialization starts with."""
-    from backend.domain.annotations import materialize
+    """The claim check a PDF materialization starts with, for a render of the Work's current document."""
+    from backend.domain.annotations import materialize, store
 
-    return materialize_refused(library_query(
-        database, ctx, lambda scope: materialize.check_claim(scope, work_id, claimed_revision)))
+    def check(scope: Any) -> Any:
+        target = store.read_target(scope, work_id)
+        source = target.source_sha256 if target is not None else None
+        return materialize.check_claim(scope, work_id, claimed_revision, source or "")
+
+    return materialize_refused(library_query(database, ctx, check))
 
 
 def mark_materialized_if_claim_current(database: Database, ctx: RequestContext,

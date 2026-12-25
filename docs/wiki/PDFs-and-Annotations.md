@@ -29,6 +29,10 @@ tracks `canonical_annotation_set_revision` vs
 `materialized_pdf_annotation_revision` so PDF export can lag without data loss
 (`ANNOTATION_MATERIALIZATION_STALE`).
 
+When you replace a PDF on one device, a reader that is open on another device
+opens the new file before you can annotate again. If the new file cannot be
+loaded, the reader stays read-only, says so, and tries again.
+
 ## PDF text search
 
 PRKS stores searchable PDF text in PostgreSQL (`derived.asset_text`). A background worker runs the rebuild job (`derived.rebuild`). Scanned or image-only PDFs may have no searchable text because PRKS does not perform OCR.

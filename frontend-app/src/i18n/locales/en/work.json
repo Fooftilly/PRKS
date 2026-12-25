@@ -182,6 +182,7 @@
     "readOnlyNoStorage": "Read-only · browser storage unavailable",
     "unreadable": "Read-only · the PDF's annotations could not be read",
     "reloading": "Read-only · loading the saved annotations again",
+    "documentReplaced": "Read-only · this PDF was replaced, opening the new file",
     "saved": "PDF annotations saved",
     "savedAt": "PDF annotations saved at {{time}}",
     "pdfUpdatedAt": "Saved · PDF updated {{time}}",

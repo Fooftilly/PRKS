@@ -86,6 +86,8 @@ const openPdf = require(scriptFile);
 
 const WORK = 'W-1';
 const FILE = '/api/assets/AS-1/content';
+/** The document FILE holds, by the hash of its upload. */
+const SOURCE = 'a'.repeat(64);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 function highlight(id, comment) {
@@ -98,7 +100,7 @@ function highlight(id, comment) {
 
 /** The server's annotation set of the Work, and the set its PDF file holds. */
 function serverOf(items, fields) {
-    return { items: clone(items), knownAbsent: {}, revision: 1, materialized: 1, path: FILE, ...fields };
+    return { items: clone(items), knownAbsent: {}, revision: 1, materialized: 1, path: FILE, source: SOURCE, ...fields };
 }
 
 function snapshotOf(server) {
@@ -106,6 +108,7 @@ function snapshotOf(server) {
         work_id: WORK, items: clone(server.items), known_absent: clone(server.knownAbsent),
         annotations: server.items.map((item) => ({ annotation_id: item.id, revision: 1 })),
         canonical_annotation_set_revision: server.revision, materialized_pdf_annotation_revision: server.materialized,
+        file_path: server.path, source_sha256: server.source,
     };
 }
 
@@ -219,6 +222,7 @@ async function open(options = {}) {
         if (file) return new Response(file);
         const what = { 'annotations-snapshot': 'snapshot', adopt: 'adopt', pdf: 'pdf' }[String(url).split('?')[0].split('/').pop()];
         world.requests.push({ what, url, init });
+        if (!what) return refused(404);
         return (world.on[what] || server[what])(url, init);
     };
     global.prksOfflineCacheServerEntity = async (type, id, value) => { world.published = { type, id, value: clone(value) }; };
@@ -330,7 +334,7 @@ async function run(label, scenarios) {
 }
 
 module.exports = {
-    FILE, WORK, assert, connect, held, highlight, holdWrites, managedWrite, ok, open, refused, run, settle, snapshotOf, stubViewer, wait,
+    FILE, SOURCE, WORK, assert, connect, held, highlight, holdWrites, managedWrite, ok, open, refused, run, settle, snapshotOf, stubViewer, wait,
     /** The tabs that hear a connectivity change or an acknowledgement. */
     setLiveTabs(tabs) { liveTabs = tabs; },
 };

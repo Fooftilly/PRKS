@@ -18,7 +18,8 @@ process lock. A refused write's keys are claimed for cleanup. The Persons the
 bytes mention are then linked as ``Mentioned``, each in its own SERIALIZABLE
 command, best effort, as on SQLite. A refusal raises ``LookupError`` for a
 missing Work or one without a managed PDF and ``ValueError`` with its code
-otherwise (``ANNOTATION_MATERIALIZATION_STALE`` for a stale claim).
+otherwise (``ANNOTATION_MATERIALIZATION_STALE`` for a stale claim,
+``ANNOTATION_DOCUMENT_REPLACED`` for a render of a replaced document).
 """
 
 from __future__ import annotations
@@ -105,15 +106,16 @@ def save(db: Database, ctx: RequestContext, work_id: str, raw_json: Any, *,
 
 
 def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
-                    write: Writer, claimed_revision: Any) -> dict[str, Any]:
-    """Store the viewer's rendered PDF and make it the Work's bytes at ``claimed_revision``.
+                    write: Writer, claimed_revision: Any, source_sha256: str) -> dict[str, Any]:
+    """Store the viewer's render of the document ``source_sha256`` as the Work's bytes at ``claimed_revision``.
 
     Records the annotations of that set whose name the bytes do not hold.
 
     One command rechecks the claim under the Work and Asset locks and adopts
     the bytes (:func:`backend.domain.annotations.materialize.commit`).
     """
-    checked = library_query(db, ctx, lambda scope: materialize.check_claim(scope, work_id, claimed_revision),
+    checked = library_query(db, ctx, lambda scope: materialize.check_claim(scope, work_id, claimed_revision,
+                                                                              source_sha256),
                             capability=Capability.EDIT_LIBRARY)
     if isinstance(checked, str):
         _raise_refused(checked)
@@ -121,7 +123,7 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
     labels = _labels(storage, written)
     names = _annotation_names(storage, written)
     done = _command(db, ctx, lambda scope: materialize.commit(scope, storage, work_id, written, claimed_revision,
-                                                                       names))
+                                                              source_sha256, names))
     if isinstance(done, str):
         _raise_refused(done)
     _mention(db, ctx, work_id, labels)

@@ -12,6 +12,7 @@ import {
     prksBeginAnnotationMaterializationGate,
     prksBeginMaterializationHandoff,
     prksEndAnnotationMaterializationGate,
+    prksViewerShowsSnapshotDocument,
     prksWaitOutAnnotationMaterialization,
 } from '/js/pdf-managed-write.js';
 
@@ -91,10 +92,36 @@ export function createPdfAnnotationCatchUp(deps) {
         }
         runtime.annotationBaseReady = true;
         runtime._annotationBaseHydrationNeedsRetry = false;
+        // A cached answer says nothing about the document the server holds now.
+        if (docId === 'DB') {
+            runtime.annotationDocument = {
+                file_path: String(snapBody.file_path || ''),
+                source_sha256: String(snapBody.source_sha256 || ''),
+            };
+            runtime.annotationDocumentReplaced = !viewerShowsAnnotationDocument();
+        }
         // The snapshot lacks this page's pending changes. Painting it alone
         // would show a pending delete's row again, or drop a pending create.
         paintList(effectiveAnnotations(), docId || 'DB');
         return true;
+    }
+
+    function viewerShowsAnnotationDocument() {
+        return prksViewerShowsSnapshotDocument(runtime, runtime.annotationDocument);
+    }
+
+    /**
+     * Mounts the document the read set belongs to when the viewer shows
+     * another one: a viewer kept through a replacement would export its old
+     * pages under the new set revision.
+     */
+    async function openAnnotationDocument() {
+        if (viewerShowsAnnotationDocument()) return;
+        if (deps.holdsLocalEdits()) throw new Error('ANNOTATION_EDIT_UNRECORDED');
+        await deps.openDocument(runtime.annotationDocument.file_path);
+        if (!stillLive()) return;
+        if (!viewerShowsAnnotationDocument()) throw new Error('ANNOTATION_DOCUMENT_NOT_OPEN');
+        runtime.annotationDocumentReplaced = false;
     }
 
     /** The setup's base read. False when the setup is no longer eligible. */
@@ -225,7 +252,7 @@ export function createPdfAnnotationCatchUp(deps) {
         try {
             // A viewer can be ready before it lists the PDF's own annotations: adopting then sends none.
             if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
-            let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime);
+            let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime) || !viewerShowsAnnotationDocument();
             if (!adoptBlocked &&
                 typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
                 try {
@@ -300,6 +327,7 @@ export function createPdfAnnotationCatchUp(deps) {
      */
     async function projectIntoSetupViewer(viewer) {
         if (typeof window.prksReconcileViewerAnnotations !== 'function') return true;
+        if (runtime.annotationDocumentReplaced) return true;
         try {
             await window.prksReconcileViewerAnnotations(viewer, effectiveAnnotations, {
                 isManaged: isManaged,
@@ -461,6 +489,8 @@ export function createPdfAnnotationCatchUp(deps) {
                 throw new Error('ANNOTATION_PENDING_UNREADABLE');
             }
             if (!stillLive()) return;
+            await openAnnotationDocument();
+            if (!stillLive()) return;
             // Project fresh ack+pending into the live viewer + sidebar before
             // unlocking user mutation (even when no PDF export is needed).
             await restoreEffectiveViewerAnnotations({ paintList: true, required: true });
@@ -555,7 +585,10 @@ export function createPdfAnnotationCatchUp(deps) {
         runtime._annotationCatchUpRetryScheduled = true;
         const attempt = Number(runtime._annotationCatchUpRetryAttempt) || 0;
         runtime._annotationCatchUpRetryAttempt = attempt + 1;
-        const delay = Math.min(350 * Math.max(1, attempt + 1), 4000);
+        // A document that does not open can be large, or damaged for good.
+        const delay = runtime.annotationDocumentReplaced
+            ? Math.min(350 * 2 ** attempt, 60000)
+            : Math.min(350 * Math.max(1, attempt + 1), 4000);
         setTimeout(function () {
             runtime._annotationCatchUpRetryScheduled = false;
             if (!stillLive()) return;

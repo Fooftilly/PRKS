@@ -34,15 +34,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.pdf.pdf_materialization import STALE_CODE
+from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE, STALE_CODE
 
 
-def stale_materialization_body(materialization: dict[str, Any] | None) -> dict[str, Any]:
-    """The ``409`` body of a stale materialization claim, from the Work's materialization status."""
+def stale_materialization_body(materialization: dict[str, Any] | None, code: str = STALE_CODE) -> dict[str, Any]:
+    """The ``409`` body of a refused materialization claim, from the Work's materialization status."""
     mat = materialization or {}
     return {
-        "error": "PDF materialization is stale",
-        "code": STALE_CODE,
+        "error": ("The rendered document was replaced" if code == DOCUMENT_REPLACED_CODE
+                  else "PDF materialization is stale"),
+        "code": code,
         "canonical_annotation_set_revision": mat.get("canonical_annotation_set_revision"),
         "materialized_pdf_annotation_revision": mat.get(
             "materialized_pdf_annotation_revision"

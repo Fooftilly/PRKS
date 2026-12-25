@@ -15,6 +15,7 @@ from tests.e2e.fixtures import (
     EXTERNAL_UNDERLINE_COMMENT,
     IMPORTED_HIGHLIGHT_COMMENT,
     MINIMAL_PDF,
+    OUTLINE_PDF,
     PERSON_DISPLAY,
     WORK_A_TITLE,
     WORK_B_TITLE,
@@ -7213,8 +7214,8 @@ def _wait_pdf_materialized(page, work_id, timeout=30000):
     )
 
 
-def _managed_pdf_annotations(page, work_id):
-    """Every annotation of page 1 in the managed PDF bytes the server holds, as PyMuPDF reads it.
+def _managed_pdf(page, work_id):
+    """The managed PDF the server holds, open in PyMuPDF.
 
     Read through the server's own PDF route, so the bytes are the ones the
     store names on either backend (a file under ``pdfs/`` on SQLite, a
@@ -7236,7 +7237,21 @@ def _managed_pdf_annotations(page, work_id):
         }""",
         work_id,
     )
-    doc = pymupdf.open(stream=base64.b64decode(encoded), filetype="pdf")
+    return pymupdf.open(stream=base64.b64decode(encoded), filetype="pdf")
+
+
+def _managed_pdf_text(page, work_id):
+    """The text of page 1 in the managed PDF bytes the server holds."""
+    doc = _managed_pdf(page, work_id)
+    try:
+        return doc[0].get_text()
+    finally:
+        doc.close()
+
+
+def _managed_pdf_annotations(page, work_id):
+    """Every annotation of page 1 in the managed PDF bytes the server holds, as PyMuPDF reads it."""
+    doc = _managed_pdf(page, work_id)
     try:
         return [
             {
@@ -7953,6 +7968,64 @@ class PdfViewerReplacementTests(_BrowserE2E):
         _wait_pdf_materialized(page, work_id)
         names = sorted(a["name"] for a in _managed_pdf_annotations(page, work_id))
         self.assertEqual(names, sorted([first, second[0]]))
+
+    def test_a_reader_left_open_through_a_replacement_opens_the_new_document(self):
+        server, page, collector = self._start_app()
+        self.collector = collector
+        work_id = server.ids["work_a"]
+        _open_work_from_home(page, WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        _commit_pdf_highlight(page)
+        kept = _only_viewer_annotation_id(page)
+        _wait_server_annotation(page, work_id, kept)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("() => { window.__prksFirstViewer = %s; }" % _FOCUSED_VIEWER)
+
+        other, other_context, other_collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(other_context.close)
+        self.addCleanup(other_collector.assert_clean)
+        status = other.evaluate(
+            """async ([workId, encoded]) => {
+                const body = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+                const res = await prksRequest('/api/works/' + workId + '/pdf', {
+                    method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body,
+                }, { dedupe: false, retry: false, freshForMs: 0 });
+                return res.status;
+            }""",
+            [work_id, base64.b64encode(OUTLINE_PDF.read_bytes()).decode("ascii")],
+        )
+        self.assertEqual(status, 200)
+
+        added = page.evaluate(
+            """async (workId) => {
+                const id = crypto.randomUUID();
+                const rect = { origin: { x: 72, y: 600 }, size: { width: 160, height: 14 } };
+                const annotation = {
+                    id, type: 9, pageIndex: 0, rect, segmentRects: [rect], color: '#ffcd45',
+                    strokeColor: '#ffcd45', opacity: 1, blendMode: 1, contents: '',
+                };
+                await window.prksSavePdfAnnotationDurably(
+                    workId,
+                    { annotation_id: id, annotation },
+                    { annotation_id: id, present: false, revision: 0, annotation: null },
+                );
+                return id;
+            }""",
+            work_id,
+        )
+        _wait_server_annotation(page, work_id, added)
+        page.wait_for_function(
+            "() => { const v = %s; return !!v && v !== window.__prksFirstViewer; }" % _FOCUSED_VIEWER,
+            timeout=30000,
+        )
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        self.assertEqual({a["name"] for a in _managed_pdf_annotations(page, work_id)}, {kept, added})
+        self.assertIn("Outline fixture page 1", _managed_pdf_text(page, work_id))
 
 
 class PdfUnshowableAnnotationTests(_BrowserE2E):

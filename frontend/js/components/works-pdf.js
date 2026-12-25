@@ -1388,6 +1388,8 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         viewerBound: viewerBoundToManagedPath,
         managedPath: prksManagedPdfApiPath,
         lockPendingRemount: replacement.lockPendingRemount,
+        openDocument: replacement.openDocument,
+        holdsLocalEdits: () => edits.localEditUnrecorded() || edits.holdsUnsavedAnnotation(),
         isManaged: prksIsUserMarkupAnnotation,
         isAnnotationObject: isLikelyAnnotationObject,
         viewerAnnotations: prksViewerAnnotationObjects,
@@ -1561,7 +1563,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     : 'Offline · read-only';
             } else if (runtime._annotationCatchUpBlocksMutation) {
                 tone = 'offline';
-                label = prksI18n.t('work.annotations.reloading');
+                label = prksI18n.t(runtime.annotationDocumentReplaced
+                    ? 'work.annotations.documentReplaced'
+                    : 'work.annotations.reloading');
             } else if (runtime.annotationMutationReason === 'online_read_only') {
                 // The saved PDF lacks these whether or not this browser can write.
                 const lacking = window.prksPdfAnnotationsMissingFromPdf(runtime).length;
