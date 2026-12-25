@@ -204,6 +204,12 @@ describe('Person Groups session', () => {
     const search = el.querySelector<HTMLInputElement>('#prks-group-library-search')!
     const branch = el.querySelector('.prks-group-tree__branch')!
     expect(branch.hasAttribute('inert')).toBe(true)
+    const row = (id: string) => el.querySelector(`.prks-group-tree__row[data-group-id="${id}"]`)!
+    expect(row('G1').querySelector('.prks-group-tree__toggle')).not.toBeNull()
+    expect(row('G2').hasAttribute('aria-expanded')).toBe(false)
+    expect(row('G2').querySelector('.prks-group-tree__toggle')).toBeNull()
+    const expandAll = el.querySelector<HTMLButtonElement>('#prks-group-library-expand-toggle')!
+    expect([expandAll.hidden, expandAll.disabled]).toEqual([false, false])
     typeSearch(search, 'branch')
     await nextTick()
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
@@ -214,6 +220,7 @@ describe('Person Groups session', () => {
     expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 of 2 matching')
     expect(branch.hasAttribute('inert')).toBe(false)
     expect(el.querySelector('.prks-group-tree__toggle')).toBeNull()
+    expect([expandAll.hidden, expandAll.disabled]).toEqual([true, true])
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
     expect(navigate).toHaveBeenCalledWith('#/people/groups/G2', { tabId: 'g' })
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
@@ -572,6 +579,44 @@ describe('Person Groups session', () => {
     name.dispatchEvent(new Event('input', { bubbles: true }))
     await flushView()
     expect(name.hasAttribute('aria-invalid')).toBe(false)
+  })
+
+  it('offers a new group on an empty page', async () => {
+    const create = vi.fn()
+    vi.stubGlobal('prksOpenNewGroupModalFromGroupsPage', create)
+    const pane = owner('main')
+    const el = host()
+    presentPersonGroupsIndex({ owner: pane, host: el, items: [], generation: 1 })
+    await flushView()
+    expect(el.querySelector('#prks-group-library-search')).toBeNull()
+    el.querySelector<HTMLButtonElement>('.prks-group-library__empty-state .prks-btn')!.click()
+    expect(create).toHaveBeenCalledWith(pane)
+  })
+
+  it('names a top-level group and a missing description', async () => {
+    const el = host()
+    const group = { id: 'G1', name: 'Parent Branch', description: ' ', parent: null, children: [], members: [] }
+    presentPersonGroupDetail({ owner: owner('main'), host: el, group, generation: 1 })
+    await flushView()
+    expect(el.querySelector('.group-detail__path')?.textContent).toContain('Top-level group')
+    expect(el.querySelector('.group-detail__description')?.textContent).toBe('No description yet.')
+  })
+
+  it('shows on Delete that the group is being deleted', async () => {
+    let finish!: () => void
+    vi.stubGlobal('deletePersonGroupEditor', () => new Promise<void>((resolve) => { finish = resolve }))
+    const el = host()
+    const group = { id: 'G1', name: 'Parent Branch', description: '', parent: null, children: [], members: [] }
+    presentPersonGroupDetail({ owner: owner('main'), host: el, group, editing: true, generation: 1 })
+    await flushView()
+    const button = el.querySelector<HTMLButtonElement>('#gd-delete-btn')!
+    button.click()
+    await flushView()
+    expect(button.textContent).toContain('Deleting…')
+    expect(el.querySelector('#gd-save-btn')?.textContent).not.toContain('Saving…')
+    finish()
+    await flushView()
+    expect(button.textContent).not.toContain('Deleting…')
   })
 
   it('shows a refused Save inline and keeps the editor open', async () => {

@@ -201,11 +201,13 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         page.locator('a[href="#/people/%s"]:not(.prks-nav-back)' % ids['person_unvisited']).click()
         o._wait_offline_unavailable(page)
         self.assertIn('Person not available offline', o._content_text(page))
+        self.assertEqual(page.locator('[data-prks-role="offline-provenance-banner"]').count(), 0)
         self.detail(page, ids['group_parent'])
         o._wait_offline_banner(page)
         page.locator('a[href="#/people/groups/%s"]:not(.prks-nav-back)' % ids['group_unvisited']).click()
         o._wait_offline_unavailable(page)
         self.assertIn('Group not available offline', o._content_text(page))
+        self.assertEqual(page.locator('[data-prks-role="offline-provenance-banner"]').count(), 0)
 
     def test_predicates_protect_all_nested_rows_and_scalar_types(self):
         server, page, context = self.start()

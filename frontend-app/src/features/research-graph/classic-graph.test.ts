@@ -1,0 +1,187 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import cytoscapeSource from '../../../../frontend/vendor/cytoscape/cytoscape.min.js?raw'
+import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
+import researchGraphSource from '../../../../frontend/js/components/research-graph.js?raw'
+import researchLinksSource from '../../../../frontend/js/research-links.js?raw'
+import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
+import { dismissRouteSurface, type RouteSurfaceOwner } from '../../route-surface/lifecycle'
+import { presentResearchGraph, resetResearchGraphSessionForTests } from './session'
+
+type Drawn = {
+  hasClass: (name: string) => boolean
+  style: (name: string) => string
+  emit: (event: string) => void
+}
+type Map = { destroyed: () => boolean; getElementById: (id: string) => Drawn; fit: () => void; layout: (options: object) => { run: () => void } }
+type Ctx = RouteSurfaceOwner & { root: HTMLElement; generation: number; beginRoute: (route: object) => number }
+
+const page = window as unknown as {
+  eval: (code: string) => void
+  cytoscape: (options: object) => Map
+  prksMountTabContext: (tabId: string, host: HTMLElement) => void
+  prksGetTabContext: (tabId: string) => Ctx
+  prksDestroyAllTabContexts: () => void
+  prksGetResearchGraphDebug: (tabId: string) => { cy: Map } | null
+}
+
+const chrome = { findId: 'find', resultsId: 'results', filtersPanelId: 'filters', legendPanelId: 'legend' }
+const snapshot = {
+  nodes: [
+    { id: 'concept:C1', type: 'concept', entity_id: 'C1', label: 'Care' },
+    { id: 'concept:C2', type: 'concept', entity_id: 'C2', label: 'Dread' },
+    { id: 'work:W1', type: 'work', entity_id: 'W1', label: 'Being and Time' },
+  ],
+  edges: [{ id: 'e1', type: 'concept_parent', source: 'concept:C1', target: 'concept:C2' }],
+  meta: { people_included: false, derived_note_edges_available: true },
+}
+let ctx: Ctx
+const load = vi.fn<(people: boolean, signal?: AbortSignal) => Promise<unknown>>()
+const refreshPanel = vi.fn()
+
+beforeAll(() => {
+  for (const source of [cytoscapeSource, researchLinksSource, ownerResourceSource, tabContextSource, researchGraphSource]) page.eval(source)
+})
+
+const settled = () => new Promise((resolve) => setTimeout(resolve))
+
+async function openGraph(data: object = snapshot) {
+  load.mockResolvedValue({ snapshot: data, source: 'server', cachedAt: null })
+  presentResearchGraph({ owner: ctx, host: ctx.root, generation: ctx.generation, chrome, attach: {
+    routeGen: ctx.generation, stale: () => false, loadSnapshot: load,
+  } })
+  await settled()
+  return page.prksGetResearchGraphDebug('main')!.cy
+}
+
+const role = (name: string) => ctx.root.querySelector<HTMLElement>(`[data-prks-role="${name}"]`)!
+const filter = (name: string) => ctx.root.querySelector<HTMLInputElement>(`[data-graph-filter="${name}"]`)!
+
+beforeEach(() => {
+  document.body.innerHTML = '<main></main><aside id="panel-content"><div id="prks-graph-inspector"></div></aside>'
+  page.prksMountTabContext('main', document.querySelector('main')!)
+  ctx = page.prksGetTabContext('main')
+  ctx.beginRoute({ name: 'research-graph', params: {} })
+  load.mockReset()
+  refreshPanel.mockClear()
+  const draw = page.cytoscape
+  vi.stubGlobal('cytoscape', (options: object) => draw({ ...options, container: undefined, headless: true, styleEnabled: true }))
+  vi.stubGlobal('prksGetFocusedTabContext', () => ctx)
+  vi.stubGlobal('prksRefreshFocusedRightPanelVisibility', refreshPanel)
+})
+
+afterEach(() => {
+  resetResearchGraphSessionForTests()
+  page.prksDestroyAllTabContexts()
+  vi.unstubAllGlobals()
+})
+
+describe('the Filters and Legend panels', () => {
+  const panels = ['filters', 'legend'] as const
+  const state = () => panels.map((name) => {
+    const toggle = role(`graph-${name}-toggle`)
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(toggle.getAttribute('aria-expanded')).toBe(String(!panel.hidden))
+    return panel.hidden ? 'closed' : 'open'
+  })
+
+  it('open one at a time and close on a second press', async () => {
+    await openGraph()
+    expect(state()).toEqual(['closed', 'closed'])
+    role('graph-filters-toggle').click()
+    expect(state()).toEqual(['open', 'closed'])
+    role('graph-legend-toggle').click()
+    expect(state()).toEqual(['closed', 'open'])
+    role('graph-legend-toggle').click()
+    expect(state()).toEqual(['closed', 'closed'])
+  })
+
+  it.each(panels)('%s closes on Escape and gives its button the focus', async (name) => {
+    await openGraph()
+    const outside = vi.fn()
+    ctx.root.addEventListener('keydown', outside)
+    role(`graph-${name}-toggle`).click()
+    const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    role(`graph-${name}-panel`).dispatchEvent(escape())
+    expect(state()).toEqual(['closed', 'closed'])
+    expect(document.activeElement).toBe(role(`graph-${name}-toggle`))
+    expect(outside).not.toHaveBeenCalled()
+    role(`graph-${name}-toggle`).dispatchEvent(escape())
+    expect(outside).toHaveBeenCalledOnce()
+  })
+})
+
+describe('the map', () => {
+  it('fits and lays out again from the toolbar', async () => {
+    const map = await openGraph()
+    const fit = vi.spyOn(map, 'fit')
+    const layout = vi.spyOn(map, 'layout')
+    role('graph-fit').click()
+    expect(fit).toHaveBeenCalledOnce()
+    role('graph-reset').click()
+    expect(layout).toHaveBeenCalledOnce()
+  })
+
+  it('hides the records that a filter turns off', async () => {
+    const map = await openGraph()
+    filter('concepts').click()
+    const shown = (id: string) => map.getElementById(id).style('display')
+    expect([shown('concept:C1'), shown('e1'), shown('work:W1')]).toEqual(['none', 'none', 'element'])
+    filter('concepts').click()
+    expect(shown('concept:C1')).toBe('element')
+  })
+
+  it('keeps the chosen record and its neighbours clear until the choice is cleared', async () => {
+    const map = await openGraph()
+    const dimmed = () => snapshot.nodes.filter((node) => map.getElementById(node.id).hasClass('graph-dim')).map((node) => node.id)
+    map.getElementById('concept:C1').emit('tap')
+    expect(dimmed()).toEqual(['work:W1'])
+    expect(document.querySelector('aside .card-title')?.textContent).toBe('Care')
+    expect(refreshPanel).toHaveBeenCalled()
+    refreshPanel.mockClear()
+    document.querySelector<HTMLElement>('aside [data-graph-clear-selection]')!.click()
+    expect(dimmed()).toEqual([])
+    expect(document.querySelector('aside .card-title')).toBeNull()
+    expect(refreshPanel).toHaveBeenCalled()
+  })
+
+  it('chooses the record that Find names', async () => {
+    const map = await openGraph()
+    const find = document.getElementById('find') as HTMLInputElement
+    find.value = 'dre'
+    find.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(find.getAttribute('aria-expanded')).toBe('true')
+    const results = document.getElementById(find.getAttribute('aria-controls')!)!
+    expect(document.getElementById(find.getAttribute('aria-activedescendant')!)?.textContent).toContain('Dread')
+    results.querySelector<HTMLElement>('[role="option"]')!.click()
+    expect(map.getElementById('concept:C2').hasClass('graph-node--selected')).toBe(true)
+    expect(results.hidden).toBe(true)
+  })
+
+  it('is released when the pane leaves the page', async () => {
+    const map = await openGraph()
+    dismissRouteSurface(ctx)
+    expect(map.destroyed()).toBe(true)
+    expect(page.prksGetResearchGraphDebug('main')).toBeNull()
+  })
+
+  it('says so when links from notes are missing', async () => {
+    await openGraph()
+    expect(role('graph-derived-off').hidden).toBe(true)
+    await openGraph({ ...snapshot, meta: { ...snapshot.meta, derived_note_edges_available: false } })
+    expect(role('graph-derived-off').hidden).toBe(false)
+  })
+
+  it('stays as it is when people cannot be loaded, also for the next reload', async () => {
+    await openGraph()
+    load.mockRejectedValueOnce(new Error('offline'))
+    filter('people').click()
+    await settled()
+    expect(filter('people').checked).toBe(false)
+    expect(role('graph-status').hidden).toBe(false)
+    expect(load).toHaveBeenLastCalledWith(true, null)
+    ;(window as unknown as { reloadGraph: () => void }).reloadGraph()
+    await settled()
+    expect(load).toHaveBeenLastCalledWith(false, null)
+    expect(role('graph-status').hidden).toBe(true)
+  })
+})

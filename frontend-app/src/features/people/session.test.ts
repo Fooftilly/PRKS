@@ -170,11 +170,13 @@ describe('People route surface', () => {
     presentPeopleIndex({
       owner: pane,
       host: el,
-      items: [ada, grace],
+      items: [{ ...ada, assigned_roles: ['Author', 'Editor'] }, grace],
       roleFilter: 'Author',
       generation: 2,
     })
     expect(el.textContent).toContain('Authors')
+    expect(el.querySelector('.prks-people-list__roles')?.textContent).toBe('Editor')
+    expect(el.querySelector('[data-prks-role="person-group-link"]')?.getAttribute('href')).toBe('#/people/groups/G1')
     expect(el.textContent).toContain('Ada Lovelace')
     expect(el.textContent).not.toContain('Grace Hopper')
     expect(el.textContent).toContain('Analysts')
@@ -337,6 +339,7 @@ describe('People route surface', () => {
     expect(el.textContent).toContain('Notes')
     expect(el.querySelector('[data-prks-role="person-group-link"]')?.getAttribute('href')).toBe('#/people/groups/G1')
     expect(el.querySelector('img.person-portrait')).toBeNull()
+    expect(el.querySelector('.person-panel-edit')).toBeNull()
 
     presentPersonDetail({
       owner: pane,
@@ -359,6 +362,23 @@ describe('People route surface', () => {
     })
     expect(el.textContent).toContain('Person not found')
     expect(el.textContent).not.toContain('not available offline')
+  })
+
+  it('opens and closes the relationship editor from one button', async () => {
+    window.prksTogglePersonWorksEdit = vi.fn()
+    const person = { ...ada, works: [{ id: 'W1', title: 'Notes', role_type: 'Author', order_index: '0', subtitle: 'Author' }] }
+    const pane = owner()
+    const el = host()
+    const button = () => el.querySelector<HTMLButtonElement>('.person-profile__works-action')!
+    presentPersonDetail({ owner: pane, host: el, person, generation: 1 })
+    expect(button().textContent?.trim()).toBe('Edit relationships')
+    button().click()
+    expect(window.prksTogglePersonWorksEdit).toHaveBeenCalledTimes(1)
+    presentPersonDetail({ owner: pane, host: el, person, worksEditing: true, generation: 1 })
+    await flushView()
+    expect(button().textContent?.trim()).toBe('Done')
+    button().click()
+    expect(window.prksTogglePersonWorksEdit).toHaveBeenCalledTimes(2)
   })
 
   it('requests the portrait and thumbnails for a server read and none for a cached one', () => {
