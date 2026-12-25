@@ -115,7 +115,13 @@ def normalize_annotation_list(items: Any) -> list[dict]:
 
 
 def normalize_annotation(item: dict[str, Any]) -> dict[str, Any]:
-    """Return first-class columns plus leftover geometry for one annotation."""
+    """Return first-class columns plus leftover geometry for one incoming annotation."""
+    normalized = _normalize(item)
+    parse_digits(normalized["type"].strip().removeprefix("-"), "Annotation type is invalid.")
+    return normalized
+
+
+def _normalize(item: dict[str, Any]) -> dict[str, Any]:
     if _holds_non_finite(item):
         # The id, type and colour are kept as text: str() made NaN "nan".
         raise WorkAnnotationError(_MALFORMED, "Annotation contains non-JSON fields.")
@@ -197,9 +203,10 @@ def semantic_annotation_view(item: dict) -> dict:
     """Stable, comparable view of one annotation for fidelity equality.
 
     Compares canonical identity + PRKS-relevant geometry. Ignores viewer-only
-    bookkeeping (created timestamps, authors, engine-private keys).
+    bookkeeping (created timestamps, authors, engine-private keys). A stored
+    annotation is compared as it is, also when its type is refused as input.
     """
-    normalized = normalize_annotation(item)
+    normalized = _normalize(item)
     geom = normalized["geometry"]
     view: dict[str, Any] = {
         "id": normalized["id"],
@@ -252,9 +259,7 @@ def _canonical_type(item: dict) -> str:
         return ""
     if isinstance(value, float) and value.is_integer():
         value = int(value)
-    text = str(value)
-    parse_digits(text.strip().removeprefix("-"), "Annotation type is invalid.")
-    return text
+    return str(value)
 
 
 def _canonical_content(item: dict) -> str:
@@ -377,6 +382,9 @@ def _restore_type(stored: Any) -> Any:
     if not text:
         return ""
     digits = text.removeprefix("-")
-    if digits.isascii() and digits.isdigit() and len(digits) <= _MAX_DIGITS:
-        return int(text)
+    if digits.isdecimal():
+        try:
+            return int(text)
+        except ValueError:  # longer than Python converts
+            pass
     return text

@@ -216,6 +216,19 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
         self.save(work_id, [{**row("kept", "kept"), "type": "9", "pageIndex": "3"}])
         self.assertEqual([(item["type"], item["pageIndex"]) for item in self.annotations(work_id)], [(9, 3)])
 
+    def test_a_stored_type_that_input_refuses_can_still_be_read_and_corrected(self) -> None:
+        """The type of a stored row is only compared, never judged as input."""
+        work_id = self.pdf_work("Ann Stored Type")
+        for stored, read in (("\u0669", 9), ("0" * 20 + "9", 9), ("9" * 20, int("9" * 20)),
+                             ("\u00b2", "\u00b2"), ("9" * 5000, "9" * 5000)):
+            with self.subTest(stored=stored[:4], length=len(stored)):
+                self.save(work_id, [row("a", "first")])
+                self.sql("UPDATE prks.annotations SET type = %s", (stored,))
+                self.assertEqual([item["type"] for item in self.annotations(work_id)], [read])
+                self.save(work_id, [row("a", "corrected")])
+                (item,) = self.annotations(work_id)
+                self.assertEqual((item["type"], item["contents"]), (row("a", "x")["type"], "corrected"))
+
     def test_a_refused_save_changes_nothing_and_save_confirm_is_gone(self) -> None:
         """A save's own 200 confirms it (#1331): there is no save-confirm route."""
         work_id = self.pdf_work("Ann Token")
