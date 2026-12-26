@@ -203,14 +203,15 @@ def author_work_ids(scope: LibraryScope, author: str) -> list[str]:
 # The displayed publisher is the primary Manifestation's. A publisher record
 # whose name or an alias holds the filter also brings in every Work whose
 # displayed publisher has the identity key of one of that record's labels.
+# The identity key collapses spaces, so labels that are the same name match alike.
 _PUBLISHER_SQL: LiteralString = r"""
-WITH needle AS (SELECT '%%' || prks.like_escape(prks.search_norm(%(publisher)s)) || '%%' AS p),
+WITH needle AS (SELECT '%%' || prks.like_escape(prks.search_norm(prks.identity_key(%(publisher)s))) || '%%' AS p),
 named AS (
   SELECT p.id FROM prks.publishers p, needle
-  WHERE p.library_id = %(library_id)s AND prks.search_norm(p.name) LIKE needle.p ESCAPE '\'
+  WHERE p.library_id = %(library_id)s AND prks.search_norm(prks.identity_key(p.name)) LIKE needle.p ESCAPE '\'
   UNION
   SELECT a.publisher_id FROM prks.publisher_aliases a, needle
-  WHERE a.library_id = %(library_id)s AND prks.search_norm(a.alias) LIKE needle.p ESCAPE '\'
+  WHERE a.library_id = %(library_id)s AND prks.search_norm(prks.identity_key(a.alias)) LIKE needle.p ESCAPE '\'
 ),
 labels AS (
   SELECT k.key FROM prks.publisher_keys k
@@ -221,7 +222,7 @@ FROM prks.works w
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
 CROSS JOIN needle
 WHERE w.library_id = %(library_id)s
-  AND (prks.search_norm(m.publisher) LIKE needle.p ESCAPE '\'
+  AND (prks.search_norm(prks.identity_key(m.publisher)) LIKE needle.p ESCAPE '\'
        OR prks.identity_key(m.publisher) IN (SELECT key FROM labels))
 """
 

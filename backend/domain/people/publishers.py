@@ -75,10 +75,10 @@ SELECT EXISTS (
   CROSS JOIN LATERAL (
     SELECT CASE v.mode WHEN 'all' THEN v.search_q ELSE v.search_publisher END AS text
   ) term
-  CROSS JOIN LATERAL (SELECT '%%' || prks.like_escape(prks.search_norm(term.text)) || '%%' AS p) needle
+  CROSS JOIN LATERAL (SELECT '%%' || prks.like_escape(prks.search_norm(prks.identity_key(term.text))) || '%%' AS p) needle
   WHERE v.library_id = %(library_id)s AND term.text <> ''
-    AND prks.search_norm(%(name)s) LIKE needle.p ESCAPE '\'
-    AND prks.search_norm(%(new_name)s) NOT LIKE needle.p ESCAPE '\'
+    AND prks.search_norm(prks.identity_key(%(name)s)) LIKE needle.p ESCAPE '\'
+    AND prks.search_norm(prks.identity_key(%(new_name)s)) NOT LIKE needle.p ESCAPE '\'
 ) AS used
 """
 _DELETE_ALIAS_ROW_SQL: LiteralString = """

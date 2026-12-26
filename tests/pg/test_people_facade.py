@@ -37,6 +37,7 @@ from backend.domain.people import person_commands
 from backend.domain.people import publisher_commands
 from backend.domain.people import role_commands
 from backend.domain.saved_views import commands as saved_view_commands
+from backend.domain.search import queries as search_queries
 from tests import people_fixtures
 from tests import works_fixtures
 from tests.pg.statements import scoped_statements
@@ -781,6 +782,17 @@ class PublisherCatalogTests(CatalogTestCase):
             test_key("POST /api/saved-views"))
         self.assertEqual(self.rename(self.publisher("Verso"), "Verso Books"),
                          {"name": "Verso Books", "aliases": [], "work_count": 0})
+
+    def test_a_spacing_only_rename_keeps_the_works_of_a_saved_view(self) -> None:
+        oup = self.publisher("Oxford  UP", "OUP")
+        self.works("OUP")
+
+        def found() -> int:
+            return len(self.run_command(lambda scope: search_queries.publisher_work_ids(scope, "Oxford  UP")))
+
+        self.assertEqual(found(), 1)
+        self.assertEqual(self.rename(oup, "Oxford UP"), {"name": "Oxford UP", "aliases": ["OUP"], "work_count": 1})
+        self.assertEqual(found(), 1)
 
     def test_a_rename_never_takes_the_name_of_another_publisher(self) -> None:
         oup = self.publisher("OUP", "Oxford UP")
