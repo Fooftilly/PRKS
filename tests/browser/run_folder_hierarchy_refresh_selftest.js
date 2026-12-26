@@ -495,7 +495,17 @@ async function run() {
     }
 }
 
+/* Two moves that wait on this device can put each Folder under the other. */
+function parentChoicesEndInALoop() {
+    const rows = [
+        { id: 'A', parent_id: 'B' }, { id: 'B', parent_id: 'A' }, { id: 'C', parent_id: 'B' }, { id: 'D', parent_id: null },
+    ];
+    same('every Folder in the loop is below each other one',
+        Array.from(globalThis.prksCollectFolderDescendantIds('A', rows)).sort().join(' '), 'A B C');
+}
+
 run()
+    .then(parentChoicesEndInALoop)
     .then(function () {
         console.log('');
         console.log(tally.pass + ' passed, ' + tally.fail + ' failed');

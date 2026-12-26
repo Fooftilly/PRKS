@@ -156,6 +156,8 @@ function prksCollectFolderDescendantIds(folderId, allList) {
         list
             .filter((x) => x.parent_id === id)
             .forEach((ch) => {
+                // Moves that wait on this device can form a loop.
+                if (out.has(ch.id)) return;
                 out.add(ch.id);
                 walk(ch.id);
             });

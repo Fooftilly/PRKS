@@ -8,7 +8,7 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { personGroupIntentsKey } from './intents'
-import { buildGroupTree, collapsibleGroupIds } from './projection'
+import { buildGroupTree } from './projection'
 import type { PersonGroupsIndexProjection } from './projection'
 import PersonGroupTreeNode from './PersonGroupTreeNode.vue'
 
@@ -49,7 +49,7 @@ function onToggle(groupId: string): void {
 function onToggleAll(): void {
   if (filtering.value) return
   expandedIds.value = tree.value.allCollapsed
-    ? new Set(collapsibleGroupIds(groups.value))
+    ? new Set(tree.value.collapsibleIds)
     : new Set()
 }
 </script>
