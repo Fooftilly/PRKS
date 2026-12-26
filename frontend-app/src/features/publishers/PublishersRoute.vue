@@ -221,6 +221,11 @@ watch(aliasPublisherId, (id) => {
   void nextTick(() => focusAliasInput())
 })
 
+// A name field that the user did not change follows a rename from elsewhere.
+watch(() => aliasPublisher.value?.name, (name, before) => {
+  if (name && nameDraft.value === before) nameDraft.value = name
+})
+
 // A publisher deleted here or in another pane closes its alias dialog.
 watch(rows, (next) => {
   const id = aliasPublisherId.value

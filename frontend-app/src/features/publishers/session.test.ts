@@ -729,6 +729,29 @@ describe('Publishers route surface', () => {
     expect(el.querySelector('[data-publishers-alias-add-error]')).toBeNull()
   })
 
+  it.each([['an untouched', null, 'Oxford Press'], ['a changed', 'Oxford', 'Oxford']])(
+    'shows a rename that lands after the dialog reopened in %s name field', async (_name, typed, expected) => {
+      const server = fakeServer([OUP, CUP])
+      const el = host()
+      presentPublishers({ owner: owner(), host: el, generation: 1 })
+      await flush()
+      await openAliasDialog(el, 'p1')
+      const release = server.hold('PATCH /api/publishers/p1')
+      typeInto(el, '#publishers-page-name-input', 'Oxford Press')
+      await nextTick()
+      el.querySelector<HTMLButtonElement>('#publishers-page-rename-btn')!.click()
+      await flush()
+      el.querySelector<HTMLButtonElement>('#publishers-page-alias-modal-close')!.click()
+      await nextTick()
+      await openAliasDialog(el, 'p1')
+      if (typed) typeInto(el, '#publishers-page-name-input', typed)
+      release()
+      await flush()
+
+      expect(el.querySelector('.publishers-page__name')?.textContent).toBe('Oxford Press')
+      expect(el.querySelector<HTMLInputElement>('#publishers-page-name-input')!.value).toBe(expected)
+    })
+
   it('does not apply a late alias failure to a reopened dialog for the same publisher', async () => {
     const server = fakeServer([OUP, CUP])
     const el = host()
