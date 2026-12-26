@@ -241,7 +241,9 @@ class StorageBackend(Protocol):
 
     def stat(self, key: StorageKey) -> Optional[ObjectInfo]: ...
 
-    def delete(self, key: StorageKey) -> bool: ...
+    def delete(self, key: StorageKey) -> bool:
+        """True once the object is durably gone; raises when that is not certain, so a retry can finish it."""
+        ...
 
     def verify(self, key: StorageKey, sha256: str) -> Optional[bool]: ...
 
@@ -563,16 +565,18 @@ class LocalFilesystemStorage:
 
     def delete(self, key: StorageKey) -> bool:
         key = _check_key(key)
+        directory = self._namespace_dir(key.namespace, create=False)
+        if directory is None:
+            return True
         found = self._existing(key)
-        if found is None:
-            return True
-        path, _ = found
-        try:
-            os.remove(path)
-        except FileNotFoundError:
-            return True
-        if not fsync_directory(os.path.dirname(path)):
-            LOGGER.warning("storage_dir_sync_failed op=delete")
+        if found is not None:
+            try:
+                os.remove(found[0])
+            except FileNotFoundError:
+                pass
+        # Also for an absent object: an earlier delete may have failed here.
+        if not fsync_directory(directory):
+            raise OSError("the storage directory could not be synchronized")
         return True
 
     def verify(self, key: StorageKey, sha256: str) -> Optional[bool]:

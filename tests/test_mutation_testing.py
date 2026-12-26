@@ -378,7 +378,7 @@ class PlantedDefectTests(unittest.TestCase):
         self.assertEqual(sorted(reasons), [
             "auth-session-other-library", "auth-worker-not-running", "backup-any-library-rows",
             "iso-folder-exists-foreign",
-            "iso-folder-row-foreign", "iso-set-opened-foreign", "iso-tag-color-foreign",
+            "iso-folder-row-foreign", "iso-set-opened-foreign",
             "iso-tag-share-foreign", "iso-work-opened-lock-foreign",
         ])
         for reason in reasons.values():
@@ -621,7 +621,7 @@ class PlantedDefectTests(unittest.TestCase):
     def test_the_report_reads_the_planted_result(self):
         outcomes = {d.name: "killed_assertion" for d in DEFECTS}
         outcomes["life-unknown-namespace-deleted"] = "survived"
-        outcomes["iso-tag-color-foreign"] = "survived"
+        outcomes["iso-set-opened-foreign"] = "survived"
         result = parse_result(planted_result_json("all", outcomes, 420.0))
         self.assertEqual(result.key, "pg-planted-all")
         self.assertEqual(result.open_survivors, 1)
@@ -632,7 +632,7 @@ class PlantedDefectTests(unittest.TestCase):
         self.assertIn("in 7.0 min", body)
         self.assertIn("**1 survived** (last report: 0), 1 equivalent", body)
         self.assertIn("| `life-unknown-namespace-deleted` |", body)
-        self.assertIn("| `iso-tag-color-foreign` | equivalent: the global primary key", body)
+        self.assertIn("| `iso-set-opened-foreign` | equivalent: the global primary key", body)
 
     def test_the_workflow_runs_the_planted_leg_against_a_postgresql_service(self):
         text = WORKFLOW.read_text(encoding="utf-8")

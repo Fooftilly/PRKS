@@ -26,9 +26,10 @@ from tests.pg.test_playlists import PlaylistTestCase
 from tests.pg import test_works_sync
 from tests.pg.test_works_sync import SyncTestCase, create_payload
 from tests.narrowing import require
-from backend.domain.organization import playlist_commands
+from backend.domain.organization import folder_commands, playlist_commands
+from backend.domain.people import person_commands, role_commands
 from backend.domain.works import work_commands
-from tests import works_fixtures
+from tests import people_fixtures, works_fixtures
 
 _PLAYLIST_OPERATIONS = frozenset({"CREATE_PLAYLIST", "SET_PLAYLIST_FIELD", "REORDER_PLAYLIST_ITEMS",
                                   "DELETE_PLAYLIST"})
@@ -298,6 +299,40 @@ class CreateWorkFilingTests(PlaylistSyncTestCase):
                 self.assertEqual(self.send(data), (404, {"code": "PLAYLIST_NOT_FOUND",
                                                          "work_id": data["entity_id"]}))
         self.assertEqual((self.count("works"), self.count("playlist_items")), (0, 0))
+
+    def test_a_second_create_converges_after_its_filing_targets_are_gone(self) -> None:
+        playlist_id = self.create_playlist("Talks")
+        doomed, kept = (folder_commands.create(self.db, self.ctx, title) for title in ("Doomed", "Kept"))
+        person_id = people_fixtures.add_person(self.db, self.ctx, "Ann", "Smith")
+        role = {"person_id": person_id, "role_type": "Author"}
+        payload: dict[str, Any] = {"playlist_id": playlist_id, "folder_id": doomed, "roles": [role]}
+        first = self.create_work(**payload)
+        work_id = first["entity_id"]
+        self.assertEqual(self.send(first)[1]["changed"], True)
+        placed = {"folder_id": doomed, "playlist_id": playlist_id, "role_count": 1}
+
+        def forget_the_playlist() -> None:
+            self.send(self.delete(playlist_id))
+            placed["playlist_id"] = ""
+
+        def move_and_delete_the_folder() -> None:
+            folder_commands.move_work(self.db, self.ctx, work_id, kept)
+            folder_commands.delete(self.db, self.ctx, doomed)
+            placed["folder_id"] = kept
+
+        def forget_the_person() -> None:
+            role_commands.remove(self.db, self.ctx, work_id, person_id, "Author")
+            person_commands.delete_if_unlinked(self.db, self.ctx, person_id)
+            placed["role_count"] = 0
+
+        for forget in (forget_the_playlist, move_and_delete_the_folder, forget_the_person):
+            with self.subTest(forget.__name__):
+                forget()
+                self.assertEqual(self.send(self.create_work(work_id, **payload)),
+                                 (200, {"code": "ACKNOWLEDGED", "work_id": work_id, "changed": False, **placed}))
+        self.assertEqual([self.count(table) for table in ("works", "playlists", "persons")], [1, 0, 0])
+        self.assertIsNone(folder_commands.detail(self.db, self.ctx, doomed))
+        self.assertEqual(self.send(self.create_work(**payload))[0], 404, "a new Work still needs its targets")
 
     def test_a_create_into_a_playlist_being_deleted_is_refused(self) -> None:
         doomed = self.create_playlist("Doomed")

@@ -74,3 +74,6 @@ class RoleFiling:
             for index, role in enumerate(wanted)
         ], skip_invalid=True)
         return {}
+
+    def filed(self, scope: LibraryScope, work_id: str) -> dict[str, Any]:
+        return {"role_count": len(roles.credits_by_work(scope, [work_id]).get(work_id, []))}

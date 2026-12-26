@@ -2286,7 +2286,8 @@ Missing folder / playlist / person targets are named refusals
 (`FOLDER_NOT_FOUND` / `PLAYLIST_NOT_FOUND` / `PERSON_NOT_FOUND`); the client
 orders behind pending `CREATE_FOLDER` / `CREATE_PLAYLIST` / `CREATE_PERSON` via
 `depends_on`. A second envelope for an id that already exists acknowledges
-without overwriting.
+without overwriting, and reports the Work's present Folder, Playlist and role
+count. It checks no target, because one it names can be deleted since.
 
 Selected Tags at create time are ordinary `ADD_WORK_TAG` operations written in
 the **same** local-store transaction as `CREATE_WORK`. Each tag row depends on
