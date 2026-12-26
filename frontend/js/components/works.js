@@ -1437,7 +1437,7 @@ function prksNotesToolbarTabStop(toolbar, preferred) {
     // users without overwriting the editor's independent write restrictions.
     const preview = toolbar.classList.contains('disabled-for-preview');
     for (const button of buttons) button.inert = preview && !button.classList.contains('no-disable');
-    const available = buttons.filter((button) => !button.disabled && !button.inert &&
+    const available = buttons.filter((button) => !button.disabled && !button.inert && !button.hidden &&
         !button.closest('.work-notes-more-tools[data-closed]'));
     const focused = buttons.find((button) => button === document.activeElement);
     const current = available.includes(preferred) ? preferred : available.find((button) => button.tabIndex === 0) || available[0];
@@ -1549,14 +1549,14 @@ function prksNotesMoreTools(toolbar) {
         shown = count;
         close();
         const overflow = PRKS_NOTES_TOOLS_OVERFLOW.slice(0, tools.length - count);
-        const held = tools.includes(document.activeElement);
+        const held = document.activeElement === more || tools.includes(document.activeElement);
         for (const tool of tools) {
             if (overflow.some((name) => tool.classList.contains(name))) menu.append(tool);
             else toolbar.insertBefore(tool, more);
         }
         more.hidden = !overflow.length;
-        if (held && !more.hidden) more.focus();
         prksNotesToolbarTabStop(toolbar);
+        if (held) (more.hidden ? toolbar.querySelector('button[tabindex="0"]') : more)?.focus();
     };
     more.hidden = true;
     return fit;

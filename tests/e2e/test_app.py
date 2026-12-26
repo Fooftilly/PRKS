@@ -4472,9 +4472,12 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
-        page.locator(".work-notes-focus").click()
+        more.focus()
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '520px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
+        # The tools stay one Tab stop, and focus does not fall to the page.
+        page.wait_for_selector(".editor-toolbar > button[tabindex='0']:focus")
 
     def test_notes_only_keeps_the_visible_passage(self):
         page = self._open_notes()
