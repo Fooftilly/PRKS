@@ -389,7 +389,7 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
     } catch (error) {
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.membership'));
     }
-    if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId);
+    if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'playlist');
     return null;
 }
 

@@ -301,7 +301,8 @@
             const row = rows.find(entry => entry && entry.id === playlistId);
             next.set(workId, {
                 playlist_id: playlistId || null,
-                playlist_title: playlistId ? String((row && row.title) || '') : null,
+                playlist_title: playlistId ? String((row && row.title) ||
+                    root.prksChosenPlacementTitle(operations, 'SET_WORK_PLAYLIST', workId, 'playlist')) : null,
             });
         });
         pendingMemberships = next;
@@ -816,6 +817,7 @@
         const refresh = root.prksRefreshOwnedWorkPlaylist;
         const plan = await root.prksApplyWorkPlacementAck(ctx, ack, op, {
             part: 'playlist', stateKind: 'work-playlist-state', isState: isWorkPlaylistStateShape, refresh,
+            refreshPending: refreshPendingWorkPlaylists, applyPending: applyPendingWorkPlaylists,
         });
         /* The page already names this Playlist. Only now can the server tell the Work's place in it. */
         if (plan === 'unchanged' && typeof refresh === 'function') refresh(ctx, ctx.getEntity('work'));

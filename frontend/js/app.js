@@ -513,9 +513,39 @@ function prksPlaceOpenWorks(workId, place) {
     });
 }
 
-/** A Folder or Playlist chosen here shows at once, before the server has it. */
-function prksShowPendingWorkPlacement(workId) {
-    prksPlaceOpenWorks(workId, prksPlacePendingWork);
+/* The latest read for where a Work is, by its Folder or Playlist. */
+const prksPlacementReads = new Map();
+
+/** The Folder or Playlist (`part`) chosen here shows at once, before the server has it.
+ *  Without a change left to send, the Work is back where PRKS holds it. */
+function prksShowPendingWorkPlacement(workId, part) {
+    if ((part + '_id') in prksPlacePendingWork({ id: workId })) {
+        prksPlacementReads.delete(part + ':' + workId);
+        prksPlaceOpenWorks(workId, prksPlacePendingWork);
+        return;
+    }
+    void prksRestoreWorkPlacement(workId, part).catch(function () {});
+}
+
+/** Open pages of a Work name the Folder or Playlist PRKS holds. A choice or an
+ *  acknowledgement that comes during the read is newer than its answer. */
+async function prksRestoreWorkPlacement(workId, part) {
+    const key = part + ':' + workId;
+    const run = {};
+    prksPlacementReads.set(key, run);
+    try {
+        /* Fresh: a read already in flight can be older than the change that ended. */
+        const read = await prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
+            { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
+        const value = (read && read.value) || prksPendingWorkDetail(
+            prksPendingWorkCreates(await prksSync.store.listOperations()).find(op => op.entity_id === workId));
+        if (!value || prksPlacementReads.get(key) !== run) return;
+        const placed = prksPlacePendingWork(value);
+        const columns = { [part + '_id']: placed[part + '_id'], [part + '_title']: placed[part + '_title'] };
+        prksPlaceOpenWorks(workId, held => Object.assign({}, held, columns));
+    } finally {
+        if (prksPlacementReads.get(key) === run) prksPlacementReads.delete(key);
+    }
 }
 
 function initPrksWorkPlacementSettle() {
@@ -532,15 +562,12 @@ function initPrksWorkPlacementSettle() {
 /** A settled move is no longer pending. A refused one leaves the Work where the server has it. */
 async function prksSettleWorkPlacement(op, refused) {
     const workId = String(op.entity_id);
+    const part = op.operation === 'SET_WORK_PLAYLIST' ? 'playlist' : 'folder';
+    prksPlacementReads.delete(part + ':' + workId);
     await Promise.all([prksRefreshPendingWorkFolders(), prksRefreshPendingWorkPlaylists()]);
     if (!refused) return;
-    /* Fresh: a read already in flight can be older than the refusal. */
-    const read = await prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
-        { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
-    if (!read || !read.value) return;
-    const { folder_id, folder_title, playlist_id, playlist_title } = prksPlacePendingWork(read.value);
-    prksPlaceOpenWorks(workId, held => Object.assign({}, held, { folder_id, folder_title, playlist_id, playlist_title }));
-    if (op.operation === 'SET_WORK_PLAYLIST') prksClearWorkPlaylistStatus(workId);
+    if (part === 'playlist') prksClearWorkPlaylistStatus(workId);
+    await prksRestoreWorkPlacement(workId, part);
 }
 
 const prksPersonChipRepaintStarted = new WeakMap();

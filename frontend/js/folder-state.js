@@ -309,6 +309,13 @@
     let pendingMoves = new Map();
     let pendingTitles = new Map();
 
+    /** The name a filing was chosen by, for a destination the catalogue does not hold offline. */
+    function chosenTitle(operations, operation, workId, part) {
+        const op = (operations || []).findLast(row => row && row.operation === operation && row.entity_id === workId);
+        const target = op && op.local_context && op.local_context[part];
+        return (target && target.title) || '';
+    }
+
     function setPendingWorkFolders(operations, catalogue) {
         const next = new Map();
         const rows = Array.isArray(catalogue) ? catalogue : [];
@@ -316,7 +323,8 @@
             const row = rows.find(entry => entry && entry.id === folderId);
             next.set(workId, {
                 folder_id: folderId || null,
-                folder_title: folderId ? String((row && row.title) || '') : '',
+                folder_title: folderId ? String((row && row.title) ||
+                    chosenTitle(operations, 'SET_WORK_FOLDER', workId, 'folder')) : '',
             });
         });
         pendingMoves = next;
@@ -1090,6 +1098,7 @@
         return applyWorkPlacementAck(ctx, ack, op, {
             part: 'folder', stateKind: 'work-folder-state', isState: isWorkFolderStateShape,
             refresh: root.prksRefreshOwnedWorkFolder,
+            refreshPending: refreshPendingWorkFolders, applyPending: applyPendingWorkFolders,
         });
     }
 
@@ -1107,13 +1116,18 @@
          * That revision only refuses the ACK: it does not prove the held Work current. */
         let state = null;
         try {
-            state = typeof root.prksOfflinePeekEntity === 'function'
-                ? await root.prksOfflinePeekEntity(family.stateKind, workId) : null;
+            [state] = await Promise.all([
+                typeof root.prksOfflinePeekEntity === 'function'
+                    ? root.prksOfflinePeekEntity(family.stateKind, workId) : null,
+                family.refreshPending(),
+            ]);
         } catch (_e) { state = null; }
         if (!owned()) return;
         const idKey = family.part + '_id', titleKey = family.part + '_title';
         const columns = value => ({ [idKey]: value[idKey] || null, [titleKey]: value[titleKey] || '' });
         const acked = columns(ack);
+        /* A move chosen after the acknowledged one still waits to be sent. */
+        const placed = work => family.applyPending([work])[0];
         const repaint = value => {
             if (typeof family.refresh === 'function') family.refresh(ctx, value);
         };
@@ -1132,12 +1146,13 @@
                 const held = columns(work);
                 return held[idKey] === acked[idKey] && held[titleKey] === acked[titleKey];
             },
-            patch: work => Object.assign({}, work, acked),
+            patch: work => placed(Object.assign({}, work, acked)),
             /* Fresh, never joined: an older in-flight GET could hold the
              * place from before another device's change. */
             read: () => root.prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
                 { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } }),
-            merge: (held, fresh) => reconcileCore().carryObservation(fresh, Object.assign({}, held, columns(fresh))),
+            merge: (held, fresh) => reconcileCore().carryObservation(fresh,
+                placed(Object.assign({}, held, columns(fresh)))),
             /* Another family's ACK can finish this correction with its own `set`. */
             adopted: repaint,
             correction: { scope: ctx, entity: workId, family: 'work', part: family.part },
@@ -1204,7 +1219,7 @@
         prksSetPendingWorkFolders: setPendingWorkFolders,
         prksRefreshPendingWorkFolders: refreshPendingWorkFolders,
         prksApplyWorkFolderEntityAck: applyWorkFolderEntityAck,
-        prksApplyWorkPlacementAck: applyWorkPlacementAck,
+        prksApplyWorkPlacementAck: applyWorkPlacementAck, prksChosenPlacementTitle: chosenTitle,
         prksApplyPendingWorkFolders: applyPendingWorkFolders,
         prksIsFolderStateShape: isFolderStateShape,
         prksIsWorkFolderStateShape: isWorkFolderStateShape,

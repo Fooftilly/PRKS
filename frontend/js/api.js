@@ -779,7 +779,7 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
     } catch (error) {
         throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.moveFile'));
     }
-    if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId);
+    if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'folder');
 }
 
 async function addWorkToFolder(folderId, workId, still) {

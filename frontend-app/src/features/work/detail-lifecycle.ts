@@ -95,7 +95,9 @@ const shells = new WeakMap<object, WorkMainSurfaceModel>()
 export function refreshWorkHeader(ctx: WorkDetailMountOwner, work: Record<string, unknown>): void {
   const shell = shells.get(ctx)
   if (!shell || shell.workId !== String(work.id ?? '') || !ctx.isCurrent?.(Number(shell.generation))) return
-  const effective = (classic('prksEffectiveWorkSync')?.(work) || work) as Record<string, unknown>
+  const edits = ctx.getResource?.('workTagEditor') as { workId: string; operations: unknown[] } | null | undefined
+  const tags = edits?.workId === shell.workId ? classic('prksEffectiveWorkTags')?.(work, edits.operations) : work.tags
+  const effective = { ...((classic('prksEffectiveWorkSync')?.(work) || work) as Record<string, unknown>), tags }
   Object.assign(shell, headerOf(effective, shell.kind).fields)
 }
 

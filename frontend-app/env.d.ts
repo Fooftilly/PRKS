@@ -714,6 +714,7 @@ interface PrksClassicGlobals {
   /** The Work with the metadata edits this device still has to send. */
   prksEffectiveWorkSync?: (work: Record<string, unknown>) => Record<string, unknown>
   prksEffectiveWorkSource?: unknown
+  prksEffectiveWorkTags?: (work: Record<string, unknown>, operations: unknown[]) => object[]
   prksEnsureAllGroupsCache?: unknown
   prksEnsureWorkNotesBase?: unknown
   prksExtractYoutubeVideoId?: (url: string) => string

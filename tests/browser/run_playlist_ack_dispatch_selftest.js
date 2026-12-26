@@ -57,6 +57,7 @@ globalThis.createPrksOfflineStore = () => cache;
 const offline = require("../../frontend/js/offline-runtime.js");
 require("../../frontend/js/i18n.js");
 require("../../frontend/js/sync-runtime.js");
+require("../../frontend/js/folder-state.js");
 require("../../frontend/js/playlist-state.js");
 globalThis.window = globalThis;
 

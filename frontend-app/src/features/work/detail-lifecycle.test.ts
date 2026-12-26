@@ -29,6 +29,7 @@ afterEach(() => {
     'prksPresentVueRoute',
     'prksInferWorkSourceKind',
     'prksEffectiveWorkSync',
+    'prksEffectiveWorkTags',
     'prksRefreshPendingWorkSources',
     'prksEffectiveWorkSource',
     'renderVideoViewerPane',
@@ -132,7 +133,15 @@ describe('mountWorkDetail', () => {
       presented.push({ feature, fields })
     }
     g.prksEffectiveWorkSync = (work: object) => ({ ...work, title: 'Renamed here' })
-    const ctx = { generation: 1, ui: null, isCurrent: () => current, setEntity() {}, domId: (name: string) => name }
+    let tagEdits: object | null = null
+    const ctx = {
+      generation: 1,
+      ui: null,
+      isCurrent: () => current,
+      setEntity() {},
+      domId: (name: string) => name,
+      getResource: (name: string) => (name === 'workTagEditor' ? tagEdits : null),
+    }
     const work = { id: 'w1', title: 'Paper', folder_id: 'F1', folder_title: 'Old shelf' }
     await mountWorkDetail(ctx, host(), work, { generation: 1, sourcePrepared: true, workId: 'w1' })
     const surface = presented[0]!.fields.surface!
@@ -143,6 +152,10 @@ describe('mountWorkDetail', () => {
     refreshWorkHeader(ctx, moved)
     expect(surface).toMatchObject({ title: 'Renamed here' })
     expect(surface.relSummaryParts).toEqual([{ text: 'New shelf', href: '#/folders/F2' }, null, null, '1 tag'])
+    g.prksEffectiveWorkTags = (shown: { tags: object[] }, operations: object[]) => [...shown.tags, ...operations]
+    tagEdits = { workId: 'w1', operations: [{}] }
+    refreshWorkHeader(ctx, moved)
+    expect(surface.relSummaryParts?.[3]).toBe('2 tags')
     current = false
     refreshWorkHeader(ctx, work)
     expect(surface.relSummaryParts?.[0]).toMatchObject({ text: 'New shelf' })

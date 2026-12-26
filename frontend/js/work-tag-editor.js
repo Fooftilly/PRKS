@@ -46,7 +46,7 @@
         const work = ctx.getEntity('work');
         const effectiveTags = root.prksEffectiveWorkTags(work, state.operations);
         const effective = { ...work, tags: effectiveTags };
-        root.prksRefreshWorkHeader?.(ctx, effective);
+        root.prksRefreshWorkHeader?.(ctx, work);
         if (!owns(ctx, state)) return;
         const panel = document.getElementById('panel-content');
         const list = panel.querySelector('#work-tags-list');

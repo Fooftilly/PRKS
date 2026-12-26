@@ -278,8 +278,8 @@ class DurablePlaylistTests(unittest.TestCase):
 
         server, page, _context = self.start()
         current = page.evaluate("() => createPlaylist('Chosen here', '')")
-        page.evaluate("() => createFolder('Shelf', '', null, null)")
-        page.evaluate("() => createFolder('Attic', '', null, null)")
+        shelf = page.evaluate("() => createFolder('Shelf', '', null, null)")
+        attic = page.evaluate("() => createFolder('Attic', '', null, null)")
         self.settled(page)
         o._open_work_from_home(page, VIDEO_A_TITLE)
         card = page.locator('[data-prks-role="work-playlist-read"]')
@@ -332,6 +332,21 @@ class DurablePlaylistTests(unittest.TestCase):
         tags.press('Enter')
         expect(page.locator('.prks-state-summary')).to_contain_text('1 tag')
         page.locator('[data-work-focus="back-tags"]').click()
+        self.settled(page)
+
+        # A choice taken back before it is sent leaves the stored one.
+        self.offline(page, _context)
+        video = server.ids['video_a']
+        page.evaluate('([p, w]) => addWorkToPlaylist(p, w, null, "Chosen here")', [current, video])
+        expect(card).to_contain_text('Chosen here')
+        page.evaluate('([p, w]) => removeWorkFromPlaylist(p, w)', [current, video])
+        expect(card).to_contain_text('Not in a playlist')
+        page.evaluate('([f, w]) => addWorkToFolder(f, w)', [shelf, video])
+        expect(folder).to_contain_text('Shelf')
+        page.evaluate('([f, w]) => addWorkToFolder(f, w)', [attic, video])
+        expect(folder).to_contain_text('Attic')
+        expect(header).to_contain_text('Attic')
+        self.reconnect(page, _context)
         self.settled(page)
 
         def refuse(route):

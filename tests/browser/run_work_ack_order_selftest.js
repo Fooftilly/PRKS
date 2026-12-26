@@ -208,7 +208,98 @@ async function workPlacementOwner(part, apply, refresh) {
     await flush();
     assert.equal(reads, 1, 'a proven ACK needs no re-read');
     assert.equal(older.entity[id], 'NEW', 'a proven ACK applies');
+
+    /* The user already chose another one, which waits behind this ACK. */
+    const operation = 'SET_WORK_' + part.toUpperCase();
+    queueOf([{ op_id: 'later', operation, entity_type: 'work', entity_id: 'W', status: 'pending',
+        sequence: 2, payload: { [id]: 'LATER' } }]);
+    const queued = createdNow();
+    await later();
+    const chosen = ownerCtx({ ...before, [id]: 'LATER' });
+    apply(chosen, ack, queued);
+    await flush();
+    assert.equal(reads, 2, 'the unproven ACK re-reads the Work');
+    assert.equal(chosen.entity[id], 'LATER', 'the page keeps the ' + part + ' chosen last');
+    queueOf([]);
+    await (part === 'folder' ? globalThis.prksRefreshPendingWorkFolders : globalThis.prksRefreshPendingWorkPlaylists)();
+    delete globalThis.prksSync;
     delete globalThis[refresh];
+}
+
+function queueOf(rows) {
+    globalThis.prksSync = { store: { listOperations: async () => rows } };
+}
+
+/* A choice that is taken back or refused leaves open pages where PRKS has the Work. */
+async function workPlacementRestored() {
+    require('../../frontend/js/folder-state.js');
+    require('../../frontend/js/playlist-state.js');
+    require('../../frontend/js/work-lifecycle-state.js');
+    const { loadFrontendFunctions } = require('./lib/top_level_function.js');
+    loadFrontendFunctions('js/app.js', ['prksPlacePendingWork', 'prksPlaceOpenWorks',
+        'prksShowPendingWorkPlacement', 'prksRestoreWorkPlacement', 'prksSettleWorkPlacement']);
+    globalThis.prksPlacementReads = new Map();
+    globalThis.prksClearWorkPlaylistStatus = () => {};
+    const move = (part, to, sequence) => ({ op_id: part + to, operation: 'SET_WORK_' + part.toUpperCase(),
+        entity_type: 'work', entity_id: 'W', status: 'pending', sequence, payload: { [part + '_id']: to },
+        local_context: { [part]: { title: 'Named ' + to } } });
+    const stored = { id: 'W', title: 'Paper', folder_id: 'F1', folder_title: 'Shelf',
+        playlist_id: 'P1', playlist_title: 'Reading' };
+    const page = ownerCtx({ ...stored });
+    globalThis.prksForEachLiveTabContext = visit => visit(page);
+    let answers = [];
+    globalThis.prksOfflineReadEntity = () => new Promise(resolve => { answers.push(resolve); });
+    const answer = async value => {
+        answers.shift()({ value, source: value ? 'server' : 'unavailable' });
+        await flush();
+    };
+    const refreshPending = () => Promise.all([
+        globalThis.prksRefreshPendingWorkFolders(), globalThis.prksRefreshPendingWorkPlaylists()]);
+    const show = async (part, rows) => {
+        queueOf(rows);
+        await refreshPending();
+        globalThis.prksShowPendingWorkPlacement('W', part);
+    };
+
+    for (const part of ['folder', 'playlist']) {
+        await show(part, [move(part, 'B', 1)]);
+        assert.equal(page.entity[part + '_id'], 'B');
+        assert.equal(page.entity[part + '_title'], 'Named B', 'a name the catalogue does not hold');
+        await show(part, []);
+        await answer({ ...stored });
+        assert.deepEqual(page.entity, stored, 'taking back an unsent ' + part + ' restores the stored one');
+    }
+
+    /* The refused Folder's read answers with a Playlist older than the page has. */
+    page.entity = { ...stored, folder_id: 'B', playlist_id: 'P2', playlist_title: 'Next' };
+    await globalThis.prksSettleWorkPlacement(move('playlist', 'P2', 1), false);
+    void globalThis.prksSettleWorkPlacement(move('folder', 'B', 1), true);
+    await flush();
+    await answer({ ...stored });
+    assert.equal(page.entity.folder_id, 'F1', 'a refused Folder is gone');
+    assert.equal(page.entity.playlist_id, 'P2', 'the acknowledged Playlist stays');
+
+    /* A newer Folder is acknowledged while the refused one is still read. */
+    void globalThis.prksSettleWorkPlacement(move('folder', 'B', 1), true);
+    await flush();
+    page.entity = { ...page.entity, folder_id: 'F3', folder_title: 'Third' };
+    await globalThis.prksSettleWorkPlacement(move('folder', 'F3', 2), false);
+    await answer({ ...stored });
+    assert.equal(page.entity.folder_id, 'F3', 'the older read is dropped');
+
+    /* A Work that PRKS does not have yet goes back to where it was created. */
+    page.entity = { ...stored, playlist_id: 'B' };
+    await show('playlist', [{ op_id: 'create', operation: 'CREATE_WORK', entity_type: 'work', entity_id: 'W',
+        status: 'pending', sequence: 1, payload: { title: 'Paper', playlist_id: 'P1', source: { url: WATCH('AAA') } } }]);
+    await answer(null);
+    assert.equal(page.entity.playlist_id, 'P1');
+    assert.equal(globalThis.prksPlacementReads.size, 0);
+
+    queueOf([]);
+    await refreshPending();
+    for (const name of ['prksSync', 'prksForEachLiveTabContext', 'prksPlacementReads', 'prksClearWorkPlaylistStatus']) {
+        delete globalThis[name];
+    }
 }
 
 async function workFolderOwner() {
@@ -1234,6 +1325,7 @@ async function main() {
     await parkedMetadataOwner();
     await workFolderOwner();
     await workPlaylistOwner();
+    await workPlacementRestored();
     await supersededWorkFolderOwner();
     await notesOwner();
     await notesOwnerCorrectiveRead();
