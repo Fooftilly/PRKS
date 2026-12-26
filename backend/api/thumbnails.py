@@ -6,7 +6,7 @@ WebP encoding is unavailable; ``PRKS_THUMB_LOSSLESS=1`` keeps lossless
 WebP/PNG for debugging). The PDF is read through the Library's
 ``StorageBackend`` (#1427) and rendered in a restricted child
 (``backend.media.pdf_thumbnail``), never in the web process. Renders are cached under the root's thumbs
-directory, keyed by Work, page, primary Asset and PDF name; a copy older
+directory, keyed by Work, rendered page, primary Asset and PDF name; a copy older
 than the stored object is a miss. A cache write is best effort: a read-only volume
 still serves the rendered image.
 """
@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+from collections import OrderedDict
 from typing import Any, Optional
 
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, ok, plain
@@ -38,6 +40,34 @@ from backend.web.http import Request, Response, attachment, bytes_response, erro
 from backend.web.routing import Cost, route
 
 LOGGER = logging.getLogger("prks.server")
+
+
+class _PageCounts:
+    """Page counts of the PDFs this process rendered, by thumbs directory, object name and mtime.
+
+    A page past the end is cached as the page it shows, so a lookup needs the
+    count. A process that does not have it renders once more.
+    """
+
+    MAX_ENTRIES = 4096
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._counts: OrderedDict[tuple[str, str, float], int] = OrderedDict()
+
+    def get(self, document: tuple[str, str, float]) -> Optional[int]:
+        with self._lock:
+            return self._counts.get(document)
+
+    def put(self, document: tuple[str, str, float], page_count: int) -> None:
+        with self._lock:
+            self._counts[document] = page_count
+            self._counts.move_to_end(document)
+            while len(self._counts) > self.MAX_ENTRIES:
+                self._counts.popitem(last=False)
+
+
+_PAGE_COUNTS = _PageCounts()
 
 
 def _page(req: Request, thumb: dict[str, Any]) -> int:
@@ -110,10 +140,14 @@ def thumbnail(req: Request) -> Response:
         info = None
     if info is None:
         return error_response(404, "PDF not found")
-    page = _page(req, thumb)
     pdf_mtime = float(info.modified_at or 0.0)
-    cache_base = prks_thumb_cache_stem(w_id, page, thumb.get("primary_asset_id"), source=pdf_filename)
     thumbs_root = req.app.thumbs_dir
+    document = (thumbs_root, key.name, pdf_mtime)
+    page = _page(req, thumb)
+    page_count = _PAGE_COUNTS.get(document)
+    if page_count is not None:
+        page = pdf_thumbnail.shown_page(page, page_count)
+    cache_base = prks_thumb_cache_stem(w_id, page, thumb.get("primary_asset_id"), source=pdf_filename)
     path_webp = os.path.join(thumbs_root, cache_base + ".webp")
 
     image = _cached(path_webp, pdf_mtime)
@@ -141,6 +175,9 @@ def thumbnail(req: Request) -> Response:
     _record_ns("thumbnail_render", found.render_ns)
     _record_ns("thumbnail_encode", found.encode_ns)
     image, subtype = found.image, found.subtype
+    _PAGE_COUNTS.put(document, found.page_count)
+    page = pdf_thumbnail.shown_page(page, found.page_count)
+    cache_base = prks_thumb_cache_stem(w_id, page, thumb.get("primary_asset_id"), source=pdf_filename)
     # v2 cache: WebP only (lossy default); fallbacks use matching ext.
     name = f"{cache_base}.{subtype}"
     try:
