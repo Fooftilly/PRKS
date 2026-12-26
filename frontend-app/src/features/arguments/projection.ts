@@ -59,10 +59,13 @@ function asIndexTargets(value: unknown): ArgumentIndexTarget[] {
   return value
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return null
-      const row = entry as { id?: unknown; name?: unknown; type?: unknown }
+      const row = entry as { id?: unknown; name?: unknown; type?: unknown; verdict_id?: unknown; verdict_label?: unknown }
       const id = asString(row.id).trim()
       if (!id) return null
-      return { id, name: asString(row.name), type: asString(row.type) }
+      return {
+        id, name: asString(row.name), type: asString(row.type),
+        verdict_label: verdictLabelFor(asString(row.verdict_id), asString(row.verdict_label)),
+      }
     })
     .filter((entry): entry is ArgumentIndexTarget => entry != null)
 }
@@ -72,10 +75,10 @@ function asIndexSources(value: unknown): ArgumentIndexSource[] {
   return value
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return null
-      const row = entry as { work_id?: unknown; work_title?: unknown }
+      const row = entry as { work_id?: unknown; work_title?: unknown; pages?: unknown }
       const workId = asString(row.work_id).trim()
       if (!workId) return null
-      return { work_id: workId, work_title: asString(row.work_title) }
+      return { work_id: workId, work_title: asString(row.work_title), pages: asString(row.pages) }
     })
     .filter((entry): entry is ArgumentIndexSource => entry != null)
 }

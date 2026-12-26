@@ -16,7 +16,7 @@ globalThis.window = globalThis;
     const { loadFrontendFunctions } = require("./lib/top_level_function.js");
     loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
     loadFrontendFunctions("js/api.js", ["prksArgumentSaveMessage", "prksArgumentBaseUnavailable",
-        "createArgument", "updateArgument", "deleteArgument", "putArgumentSources", "putArgumentTargets"]);
+        "createArgument", "updateArgument", "deleteArgument", "putArgumentSources", "putArgumentTargets", "fetchArgumentUsage"]);
 }
 
 let sequence = 0;
@@ -137,6 +137,16 @@ async function deletionAndImmutability() {
         { status: "conflict", server_result: { code: "ARGUMENT_TARGETED" } });
     assert.deepEqual(globalThis.prksEffectiveArguments(canonical, await operations(store)).map(x => x.id), [id],
         "conflicted delete restores visibility");
+
+    const sources = (work_id) => ({ entity_type: "argument", entity_id: id, operation: "SET_ARGUMENT_SOURCES",
+        status: "pending", payload: { sources: [{ work_id, pages: "" }] } });
+    const targets = { entity_type: "argument", entity_id: id, operation: "SET_ARGUMENT_TARGETS", status: "pending",
+        payload: { targets: [{ type: "position", id: "P1", verdict_id: "opposes" }] } };
+    const named = [{ id, name: "A", kind: "argument", sources: [],
+        targets: [{ type: "position", id: "P1", name: "P", verdict_id: "supports", verdict_label: "Supports" }] }];
+    const [row] = globalThis.prksEffectiveArguments(named, [sources("W1"), targets]);
+    assert.deepEqual([row.sources.map(x => x.work_id), row.targets[0].name, row.targets[0].verdict_label],
+        [["W1"], "P", ""], "the list has the pending sources and targets, without the label of the old verdict");
 }
 
 async function validation() {
@@ -1504,6 +1514,46 @@ async function targetingRowsShowUnsentTargets() {
     assert.deepEqual(await names(), [[renamed, "Renamed", "qualifies"], [created.entity_id, "New", "opposes"]]);
 }
 
+/* The server counts what blocks a delete. Offline, a note with an unsent change can have lost its mention. */
+async function theUsageOfAnArgumentComesFromTheServerFirst() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    const request = globalThis.prksRequest;
+    const argument = { id: "A 1", mentions: [{ work_id: "W-1" }, { work_id: "W-2" }], responses: [{ id: "A-2" }] };
+    const usage = () => globalThis.fetchArgumentUsage(argument);
+    globalThis.prksRequest = async url => {
+        assert.equal(url, "/api/arguments/A%201/usage");
+        return { ok: true, json: async () => ({ mentions: 0, responses: 0 }) };
+    };
+    assert.deepEqual(await usage(), { mentions: 0, responses: 0 });
+    globalThis.prksRequest = async () => { throw new Error("offline"); };
+    assert.deepEqual(await usage(), { mentions: 2, responses: 1 });
+    await store.saveWorkNote("W-1", "SET_WORK_RESEARCH_NOTE", "No mention.", { value: "[[argument:A 1]]", revision: 1 });
+    assert.deepEqual(await usage(), { mentions: 1, responses: 1 });
+    globalThis.prksSync = { store: { listOperations: async () => { throw new Error("IndexedDB is unavailable."); } } };
+    assert.deepEqual(await usage(), { mentions: 2, responses: 1 });
+    globalThis.prksRequest = request;
+    delete globalThis.prksSync;
+}
+
+/* The Arguments of a Work are read again only when this value changes. */
+async function theChangesOfArgumentRowsAreIdentified() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    const changes = globalThis.prksQueuedArgumentChanges;
+    const pages = value => [{ work_id: "W-1", pages: value }];
+    await store.deletePlaylist("PL-1", "Queue");
+    assert.equal(await changes(), "", "another record changes no Argument");
+    await store.setArgumentSources("A-" + "E".repeat(32), pages("1"), sourcesBase([], 1));
+    const first = await changes();
+    await store.setArgumentSources("A-" + "E".repeat(32), pages("2"), sourcesBase([], 1));
+    assert.equal((await operations(store)).length, 2, "the second edit keeps the queued row");
+    assert.notEqual(await changes(), first, "an edit in place counts");
+    globalThis.prksSync = { store: { listOperations: async () => { throw new Error("IndexedDB is unavailable."); } } };
+    assert.equal(await changes(), "", "without a readable queue the acknowledged rows still show");
+    delete globalThis.prksSync;
+}
+
 async function main() {
     argumentDetailUsesGuardedOfflineRead();
     await constructionAndDependencies();
@@ -1532,6 +1582,8 @@ async function main() {
     await theSessionFollowsTheEditItShowed();
     await theCanonicalWrappersQueueTheirIntent();
     await targetingRowsShowUnsentTargets();
+    await theChangesOfArgumentRowsAreIdentified();
+    await theUsageOfAnArgumentComesFromTheServerFirst();
     console.log("All " + checks + " argument checks passed");
 }
 

@@ -240,7 +240,10 @@ class DurableArgumentTests(unittest.TestCase):
         from backend.domain.research import argument_commands
         server, page, context = self.start()
         argument = server.ids["argument_a"]
-        self.prepare(page, argument); self.offline(page, context)
+        self.prepare(page, argument)
+        page.evaluate("() => prksNavigate('#/progress')")
+        o._wait_list_cached(page, "works-browse:index")
+        self.offline(page, context)
         works = [server.ids["work_b"], server.ids["work_a"]]
         targets = [
             {"type": "argument", "id": server.ids["argument_target"], "verdict_id": "qualifies"},
@@ -254,6 +257,9 @@ class DurableArgumentTests(unittest.TestCase):
         page.reload(wait_until="domcontentloaded"); page.wait_for_selector("#sidebar")
         self.offline(page, context); self.detail(page, argument)
         o._wait_content_contains(page, "pp. 1")
+        self.index(page)
+        page.locator("#prks-argument-search").fill(server.ids["work_b_title"])
+        page.locator("a[href='#/arguments/%s']" % argument).wait_for()
 
         self.reconnect(page, context); self.drained(page)
         stored = require(self.db_for(server).run(argument_commands.detail, argument))
@@ -422,11 +428,67 @@ class DurableArgumentTests(unittest.TestCase):
                 self.index(page)
                 page.wait_for_function("name => !document.body.innerText.includes(name)", arg=name)
                 self.reconnect(page, context); self.settled(page)
+                # The open list shows the record again, and says why.
+                page.locator("[data-prks-role='refused-change']").first.wait_for()
+                o._wait_content_contains(page, name)
                 result = page.evaluate("id => prksSync.store.listOperations().then(rows => rows.find("
                     "op => op.operation === 'DELETE_ARGUMENT' && op.entity_id === id).server_result)",
                     entity_id)
                 self.assertEqual(result["code"], code)
                 self.index(page); o._wait_content_contains(page, name)
+
+    def test_a_delete_that_cannot_succeed_says_so_before_it_starts(self):
+        from playwright.sync_api import expect
+        server, page, _context = self.start()
+        for entity_id, reasons in (
+            (server.ids["argument_a"], ("1 Argument or Stance responds to", "1 research note mentions")),
+            (server.ids["argument_target"], ("Argument or Stance responds to",)),
+        ):
+            with self.subTest(entity_id=entity_id):
+                self.detail(page, entity_id)
+                page.locator("#prks-arg-delete").click()
+                for reason in reasons:
+                    expect(page.get_by_role("alertdialog").or_(page.get_by_role("dialog"))).to_contain_text(reason)
+                page.keyboard.press("Escape")
+                self.assertTrue(page.url.endswith("#/arguments/" + entity_id))
+        self.assertEqual(page.evaluate("() => prksSync.store.listOperations()"), [])
+
+    def test_a_work_lists_the_arguments_that_cite_it(self):
+        from playwright.sync_api import expect
+        server, page, context = self.start()
+        work, unvisited = server.ids["work_a"], server.ids["argument_unvisited"]
+        self.prepare(page, unvisited)
+        position = server.ids["position_a"]
+        page.evaluate("id => prksNavigate('#/positions/' + id)", position)
+        o._wait_entity_cached(page, "position", position)
+        page.evaluate("id => prksNavigate('#/works/' + id)", work)
+        section = page.locator("[data-prks-work-arguments]")
+        cited = section.locator("a[href='#/arguments/%s']" % server.ids["argument_a"])
+        expect(cited).to_contain_text(ARGUMENT_A_NAME)
+        expect(cited).to_contain_text(ARGUMENT_B_NAME)
+
+        # A source added elsewhere shows without a reload, also offline, and leaves with the source.
+        added = section.locator("a[href='#/arguments/%s']" % unvisited)
+        expect(added).to_have_count(0)
+        self.offline(page, context)
+        page.evaluate("args => putArgumentSources(args.id, [{work_id: args.work, pages: '7'}])",
+                      {"id": unvisited, "work": work})
+        expect(added).to_contain_text("pp. 7")
+        page.evaluate("""async ({id, position}) => {
+            await putArgumentTargets(id, [{type: 'position', id: position, verdict_id: 'supports'}]);
+            await updatePosition(position, {name: 'Renamed offline'});
+        }""", {"id": unvisited, "position": position})
+        expect(added).to_contain_text("Renamed offline")
+        self.reconnect(page, context); self.drained(page)
+        expect(added).to_contain_text("pp. 7")
+        page.evaluate("id => putArgumentSources(id, [])", unvisited)
+        expect(added).to_have_count(0)
+
+        page.evaluate("id => prksNavigate('#/works/' + id)", server.ids["work_b"])
+        expect(section).to_contain_text("No Argument or Stance has this Work as a source.")
+        page.evaluate("id => prksNavigate('#/works/' + id)", work)
+        cited.press("Enter")
+        page.wait_for_function("id => location.hash === '#/arguments/' + id", arg=server.ids["argument_a"])
 
     def test_pending_rename_reaches_position_argument_picker_and_graph(self):
         # Opt-in phase timings only: preserve real browser assertions and

@@ -83,6 +83,19 @@ class RoleTests(AnnotationHttpTestCase):
     def bibtex(self, work_id: str) -> str:
         return self.get(f"/api/bibtex/{work_id}").raw.decode("utf-8", errors="replace")
 
+    def test_an_annotation_id_leads_to_the_work_that_shows_it(self) -> None:
+        first, second = self.pdf_work("First"), self.pdf_work("Second")
+        self.save(second, [{**row("shared", "copy"), "pageIndex": 2}, row("only second", "b")])
+        self.save(first, [row("shared", "a")])
+        self.assertEqual(self.ok(self.get("/api/annotations/shared"))["locations"],
+                         [{"work_id": second, "page_index": 2}, {"work_id": first, "page_index": 0}])
+        self.assertEqual(self.ok(self.get("/api/annotations/only%20second"))["locations"],
+                         [{"work_id": second, "page_index": 0}])
+        self.save(second, [row("only second", "b")])
+        self.assertEqual(self.ok(self.get("/api/annotations/shared"))["locations"],
+                         [{"work_id": first, "page_index": 0}])
+        self.assertEqual(self.get("/api/annotations/gone").status, 404)
+
     def test_a_role_is_added_and_removed_once_beside_annotations(self) -> None:
         person_id = self.person("Role", "Owner")
         work_id = self.pdf_work("Role Work")

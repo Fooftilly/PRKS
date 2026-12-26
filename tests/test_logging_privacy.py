@@ -129,6 +129,10 @@ class TestSafeRoute(unittest.TestCase):
             "/api/works/:id/annotations/adopt",
         )
         self.assertEqual(
+            safe_route("/api/annotations/8f2c"),
+            "/api/annotations/:id",
+        )
+        self.assertEqual(
             safe_route("/api/works/W-ABC/annotations-snapshot"),
             "/api/works/:id/annotations-snapshot",
         )

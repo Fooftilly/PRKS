@@ -526,6 +526,7 @@ onBeforeUnmount(() => {
             <input
               ref="folderSearch"
               id="prks-folder-library-search"
+              data-prks-page-filter
               enterkeyhint="search"
               @keydown="onFolderSearchKey"
               v-model="folderFilter"
@@ -579,6 +580,7 @@ onBeforeUnmount(() => {
             <input
               ref="filesSearch"
               id="prks-folder-library-files-search"
+              data-prks-page-filter
               v-model="filesFilter"
               type="text"
               class="tag-add-shell__input"

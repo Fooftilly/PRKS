@@ -253,6 +253,15 @@ class ArgumentRead(ArgumentDetail):
     verdicts: list[Verdict]
 
 
+class ArgumentUsage(BaseModel):
+    """``GET /api/arguments/{id}/usage``: a delete is refused while a count is not 0."""
+
+    model_config = _FORBID
+
+    mentions: int = Field(description="Research Notes that name the Argument.")
+    responses: int = Field(description="Arguments and Stances that respond to it.")
+
+
 class SourceInput(BaseModel):
     """A citation; every entry names ``manifestation_id`` (a Version or null), or none does."""
 

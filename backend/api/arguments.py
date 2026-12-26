@@ -5,7 +5,8 @@ with its ``mention_count``; POST create, ``201``), ``/api/arguments/:id``
 (GET with its targets, citations, ``mention_count``, ``mentions`` and the
 ``verdicts``; PATCH name, kind and main text; DELETE), PUT
 ``/api/arguments/:id/sources`` and ``/api/arguments/:id/targets`` (the
-whole list, as ``{"sources": [...]}``/``{"targets": [...]}``), ``GET /api/argument-verdicts`` and the revision state
+whole list, as ``{"sources": [...]}``/``{"targets": [...]}``), ``GET /api/argument-verdicts``, what
+keeps an Argument from being deleted ``GET /api/arguments/:id/usage`` and the revision state
 ``GET /api/arguments/:id/sync-state``. A ``ResearchError`` is its own
 status with ``{error, code}``.
 
@@ -34,6 +35,7 @@ from backend.api_contract.research import (
     ArgumentSourcesRequest,
     ArgumentState,
     ArgumentTargetsRequest,
+    ArgumentUsage,
     Verdict,
 )
 from backend.domain.research.rules import ResearchError
@@ -74,6 +76,15 @@ def detail(req: Request) -> Response:
     if not item:
         return json_response(req, 404, {"error": "Argument not found."})
     return json_response(req, 200, item)
+
+
+def usage(req: Request) -> Response:
+    from backend.domain.research import argument_commands
+
+    counts = argument_commands.usage(*req.actor, _id(req))
+    if counts is None:
+        return json_response(req, 404, {"error": "Argument not found."})
+    return json_response(req, 200, counts)
 
 
 def sync_state(req: Request) -> Response:
@@ -196,6 +207,10 @@ ROUTES = (
         {200: ok(Done, "Deleted."), 404: error("No Argument with that id (not_found)."),
          409: error("A Research Note references it (argument_in_use), or another Argument responds to it "
                     "(argument_targeted).")})),
+    route("GET", _ID + "/usage", usage, contract=Operation(
+        "getArgumentUsage", "What keeps an Argument from being deleted", _TAG,
+        {200: ok(ArgumentUsage, "Counted from the Research Notes and the Arguments, not from the Research index."),
+         404: error("No Argument with that id.")})),
     route("GET", _ID + "/sync-state", sync_state, contract=revalidated(
         "getArgumentState", "An Argument's field and list revisions", _TAG, ArgumentState,
         "Revisions only.", {404: error("No Argument with that id.")})),

@@ -85,6 +85,7 @@ class PdfViewerNavigationTests(unittest.TestCase):
         page, context, collector = open_app_page(_BROWSER, server.origin)
         self.addCleanup(context.close)
         self.addCleanup(collector.assert_clean)
+        self.collector = collector
         page.set_viewport_size({"width": width, "height": 900})
         return server, page
 
@@ -468,6 +469,75 @@ class PdfViewerNavigationTests(unittest.TestCase):
             [query.element_handle(), panel.element_handle()],
         )
         self.assertEqual(reach, {"clear": True, "hits": True})
+
+    def _follow_annotation_link(self, page, markup, **click):
+        notes = page.locator(".work-notes-editor-wrap:visible")
+        notes.locator(".CodeMirror").evaluate("(editor, text) => editor.CodeMirror.setValue(text)", markup)
+        notes.locator(".editor-toolbar .preview").click()
+        notes.locator(".editor-preview-active a.wiki-link-pdf-ann").click(**click)
+
+    def test_an_annotation_link_in_another_works_notes_opens_that_work_at_the_annotation(self):
+        from playwright.sync_api import expect
+
+        from backend.domain.annotations import annotation_commands
+        from tests.e2e.library_store import library_for
+
+        server, page = self._start()
+        work_a, work_b = server.ids["work_a"], server.ids["work_b"]
+        box = {"origin": {"x": 72, "y": 90}, "size": {"width": 160, "height": 14}}
+        library_for(server).run(annotation_commands.replace_all, work_b, [{
+            "id": "far-note", "type": 9, "pageIndex": 3, "contents": "Far", "color": "#FFCD45",
+            "rect": box, "segmentRects": [box]}], base_set_revision=0)
+        self._open_work(page, work_b, WORK_B_TITLE)
+        self._leave_on_another_page(page)
+
+        self._open_work(page, work_a, WORK_A_TITLE)
+        self._follow_annotation_link(page, "[[pdf:gone|Lost]]")
+        expect(page.locator("#prks-modal-confirm-title")).to_have_text("Annotation not found")
+        # The lookup of the missing annotation is this test's own 404.
+        self.collector.console_errors.remove(next(e for e in self.collector.console_errors if "/annotations/gone" in e))
+        page.locator("#prks-modal-confirm-ok").click()
+        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
+
+        self._follow_annotation_link(page, "[[pdf:far-note|Far]]")
+        self._expect_annotation_page(page, work_b)
+
+        self._open_work(page, work_a, WORK_A_TITLE)
+        self._follow_annotation_link(page, "[[pdf:far-note|Far]]", modifiers=["ControlOrMeta"])
+        tab = page.locator("#prks-workspace-tabs [role='tab']").nth(1)
+        tab.wait_for(timeout=8000)
+        self.assertIn(work_a, page.evaluate("location.hash"), "the reader stays on this Work")
+        tab.click()
+        self._expect_annotation_page(page, work_b)
+
+        # A split that does not fit leaves the file in a background tab.
+        self._leave_on_another_page(page)
+        size = page.viewport_size
+        page.set_viewport_size({"width": 740, "height": 800})
+        self._open_work(page, work_a, WORK_A_TITLE)
+        page.locator(".work-notes-toggle-btn[aria-expanded='false']:visible").click()
+        self._follow_annotation_link(page, "[[pdf:far-note|Far]]", modifiers=["Alt"])
+        page.locator("#prks-workspace-tabs [role='tab']").nth(2).click()
+        self._expect_annotation_page(page, work_b)
+        page.set_viewport_size(size)
+
+        self._open_work(page, work_a, WORK_A_TITLE)
+        self._follow_annotation_link(page, "[[pdf:far-note|Far]]", modifiers=["Alt"])
+        panes = page.locator(_VIEWER + ":visible")
+        expect(panes).to_have_count(2)
+        panes.nth(1).locator(".prks-pdf-page").first.wait_for()
+        self._wait_page(panes.nth(1), 4)
+
+    def _leave_on_another_page(self, page):
+        viewer = page.locator(_VIEWER + ":visible")
+        viewer.evaluate(_pdf_js("pdf.viewer.goToPage(2)"))
+        page.wait_for_function(_pdf_js("pdf.pageSession.pageNumber === 2"), arg=viewer.element_handle())
+
+    def _expect_annotation_page(self, page, work_id):
+        page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=work_id)
+        shown = page.locator(_VIEWER + ":visible")
+        shown.locator(".prks-pdf-page").first.wait_for()
+        self._wait_page(shown, 4)
 
     def test_find_in_document_counts_and_steps_through_matches(self):
         server, page = self._start()
