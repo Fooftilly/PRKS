@@ -331,6 +331,14 @@ class DurablePlaylistTests(unittest.TestCase):
         expect(page.locator('#work-tag-search-results .result-item--create')).to_be_visible()
         tags.press('Enter')
         expect(page.locator('.prks-state-summary')).to_contain_text('1 tag')
+        # The Playlist card stays below the tag editor.
+        choose('Chosen here')
+        expect(card).to_have_text('Current: Chosen here')
+        self.settled(page)
+        edit.click()
+        page.locator('#prks-work-playlist-clear-btn').click()
+        expect(card).to_have_text('Not in a playlist.')
+        edit.click()
         page.locator('[data-work-focus="back-tags"]').click()
         self.settled(page)
 

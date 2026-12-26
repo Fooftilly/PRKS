@@ -763,6 +763,20 @@ async function prksMountWorkPlaylistNav(navHost, work, ctx, owns) {
     }
 }
 
+/** The line of the Playlist card in the People and Tags modes, which Vue does not draw. */
+function prksNameWorkPlaylist(line, work) {
+    if (!line) return;
+    if (!work.playlist_id) {
+        line.textContent = prksI18n.t('playlists.attach.none');
+        return;
+    }
+    const slot = '\uFFFC';
+    const name = document.createElement('strong');
+    name.textContent = String(work.playlist_title || work.playlist_id);
+    const [before, after] = prksI18n.t('playlists.attach.current', { title: slot }).split(slot);
+    line.replaceChildren(before, name, after);
+}
+
 /** The Work panel names the playlist its held Work is in now. An open editor keeps its draft. */
 function prksRefreshOwnedWorkPlaylist(ctx, work) {
     const panel = document.getElementById('panel-content');
@@ -772,6 +786,8 @@ function prksRefreshOwnedWorkPlaylist(ctx, work) {
     if (typeof prksPublishWorkPanelRead === 'function' && typeof prksWorkDetailsMode === 'function' &&
         prksWorkDetailsMode(ctx, work) === 'view') {
         prksPublishWorkPanelRead(ctx, work);
+    } else {
+        prksNameWorkPlaylist(panel.querySelector('[data-prks-role="work-playlist-read"]'), work);
     }
     void prksMountWorkPlaylistNav(panel.querySelector('#prks-work-playlist-nav'), work, ctx, owns);
 }
