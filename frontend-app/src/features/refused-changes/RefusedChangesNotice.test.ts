@@ -50,6 +50,17 @@ describe("refusedForRoute", () => {
   const ids = (hash: string) =>
     refusedForRoute(hash, ops).map((row) => row.op_id);
 
+  it("names a refused move on the page of its Work only", () => {
+    const moves = [
+      op("SET_WORK_FOLDER", "W-1", "conflict", { folder_id: "F-1" }),
+      op("SET_WORK_PLAYLIST", "W-1", "conflict", { playlist_id: "PL-1" }),
+      op("SET_WORK_PLAYLIST", "W-1", "pending", { playlist_id: "PL-2" }),
+      op("SET_WORK_FOLDER", "W-2", "conflict", { folder_id: "F-1" }),
+    ];
+    expect(refusedForRoute("#/works/W-1", moves)).toEqual(moves.slice(0, 2));
+    expect(refusedForRoute("#/folders", moves)).toEqual([]);
+  });
+
   it("lists every refused create and delete of the family on its index page", () => {
     expect(ids("#/folders")).toEqual([
       "CREATE_FOLDER:F-new",

@@ -69,6 +69,7 @@
         // already-mounted bridge must not overwrite a Vue-owned target.
         const chips = root.renderWorkTagsChips(effective, { editable });
         if (list.innerHTML !== chips) list.innerHTML = chips;
+        if (editable) root.prksRepaintWorkTagCount?.(panel, effectiveTags || []);
         }
         list.querySelectorAll('[data-tag-id]').forEach(button => {
             button.disabled = !state.options || blocked(state, button.dataset.tagId);

@@ -12,10 +12,12 @@ export function folderParentNormKey(parentId: string): string {
   return String(parentId || '').trim()
 }
 
-/** Empty titles are stored as Untitled Folder, so the duplicate check uses that name. */
-export function effectiveFolderTitle(raw: string): string {
-  const title = (raw || '').trim()
-  return title || 'Untitled Folder' // i18n-exempt: the stored default title
+/** The title a blank field gets: "Untitled Folder", or the first "Untitled Folder 2", "… 3" that is free there. */
+export function untitledFolderTitle(folders: readonly FolderTitleRow[], parentId: string): string {
+  const base = 'Untitled Folder' // i18n-exempt: the stored default title
+  let title = base
+  for (let next = 2; folderTitleConflicts(title, folders, parentId); next += 1) title = `${base} ${next}`
+  return title
 }
 
 export function folderTitleConflicts(
@@ -23,7 +25,7 @@ export function folderTitleConflicts(
   folders: readonly FolderTitleRow[],
   parentId: string,
 ): boolean {
-  const key = folderTitleNormKey(effectiveFolderTitle(raw))
+  const key = folderTitleNormKey(raw)
   const parentKey = folderParentNormKey(parentId)
   return folders.some(
     (folder) =>

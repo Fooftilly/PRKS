@@ -116,8 +116,10 @@
     function pendingWorkPlaylists(operations) {
         const values = new Map();
         (operations || [])
+            // A refused membership no longer places the Work; Diagnostics keeps its row.
             .filter(op => op && op.operation === 'SET_WORK_PLAYLIST' &&
-                op.entity_type === 'work' && op.status !== 'acknowledged')
+                op.entity_type === 'work' && op.status !== 'acknowledged' &&
+                op.status !== 'conflict' && op.status !== 'discarded')
             .slice()
             .sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
             .forEach(function (op) {
@@ -809,6 +811,16 @@
         reconcile: (data, op) => root.prksOfflineReconcileWorkPlaylist(data, op),
     };
 
+    /** A Work page's held Work after its Playlist membership is acknowledged. */
+    async function applyWorkPlaylistEntityAck(ctx, ack, op) {
+        const refresh = root.prksRefreshOwnedWorkPlaylist;
+        const plan = await root.prksApplyWorkPlacementAck(ctx, ack, op, {
+            part: 'playlist', stateKind: 'work-playlist-state', isState: isWorkPlaylistStateShape, refresh,
+        });
+        /* The page already names this Playlist. Only now can the server tell the Work's place in it. */
+        if (plan === 'unchanged' && typeof refresh === 'function') refresh(ctx, ctx.getEntity('work'));
+    }
+
     const orderHandler = {
         isResult: function (data, op) {
             if (!data || data.playlist_id !== op.entity_id) return false;
@@ -875,6 +887,7 @@
         prksSetPendingWorkPlaylists: setPendingWorkPlaylists,
         prksRefreshPendingWorkPlaylists: refreshPendingWorkPlaylists,
         prksApplyPendingWorkPlaylists: applyPendingWorkPlaylists,
+        prksApplyWorkPlaylistEntityAck: applyWorkPlaylistEntityAck,
         prksIsPlaylistStateShape: isPlaylistStateShape,
         prksIsWorkPlaylistStateShape: isWorkPlaylistStateShape,
         prksReadPlaylistState: readPlaylistState,

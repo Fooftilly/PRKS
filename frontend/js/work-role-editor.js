@@ -272,6 +272,10 @@
             if (typeof root.prksApplyWorkFolderEntityAck === 'function') void root.prksApplyWorkFolderEntityAck(ctx, ack, event.op);
             return;
         }
+        if (op === 'SET_WORK_PLAYLIST') {
+            if (typeof root.prksApplyWorkPlaylistEntityAck === 'function') void root.prksApplyWorkPlaylistEntityAck(ctx, ack, event.op);
+            return;
+        }
         if (op === 'SET_WORK_SOURCE') {
             if (ctx.getResource('workSourceEditor')) return;
             if (typeof root.prksApplyWorkSourceEntityAck === 'function') root.prksApplyWorkSourceEntityAck(ctx, ack, event.op);

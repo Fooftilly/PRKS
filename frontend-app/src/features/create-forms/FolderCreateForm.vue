@@ -9,7 +9,7 @@ import { useDialogLifecycle, type DialogOpening } from '../../modal/dialogs'
 import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
 import { finishFolderCreate, type FolderDraft, type PendingAttach } from './folder-effects'
-import { folderTitleConflicts, type FolderTitleRow } from './folder-rules'
+import { folderTitleConflicts, untitledFolderTitle, type FolderTitleRow } from './folder-rules'
 import { createFolderSaveGate } from './folder-save'
 import { serverRuleRefusal } from './server-rules'
 import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInitialField, markComboboxRendered } from './keyboard'
@@ -23,6 +23,7 @@ interface FolderWindow {
 }
 
 const folderError = ref<string | null>(null)
+const untitledTitle = ref(untitledFolderTitle([], ''))
 const descriptionError = ref<string | null>(null)
 const parentPath = ref('')
 const parentError = ref<string | null>(null)
@@ -55,6 +56,7 @@ function readDraft(): FolderDraft {
 
 function applyChrome(): void {
   const draft = readDraft()
+  untitledTitle.value = untitledFolderTitle(folders, draft.parentId)
   const duplicate = folderTitleConflicts(draft.title, folders, draft.parentId)
   folderError.value = duplicate ? t('createForms.folder.titleConflict') : serverRuleRefusal('CREATE_FOLDER', { title: draft.title.trim() })
   descriptionError.value = serverRuleRefusal('CREATE_FOLDER', { description: draft.description.trim() })
@@ -197,7 +199,10 @@ function onSave(): void {
       folderBusy.value = busy
       applyChrome()
     },
-    readDraft,
+    readDraft: () => {
+      const draft = readDraft()
+      return draft.title.trim() ? draft : { ...draft, title: untitledTitle.value }
+    },
     createFolder: (title, description, parentId) => {
       if (typeof w.createFolder !== 'function') return Promise.reject(new Error(t('createForms.folder.createFailed')))
       return w.createFolder(title, description, { parent_id: parentId })
@@ -281,7 +286,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="folder-title" :error="folderError">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" for-id="folder-title" :help="t('createForms.folder.titleHelp', { title: untitledTitle })" :error="folderError">
       <input
         id="folder-title"
         type="text"

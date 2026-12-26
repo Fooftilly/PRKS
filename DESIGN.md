@@ -996,8 +996,10 @@ the top of each pane). Each line is danger text led by the danger dot and
 three lines, then a count, then `Review in Diagnostics`. A refused delete names
 the item as the user saw it when they deleted it. An index page names
 every refusal of its family; a detail page names its own entity and, for
-Folders and Groups, a refused create placed inside it. A refused create is not
-an entity: lists and pickers leave it out until Diagnostics discards it.
+Folders and Groups, a refused create placed inside it. A Work page names a
+refused move of the Work to a Folder or Playlist, and shows the place the
+server has. A refused create is not an entity: lists and pickers leave it out
+until Diagnostics discards it.
 
 The sync cue and Review in Diagnostics focus Offline cache and sync and refresh its list on repeat visits. Each change keeps its description, ID and status together, with recovery actions below. Refresh sits beside the heading and the cache explanation stays with Clear offline cache.
 

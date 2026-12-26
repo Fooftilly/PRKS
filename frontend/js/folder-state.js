@@ -1085,9 +1085,17 @@
         reconcile: (data, op) => root.prksOfflineReconcileFolderField(data, op),
     };
 
-    /** A Work page's held Work after its filing is acknowledged. The page
-     * read it may have sent before the server applied the filing. */
-    async function applyWorkFolderEntityAck(ctx, ack, op) {
+    /** A Work page's held Work after its filing is acknowledged. */
+    function applyWorkFolderEntityAck(ctx, ack, op) {
+        return applyWorkPlacementAck(ctx, ack, op, {
+            part: 'folder', stateKind: 'work-folder-state', isState: isWorkFolderStateShape,
+            refresh: root.prksRefreshOwnedWorkFolder,
+        });
+    }
+
+    /** The ACK of the Folder or the Playlist (`family.part`) a Work is in. The page
+     * read it may have sent before the server applied the change. */
+    async function applyWorkPlacementAck(ctx, ack, op, family) {
         if (!ctx || ctx.destroyed || !ack || !Number.isSafeInteger(ack.server_revision)) return;
         const workId = ack.work_id;
         const owned = () => {
@@ -1100,36 +1108,39 @@
         let state = null;
         try {
             state = typeof root.prksOfflinePeekEntity === 'function'
-                ? await root.prksOfflinePeekEntity('work-folder-state', workId) : null;
+                ? await root.prksOfflinePeekEntity(family.stateKind, workId) : null;
         } catch (_e) { state = null; }
         if (!owned()) return;
-        const columns = { folder_id: ack.folder_id || null, folder_title: ack.folder_title || '' };
+        const idKey = family.part + '_id', titleKey = family.part + '_title';
+        const columns = value => ({ [idKey]: value[idKey] || null, [titleKey]: value[titleKey] || '' });
+        const acked = columns(ack);
         const repaint = value => {
-            if (typeof root.prksRefreshOwnedWorkFolder === 'function') root.prksRefreshOwnedWorkFolder(ctx, value);
+            if (typeof family.refresh === 'function') family.refresh(ctx, value);
         };
         const set = value => {
             ctx.setEntity('work', value);
             repaint(value);
         };
-        reconcileCore().applyOwnerAck({
+        return reconcileCore().applyOwnerAck({
             ackRevision: ack.server_revision,
-            heldRevision: isWorkFolderStateShape(state, workId) ? state.revision : null,
+            heldRevision: family.isState(state, workId) ? state.revision : null,
             operationOrder: operationOrder(op),
         }, {
             get: owned,
             set,
-            agrees: work => (work.folder_id || null) === columns.folder_id &&
-                (work.folder_title || '') === columns.folder_title,
-            patch: work => Object.assign({}, work, columns),
+            agrees: work => {
+                const held = columns(work);
+                return held[idKey] === acked[idKey] && held[titleKey] === acked[titleKey];
+            },
+            patch: work => Object.assign({}, work, acked),
             /* Fresh, never joined: an older in-flight GET could hold the
-             * folder from before another device's filing. */
+             * place from before another device's change. */
             read: () => root.prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
                 { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } }),
-            merge: (held, fresh) => reconcileCore().carryObservation(fresh, Object.assign({}, held,
-                { folder_id: fresh.folder_id || null, folder_title: fresh.folder_title || '' })),
+            merge: (held, fresh) => reconcileCore().carryObservation(fresh, Object.assign({}, held, columns(fresh))),
             /* Another family's ACK can finish this correction with its own `set`. */
             adopted: repaint,
-            correction: { scope: ctx, entity: workId, family: 'work', part: 'folder' },
+            correction: { scope: ctx, entity: workId, family: 'work', part: family.part },
         });
     }
 
@@ -1193,6 +1204,7 @@
         prksSetPendingWorkFolders: setPendingWorkFolders,
         prksRefreshPendingWorkFolders: refreshPendingWorkFolders,
         prksApplyWorkFolderEntityAck: applyWorkFolderEntityAck,
+        prksApplyWorkPlacementAck: applyWorkPlacementAck,
         prksApplyPendingWorkFolders: applyPendingWorkFolders,
         prksIsFolderStateShape: isFolderStateShape,
         prksIsWorkFolderStateShape: isWorkFolderStateShape,

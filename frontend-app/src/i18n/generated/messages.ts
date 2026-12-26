@@ -387,6 +387,7 @@ export interface MessageParams {
   'createForms.folder.parentSearch': never
   'createForms.folder.save': never
   'createForms.folder.titleConflict': never
+  'createForms.folder.titleHelp': { title: string | number }
   'createForms.folder.titlePlaceholder': never
   'createForms.group.clearParent': never
   'createForms.group.createFailed': never
