@@ -851,9 +851,12 @@ def choose_push_set(maps: Sequence[Mapping[str, Any]], seconds: Mapping[str, flo
         gain, test = max(
             (sum(weight[i] for i in members - covered) / seconds[test], test) for test, members in groups.items()
         )
-        if not gain or used + seconds[test] > budget:
+        if not gain:
             break
-        add(test)
+        if used + seconds[test] > budget:
+            del groups[test]
+        else:
+            add(test)
     return chosen
 
 

@@ -83,7 +83,7 @@ The gate does not read the map. It is evidence for deciding whether it should. N
 
 A pull request push runs one job of the Full E2E Gate workflow: the push set (`tests/e2e/push-set.json`). The label `full-e2e` starts the full suite, which a merge requires. The rules are in `tests/e2e/AGENTS.md`.
 
-The set has 73 of 1,140 tests. In the coverage map of 26 December 2026, those tests ran 92% of the source lines that the full suite ran (the nine smoke tests: 53%). A line that ran is not a behavior that was checked, so the push set never replaces the full suite. On that day, 371 of the 956 runner minutes of the full suite went to pushes that a newer push of the same pull request replaced.
+The set has 75 of 1,140 tests. In the coverage map of 26 December 2026, those tests ran 92% of the source lines that the full suite ran (the nine smoke tests: 53%). A line that ran is not a behavior that was checked, so the push set never replaces the full suite. On that day, 371 of the 956 runner minutes of the full suite went to pushes that a newer push of the same pull request replaced.
 
 ## Shards and runners
 

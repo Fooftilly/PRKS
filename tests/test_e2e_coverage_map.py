@@ -141,7 +141,8 @@ class PushSetTests(unittest.TestCase):
         seconds = {"smoke": 2.0, "wide_slow": 9.0, "wide_fast": 3.0, "same_as_smoke": 1.0, "narrow": 1.0, "late": 5.0}
         with mock.patch.object(cm.policy, "SMOKE_TEST_IDS", ("smoke",)):
             self.assertEqual(cm.choose_push_set([shard, other], seconds, 100), ["smoke", "wide_fast", "late", "narrow"])
-            self.assertEqual(cm.choose_push_set([shard, other], seconds, 5), ["smoke", "wide_fast"])
+            # "late" does not fit, and the shorter test after it does.
+            self.assertEqual(cm.choose_push_set([shard, other], seconds, 6), ["smoke", "wide_fast", "narrow"])
 
 
 class RunnerStatusTests(unittest.TestCase):
