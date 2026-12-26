@@ -19,7 +19,8 @@ be reconstructed.
 
 Legacy byte-only user markup (highlights present in PDF bytes but missing from
 metadata) is adopted into `annotations` on mount via
-`POST /api/works/{id}/annotations/adopt`. Links and other non-user artifacts
+`POST /api/works/{id}/annotations/adopt`. The request names the document the
+markup was read from, and a replaced document is refused. Links and other non-user artifacts
 are left alone. The older full-list
 `POST /api/works/{id}/annotations` replace path remains only as online-legacy
 compat when the durable store is unavailable.

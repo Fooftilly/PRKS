@@ -71,6 +71,10 @@ class AnnotationHttpTestCase(ServerApiTestCase):
         suffix = "?" + urlencode(query) if query else ""
         return self.send("POST", f"/api/works/{work_id}/pdf{suffix}", pdf_bytes(text))
 
+    def post_adopt(self, work_id: str, items: list[dict[str, Any]], **body: Any):
+        return self.send("POST", f"/api/works/{work_id}/annotations/adopt",
+                         {"viewer_annotations": items, "source_sha256": self.source(work_id), **body})
+
 
 class RoleTests(AnnotationHttpTestCase):
     def person(self, first: str, last: str) -> str:
@@ -216,8 +220,7 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
             with self.subTest(bad={key: value[:4] for key, value in bad.items()}):
                 saved = self.post_annotations(work_id, {"annotations_json": json.dumps([item])})
                 self.assertEqual(self.refused(saved, 400).get("code"), "malformed_annotation_payload")
-                adopted = self.send("POST", f"/api/works/{work_id}/annotations/adopt",
-                                    {"viewer_annotations": [item]})
+                adopted = self.post_adopt(work_id, [item])
                 self.assertEqual(self.refused(adopted, 400).get("code"), "malformed_annotation_payload")
                 self.assertEqual([kept["id"] for kept in self.annotations(work_id)], ["kept"])
         self.save(work_id, [{**row("kept", "kept"), "type": "9", "pageIndex": "3"}])
@@ -265,7 +268,7 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
              "rect": {"origin": {"x": 8, "y": 8}, "size": {"width": 20, "height": 20}}},
             meta,
         ]
-        adopted = self.ok(self.send("POST", f"/api/works/{work_id}/annotations/adopt", {"viewer_annotations": viewer}))
+        adopted = self.ok(self.post_adopt(work_id, viewer))
         self.assertEqual((adopted.get("adopted"), adopted.get("skipped_non_user")), (["byte-only", "sticky"], 2))
         self.assertEqual({item["id"] for item in self.annotations(work_id)}, {"meta-only", "byte-only", "sticky"})
 
@@ -389,6 +392,30 @@ class MaterializationClaimTests(AnnotationHttpTestCase):
         self.assertEqual(self.materialization(work_id), state)
         self.assertEqual(self.get(snapshot["file_path"]).raw, stored)
         self.ok(self.post_pdf(work_id, "B annotated", materialized_annotation_set_revision=tip))
+
+    def test_markup_of_a_replaced_document_is_not_adopted(self) -> None:
+        """Without stored annotations the new bytes are current, so only the document tells the two apart."""
+        work_id = self.pdf_work("Late Adoption")
+        document_a = self.source(work_id)
+        self.ok(self.post_pdf(work_id, "document B"))
+        state = self.materialization(work_id)
+        self.assertFalse(state["stale"])
+        refused = self.refused(self.post_adopt(work_id, [row("in-a", "A")], source_sha256=document_a), 409)
+        self.assertEqual((refused["code"], refused["error"]), (
+            "ANNOTATION_DOCUMENT_REPLACED", "The document these annotations come from was replaced."))
+        self.assertEqual((self.annotations(work_id), self.materialization(work_id)), ([], state))
+        self.assertEqual(self.ok(self.post_adopt(work_id, [row("in-b", "B")]))["adopted"], ["in-b"])
+
+    def test_adoption_names_its_document(self) -> None:
+        work_id = self.pdf_work("Adoption Source")
+        source = self.source(work_id)
+        for bad in (None, 5, "", source.upper(), source + "0", [source]):
+            with self.subTest(source=bad):
+                refused = self.refused(self.post_adopt(work_id, [row("a", "A")], source_sha256=bad), 400)
+                self.assertEqual(refused["code"], "malformed_annotation_payload")
+        self.refused(self.send("POST", f"/api/works/{work_id}/annotations/adopt",
+                               {"viewer_annotations": [row("a", "A")]}), 400)
+        self.assertEqual(self.annotations(work_id), [])
 
     def test_the_server_records_the_annotations_the_bytes_lack(self) -> None:
         work_id = self.pdf_work("Missing Stamp")

@@ -239,7 +239,9 @@ class AdversarialPdfCorpusTests(ProcessingHttpTestCase):
                                         "size": {"width": rect.width, "height": rect.height}}})
         self.assertEqual(len(viewer), 3)
         self.assertEqual({item["id"] for item in viewer}, {DUPLICATE_ANNOTATION_ID})
-        adopted = self.ok(self.send("POST", f"/api/works/{work_id}/annotations/adopt", {"viewer_annotations": viewer}))
+        source = self.ok(self.get(f"/api/works/{work_id}/annotations-snapshot"))["source_sha256"]
+        adopted = self.ok(self.send("POST", f"/api/works/{work_id}/annotations/adopt",
+                                    {"viewer_annotations": viewer, "source_sha256": source}))
         self.assertEqual(adopted["adopted"], [DUPLICATE_ANNOTATION_ID])
         stored = json.loads(self.ok(self.get(f"/api/works/{work_id}/annotations"))["annotations_json"])
         self.assertEqual([item["id"] for item in stored], [DUPLICATE_ANNOTATION_ID])

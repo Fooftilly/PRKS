@@ -280,6 +280,8 @@ export function createPdfAnnotationCatchUp(deps) {
             // A viewer can be ready before it lists the PDF's own annotations: adopting then sends none.
             if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
             let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime) || !viewerShowsAnnotationDocument();
+            // The document may be replaced while the request waits.
+            const source = adoptBlocked ? '' : runtime.annotationDocument.source_sha256;
             if (!adoptBlocked &&
                 typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
                 try {
@@ -315,7 +317,7 @@ export function createPdfAnnotationCatchUp(deps) {
                             {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ viewer_annotations: viewerItems }),
+                                body: JSON.stringify({ viewer_annotations: viewerItems, source_sha256: source }),
                                 signal: controller.signal,
                             },
                             { dedupe: false, retry: false, freshForMs: 0, cancellableMutation: true }

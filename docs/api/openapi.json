@@ -16024,7 +16024,7 @@
             }
           },
           "400": {
-            "description": "A malformed list or annotation (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A malformed list, annotation or source_sha256 (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16050,7 +16050,7 @@
             }
           },
           "409": {
-            "description": "The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE), or the Work's document was replaced since the viewer loaded it (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18357,10 +18357,17 @@
             "items": {},
             "title": "Viewer Annotations",
             "type": "array"
+          },
+          "source_sha256": {
+            "description": "The document the viewer shows, as the annotations snapshot names it.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Source Sha256",
+            "type": "string"
           }
         },
         "required": [
-          "viewer_annotations"
+          "viewer_annotations",
+          "source_sha256"
         ],
         "type": "object"
       },

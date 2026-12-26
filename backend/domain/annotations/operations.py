@@ -35,7 +35,7 @@ from backend.pdf.pdf_annotations import (
     normalize_annotation_list,
     round_trip_annotation,
 )
-from backend.pdf.pdf_materialization import STALE_CODE
+from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE, STALE_CODE
 
 Result = tuple[int, dict[str, Any]]
 
@@ -188,17 +188,22 @@ def replace_all(scope: LibraryScope, work_id: str, items: list[dict[str, Any]],
 # -- byte-only markup adoption (pdf_annotation_adopt) -----------------------------
 
 
-def adopt(scope: LibraryScope, work_id: str, viewer_items: Optional[Iterable[Any]]) -> dict[str, Any]:
+def adopt(scope: LibraryScope, work_id: str, viewer_items: Optional[Iterable[Any]],
+          source_sha256: str) -> dict[str, Any]:
     """Insert the viewer's user markup the Asset has no row for; never deletes.
 
-    Refused while the stored bytes lag the set (they may still show deleted
-    markup); an id with a revision is known absent and never comes back from
-    bytes; a successful adoption advances only the canonical set revision.
+    Refused when the Asset no longer holds ``source_sha256``, the document the
+    viewer read the markup from, and while the stored bytes lag the set (they
+    may still show deleted markup); an id with a revision is known absent and
+    never comes back from bytes; a successful adoption advances only the
+    canonical set revision.
     """
     target = store.lock_target(scope, work_id)
     if target is None:
         raise WorkAnnotationError("work_not_found", "Work not found.", 404)
     asset_id = store.require_pdf(target)
+    if target.source_sha256 != source_sha256:
+        raise WorkAnnotationError(DOCUMENT_REPLACED_CODE, "The document these annotations come from was replaced.", 409)
     if target.canonical > target.materialized:
         raise WorkAnnotationError(STALE_CODE, "Cannot adopt annotations from known-stale PDF bytes.", 409)
     present = {str(item["id"]) for item in store.asset_annotations(scope, asset_id)}

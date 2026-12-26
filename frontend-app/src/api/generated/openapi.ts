@@ -3093,6 +3093,11 @@ export interface components {
         };
         AdoptRequest: {
             /**
+             * Source Sha256
+             * @description The document the viewer shows, as the annotations snapshot names it.
+             */
+            source_sha256: string;
+            /**
              * Viewer Annotations
              * @description The annotations the viewer read from the PDF bytes.
              */
@@ -18560,7 +18565,7 @@ export interface operations {
                     "application/json": components["schemas"]["Adopted"];
                 };
             };
-            /** @description A malformed list or annotation (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A malformed list, annotation or source_sha256 (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -18580,7 +18585,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE), or the Work's document was replaced since the viewer loaded it (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -87,9 +87,9 @@ def materialization(db: Database, ctx: RequestContext, work_id: str) -> Optional
     return library_query(db, ctx, lambda scope: store.materialization(scope, work_id))
 
 
-def adopt(db: Database, ctx: RequestContext, work_id: str, viewer_items: Any) -> dict[str, Any]:
+def adopt(db: Database, ctx: RequestContext, work_id: str, viewer_items: Any, source_sha256: str) -> dict[str, Any]:
     """Adopt the user markup only the PDF bytes hold (``operations.adopt``)."""
-    return _command(db, ctx, lambda scope: operations.adopt(scope, work_id, viewer_items))
+    return _command(db, ctx, lambda scope: operations.adopt(scope, work_id, viewer_items, source_sha256))
 
 
 def replace_all(db: Database, ctx: RequestContext, work_id: str, items: List[dict], *,

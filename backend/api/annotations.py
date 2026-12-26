@@ -103,8 +103,12 @@ def adopt(req: Request) -> Response:
     if not isinstance(viewer_annotations, list):
         return json_response(req, 400, {"error": "viewer_annotations must be a JSON list",
                                         "code": "malformed_annotation_payload"})
+    source = req.data.get("source_sha256")
+    if not isinstance(source, str) or not _SHA256.fullmatch(source):
+        return json_response(req, 400, {"error": "source_sha256 must name the document the annotations were read from",
+                                        "code": "malformed_annotation_payload"})
     try:
-        result = annotation_commands.adopt(*req.actor, req.params["work_id"], viewer_annotations)
+        result = annotation_commands.adopt(*req.actor, req.params["work_id"], viewer_annotations, source)
     except WorkAnnotationError as e:
         return json_response(req, e.http_status, {"error": str(e), "code": e.code})
     return json_response(req, 200, result)
@@ -268,9 +272,11 @@ ROUTES = (
         description="The legacy full-list path; the sync operations are the product's writes.")),
     route("POST", _WORK + "/annotations/adopt", adopt, outcome=Outcome.UNPROTECTED, contract=Operation(
         "adoptAnnotations", "Store the user markup only the PDF bytes hold", _TAG,
-        {200: ok(Adopted, "Adopted, with what was skipped."), 400: _REFUSED,
+        {200: ok(Adopted, "Adopted, with what was skipped."),
+         400: error("A malformed list, annotation or source_sha256 (malformed_annotation_payload)."),
          404: error("No such Work, or it has no managed PDF."),
-         409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE).")},
+         409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE), or the Work's document was "
+                    "replaced since the viewer loaded it (ANNOTATION_DOCUMENT_REPLACED).")},
         request=body(AdoptRequest))),
     route("POST", _WORK + "/pdf", post_pdf, Body.STREAM, outcome=Outcome.UNPROTECTED, cost=Cost.RENDER, contract=Operation(
         "writeWorkPdf", "Replace a Work's PDF, or store its annotated rendering", _TAG,

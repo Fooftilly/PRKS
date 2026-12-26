@@ -173,7 +173,7 @@ class PersistenceTests(AnnotationTestCase):
             annotation_commands.save(self.db, self.ctx, work_id, json.dumps([HIGHLIGHT]), base_set_revision=0)
         self.assertEqual((caught.exception.code, caught.exception.http_status), ("work_pdf_not_found", 404))
         with self.assertRaises(WorkAnnotationError):
-            annotation_commands.adopt(self.db, self.ctx, work_id, [HIGHLIGHT])
+            works_fixtures.adopt_markup(self.db, self.ctx, work_id, [HIGHLIGHT])
         self.assertEqual(require(annotation_commands.snapshot(self.db, self.ctx, work_id))["items"], [])
         self.assertEqual(require(annotation_commands.materialization(self.db, self.ctx, work_id))["stale"], False)
         self.assertEqual(self.count("annotations"), 0)
@@ -364,7 +364,7 @@ class AccessTests(AnnotationTestCase):
             self.assertEqual(require(annotation_commands.state(self.db, self.ctx, work_id))["annotations"],
                              [{"annotation_id": "ann-1", "revision": 0}])
             for write in (lambda: annotation_commands.save(self.db, self.ctx, work_id, "[]", base_set_revision=1),
-                          lambda: annotation_commands.adopt(self.db, self.ctx, work_id, [])):
+                          lambda: works_fixtures.adopt_markup(self.db, self.ctx, work_id, [])):
                 with self.assertRaises(AccessRefused) as caught:
                     write()
                 self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
@@ -815,7 +815,7 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
         reply = {**sticky, "id": "reply-1", "subject": "Re: Highlight", "inReplyToId": "ann-hi-1"}
         link_subject = {**_HI, "id": "ann-hi-link", "subject": "Link", "contents": "", "custom": {}}
         viewer = [_HI, link, widget, "junk", _INK, _HI, sticky, reply, link_subject]
-        self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, self.work, viewer)), {
+        self.assertEqual(self.outcome(lambda: works_fixtures.adopt_markup(self.db, self.ctx, self.work, viewer)), {
             "adopted": ["ann-hi-1", "ann-ink-1", "sticky-1", "ann-hi-link"], "adopted_count": 4,
             "skipped_existing": 0, "skipped_known_absent": 0, "skipped_non_user": 4, "work_id": "<W pdf>"})
         self.answer(self.reads(), (
@@ -826,9 +826,9 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
             {"canonical_annotation_set_revision": 1},
             {"canonical_annotation_set_revision": 1, "materialized_pdf_annotation_revision": 0, "stale": True}))
         # The bytes now lag the metadata: adopting from them again is refused.
-        self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, self.work, viewer)), (
+        self.assertEqual(self.outcome(lambda: works_fixtures.adopt_markup(self.db, self.ctx, self.work, viewer)), (
             "ANNOTATION_MATERIALIZATION_STALE", 409, "Cannot adopt annotations from known-stale PDF bytes."))
-        self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, _MISSING_WORK, viewer)),
+        self.assertEqual(self.outcome(lambda: works_fixtures.adopt_markup(self.db, self.ctx, _MISSING_WORK, viewer)),
                          ("work_not_found", 404, "Work not found."))
 
     def test_adoption_skips_present_and_known_absent_ids(self) -> None:
@@ -837,7 +837,7 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
         # PostgreSQL acknowledges only bytes it committed: mark the column directly.
         self.sql("UPDATE prks.assets SET materialized_pdf_annotation_revision = canonical_annotation_set_revision"
                  " WHERE work_id = %s", (self.work,))
-        self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, self.work, [_HI, _INK, _NOTE])), {
+        self.assertEqual(self.outcome(lambda: works_fixtures.adopt_markup(self.db, self.ctx, self.work, [_HI, _INK, _NOTE])), {
             "adopted": ["ann-note-1"], "adopted_count": 1, "skipped_existing": 1, "skipped_known_absent": 1,
             "skipped_non_user": 0, "work_id": "<W pdf>"})
         self.answer(self.reads(), (

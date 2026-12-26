@@ -3344,7 +3344,10 @@ answers. A row that is read again before that write holds the earlier
 
 Legacy byte-only user markup is adopted into metadata
 (`POST /api/works/:id/annotations/adopt`) without deleting metadata-only rows
-and without adopting Links/widgets. Full-list
+and without adopting Links/widgets. The request names the document the viewer
+shows (`source_sha256`). If the Work's document was replaced while the request
+waited, the server refuses it with 409 `ANNOTATION_DOCUMENT_REPLACED` and stores
+nothing. Full-list
 `POST /api/works/:id/annotations` remains online-legacy compat only.
 
 New PDF binary ingestion / replacement stays connection-required.

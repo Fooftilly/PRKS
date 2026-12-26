@@ -180,7 +180,7 @@ async function adoptionWaitsForThePdfsOwnAnnotations() {
     loaded = true;
     release();
     await working;
-    strict.deepEqual(bodies, [{ viewer_annotations: [markup] }], 'adoption sends the loaded markup');
+    strict.deepEqual(bodies, [{ viewer_annotations: [markup], source_sha256: 'a'.repeat(64) }], 'adoption sends the loaded markup');
     checks += 2;
 }
 

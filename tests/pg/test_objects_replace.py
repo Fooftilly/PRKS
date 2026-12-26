@@ -170,7 +170,7 @@ class SuccessTests(ReplaceTestCase):
         self.assertEqual(works_fixtures.mark_materialized_if_claim_current(self.db, self.ctx, self.storage, work_id, canonical + 1),
                          canonical + 1)
         # Byte-only markup in the new document may be adopted: the bytes are not stale.
-        adopted = annotation_commands.adopt(self.db, self.ctx, work_id, [annotation(id="ann-from-bytes")])
+        adopted = works_fixtures.adopt_markup(self.db, self.ctx, work_id, [annotation(id="ann-from-bytes")])
         self.assertEqual(adopted["adopted"], ["ann-from-bytes"])
 
     def test_mentioned_people_are_linked(self) -> None:

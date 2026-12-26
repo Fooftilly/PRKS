@@ -737,7 +737,7 @@ class AdoptionTests(MaterializeTestCase):
         return state
 
     def adopt(self, items: list[Any]) -> dict[str, Any]:
-        return annotation_commands.adopt(self.db, self.ctx, self.work, items)
+        return works_fixtures.adopt_markup(self.db, self.ctx, self.work, items)
 
     def assert_stale_refusal(self, items: list[Any]) -> None:
         before = annotation_commands.materialization(self.db, self.ctx, self.work)

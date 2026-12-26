@@ -354,7 +354,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "POST /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, body={
         "annotations_json": "[]", "canonical_annotation_set_revision": 1}),
     "POST /api/works/{work_id}/annotations/adopt": Case(path={"work_id": "@paper"},
-                                                       body={"viewer_annotations": []}),
+                                                       body={"viewer_annotations": [],
+                                                             "source_sha256": "@paper.source"}),
     "POST /api/works/{work_id}/pdf": Case(path={"work_id": "@paper"}, body=pdf_bytes("Xlib replacement")),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
@@ -997,6 +998,8 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         self.ok(side, "PATCH", f"/api/works/{made['id']}", notes)
         detail = self.ok(side, "GET", f"/api/works/{made['id']}")
         made["asset"], made["version"] = detail.get("primary_asset_id"), detail["primary_manifestation_id"]
+        if kind == "paper":
+            made["source"] = self.ok(side, "GET", f"/api/works/{made['id']}/annotations-snapshot")["source_sha256"]
         if kind == "pdfwork":
             made["annotation"] = f"ann-{uuid.uuid4().hex[:8]}"
             annotation = {**_HIGHLIGHT, "id": made["annotation"], "contents": f"{name} comment",

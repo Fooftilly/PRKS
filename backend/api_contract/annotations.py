@@ -106,6 +106,8 @@ class AdoptRequest(BaseModel):
     model_config = _IGNORE
 
     viewer_annotations: list[Any] = Field(description="The annotations the viewer read from the PDF bytes.")
+    source_sha256: str = Field(pattern="^[0-9a-f]{64}$", description=(
+        "The document the viewer shows, as the annotations snapshot names it."))
 
 
 class Adopted(BaseModel):
