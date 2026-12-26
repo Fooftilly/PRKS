@@ -1142,8 +1142,14 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = '
     const id = String(annId);
     const owner = prksPdfOwnerOrFocused(ctx);
     if (await prksShowOwnPdfAnnotation(owner, id)) return;
+    await prksFollowAnnotationLink(owner, id, target);
+};
+
+/** `known` is a place that the annotation had before: the best answer without the server. */
+async function prksFollowAnnotationLink(owner, id, target, known = null) {
     const generation = owner && owner.generation;
-    const found = await prksLocatePdfAnnotation(id);
+    let found = await prksLocatePdfAnnotation(id);
+    if (known && !found.workId && !found.missing) found = known;
     if (!owner || (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation))) return;
     if (!found.workId) {
         void prksAlertMessage(
@@ -1157,7 +1163,7 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = '
         return;
     }
     await prksOpenWorkAtAnnotation(owner, found, id, target);
-};
+}
 
 /** Where an annotation is: this device's unsent changes first, then the server. */
 async function prksLocatePdfAnnotation(id) {
@@ -1214,13 +1220,20 @@ async function prksOpenWorkAtAnnotation(owner, found, id, target) {
     if (went === false && prksPendingAnnotationJumps.get(tabId) === jump) prksPendingAnnotationJumps.delete(tabId);
 }
 
-function prksTakePendingAnnotationJump(owner, runtime) {
+/** Runs once the reader shows the annotations of its Work, unsent changes included. */
+async function prksTakePendingAnnotationJump(owner, runtime) {
     const jump = prksPendingAnnotationJumps.get(owner.tabId);
     if (!jump || owner.generation < jump.generation) return;
-    if (owner.generation === jump.generation && !prksPdfViewer(owner)) return;
     prksPendingAnnotationJumps.delete(owner.tabId);
     if (owner.generation !== jump.generation || jump.workId !== String(runtime.workId)) return;
-    void window.jumpToPdfAnnotation(jump.id, jump.pageIndex, null, owner);
+    const saved = runtime.annotationCache ? runtime.annotationCache.items : [];
+    const shown = window.prksEffectiveWorkAnnotations(saved, jump.workId).some(item => String(item.id) === jump.id);
+    if (shown || !runtime.annotationBaseReady) {
+        await window.jumpToPdfAnnotation(jump.id, jump.pageIndex, null, owner);
+        return;
+    }
+    // Its place can have changed while the tab waited.
+    await prksFollowAnnotationLink(owner, jump.id, 'current', jump);
 }
 
 /** Whether the pane's own reader holds the annotation; it then shows it. */
@@ -1302,8 +1315,6 @@ function renderAnnotationFallbackList(items, docId = null, workId = null, ctx) {
             workId: resolvedWorkId,
             published: true,
         };
-        // The saved list ('DB') can come before the reader has its document.
-        if (docId !== 'DB') prksTakePendingAnnotationJump(owner, pdf);
     }
     prksSyncAnnotationDrawer(owner);
 }
@@ -1839,6 +1850,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         abandonSetup();
         return;
     }
+    void prksTakePendingAnnotationJump(ctx, runtime);
     renderSyncIndicator();
 
     function liveAnnotationViewer() {
