@@ -144,7 +144,6 @@
  "test_http_trust": 0.1,
  "test_hypothesis_pg_error_mapping": 0.1,
  "test_import_contract_fixtures": 0.1,
- "test_integration_freshness": 1.7,
  "test_interaction_report": 0.1,
  "test_issue_dependency_writer": 0.1,
  "test_junit_reporting": 0.1,

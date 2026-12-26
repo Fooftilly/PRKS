@@ -66,7 +66,6 @@ SCHEMA = "prks-ci-stats/v1"
 # Event-driven bookkeeping: thousands of runs a day, nearly all skipped. The
 # rollup counts their runs; their jobs are not read.
 BOOKKEEPING = frozenset({
-    "integration-freshness.yml",
     "issue-dependency-writer.yml",
     "review-aware-ci-resume.yml",
     "review-event-signal.yml",

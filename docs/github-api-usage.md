@@ -24,8 +24,6 @@ Measured window: 2026-12-08 08:55 to 10:05 UTC, the 70 minutes before that failu
 
 | Consumer | Credential | Runs in the window | REST requests per run |
 |---|---|---|---|
-| Integration freshness (`scripts/ci/integration_freshness.py`) | job token | 15 | 1 + 2 per open pull request; after a master merge, also the file list and one read per changed code file of every pull request, and one status history read (one page per 100 statuses) per written verdict and per unchanged head (the same read gives the last verdict when the GraphQL list is unavailable) |
-| Integration freshness, Record the tested master (`integration_freshness.py --record`) | job token | 1 per pull request event | 1 status read + at most 1 status write; the shadow classifier makes none |
 | Review-aware CI resume (`scripts/ci/review_gate.py resume`) | job token, or App for reads | 29 run, 47 skipped | 1 pull request + 4 run lists + 1 job list per failed run; the sweep did this for every open pull request |
 | Minimize noisy review bot comments | job token | about 44 | 1 comment or review read, plus GraphQL for noise |
 | Review-aware CI gate (`review_gate.py decide`) | job token | 4 per pull request push | GraphQL only |
@@ -40,8 +38,6 @@ Measured with a harness that ran master's scripts and the new ones against one f
 
 | Workload | REST before | REST after | GraphQL |
 |---|---|---|---|
-| Freshness run, no verdict changed | 31 | 1 | +1 |
-| Freshness run after a master merge (15 pull requests, 10 changed files each) | 226 | 31 (15 of them status writes) | +1 |
 | Resume for one pull request, threads open | 6 | 2 | 1 |
 | Resume for one pull request, threads resolved, one re-run | 10 | 7 | 1 |
 | Resume for one pull request, no failed run | 5 | 2 | 0 |
@@ -50,14 +46,13 @@ Measured with a harness that ran master's scripts and the new ones against one f
 
 How:
 
-- Freshness lists the open pull requests with each head's last verdict in one GraphQL query, reads master's tip once at the start and once after the sweep (a head skipped as unchanged is judged again when master moved meanwhile, and is an error when master keeps moving; a rate limit stops the run before any further write and names the heads left for the next run), and lists and reads pull request files with git (GitHub serves every pull request head by SHA, fork heads included). The API stays the fallback when git cannot answer or the query answer is incomplete.
 - The resume lists every workflow's runs of a head in one request, reads the threads before any job list, and the sweep starts from one list of failed runs instead of a run list per open pull request.
 - The bot comment job classifies a new comment from its event first; only a possible match reads the live comment. An edit has its own event.
 - Master CI reads its waiting runs from one run list per poll, and does not poll a spent quota before it resets. It waits at most 15 minutes in total for resets. A later reset stops the night as failed: the runs go on, and the next night reads them.
 - The SonarCloud coverage source polls every 60 seconds instead of 30 and reads a finished run's artifacts once.
 - Dependency Review skips its scan when no dependency changed (see below).
 
-Remaining large consumers: third-party actions in every pull request run, the weekly CI report (bounded by its read budgets), and the status writes after each master merge.
+Remaining large consumers: third-party actions in every pull request run, and the weekly CI report (bounded by its read budgets).
 
 ## Rate-limit handling
 
@@ -68,11 +63,11 @@ PRKS-owned scripts send requests through `scripts/ci/github_api.py`:
 - A server or network failure is retried, with exponential backoff and jitter, only for a request that changes nothing (GET and GraphQL queries). A write whose result is unknown is never repeated; the next run reads the state again. A write that got a rate-limit answer is repeated, because GitHub refuses before it acts.
 - Missing or malformed rate-limit headers count as unknown, never as quota left.
 - Each run has an attempt limit per request and can have a request budget.
-- A failed lookup is never a pass. The review gate runs the tests, the resume re-runs nothing, freshness sets `error`.
+- A failed lookup is never a pass. The review gate runs the tests, the resume re-runs nothing.
 
 ## PRKS CI GitHub App
 
-An optional private GitHub App gives the API-heavy trusted jobs their own quota. Its token only reads. Every write (re-runs, statuses, issue comments) keeps the job's `GITHUB_TOKEN`.
+An optional private GitHub App gives the API-heavy trusted jobs their own quota. Its token only reads. Every write (re-runs, issue comments) keeps the job's `GITHUB_TOKEN`.
 
 Jobs that use it: "Resume deferred tests" (`review-aware-ci-resume.yml`), "Weekly CI report" (`scheduled-report.yml`) and "Collect CI statistics" (`ci-stats.yml`). All three run default-branch code only and never check out pull request code. The first two run from `schedule`, `workflow_run` or `workflow_dispatch` on `master`; "Collect CI statistics" runs from `schedule` or `workflow_dispatch` on `master`. The three share the installation quota, so "Collect CI statistics" stops while 1,000 requests of it are left. Master CI does not use it: it waits for up to 150 minutes, and an installation token expires after one hour.
 
