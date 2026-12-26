@@ -33,7 +33,7 @@ PRKS E2E is Python unittest + Playwright Chromium via `tests/e2e/run.py`
 | Last-failed | `python tests/e2e/run.py --last-failed` | unresolved failures from prior runs |
 | Dev | `python tests/e2e/run.py --dev --feature tabs` | Fail-fast + no pointer-capture |
 | Full | `python tests/e2e/run.py --jobs 4` | Complete regression gate (runner hard-limits at 1200s; `timeout 1200 …` still fine) |
-| Full (CI shard) | `python tests/e2e/run.py --jobs 3 --shard INDEX/TOTAL` | One external slice of the full gate (GitHub Actions matrix; TOTAL = `FULL_GATE_EXTERNAL_SHARDS`, currently 8; `--jobs` = `FULL_GATE_SHARD_JOBS`, currently 3) |
+| Full (CI shard) | `python tests/e2e/run.py --jobs 3 --shard INDEX/TOTAL` | One external slice of the full gate (GitHub Actions matrix; TOTAL = `FULL_GATE_EXTERNAL_SHARDS`, currently 20; `--jobs` = `FULL_GATE_SHARD_JOBS`, currently 3) |
 
 Convenience wrapper: `scripts/e2e smoke|feature|affected|last-failed|dev|full`.
 Catalog: `python tests/e2e/run.py --list-features`. On-demand counts/timing:
@@ -304,10 +304,8 @@ maintainer-only PDF viewer does not on its own require full browser E2E.
 Local affected selection (without the CI flag) still uses the existing feature
 mapping; changes to unrelated/backend areas retain their previous CI policy.
 
-On a pull request, the matrix and pointer capture start after the head's Test
-Gate run ends (`scripts/ci/test_gate_wait.py`; `docs/wiki/Testing.md` "Browser
-tests after the Test Gate"). Pointer capture runs **in parallel** with the
-matrix when mode is `full`, or when affected features intersect tiling /
+Pointer capture runs **in parallel** with the matrix (both need only the plan
+and the frontend build) when mode is `full`, or when affected features intersect tiling /
 workspace-drag / pdf-annotations. Chromium installs share a GHA cache keyed on
 `requirements-dev.txt` + `install_browser.py`. Plan `reason` / features reach
 the aggregator via `env:` (`PLAN_REASON`, …); `e2e-result` calls

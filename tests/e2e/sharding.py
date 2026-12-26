@@ -26,6 +26,8 @@ MODULE_AFFINITY_PENALTY_SECONDS = 1.0
 # 18000 + MAX_JOBS * 1000 must stay below the Linux ephemeral range (32768),
 # so a worker window can never collide with a kernel-assigned port.
 MAX_JOBS = 12
+# Each external shard has its own machine, so its number is not a port window.
+MAX_EXTERNAL_SHARDS = 20
 
 TIMINGS_PATH = Path(".tests") / "e2e-timings.json"
 BASELINE_TIMINGS_PATH = Path("tests") / "e2e" / "timing-baseline.json"
@@ -86,10 +88,8 @@ def parse_shard(value, env_value=None):
         ) from None
     if total < 1:
         raise ValueError("shard TOTAL must be >= 1, got %d" % total)
-    if total > MAX_JOBS:
-        # Same ceiling as local --jobs: keeps port-window math and matrix size
-        # honest rather than inventing a second, larger limit.
-        raise ValueError("shard TOTAL must be <= %d, got %d" % (MAX_JOBS, total))
+    if total > MAX_EXTERNAL_SHARDS:
+        raise ValueError("shard TOTAL must be <= %d, got %d" % (MAX_EXTERNAL_SHARDS, total))
     if index < 1 or index > total:
         raise ValueError(
             "shard INDEX must be in 1..%d inclusive, got %d" % (total, index)

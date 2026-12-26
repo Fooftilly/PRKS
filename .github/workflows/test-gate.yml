@@ -84,7 +84,7 @@ jobs:
 
   docs-only-plan:
     name: PostgreSQL docs-only scope
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -120,7 +120,7 @@ jobs:
     permissions:
       contents: read
     name: Unit / API / contract tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     # Three full suites take longer than the single required PR/master run.
     timeout-minutes: ${{ github.event_name == 'schedule' && 45 || 20 }}
 
@@ -243,6 +243,7 @@ jobs:
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
+        timeout-minutes: 1
         uses: Mergifyio/gha-mergify-ci@941f81d3bcd2bf96af13d787e54af463c44d1311 # v42
         with:
           action: junit-process
@@ -263,13 +264,13 @@ jobs:
        needs.docs-only-plan.outputs.docs_only != 'true')
     permissions:
       contents: read
-    name: PostgreSQL helpers (${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    name: PostgreSQL helpers (${{ matrix.shard }}/5)
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
 
     # Disposable PostgreSQL 18 with the builtin locale (docs/postgresql-architecture.md
     # §13.1). The harness only uses its `postgres` maintenance database to create
@@ -282,9 +283,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up PostgreSQL
+      - name: Start PostgreSQL
         uses: ./.github/actions/postgres
         with:
+          wait: "false"
           initdb-args: --locale-provider=builtin --builtin-locale=C.UTF-8 --set fsync=off --set synchronous_commit=off --set full_page_writes=off
 
       - name: Set up Python
@@ -322,10 +324,13 @@ jobs:
           sudo apt-get install --yes --no-install-recommends qpdf clamav-daemon
           sudo rm /usr/sbin/policy-rc.d
 
+      - name: Wait for PostgreSQL
+        uses: ./.github/actions/postgres/ready
+
       - name: Run PostgreSQL helper and harness tests
         env:
           PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
-          PRKS_PG_SHARD: ${{ matrix.shard }}/4
+          PRKS_PG_SHARD: ${{ matrix.shard }}/5
           PRKS_INTERACTION_EVIDENCE: ${{ runner.temp }}/interaction-evidence.jsonl
           # The runner has systemd and sudo: the systemd credential tests must run, not skip.
           PRKS_REQUIRE_SYSTEMD_CREDENTIALS: "1"
@@ -367,7 +372,7 @@ jobs:
     permissions:
       contents: read
     name: Interaction report
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Checkout repository
@@ -397,7 +402,7 @@ jobs:
     permissions:
       contents: read
     name: PostgreSQL helper tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Defer expensive tests

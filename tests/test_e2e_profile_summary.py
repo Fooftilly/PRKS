@@ -93,7 +93,7 @@ class ManualE2EProfileSummaryTests(unittest.TestCase):
                     render_summary(report, shard="1/6")
 
     def test_rejects_bad_navigation_and_shard_labels(self):
-        for shard in ("0/6", "7/6", "1/0", "1/13", "1/6\\nsecret", "any"):
+        for shard in ("0/6", "7/6", "1/0", "1/21", "1/6\\nsecret", "any"):
             with self.subTest(shard=shard):
                 with self.assertRaises(ValueError):
                     render_summary(_report(), shard=shard)

@@ -128,7 +128,7 @@ jobs:
     name: Docker classic bundle and rollback build smoke
     needs: review-gate
     if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -180,7 +180,7 @@ jobs:
     # required check, and a failure here fails the run.
     needs: review-gate
     if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -202,7 +202,7 @@ jobs:
     name: Classic bundle SW upgrade and rollback (real Chromium)
     needs: [review-gate, frontend-build]
     if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' && needs.frontend-build.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).
     env:
@@ -214,8 +214,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up PostgreSQL
+      - name: Start PostgreSQL
         uses: ./.github/actions/postgres
+        with:
+          wait: "false"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -231,10 +233,10 @@ jobs:
         with:
           path: .playwright-browsers
           key: >-
-            playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt',
+            playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-dev.txt',
             'tests/e2e/install_browser.py') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install runtime and E2E dependencies
         # The E2E server needs the PostgreSQL runtime pins (tests/e2e/postgres_identity.py).
@@ -245,6 +247,9 @@ jobs:
 
       - name: Validate SW cache versions and transition guard tests
         run: python -m unittest tests.test_e2e_classic_sw_transitions
+
+      - name: Wait for PostgreSQL
+        uses: ./.github/actions/postgres/ready
 
       - name: Exercise online upgrade, offline boot, and downgrade
         env:
@@ -257,7 +262,7 @@ jobs:
     name: Packaged E2E plan
     # A pull request that changes packaging, the service worker, the shell
     # page, this gate or the E2E runner runs every test on the packaged
-    # frontend (8 shards). Any other pull request that matches the paths
+    # frontend. Any other pull request that matches the paths
     # above runs only the packaged smoke job; the required Full E2E gate
     # already runs every test on the source tree. Manual runs, which include
     # the nightly master CI, always run every test.
@@ -266,7 +271,7 @@ jobs:
       !cancelled() &&
       needs.review-gate.outputs.defer != 'true' &&
       (github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -275,16 +280,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-
-      - name: Install plan-time dependencies
-        run: python scripts/ci/install_pinned_python.py plan
 
       - name: Decide the packaged test set
         id: plan
@@ -330,7 +331,7 @@ jobs:
     # Explicit status check: implicit success() also requires the skipped
     # review gate, which would skip these shards whenever the gate is off.
     if: ${{ !cancelled() && needs.frontend-build.result == 'success' && needs.packaged-plan.result == 'success' && needs.packaged-plan.outputs.mode == 'full' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).
     env:
@@ -345,8 +346,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up PostgreSQL
+      - name: Start PostgreSQL
         uses: ./.github/actions/postgres
+        with:
+          wait: "false"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -367,10 +370,10 @@ jobs:
         with:
           path: .playwright-browsers
           key: >-
-            playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt',
+            playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-dev.txt',
             'tests/e2e/install_browser.py') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install runtime and E2E dependencies
         run: python scripts/ci/install_pinned_python.py e2e
@@ -392,6 +395,9 @@ jobs:
           node --check frontend/sw.js
           python -m unittest tests.test_frontend_service_worker
 
+      - name: Wait for PostgreSQL
+        uses: ./.github/actions/postgres/ready
+
       - name: Run complete E2E shard on the packaged frontend
         env:
           PRKS_E2E_SHARD_INDEX: ${{ matrix.shard }}
@@ -412,7 +418,7 @@ jobs:
           (inputs.packaged_mode == 'full' || inputs.packaged_mode == 'compare') && success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: packaged-e2e-timings-${{ matrix.shard }}-of-8
+          name: packaged-e2e-timings-${{ matrix.shard }}-of-${{ matrix.total }}
           path: .tests/e2e-timings.json
           include-hidden-files: true
           if-no-files-found: error
@@ -434,7 +440,7 @@ jobs:
     name: Packaged classic smoke
     # A pull request whose plan is smoke runs this job instead of the shards.
     # Manual smoke runs it alone (no plan); manual compare runs it beside the
-    # full eight shards in this SAME workflow run. The nightly master CI
+    # full shards in this SAME workflow run. The nightly master CI
     # dispatches full, so every test still runs packaged once per night.
     needs: [packaged-plan, frontend-build]
     if: >-
@@ -442,7 +448,7 @@ jobs:
       ((github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke') ||
       (github.event_name == 'workflow_dispatch' &&
       (inputs.packaged_mode == 'smoke' || inputs.packaged_mode == 'compare')))
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).
     env:
@@ -454,8 +460,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up PostgreSQL
+      - name: Start PostgreSQL
         uses: ./.github/actions/postgres
+        with:
+          wait: "false"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -476,10 +484,10 @@ jobs:
         with:
           path: .playwright-browsers
           key: >-
-            playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt',
+            playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-dev.txt',
             'tests/e2e/install_browser.py') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install runtime and E2E dependencies
         run: python scripts/ci/install_pinned_python.py e2e
@@ -500,6 +508,9 @@ jobs:
           node --check frontend/js/prks-classic-body.bundle.js
           node --check frontend/sw.js
           python -m unittest tests.test_frontend_service_worker
+
+      - name: Wait for PostgreSQL
+        uses: ./.github/actions/postgres/ready
 
       - name: Exercise packaged shell, offline and PDF/Work boundaries
         shell: bash
@@ -523,8 +534,8 @@ jobs:
         shell: bash
         run: |
           {
-            printf 'Packaged smoke; packaging-path PRs and the nightly master run cover every test on 8 shards.\n'
-            printf 'If packaged_mode=compare, eight full packaged shards also run on this exact workflow SHA; shared Docker and SW jobs execute once.\n'
+            printf 'Packaged smoke; packaging-path PRs and the nightly master run cover every test.\n'
+            printf 'If packaged_mode=compare, the full packaged shards also run on this exact workflow SHA; shared Docker and SW jobs execute once.\n'
             printf 'Commit: %s; packaged smoke: 9 curated + 5 explicit browser tests; SW upgrade/rollback and Docker checks are separate jobs.\n' "$PRKS_E2E_BASE_SHA"
           } >> "$GITHUB_STEP_SUMMARY"
 

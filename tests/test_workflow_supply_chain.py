@@ -491,6 +491,45 @@ class PullPostgresTests(unittest.TestCase):
                 # 3 s deadline + 2 s kill grace; without the deadline one call alone takes 10 s.
                 self.assertLess(elapsed, 8)
 
+    @unittest.skipUnless(shutil.which("setsid"), "background.sh runs on Linux runners, which have setsid")
+    def test_a_background_start_reports_its_output_and_result_where_the_job_waits(self):
+        action = ROOT / ".github/actions/postgres"
+        for script, status, said in (("sleep 0.5; echo pulled\n", 0, "pulled"),
+                                     ("echo refused >&2; exit 3\n", 3, "refused"),
+                                     ("kill -KILL $PPID\n", 1, "ended without a result")):
+            with self.subTest(script=script), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "start.sh").write_text(script, encoding="utf-8")
+                env = {**os.environ, "RUNNER_TEMP": folder, "GITHUB_ACTION_PATH": folder}
+                started = subprocess.run(  # nosec B603 B607 - fixed argv
+                    ["bash", str(action / "background.sh")], env=env, check=False, timeout=60)
+                self.assertEqual(started.returncode, 0)
+                waited = subprocess.run(  # nosec B603 B607 - fixed argv
+                    ["bash", str(action / "ready/ready.sh")],
+                    capture_output=True, text=True, env=env, check=False, timeout=60)
+                self.assertEqual(waited.returncode, status, waited.stderr)
+                self.assertIn(said, waited.stdout + waited.stderr)
+
+    def test_a_result_upload_cannot_hold_a_required_job(self):
+        uploads = [step for path in (ROOT / ".github/workflows").glob("*.yml")
+                   for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values()
+                   for step in job.get("steps", []) if "gha-mergify-ci" in step.get("uses", "")]
+        self.assertEqual(len(uploads), 3)
+        for step in uploads:
+            with self.subTest(step=step["name"]):
+                self.assertEqual((step["continue-on-error"], step["timeout-minutes"]), (True, 1))
+
+    def test_a_job_that_starts_the_server_in_the_background_waits_for_it_before_its_tests(self):
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+                uses = [step.get("uses") for step in job.get("steps", [])]
+                background = [i for i, step in enumerate(job.get("steps", []))
+                              if step.get("uses") == "./.github/actions/postgres"
+                              and step.get("with", {}).get("wait") == "false"]
+                with self.subTest(workflow=path.name, job=name):
+                    self.assertEqual(uses.count("./.github/actions/postgres/ready"), len(background))
+                    if background:
+                        self.assertLess(background[0], uses.index("./.github/actions/postgres/ready"))
+
     def test_every_run_has_finite_limits(self):
         script = (ROOT / "scripts/ci/pull_postgres.sh").read_text(encoding="utf-8")
         limits = re.findall(r'(?m)^  (?:ATTEMPT|BUDGET)_SECONDS="\$\{PRKS_PULL_\w+:-(\d+)\}"$', script)
