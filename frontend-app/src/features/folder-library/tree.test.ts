@@ -69,6 +69,17 @@ describe('buildFolderTree', () => {
     expect(buildFolderTree(tree, 'missing', new Set()).emptySearch).toBe(true)
   })
 
+  it('shows Folders whose waiting moves put each under the other', () => {
+    const rows = [row('a', 'Alpha', 'b', 1), row('b', 'Beta', 'a', 2), row('c', 'Child', 'b'), row('o', 'Orphan', 'gone')]
+    const view = buildFolderTree(rows, '', new Set(['b']))
+    expect(view.nodes.map((node) => [node.id, node.hasChildren])).toEqual([['a', false], ['b', true], ['o', false]])
+    expect(view.nodes[1].children.map((node) => node.id)).toEqual(['c'])
+    expect(view.collapsibleIds).toEqual(['b'])
+    const found = buildFolderTree(rows, 'child', new Set())
+    expect(found.nodes.map((node) => node.id)).toEqual(['b'])
+    expect(found.nodes[0].children.map((node) => node.id)).toEqual(['c'])
+  })
+
   it('marks the selected row and describes counts', () => {
     const view = buildFolderTree(tree, '', new Set(['root', 'child']), { selectedId: 'grand' })
     const root = view.nodes.find((node) => node.id === 'root')

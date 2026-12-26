@@ -1,4 +1,5 @@
 import { t } from '../../i18n'
+import { hierarchyAround, placeInHierarchy, type Hierarchy } from '../hierarchy'
 import { nameFilterKey } from '../name-filter'
 import type { FolderRow } from './types'
 
@@ -50,16 +51,9 @@ export function folderTreeMetaLabel(workCount: number, childCount: number): stri
   return bits.join(' · ')
 }
 
-function indexChildren(folders: readonly FolderRow[]): Map<string, FolderRow[]> {
-  const byParent = new Map<string, FolderRow[]>()
-  for (const folder of folders) {
-    const key = folder.parent_id ? String(folder.parent_id) : ''
-    const list = byParent.get(key)
-    if (list) list.push(folder)
-    else byParent.set(key, [folder])
-  }
-  for (const list of byParent.values()) list.sort(compareTitle)
-  return byParent
+/** Folders under the parent each is shown under, siblings by title. */
+function placeFolders(folders: readonly FolderRow[]): Hierarchy<FolderRow> {
+  return placeInHierarchy([...folders].sort(compareTitle), (folder) => String(folder.parent_id || ''))
 }
 
 /** Folders whose title holds the query; null means no filter. */
@@ -69,56 +63,18 @@ function titleMatches(folders: readonly FolderRow[], query: string): FolderRow[]
   return folders.filter((folder) => nameFilterKey(String(folder.title || '')).includes(needle))
 }
 
-/**
- * Ids visible for a title filter: each match, its descendants, and its
- * ancestors. Descendants walk the parent index, not the whole list per node.
- */
-function visibleIds(
-  matches: readonly FolderRow[],
-  byParent: Map<string, FolderRow[]>,
-  byId: Map<string, FolderRow>,
-): Set<string> {
-  if (!matches.length) return new Set()
-  const visible = new Set<string>()
-  const addDescendants = (id: string) => {
-    const children = byParent.get(id)
-    if (!children) return
-    for (const child of children) {
-      if (visible.has(child.id)) continue
-      visible.add(child.id)
-      addDescendants(child.id)
-    }
-  }
-  for (const match of matches) {
-    visible.add(match.id)
-    addDescendants(match.id)
-    let current: FolderRow | undefined = match
-    const guard = new Set<string>()
-    while (current?.parent_id && !guard.has(current.id)) {
-      guard.add(current.id)
-      visible.add(current.parent_id)
-      current = byId.get(current.parent_id)
-    }
-  }
-  return visible
-}
-
-export function collapsibleFolderIds(folders: readonly FolderRow[]): string[] {
-  return folders.filter((folder) => Number(folder.child_count) > 0).map((folder) => folder.id)
-}
-
 export function buildFolderTree(
   folders: readonly FolderRow[],
   query: string,
   expandedIds: ReadonlySet<string>,
   options: FolderTreeBuildOptions = {},
 ): FolderTreeView {
-  const byParent = indexChildren(folders)
-  const byId = new Map(folders.map((folder) => [folder.id, folder]))
+  const placed = placeFolders(folders)
   const matches = titleMatches(folders, query)
-  const visible = matches && visibleIds(matches, byParent, byId)
+  const visible = matches && hierarchyAround(matches.map((folder) => folder.id), placed)
   const filtering = visible !== null
-  const collapsibleIds = collapsibleFolderIds(folders)
+  const hasRowsUnder = (folder: FolderRow) => Number(folder.child_count) > 0 && placed.childrenOf.has(folder.id)
+  const collapsibleIds = folders.filter(hasRowsUnder).map((folder) => folder.id)
   const hasCollapsible = collapsibleIds.length > 0
   const allCollapsed = hasCollapsible && collapsibleIds.every((id) => !expandedIds.has(id))
   const selectedId = options.selectedId == null || options.selectedId === '' ? null : String(options.selectedId)
@@ -133,8 +89,8 @@ export function buildFolderTree(
   const renderNode = (node: FolderRow, depth: number): FolderTreeNode => {
     const childCount = Number(node.child_count) || 0
     const workCount = Number(node.work_count) || 0
-    const hasChildren = childCount > 0
-    const childRows = (byParent.get(node.id) || []).filter((child) => !filtering || visible.has(child.id))
+    const hasChildren = hasRowsUnder(node)
+    const childRows = (placed.childrenOf.get(node.id) || []).filter((child) => !filtering || visible.has(child.id))
     const collapsed = filtering ? false : hasChildren && !expandedIds.has(node.id)
     return {
       id: node.id,
@@ -151,7 +107,7 @@ export function buildFolderTree(
     }
   }
 
-  const roots = (byParent.get('') || []).filter((folder) => !filtering || visible.has(folder.id))
+  const roots = (placed.childrenOf.get('') || []).filter((folder) => !filtering || visible.has(folder.id))
   return {
     nodes: roots.map((folder) => renderNode(folder, 0)),
     matchCount: matchIds.size,

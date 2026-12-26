@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildGroupTree, buildPersonGroupDetailProjection, buildPersonGroupsIndexProjection, collapsibleGroupIds } from './projection'
+import { buildGroupTree, buildPersonGroupDetailProjection, buildPersonGroupsIndexProjection } from './projection'
 
 const parent = { id: 'G1', name: 'Parent Branch', parent_id: '', member_count: 1, child_count: 1 }
 const child = { id: 'G2', name: 'Child Branch', parent_id: 'G1', member_count: 0, child_count: 0 }
@@ -17,7 +17,7 @@ describe('Person Group projections', () => {
     expect(projection.groups.map((group) => group.name)).toEqual(['Child Branch', 'Pending name', 'Parent Branch'])
     expect(projection.groups[0]?.parentId).toBe('G1')
     expect(projection.groups[2]?.memberCount).toBe(1)
-    expect(collapsibleGroupIds(projection.groups)).toEqual(['G1'])
+    expect(buildGroupTree(projection.groups, '', new Set()).collapsibleIds).toEqual(['G1'])
   })
 
   it('search shows the match, its ancestors, and its descendants', () => {
@@ -28,6 +28,17 @@ describe('Person Group projections', () => {
     expect(tree.nodes[0]?.children.map((node) => node.name)).toEqual(['Child Branch'])
     expect(tree.nodes[0]?.children[0]?.match).toBe(true)
     expect(tree.nodes[0]?.collapsed).toBe(false)
+  })
+
+  it('shows Groups whose waiting moves put each under the other, also in a search', () => {
+    const waiting = (id: string, name: string, under: string) => ({ id, name, parent_id: under, member_count: 0, child_count: 0 })
+    const groups = buildPersonGroupsIndexProjection({
+      items: [waiting('A', 'Alpha', 'B'), waiting('B', 'Beta', 'A'), waiting('C', 'Child', 'B'), waiting('O', 'Orphan', 'gone')],
+    }).groups
+    const tree = buildGroupTree(groups, '', new Set(['B']))
+    expect(tree.nodes.map((node) => [node.id, node.hasChildren])).toEqual([['A', false], ['B', true], ['O', false]])
+    expect(tree.nodes[1]?.children.map((node) => node.id)).toEqual(['C'])
+    expect(buildGroupTree(groups, 'alpha', new Set()).nodes.map((node) => node.id)).toEqual(['A'])
   })
 
   it('search with no matches is not the empty catalogue', () => {

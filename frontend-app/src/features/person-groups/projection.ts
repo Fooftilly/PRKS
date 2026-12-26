@@ -1,4 +1,5 @@
 import { t } from '../../i18n'
+import { hierarchyAround, placeInHierarchy, type Hierarchy } from '../hierarchy'
 import type {
   PersonGroupChildItem,
   PersonGroupDetail,
@@ -43,6 +44,7 @@ export interface GroupTreeView {
   readonly emptySearch: boolean
   readonly hasCollapsible: boolean
   readonly allCollapsed: boolean
+  readonly collapsibleIds: readonly string[]
 }
 
 function text(value: unknown): string {
@@ -185,36 +187,8 @@ function metaLabel(node: PersonGroupIndexItem): string {
   return bits.join(' · ')
 }
 
-function visibleIds(groups: readonly PersonGroupIndexItem[], matches: readonly string[]): Set<string> {
-  const byId = new Map(groups.map((group) => [group.id, group]))
-  if (!matches.length) return new Set()
-  const visible = new Set<string>()
-  const descendants = (id: string) => {
-    groups
-      .filter((group) => group.parentId === id)
-      .forEach((child) => {
-        visible.add(child.id)
-        descendants(child.id)
-      })
-  }
-  matches.forEach((id) => {
-    visible.add(id)
-    descendants(id)
-    let current = byId.get(id)
-    const guard = new Set<string>()
-    while (current && current.parentId && !guard.has(current.id)) {
-      guard.add(current.id)
-      visible.add(current.parentId)
-      current = byId.get(current.parentId)
-    }
-  })
-  return visible
-}
-
-export function collapsibleGroupIds(groups: readonly PersonGroupIndexItem[]): string[] {
-  return groups
-    .filter((group) => group.childCount > 0 || groups.some((row) => row.parentId === group.id))
-    .map((group) => group.id)
+function placeGroups(groups: readonly PersonGroupIndexItem[]): Hierarchy<PersonGroupIndexItem> {
+  return placeInHierarchy([...groups].sort(compareName), (group) => group.parentId)
 }
 
 export function buildGroupTree(
@@ -224,20 +198,18 @@ export function buildGroupTree(
 ): GroupTreeView {
   const q = query.trim().toLowerCase()
   const matches = q ? groups.filter(group => group.name.toLowerCase().includes(q)).map(group => group.id) : []
-  const visible = q ? visibleIds(groups, matches) : null
+  const placed = placeGroups(groups)
+  const visible = q ? hierarchyAround(matches, placed) : null
   const filtering = visible !== null
-  const collapsible = collapsibleGroupIds(groups)
-  const hasCollapsible = collapsible.length > 0
-  const allCollapsed = hasCollapsible && collapsible.every((id) => !expandedIds.has(id))
+  const collapsibleIds = groups.filter((group) => placed.childrenOf.has(group.id)).map((group) => group.id)
+  const hasCollapsible = collapsibleIds.length > 0
+  const allCollapsed = hasCollapsible && collapsibleIds.every((id) => !expandedIds.has(id))
   if (filtering && visible.size === 0) {
-    return { nodes: [], matches, emptySearch: true, hasCollapsible, allCollapsed }
+    return { nodes: [], matches, emptySearch: true, hasCollapsible, allCollapsed, collapsibleIds }
   }
   const matchIds = new Set(matches)
   const childrenOf = (parentId: string) =>
-    groups
-      .filter((group) => group.parentId === parentId && (!filtering || visible.has(group.id)))
-      .slice()
-      .sort(compareName)
+    (placed.childrenOf.get(parentId) ?? []).filter((group) => !filtering || visible.has(group.id))
 
   const renderNode = (node: PersonGroupIndexItem, depth: number): GroupTreeNode => {
     const children = childrenOf(node.id)
@@ -257,10 +229,6 @@ export function buildGroupTree(
     }
   }
 
-  const roots = groups
-    .filter((group) => !group.parentId && (!filtering || visible.has(group.id)))
-    .slice()
-    .sort(compareName)
-    .map((group) => renderNode(group, 0))
-  return { nodes: roots, matches, emptySearch: false, hasCollapsible, allCollapsed }
+  const roots = childrenOf('').map((group) => renderNode(group, 0))
+  return { nodes: roots, matches, emptySearch: false, hasCollapsible, allCollapsed, collapsibleIds }
 }
