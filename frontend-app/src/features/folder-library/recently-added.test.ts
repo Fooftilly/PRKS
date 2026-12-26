@@ -39,6 +39,13 @@ describe('recently added helpers', () => {
     }
   })
 
+  it('finds accented names typed without accents, as Search does', () => {
+    const work = { id: 'w3', title: 'Šta je svest? Čulno iskustvo', linked_authors: 'Đorđe Živković' }
+    for (const query of ['culno', 'Čulno', 'sta je svest', 'zivkovic', 'dorde']) {
+      expect(recentlyAddedMatchesQuery(work, query, folders), query).toBe(true)
+    }
+  })
+
   it('formats a concise date and omits invalid ones', () => {
     expect(recentlyAddedDateLabel('')).toBe('')
     expect(recentlyAddedDateLabel('not a date')).toBe('')

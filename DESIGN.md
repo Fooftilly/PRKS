@@ -587,6 +587,8 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 **Publishers** keeps the local name and alias filter separate from Add. Its filter orders matches and handles Enter as **All tags** describes. Show the matching alias below the name when it explains a result. The name opens files. Keep the pencil in a separate column so names and counts wrap clear of its 44 px touch target. The pencil opens **Edit publisher**: the name with Rename first, then the aliases, then confirmed deletion.
 
+**Name matching.** Every in-page filter and picker finds names as Search does: case and accents do not count, so "culno" finds "Čulno". When two names differ only in accents, the one spelled as typed comes first and Enter takes it. A picker still offers to create a name that differs only in accents. It does not match `đ` with `dj`, or Cyrillic with Latin.
+
 **List filters.** The Folder Library, People, Concepts, Positions, Arguments and Projects lists keep the filter text for the browser tab. Opening a row and going Back shows the same filtered rows. Clear removes the text for good.
 
 **Search results** keep the result count with Cards, List, Save View and Select. The results of a tag, also in a Saved View, list the tagged Folders by path above the tagged files. On the Search page the count holds both. Cards, List and Select are for the files. On a narrow pane, give the heading its own line. Keep All fields and Advanced available as direct buttons. Switching modes preserves the draft until submission. Save View uses the displayed results. A tag search keeps its tag heading and has no free-text form.

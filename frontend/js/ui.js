@@ -5972,7 +5972,7 @@ function prksTagAliasesList(tag) {
 }
 
 /* Tag names and aliases share one identity namespace on the server, so every
- * tag picker matches them through the same folded key. */
+ * tag picker searches both. */
 function prksTagKey(value) {
     return prksNameFilterKey(String(value || ''));
 }
@@ -5984,9 +5984,8 @@ function prksTagMatchesQuery(tag, query) {
 }
 
 function prksTagExactMatch(tag, query) {
-    const key = prksTagKey(query);
-    return !!key && (prksTagKey(tag.name) === key ||
-        prksTagAliasesList(tag).some(alias => prksTagKey(alias) === key));
+    return !!String(query || '').trim() &&
+        [tag.name, ...prksTagAliasesList(tag)].some(name => prksSameSpelling(name, query));
 }
 
 /** Show the matching alias alongside the canonical name. */
@@ -6004,7 +6003,7 @@ function prksTagComboboxLabel(tag, query) {
  * An already assigned exact name also rules out creating a duplicate. */
 function prksPanelTagChoices(catalog, assigned, query) {
     const key = prksTagKey(query);
-    const groups = [[], [], [], [], []];
+    const groups = [[], [], [], [], [], [], []];
     let create = !!key;
     for (const tag of catalog) {
         if (!key) {
@@ -6014,14 +6013,15 @@ function prksPanelTagChoices(catalog, assigned, query) {
         }
         const name = prksTagKey(tag.name);
         const aliases = prksTagAliasesList(tag).map(prksTagKey);
-        const exactAlias = aliases.includes(key);
-        if (name === key || exactAlias) create = false;
-        else if (assigned.has(tag.id)) continue;
-        if (name === key) groups[0].push(tag);
-        else if (exactAlias) groups[1].push(tag);
-        else if (name.startsWith(key)) groups[2].push(tag);
-        else if (name.includes(key)) groups[3].push(tag);
-        else if (aliases.some(alias => alias.includes(key))) groups[4].push(tag);
+        const exact = prksTagExactMatch(tag, query);
+        if (exact) create = false;
+        else if (assigned.has(tag.id) && name !== key && !aliases.includes(key)) continue;
+        if (exact) groups[prksSameSpelling(tag.name, query) ? 0 : 1].push(tag);
+        else if (name === key) groups[2].push(tag);
+        else if (aliases.includes(key)) groups[3].push(tag);
+        else if (name.startsWith(key)) groups[4].push(tag);
+        else if (name.includes(key)) groups[5].push(tag);
+        else if (aliases.some(alias => alias.includes(key))) groups[6].push(tag);
     }
     return { matches: groups.flat().slice(0, 40), create };
 }
@@ -6886,7 +6886,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
 
     function renderResults() {
         const valRaw = input.value || '';
-        const val = valRaw.toLowerCase();
+        const val = prksNameFilterKey(valRaw);
         const data =
             type === 'person'
                 ? (Array.isArray(window.allPersons) ? window.allPersons : allPersons)
@@ -6897,14 +6897,14 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
         const hostWorkEl = hostWorkInputId ? document.getElementById(hostWorkInputId) : null;
         const hostWorkId = hostWorkEl && hostWorkEl.value ? String(hostWorkEl.value).trim() : '';
         // Bound suggestions on focus. A typed query always searches the whole catalogue.
-        const limit = type === 'person' && !val.trim() ? comboboxOptions.initialPersonLimit : null;
+        const limit = type === 'person' && !val ? comboboxOptions.initialPersonLimit : null;
         const filtered = [];
         for (const item of data) {
             if (type === 'person') {
                 if (excludePersonIds?.has(String(item.id)) || !personMatchesComboboxQuery(item, val)) continue;
             } else {
                 if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) continue;
-                if (!(item.title || '').toLowerCase().includes(val)) continue;
+                if (!prksNameFilterKey(item.title || '').includes(val)) continue;
             }
             filtered.push(item);
             if (limit && filtered.length >= limit) break;

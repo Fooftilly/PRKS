@@ -314,15 +314,13 @@
     }
 
     function findNodesByLabel(data, query) {
-        const q = String(query || '')
-            .trim()
-            .toLowerCase();
+        const q = root.prksNameFilterKey(query);
         const nodes = Array.isArray(data && data.nodes) ? data.nodes : [];
         if (!q) return [];
         const out = [];
         for (let i = 0; i < nodes.length; i++) {
             const n = nodes[i];
-            const label = String(n.label || '').toLowerCase();
+            const label = root.prksNameFilterKey(n.label || '');
             if (label.indexOf(q) >= 0) out.push(n);
         }
         return out;

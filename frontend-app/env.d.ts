@@ -55,6 +55,7 @@ interface PrksClassicGlobals {
   prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksSameSpelling: (a: string, b: string) => boolean
   prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean

@@ -3,14 +3,25 @@ export interface IndexedName {
   readonly nameKey: string
   readonly aliasKeys: readonly string[]
   readonly aliases: readonly string[]
+  readonly spelled: (query: string) => boolean
 }
 
+/** Accents, case and spacing do not count. Different names can share a key. */
 export function nameFilterKey(value: string): string {
   return window.prksNameFilterKey(value)
 }
 
+/** Whether two texts are one name to the server, which keeps "Skola" apart from "Škola". */
+export function sameSpelling(a: string, b: string): boolean {
+  return window.prksSameSpelling(a, b)
+}
+
 export function indexName(name: string, aliases: readonly string[]) {
-  return { nameKey: nameFilterKey(name), aliasKeys: aliases.map(nameFilterKey) }
+  return {
+    nameKey: nameFilterKey(name),
+    aliasKeys: aliases.map(nameFilterKey),
+    spelled: (query: string) => [name, ...aliases].some(text => sameSpelling(text, query)),
+  }
 }
 
 /** Exact name, name prefix, other name hit, then a hit elsewhere in the record. */
@@ -53,7 +64,9 @@ export function directoryMatches<Row extends IndexedName>(rows: readonly Row[], 
     else tiers[2].push(match)
   }
 
-  const [exact] = tiers
-  const target = exact.length === 1 ? exact[0].row : matches.length === 1 ? matches[0].row : undefined
-  return { needle, matches: tiers.flat(), target }
+  const [exact, ...rest] = tiers
+  const spelled = exact.filter(match => match.row.spelled(query))
+  const ranked = [...spelled, ...exact.filter(match => !spelled.includes(match)), ...rest.flat()]
+  const target = [spelled, exact, matches].find(tier => tier.length === 1)?.[0].row
+  return { needle, matches: ranked, target }
 }

@@ -80,6 +80,25 @@ describe('New File tag choices', () => {
     wrapper.unmount()
   })
 
+  it('finds a tag typed without its accents and still offers the new spelling', async () => {
+    vi.stubGlobal('fetchTags', async () => [
+      { id: 'a', name: 'Estetika', aliases: ['Čulnost'] },
+      { id: 'b', name: 'Čulno iskustvo' },
+      { id: 'c', name: 'Čulno' },
+    ])
+    const { options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get('#upload-tag-search')
+    const shown = async (query: string) => {
+      await input.setValue(query)
+      await flushPromises()
+      return wrapper.findAll('.result-item').map(row => row.text())
+    }
+    expect(await shown('culno')).toEqual(['Create tag "culno"', 'Čulno', 'Čulno iskustvo', 'Čulnost → Estetika'])
+    expect(await shown('čulno')).toEqual(['Čulno', 'Čulno iskustvo', 'Čulnost → Estetika'])
+    wrapper.unmount()
+  })
+
   it('never acts on an earlier query or opening while the next read is pending', async () => {
     const pending: Array<() => void> = []
     const tags = [{ id: 'm', name: 'Marsh' }]

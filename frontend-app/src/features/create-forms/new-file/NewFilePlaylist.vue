@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
-import { nameFilterKey } from '../../name-filter'
+import { nameFilterKey, sameSpelling } from '../../name-filter'
 import { rankOptions } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
@@ -37,7 +37,7 @@ function render(): void {
   const selected = current ? ranked.findIndex(row => row.id === current) : -1
   if (selected > 0) ranked.unshift(...ranked.splice(selected, 1))
   rows.value = ranked.slice(0, 40)
-  createTitle.value = query && !loading.value && normalize(ranked[0]?.title) !== query ? raw : ''
+  createTitle.value = query && !loading.value && !sameSpelling(String(ranked[0]?.title || ''), raw) ? raw : ''
   combobox.shown()
 }
 

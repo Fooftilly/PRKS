@@ -47,10 +47,29 @@
         return foldCase(canonicalConceptName(raw));
     }
 
-    // Whole-word lowercasing can produce final sigma; a substring filter must
-    // also match the sigma in isolation or mid-word.
+    function sameSpelling(a, b) {
+        return normalizeConceptKey(a) === normalizeConceptKey(b);
+    }
+
+    /* Letters and punctuation that Unicode does not decompose, with the text
+     * PostgreSQL's unaccent gives them. */
+    const UNACCENTED = new Map((
+        'ªa ºo æae ðd øo þth đd ħh ıi ĳij ĸq ŀl łl ŋn œoe ŧt ǆdz ǉlj ǌnj ǳdz ' +
+        'ςσ ёе ¡! ¿? «<< »>> ‹< ›> ‐- ‑- ‒- –- —- ―- ʼ\' ‘\' ’\' ‚, ‛\' “" ”" „,, ‟" ′\' ″" …...'
+    ).split(' ').map(function (pair) { return [pair.charAt(0), pair.slice(1)]; }));
+    const UNACCENTED_RE = new RegExp('[' + Array.from(UNACCENTED.keys()).join('') + ']', 'g');
+
+    /* What an in-page filter compares. It folds a name as Search does
+     * (prks.search_norm), so "culno" finds "Čulno". Two different names can
+     * share this key: use sameSpelling to decide whether a name exists. */
     function nameFilterKey(raw) {
-        return normalizeConceptKey(raw).replace(/ς/g, 'σ');
+        const key = normalizeConceptKey(raw);
+        if (!/[^\x00-\x7f]/.test(key)) return key;
+        return key.normalize('NFD')
+            .replace(/([\p{Script=Latin}\p{Script=Greek}])\p{Mn}+/gu, '$1')
+            .normalize('NFC')
+            .replace(/[\u0300-\u0362]/g, '')
+            .replace(UNACCENTED_RE, function (char) { return UNACCENTED.get(char); });
     }
 
     /* The first index of `needle` at or after `from`, for a scan whose `from`
@@ -400,6 +419,7 @@
         prksCanonicalConceptName: canonicalConceptName,
         prksNormalizeConceptKey: normalizeConceptKey,
         prksNameFilterKey: nameFilterKey,
+        prksSameSpelling: sameSpelling,
         prksParseResearchMarkup: parseResearchMarkup,
         prksReplaceResearchRefs: replaceResearchRefs,
     };

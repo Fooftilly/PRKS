@@ -271,6 +271,7 @@ sandbox.global = sandbox;
 sandbox.root = sandbox;
 
 vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'research-links.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'research-graph-layout.js'), 'utf8'), sandbox);
 vm.runInContext(src, sandbox);
 
@@ -401,6 +402,7 @@ assertEq(rows, 'fixture nodes unchanged', fixture.nodes.length, 5);
 const hits = g.findNodesByLabel(fixture, 'culture');
 assertEq(rows, 'find culture', hits.length, 1);
 assertEq(rows, 'find culture id', hits[0].id, 'concept:C-1');
+assertEq(rows, 'find ignores accents', g.findNodesByLabel({ nodes: [{ label: 'Čulno iskustvo' }] }, 'culno').length, 1);
 const none = g.findNodesByLabel(fixture, 'zzzz-no-match');
 assertEq(rows, 'find no match', none.length, 0);
 
