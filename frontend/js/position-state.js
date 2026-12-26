@@ -363,12 +363,22 @@
                 '/api/positions/' + encodeURIComponent(positionId), {});
             position = cached && cached.value;
         } catch (_e) { position = null; }
-        if (!position) return null;
+        return position ? baseThatShows(base, position) : null;
+    }
+
+    function baseThatShows(base, position) {
         for (const name of FIELDS) {
             const shown = position[name] == null ? '' : String(position[name]);
             if (base[name] && base[name].value !== shown) base[name] = null;
         }
         return base;
+    }
+
+    /** Keeps the edit base of a Position the server just answered, for an edit offline later. */
+    async function preparePositionEditBase(position) {
+        const held = await cachedEditBase(position.id);
+        if (held && FIELDS.every(name => baseThatShows(held, position)[name])) return;
+        await acknowledgedPositionBase(position.id, []);
     }
 
     async function cacheEditBase(positionId, base) {
@@ -516,6 +526,7 @@
         prksNewPositionState: newPositionState,
         prksObservedPositionFields: observedPositionFields,
         prksAcknowledgedPositionBase: acknowledgedPositionBase,
+        prksPreparePositionEditBase: preparePositionEditBase,
         prksDirtyPositionFields: dirtyPositionFields,
         prksCreatePositionDurably: createPositionDurably,
         prksPositionSaveExpected: positionSaveExpected,

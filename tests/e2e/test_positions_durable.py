@@ -58,12 +58,10 @@ class DurablePositionTests(unittest.TestCase):
         page.evaluate("id => prksNavigate('#/positions/' + id)", position_id)
 
     def prepare(self, page, position_id):
-        """Read the Position's base once while connected: an offline Save
-        measures against the value and revision this device read together."""
+        """Open the Position once while connected: an offline Save measures
+        against the value and revision this device then reads together."""
         self.detail(page, position_id)
         o._wait_entity_cached(page, 'position', position_id)
-        self.assertTrue(page.evaluate("id => prksAcknowledgedPositionBase(id, []).then(b => !!b)",
-                                      position_id))
         o._wait_entity_cached(page, 'position-edit-base', position_id)
 
     def offline(self, page, context):

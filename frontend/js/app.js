@@ -4797,6 +4797,9 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, offlinePosition);
+                    if (offlinePosition.source === 'server') {
+                        void prksPreparePositionEditBase(offlinePosition.value);
+                    }
                     titleOpts = {
                         entityTitle: item2.name || 'Position',
                         skipPageEnter: samePositionsWorkspace,

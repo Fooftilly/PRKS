@@ -2804,9 +2804,10 @@ a description as typed), not the payload.
 `updatePosition` has no edit session: it reads its base when it saves.
 Online, `prksAcknowledgedPositionBase` reads the revisions, the record and the
 revisions again, and keeps each field whose revision did not move as one
-value/revision pair in `position-edit-base`. Offline, two cached reads are not
-one snapshot, so the base is that pair, and only where the cached detail shows
-its value. A Save of a field with no known pair is refused as changed
+value/revision pair in `position-edit-base`. A Position page the server answered
+prepares the pair, unless the cached pair already holds the same values.
+Offline, two cached reads are not one snapshot, so the base is that pair, and
+only where the cached detail shows its value. A Save of a field with no known pair is refused as changed
 elsewhere. An acknowledgement of this device's own write moves the pair along
 it, also when a newer read holds the field (#1465).
 

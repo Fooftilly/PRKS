@@ -271,6 +271,43 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
 
 /* Offline, the base is the pair this device last read together: two cached
  * reads may pair newer revisions with older values. */
+async function aPageTheServerAnsweredPreparesTheOfflineBase() {
+    const id = "P-" + "D".repeat(32);
+    const held = new Map();
+    const record = { id, name: "Viewed", description: "Body" };
+    let reads = 0;
+    let source = "server";
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
+    globalThis.prksOfflineReadEntity = async kind => {
+        reads += 1;
+        return kind === "position" ? { value: record, source } : { source, value: { position_id: id,
+            fields: { name: { revision: 2 }, description: { revision: 1 } } } };
+    };
+    await globalThis.prksPreparePositionEditBase(record);
+    const prepared = reads;
+    assert.ok(prepared > 0);
+    await globalThis.prksPreparePositionEditBase(record);
+    assert.equal(reads, prepared, "a pair that holds the shown values is not read again");
+
+    source = "cache";
+    const store = newStore();
+    globalThis.prksSync = { store };
+    await globalThis.updatePosition(id, { name: "Renamed offline" }, { shown: { name: "Viewed" } });
+    const [op] = await store.listOperations();
+    assert.equal(op.payload.value, "Renamed offline");
+    assert.equal(op.base_revision, 2);
+    delete globalThis.prksSync;
+
+    source = "server";
+    record.name = "Renamed elsewhere";
+    reads = 0;
+    await globalThis.prksPreparePositionEditBase(record);
+    assert.ok(reads > 0, "a pair with another value is replaced");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineCacheEditBase;
+}
+
 async function anOfflineBaseIsThePairReadTogether() {
     const id = "P-" + "B".repeat(32);
     const held = new Map();
@@ -454,6 +491,7 @@ async function main() {
     await aPendingDeletionIsATombstoneUntilItIsRefused();
     await theBaseIsAcknowledgedAndNeverGuessed();
     await anOfflineBaseIsThePairReadTogether();
+    await aPageTheServerAnsweredPreparesTheOfflineBase();
     await positionApiCancellationAndCreateDeleteContract();
     console.log("All " + checks + " position checks passed");
 }

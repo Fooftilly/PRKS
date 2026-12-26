@@ -9,8 +9,6 @@ import os
 import unittest
 from urllib.parse import urlparse
 
-from playwright.sync_api import expect
-
 from tests.e2e.fixtures import seed_positions_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 
@@ -341,6 +339,8 @@ class PositionsRouteSurfaceTests(unittest.TestCase):
         page.locator(button).click()
 
     def test_a_position_is_named_described_answered_and_deleted_from_its_page(self):
+        from playwright.sync_api import expect
+
         server, page, _context = self.start()
         targeted = server.ids["position_a"]
         page.evaluate("() => prksNavigate('#/positions')")
