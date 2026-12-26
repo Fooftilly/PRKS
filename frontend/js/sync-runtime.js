@@ -446,11 +446,18 @@
             return elapsed >= 0 ? Math.max(0, backoffMs(op.attempt_count) - elapsed) : 0;
         }
         /* An operation passes an earlier one that waits for its retry only
-         * when both are independent edits of different entities. Any other
+         * when both are independent edits that touch no common record. Any other
          * pair keeps the queue's order: one may free the name, empty the
          * folder or drop the mention that the other needs. Of those that may
          * go now, the least attempted goes first, so one that always fails
          * cannot take every turn. */
+        /** A credit on a Work also writes the Person's aliases.
+         * @param {PrksSyncOperation} op
+         * @returns {string[]} */
+        function recordsOf(op) {
+            const person = op.payload && /** @type {{person_id?: unknown}} */ (op.payload).person_id;
+            return typeof person === 'string' ? [op.entity_id, person] : [op.entity_id];
+        }
         /** @param {readonly PrksSyncOperation[]} ready in queue order */
         function chooseNext(ready) {
             /** @type {PrksSyncOperation | null} */
@@ -461,8 +468,10 @@
             for (const op of ready) {
                 const free = !!deps.independent && deps.independent.has(op.operation);
                 if (!free && passed.size) break;
-                if (passed.has(op.entity_id)) continue;
-                passed.add(op.entity_id);
+                const records = recordsOf(op);
+                const inTurn = !records.some(id => passed.has(id));
+                records.forEach(id => passed.add(id));
+                if (!inTurn) continue;
                 const wait = retryWaitMs(op);
                 if (wait > 0) waitMs = Math.min(waitMs, wait);
                 else if (!next || (op.attempt_count || 0) < (next.attempt_count || 0)) next = op;

@@ -1315,7 +1315,8 @@ queue stays shut until the first real reachability result arrives. Transient
 failures use bounded exponential backoff with jitter; components own no retry
 loops. While one row waits for its retry, a later independent edit of another
 Work or Person (`independent` in the runtime's registry) may go first; every
-other pair keeps the queue's order. A wake during a drain runs the drain again.
+other pair keeps the queue's order. A credit on a Work counts as an edit of its
+Person too, because it also writes the Person's aliases. A wake during a drain runs the drain again.
 An attempt stamped ahead of the clock (the clock was set back) is due at once.
 Transport faults, malformed bodies and unexpected 2xx payloads all return the row
 to retryable pending under its original ID; only recognized protocol errors are

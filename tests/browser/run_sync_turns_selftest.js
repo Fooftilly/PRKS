@@ -11,7 +11,7 @@ require('../../frontend/js/sync-runtime.js');
 let ids = 0;
 const uuid = () => '00000000-0000-4000-8000-' + (++ids).toString(16).padStart(12, '0');
 const tick = ms => new Promise(resolve => setTimeout(resolve, ms || 1));
-const EDITS = ['SET_WORK_SOURCE', 'SET_PERSON_METADATA_FIELD'];
+const EDITS = ['SET_WORK_SOURCE', 'SET_PERSON_METADATA_FIELD', 'ADD_WORK_PERSON_ROLE', 'SET_WORK_PERSON_ROLE_CREDIT'];
 const NAMED = ['CREATE_TAG', 'DELETE_FOLDER'];
 const ack = op => ({ ok: true, status: 200,
     json: async () => ({ code: 'ACKNOWLEDGED', entity_id: op.entity_id, server_revision: 1 }) });
@@ -31,8 +31,8 @@ function world(answer, options) {
             return answer(op, sent);
         },
     }, options));
-    const queue = (operation, entity_id) => store.enqueueOperation({ operation, entity_type: 'work',
-        entity_id, payload: { value: entity_id }, base_revision: 0, depends_on: [] });
+    const queue = (operation, entity_id, payload) => store.enqueueOperation({ operation, entity_type: 'work',
+        entity_id, payload: payload || { value: entity_id }, base_revision: 0, depends_on: [] });
     return { store, runtime, sent, queue };
 }
 
@@ -58,6 +58,8 @@ async function orderHoldsWhereItMatters() {
         [['SET_WORK_SOURCE', 'W-1'], ['DELETE_FOLDER', 'F-1']],
         [['CREATE_TAG', 'T-1'], ['SET_WORK_SOURCE', 'W-1']],
         [['CREATE_TAG', 'T-1'], ['CREATE_TAG', 'T-2']],
+        [['SET_PERSON_METADATA_FIELD', 'P-1'], ['SET_WORK_PERSON_ROLE_CREDIT', 'W-1', { person_id: 'P-1' }]],
+        [['SET_WORK_PERSON_ROLE_CREDIT', 'W-1', { person_id: 'P-1' }], ['ADD_WORK_PERSON_ROLE', 'W-2', { person_id: 'P-1' }]],
     ];
     for (const [first, second] of pairs) {
         let failing = 3;
