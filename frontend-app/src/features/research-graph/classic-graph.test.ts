@@ -73,6 +73,7 @@ beforeEach(() => {
   vi.stubGlobal('cytoscape', (options: object) => draw({ ...options, container: undefined, headless: true, styleEnabled: true }))
   localStorage.clear()
   vi.stubGlobal('prksBrowserScope', { current: () => ({ key: 'i.l.u' }) })
+  vi.stubGlobal('prksScopeRemovalGeneration', () => 0)
   vi.stubGlobal('prksGetFocusedTabContext', () => ctx)
   vi.stubGlobal('prksRefreshFocusedRightPanelVisibility', refreshPanel)
 })

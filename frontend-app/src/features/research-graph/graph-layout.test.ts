@@ -82,9 +82,12 @@ it('has no block when every record has a relationship, and only the block when n
 
 describe('what a person moved', () => {
   let key: string | null
+  let generation: number
   beforeEach(() => {
     localStorage.clear()
     key = 'one'
+    generation = 0
+    vi.stubGlobal('prksScopeRemovalGeneration', () => generation)
     vi.stubGlobal('prksBrowserScope', { current: () => (key ? { key } : null) })
   })
 
@@ -103,6 +106,28 @@ describe('what a person moved', () => {
     key = null
     layout.move('network', 'a', { x: 1, y: 2 })
     expect([localStorage.length, layout.moved('network').size]).toEqual([0, 0])
+  })
+
+  it('does not come back after another tab removed the data of the account', () => {
+    key = 'removed'
+    layout.move('network', 'a', { x: 1, y: 2 })
+    localStorage.clear()
+    generation = 1
+    layout.move('network', 'a', { x: 3, y: 4 })
+    layout.setMode('hierarchy')
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('takes back a write that the removal of the data overtook', () => {
+    key = 'overtaken'
+    layout.mode()
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, name, value) {
+      generation = 1
+      set.mockRestore()
+      this.setItem(name, value)
+    })
+    layout.move('network', 'a', { x: 1, y: 2 })
+    expect(localStorage.length).toBe(0)
   })
 
   it.each(['no JSON', '[]', '{"mode":"other","moved":{"network":{"a":[1],"b":["x",2],"c":[3,4]}}}'])('ignores damage in %s', (text) => {

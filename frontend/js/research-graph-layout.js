@@ -200,10 +200,28 @@
         };
     }
 
+    /** Each account's removal generation when this page first knew the account (`prksScopeRemovalGeneration`). */
+    const startGenerations = new Map();
+
+    function boundAccount() {
+        const scope = root.prksBrowserScope && root.prksBrowserScope.current();
+        const account = scope && scope.key ? scope.key : null;
+        if (account && !startGenerations.has(account)) {
+            startGenerations.set(account, root.prksScopeRemovalGeneration(account));
+        }
+        return account;
+    }
+
+    /** Another tab can remove the account's data before this page hears that the session ended. */
+    function removed(account) {
+        const generation = root.prksScopeRemovalGeneration(account);
+        return generation === null || generation !== startGenerations.get(account);
+    }
+
     /** The signed-in account's record, or null: without an account nothing is kept. */
     function storeKey() {
-        const scope = root.prksBrowserScope && root.prksBrowserScope.current();
-        return scope && scope.key ? STORE_PREFIX + scope.key : null;
+        const account = boundAccount();
+        return account ? STORE_PREFIX + account : null;
     }
 
     function isPlace(value) {
@@ -226,16 +244,20 @@
     }
 
     function write(change) {
-        const key = storeKey();
-        if (!key) return;
+        const account = boundAccount();
+        if (!account || removed(account)) return;
+        const key = STORE_PREFIX + account;
         const value = read();
         change(value);
         const moved = {};
         for (const mode of MODES) moved[mode] = Object.fromEntries((value.moved[mode] || []).slice(-MAX_MOVED));
         try {
             root.localStorage.setItem(key, JSON.stringify({ mode: value.mode, moved }));
+            if (removed(account)) root.localStorage.removeItem(key);
         } catch (_e) { /* storage full or denied: the place lasts until the graph opens again */ }
     }
+
+    if (root.prksBrowserScope) root.prksBrowserScope.resolve().then(boundAccount, function () {});
 
     root.prksResearchGraphLayout = {
         arrange: arrange,
