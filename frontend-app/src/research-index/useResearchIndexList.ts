@@ -1,5 +1,6 @@
-import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
+import { computed, nextTick, watch, type ComputedRef, type Ref } from 'vue'
 import { nameFilterKey } from '../features/name-filter'
+import { useStoredFilter } from '../features/stored-filter'
 
 /**
  * Local search, header icon, and scope counts for a research index.
@@ -10,11 +11,13 @@ export function useResearchIndexList<T>(options: {
   unavailable: ComputedRef<boolean>
   generation: ComputedRef<number>
   filter: (items: readonly T[], query: string) => readonly T[]
+  /** Where the browser tab keeps this list's filter text. */
+  filterKey: string
   icon: string
   rootEl: Ref<HTMLElement | null>
   titleIconHost: Ref<HTMLElement | null>
 }) {
-  const searchQuery = ref('')
+  const searchQuery = useStoredFilter(options.filterKey)
   const { rootEl, titleIconHost } = options
 
   const filtered = computed(() => options.filter(options.items.value, searchQuery.value))

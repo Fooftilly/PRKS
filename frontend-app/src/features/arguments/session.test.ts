@@ -13,6 +13,7 @@ import {
 } from './session'
 
 afterEach(() => {
+  sessionStorage.clear()
   resetArgumentsSessionForTests()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()

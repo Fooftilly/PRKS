@@ -167,6 +167,21 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
         )
         page.wait_for_function("() => window.__pageEnters === 1")
 
+    def test_index_search_is_kept_after_a_result_and_back(self):
+        _server, page, _context = self.start()
+        page.evaluate("() => prksNavigate('#/concepts')")
+        rows = page.locator("#prks-concept-rows .prks-research-row")
+        rows.first.wait_for()
+        name = rows.first.locator(".prks-research-row__title").inner_text()
+        page.locator("#prks-concept-search").fill(name)
+        shown = rows.count()
+        rows.first.click()
+        page.wait_for_url("**/#/concepts/*")
+        page.go_back()
+        page.locator("#prks-concept-search").wait_for()
+        self.assertEqual(page.locator("#prks-concept-search").input_value(), name)
+        self.assertEqual(rows.count(), shown)
+
     def _seed_stale_provenance_banner(self, page):
         seeded = page.evaluate(
             """() => {

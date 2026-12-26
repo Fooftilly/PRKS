@@ -10,6 +10,7 @@ import PrksState from '../../components/PrksState.vue'
 import { t } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
+import { PROJECT_INDEX_FILTER_KEY } from '../stored-filter'
 import { PROJECT_STATES, type ProjectState, type ProjectSummary } from '../../api/projects'
 import { useConnected } from './connected'
 import type { ProjectIntents } from './intents'
@@ -65,6 +66,7 @@ const {
   clearSearch,
   openSingleMatch,
 } = useResearchIndexList<ProjectSummary>({
+  filterKey: PROJECT_INDEX_FILTER_KEY,
   icon: 'telescope',
   filter: (items, query) => rankProjects(items.filter((item) =>
     (selectedState.value === 'all' || item.state === selectedState.value) && matchesProject(item, query),
