@@ -2813,6 +2813,9 @@ export interface MessageParams {
   'shell.tabs.split': never
   'shell.tabs.splitUnavailable': never
   'shortcuts.action.bold': never
+  'shortcuts.action.bulletList': never
+  'shortcuts.action.checkList': never
+  'shortcuts.action.code': never
   'shortcuts.action.divider': never
   'shortcuts.action.dividerLimit': never
   'shortcuts.action.dividerReset': never
@@ -2821,13 +2824,17 @@ export interface MessageParams {
   'shortcuts.action.find': never
   'shortcuts.action.fullscreen': never
   'shortcuts.action.heading': never
+  'shortcuts.action.headingLarger': never
   'shortcuts.action.help': never
+  'shortcuts.action.image': never
   'shortcuts.action.italic': never
-  'shortcuts.action.link': never
   'shortcuts.action.newTab': never
+  'shortcuts.action.numberedList': never
   'shortcuts.action.open': never
   'shortcuts.action.palette': never
+  'shortcuts.action.plain': never
   'shortcuts.action.preview': never
+  'shortcuts.action.quote': never
   'shortcuts.action.save': never
   'shortcuts.action.sideBySide': never
   'shortcuts.action.split': never

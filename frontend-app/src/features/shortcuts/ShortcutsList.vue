@@ -10,6 +10,7 @@ useDialogLifecycle({ focusInitial: () => document.getElementById(SWITCH_ID)?.foc
 const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
 const MOD = mac ? '⌘' : 'Ctrl'
 const ALT = mac ? '⌥' : 'Alt'
+const SHIFT = t('shortcuts.key.shift')
 const enter = t('shortcuts.key.enter')
 const click = t('shortcuts.key.click')
 
@@ -31,7 +32,7 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [['P']], action: 'shortcuts.action.preview' },
       { keys: [[MOD, ALT, ']']], action: 'shortcuts.action.workspaceNext' },
       { keys: [[MOD, ALT, '[']], action: 'shortcuts.action.workspacePrevious' },
-      { keys: [[t('shortcuts.key.shift'), 'F10']], action: 'shortcuts.action.tabMenu' },
+      { keys: [[SHIFT, 'F10']], action: 'shortcuts.action.tabMenu' },
       { keys: [[t('shortcuts.key.arrows')]], action: 'shortcuts.action.divider' },
       { keys: [[t('shortcuts.key.home')], [t('shortcuts.key.end')]], action: 'shortcuts.action.dividerLimit' },
       { keys: [[enter]], action: 'shortcuts.action.dividerReset' },
@@ -59,7 +60,14 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[MOD, 'B']], action: 'shortcuts.action.bold' },
       { keys: [[MOD, 'I']], action: 'shortcuts.action.italic' },
       { keys: [[MOD, 'H']], action: 'shortcuts.action.heading' },
-      { keys: [[MOD, 'K']], action: 'shortcuts.action.link' },
+      { keys: [[SHIFT, MOD, 'H']], action: 'shortcuts.action.headingLarger' },
+      { keys: [[MOD, 'L']], action: 'shortcuts.action.bulletList' },
+      { keys: [[MOD, ALT, 'L']], action: 'shortcuts.action.numberedList' },
+      { keys: [[SHIFT, MOD, 'L']], action: 'shortcuts.action.checkList' },
+      { keys: [[MOD, "'"]], action: 'shortcuts.action.quote' },
+      { keys: [[MOD, ALT, 'C']], action: 'shortcuts.action.code' },
+      { keys: [[MOD, ALT, 'I']], action: 'shortcuts.action.image' },
+      { keys: [[MOD, 'E']], action: 'shortcuts.action.plain' },
       { keys: [[MOD, 'P']], action: 'shortcuts.action.togglePreview' },
       { keys: [['F9']], action: 'shortcuts.action.sideBySide' },
       { keys: [['F11']], action: 'shortcuts.action.fullscreen' },

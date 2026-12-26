@@ -297,6 +297,22 @@ class AppShellAndNavigationTests(_BrowserE2E):
         dialog.wait_for()
         self.assertEqual(dialog.get_by_role("switch").get_attribute("aria-checked"), "false")
 
+    def test_the_shortcut_list_names_the_keys_of_the_notes_editor(self):
+        server, page, _collector = self._start_app()
+        page.evaluate("id => void prksNavigate('#/works/' + id)", server.ids["work_a"])
+        page.wait_for_function("() => prksGetFocusedTabContext()?.getResource('workNotes')?.editor?.codemirror")
+        # The editor also names keys for its own typing help, and "Ctrl+Alt+1", which CodeMirror does not read.
+        bound = page.evaluate("""() => Object.keys(
+            prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.options.extraKeys
+        ).filter((key) => !key.includes('+') && !['Enter', 'Tab', 'Shift-Tab', 'Esc'].includes(key))""")
+        page.evaluate("() => openModal('shortcuts-modal')")
+        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In Research Notes"))
+        group.wait_for()
+        listed = group.locator(".shortcuts__combo").evaluate_all(
+            "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
+        )
+        self.assertEqual(sorted(listed), sorted(bound))
+
     def test_prompts_give_focus_back_to_their_button(self):
         server, page, _collector = self._start_app()
         page.evaluate("""async () => prksRequest('/api/saved-views', {
