@@ -240,7 +240,10 @@ class DurableArgumentTests(unittest.TestCase):
         from backend.domain.research import argument_commands
         server, page, context = self.start()
         argument = server.ids["argument_a"]
-        self.prepare(page, argument); self.offline(page, context)
+        self.prepare(page, argument)
+        page.evaluate("() => prksNavigate('#/progress')")
+        o._wait_list_cached(page, "works-browse:index")
+        self.offline(page, context)
         works = [server.ids["work_b"], server.ids["work_a"]]
         targets = [
             {"type": "argument", "id": server.ids["argument_target"], "verdict_id": "qualifies"},
@@ -254,6 +257,9 @@ class DurableArgumentTests(unittest.TestCase):
         page.reload(wait_until="domcontentloaded"); page.wait_for_selector("#sidebar")
         self.offline(page, context); self.detail(page, argument)
         o._wait_content_contains(page, "pp. 1")
+        self.index(page)
+        page.locator("#prks-argument-search").fill(server.ids["work_b_title"])
+        page.locator("a[href='#/arguments/%s']" % argument).wait_for()
 
         self.reconnect(page, context); self.drained(page)
         stored = require(self.db_for(server).run(argument_commands.detail, argument))

@@ -236,9 +236,12 @@ describe('Argument intents', () => {
       message: '2 Arguments or Stances respond to “Base”. Remove it from “Responds to” in each one first. ' +
         '1 research note mentions “Base”. Remove that mention first. This page lists them.',
     })
+    expect(window.prksNavigate).toHaveBeenLastCalledWith('#/arguments/A1', { replace: true, tabId: 'tab-main' })
+    vi.mocked(window.prksNavigate).mockClear()
     window.fetchArgumentUsage = vi.fn(async () => null)
     await browserArgumentIntents(detailOwner(), 1).remove(mentioned)
     expect(window.prksAlertDialog).toHaveBeenCalledTimes(2)
+    expect(window.prksNavigate).not.toHaveBeenCalled()
     expect(window.deleteArgument).not.toHaveBeenCalled()
 
     window.fetchArgumentUsage = vi.fn(async () => ({ mentions: 0, responses: 0 }))

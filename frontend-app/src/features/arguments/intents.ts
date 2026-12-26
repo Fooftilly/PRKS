@@ -271,6 +271,10 @@ export function browserArgumentIntents(
             t('arguments.dialog.blockersListed'),
           ].filter(Boolean).join(' '),
         })
+        const listed = usage.mentions === argument.mentions.length && usage.responses === argument.responses.length
+        if (!listed && ownsDetail(owner, generation, argument.id)) {
+          window.prksNavigate?.(`#/arguments/${encodeURIComponent(argument.id)}`, { replace: true, tabId: owner?.tabId })
+        }
         return
       }
       const confirmFn = window.prksConfirmDestructive
