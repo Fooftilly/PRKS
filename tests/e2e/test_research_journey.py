@@ -299,7 +299,7 @@ class ResearchJourneyTests(_JourneyPage):
 
         # Import, then open the new Work from the import result.
         card.locator("[data-processing-import]").click()
-        imported = page.locator("[data-processing-imported] a", has_text="journey.pdf")
+        imported = page.locator("[data-processing-imported] a", has_text=IMPORTED_TITLE)
         imported.wait_for()
         work_id = imported.get_attribute("href").rsplit("/", 1)[-1]
         imported.click()

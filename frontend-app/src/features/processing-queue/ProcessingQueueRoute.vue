@@ -132,12 +132,25 @@ const allSelected = computed(() => selectable.value.length
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
+const activity = ref<InstanceType<typeof ProcessingActivity> | null>(null)
+
+/** An import removes the focused control. Focus goes to the new Work's link, unless the person went on. */
+async function followImport(run: () => Promise<void>): Promise<void> {
+  const before = state.imported.length
+  await run()
+  await nextTick()
+  if (!mounted || state.imported.length === before) return
+  const focused = document.activeElement
+  if (focused && focused !== document.body && !focused.closest('[data-processing-import-selected]')) return
+  activity.value?.focusImported()
+}
+
 async function save(id: string, edit: Parameters<ProcessingQueue['save']>[1], thenImport: boolean): Promise<void> {
   const revision = await props.queue.save(id, edit, thenImport)
   if (revision === null || !thenImport) return
   // Let the card reconcile its revision first. importOne refuses newer, unsaved edits.
   await nextTick()
-  if (mounted && state.items.some((item) => item.id === id)) await props.queue.importOne(id, revision)
+  if (mounted && state.items.some((item) => item.id === id)) await followImport(() => props.queue.importOne(id, revision))
 }
 
 async function confirmRemoval(item: ProcessingItem): Promise<void> {
@@ -235,7 +248,7 @@ onMounted(() => {
       </p>
     </div>
     <CitationImport />
-    <ProcessingActivity v-show="!finder" :state="state" @choose="showFile" @merge="mergeInto" />
+    <ProcessingActivity ref="activity" v-show="!finder" :state="state" @choose="showFile" @merge="mergeInto" />
     <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
     <ProcessingQueueFinder
       v-if="finder" :queue="queue" :drafts="drafts" :current="active?.id" :blocked="finder === 'unsaved'"
@@ -269,7 +282,7 @@ onMounted(() => {
         />
       </div>
       <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved.length > 0 || selectedBusy"
-        :busy="queue.batchPending" :busy-label="t('processing.queue.importing')" data-processing-import-selected @click="queue.importSelected()">
+        :busy="queue.batchPending" :busy-label="t('processing.queue.importing')" data-processing-import-selected @click="followImport(() => queue.importSelected())">
         {{ t('processing.queue.importSelected', { count: selectedCount }) }}
       </PrksButton>
       <PrksButton
@@ -313,7 +326,7 @@ onMounted(() => {
           :batch-pending="queue.batchPending"
           :error="state.errors[item.id]?.() ?? ''"
           @save="(edit, thenImport) => save(item.id, edit, thenImport)"
-          @import="queue.importOne(item.id)"
+          @import="followImport(() => queue.importOne(item.id))"
           @remove="confirmRemoval(item)"
           @dirty="(on) => queue.setDirty(item.id, on)"
           @select="(on) => queue.toggle(item.id, on)"

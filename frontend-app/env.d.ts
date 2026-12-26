@@ -10,6 +10,8 @@ interface PrksPromptTextOptions {
   message?: string
   defaultValue?: string
   multiline?: boolean
+  /** See `ModalPromptOptions`. */
+  unsaved?: boolean
   okLabel?: string
 }
 
@@ -50,6 +52,7 @@ interface PrksClassicGlobals {
   prksParseResearchMarkup: (text: string) => {
     conceptRefs: { start: number; end: number; name: string }[]
   }
+  prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
   prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
@@ -624,6 +627,13 @@ interface PrksClassicGlobals {
     onClose?: () => void
   }) => void
   createPosition?: (body: { name: string; description?: string }) => Promise<{ id?: string } | null>
+  /** `shown` is what the editor opened on; another value by now throws `changed_elsewhere` with `current`. */
+  updatePosition?: (
+    id: string,
+    body: { name?: string; description?: string },
+    options: { shown: { name?: string; description?: string } },
+  ) => Promise<{ id?: string }>
+  deletePosition?: (id: string, label?: string) => Promise<{ status?: string } | unknown>
   /** A body with `name` needs the Rename prompt's `identityEdit` session. */
   updateConcept?: {
     (
@@ -696,7 +706,7 @@ interface PrksClassicGlobals {
   prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksConfirmCreateAnotherPerson?: (name: string, stillApplies?: () => boolean) => Promise<boolean>
-  prksConfirmDialog?: (options: { title: string; message: string; confirmLabel: string; cancelLabel?: string; danger: boolean }) => Promise<boolean>
+  prksConfirmDialog?: (options: import('./src/modal/types').ModalConfirmOptions & { title: string; message: string; confirmLabel: string; danger: boolean }) => Promise<boolean>
   prksConfirmUnsavedRouteLeave?: (options: { title: string; message: string }) => Promise<boolean> | boolean
   prksCopyTextToClipboard?: (text: string) => Promise<void>
   prksCreatePersonDurably?: unknown
@@ -711,7 +721,10 @@ interface PrksClassicGlobals {
     runtime?: () => import('./src/lifecycle/editor-recovery/runtime').EditorRecoveryRuntime | null
   }
   prksEffectiveWorkDetailRoles?: unknown
+  /** The Work with the metadata edits this device still has to send. */
+  prksEffectiveWorkSync?: (work: Record<string, unknown>) => Record<string, unknown>
   prksEffectiveWorkSource?: unknown
+  prksEffectiveWorkTags?: (work: Record<string, unknown>, operations: unknown[]) => object[]
   prksEnsureAllGroupsCache?: unknown
   prksEnsureWorkNotesBase?: unknown
   prksExtractYoutubeVideoId?: (url: string) => string
@@ -932,6 +945,7 @@ interface PrksVueGlobals {
     work: Record<string, unknown> | null,
     request?: import('./src/features/work/detail-lifecycle').WorkDetailMountRequest,
   ) => Promise<boolean>
+  prksRefreshWorkHeader?: (ctx: import('./src/features/work/session').WorkDetailPresentOwner, work: Record<string, unknown>) => void
   prksProcessingQueueCount?: (options?: { signal?: AbortSignal }) => Promise<number>
   prksVueApplyWorkMetadataChrome?: (
     ownerTabId: string,

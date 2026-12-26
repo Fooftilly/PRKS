@@ -533,6 +533,14 @@ window.prksRepaintPdfAnnotationSyncStatus = function (ctx) {
     if (runtime && typeof runtime.repaintSyncStatus === 'function') runtime.repaintSyncStatus();
 };
 
+/** The overlay drawer starts at the lower edge of the PDF toolbar, so the toolbar stays usable. */
+function prksPlaceAnnotationDrawerBelowToolbar(toolbar) {
+    const pane = toolbar.closest('.work-pdf-pane');
+    if (!pane) return;
+    const top = toolbar.getBoundingClientRect().bottom - pane.getBoundingClientRect().top;
+    pane.style.setProperty('--pdf-annotation-drawer-top', Math.max(0, top) + 'px');
+}
+
 function prksWatchAnnotationDrawerPane(ctx, runtime, generation) {
     if (!runtime || runtime._drawerPaneObserver) return;
     const pane = ctx && typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
@@ -1582,6 +1590,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const labelEl = document.createElement('span');
         labelEl.className = 'work-annotation-sync-status__label';
         labelEl.textContent = label;
+        labelEl.title = label;
         el.appendChild(labelEl);
     }
 
@@ -2795,6 +2804,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
             if (runtime.viewer && runtime.viewer !== owner.viewer) return;
             prksToggleAnnotationDrawer(ctx);
         },
+        onToolbarResize: prksPlaceAnnotationDrawerBelowToolbar,
         onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),

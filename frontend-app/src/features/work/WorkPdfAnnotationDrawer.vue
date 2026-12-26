@@ -54,7 +54,6 @@ const props = defineProps<{
 }>()
 
 const panelRef = ref<HTMLElement | null>(null)
-const closeRef = ref<{ focus: () => void } | null>(null)
 const resizeRef = ref<HTMLElement | null>(null)
 const findRef = ref<{ focus: () => void } | null>(null)
 const listRef = ref<HTMLElement | null>(null)
@@ -86,7 +85,7 @@ watch([matches, showFind], () => {
     if (!props.state.open || (now && now !== document.body)) return
     const field = panelRef.value?.querySelector<HTMLInputElement>('input[type="search"]')
     if (field) field.focus()
-    else (findRef.value ?? closeRef.value)?.focus()
+    else (findRef.value ?? panelRef.value)?.focus()
   })
 }, { flush: 'pre' })
 
@@ -98,13 +97,13 @@ function openFilter() {
 function closeFilter() {
   finding.value = false
   query.value = ''
-  void nextTick(() => (findRef.value ?? closeRef.value)?.focus())
+  void nextTick(() => (findRef.value ?? panelRef.value)?.focus())
 }
 
 function focusResults() {
   const first = listRef.value?.querySelector<HTMLButtonElement>('.annotation-row__page-jump')
   if (first) first.focus()
-  else closeRef.value?.focus()
+  else panelRef.value?.focus()
 }
 
 const wasOpen = ref(false)
@@ -285,7 +284,7 @@ function resetActions() {
   for (const { timer } of copies.values()) window.clearTimeout(timer)
   copies.clear()
   deleting.value = new Set()
-  if (held) void nextTick(() => { if (props.state.open) (findRef.value ?? closeRef.value)?.focus() })
+  if (held) void nextTick(() => { if (props.state.open) (findRef.value ?? panelRef.value)?.focus() })
 }
 
 watch([() => props.state.viewerToken, () => props.state.generation, () => props.tabId], resetActions)
@@ -299,7 +298,7 @@ watch(
       document.addEventListener('keydown', onDocumentKeydown)
       void nextTick(() => {
         if (!props.state.open) return
-        closeRef.value?.focus()
+        panelRef.value?.focus()
       })
     } else if (!open && wasOpen.value) {
       resetActions()
@@ -343,6 +342,7 @@ onBeforeUnmount(() => {
     :role="state.placement === 'pinned' ? 'complementary' : 'dialog'"
     :aria-label="t('work.annotations.drawer')"
     data-prks-role="pdf-annotation-drawer"
+    tabindex="-1"
     data-no-interaction=""
     :data-prks-owner-tab-id="tabId"
     :data-prks-drawer-epoch="state.epoch"
@@ -387,13 +387,6 @@ onBeforeUnmount(() => {
         icon="search"
         :compact-label="t('work.annotations.find')"
         @click="openFilter"
-      />
-      <PrksButton
-        ref="closeRef"
-        size="sm"
-        icon="x"
-        :compact-label="t('common.action.close')"
-        @click="onClose(ticket())"
       />
     </header>
     <div class="annotation-list-status" role="status">

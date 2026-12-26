@@ -271,6 +271,43 @@ async function theBaseIsAcknowledgedAndNeverGuessed() {
 
 /* Offline, the base is the pair this device last read together: two cached
  * reads may pair newer revisions with older values. */
+async function aPageTheServerAnsweredPreparesTheOfflineBase() {
+    const id = "P-" + "D".repeat(32);
+    const held = new Map();
+    const record = { id, name: "Viewed", description: "Body" };
+    let reads = 0;
+    let source = "server";
+    globalThis.prksOfflinePeekEntity = async (kind, key) => held.get(kind + ":" + key) || null;
+    globalThis.prksOfflineCacheEditBase = editBaseCache(held).prksOfflineCacheEditBase;
+    globalThis.prksOfflineReadEntity = async kind => {
+        reads += 1;
+        return kind === "position" ? { value: record, source } : { source, value: { position_id: id,
+            fields: { name: { revision: 2 }, description: { revision: 1 } } } };
+    };
+    await globalThis.prksPreparePositionEditBase(record);
+    const prepared = reads;
+    assert.ok(prepared > 0);
+    await globalThis.prksPreparePositionEditBase(record);
+    assert.equal(reads, prepared, "a pair that holds the shown values is not read again");
+
+    source = "cache";
+    const store = newStore();
+    globalThis.prksSync = { store };
+    await globalThis.updatePosition(id, { name: "Renamed offline" }, { shown: { name: "Viewed" } });
+    const [op] = await store.listOperations();
+    assert.equal(op.payload.value, "Renamed offline");
+    assert.equal(op.base_revision, 2);
+    delete globalThis.prksSync;
+
+    source = "server";
+    record.name = "Renamed elsewhere";
+    reads = 0;
+    await globalThis.prksPreparePositionEditBase(record);
+    assert.ok(reads > 0, "a pair with another value is replaced");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksOfflineCacheEditBase;
+}
+
 async function anOfflineBaseIsThePairReadTogether() {
     const id = "P-" + "B".repeat(32);
     const held = new Map();
@@ -306,6 +343,38 @@ async function anOfflineBaseIsThePairReadTogether() {
     assert.deepEqual(base.description, { value: "Body", revision: 1 }, "the other field keeps its pair");
     await assert.rejects(globalThis.updatePosition(id, { name: "Typed" }), /changed elsewhere/,
         "a Save of a field with no known pair is refused");
+
+    /* The editor opened on a value that is not the acknowledged one any more. */
+    const store = newStore();
+    globalThis.prksSync = { store };
+    cache.source = "server";
+    cache.state = state(3);
+    await assert.rejects(
+        globalThis.updatePosition(id, { name: "Typed" }, { shown: { name: "Read together" } }),
+        error => error.code === "changed_elsewhere" && error.current === "Read later");
+    assert.equal((await store.listOperations()).length, 0, "and nothing is queued");
+    await globalThis.updatePosition(id, { name: "Typed" }, { shown: { name: "Read later" } });
+    await assert.rejects(
+        globalThis.updatePosition(id, { name: "Again" }, { shown: { name: "Read later" } }),
+        error => error.code === "changed_elsewhere" && error.current === "Typed",
+        "this device's unsent rename is the current value");
+
+    /* Another tab queues a rename while this Save reads its base. */
+    const readRecord = globalThis.prksAcknowledgedPositionBase;
+    globalThis.prksAcknowledgedPositionBase = async (...args) => {
+        const pair = await readRecord(...args);
+        const [mine] = await store.listOperations();
+        if (mine.payload.value === "Typed") {
+            await store.savePositionFields(id, { name: "Other tab" }, { name: { value: "Read later", revision: 3 } });
+        }
+        return pair;
+    };
+    await assert.rejects(
+        globalThis.updatePosition(id, { name: "Mine" }, { shown: { name: "Typed" } }),
+        error => error.code === "changed_elsewhere" && error.current === "Other tab");
+    assert.deepEqual((await store.listOperations()).map(op => op.payload.value), ["Other tab"]);
+    globalThis.prksAcknowledgedPositionBase = readRecord;
+    delete globalThis.prksSync;
 
     /* Online, a revision that moves during the record read leaves no pair. */
     cache.source = "server";
@@ -422,6 +491,7 @@ async function main() {
     await aPendingDeletionIsATombstoneUntilItIsRefused();
     await theBaseIsAcknowledgedAndNeverGuessed();
     await anOfflineBaseIsThePairReadTogether();
+    await aPageTheServerAnsweredPreparesTheOfflineBase();
     await positionApiCancellationAndCreateDeleteContract();
     console.log("All " + checks + " position checks passed");
 }

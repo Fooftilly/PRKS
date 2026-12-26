@@ -73,7 +73,7 @@ watch(
     :data-prks-route="href || undefined"
     data-prks-middleclick-nav="1"
   >
-    <a v-if="href" class="work-card__link" :href="href" :aria-label="title" :aria-description="options.timestamp ? subtitle : undefined">
+    <a v-if="href" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-description="options.timestamp ? subtitle : undefined">
       <div
         v-if="thumbSrc"
         :key="thumbSrc"

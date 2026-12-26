@@ -263,7 +263,7 @@ describe('annotation drawer', () => {
     }
   })
 
-  it('moves focus to Close when a refresh leaves one annotation and removes Find', async () => {
+  it('moves focus to the panel when a refresh leaves one annotation and removes Find', async () => {
     const items = [
       ...state.items,
       { ...state.items[0], id: 'ann-b', pageLabel: 'Page 9', text: 'Marsh', comment: 'Heron count' },
@@ -288,7 +288,7 @@ describe('annotation drawer', () => {
       await wrapper.setProps({ state: { ...state, items: [items[0]!] } })
       await nextTick()
       expect(find().exists()).toBe(false)
-      expect(document.activeElement).toBe(wrapper.get('button[title="Close"]').element)
+      expect(document.activeElement).toBe(wrapper.element)
 
       await wrapper.setProps({ state: { ...state, items } })
       outside.focus()
@@ -1004,11 +1004,9 @@ describe('annotation drawer', () => {
     mounted.push(wrapper)
     await wrapper.setProps({ state: { ...view, open: true } })
     await nextTick()
-    const close = wrapper.findAll('button').find((button) => button.text() === 'Close')?.element
-    expect(close).toBeInstanceOf(HTMLButtonElement)
-    if (!(close instanceof HTMLButtonElement)) return
-    expect(document.activeElement).toBe(close)
-    close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Close')).toBe(false)
+    expect(document.activeElement).toBe(wrapper.element)
+    wrapper.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(closes).toEqual([1])
     await wrapper.setProps({ state: { ...view, open: false } })
     await nextTick()

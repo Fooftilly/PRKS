@@ -83,6 +83,8 @@ export interface MessageParams {
   'arguments.dialog.newResponse': never
   'arguments.dialog.pickSource': never
   'arguments.dialog.pickTarget': never
+  'arguments.dialog.sameNameMessage': { name: string | number }
+  'arguments.dialog.sameNameTitle': never
   'arguments.form.addSource': never
   'arguments.form.addTarget': never
   'arguments.form.choose': never
@@ -116,6 +118,10 @@ export interface MessageParams {
   'arguments.kind.position': never
   'arguments.kind.stance': never
   'arguments.kind.work': never
+  'arguments.verdict.holds': never
+  'arguments.verdict.opposes': never
+  'arguments.verdict.qualifies': never
+  'arguments.verdict.supports': never
   'bulk.addTags': never
   'bulk.apply': never
   'bulk.cite.bibFile': never
@@ -298,6 +304,8 @@ export interface MessageParams {
   'components.refusedChanges.more': { count: number }
   'components.refusedChanges.notSaved': never
   'components.refusedChanges.review': never
+  'components.sameName.another': never
+  'components.sameName.open': never
   'components.scopeLine.matching': { shown: string | number; total: string | number }
   'components.scopeLine.matchingOnly': { count: string | number }
   'components.scopeLine.total': { count: string | number; label: string | number }
@@ -392,6 +400,7 @@ export interface MessageParams {
   'createForms.folder.parentSearch': never
   'createForms.folder.save': never
   'createForms.folder.titleConflict': never
+  'createForms.folder.titleHelp': { title: string | number }
   'createForms.folder.titlePlaceholder': never
   'createForms.group.clearParent': never
   'createForms.group.createFailed': never
@@ -1043,6 +1052,8 @@ export interface MessageParams {
   'graph.find': never
   'graph.findPlaceholder': never
   'graph.fit': never
+  'graph.hierarchy': never
+  'graph.hierarchyTitle': never
   'graph.inspector.arguments': never
   'graph.inspector.authoredWorks': never
   'graph.inspector.authors': never
@@ -1073,6 +1084,7 @@ export interface MessageParams {
   'graph.kind.work': never
   'graph.legend': never
   'graph.legendLabel': never
+  'graph.loose': { count: string | number }
   'graph.mapView': never
   'graph.noMatches': never
   'graph.nodes': never
@@ -1080,10 +1092,8 @@ export interface MessageParams {
   'graph.openConcepts': never
   'graph.projectsUnavailable': never
   'graph.relation.author': never
-  'graph.relation.hierarchy': never
   'graph.relation.mention': never
   'graph.relation.project': never
-  'graph.relation.response': never
   'graph.relation.source': never
   'graph.relations': never
   'graph.reset': never
@@ -1092,6 +1102,10 @@ export interface MessageParams {
   'graph.sparseSummary': { edges: string | number; nodes: string | number }
   'graph.title': never
   'graph.unavailable': never
+  'graph.verdict.holds': never
+  'graph.verdict.opposes': never
+  'graph.verdict.qualifies': never
+  'graph.verdict.supports': never
   'localSave.argument.cycle': never
   'localSave.argument.deleted': never
   'localSave.argument.failed.create': never
@@ -1756,13 +1770,28 @@ export interface MessageParams {
   'positions.detail.arguments': never
   'positions.detail.back': never
   'positions.detail.description': never
+  'positions.detail.newArgument': never
+  'positions.detail.newStance': never
   'positions.detail.noArguments': never
   'positions.detail.noDescription': never
   'positions.detail.notFound': never
   'positions.detail.targeting': { count: number }
   'positions.detail.unavailable': never
+  'positions.dialog.cannotDelete': never
+  'positions.dialog.changedElsewhere': { current: string | number }
+  'positions.dialog.changedElsewhereEmpty': never
   'positions.dialog.couldNotCreate': never
   'positions.dialog.couldNotCreateFallback': never
+  'positions.dialog.couldNotDelete': never
+  'positions.dialog.couldNotRename': never
+  'positions.dialog.couldNotSaveDescription': never
+  'positions.dialog.deleteMessage': never
+  'positions.dialog.deleteTitle': never
+  'positions.dialog.markdown': never
+  'positions.dialog.renameTitle': never
+  'positions.dialog.sameNameMessage': { name: string | number }
+  'positions.dialog.sameNameTitle': never
+  'positions.dialog.stillTargeted': { count: number }
   'positions.index.empty': never
   'positions.index.new': never
   'positions.index.noMatch': { query: string | number }
@@ -1786,7 +1815,7 @@ export interface MessageParams {
   'processing.card.saved': never
   'processing.card.saving': never
   'processing.card.select': { file: string | number }
-  'processing.card.titlePlaceholder': never
+  'processing.card.titleFallback': { title: string | number }
   'processing.card.type': never
   'processing.card.unknownFolder': never
   'processing.card.unsaved': never
@@ -1839,6 +1868,7 @@ export interface MessageParams {
   'processing.queue.importSelected': { count: string | number }
   'processing.queue.imported': { work: string | number }
   'processing.queue.importedFiles': { count: string | number }
+  'processing.queue.importedLatest': { count: string | number; work: string | number }
   'processing.queue.importing': never
   'processing.queue.leaveMessage': never
   'processing.queue.leaveTitle': never
@@ -1863,7 +1893,6 @@ export interface MessageParams {
   'processing.queue.search': never
   'processing.queue.selectAll': never
   'processing.queue.selected': never
-  'processing.queue.theWork': never
   'processing.queue.thisWork': never
   'processing.queue.title': never
   'processing.queue.unsaved': never
@@ -2034,20 +2063,24 @@ export interface MessageParams {
   'publishers.add': never
   'publishers.aliasCount': { count: number }
   'publishers.aliasHelp': never
-  'publishers.aliasTitle': never
   'publishers.deleteConfirm.message': never
   'publishers.deleteConfirm.title': { name: string | number }
   'publishers.deletePublisher': never
+  'publishers.editTitle': never
   'publishers.empty': never
   'publishers.error.create': never
   'publishers.error.delete': never
   'publishers.error.load': never
   'publishers.error.offline': never
   'publishers.error.refresh': never
+  'publishers.error.rename': never
   'publishers.files': { count: number }
   'publishers.loading': never
+  'publishers.name': never
   'publishers.newName': never
   'publishers.noMatches': never
+  'publishers.rename': never
+  'publishers.renameHelp': never
   'publishers.stats': { aliases: string | number; files: string | number }
   'publishers.title': never
   'publishers.tryAgain': never
@@ -2160,10 +2193,12 @@ export interface MessageParams {
   'search.authorPlaceholder': never
   'search.clearAll': never
   'search.failed': never
+  'search.folders': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never
   'search.noTaggedFiles': never
+  'search.nothingTagged': never
   'search.publisher': never
   'search.publisherLabel': never
   'search.publisherPlaceholder': never
@@ -3098,8 +3133,10 @@ export interface MessageParams {
   'sync.refusal.targetNotFound': never
   'sync.refusal.targetsChanged': { revision: string | number }
   'sync.refusal.titleTaken': never
+  'sync.refusal.workFolderChanged': never
   'sync.refusal.workMerged': never
   'sync.refusal.workNotFound': never
+  'sync.refusal.workPlaylistChanged': never
   'sync.restored.discard': never
   'sync.restored.discardMessage': never
   'sync.restored.heading': { count: number }
@@ -3405,6 +3442,7 @@ export interface MessageParams {
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
+  'work.notes.moreTools': never
   'work.notes.nextMatch': never
   'work.notes.personHint': { name: string | number }
   'work.notes.pickerSearch': never

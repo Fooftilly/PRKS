@@ -180,7 +180,7 @@ class ImportCrashTests(CrashPointTestCase):
         self.restart()
         self.assert_consistent()
         again = self.import_(item["id"])
-        self.assertEqual(again, imports.Imported(item["id"], str(row["imported_work_id"]), False))
+        self.assertEqual(again, imports.Imported(item["id"], str(row["imported_work_id"]), again.title, False))
         self.assertEqual(self.works(), [again.work_id])
         self.assert_consistent()
 

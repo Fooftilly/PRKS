@@ -8,7 +8,7 @@ vi.mock('../../api/http', async (importOriginal) => ({
 }))
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import type { ProcessingItem } from '../../api/processing-items'
-import { PROCESSING_IMPORT_BATCH_LIMIT, ProcessingQueue, repaintDraft, type ProcessingQueueApi } from './queue'
+import { PROCESSING_IMPORT_BATCH_LIMIT, ProcessingQueue, repaintDraft, titleFromFilename, type ProcessingQueueApi } from './queue'
 
 const NO_DUPLICATES = { items: [], works: [], more_items: false, more_works: false }
 
@@ -99,7 +99,7 @@ describe('Processing queue', () => {
   it('splits a large selection into requests within the server batch limit', async () => {
     const many = Array.from({ length: PROCESSING_IMPORT_BATCH_LIMIT + 2 }, (_, i) => item(`i${i}`))
     const importMany = vi.fn(async (ids: readonly string[]) =>
-      ids.map((id) => ({ item_id: id, ok: true, work_id: `W-${id}`, created: true, code: null, message: '', item: null })))
+      ids.map((id) => ({ item_id: id, ok: true, work_id: `W-${id}`, title: 'Tide', created: true, code: null, message: '', item: null })))
     const queue = new ProcessingQueue(fakeApi({ list: vi.fn(async () => ({ items: many, nextCursor: null })), importMany }))
     await queue.load()
     for (const one of many) queue.toggle(one.id, true)
@@ -216,19 +216,19 @@ describe('Processing queue', () => {
     const counts: number[] = []
     const queue = new ProcessingQueue(fakeApi({
       list: vi.fn(async () => ({ items: [item('a'), item('b')], nextCursor: null })),
-      importOne: vi.fn(async () => ({ itemId: 'a', workId: 'W-9', created: true })),
+      importOne: vi.fn(async () => ({ itemId: 'a', workId: 'W-9', title: 'Tide', created: true })),
     }), (n) => counts.push(n))
     await queue.load()
     await queue.importOne('a')
     expect(queue.state.items.map((one) => one.id)).toEqual(['b'])
-    expect(queue.state.imported).toEqual([{ itemId: 'a', filename: 'a.pdf', workId: 'W-9' }])
+    expect(queue.state.imported).toEqual([{ itemId: 'a', title: 'Tide', workId: 'W-9' }])
     expect(counts.at(-1)).toBe(1)
   })
 
   it('imports the selected items and keeps each failure with its message', async () => {
     const importMany = vi.fn(async () => [
-      { item_id: 'a', ok: true, work_id: 'W-1', created: true, code: null, message: null, item: null },
-      { item_id: 'c', ok: false, work_id: null, created: false, code: 'PROCESSING_OBJECT_MISSING', message: 'The item\'s stored file is missing.', item: null },
+      { item_id: 'a', ok: true, work_id: 'W-1', title: 'Tide', created: true, code: null, message: null, item: null },
+      { item_id: 'c', ok: false, work_id: null, title: null, created: false, code: 'PROCESSING_OBJECT_MISSING', message: 'The item\'s stored file is missing.', item: null },
     ])
     const queue = new ProcessingQueue(fakeApi({
       list: vi.fn(async () => ({ items: [item('a'), item('b'), item('c')], nextCursor: null })),
@@ -335,7 +335,7 @@ describe('Processing queue', () => {
         list: vi.fn(async () => ({ items: [item('a'), item('b')], nextCursor: null })),
         importOne: vi.fn(async () => { throw new TypeError('offline') }),
         importMany: vi.fn(async () => [
-          { item_id: 'b', ok: true, work_id: 'W-2', created: true, code: null, message: null, item: null },
+          { item_id: 'b', ok: true, work_id: 'W-2', title: 'Tide', created: true, code: null, message: null, item: null },
         ]),
       }))
       await queue.load()
@@ -345,6 +345,18 @@ describe('Processing queue', () => {
       expect(marks).toHaveBeenCalledTimes(2)
     })
   })
+})
+
+// The importer's own cases are in tests/pg/test_processing_queue.py (test_an_import_without_a_title_uses_the_file_name).
+it.each([
+  ['sample-paper.pdf', 'sample-paper'],
+  ['On v2.1 draft.PDF', 'On v2.1 draft'],
+  [' spaced .pdf', 'spaced'],
+  ['.pdf', '.pdf'],
+  ['..pdf', '..pdf'],
+  ['noext', 'noext'],
+])('names a Work without a title from %j as the importer does', (filename, title) => {
+  expect(titleFromFilename(filename)).toBe(title)
 })
 
 describe('repaintDraft', () => {

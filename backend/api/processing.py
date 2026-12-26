@@ -298,7 +298,8 @@ def import_one(req: Request) -> Response:
     except ValueError as exc:
         return _invalid(req, str(exc))
     return json_response(req, 201 if done.created else 200,
-                         {"item_id": done.item_id, "work_id": done.work_id, "created": done.created})
+                         {"item_id": done.item_id, "work_id": done.work_id, "title": done.title,
+                          "created": done.created})
 
 
 def import_batch(req: Request) -> Response:
@@ -316,7 +317,7 @@ def import_batch(req: Request) -> Response:
     library = _library(req)
     results = commands.import_many(library.database, req.ctx, _storage(library), ids)
     return json_response(req, 200, {"results": [
-        {"item_id": one.item_id, "ok": one.ok, "work_id": one.work_id, "created": one.created,
+        {"item_id": one.item_id, "ok": one.ok, "work_id": one.work_id, "title": one.title, "created": one.created,
          "code": one.code, "message": one.message or (None if one.ok else _MESSAGES.get(one.code or "", one.code)),
          "item": one.item}
         for one in results

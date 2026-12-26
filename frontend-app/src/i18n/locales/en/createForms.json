@@ -13,6 +13,7 @@
   },
   "folder": {
     "titlePlaceholder": "Folder title",
+    "titleHelp": "Leave blank to name it “{{title}}”.",
     "parent": "Parent folder (optional)",
     "clearParent": "Clear parent folder",
     "parentHelp": "Leave blank for a top-level folder.",

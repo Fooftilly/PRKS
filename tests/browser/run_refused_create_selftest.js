@@ -224,6 +224,10 @@ async function everyRefusalIsNamed() {
             'A concept it would go under no longer exists.');
         assert.equal(reason('playlist', 'CREATE_PLAYLIST', 'INVALID_ENVELOPE').why,
             'The server does not accept one of its values. A name or text may be too long.');
+        assert.equal(reason('work-folder', 'SET_WORK_FOLDER', 'REVISION_CONFLICT').why,
+            'The folder of this file was changed somewhere else.');
+        assert.equal(reason('work-playlist', 'SET_WORK_PLAYLIST', 'REVISION_CONFLICT').why,
+            'The playlist of this file was changed somewhere else.');
     });
 }
 

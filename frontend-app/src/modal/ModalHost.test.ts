@@ -129,6 +129,36 @@ describe('Vue modal host', () => {
     await plain
   })
 
+  it('answers false and calls onAlternative for the third choice only', async () => {
+    install()
+    let chosen = 0
+    const ask = () => host().confirm({
+      title: 'Same name', confirmLabel: 'Open it', alternativeLabel: 'Create another', onAlternative: () => { chosen += 1 },
+    })
+    const button = () => document.getElementById('prks-modal-confirm-alternative')
+
+    const cancelled = ask()
+    await settleFocus()
+    expect(button()?.textContent?.trim()).toBe('Create another')
+    button()?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+    expect(host().isConfirmOpen()).toBe(true)
+    document.getElementById('prks-modal-confirm-cancel')?.click()
+    await expect(cancelled).resolves.toBe(false)
+    expect(chosen).toBe(0)
+
+    const another = ask()
+    await settleFocus()
+    button()?.click()
+    await expect(another).resolves.toBe(false)
+    expect(chosen).toBe(1)
+
+    const plain = host().confirm({ title: 'Continue?' })
+    await settleFocus()
+    expect(button()).toBeNull()
+    document.getElementById('prks-modal-confirm-cancel')?.click()
+    await plain
+  })
+
   it('lets Escape, the scrim, and Cancel dismiss a confirm without closing the feature modal', async () => {
     install()
     document.body.insertAdjacentHTML(

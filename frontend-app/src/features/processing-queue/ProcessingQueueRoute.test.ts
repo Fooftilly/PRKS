@@ -14,7 +14,7 @@ afterEach(() => {
 
 function deferredImports(): { api: ProcessingQueueApi, finish: () => void } {
   let finish: () => void = () => {}
-  const answer = (id: string): ProcessingItemImported => ({ itemId: id, workId: `W-${id}`, created: true })
+  const answer = (id: string): ProcessingItemImported => ({ itemId: id, workId: `W-${id}`, title: 'Tide', created: true })
   const api = {
     list: vi.fn(async () => ({ items: [processingItemRow({ id: 'a', original_filename: 'a.pdf' })], nextCursor: null })),
     upload: vi.fn(),
@@ -25,7 +25,7 @@ function deferredImports(): { api: ProcessingQueueApi, finish: () => void } {
     })),
     importMany: vi.fn((ids: readonly string[]) => new Promise((resolve) => {
       finish = () => resolve(ids.map((id) => ({
-        item_id: id, ok: true, work_id: `W-${id}`, created: true, code: null, message: null, item: null,
+        item_id: id, ok: true, work_id: `W-${id}`, title: 'Tide', created: true, code: null, message: null, item: null,
       })))
     })),
   } as unknown as ProcessingQueueApi
@@ -365,7 +365,7 @@ describe('Processing queue page', () => {
           message: 'The item changed since that revision.', item: theirs,
         })
       }
-      return { itemId: id, workId: 'W-other', created: true }
+      return { itemId: id, workId: 'W-other', title: 'Tide', created: true }
     })
     const queue = new ProcessingQueue(api)
     const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
@@ -461,6 +461,45 @@ describe('Processing queue page', () => {
     wrapper.unmount()
   })
 
+  it('says what an import made and moves focus from the card that left to the new Work', async () => {
+    const { api, finish } = deferredImports()
+    const wrapper = mount(ProcessingQueueRoute, {
+      props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] }, attachTo: document.body,
+    })
+    await flushPromises()
+    const button = wrapper.get<HTMLElement>('[data-processing-import]')
+    button.element.focus()
+    await button.trigger('click')
+    finish()
+    await flushPromises()
+    expect(document.activeElement?.getAttribute('href')).toBe('#/works/W-a')
+    expect(document.activeElement?.textContent).toContain('Imported “Tide”.')
+    expect(wrapper.get('[data-processing-activity-status]').text()).toBe('Imported “Tide”.')
+    wrapper.unmount()
+  })
+
+  it('moves focus to the last Work of a batch, but not away from where the person went on', async () => {
+    for (const elsewhere of [false, true]) {
+      const { api, finish } = deferredImports()
+      const wrapper = mount(ProcessingQueueRoute, {
+        props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] }, attachTo: document.body,
+      })
+      await flushPromises()
+      await wrapper.get('[data-processing-select]').setValue(true)
+      const button = wrapper.get<HTMLElement>('[data-processing-import-selected]')
+      button.element.focus()
+      await button.trigger('click')
+      const other = document.body.appendChild(document.createElement('input'))
+      if (elsewhere) other.focus()
+      finish()
+      await flushPromises()
+      if (elsewhere) expect(document.activeElement).toBe(other)
+      else expect(document.activeElement?.getAttribute('href')).toBe('#/works/W-a')
+      wrapper.unmount()
+      other.remove()
+    }
+  })
+
   it('offers to merge the imported file into each Work its upload duplicates', async () => {
     const duplicates = { items: [], works: [{ id: 'W-OLD', title: 'Old copy' }], more_items: false, more_works: false }
     const api = {
@@ -468,7 +507,7 @@ describe('Processing queue page', () => {
       upload: vi.fn(async () => ({ item: processingItemRow({ id: 'a', original_filename: 'a.pdf' }), created: true, duplicates })),
       update: vi.fn(),
       remove: vi.fn(),
-      importOne: vi.fn(async (id: string): Promise<ProcessingItemImported> => ({ itemId: id, workId: 'W-NEW', created: true })),
+      importOne: vi.fn(async (id: string): Promise<ProcessingItemImported> => ({ itemId: id, workId: 'W-NEW', title: 'Tide', created: true })),
       importMany: vi.fn(),
     } as unknown as ProcessingQueueApi
     const open = vi.fn()

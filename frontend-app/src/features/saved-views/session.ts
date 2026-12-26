@@ -24,6 +24,8 @@ export interface SavedViewDetailPresentInput {
   searchHash?: string
   /** Already-effective rows from `prksEffectiveSearchResults`. */
   rows?: unknown
+  /** The Folders with the Tag of a tag search, already effective. */
+  folders?: unknown
   /** The read failure `prksEffectiveSearchResults` reported, when there was one. */
   error?: unknown
   generation?: number
@@ -92,7 +94,7 @@ function isSavedViewDetailEarlyRequest(
 export function presentSavedViewDetail(input: SavedViewDetailPresentInput): void {
   if (!input || !input.owner || typeof input.owner !== 'object') return
   const owner = input.owner
-  const { availability, view, searchHash, rows, error } = input
+  const { availability, view, searchHash, rows, folders, error } = input
   const viewId = String(input.viewId || (view as { id?: unknown } | null)?.id || '')
   const route: Omit<SavedViewDetailRouteInstance, 'generation'> & { generation?: number } = {
     name: 'saved-view-detail',
@@ -109,7 +111,7 @@ export function presentSavedViewDetail(input: SavedViewDetailPresentInput): void
     render: (generation) =>
       createVNode(SavedViewDetailRoute, {
         kept,
-        projection: buildSavedViewDetailProjection({ availability, view, viewId, searchHash, rows, error, generation }),
+        projection: buildSavedViewDetailProjection({ availability, view, viewId, searchHash, rows, folders, error, generation }),
         intents: browserSavedViewIntents(owner, generation),
       }),
   })
@@ -136,8 +138,8 @@ export function registerSavedViewsBridge(target: Window = window): void {
     SAVED_VIEW_DETAIL_FEATURE,
     (request, host) => {
       if (!isSavedViewDetailEarlyRequest(request)) return false
-      const { owner, availability, view, viewId, searchHash, rows, error, generation, shell } = request
-      presentSavedViewDetail({ owner, host, availability, view, viewId, searchHash, rows, error, generation, shell })
+      const { owner, availability, view, viewId, searchHash, rows, folders, error, generation, shell } = request
+      presentSavedViewDetail({ owner, host, availability, view, viewId, searchHash, rows, folders, error, generation, shell })
       return true
     },
     target,

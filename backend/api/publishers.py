@@ -2,8 +2,8 @@
 
 ``GET /api/publishers?used=1`` lists every publisher with its aliases and
 Work count (without ``used`` the answer is ``[]``); ``POST`` creates one or
-answers the publisher already named so; ``DELETE /api/publishers/:id``
-removes one. ``POST``/``DELETE /api/publishers/:id/aliases`` add and remove
+answers the publisher already named so; ``PATCH`` and ``DELETE
+/api/publishers/:id`` rename and remove one. ``POST``/``DELETE /api/publishers/:id/aliases`` add and remove
 an alias (the alias to remove is the ``alias`` query parameter). The wire
 shapes are ``backend/api_contract/publishers.py``; a domain refusal
 (``ValueError``) is ``400`` with its message.
@@ -27,6 +27,8 @@ from backend.api_contract.publishers import (
     PublisherCreateRequest,
     PublisherDeleted,
     PublisherInUse,
+    PublisherRenamed,
+    PublisherRenameRequest,
 )
 from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.web.http import Request, Response, json_response
@@ -53,6 +55,21 @@ def create(req: Request) -> Response:
         out = publisher_commands.create(*req.actor, parsed.name)
     except ValueError as e:
         return json_response(req, 400, {"error": str(e)})
+    return json_response(req, 200, out)
+
+
+def rename(req: Request) -> Response:
+    from backend.domain.people import publisher_commands
+
+    parsed, err = parse_request(PublisherRenameRequest, req.data)
+    if err is not None or parsed is None:
+        return json_response(req, 400, err)
+    try:
+        out = publisher_commands.rename(*req.actor, req.params["publisher_id"], parsed.name)
+    except ValueError as e:
+        return json_response(req, 400, {"error": str(e)})
+    if out is None:
+        return json_response(req, 404, {"error": "publisher not found"})
     return json_response(req, 200, out)
 
 
@@ -103,6 +120,14 @@ ROUTES = (
         {200: ok(PublisherCreated, "Created or existing Publisher."),
          400: error("Schema or domain refusal (empty name).")},
         request=body(PublisherCreateRequest))),
+    route("PATCH", "/api/publishers/{publisher_id}", rename, outcome=Outcome.IDEMPOTENT, contract=Operation(
+        "renamePublisher", "Rename a Publisher and keep its aliases", _TAG,
+        {200: ok(PublisherRenamed, "Renamed."),
+         400: error("Schema or domain refusal (empty name, or a name or alias of another Publisher)."),
+         404: error("No such Publisher.")},
+        request=body(PublisherRenameRequest),
+        description="Works keep their publisher text. A former name that a Work still has, or a Saved View "
+                    "searches for, becomes an alias. The new name can be one of the Publisher's own aliases.")),
     route("DELETE", "/api/publishers/{publisher_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePublisher", "Delete a Publisher group and its aliases", _TAG,
         {200: ok(PublisherDeleted, "Deleted.")},

@@ -1923,7 +1923,11 @@ export interface paths {
         delete: operations["deletePublisher"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Rename a Publisher and keep its aliases
+         * @description Works keep their publisher text. A former name that a Work still has, or a Saved View searches for, becomes an alias. The new name can be one of the Publisher's own aliases.
+         */
+        patch: operations["renamePublisher"];
         trace?: never;
     };
     "/api/publishers/{publisher_id}/aliases": {
@@ -6817,7 +6821,7 @@ export interface components {
             /** Item Ids */
             item_ids: string[];
         };
-        /** @description One item's outcome: ``work_id`` when it imported, else ``code`` (and ``item`` when there is one). */
+        /** @description One item's outcome: ``work_id`` and its ``title`` when it imported, else ``code`` (and ``item`` when there is one). */
         ProcessingImportResult: {
             /** Code */
             code: string | null;
@@ -6830,6 +6834,8 @@ export interface components {
             message: string | null;
             /** Ok */
             ok: boolean;
+            /** Title */
+            title: string | null;
             /** Work Id */
             work_id: string | null;
         };
@@ -6916,12 +6922,14 @@ export interface components {
             /** Year */
             year: string;
         };
-        /** @description POST /api/processing-items/{id}/import: the Work (201 created, 200 for an import already done). */
+        /** @description POST /api/processing-items/{id}/import: the Work and its title (201 created, 200 for an import already done). */
         ProcessingItemImported: {
             /** Created */
             created: boolean;
             /** Item Id */
             item_id: string;
+            /** Title */
+            title: string;
             /** Work Id */
             work_id: string;
         };
@@ -7459,6 +7467,18 @@ export interface components {
             name: string;
             /** Work Count */
             work_count: number;
+        };
+        /** @description PATCH /api/publishers/{id} body. */
+        PublisherRenamed: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** @description PATCH /api/publishers/{id}. Emptiness is a domain refusal, not a schema one. */
+        PublisherRenameRequest: {
+            /** Name */
+            name: string;
         };
         /** @description ``POST /api/projects/{id}/questions``. */
         QuestionCreateRequest: {
@@ -9686,6 +9706,8 @@ export type PublisherCreated = components['schemas']['PublisherCreated'];
 export type PublisherCreateRequest = components['schemas']['PublisherCreateRequest'];
 export type PublisherDeleted = components['schemas']['PublisherDeleted'];
 export type PublisherInUse = components['schemas']['PublisherInUse'];
+export type PublisherRenamed = components['schemas']['PublisherRenamed'];
+export type PublisherRenameRequest = components['schemas']['PublisherRenameRequest'];
 export type QuestionCreateRequest = components['schemas']['QuestionCreateRequest'];
 export type QuestionOrderRequest = components['schemas']['QuestionOrderRequest'];
 export type QuestionUpdateRequest = components['schemas']['QuestionUpdateRequest'];
@@ -12550,7 +12572,10 @@ export interface operations {
     };
     listFolders: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A Tag name or alias: only the Folders with that Tag. */
+                tag?: string;
+            };
             header?: {
                 /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
                 "If-None-Match"?: string;
@@ -16735,6 +16760,60 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    renamePublisher: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                publisher_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublisherRenameRequest"];
+            };
+        };
+        responses: {
+            /** @description Renamed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublisherRenamed"];
+                };
+            };
+            /** @description Schema or domain refusal (empty name, or a name or alias of another Publisher). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Publisher. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

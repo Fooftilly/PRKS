@@ -205,6 +205,31 @@
     }
 
     /**
+     * The Arguments that target one Position or Argument, with this device's
+     * unsent creations, target edits and deletions applied. A row the server
+     * list does not have carries no name unless its creation is still here.
+     */
+    function effectiveTargetingRows(rows, operations, type, id) {
+        const byId = new Map((Array.isArray(rows) ? rows : []).map(row => [row && row.id, row]));
+        const put = function (argumentId, targets, known) {
+            const hit = (targets || []).find(target => target.type === type && target.id === id);
+            if (!hit) { byId.delete(argumentId); return; }
+            const held = byId.get(argumentId);
+            byId.set(argumentId, held && held.verdict_id === hit.verdict_id ? held
+                : Object.assign({ id: argumentId }, known || held, { verdict_id: hit.verdict_id, verdict_label: '' }));
+        };
+        pendingCreates(operations).filter(creationAwaitsServer).forEach(function (op) {
+            const row = catalogRowFromOp(op);
+            if (row) put(row.id, row.targets, { name: row.name, kind: row.kind });
+        });
+        new Set(unsettled(operations, 'SET_ARGUMENT_TARGETS', null).map(op => op.entity_id))
+            .forEach(argumentId => put(argumentId, pendingTargets(operations, argumentId)));
+        pendingDeletions(operations).forEach(argumentId => byId.delete(argumentId));
+        return Array.from(byId.values()).filter(Boolean)
+            .map(row => applyFields(row, pendingFieldValues(operations, row.id)));
+    }
+
+    /**
      * A pending aggregate carries ids, and the detail renders titles.
      *
      * So each row is rebuilt from whatever the acknowledged detail already knew
@@ -1023,6 +1048,7 @@
         prksPendingArgumentTargets: pendingTargets,
         prksEffectiveArguments: effectiveArguments,
         prksEffectiveArgumentDetail: effectiveArgumentDetail,
+        prksEffectiveTargetingRows: effectiveTargetingRows,
         prksSetPendingArgumentNames: setPendingArgumentNames,
         prksRefreshPendingArgumentNames: refreshPendingArgumentNames,
         prksApplyPendingArgumentNames: applyPendingArgumentNames,

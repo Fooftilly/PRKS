@@ -30,6 +30,8 @@ interface ConfirmSession {
   messageHtml: string
   confirmLabel: string
   cancelLabel: string
+  alternativeLabel: string
+  onAlternative: (() => void) | null
   danger: boolean
   alertOnly: boolean
   multiline: boolean
@@ -67,6 +69,7 @@ const messageHtml = computed(() => {
 const promptHint = computed(() => (promptMode.value ? (session.value?.message ?? '') : ''))
 const confirmLabel = computed(() => session.value?.confirmLabel ?? 'OK')
 const cancelLabel = computed(() => session.value?.cancelLabel ?? 'Cancel')
+const alternativeLabel = computed(() => session.value?.alternativeLabel ?? '')
 const promptRows = computed(() => session.value?.rows ?? 8)
 const descClass = computed(() => ({
   'prks-modal-confirm__desc--rich': messageHtml.value !== '',
@@ -142,6 +145,8 @@ function confirm(options: ModalConfirmOptions = {}): Promise<boolean> {
       messageHtml: text(options.messageHtml, ''),
       confirmLabel: text(options.confirmLabel, 'OK'),
       cancelLabel: text(options.cancelLabel, 'Cancel'),
+      alternativeLabel: text(options.alternativeLabel, ''),
+      onAlternative: options.onAlternative ?? null,
       danger: options.danger === true,
       alertOnly: options.alertOnly === true,
       multiline: false,
@@ -166,6 +171,8 @@ function prompt(options: ModalPromptOptions = {}): Promise<string | null> {
       messageHtml: '',
       confirmLabel: text(options.okLabel, 'Save'),
       cancelLabel: text(options.cancelLabel, 'Cancel'),
+      alternativeLabel: '',
+      onAlternative: null,
       danger: false,
       alertOnly: false,
       multiline: options.multiline === true,
@@ -202,6 +209,13 @@ function finish(confirmed: boolean): void {
 function acceptConfirm(event: MouseEvent): void {
   if (danger.value && event.detail > 1) return
   finish(true)
+}
+
+function chooseAlternative(event: MouseEvent): void {
+  // The second click of the double-click that opened this dialog is not a choice.
+  if (event.detail > 1) return
+  session.value?.onAlternative?.()
+  finish(false)
 }
 
 function dismissConfirm(): void {
@@ -473,6 +487,14 @@ onBeforeUnmount(() => {
             @click="dismissConfirm"
           >
             {{ cancelLabel }}
+          </PrksButton>
+          <PrksButton
+            v-if="alternativeLabel"
+            id="prks-modal-confirm-alternative"
+            variant="secondary"
+            @click="chooseAlternative"
+          >
+            {{ alternativeLabel }}
           </PrksButton>
           <PrksButton
             id="prks-modal-confirm-ok"

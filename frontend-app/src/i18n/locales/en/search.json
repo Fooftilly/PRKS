@@ -23,9 +23,11 @@
   "tooComplex": "This search has too many parts. Use at most 100 words, and at most 50 parts in one word.",
   "failed": "The search did not complete.",
   "noResults": "No results found matching your query.",
-  "noTaggedFiles": "No files have this tag yet.",
+  "noTaggedFiles": "No files have this tag.",
+  "nothingTagged": "No files or folders have this tag yet.",
+  "folders": "Folders",
   "title": {
-    "tag": "Files tagged “{{tag}}”",
+    "tag": "Tagged “{{tag}}”",
     "queryAuthorPublisher": "Search: “{{q}}” · author “{{author}}” · publisher “{{publisher}}”",
     "authorPublisher": "Author “{{author}}” · publisher “{{publisher}}”",
     "queryPublisher": "Search: “{{q}}” · publisher “{{publisher}}”",
