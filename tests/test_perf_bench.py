@@ -277,6 +277,18 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(sorted(rec.samples), ["small:api:tags:db_ms", "small:api:tags:ms", "small:api:tags:sql_calls"])
         self.assertEqual(len(rec.failures), 1)
 
+    def test_a_scenario_without_a_counted_sql_call_fails(self):
+        from unittest import mock
+
+        from scripts.perf import run
+
+        rec = run.Recorder("small")
+        stats = mock.Mock()
+        stats.rollup.return_value = (0, 0.0)
+        run.scenario(rec, stats, "api:tags", lambda index: None, repetitions=3)
+        self.assertEqual((rec.samples, len(rec.failures)), ({}, 1))
+        self.assertIn("no SQL call was counted", str(rec.failures))
+
 
 class ReportTests(unittest.TestCase):
     def _bench(self, medians: dict[str, float]) -> report.BenchWeek:
