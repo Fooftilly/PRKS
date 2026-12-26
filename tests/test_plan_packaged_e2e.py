@@ -19,7 +19,7 @@ from scripts.ci.plan_packaged_e2e import (
     _untracked_frontend_app_paths,
     main,
 )
-from tests.e2e.policy import SMOKE_TEST_IDS
+from tests.e2e.policy import PACKAGED_FULL_SHARDS, SMOKE_TEST_IDS
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/e2e-classic-distribution-gate.yml"
@@ -90,7 +90,7 @@ class PackagedSelectionPolicyTests(unittest.TestCase):
         self.assertFalse(proposal["active"])
         self.assertEqual(proposal["effective_mode"], "full")
         self.assertEqual(proposal["proposed_mode"], "smoke_affected")
-        self.assertEqual(proposal["full_shards_if_executed"], 8)
+        self.assertEqual(proposal["full_shards_if_executed"], PACKAGED_FULL_SHARDS)
         self.assertEqual(
             proposal["required_independent_guards"],
             ["docker-build-modes", "worker-upgrade-rollback"],

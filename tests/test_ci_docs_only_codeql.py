@@ -36,7 +36,7 @@ class CodeQLCIContractTests(unittest.TestCase):
                 self.assertNotIn("paths-ignore", event)
         job = workflow["jobs"]["analyze"]
         self.assertEqual(job["name"], "Analyze ($" + "{{ matrix.language }})")
-        self.assertEqual(job["runs-on"], "ubuntu-latest")
+        self.assertEqual(job["runs-on"], "ubuntu-24.04")
         # A matrix job that is skipped reports none of the required names.
         self.assertEqual(job["if"], "${{ !cancelled() }}")
         self.assertEqual(job["permissions"]["security-events"], "write")

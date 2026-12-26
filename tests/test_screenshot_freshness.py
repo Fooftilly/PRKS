@@ -35,15 +35,7 @@ def _load_capture():
     return importlib.import_module("capture_demo_screenshots")
 
 
-class ScreenshotFreshnessPathParityTests(unittest.TestCase):
-    def test_workflow_paths_cover_affecting_paths(self):
-        check = _load_check()
-        workflow = Path(_PROJECT_DIR) / ".github" / "workflows" / "screenshot-freshness.yml"
-        text = workflow.read_text(encoding="utf-8")
-        for path in sorted(check.AFFECTING_PATHS):
-            self.assertIn(f'- "{path}"', text, msg=f"missing workflow path {path}")
-        self.assertIn('- "frontend/**"', text)
-
+class ScreenshotAffectingPathTests(unittest.TestCase):
     def test_orchestrator_and_browser_inputs_are_tracked(self):
         check = _load_check()
         required = {

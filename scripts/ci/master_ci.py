@@ -97,7 +97,6 @@ WEEKLY = (
     "schemathesis-readonly-pilot.yml",
     "schemathesis-mutations.yml",
     "axe-playwright-advisory.yml",
-    "visual-regression-pilot.yml",
     "performance-benchmarks.yml",
 )
 POLL_SECONDS = 60

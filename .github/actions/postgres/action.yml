@@ -9,10 +9,21 @@ inputs:
   initdb-args:
     description: POSTGRES_INITDB_ARGS for the new cluster.
     default: --locale-provider=builtin --builtin-locale=C.UTF-8
+  wait:
+    description: >-
+      "false" starts the server beside the next steps. The job MUST then run
+      .github/actions/postgres/ready before it uses the server.
+    default: "true"
 runs:
   using: composite
   steps:
     - shell: bash
       env:
         INITDB_ARGS: ${{ inputs.initdb-args }}
-      run: bash "$GITHUB_ACTION_PATH/start.sh"
+        WAIT: ${{ inputs.wait }}
+      run: |
+        if [[ "$WAIT" == "false" ]]; then
+          bash "$GITHUB_ACTION_PATH/background.sh"
+        else
+          bash "$GITHUB_ACTION_PATH/start.sh"
+        fi
