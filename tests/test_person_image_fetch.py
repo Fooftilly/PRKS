@@ -1,3 +1,4 @@
+import errno
 import io
 import ipaddress
 import os
@@ -129,8 +130,11 @@ class FakeSocket:
         self.family = None
         self.type: int | None = None
         self.proto: int | None = None
+        self.io_refs = 0
 
     def settimeout(self, t):
+        if self.closed and not self.io_refs:
+            raise OSError(errno.EBADF, "Bad file descriptor")
         self.timeouts.append(t)
 
     def connect(self, addr):
@@ -146,7 +150,9 @@ class FakeSocket:
         return len(data)
 
     def makefile(self, mode="rb", buffering=None, **kwargs):
-        return io.BytesIO(self._response)
+        """Like ``socket.makefile``: a closed socket's descriptor lives until its last file closes."""
+        self.io_refs += 1
+        return FakeSocketFile(self, self._response)
 
     def close(self):
         self.closed = True
@@ -159,6 +165,17 @@ class FakeSocket:
 
     def do_handshake(self):
         self.handshakes = getattr(self, "handshakes", 0) + 1
+
+
+class FakeSocketFile(io.BytesIO):
+    def __init__(self, sock: FakeSocket, data: bytes):
+        super().__init__(data)
+        self._sock = sock
+
+    def close(self):
+        if not self.closed:
+            self._sock.io_refs -= 1
+        super().close()
 
 
 class FakeSSLContext:
@@ -639,6 +656,54 @@ class TestPinnedFetch(unittest.TestCase):
         sent = bytes(created[0].sent).decode("latin1")
         self.assertIn("GET /?x=1 HTTP/1.1", sent)
 
+    def test_non_ascii_path_and_query_are_percent_encoded_on_the_wire(self):
+        png = _png_bytes()
+        body = _http_bytes(headers=[("Content-Length", str(len(png)))], body=png)
+        for url, target in (
+            ("https://example.com/a/\u0160\u0107ekovi\u0107.jpg", "/a/%C5%A0%C4%87ekovi%C4%87.jpg"),
+            ("https://example.com/i?name=\u0160&b=%2F%c5%a0+[x]'", "/i?name=%C5%A0&b=%2F%c5%a0+[x]'"),
+            ("https://example.com/a%20b/\U0001f600", "/a%20b/%F0%9F%98%80"),
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(normalize_person_image_url(url), url)
+                result, created, _ = self._fetch(url, body, _public_addrinfo())
+                self.assertIsNotNone(result)
+                self.assertTrue(bytes(created[0].sent).startswith(f"GET {target} HTTP/1.1\r\n".encode("ascii")))
+
+    def test_a_target_past_the_url_bound_once_encoded_is_not_requested(self):
+        url = "https://example.com/" + "\u00fc" * (outbound.MAX_URL_BYTES // 4)
+        self.assertEqual(normalize_person_image_url(url), url)
+        result, created, _ = self._fetch(url, b"", _public_addrinfo())
+        self.assertIsNone(result)
+        self.assertEqual([bytes(sock.sent) for sock in created], [])
+
+    def test_a_response_that_closes_the_connection_is_read_whole(self):
+        """The read that ends such a body closes the socket; the image is complete, not failed."""
+        png = _png_bytes(width=300, height=300)
+        chunked = b"%x\r\n%s\r\n0\r\n\r\n" % (len(png), png)
+        length, close = ("Content-Length", str(len(png))), ("Connection", "close")
+        for name, response in (
+            ("length, close", _http_bytes(headers=[length, close], body=png)),
+            ("chunked, close", _http_bytes(headers=[("Transfer-Encoding", "chunked"), close], body=chunked)),
+            ("HTTP/1.0", _http_bytes(headers=[length], body=png).replace(b"HTTP/1.1", b"HTTP/1.0", 1)),
+            ("length, open", _http_bytes(headers=[length], body=png)),
+            ("chunked, open", _http_bytes(headers=[("Transfer-Encoding", "chunked")], body=chunked)),
+            ("no length", _http_bytes(headers=[close], body=png)),
+        ):
+            for chunk in (64, person_image.PRKS_PORTRAIT_READ_CHUNK_BYTES):
+                with (self.subTest(framing=name, chunk=chunk),
+                      patch.object(person_image, "PRKS_PORTRAIT_READ_CHUNK_BYTES", chunk)):
+                    self.assertIsNotNone(self._fetch("https://example.com/a.png", response, _public_addrinfo())[0])
+
+    def test_a_closing_response_past_the_cap_is_still_refused(self):
+        png = _png_bytes()
+        chunked = b"%x\r\n%s\r\n0\r\n\r\n" % (len(png), png)
+        with patch.object(person_image, "PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES", len(png) - 1):
+            for headers, body in (([("Transfer-Encoding", "chunked")], chunked), ([], png)):
+                with self.subTest(headers=headers):
+                    response = _http_bytes(headers=[*headers, ("Connection", "close")], body=body)
+                    self.assertIsNone(self._fetch("https://example.com/a.png", response, _public_addrinfo())[0])
+
     def test_redirect_not_followed(self):
         body = _http_bytes(
             status=302,
@@ -812,6 +877,9 @@ class TestPinnedFetch(unittest.TestCase):
         class SlowResp:
             def __init__(self):
                 self.n = 0
+
+            def isclosed(self):
+                return False
 
             def read(self, amt):
                 clock[0] += 3

@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import deque
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Deque, Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 CONCEPT_REF_MAX = 160
@@ -28,6 +29,7 @@ _URL_COMPONENT_SAFE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstu
 _URL_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 
 _FENCE_CHARS = frozenset("`~")
+_BACKTICK_RUN_RE = re.compile("`+")
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,34 @@ class _NextOccurrence:
             return self._found
         self._found = self._text.find(self._needle, start)
         return self._found
+
+
+class _InlineCode:
+    """The end of the inline code span that opens at a backtick, for a scan
+    whose position never decreases: each backtick run is passed once, so a
+    note full of unclosed runs stays linear."""
+
+    __slots__ = ("_run_ends", "_starts_by_length", "_run")
+
+    def __init__(self, text: str) -> None:
+        self._run_ends: List[int] = []
+        self._starts_by_length: Dict[int, Deque[int]] = {}
+        self._run = 0
+        for run in _BACKTICK_RUN_RE.finditer(text):
+            self._run_ends.append(run.end())
+            self._starts_by_length.setdefault(run.end() - run.start(), deque()).append(run.start())
+
+    def end_from(self, i: int) -> Optional[int]:
+        """``i`` is a backtick; the rest of its run opens the span, and the
+        next whole run of that length closes it."""
+        while self._run_ends[self._run] <= i:
+            self._run += 1
+        opened = self._run_ends[self._run]
+        length = opened - i
+        closers = self._starts_by_length.get(length)
+        while closers and closers[0] < opened:
+            closers.popleft()
+        return closers[0] + length if closers else None
 
 
 @dataclass(frozen=True)
@@ -152,6 +182,7 @@ def _at_line_start(text: str, i: int) -> bool:
 def _live_mask(text: str) -> str:
     n = len(text)
     flags = ["Y"] * n
+    code = _InlineCode(text)
     i = 0
     while i < n:
         if _at_line_start(text, i):
@@ -163,9 +194,10 @@ def _live_mask(text: str) -> str:
                 i = closer
                 continue
         if text[i] == "`":
-            inline = _close_inline_code(text, i)
-            if inline is not None:
-                end = inline
+            # No line-start case: a fence was tried first, and three or more
+            # backticks at a line start always open one.
+            end = code.end_from(i)
+            if end is not None:
                 for k in range(i, end):
                     flags[k] = "N"
                 i = end
@@ -219,30 +251,6 @@ def _find_fence_close(text: str, start: int, ch: str, flen: int) -> int:
                     return n if rest >= n else rest + 1
         i += 1
     return n
-
-
-def _close_inline_code(text: str, i: int) -> Optional[int]:
-    n = len(text)
-    if i >= n or text[i] != "`":
-        return None
-    k = i
-    while k < n and text[k] == "`":
-        k += 1
-    run = k - i
-    # No line-start case: _live_mask opens a fence there first, and three or
-    # more backticks at a line start always open one.
-    j = k
-    while j < n:
-        if text[j] == "`":
-            m = j
-            while m < n and text[m] == "`":
-                m += 1
-            if m - j == run:
-                return m
-            j = m
-            continue
-        j += 1
-    return None
 
 
 def _span_live(live: str, start: int, end: int) -> bool:

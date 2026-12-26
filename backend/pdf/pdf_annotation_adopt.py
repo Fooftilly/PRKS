@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
+from backend.pdf.pdf_annotations import parse_digits
 
 # EmbedPDF PdfAnnotationSubtype numbers: TEXT = 1 (sticky note), LINK = 2.
 # Type 2 is a link unless it has EmbedPDF text-markup traits.
@@ -110,8 +111,8 @@ def _primary_type_number(item: dict) -> Optional[int]:
         return raw
     if isinstance(raw, float) and raw == int(raw):
         return int(raw)
-    if isinstance(raw, str) and raw.strip().isdigit():
-        return int(raw.strip())
+    if isinstance(raw, str):
+        return parse_digits(raw.strip(), "Annotation type is invalid.")
     return None
 
 

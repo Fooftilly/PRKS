@@ -117,6 +117,8 @@
         return a > b;
     }
     const SETTLE_POLL_MS = 100;
+    // A browser runs a timer with a longer delay at once.
+    const MAX_TIMER_MS = 2 ** 31 - 1;
     /**
      * @param {PrksSyncRuntimeDeps} deps
      * @returns {PrksSyncRuntime} */
@@ -220,21 +222,28 @@
         /** @param {number} ms */
         function schedule(ms) {
             clearTimeout(timer);
-            timer = setTimeout(wake, ms);
+            timer = setTimeout(wake, Math.min(ms, MAX_TIMER_MS));
         }
-        /* One startup pass over rows an interrupted process left behind.
-         * `syncing` resumes under its ORIGINAL op_id -- the server ledger
-         * decides whether that envelope already applied, so minting a
-         * replacement would be the one way to apply it twice. `acknowledged`
-         * means reconciliation had already committed before the crash, so the
-         * row is pure residue and is retired. */
-        async function recover() {
+        /* One startup pass over residue an interrupted process left behind:
+         * `acknowledged` means reconciliation had already committed before the
+         * crash, so the row is retired. */
+        async function retireResidue() {
             for (const op of await store.listOperations()) {
-                if (!supported(op)) continue;
-                if (op.status === 'syncing' && !owner) await store.updateOperationSyncState(op.op_id, { status: 'pending' });
-                else if (op.status === 'acknowledged') await retire(op.op_id);
+                if (supported(op) && op.status === 'acknowledged') await retire(op.op_id);
             }
             recovered = true;
+        }
+        /* The Web Lock is held for a whole send, so a `syncing` row seen while
+         * holding it belongs to a sender that is gone: a closed tab, or a
+         * crashed one. It resumes under its ORIGINAL op_id -- the server
+         * ledger decides whether that envelope already applied, so minting a
+         * replacement would be the one way to apply it twice. */
+        async function resumeOrphans() {
+            for (const op of await store.listOperations()) {
+                if (supported(op) && op.status === 'syncing') {
+                    await store.updateOperationSyncState(op.op_id, { status: 'pending' });
+                }
+            }
         }
         /* Without Web Locks a syncing row may be another tab's live send. It
          * is recovered only once its lease has lapsed. */
@@ -250,7 +259,7 @@
                 else freed = true;
             }
             clearTimeout(leaseTimer);
-            if (next !== Infinity) leaseTimer = setTimeout(leaseDue, next - now() + Math.random() * 500);
+            if (next !== Infinity) leaseTimer = setTimeout(leaseDue, Math.min(next - now() + Math.random() * 500, MAX_TIMER_MS));
             return freed;
         }
         // wake() drops a call while a drain runs, so a lease that lapses mid-send retries.
@@ -418,8 +427,9 @@
                 if (!bound) { hold('unbound'); return; }
             }
             await fenceEpoch();
-            if (!recovered) await recover();
+            if (!recovered) await retireResidue();
             if (owner) await recoverLapsedClaims();
+            else await resumeOrphans();
             await repairTerminalConflictDependents();
             while (deps.online()) {
                 const all = (await store.listOperations()).filter(supported);
@@ -430,7 +440,9 @@
                 if (!candidate) break;
                 const backoff = Math.min(60000, 1000 * 2 ** Math.min(candidate.attempt_count, 6));
                 const elapsed = now() - Date.parse(candidate.last_attempt_at || '1970-01-01');
-                if (candidate.attempt_count && elapsed < backoff) { schedule(backoff - elapsed + Math.random() * 500); break; }
+                // A stamp ahead of the clock measures nothing (the clock was
+                // set back). The row is due; its claim stamps it afresh.
+                if (candidate.attempt_count && elapsed >= 0 && elapsed < backoff) { schedule(backoff - elapsed + Math.random() * 500); break; }
                 // Checked before the claim, so a held row's attempt count
                 // stays where it was.
                 if (!await sessionAllowsSend()) break;

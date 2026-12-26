@@ -224,7 +224,7 @@ Name lookup (at most `outbound.RESOLVING` at once) and every connection
 attempt count against the same total deadline. No outbound HTTP request is retried: the person
 repeats the action. Every client closes its connection after one answer
 (`Connection: close`), also on failure, and gives its slot back. Each
-request sends at most `outbound.MAX_URL_BYTES` (2048) bytes of URL and only
+request sends at most `outbound.MAX_URL_BYTES` (2048) bytes of URL, counted after percent-encoding, and only
 fixed header fields (`Host`, `User-Agent`, `Accept`, `Accept-Encoding`,
 `Connection`), well under the 8 KiB request line that common servers
 accept. No request carries a cookie, a credential or a PRKS header.
@@ -312,7 +312,7 @@ updates this table.
 
 | Input | Who | Limit | Type check | Processing |
 | --- | --- | --- | --- | --- |
-| JSON request body | Anyone on public identity routes; any signed-in member elsewhere | 50 MiB, 30 s idle, 60 s grace plus minimum rate 256 KiB/s, one object, finite numbers, no lone surrogates | `Content-Type` JSON | `dispatch.read_json_body`, `TimedBody`, typed contracts |
+| JSON request body | Anyone on public identity routes; any signed-in member elsewhere | 50 MiB, 30 s idle, 60 s grace plus minimum rate 256 KiB/s, one object, finite numbers, no NUL or lone surrogates | `Content-Type` JSON | `dispatch.read_json_body`, `TimedBody`, typed contracts |
 | Request head | Anyone | 64 KiB, 100 headers, 15 s to arrive | h11 | `asgi.py` |
 | Search query (`GET /api/search`) | Reader | 500 characters, 100 tokens, 50 pieces per token split at punctuation, then 400 | | `split_query` in `backend/domain/search/queries.py` |
 | PDF upload (Processing, Work PDF) | Editor | 2 GiB, `Content-Length` required, idle 30 s, minimum rate 256 KiB/s | `application/pdf` and `%PDF-` | Stored as is; parsed later (below) |
