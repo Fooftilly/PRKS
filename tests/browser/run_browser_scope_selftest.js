@@ -1600,10 +1600,24 @@ async function testRemoval() {
     {
         const b = await browser();
         const open = await openDatabase(b.idb, 'prks-local-v2:' + KEY_A);
-        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b));
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { blockedWaitMs: 20 }));
         record('a database a connection keeps open is reported as kept',
             result.removed === false && result.kept.join() === 'prks-local-v2:' + KEY_A, JSON.stringify(result));
         open.close();
+    }
+    {
+        const b = await browser();
+        const open = await openDatabase(b.idb, 'prks-local-v2:' + KEY_A);
+        const deleteDatabase = b.idb.deleteDatabase;
+        b.idb.deleteDatabase = (name) => {
+            const req = deleteDatabase(name);
+            // The last transaction of a closed connection ends after the delete was blocked.
+            if (name === 'prks-local-v2:' + KEY_A) setTimeout(() => open.close(), 20);
+            return req;
+        };
+        const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b));
+        record('a database whose connection ends soon after the delete is removed',
+            result.removed === true && held(b, KEY_A).length === 0, JSON.stringify(result));
     }
     {
         const b = await browser();

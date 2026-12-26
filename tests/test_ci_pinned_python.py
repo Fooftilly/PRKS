@@ -1,6 +1,7 @@
 """Contract tests for the exact-pin CI installation helper."""
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,7 +24,7 @@ class CIPinsTests(unittest.TestCase):
         (self.root / "requirements-dev.txt").write_text(
             "playwright==1.63.0\nopenapi-core==0.23.1\nhypothesis==6.170.9\n"
             "markdown-it-py==4.2.0\nmdurl==0.1.2\nrequests==2.34.2\nmutmut==3.8.1\npytest==9.2.0\n"
-            "import-linter==2.17\ncoverage==7.14.0\n",
+            "import-linter==2.17\ncoverage==7.14.0\nuv==0.13.17\n",
             encoding="utf-8",
         )
 
@@ -84,20 +85,30 @@ class CIPinsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pins_for_profile(self.root, "runtime")
 
+    @patch.dict("os.environ", {"UV_DEFAULT_INDEX": "https://example.invalid/simple", "PRKS_KEPT": "1"})
     @patch("scripts.ci.install_pinned_python.subprocess.run")
-    def test_install_uses_argument_list_and_fixed_interpreter(self, run) -> None:
-        install(self.root, "unit")
-        cmd = run.call_args.args[0]
-        self.assertEqual(cmd[1:4], ["-m", "pip", "install"])
-        self.assertIn("--isolated", cmd)
-        self.assertIn("--only-binary=:all:", cmd)
-        self.assertIn("openapi-core==0.23.1", cmd)
-        self.assertIn("hypothesis==6.170.9", cmd)
-        self.assertIn("markdown-it-py==4.2.0", cmd)
-        self.assertIn("mdurl==0.1.2", cmd)
-        self.assertIn("requests==2.34.2", cmd)
-        self.assertEqual(run.call_args.kwargs["cwd"], self.root)
-        self.assertTrue(run.call_args.kwargs["check"])
+    def test_install_uses_argument_lists_and_the_running_interpreter(self, run) -> None:
+        install(self.root, "docs")
+        pip, uv = run.call_args_list
+        self.assertEqual(pip.args[0], [
+            sys.executable, "-m", "pip", "install", "--isolated", "--disable-pip-version-check",
+            "--only-binary=:all:", "--no-input", "uv==0.13.17"])
+        self.assertEqual(uv.args[0], [
+            sys.executable, "-m", "uv", "pip", "install", "--no-config", "--no-cache",
+            "--python", sys.executable, "--only-binary=:all:", "markdown-it-py==4.2.0", "mdurl==0.1.2"])
+        self.assertNotIn("UV_DEFAULT_INDEX", uv.kwargs["env"])
+        self.assertEqual(uv.kwargs["env"]["PRKS_KEPT"], "1")
+        for call in (pip, uv):
+            self.assertEqual(call.kwargs["cwd"], self.root)
+            self.assertTrue(call.kwargs["check"])
+
+    @patch("scripts.ci.install_pinned_python.subprocess.run")
+    def test_a_missing_installer_pin_installs_nothing(self, run) -> None:
+        dev = self.root / "requirements-dev.txt"
+        dev.write_text(dev.read_text().replace("uv==0.13.17\n", ""), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "missing required development pin: uv"):
+            install(self.root, "docs")
+        run.assert_not_called()
 
 
 if __name__ == "__main__":

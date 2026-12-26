@@ -301,6 +301,7 @@ class StrykerTargetTests(unittest.TestCase):
         self.assertIsNone(config["thresholds"]["break"])  # type: ignore[index]
         vitest = vitest_mutation_config(target)
         self.assertIn("import base from './vite.config'", vitest)
+        self.assertIn("projects: undefined", vitest)
         self.assertIn('include: ["src/sync/reconcile.test.ts", "src/sync/reconcile.order.test.ts", '
                       '"src/sync/reconcile.property.test.ts"]', vitest)
 
