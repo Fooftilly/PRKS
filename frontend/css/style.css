@@ -766,6 +766,29 @@ body {
     font-family: ui-monospace, monospace;
 }
 
+#prks-print-recovery-codes {
+    display: none;
+}
+
+@media print {
+    html:has(#prks-print-recovery-codes),
+    body:has(> #prks-print-recovery-codes) {
+        display: block;
+        height: auto;
+        overflow: visible;
+        background: Canvas;
+        color: CanvasText;
+        color-scheme: light;
+    }
+    body:has(> #prks-print-recovery-codes) > :not(#prks-print-recovery-codes) {
+        display: none !important;
+    }
+    #prks-print-recovery-codes {
+        display: grid;
+        gap: var(--space-md);
+    }
+}
+
 /* 07 Tabs / navigation */
 .prks-tabs,
 .tabs,
@@ -8952,7 +8975,12 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     z-index: var(--z-modal-backdrop);
 }
 
-.modal-backdrop:not(.hidden) {
+/* Nobody is signed in, so the page behind the dialog could only show errors. */
+#prks-sign-in-backdrop {
+    background: var(--surface-muted);
+}
+
+.modal-backdrop:not(.hidden, #prks-sign-in-backdrop) {
     animation: prksBackdropIn 0.2s ease-out;
 }
 

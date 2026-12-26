@@ -1054,7 +1054,10 @@ function closeModals() {
     const playlistModal = document.getElementById('playlist-modal');
     const playlistWasOpen = playlistModal && !playlistModal.classList.contains('hidden');
     document.getElementById('modal-backdrop').classList.add('hidden');
+    const settingsModal = document.getElementById('settings-modal');
+    const settingsWasOpen = settingsModal && !settingsModal.classList.contains('hidden');
     prksHideAllModalShells();
+    if (settingsWasOpen && typeof window.prksSettingsClosed === 'function') window.prksSettingsClosed();
     // A closed Folder or Group dialog drops its draft (#373). An opener that
     // prefills the form writes it after this, right before openModal.
     const dialogHost = prksReadModalHost();

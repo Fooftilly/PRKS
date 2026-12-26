@@ -7644,6 +7644,11 @@ export interface components {
         };
         RecoveryCodes: {
             /**
+             * Login
+             * @description The user's login, for the copy of the codes that the user saves.
+             */
+            login: string;
+            /**
              * Recovery Codes
              * @description The new codes, shown once; every earlier code no longer works.
              */

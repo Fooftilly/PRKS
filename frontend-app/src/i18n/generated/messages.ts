@@ -30,6 +30,16 @@ export interface MessageParams {
   'account.password.tooLong': never
   'account.password.tooShort': never
   'account.password.unchanged': never
+  'account.recoveryCodes.address': { address: string | number }
+  'account.recoveryCodes.copied': never
+  'account.recoveryCodes.copy': never
+  'account.recoveryCodes.copyFailed': never
+  'account.recoveryCodes.download': never
+  'account.recoveryCodes.login': { login: string | number }
+  'account.recoveryCodes.made': { time: string | number }
+  'account.recoveryCodes.print': never
+  'account.recoveryCodes.title': never
+  'account.recoveryCodes.warning': never
   'aliases.add': never
   'aliases.addShort': never
   'aliases.aliases': never
