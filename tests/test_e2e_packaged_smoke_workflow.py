@@ -11,7 +11,7 @@ import json
 import os
 import re
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -64,6 +64,13 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         self.assertEqual(plan("Dockerfile"), full)
         self.assertEqual(plan("Dockerfile", PRKS_E2E_CI_PUSH_SET="1", PRKS_E2E_CI_FORCE_FULL="1"), full)
         self.assertEqual(plan("frontend/js/app.js"), ("smoke", 0))
+        # A comparison that fails proves nothing about the change.
+        with mock.patch.object(run, "list_changed_paths", side_effect=run.ChangeDiscoveryError("no base")):
+            unknown = io.StringIO()
+            with mock.patch.dict(os.environ, {"PRKS_E2E_CI_PUSH_SET": "1", "PRKS_E2E_CI_FORCE_FULL": ""}):
+                with redirect_stdout(unknown), redirect_stderr(io.StringIO()):
+                    self.assertEqual(run.main(["--packaged-plan", "--base", "gone"]), 0)
+        self.assertEqual(json.loads(unknown.getvalue())["mode"], "full")
 
     def test_pull_requests_run_the_planned_packaged_jobs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -106,8 +113,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         # A failed frontend build holds smoke in every mode, manual smoke (no plan) included.
         self.assertIn("      !cancelled() && needs.frontend-build.result == 'success' &&\n", smoke)
         self.assertIn(
-            "(github.event_name == 'pull_request' && github.event.action != 'labeled' && "
-            "needs.packaged-plan.outputs.mode == 'smoke')",
+            "(github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke')",
             smoke,
         )
         # A manual smoke run skips the plan job; the smoke job must still run.
@@ -130,11 +136,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
             "format('-rerun-{0}', github.run_id) || '' }}",
             workflow,
         )
-        # The label's run skips the jobs of the push run, so it must not cancel that run.
-        self.assertIn(
-            "cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}",
-            workflow,
-        )
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
 
     def test_smoke_runs_on_smoke_plans_and_manual_modes_and_stages_real_distribution(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -169,16 +171,18 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         # present somewhere in the workflow. Both guard jobs run for PRs,
         # full, smoke and paired runs; only a review deferral or a failed
         # frontend build holds them.
-        held = "!cancelled() && needs.review-gate.outputs.defer != 'true' && github.event.action != 'labeled'"
+        # The label's run replaces the push run, so it must run them too.
+        held = "!cancelled() && needs.review-gate.outputs.defer != 'true'"
+        label = " && (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')"
         for guard, condition in (
-            ("docker-build-modes", held),
+            ("docker-build-modes", held + label),
+            # Another label skips the frontend build.
             ("worker-upgrade-rollback", held + " && needs.frontend-build.result == 'success'"),
         ):
             guard_body = job_source(workflow, guard)
-            self.assertEqual(
-                re.findall(r"(?m)^    if: (.*)$", guard_body),
-                ["${{ %s }}" % condition],
-            )
+            folded = re.search(r"(?m)^    if: >-$", guard_body)
+            found = job_condition(guard_body) if folded else re.findall(r"(?m)^    if: \$\{\{ (.*) \}\}$", guard_body)[0]
+            self.assertEqual(found, condition)
         # This must be the same packaged application, not a faster fake.
         for command in (
             "python -m scripts.build_classic_distribution --root . --output .tests/classic-distribution",

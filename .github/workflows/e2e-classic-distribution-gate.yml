@@ -6,7 +6,7 @@ name: E2E Classic Production Distribution Gate
 # when they change packaging and have the label full-e2e (see packaged-plan).
 on:
   pull_request:
-    # The label full-e2e adds the packaged shards. A run for any other label skips every job.
+    # The label full-e2e starts the plan again. A run for any other label skips every job.
     types: [opened, synchronize, reopened, labeled]
     paths:
       # Bundles and offline manifest derive from every shipped frontend asset.
@@ -66,8 +66,7 @@ concurrency:
   group: e2e-classic-distribution-${{ github.event.action == 'labeled' && github.event.label.name != 'full-e2e' && format('label-{0}-', github.run_id) || '' }}${{ github.event.pull_request.number || format('{0}-{1}', github.ref, inputs.packaged_mode) }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   # A new push supersedes a pull request run; a manual run (including the
   # nightly master CI dispatch) queues behind another instead of cancelling it.
-  # A label's run repeats none of the push run's jobs, so it waits for that run.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   review-gate:
@@ -131,7 +130,10 @@ jobs:
   docker-build-modes:
     name: Docker classic bundle and rollback build smoke
     needs: review-gate
-    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' && github.event.action != 'labeled' }}
+    if: >-
+      !cancelled() &&
+      needs.review-gate.outputs.defer != 'true' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -208,7 +210,7 @@ jobs:
   worker-upgrade-rollback:
     name: Classic bundle SW upgrade and rollback (real Chromium)
     needs: [review-gate, frontend-build]
-    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' && github.event.action != 'labeled' && needs.frontend-build.result == 'success' }}
+    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' && needs.frontend-build.result == 'success' }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).
@@ -334,10 +336,6 @@ jobs:
           print("mode=%s shards=%d: %s" % (mode, len(include), plan.get("reason", "")))
           PY
 
-      - name: Record a scope that skips expensive jobs
-        if: github.event.action == 'labeled' && steps.plan.outputs.mode == 'smoke'
-        run: echo "The push run of this commit runs the packaged smoke."
-
   packaged-frontend:
     name: Packaged classic bundles (${{ matrix.shard }}/${{ matrix.total }})
     # Only a full plan runs these shards (a smoke plan has no matrix, so the
@@ -460,7 +458,7 @@ jobs:
     needs: [packaged-plan, frontend-build]
     if: >-
       !cancelled() && needs.frontend-build.result == 'success' &&
-      ((github.event_name == 'pull_request' && github.event.action != 'labeled' && needs.packaged-plan.outputs.mode == 'smoke') ||
+      ((github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke') ||
       (github.event_name == 'workflow_dispatch' &&
       (inputs.packaged_mode == 'smoke' || inputs.packaged_mode == 'compare')))
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}

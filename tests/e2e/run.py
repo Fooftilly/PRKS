@@ -2327,14 +2327,14 @@ def _main(argv=None) -> int:
         # job. An unusable comparison fails closed to the full run. A push
         # without the label full-e2e runs the smoke job in place of a full run.
         force = (os.environ.get("PRKS_E2E_CI_FORCE_FULL") or "").strip() in ("1", "true", "yes", "on")
-        push = (os.environ.get("PRKS_E2E_CI_PUSH_SET") or "").strip() == "1" and not force
+        push = (os.environ.get("PRKS_E2E_CI_PUSH_SET") or "").strip() == "1"
         try:
             paths = [] if force else list_changed_paths(REPO, base=args.base, include_untracked=False)
         except ChangeDiscoveryError as exc:
             print("packaged-plan: change discovery failed, running the full set: %s" % exc, file=sys.stderr)
             paths, force = [], True
         plan = plan_packaged_e2e(paths, force_full=force)
-        if push and plan["mode"] == "full":
+        if push and not force and plan["mode"] == "full":
             plan = {"mode": "smoke", "reason": "the label full-e2e runs every packaged test: " + plan["reason"],
                     "matrix": {"include": []}}
         try:

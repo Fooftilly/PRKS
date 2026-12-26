@@ -1491,8 +1491,7 @@ class WorkflowWiringTests(unittest.TestCase):
         cancels = {
             "test-gate.yml": "true", "e2e-gate.yml": "${{ github.event_name != 'workflow_dispatch' }}",
             "static-analysis.yml": "true", "sonarcloud.yml": "true",
-            "e2e-classic-distribution-gate.yml": "${{ github.event_name == 'pull_request' && "
-                                                 "github.event.action != 'labeled' }}",
+            "e2e-classic-distribution-gate.yml": "${{ github.event_name == 'pull_request' }}",
             "deployment-validation.yml": "${{ github.event_name == 'pull_request' }}",
         }
         self.assertEqual(sorted(groups), sorted(report.CI_WORKFLOWS))
