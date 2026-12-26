@@ -7,6 +7,7 @@ type Edge = { type: string; source: string; target: string }
 interface Layout {
   arrange: (nodes: Node[], edges: Edge[], mode: string, force: (ids: string[], start: Map<string, Place>) => Map<string, Place>) =>
     { places: Map<string, Place>; loose: { ids: string[]; x: number; y: number; width: number; height: number } | null }
+  withMoved: (plan: ReturnType<Layout['arrange']>, moved: Map<string, Place>) => ReturnType<Layout['arrange']>
   mode: () => string
   setMode: (mode: string) => void
   moved: (mode: string) => Map<string, Place>
@@ -78,6 +79,30 @@ it('has no block when every record has a relationship, and only the block when n
   expect(tree(nodes('a', 'b'), [under('a', 'b')]).loose).toBeNull()
   expect(tree(nodes('a', 'b'), []).loose!.ids).toEqual(['a', 'b'])
   expect(tree([], [])).toEqual({ places: new Map(), loose: null })
+})
+
+describe('a record that a person put on the place of another', () => {
+  const apart = (places: Map<string, Place>) => {
+    const all = [...places.values()]
+    return all.every((a, i) => all.slice(i + 1).every((b) => Math.abs(a.x - b.x) >= 75 || Math.abs(a.y - b.y) >= 60))
+  }
+
+  it('keeps its place, and the new loose record stays inside the block', () => {
+    const corner = tree(nodes('a', 'b', 'c', 'd'), []).places.get('d')!
+    const { places, loose } = layout.withMoved(tree(nodes('a', 'b', 'c', 'd'), []), new Map([['a', corner]]))
+    expect(places.get('a')).toEqual(corner)
+    expect(apart(places)).toBe(true)
+    const d = places.get('d')!
+    expect(Math.abs(d.x - loose!.x) < loose!.width / 2 && Math.abs(d.y - loose!.y) < loose!.height / 2).toBe(true)
+  })
+
+  it('makes a connected record give way, and ignores a record that is gone', () => {
+    const plan = tree(nodes('a', 'b', 'c'), [under('b', 'a'), under('c', 'b')])
+    const moved = new Map([['a', plan.places.get('c')!], ['gone', plan.places.get('b')!]])
+    const { places } = layout.withMoved(plan, moved)
+    expect([places.get('a'), places.get('b'), places.size]).toEqual([plan.places.get('c'), plan.places.get('b'), 3])
+    expect(apart(places)).toBe(true)
+  })
 })
 
 describe('what a person moved', () => {

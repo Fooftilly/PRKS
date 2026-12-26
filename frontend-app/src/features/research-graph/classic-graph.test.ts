@@ -167,6 +167,14 @@ describe('the map', () => {
     expect(block().length).toBe(0)
   })
 
+  it('counts only the records of the block that the filters show', async () => {
+    const map = await openGraph({ ...snapshot, nodes: [...snapshot.nodes, { id: 'position:P9', type: 'position', label: 'Alone' }] })
+    const label = () => map.getElementById('graph-loose').data('label')
+    expect(label()).toBe('Without relationships · 2')
+    filter('works').click()
+    expect(label()).toBe('Without relationships · 1')
+  })
+
   it('writes the full name of the chosen record and the meaning of each of its relationships', async () => {
     const target = { source: 'argument:A1', target: 'position:P1' }
     const verdicts = ['supports', 'opposes', 'qualifies', 'holds']

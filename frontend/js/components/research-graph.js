@@ -298,9 +298,12 @@
         );
         cy.batch(function () {
             cy.nodes().forEach(function (n) {
-                const shown = n.id() === LOOSE_ID
-                    ? n.data('ids').some(function (id) { return keepNodes.has(id); })
-                    : keepNodes.has(n.id());
+                let shown = keepNodes.has(n.id());
+                if (n.id() === LOOSE_ID) {
+                    const count = n.data('ids').filter(function (id) { return keepNodes.has(id); }).length;
+                    n.data('label', T('graph.loose', { count: count }));
+                    shown = count > 0;
+                }
                 n.style('display', shown ? 'element' : 'none');
             });
             cy.edges().forEach(function (e) {
@@ -1428,12 +1431,10 @@
             arrangedProjects = !!filters.projects;
             const shown = visibleGraph(snapshot, Object.assign({}, DEFAULT_FILTERS,
                 { people: true, projects: arrangedProjects }));
-            const plan = root.prksResearchGraphLayout.arrange(shown.nodes, shown.edges, layoutMode, function (ids, start) {
+            const layout = root.prksResearchGraphLayout;
+            const plan = layout.withMoved(layout.arrange(shown.nodes, shown.edges, layoutMode, function (ids, start) {
                 return forcePart(cy, ids, start);
-            });
-            root.prksResearchGraphLayout.moved(layoutMode).forEach(function (place, id) {
-                if (plan.places.has(id)) plan.places.set(id, place);
-            });
+            }), layout.moved(layoutMode));
             cy.batch(function () {
                 cy.getElementById(LOOSE_ID).remove();
                 plan.places.forEach(function (place, id) {
@@ -1445,7 +1446,6 @@
                         data: {
                             id: LOOSE_ID,
                             ids: plan.loose.ids,
-                            label: T('graph.loose', { count: plan.loose.ids.length }),
                             width: plan.loose.width,
                             height: plan.loose.height,
                         },

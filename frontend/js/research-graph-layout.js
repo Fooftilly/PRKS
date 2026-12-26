@@ -200,6 +200,54 @@
         };
     }
 
+    function overlap(a, b) {
+        return Math.abs(a.x - b.x) < COLUMN / 2 && Math.abs(a.y - b.y) < 60;
+    }
+
+    /** The nearest place around `place`, in whole columns and rows, that no record takes. */
+    function freePlaceNear(place, taken) {
+        for (let ring = 1; ; ring++) {
+            for (let row = ring; row >= -ring; row--) {
+                for (let column = 0; column <= ring; column++) {
+                    if (Math.max(Math.abs(row), column) !== ring) continue;
+                    for (const side of column ? [1, -1] : [1]) {
+                        const next = { x: place.x + side * column * COLUMN, y: place.y + row * LOOSE_ROW };
+                        if (!taken.some(other => overlap(next, other))) return next;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Puts the records of `moved` (Map(id -> {x, y})) where a person left them. A record that the arrangement
+     * put on one of those places goes to a free one near it, and the block grows around its own records.
+     */
+    function withMoved(plan, moved) {
+        const places = new Map(plan.places);
+        const held = [];
+        moved.forEach((place, id) => {
+            if (!places.has(id)) return;
+            places.set(id, place);
+            held.push(place);
+        });
+        const loose = plan.loose && Object.assign({}, plan.loose);
+        const looseIds = new Set(loose ? loose.ids : []);
+        plan.places.forEach((place, id) => {
+            if (moved.has(id) || !held.some(other => overlap(place, other))) return;
+            places.delete(id);
+            const next = freePlaceNear(place, Array.from(places.values()));
+            places.set(id, next);
+            if (!looseIds.has(id)) return;
+            const left = Math.min(loose.x - loose.width / 2, next.x - COLUMN / 2);
+            const right = Math.max(loose.x + loose.width / 2, next.x + COLUMN / 2);
+            const top = Math.min(loose.y - loose.height / 2, next.y - LOOSE_PADDING);
+            const bottom = Math.max(loose.y + loose.height / 2, next.y + LOOSE_PADDING);
+            Object.assign(loose, { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top });
+        });
+        return { places, loose };
+    }
+
     /** Each account's removal generation when this page first knew the account (`prksScopeRemovalGeneration`). */
     const startGenerations = new Map();
 
@@ -261,6 +309,7 @@
 
     root.prksResearchGraphLayout = {
         arrange: arrange,
+        withMoved: withMoved,
         mode: function () {
             return read().mode;
         },
