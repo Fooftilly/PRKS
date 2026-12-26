@@ -80,7 +80,7 @@ TIERS = ("targeted", "feature", "smoke", "full", "dev", "agent", "last-failed", 
 FULL_GATE_TIMEOUT_S = 1200
 FULL_GATE_DEFAULT_JOBS = 4
 # Authoritative GitHub Actions full E2E matrix width.
-FULL_GATE_EXTERNAL_SHARDS = 8
+FULL_GATE_EXTERNAL_SHARDS = 20
 # Local --jobs inside each CI shard (source and packaged). A 4-vCPU hosted
 # runner is CPU-saturated from 3 workers; 4 failed timing-sensitive tests.
 FULL_GATE_SHARD_JOBS = 3
@@ -1534,7 +1534,7 @@ def ci_matrix_include(external_shards: int, local_jobs: int, only=None):
     ]
 
 
-MANUAL_CI_SHARD_COUNTS = ("6", "8")
+MANUAL_CI_SHARD_COUNTS = ("8", "12", "16", "20")
 MANUAL_CI_LOCAL_JOBS = ("1", "2", "3", "4")
 # Dispatch input value that keeps FULL_GATE_SHARD_JOBS.
 MANUAL_CI_POLICY_JOBS = "policy"
@@ -1567,7 +1567,7 @@ def apply_manual_full_ci_shards(
 ) -> dict:
     """Apply manual benchmark inputs to a forced complete CI plan.
 
-    ``requested`` is the external width (6 or 8), ``local_jobs`` the
+    ``requested`` is the external width (``MANUAL_CI_SHARD_COUNTS``), ``local_jobs`` the
     ``--jobs`` value inside each shard (1-4), and ``shard_subset`` the shards
     to run. A subset plan carries ``benchmark_shards``, and the aggregate gate
     refuses it, so a partial run can never pass as the gate.
@@ -1583,7 +1583,7 @@ def apply_manual_full_ci_shards(
     if not (requested or local_jobs or shard_subset):
         return dict(plan)
     if requested and requested not in MANUAL_CI_SHARD_COUNTS:
-        raise ValueError("manual E2E shard count must be 6 or 8")
+        raise ValueError("manual E2E shard count must be one of " + ", ".join(MANUAL_CI_SHARD_COUNTS))
     if local_jobs and local_jobs not in MANUAL_CI_LOCAL_JOBS:
         raise ValueError("manual E2E local jobs must be 1, 2, 3 or 4")
     if not force_full:
@@ -1752,7 +1752,7 @@ PACKAGED_FULL_PATHS = (
     "tools/research-graph/**",
     "tools/pdf-viewer/**",
 )
-PACKAGED_FULL_SHARDS = 8
+PACKAGED_FULL_SHARDS = FULL_GATE_EXTERNAL_SHARDS
 
 
 def plan_packaged_e2e(changed_paths, *, force_full: bool = False) -> dict:

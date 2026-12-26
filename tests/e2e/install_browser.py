@@ -19,6 +19,7 @@ INSTALL_HINT = "python tests/e2e/install_browser.py"
 _CHROMIUM_RELATIVE = (
     ("chrome-linux", "chrome"),
     ("chrome-linux64", "chrome"),
+    ("chrome-linux-arm64", "chrome"),
     ("chrome-win64", "chrome.exe"),
     ("chrome-win", "chrome.exe"),
     ("chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),

@@ -175,7 +175,7 @@ jobs:
           bash scripts/release/upgrade_check.sh "${expect[@]}" prks-ci-base:latest prks-ci-runtime-smoke:latest
 
   compose:
-    name: PostgreSQL Compose acceptance
+    name: PostgreSQL Compose acceptance (${{ matrix.part }})
     needs: [scope, review-gate]
     if: >-
       !cancelled() &&
@@ -184,21 +184,29 @@ jobs:
       needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [restarts, credentials]
     steps:
       - name: Checkout exact commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # First-run setup, restarts, an upgrade-style migrate, a stale database
-      # copy, a crashed start-generation bump and a recreated database volume.
+      # Both parts: first-run setup and an upgrade-style migrate. Then restarts,
+      # stale database copies, a crashed start-generation bump and a recreated
+      # database volume, or database TLS, password rotation and log forwarding.
       - name: Run the PostgreSQL Compose stack through its acceptance checks
         shell: bash
-        run: bash scripts/ci/test_postgres_compose.sh
+        env:
+          PART: ${{ matrix.part }}
+        run: bash scripts/ci/test_postgres_compose.sh "$PART"
 
       # The documented Caddy proxy (D4) in front of the image built above:
       # headers, plain-HTTP redirects, request framing, TLS and its log.
       - name: Check PRKS behind the documented Caddy proxy
+        if: matrix.part == 'restarts'
         shell: bash
         env:
           PRKS_COMPOSE_SKIP_BUILD: "1"

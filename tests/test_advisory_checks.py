@@ -39,7 +39,6 @@ ADVISORY: dict[str, dict[str, list[str]]] = {
         "Measure the synthetic tiers", "Compare two commits on this runner"]},
     "pg-stat-profile.yml": {"synthetic-pg-profile": [
         "Refuse caller-selected PostgreSQL before startup", "Profile synthetic PostgreSQL facade operations"]},
-    "e2e-selection-accuracy.yml": {"preview": ["Compare the shadow selections with the gate results (dry run)"]},
     "mutation-testing.yml": {
         "mutation": ["Run mutants (or planted defects) against the target's tests"],
         "report-preview": ["Every target handed over a result"]},
@@ -47,10 +46,6 @@ ADVISORY: dict[str, dict[str, list[str]]] = {
         "Build a disposable local PRKS runtime image", "Record exact built image identity",
         "Export SPDX SBOM from built image", "Scan the exported SBOM with Grype (advisory vulnerabilities)",
         "Validate and summarize runtime vulnerability signals"]},
-    "visual-regression-pilot.yml": {"visual": [
-        "Build the frontend from the lockfiles", "Capture and compare five synthetic app surfaces"]},
-    "e2e-selection-shadow.yml": {"shadow": [
-        "Compute the gate plan", "Compare the coverage-map selection with the gate plan"]},
     "static-analysis.yml": {
         "knip": ["Unused files, exports and dependencies"],
         "import-linter": ["Check the import-layer contracts in .importlinter",

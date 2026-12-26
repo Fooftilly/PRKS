@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -270,7 +271,14 @@ class WorkflowTests(unittest.TestCase):
                     "!cancelled() && needs.scope.result == 'success' && "
                     "needs.scope.outputs.run == 'true' && needs.review-gate.outputs.defer != 'true'",
                 )
-        self.assertIn("bash scripts/ci/test_postgres_compose.sh", self.text)
+
+    def test_the_compose_job_runs_every_part_of_the_acceptance_script(self):
+        script = (ROOT / "scripts/ci/test_postgres_compose.sh").read_text(encoding="utf-8")
+        listed = re.search(r"(?m)^  all \| (.+)\) ;;$", script)
+        assert listed
+        job = self.jobs["compose"]
+        self.assertEqual(job["strategy"], {"fail-fast": False, "matrix": {"part": listed[1].split(" | ")}})
+        self.assertIn('bash scripts/ci/test_postgres_compose.sh "$PART"', [s.get("run") for s in job["steps"]])
 
     def test_a_python_series_change_upgrades_a_library_from_the_base_image(self):
         step = next(s for s in self.jobs["runtime"]["steps"] if s["name"].startswith("Upgrade a Library"))

@@ -15,12 +15,14 @@ on:
         type: boolean
         default: false
       shard_count:
-        description: "Manual full-suite shard width; normal PR/master gates use eight"
+        description: "Manual full-suite shard width; normal PR/master gates use 20"
         type: choice
         options:
-          - "6"
           - "8"
-        default: "8"
+          - "12"
+          - "16"
+          - "20"
+        default: "20"
       local_jobs:
         description: "Manual benchmark: local workers per shard (--jobs); policy = FULL_GATE_SHARD_JOBS"
         type: choice
@@ -114,7 +116,7 @@ jobs:
     permissions:
       contents: read
     name: E2E plan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       run: ${{ steps.plan.outputs.run }}
@@ -129,18 +131,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-
-      - name: Install plan-time dependencies
-        # Playwright is importable for E2E discovery when mode=affected sizes shards.
-        # Chromium itself is not downloaded here.
-        run: python scripts/ci/install_pinned_python.py plan
 
       - name: Resolve comparison base
         id: base
@@ -261,15 +257,12 @@ jobs:
     permissions:
       contents: read
     name: Frontend build
-    # Only a plan that runs browser tests builds. The browser jobs restore this
-    # build by its input digest and check it, so it is built once per set of inputs.
-    needs: [review-gate, e2e-plan]
-    if: >-
-      !cancelled() &&
-      needs.review-gate.outputs.defer != 'true' &&
-      needs.e2e-plan.result == 'success' &&
-      needs.e2e-plan.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    # The browser jobs restore this build by its input digest and check it, so
+    # it is built once per set of inputs. It runs beside the plan: a restored
+    # build costs less than the time every browser job would wait for it.
+    needs: review-gate
+    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -285,75 +278,20 @@ jobs:
       - name: Build the frontend
         uses: ./.github/actions/frontend-build
 
-  test-gate-wait:
-    # One runner waits, so that a head whose Test Gate fails, or that a newer
-    # push replaces first, starts no shard. Only a failed Test Gate test
-    # step holds the shards; any doubt runs them. A re-run does not wait.
-    name: Wait for Test Gate
-    needs: [review-gate, e2e-plan]
-    if: >-
-      !cancelled() &&
-      github.event_name == 'pull_request' && github.run_attempt == '1' &&
-      needs.review-gate.outputs.defer != 'true' &&
-      needs.e2e-plan.result == 'success' &&
-      needs.e2e-plan.outputs.run == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      hold: ${{ steps.wait.outputs.hold }}
-    steps:
-      # A pull request must not change how its own tests are held.
-      - name: Checkout the base commit's policy
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          sparse-checkout: |
-            scripts/ci/test_gate_wait.py
-            scripts/ci/github_api.py
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - name: Wait for this head's Test Gate run (any doubt runs the tests)
-        id: wait
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
-        shell: bash
-        run: |
-          if [[ -f scripts/ci/test_gate_wait.py ]]; then
-            python3 -I scripts/ci/test_gate_wait.py --head "$HEAD_SHA" --pr "$PR_NUMBER" \
-              --head-repo="$HEAD_REPO" --head-branch="$HEAD_BRANCH" \
-              || echo "::warning title=Wait for Test Gate::The wait failed, so the browser tests run."
-          else
-            echo "The base commit has no wait script, so the browser tests run."
-          fi
-
-      - name: Defer expensive tests
-        if: steps.wait.outputs.hold == 'true'
-        run: |
-          echo "::error title=Browser tests held::A Test Gate test failed for this commit. Push a fix, or re-run the failed jobs of Test Gate and then of this run."
-          exit 1
-
   e2e:
     permissions:
       contents: read
     name: E2E (${{ matrix.shard }}/${{ matrix.total }})
-    needs: [e2e-plan, review-gate, frontend-build, test-gate-wait]
+    needs: [e2e-plan, review-gate, frontend-build]
     if: >-
       !cancelled() &&
       needs.e2e-plan.result == 'success' &&
       needs.e2e-plan.outputs.run == 'true' &&
       needs.frontend-build.result == 'success' &&
-      needs.test-gate-wait.outputs.hold != 'true' &&
       needs.review-gate.outputs.defer != 'true'
-    runs-on: ubuntu-latest
+    # Pull requests run on Arm, whose slowest hosted CPU is faster than the
+    # slowest x64 one. Master CI runs the same tests on x64.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     # Every E2E server runs PRKS_AUTH=loopback-owner on its own disposable
     # database of this PostgreSQL 18 server (tests/e2e/postgres_identity.py).
     env:
@@ -370,8 +308,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up PostgreSQL
+      - name: Start PostgreSQL
         uses: ./.github/actions/postgres
+        with:
+          wait: "false"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -392,10 +332,10 @@ jobs:
         with:
           path: .playwright-browsers
           key: >-
-            playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt',
+            playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-dev.txt',
             'tests/e2e/install_browser.py') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install runtime and E2E dependencies
         # Keep runtime pins in sync with requirements.txt. Playwright comes from
@@ -406,6 +346,9 @@ jobs:
       - name: Ensure Chromium in repo cache
         # install_browser.py reuses .playwright-browsers when the pin matches.
         run: python tests/e2e/install_browser.py
+
+      - name: Wait for PostgreSQL
+        uses: ./.github/actions/postgres/ready
 
       - name: Start runner resource sampler (manual benchmark only)
         if: github.event_name == 'workflow_dispatch' && inputs.resource_metrics
@@ -519,6 +462,7 @@ jobs:
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
+        timeout-minutes: 1
         uses: Mergifyio/gha-mergify-ci@941f81d3bcd2bf96af13d787e54af463c44d1311 # v42
         with:
           action: junit-process
@@ -567,17 +511,16 @@ jobs:
     permissions:
       contents: read
     name: E2E pointer capture
-    # Parallel with the matrix: both have the same needs, and neither needs the other.
-    needs: [e2e-plan, review-gate, frontend-build, test-gate-wait]
+    # Parallel with the matrix: both depend on e2e-plan and the frontend build, not on each other.
+    needs: [e2e-plan, review-gate, frontend-build]
     if: >-
       !cancelled()
       && needs.e2e-plan.result == 'success'
       && needs.e2e-plan.outputs.run == 'true'
       && needs.e2e-plan.outputs.pointer_capture == 'true'
       && needs.frontend-build.result == 'success'
-      && needs.test-gate-wait.outputs.hold != 'true'
       && needs.review-gate.outputs.defer != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -599,10 +542,10 @@ jobs:
         with:
           path: .playwright-browsers
           key: >-
-            playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt',
+            playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-dev.txt',
             'tests/e2e/install_browser.py') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Playwright
         run: python scripts/ci/install_pinned_python.py plan
@@ -639,24 +582,18 @@ jobs:
     permissions:
       contents: read
     name: Full E2E gate
-    needs: [e2e-plan, review-gate, test-gate-wait, e2e, e2e-pointer]
+    needs: [e2e-plan, review-gate, e2e, e2e-pointer]
     # Skip when this workflow run was cancelled (concurrency cancel-in-progress
     # on a superseding push). otherwise always() still runs the aggregator with
     # needs.*.result == cancelled and falsely fails the required-check-shaped gate.
     if: always() && !cancelled()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Defer expensive tests
         if: needs.review-gate.outputs.defer == 'true'
         run: |
           echo "::error title=Tests deferred::Unresolved review threads hold these tests. They run after the last thread is resolved, or when you re-run the failed jobs."
-          exit 1
-
-      - name: Defer expensive tests
-        if: needs.test-gate-wait.outputs.hold == 'true'
-        run: |
-          echo "::error title=Browser tests held::A Test Gate test failed for this commit, so no browser test ran."
           exit 1
 
       - name: Checkout repository

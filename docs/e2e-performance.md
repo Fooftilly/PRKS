@@ -53,7 +53,7 @@ Profiled runs never write timing or last-failed history (`policy.benchmark_modes
 - `PRKS_E2E_CHROMIUM_RECYCLE_EVERY` relaunches Chromium lazily after N contexts in heavy service-worker modules (default 1 for Offline Work metadata, `0` off). Contexts stay per-test either way.
 - `PRKS_E2E_REDUCED_MOTION=1` opts into `prefers-reduced-motion` for motion experiments; it stays off for the gate because it changes layout that scroll-restore assertions depend on.
 
-## Coverage map (shadow mode)
+## Coverage map
 
 `.github/workflows/e2e-coverage-map.yml` (weekly and manual) runs the full suite with `PRKS_E2E_COVERAGE_MAP_DIR` set. `tests/e2e/coverage_map.py` then records, per test, the Python lines its server ran (coverage.py) the `frontend/js/**` lines its pages ran (Chromium precise coverage; a line counts when its innermost function ran), and the `frontend-app/src/**` lines behind the parts of the Vue bundle and of the classic scripts built from `frontend-app/src` (such as `frontend/js/editor-recovery.js`) that ran. For the last, the job builds the frontend, then hidden source maps of the bundle and scripts, and refuses a map unless its rebuilt file is byte-identical to the built one. `PRKS_CLASSIC_SOURCE_MAP_DIR` makes `build-classic-script.mjs` write a script and its map there instead of to `frontend/js`. Each shard uploads `e2e-coverage-map-N.json.gz`.
 
@@ -67,12 +67,6 @@ Profiled runs never write timing or last-failed history (`policy.benchmark_modes
 - every other file keeps the planner's rule, and one that would run the full suite keeps the whole selection full;
 - smoke is always added.
 
-On every pull request, `.github/workflows/e2e-selection-shadow.yml` (advisory, not required) runs `scripts/ci/e2e_selection_shadow.py`: it takes the newest complete map recorded on master and writes both what the map would run and what the gate plan runs to the job summary, and to the `e2e-selection-shadow` artifact (kept 90 days) for later comparison with the gate's failures.
-
-Daily, `.github/workflows/e2e-selection-accuracy.yml` (advisory) runs `scripts/ci/e2e_selection_accuracy.py`: for each pull request head of the last 7 days (gate failure logs keep 7 days), it compares the gate's failed tests with that head's shadow selection. The standing issue **E2E selection accuracy** (label `e2e-selection-report`) keeps one summary comment, edited in place, of the tests the gate planned against the tests the map would have selected (planned counts, not timings). New comments list each gate failure the map would not have run, once, so each miss can be checked as a real regression or a flake. When GitHub refuses an artifact download (for example, the account's artifact egress is over its limit), that head's row says so, the summary counts it, and the next daily run tries it again. A miss that a later run finds for the same gate run gets its own new comment.
-
-A gate run that review-aware CI or a failed Test Gate held back ran no tests. The report counts it on its own line and does not compare it.
-
 What limits the selection (measured in December 2026 on 99 pull request heads against a map of the same week): 41% of the executed `frontend/js` lines, 51% of the executed Python lines and 23% of the executed Vue and TypeScript lines run in at least 95% of the tests. They run when the server imports its modules (route tables, definitions) or when the shell mounts (components that every page mounts). A pull request that changes such a line selects nearly every test: of the 33 heads with a subset selection, 27 selected 931 of 949 tests and the other 6 selected 669. A newer map does not change this. A narrower selection would need the recorder to tell load-time lines from the lines a test's own actions run, and a rule for a changed load-time line.
 
 The gate does not read the map. It is evidence for deciding whether it should. Not measured: vendored scripts, CSS and HTML, service and web workers, and app-side reloads no test call started.
@@ -81,13 +75,34 @@ The gate does not read the map. It is evidence for deciding whether it should. N
 
 `.github/workflows/e2e-classic-distribution-gate.yml` (not required) re-runs browser tests on the bundled production frontend. Its `packaged-plan` job (`tests/e2e/run.py --packaged-plan`, rules in `plan_packaged_e2e` in `tests/e2e/policy.py`) picks the set:
 
-- a pull request that changes a `PACKAGED_FULL_PATHS` file (packaging scripts, `Dockerfile`, `frontend/sw.source.js`, the shell page, the manifest, the frontend build recipe (`scripts/build_frontend.py`, `scripts/dependency_gate.py`, `frontend-app/scripts/**`, `vite.config.*`, `tsconfig*.json`, `frontend-app/package.json` and `package-lock.json`, because a runtime package can also be a build tool's dependency), the npm vendor islands under `tools/`, the gate itself, `tests/e2e/run.py` or `tests/e2e/policy.py`) runs every test on 8 shards. Git holds no build outputs, so no output diff decides the plan;
+- a pull request that changes a `PACKAGED_FULL_PATHS` file (packaging scripts, `Dockerfile`, `frontend/sw.source.js`, the shell page, the manifest, the frontend build recipe (`scripts/build_frontend.py`, `scripts/dependency_gate.py`, `frontend-app/scripts/**`, `vite.config.*`, `tsconfig*.json`, `frontend-app/package.json` and `package-lock.json`, because a runtime package can also be a build tool's dependency), the npm vendor islands under `tools/`, the gate itself, `tests/e2e/run.py` or `tests/e2e/policy.py`) runs every test on `PACKAGED_FULL_SHARDS` shards. Git holds no build outputs, so no output diff decides the plan;
 - any other pull request that matches the gate's `paths` filter runs only the `packaged-smoke` job (the 9 curated smoke tests plus 5 packaged PDF, offline and Graph boundaries). The required Full E2E gate already runs every test on the source tree, and an audit of three weeks of runs (November 2026) found no packaged-only failure outside the Docker build, which still runs on every such pull request with the service worker upgrade/rollback job;
 - manual `full` and `compare` runs, including the nightly master CI (`master-ci.yml`, which dispatches `full`), run every test, so the rest of the suite still runs on the packaged frontend once per night after merges. Manual `smoke` runs only the smoke job; manual `compare` runs both.
 
+## Shards and runners
+
+A pull request MUST get its full result in about four minutes. The browser suite sets that time, so both E2E gates split it into `FULL_GATE_EXTERNAL_SHARDS` shards (`tests/e2e/policy.py`, currently 20).
+
+- **Width.** Setup costs each shard about 30 s, so a wider matrix spends more runner time. GitHub runs a limited number of an account's jobs at one time; the rest wait. A width that fills that limit makes the gate slower.
+- **Order.** The shards wait for the plan and the frontend build only. They do not wait for the Test Gate: its result comes at about the same time as theirs.
+- **Setup.** PostgreSQL starts in the background (`wait: "false"` of `.github/actions/postgres`) while the job installs its packages. `.github/actions/postgres/ready` then waits for it and shows its log.
+- **Architecture.** Pull requests run the browser, unit, PostgreSQL and Vitest jobs on `ubuntu-24.04-arm`. Master CI runs the same jobs on x64 every night.
+
+Measured in December 2026 on one commit, the test step of one of 8 shards at 3 workers:
+
+| Runner CPU | Test step |
+| --- | ---: |
+| Arm Neoverse V3 | 186-206 s |
+| Intel Xeon 6975P | 289 s |
+| Arm Neoverse N2 | 294-332 s |
+| AMD EPYC 9V45 | 317 s |
+| AMD EPYC 7763 | 390 s |
+
+A gate waits for its slowest shard. The slowest Arm CPU is faster than the slowest x64 CPU.
+
 ## Local workers per CI shard
 
-Each of the 8 shards of both E2E gates runs `FULL_GATE_SHARD_JOBS` local workers (`tests/e2e/policy.py`, currently 3). The planner writes it into each matrix row as `jobs`.
+Each shard of both E2E gates runs `FULL_GATE_SHARD_JOBS` local workers (`tests/e2e/policy.py`, currently 3). The planner writes it into each matrix row as `jobs`. On Arm Neoverse N2, 4 workers gave no material gain (283-327 s against 294-332 s).
 
 Measured in December 2026 on one commit, with the full suite (936 tests) on 8 shards of `ubuntu-latest`:
 
@@ -106,7 +121,7 @@ What the runner gives and what limits it:
 - Memory is not a limit: the peak is below 4.5 GB at 4 workers. Disk I/O and PostgreSQL are not limits: at most 24 connections of 100, no lock waits and no deadlocks.
 - Fixed job cost is about 40 s (containers, checkout, Python, packages, Chromium cache). Workers inside one shard finish within 15 s of each other.
 
-A shard job takes 4.0-5.5 min on a fast CPU and 6.0-6.5 min on a slow one. A shorter slowest shard on every CPU needs less CPU per test, not more workers.
+With 8 shards, a shard job took 4.0-5.5 min on a fast x64 CPU and 6.0-6.5 min on a slow one.
 
 To measure again, run **PRKS Full E2E Gate** manually:
 

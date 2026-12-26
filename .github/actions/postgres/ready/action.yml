@@ -1,0 +1,9 @@
+name: Wait for PostgreSQL
+description: >-
+  Waits for the server that .github/actions/postgres started with wait: "false",
+  prints its log, and fails when the start failed.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/ready.sh"

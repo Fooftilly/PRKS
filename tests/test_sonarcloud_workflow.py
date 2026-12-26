@@ -78,11 +78,11 @@ class SonarCloudWorkflowTests(unittest.TestCase):
         self.assertIn('run: python3 scripts/ci/sonar_coverage_source.py --sha "$SHA"', scan)
         self.assertIn("SHA: ${{ github.sha }}", scan)
         self.assertIn("run-id: ${{ steps.source.outputs.run_id }}", scan)
-        self.assertIn("for part in unit pg-1 pg-2 pg-3 pg-4; do", scan)
+        self.assertIn("for part in unit pg-1 pg-2 pg-3 pg-4 pg-5; do", scan)
         gate = (ROOT / ".github/workflows/test-gate.yml").read_text(encoding="utf-8")
         self.assertIn("name: sonar-coverage-unit\n", gate)
         self.assertIn("name: sonar-coverage-pg-${{ matrix.shard }}\n", gate)
-        self.assertIn("shard: [1, 2, 3, 4]", gate)
+        self.assertIn("shard: [1, 2, 3, 4, 5]", gate)
 
     def test_report_paths_match_the_files_the_scan_job_writes(self):
         props = SONAR_PROPERTIES.read_text(encoding="utf-8")

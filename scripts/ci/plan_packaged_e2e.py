@@ -93,7 +93,7 @@ def _result(
         "features": list(features),
         "test_ids": list(test_ids),
         "test_count": len(test_ids),
-        "full_shards_if_executed": 8,
+        "full_shards_if_executed": policy.PACKAGED_FULL_SHARDS,
         "required_independent_guards": [
             "docker-build-modes",
             "worker-upgrade-rollback",
@@ -153,7 +153,7 @@ def plan_packaged_e2e(
     """Stage an inactive packaged E2E proposal, defaulting to full coverage.
 
     Unknown/unsafe changes and missing test discovery
-    cannot reduce the eight-shard packaged gate.
+    cannot reduce the full packaged gate.
     """
     if force_full:
         return _result("release, master, manual override or operator requires full")

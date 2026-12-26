@@ -28,6 +28,6 @@ Use `--set readme`, `--set extra`, or `--set all` to select a capture group. Onl
 
 `manifest.json` records viewport/theme metadata, logical screenshot scenarios, capture revisions, and (after regeneration) lossless PNG optimizer metadata (`png_optimize`: Pillow version + lossless mode). The initial seed lists every expected screenshot file without a capture revision. After a full capture it also stores a directory-wide `source_commit`; each screenshot entry may carry its own `source_commit` so partial regenerations do not bless older images.
 
-`scripts/check_screenshot_freshness.py` compares those revisions with the current tree and warns when any expected or on-disk screenshot lacks a capture revision. It emits a warning when frontend or other screenshot-affecting sources changed after a captured revision. The check is intentionally advisory: rendering differences are not treated as brittle pixel-golden tests.
+`scripts/check_screenshot_freshness.py` compares those revisions with the current tree and warns when any expected or on-disk screenshot lacks a capture revision. It emits a warning when frontend or other screenshot-affecting sources changed after a captured revision. CI does not run it.
 
 The existing screenshots predate revision tracking; regenerate with `python scripts/update_demo_screenshots.py` to establish per-file revisions.
