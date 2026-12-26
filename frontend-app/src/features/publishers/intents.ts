@@ -99,8 +99,9 @@ export function browserPublishersIntents(
     // Once a write was sent, a failure cannot prove the server did not commit
     // it (a malformed or lost reply looks the same), so every attempt marks
     // Publishers stale. A failed refetch keeps the list on screen and shows on
-    // the page; it does not change this write's outcome.
-    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.publishers.all() })
+    // the page. The refetch is not awaited: it does not change this write's
+    // outcome, and must not delay it.
+    void queryClient.invalidateQueries({ queryKey: prksQueryKeys.publishers.all() })
     return ownsPublishers(owner, generation) ? outcome : quiet()
   }
 

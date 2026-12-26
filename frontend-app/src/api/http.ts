@@ -235,18 +235,32 @@ export async function prksApiRequest(
         headers,
       })
   } catch (error) {
-    if (isAbortError(error)) throw error
-    const transport = error instanceof TypeError ? error : new TypeError('PRKS API request failed.')
-    if (!isManagedPdfPath(apiPath)) reportableTransportFailures.add(transport)
-    throw transport
+    throw transportFailure(error, !isManagedPdfPath(apiPath))
   }
-  if (!isManagedPdfPath(apiPath)) callReachabilityHook('prksOfflineNoteRequestSuccess', issuedAtGeneration)
   noteLibraryEpoch(response)
-  return readAnswer(response, init.readError)
+  const text = await readBody(response, !isManagedPdfPath(apiPath))
+  // Headers alone are not an answer: the connection can still drop.
+  if (!isManagedPdfPath(apiPath)) callReachabilityHook('prksOfflineNoteRequestSuccess', issuedAtGeneration)
+  return readAnswer(response, text, init.readError)
 }
 
-async function readAnswer(response: Response, readError?: (payload: unknown) => unknown): Promise<unknown> {
-  const text = await response.text()
+/** What to throw when no complete answer came: an abort as it is, anything else a TypeError. */
+function transportFailure(error: unknown, reportable: boolean): unknown {
+  if (isAbortError(error)) return error
+  const transport = error instanceof TypeError ? error : new TypeError('PRKS API request failed.')
+  if (reportable) reportableTransportFailures.add(transport)
+  return transport
+}
+
+async function readBody(response: Response, reportable: boolean): Promise<string> {
+  try {
+    return await response.text()
+  } catch (error) {
+    throw transportFailure(error, reportable)
+  }
+}
+
+function readAnswer(response: Response, text: string, readError?: (payload: unknown) => unknown): unknown {
   let payload: unknown = null
   if (text) {
     try {
@@ -301,5 +315,5 @@ export async function prksCoordinatedMutation(
       ...(init.requestKey ? { [PRKS_REQUEST_KEY_HEADER]: init.requestKey } : {}),
     },
   })
-  return readAnswer(response, init.readError)
+  return readAnswer(response, await readBody(response, true), init.readError)
 }

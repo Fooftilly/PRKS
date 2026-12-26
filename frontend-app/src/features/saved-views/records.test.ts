@@ -119,8 +119,33 @@ describe('Saved View records', () => {
     const unsubscribe = observer.subscribe(() => {})
     await vi.waitFor(() => expect(observer.getCurrentResult().data).toHaveLength(1))
     await expect(savedViewRecords(client).create({ name: 'New', search: { ...SEARCH } }, 'K1')).rejects.toBeDefined()
+    await vi.waitFor(() =>
+      expect(observer.getCurrentResult().data?.map((row) => row.id)).toEqual(['SV-0', 'SV-1']))
     expect(requests).toEqual(['GET /api/saved-views', 'POST /api/saved-views', 'GET /api/saved-views'])
-    expect(observer.getCurrentResult().data?.map((row) => row.id)).toEqual(['SV-0', 'SV-1'])
+    unsubscribe()
+  })
+
+  it('answers and tells its listeners when the write does, while the list read after it still waits', async () => {
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit = {}) => {
+      const method = init.method ?? 'GET'
+      requests.push(method)
+      if (method !== 'GET') return Promise.resolve(new Response(JSON.stringify({ status: 'deleted' }), { status: 200 }))
+      return requests.length === 1 ? Promise.resolve(new Response('[]', { status: 200 })) : new Promise(() => {})
+    }))
+    const client = createPrksQueryClient()
+    const observer = new QueryObserver(client, {
+      queryKey: prksQueryKeys.savedViews.list(),
+      queryFn: ({ signal }) => listSavedViews(signal),
+    })
+    const unsubscribe = observer.subscribe(() => {})
+    await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual([]))
+    const told = vi.fn()
+    const stop = savedViewRecords(client).onWrite(told)
+    await savedViewRecords(client).remove('SV-1')
+    expect(told).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(requests).toEqual(['GET', 'DELETE', 'GET']))
+    stop()
     unsubscribe()
   })
 
