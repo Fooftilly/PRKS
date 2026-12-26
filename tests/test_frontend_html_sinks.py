@@ -50,7 +50,7 @@ HTML_OPTION_USES: dict[str, tuple[str, ...]] = {
     "frontend/js/components/works.js": (
         "const extra = opts.extraHtml",
         "? '<div class=\"prks-research-picker__actions-start\">' + opts.extraHtml + '</div>'",
-        "messageHtml: prksNotesHelpHtml,",
+        "messageHtml: prksNotesHelpHtml(),",
     ),
     "frontend-app/src/modal/ModalHost.vue": (
         "messageHtml: string",
@@ -122,6 +122,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
         ('btn.innerHTML = btn.dataset.copyBibtexOriginal;', RESTORE),
+        ('if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
         ('const easyMDE = new EasyMDE({', SANITIZED),
         ('previewRender: (plainText) => {', SANITIZED),
         ('btn.innerHTML =', ESCAPED),

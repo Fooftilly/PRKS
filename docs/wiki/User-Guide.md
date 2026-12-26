@@ -170,7 +170,7 @@ In **Settings > Export**, tap a field name to include it in or omit it from copi
 
 ## Command palette reference
 
-Press Ctrl+K (Cmd+K on macOS), or choose **Search or jump**.
+Press Ctrl+K (Cmd+K on macOS), or choose **Search or jump**. The shortcut also works while you type in a text field or in Research Notes.
 
 Use it to:
 

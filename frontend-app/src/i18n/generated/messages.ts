@@ -3347,6 +3347,7 @@ export interface MessageParams {
   'work.meta.year': never
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
+  'work.notes.ambiguousLink': { count: string | number }
   'work.notes.argument': never
   'work.notes.closeFind': never
   'work.notes.collapse': never
@@ -3365,6 +3366,28 @@ export interface MessageParams {
   'work.notes.findPosition': { count: string | number; index: string | number }
   'work.notes.goToMatch': never
   'work.notes.headings': never
+  'work.notes.help.annotation': { markup: string | number }
+  'work.notes.help.annotationLabel': { markup: string | number }
+  'work.notes.help.argument': { markup: string | number }
+  'work.notes.help.argumentUnknown': never
+  'work.notes.help.arguments': never
+  'work.notes.help.autocomplete': never
+  'work.notes.help.clickAnnotation': never
+  'work.notes.help.clickRecord': never
+  'work.notes.help.concept': { markup: string | number }
+  'work.notes.help.conceptType': { markup: string | number }
+  'work.notes.help.concepts': never
+  'work.notes.help.openLastName': { markup: string | number }
+  'work.notes.help.openPerson': { markup: string | number }
+  'work.notes.help.openWork': { markup: string | number }
+  'work.notes.help.openWorkLabel': { markup: string | number }
+  'work.notes.help.pdf': never
+  'work.notes.help.peopleLinks': never
+  'work.notes.help.preview': never
+  'work.notes.help.typeAnnotation': { markup: string | number }
+  'work.notes.help.typeConcept': { markup: string | number }
+  'work.notes.help.typeName': { markup: string | number }
+  'work.notes.help.workLinks': never
   'work.notes.helpFallback': never
   'work.notes.helpTitle': never
   'work.notes.helpTooltip': never
@@ -3372,6 +3395,7 @@ export interface MessageParams {
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
   'work.notes.nextMatch': never
+  'work.notes.personHint': { name: string | number }
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never
