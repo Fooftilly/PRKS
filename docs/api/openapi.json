@@ -1552,6 +1552,65 @@
         ]
       }
     },
+    "/api/annotations/{annotation_id}": {
+      "parameters": [
+        {
+          "name": "annotation_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getAnnotationLocations",
+        "summary": "The Works and pages of an annotation id",
+        "tags": [
+          "annotations"
+        ],
+        "description": "A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.",
+        "responses": {
+          "200": {
+            "description": "Where the annotation is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationLocations"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No Work shows an annotation with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/argument-verdicts": {
       "get": {
         "operationId": "listArgumentVerdicts",
@@ -18531,6 +18590,49 @@
         "required": [
           "work_id",
           "annotations_json"
+        ],
+        "type": "object"
+      },
+      "AnnotationLocation": {
+        "additionalProperties": false,
+        "properties": {
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "page_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page, from 0; null when it is not known.",
+            "title": "Page Index"
+          }
+        },
+        "required": [
+          "work_id",
+          "page_index"
+        ],
+        "type": "object"
+      },
+      "AnnotationLocations": {
+        "additionalProperties": false,
+        "description": "``GET /api/annotations/{id}``: where the annotations with one id are.",
+        "properties": {
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/AnnotationLocation"
+            },
+            "title": "Locations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "locations"
         ],
         "type": "object"
       },

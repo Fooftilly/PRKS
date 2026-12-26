@@ -253,6 +253,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/annotations/{annotation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The Works and pages of an annotation id
+         * @description A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.
+         */
+        get: operations["getAnnotationLocations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/argument-verdicts": {
         parameters: {
             query?: never;
@@ -3113,6 +3135,20 @@ export interface components {
             annotations_json: string;
             /** Work Id */
             work_id: string;
+        };
+        AnnotationLocation: {
+            /**
+             * Page Index
+             * @description The page, from 0; null when it is not known.
+             */
+            page_index: number | null;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description ``GET /api/annotations/{id}``: where the annotations with one id are. */
+        AnnotationLocations: {
+            /** Locations */
+            locations: components["schemas"]["AnnotationLocation"][];
         };
         AnnotationRevision: {
             /** Annotation Id */
@@ -9405,6 +9441,8 @@ export type AddPasskeyRequest = components['schemas']['AddPasskeyRequest'];
 export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
 export type AnnotationList = components['schemas']['AnnotationList'];
+export type AnnotationLocation = components['schemas']['AnnotationLocation'];
+export type AnnotationLocations = components['schemas']['AnnotationLocations'];
 export type AnnotationRevision = components['schemas']['AnnotationRevision'];
 export type AnnotationsReplaced = components['schemas']['AnnotationsReplaced'];
 export type AnnotationsReplaceRequest = components['schemas']['AnnotationsReplaceRequest'];
@@ -10849,6 +10887,40 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+        };
+    };
+    getAnnotationLocations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the annotation is. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationLocations"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No Work shows an annotation with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     listArgumentVerdicts: {

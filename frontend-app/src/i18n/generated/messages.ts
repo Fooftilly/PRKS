@@ -3332,6 +3332,10 @@ export interface MessageParams {
   'work.annotations.find': never
   'work.annotations.heading': never
   'work.annotations.keepServer': never
+  'work.annotations.linkMissing': never
+  'work.annotations.linkMissingTitle': never
+  'work.annotations.linkUnavailable': never
+  'work.annotations.linkUnavailableTitle': never
   'work.annotations.pdfIncomplete': { count: number }
   'work.annotations.pdfScanDetected': never
   'work.annotations.pdfScanIncomplete': never
