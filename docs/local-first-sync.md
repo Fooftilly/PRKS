@@ -454,7 +454,7 @@ JSON keys and UTC timestamps.
 The dispatcher refuses a body it cannot take before any envelope exists, with
 400 and `code: "invalid_request"`. Its `error` says whether a retry can help:
 
-- `invalid_json`: PRKS read the body and cannot store it (a lone surrogate).
+- `invalid_json`: PRKS read the body and cannot store it (NUL or a lone surrogate).
   The answer is final. The coordinator settles the operation as
   `INVALID_ENVELOPE` and the queue goes on.
 - Any other reason, such as `request_read_failed`: the operation stays pending

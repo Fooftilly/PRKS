@@ -26,6 +26,7 @@ import copy
 import dataclasses
 import json
 import math
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -187,7 +188,8 @@ class SyncEnvelopePropertyTests(unittest.TestCase):
     def test_every_seed_slot_takes_every_wrong_shape(self) -> None:
         """Deterministic sweep: each value in each seed, swapped for each awkward JSON shape."""
         shapes: tuple[Any, ...] = ([], [[]], {}, None, True, 1.5, float("nan"), float("inf"),
-                                   -1, 2**70, "", " ", "\x00", "\ud800")
+                                   -1, 2**70, "", " ", "\x00", "\ud800",
+                                   "0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00")
         for seed in SEEDS:
             for index in range(len(_slots(seed))):
                 for shape in shapes:
@@ -196,6 +198,16 @@ class SyncEnvelopePropertyTests(unittest.TestCase):
                     container[key] = shape
                     with self.subTest(operation=seed["operation"], key=key, shape=repr(shape)):
                         self.check(envelope)
+
+    def test_a_value_nested_past_the_recursion_limit_is_judged_not_raised(self) -> None:
+        """The JSON decoder accepts deeper nesting than Python recurses."""
+        deep: Any = []
+        for _ in range(sys.getrecursionlimit() * 2):
+            deep = [deep]
+        for seed in SEEDS:
+            envelope = {**seed, "payload": {**seed["payload"], "deep": deep}}
+            with self.subTest(operation=seed["operation"]):
+                self.assertEqual(protocol.validate_operation(envelope), (400, {"code": "INVALID_ENVELOPE"}))
 
     def test_a_validator_error_that_is_not_a_refusal_code_is_a_malformed_envelope(self) -> None:
         """A library's ValueError never reaches the wire as the code (it once said "utf-8")."""

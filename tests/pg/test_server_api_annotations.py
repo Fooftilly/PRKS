@@ -56,6 +56,10 @@ class AnnotationHttpTestCase(ServerApiTestCase):
         self.assertEqual(payload.get("work_id"), work_id)
         return json.loads(payload["annotations_json"])
 
+    def materialize(self, work_id: str) -> None:
+        tip = self.materialization(work_id)["canonical_annotation_set_revision"]
+        self.ok(self.post_pdf(work_id, "materialized", materialized_annotation_set_revision=tip))
+
     def post_pdf(self, work_id: str, text: str, **query: Any):
         suffix = "?" + urlencode(query) if query else ""
         return self.send("POST", f"/api/works/{work_id}/pdf{suffix}", pdf_bytes(text))
@@ -193,6 +197,37 @@ class LegacyReplaceTests(AnnotationHttpTestCase):
             "annotations_json": "[]", "canonical_annotation_set_revision": float(tip)})
         self.assertEqual(response.status, 200)
         self.assertEqual(self.annotations(work_id), [])
+
+    def test_digits_int_cannot_read_are_malformed_on_both_routes(self) -> None:
+        """A superscript or an over-long digit run is a 400 that stores nothing, never a 500."""
+        work_id = self.pdf_work("Ann Digits")
+        self.save(work_id, [row("kept", "kept")])
+        self.materialize(work_id)
+        for bad in ({"pageIndex": "\u00b2"}, {"pageIndex": "9" * 5000}, {"pageIndex": "\u0663"},
+                    {"type": "\u00b2"}, {"type": "9" * 5000}, {"type": "-\u00b2"}):
+            item = {**row("bad", "x"), "type": 9, "segmentRects": [{"x": 1}], **bad}
+            with self.subTest(bad={key: value[:4] for key, value in bad.items()}):
+                saved = self.post_annotations(work_id, {"annotations_json": json.dumps([item])})
+                self.assertEqual(self.refused(saved, 400).get("code"), "malformed_annotation_payload")
+                adopted = self.send("POST", f"/api/works/{work_id}/annotations/adopt",
+                                    {"viewer_annotations": [item]})
+                self.assertEqual(self.refused(adopted, 400).get("code"), "malformed_annotation_payload")
+                self.assertEqual([kept["id"] for kept in self.annotations(work_id)], ["kept"])
+        self.save(work_id, [{**row("kept", "kept"), "type": "9", "pageIndex": "3"}])
+        self.assertEqual([(item["type"], item["pageIndex"]) for item in self.annotations(work_id)], [(9, 3)])
+
+    def test_a_stored_type_that_input_refuses_can_still_be_read_and_corrected(self) -> None:
+        """The type of a stored row is only compared, never judged as input."""
+        work_id = self.pdf_work("Ann Stored Type")
+        for stored, read in (("\u0669", 9), ("0" * 20 + "9", 9), ("9" * 20, int("9" * 20)),
+                             ("\u00b2", "\u00b2"), ("9" * 5000, "9" * 5000)):
+            with self.subTest(stored=stored[:4], length=len(stored)):
+                self.save(work_id, [row("a", "first")])
+                self.sql("UPDATE prks.annotations SET type = %s", (stored,))
+                self.assertEqual([item["type"] for item in self.annotations(work_id)], [read])
+                self.save(work_id, [row("a", "corrected")])
+                (item,) = self.annotations(work_id)
+                self.assertEqual((item["type"], item["contents"]), (row("a", "x")["type"], "corrected"))
 
     def test_a_refused_save_changes_nothing_and_save_confirm_is_gone(self) -> None:
         """A save's own 200 confirms it (#1331): there is no save-confirm route."""

@@ -101,7 +101,7 @@ def normalize_timestamp(value: object) -> str:
         if timestamp.tzinfo is None:
             raise ValueError()
         return timestamp.astimezone(timezone.utc).isoformat()
-    except ValueError:
+    except (ValueError, OverflowError):  # an offset can move year 1 or 9999 out of range
         raise ValueError("INVALID_ENVELOPE") from None
 
 
