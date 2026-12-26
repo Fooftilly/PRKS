@@ -1261,7 +1261,7 @@ class OfflineFoundationTests(unittest.TestCase):
         page.locator("#prks-modal-confirm-title").wait_for()
         self.assertEqual(page.locator("#prks-modal-confirm-title").inner_text(), "Offline")
         self.assertIn(
-            "Bulk organize requires a connection to PRKS.",
+            "You are offline. No files were changed.",
             page.locator("#prks-modal-confirm-desc").inner_text(),
         )
         self.assertTrue(page.locator("#prks-modal-confirm-cancel.hidden").count() >= 1)

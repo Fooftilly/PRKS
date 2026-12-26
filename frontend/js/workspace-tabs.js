@@ -3071,6 +3071,8 @@
         // and let that component's own handler give the feedback.
         if (navEl.getAttribute && navEl.getAttribute('aria-disabled') === 'true') return;
         if (nestedInteractive(e.target, navEl)) return;
+        // This listener runs before the one of bulk selection.
+        if (root.prksWorkSelectionTakesClick?.(e)) return;
         let hash = '';
         if (navEl.hasAttribute('data-prks-route')) {
             hash = navEl.getAttribute('data-prks-route') || '';

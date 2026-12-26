@@ -163,8 +163,10 @@ export interface MessageParams {
   'bulk.load.tagsFailed': never
   'bulk.markStatus': { files: string | number; status: string | number }
   'bulk.moveToFolder': never
+  'bulk.noAnswer': never
   'bulk.noFolder': never
   'bulk.noTagMatches': never
+  'bulk.offline': never
   'bulk.removeTags': never
   'bulk.review': { files: string | number }
   'bulk.select': never

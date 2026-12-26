@@ -950,9 +950,9 @@ async function removeTagFromFolder(folderId, tagId) {
 }
 
 async function bulkUpdateWorks(payload) {
-    if (typeof prksOfflineGuardMutation === 'function' &&
-        prksOfflineGuardMutation('Bulk organize requires a connection to PRKS.')) {
-        const err = new Error('Requires a connection to PRKS.');
+    const offline = window.prksI18n.t('bulk.offline');
+    if (typeof prksOfflineGuardMutation === 'function' && prksOfflineGuardMutation(offline)) {
+        const err = new Error(offline);
         err.prksOfflineRefused = true;
         throw err;
     }
@@ -960,12 +960,14 @@ async function bulkUpdateWorks(payload) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload || {}),
+    }).catch(() => {
+        throw new Error(window.prksI18n.t('bulk.noAnswer'));
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        const err = new Error(
-            (data && data.error) || 'Could not update the selected files.'
-        );
+        // A refusal says what is wrong with the choice. A server fault says nothing to the user.
+        const refusal = res.status < 500 && data && data.error;
+        const err = new Error(refusal || window.prksI18n.t('bulk.updateFailed'));
         err.httpStatus = res.status;
         throw err;
     }
