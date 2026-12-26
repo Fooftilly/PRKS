@@ -367,13 +367,13 @@ onBeforeUnmount(() => {
 /* Both graph views use the same row of controls in a narrow pane. */
 .graph-links__search { flex: 1 1 12rem; min-width: 0; }
 .graph-links__search :deep(input) { width: 100%; min-width: 0; }
-.research-graph__edge { flex: none; width: 36px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; }
-.research-graph__edge-head { fill: currentColor; stroke: none; }
-.research-graph__edge--supports, .research-graph__edge--holds { color: var(--status-completed-border); }
-.research-graph__edge--opposes { color: var(--status-paused-border); }
-.research-graph__edge--qualifies { color: var(--status-progress-border); }
-.research-graph__edge--source { color: var(--accent); }
-.research-graph__edge--project { color: var(--text-primary); }
+.research-graph__edge { flex: none; width: 36px; height: 12px; fill: none; stroke: var(--edge, currentColor); stroke-width: 2; }
+.research-graph__edge-head { fill: var(--edge, currentColor); stroke: none; }
+.research-graph__edge--supports, .research-graph__edge--holds { --edge: var(--status-completed-border); }
+.research-graph__edge--opposes { --edge: var(--status-paused-border); }
+.research-graph__edge--qualifies { --edge: var(--status-progress-border); }
+.research-graph__edge--source { --edge: var(--accent); }
+.research-graph__edge--project { --edge: var(--text-primary); }
 .graph-filter-count { color: var(--accent-text); font-weight: var(--weight-semibold); }
 .research-graph__filters-panel { container: graph-filters / inline-size; }
 .research-graph__aux-panel { flex: none; max-height: 44dvh; overflow-y: auto; }
