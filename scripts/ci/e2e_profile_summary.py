@@ -94,7 +94,7 @@ def _validated_profile(payload: object) -> tuple[int, float, dict[str, float], d
 
 def render_summary(payload: object, *, shard: str) -> str:
     match = _SHARD.fullmatch(shard)
-    if not match or int(match[1]) > int(match[2]) or int(match[2]) > 12:
+    if not match or int(match[1]) > int(match[2]) or int(match[2]) > 20:
         raise ValueError("profile shard label invalid")
     tests, wall, phases, nav = _validated_profile(payload)
     names = [name for name in _PRIORITY if name in phases]

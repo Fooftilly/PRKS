@@ -14,6 +14,7 @@ import yaml
 
 from scripts.ci import master_ci
 from tests.e2e import policy
+from tests.e2e.sharding import parse_shard
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,6 +120,11 @@ class FrontendCISelectionTests(unittest.TestCase):
                 plan = self._plan([changed])
                 self.assertEqual(plan["mode"], "skip")
                 self.assertFalse(plan["run"])
+
+    def test_the_runner_accepts_every_width_that_ci_can_plan(self):
+        for total in {policy.FULL_GATE_EXTERNAL_SHARDS, *map(int, policy.MANUAL_CI_SHARD_COUNTS)}:
+            with self.subTest(total=total):
+                self.assertEqual(parse_shard(f"{total}/{total}"), (total - 1, total))
 
     def test_a_manual_width_emits_exactly_its_rows(self):
         # The CLI plan is the exact JSON consumed by the GitHub workflow.

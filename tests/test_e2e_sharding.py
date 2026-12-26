@@ -24,6 +24,7 @@ from tests.e2e.sharding import (
     AGENT_MEMORY_PER_JOB_BYTES,
     BASELINE_TIMINGS_PATH,
     DEFAULT_TEST_SECONDS,
+    MAX_EXTERNAL_SHARDS,
     MAX_JOBS,
     agent_default_jobs,
     aggregate_external_shard_results,
@@ -466,7 +467,7 @@ class ExternalShardPartitionerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_shard(bad)
         with self.assertRaises(ValueError):
-            parse_shard("1/%d" % (MAX_JOBS + 1))
+            parse_shard("1/%d" % (MAX_EXTERNAL_SHARDS + 1))
 
     def test_external_shards_cover_every_test_exactly_once(self):
         ids = ["tests.e2e.test_app.C.test_%02d" % i for i in range(37)]
