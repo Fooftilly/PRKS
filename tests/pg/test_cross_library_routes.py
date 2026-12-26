@@ -408,6 +408,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "DELETE /api/person-groups/{group_id}/members/{person_id}": Case(
         path={"group_id": "@group", "person_id": "@person"},
         setup=_link("POST", "/api/person-groups/@group/members", {"person_id": "@person"})),
+    "PATCH /api/publishers/{publisher_id}": Case(path={"publisher_id": "@publisher"}, body={"name": "Xlib renamed"}),
     "DELETE /api/publishers/{publisher_id}": Case(path={"publisher_id": "@publisher"}),
     "POST /api/publishers/{publisher_id}/aliases": Case(path={"publisher_id": "@publisher"},
                                                         body={"alias": "Xlib new alias"}),
@@ -736,6 +737,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     },
     "PATCH /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found.")},
     "PATCH /api/positions/{position_id}": {"path.position_id": (404, "not_found")},
+    "PATCH /api/publishers/{publisher_id}": {"path.publisher_id": (404, "publisher not found")},
     "PATCH /api/processing-items/{item_id}": {
         "body.roles[].person_id": (409, "PERSON_NOT_FOUND"),
         "body.tags[].id": (409, "TAG_NOT_FOUND"),
