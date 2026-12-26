@@ -136,6 +136,24 @@ class WakeupTests(WorkerTestCase):
         wait_until(lambda: worker.stats.snapshot()["succeeded"] == 1, "the success to be counted")
         self.assertEqual(worker.stats.snapshot()["released"], 1)
 
+    def test_a_notification_before_the_refused_job_is_due_does_not_send_it_back_to_the_poll(self) -> None:
+        ran, refused = threading.Event(), threading.Event()
+
+        def handler(_run: JobRun) -> None:
+            if not refused.is_set():
+                refused.set()
+                raise AccessRefused(Refusal.MAINTENANCE)
+            ran.set()
+
+        self.registry.register("test.instance", handler)
+        worker = self.start_worker(poll=timedelta(hours=1))
+        self.assertTrue(worker.idle.wait(WAIT))
+        self.enqueue_instance()
+        wait_until(lambda: worker.stats.snapshot()["released"] == 1 and worker.idle.is_set(),
+                   "the worker to wait for the refused job")
+        self.run_sql("SELECT pg_notify('prks_jobs', '')")
+        self.assertTrue(ran.wait(WAIT))
+
     def test_jobs_run_one_after_another_and_are_counted(self) -> None:
         def fail(_run: JobRun) -> None:
             raise ValueError("boom")

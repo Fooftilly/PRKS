@@ -238,7 +238,8 @@ class Worker:
         # either begins before the stop (and gets the grace period) or never.
         # Never taken in a signal handler (see SignalStop).
         self._begin_lock = threading.Lock()
-        self._gave_back = False  # a Library in maintenance refused a job since the last wait
+        # Monotonic time by which every job that a maintenance refusal gave back is due.
+        self._given_back_due = 0.0
         self._last_prune: Optional[float] = None
         self._last_tick: Optional[float] = None
         self.started = threading.Event()  # the start check passed; the worker claims
@@ -283,9 +284,8 @@ class Worker:
                 self._idle_tick()
                 self.idle.set()
                 # No NOTIFY announces a job that becomes claimable again.
-                wait = min(poll, MAINTENANCE_DELAY.total_seconds()) if self._gave_back else poll
-                self._gave_back = False
-                self._wake.wait(wait)
+                due_in = self._given_back_due - time.monotonic()
+                self._wake.wait(min(poll, due_in) if due_in > 0 else poll)
                 self.idle.clear()
         finally:
             listener.close()
@@ -363,7 +363,8 @@ class Worker:
                     backoff=self.settings.backoff, on_start=begin,
                 )
                 self.stats.add(_COUNTER[outcome])
-                self._gave_back = self._gave_back or outcome is Outcome.RELEASED
+                if outcome is Outcome.RELEASED:
+                    self._given_back_due = time.monotonic() + MAINTENANCE_DELAY.total_seconds()
             except DatabaseError as exc:  # the outcome could not be recorded; the lease expires
                 self._error("record", exc, job)
             finally:
