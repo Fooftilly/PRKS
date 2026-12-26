@@ -643,7 +643,7 @@ def _read_result(scratch: str, limit: int) -> Optional[dict[str, Any]]:
     try:
         with os.fdopen(fd, encoding="utf-8") as handle:
             result = json.loads(handle.read(limit + 1))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return result if isinstance(result, dict) else None
 

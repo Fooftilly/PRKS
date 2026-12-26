@@ -78,6 +78,20 @@ class BoundedExtractionTests(unittest.TestCase):
         with _child("ok", {"error": "FileDataError"}):
             self.assertEqual(self.reason(), "FileDataError")
 
+    def test_a_malformed_result_is_a_crash_of_that_document(self) -> None:
+        good = {"text": "words", "empty": False, "truncated": False}
+        for changed in ({"text": None}, {"text": ["words"]}, {"text": "\ud800"}, {"text": "a\x00b"},
+                        {"text": "longer than the bound"}, {"empty": "no"}, {"truncated": 0},
+                        {"error": {"a": 1}}, {"error": "two\nlines"}):
+            with self.subTest(changed=changed), _child("ok", good | changed):
+                self.assertEqual(self.reason(max_chars=10), "extractor_crashed")
+        with _child("ok", {}):
+            self.assertEqual(self.reason(), "extractor_crashed")
+
+    def test_annotation_names_that_are_not_strings_are_unknown(self) -> None:
+        with _child("ok", {"names": ["a", ["b"]]}):
+            self.assertIsNone(pdf_text.annotation_names_bounded(self.pdf, 30))
+
     def test_a_comparison_answers_false_when_the_host_cannot_confine(self) -> None:
         with _child("unconfined"):
             self.assertFalse(same_pages_bounded(self.pdf, self.pdf, 30))

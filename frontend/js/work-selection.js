@@ -918,8 +918,7 @@
     ];
 
     function renderCiteBody() {
-        const api = root.prksCitations;
-        const style = api && typeof api.libraryStyleLabel === 'function' ? api.libraryStyleLabel() : '';
+        const style = citeStyleText();
         return (
             '<div class="prks-bulk-cite-actions">' +
             CITE_ACTIONS.map(function (pair) {
@@ -927,8 +926,14 @@
                     pair[0] + '">' + esc(T(pair[1])) + '</button>';
             }).join('') +
             '</div>' +
-            (style ? '<p class="meta-row">' + esc(T('bulk.cite.style', { style: style })) + '</p>' : '')
+            (style ? '<p class="meta-row" data-bulk-cite-style>' + esc(style) + '</p>' : '')
         );
+    }
+
+    function citeStyleText() {
+        const api = root.prksCitations;
+        const style = api && typeof api.libraryStyleLabel === 'function' ? api.libraryStyleLabel() : '';
+        return style ? T('bulk.cite.style', { style: style }) : '';
     }
 
     function citeDoneText(kind, result) {
@@ -959,7 +964,12 @@
         if (typeof root.prksSetButtonBusy === 'function') root.prksSetButtonBusy(button, true, { busyLabel: T('common.status.working') });
         try {
             const result = await api.exportSelection(selectedIds(), kind);
-            if (state.sheetKind === 'cite') parts.confirm.textContent = citeDoneText(kind, result);
+            if (state.sheetKind === 'cite') {
+                parts.confirm.textContent = citeDoneText(kind, result);
+                // The export may have found that the shown style is gone.
+                const shown = parts.body && parts.body.querySelector('[data-bulk-cite-style]');
+                if (shown) shown.textContent = citeStyleText();
+            }
         } catch (e) {
             if (state.sheetKind === 'cite') {
                 setSheetError(e && e.name === 'CitationExportError' && e.message

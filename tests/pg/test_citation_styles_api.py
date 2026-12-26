@@ -8,6 +8,7 @@ deleted one reads as the Library default.
 
 from __future__ import annotations
 
+import re
 import uuid
 from pathlib import Path
 
@@ -110,6 +111,27 @@ class CitationStyleRouteTests(ServerApiTestCase):
         # Another style is stored byte for byte.
         plain = style("Plain")
         self.assertEqual(self.ok(self.get(f"/api/citation-styles/{self.imported(plain)['id']}"))["csl"], plain)
+
+    def test_a_style_nested_too_deep_is_refused_and_one_at_the_limit_is_stored(self) -> None:
+        def nested(depth: int, text: str) -> str:
+            groups = depth - len(("style", "citation", "layout", "text"))
+            return style(text, body="<citation><layout>" + "<group>" * groups + '<text variable="title"/>'
+                         + "</group>" * groups + "</layout></citation>")
+
+        def prefixed(csl: str) -> str:
+            return re.sub(r"<(/?)(?=[a-z])", r"<\1cs:", csl).replace("xmlns=", "xmlns:cs=")
+
+        limit = custom_citation_styles.MAX_DEPTH
+        for depth in (limit + 1, 2000):
+            for csl in (nested(depth, "Plain"), nested(depth, "It&apos;s"), prefixed(nested(depth, "Prefixed"))):
+                with self.subTest(depth=depth, start=csl[:90]):
+                    self.assertEqual(
+                        self.refused(self.send("POST", "/api/citation-styles", {"csl": csl}), 400)["error"],
+                        f"The style nests its elements more than {limit} levels deep.")
+        for csl in (nested(limit, "Plain"), nested(limit, "It&apos;s"), prefixed(nested(limit, "Prefixed"))):
+            self.imported(csl)
+        self.assertEqual([s["title"] for s in self.ok(self.get("/api/citation-styles"))["styles"]],
+                         ["It's", "Plain", "Prefixed"])
 
     def test_a_style_that_outgrows_the_cap_when_stored_for_citeproc_is_refused(self) -> None:
         grows = style("Grows", body="<citation><layout><text value=\"it&apos;s\"/>" + "<group/>" * 200

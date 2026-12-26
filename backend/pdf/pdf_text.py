@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
@@ -32,6 +33,7 @@ EXTRACT_TIMEOUT_SECONDS = 300
 # Above the largest result a valid child writes: json escapes one character
 # to at most 12 bytes, and extraction keeps at most 2M characters.
 _MAX_RESULT_BYTES = 32 * 1024 * 1024
+_REASON_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 MAX_ANNOTATION_NAMES_BYTES = 16 * 1024 * 1024
 MAX_ANNOTATION_NAME_CHARS = 200  # keep equal to annotations.rules.MAX_ANNOTATION_ID_CHARS
 
@@ -120,8 +122,8 @@ def extract_pdf_bounded(
     Raises :class:`PDFTextExtractorUnavailable` when the child cannot import
     PyMuPDF (:class:`PDFTextExtractorBusy` when no child could start in time)
     and :class:`PDFTextExtractionError` for an unreadable PDF, a
-    timeout (``extraction_timeout``) or a child that ends without a result
-    (``extractor_crashed``).
+    timeout (``extraction_timeout``) or a child that ends without a usable
+    result (``extractor_crashed``).
     """
     path = os.path.abspath(pdf_path)
     outcome, result = _run_child(["extract", path, str(int(max_chars))], [path], timeout)
@@ -134,10 +136,26 @@ def extract_pdf_bounded(
     if result.get("unavailable"):
         raise PDFTextExtractorUnavailable()
     if "error" in result:
-        raise PDFTextExtractionError(str(result["error"]))
-    return PDFTextExtraction(
-        text=str(result["text"]), empty=bool(result["empty"]), truncated=bool(result["truncated"])
-    )
+        reason = result["error"]
+        known = isinstance(reason, str) and _REASON_RE.fullmatch(reason)
+        raise PDFTextExtractionError(reason if known else "extractor_crashed")
+    found = _extraction(result, int(max_chars))
+    if found is None:
+        raise PDFTextExtractionError("extractor_crashed")
+    return found
+
+
+def _extraction(result: Dict[str, Any], max_chars: int) -> Optional[PDFTextExtraction]:
+    """The child's extraction, or None when it is not one the database can store."""
+    text, empty, truncated = (result.get(name) for name in ("text", "empty", "truncated"))
+    if not isinstance(text, str) or type(empty) is not bool or type(truncated) is not bool \
+            or len(text) > max_chars or "\x00" in text:
+        return None
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return PDFTextExtraction(text=text, empty=empty, truncated=truncated)
 
 
 def same_pages_bounded(first_path: str, second_path: str, timeout: float) -> bool:
@@ -165,9 +183,9 @@ def annotation_names_bounded(pdf_path: str, timeout: float) -> Optional[frozense
     if outcome == "unconfined" or result.get("unavailable"):
         raise PDFTextExtractorUnavailable()
     names = result.get("names")
-    if outcome != "ok" or not isinstance(names, list):
+    if outcome != "ok" or not isinstance(names, list) or not all(isinstance(name, str) for name in names):
         return None
-    return frozenset(str(name) for name in names)
+    return frozenset(names)
 
 
 def _annotation_names(pdf_path: str) -> List[str]:

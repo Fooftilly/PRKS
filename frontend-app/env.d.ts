@@ -122,6 +122,7 @@ interface PrksClassicGlobals {
   prksReadStoredTheme?: () => string
   prksCommitTheme?: (theme: string) => void
   prksLoadAppSettings?: () => Promise<unknown>
+  prksRefreshCitationStyle?: () => Promise<void>
   prksPatchAppSettings?: (partial: {
     annotation_author?: string
     bibtex_export_fields?: Record<string, boolean>
