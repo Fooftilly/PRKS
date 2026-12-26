@@ -300,6 +300,8 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(actions.evaluate("el => el.offsetHeight <= 48"))
         self.assertTrue(actions.get_by_role("link", name="Open as Search").is_visible())
         page.set_viewport_size(original)
+        # The width of the workspace decides whether the split below fits.
+        page.wait_for_function("width => document.querySelector('.prks-tile--main').clientWidth > width / 2", arg=original["width"])
 
         # A Secondary navigation leaves the Main Saved View tree alone.
         page.evaluate(

@@ -199,10 +199,10 @@ describe.each([
     await page.prksRequest('/api/tags')
     presented.length = 0
     ctx.ui[`${record}Editing`] = true
-    await page.prksOfflineMaybeRefreshFocusedRoute()
+    await page.prksOfflineMaybeRefreshRoute(ctx)
     expect(ctx.ui[`${record}Editing`]).toBe(true)
     ctx.ui[`${record}Editing`] = false
-    await page.prksOfflineMaybeRefreshFocusedRoute()
+    await page.prksOfflineMaybeRefreshRoute(ctx)
     await vi.waitFor(() => expect(presented).toHaveLength(1))
     expect(banner()).toBeNull()
   })

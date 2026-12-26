@@ -776,6 +776,8 @@ Collapsed disclosure must stay visible in every Work that has Notes. Reclaimed s
 
 In the dense tiled desktop shell (and on mobile), the right Details panel is a dismissible, fixed-position overlay (`position: fixed`, slides via `transform`), not a layout participant — opening or closing it never changes pane widths, split ratios, or workspace canvas width. It closes via Escape, the Details ribbon toggle, or an explicit Close (`×`, labeled "Close details") in its own header, all routed through the one canonical `prksToggleRightPanelOverlay()` path. Closing the panel is purely a visibility change: it must not clear a Graph node/edge selection or any other owning route's state — reopening the panel restores whatever it was already showing.
 
+Details belongs to the page in the main area. While another page loads, the panel is empty and keeps its place, or it is hidden when that page has no Details. Where the old page stays on screen until the new one is there, as from a Person to People, its Details stays with it. After a failed load, on a “not found” page and on a page that is not available offline, it is hidden or tells only about that page.
+
 Tiling:
 
 - main/master tile owns the left column; the Secondary region holds a recursive tree of one or more tiles

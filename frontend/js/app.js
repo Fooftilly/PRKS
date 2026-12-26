@@ -2615,28 +2615,29 @@ function prksOfflineRenderUnavailable(container, label) {
 /* How long a reconnect refresh waits for the queue to send its offline edits. */
 const PRKS_RECONNECT_SETTLE_MS = 5000;
 
-/** After reconnecting, quietly refresh only a focused, cache-served route -- never an in-progress edit.
- * The read waits for the queue: one that lands between sending an edit and
+/** After reconnecting, quietly refresh each pane that offline kept from the server's answer -- never an in-progress edit. */
+function prksOfflineRefreshPanes() {
+    prksForEachMountedTabContext(ctx => { void prksOfflineMaybeRefreshRoute(ctx); });
+}
+
+/** The read waits for the queue: one that lands between sending an edit and
  * its acknowledgement cannot prove that ACK, which then drops the cached copy. */
-async function prksOfflineMaybeRefreshFocusedRoute() {
-    const before = prksOfflineRefreshableRoute();
-    if (!before) return;
-    const hash = before.lastResolvedRoute.canonicalHash;
+async function prksOfflineMaybeRefreshRoute(ctx) {
+    if (!prksOfflineRouteIsRefreshable(ctx)) return;
+    const hash = ctx.lastResolvedRoute.canonicalHash;
     const sync = window.prksSync;
     if (sync && typeof sync.settled === 'function') await sync.settled(PRKS_RECONNECT_SETTLE_MS);
-    const ctx = prksOfflineRefreshableRoute();
-    if (ctx !== before || ctx.lastResolvedRoute.canonicalHash !== hash) return;
+    if (!prksOfflineRouteIsRefreshable(ctx) || ctx.lastResolvedRoute.canonicalHash !== hash) return;
     if (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online') return;
     void prksRenderTabRoute(ctx, hash, { leaveApproved: true, internalRefresh: true });
 }
 
-function prksOfflineRefreshableRoute() {
-    if (typeof prksGetFocusedTabContext !== 'function' || typeof prksRenderTabRoute !== 'function') return null;
-    const ctx = prksGetFocusedTabContext();
-    if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute) return null;
-    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return null;
-    const banner = ctx.root.querySelector('[data-prks-role="offline-provenance-banner"], [data-prks-role="offline-unavailable"]');
-    return banner ? ctx : null;
+/** A cached copy is replaced only in the focused pane. A page that has nothing to show loads in every pane. */
+function prksOfflineRouteIsRefreshable(ctx) {
+    if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute || typeof prksRenderTabRoute !== 'function') return false;
+    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
+    if (ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
+    return prksGetFocusedTabContext() === ctx && !!ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]');
 }
 
 let __prksOfflinePrevState = 'online';
@@ -2656,7 +2657,7 @@ function initPrksConnectivityIndicator() {
         prksOfflineRuntimeSubscribe(function (state) {
             prksRenderConnectivityIndicator(state);
             if (state === 'online' && __prksOfflinePrevState !== 'online') {
-                void prksOfflineMaybeRefreshFocusedRoute();
+                prksOfflineRefreshPanes();
             }
             __prksOfflinePrevState = state;
         });
@@ -3456,6 +3457,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             window.prksVueDismissRoute(ctx);
         }
         prksRenderRouteLoading(contentDiv, route.hash);
+        const sameRecord = !!prevRoute && prevRoute.canonicalHash === route.canonicalHash;
+        if (!sameRecord && typeof prksEmptyRightPanelForLoad === 'function') prksEmptyRightPanelForLoad(ctx);
     } else if (sameFolderWorkspace) {
         contentDiv.setAttribute('aria-busy', 'true');
         // aria-busy alone does not block activation. Retained Delete (in main),
@@ -4077,9 +4080,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (projectTitle) {
                     titleOpts = { entityTitle: projectTitle };
                 } else {
+                    const offline = typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online';
+                    const failedTitle = offline ? 'projects.detail.unavailable' : 'projects.detail.loadError';
                     titleOpts = {
                         notFound: true,
-                        notFoundTitle: prksI18n.t(projectReadFailed ? 'projects.detail.loadError' : 'projects.detail.notFound'),
+                        notFoundTitle: prksI18n.t(projectReadFailed ? failedTitle : 'projects.detail.notFound'),
                     };
                 }
                 break;
@@ -4170,7 +4175,17 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'tags': {
                 // The coordinator loads every tag with its counts. Vue paints
                 // the lists and the edit and merge controls. It does not fetch.
-                const rawTags = await fetchTags({ usage: true, signal: routeSignal });
+                let rawTags;
+                try {
+                    rawTags = await fetchTags({ usage: true, signal: routeSignal, requireAvailable: true });
+                } catch (err) {
+                    if (stale()) return;
+                    if (typeof prksOfflineRuntimeState !== 'function' || prksOfflineRuntimeState() === 'online') throw err;
+                    const unavailable = prksI18n.t('tags.unavailable');
+                    prksOfflineRenderUnavailable(contentDiv, unavailable);
+                    titleOpts = { notFound: true, notFoundTitle: unavailable };
+                    break;
+                }
                 if (stale()) return;
                 const tags = await prksEffectiveTagUsage(rawTags);
                 if (stale()) return;
@@ -5287,6 +5302,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             prksRenderRouteError(contentDiv, ctx, route.canonicalHash || route.hash, generation);
         }
         else contentDiv.innerHTML = '<p class="prks-inline-message">' + prksEscapeHtmlLite(prksI18n.t('routes.unknown.loadFailed')) + '</p>';
+        if (typeof prksTabContextIsFocused === 'function' ? prksTabContextIsFocused(ctx) : true) updatePanelContent('details');
         if (typeof prksFinishRouteRender === 'function') {
             prksFinishRouteRender(ctx, route, generation, contentDiv, titleOpts);
         } else {

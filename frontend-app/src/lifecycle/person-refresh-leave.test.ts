@@ -38,7 +38,7 @@ const win = window as unknown as W
 
 let render: (ctx: Ctx, hash: string, options: object) => Promise<unknown>
 let releaseDetail: ((value: unknown) => void) | null
-let maybeRefresh: () => Promise<void>
+let maybeRefresh: (owner: typeof ctx) => Promise<void>
 let ctx: Ctx
 
 function person() {
@@ -93,8 +93,8 @@ beforeAll(() => {
   const load = (name: string, ...declarations: string[]) =>
     new Function('scope', 'with (scope) { ' + declarations.map(slice).join('') + ' return ' + name + '; }')(scope)
   render = load('prksCommitTabRouteRender', 'async function prksCommitTabRouteRender(')
-  maybeRefresh = load('prksOfflineMaybeRefreshFocusedRoute',
-    'async function prksOfflineMaybeRefreshFocusedRoute(', 'function prksOfflineRefreshableRoute(')
+  maybeRefresh = load('prksOfflineMaybeRefreshRoute',
+    'async function prksOfflineMaybeRefreshRoute(', 'function prksOfflineRouteIsRefreshable(')
 })
 
 beforeEach(() => {
@@ -273,7 +273,7 @@ describe('A cached page when the connection returns', () => {
   })
 
   it('reads again', async () => {
-    await maybeRefresh()
+    await maybeRefresh(ctx)
     expect(repaint).toHaveBeenCalledOnce()
   })
 
@@ -281,13 +281,13 @@ describe('A cached page when the connection returns', () => {
     'personDetailEditing', 'argumentEditing', 'personGroupEditing', 'personGroupMembersEditing', 'playlistEditing',
   ])('stays as it is while %s is on', async (mode) => {
     Object.assign(ctx.ui, { [mode]: true })
-    await maybeRefresh()
+    await maybeRefresh(ctx)
     expect(repaint).not.toHaveBeenCalled()
   })
 
   it('stays as it is while the file details are edited', async () => {
     Object.assign(ctx.ui, { workDetailsMode: 'metadata' })
-    await maybeRefresh()
+    await maybeRefresh(ctx)
     expect(repaint).not.toHaveBeenCalled()
   })
 })
