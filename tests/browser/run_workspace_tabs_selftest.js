@@ -1715,12 +1715,18 @@ async function run() {
     assertEq('initial narrow visual', n0.ws.visualTiled(), false);
     assertEq('initial narrow mounted', n0.mountedCount(), 1);
 
+    const nRestore = globalThis.prksWorkspaceRestoreFocus;
+    const nRestored = [];
+    globalThis.prksWorkspaceRestoreFocus = tabId => { nRestored.push(tabId); };
     const nTile = makeHarness({ hash: '#/works/WA' });
     await nTile.ws.setNarrowFallback(true);
     const nMain = nTile.ws.snapshot().mainTabId;
     const nRenders0 = nTile.renders.length;
     await nTile.ws.navigate('#/works/WB', { target: 'tile', title: 'Book B' });
     const nSnap = nTile.ws.snapshot();
+    assertEq('narrow tile returns the keyboard focus to Main', nRestored.at(-1), nMain);
+    if (nRestore) globalThis.prksWorkspaceRestoreFocus = nRestore;
+    else delete globalThis.prksWorkspaceRestoreFocus;
     assertEq('narrow tile keeps the single-pane layout', nSnap.mode, 'stacked');
     assertEq('narrow tile adds no leaf', nSnap.secondaryTree, null);
     const nB = nSnap.tabs[1].id;

@@ -15080,10 +15080,12 @@ class WorkspaceTilingTests(_BrowserE2E):
         page.locator(".prks-tile--main .document-view--work").wait_for()
         page.get_by_role("button", name="Open split view").click()
         page.locator("#prks-command-palette-input").fill(WORK_B_TITLE)
-        page.locator("#prks-command-palette [role=option]", has_text=WORK_B_TITLE).first.click()
+        expect(page.locator("#prks-command-palette [role=option]", has_text=WORK_B_TITLE).first).to_be_visible()
+        page.keyboard.press("Enter")
 
         status = page.locator("#prks-workspace-status")
         expect(status).to_contain_text("wider workspace")
+        expect(page.locator(".prks-tile--main")).to_be_focused()
         expect(page.locator("#prks-workspace-live")).to_contain_text("wider workspace")
         parked = page.locator(".prks-workspace-tab").nth(1)
         expect(parked).to_contain_text(WORK_B_TITLE)
@@ -15099,6 +15101,12 @@ class WorkspaceTilingTests(_BrowserE2E):
         page.reload(wait_until="domcontentloaded")
         expect(parked).to_contain_text(WORK_B_TITLE)
         expect(split).to_have_attribute("aria-label", "Open split view")
+
+        split.click()
+        page.locator("#prks-command-palette-input").fill(WORK_B_TITLE)
+        expect(page.locator("#prks-command-palette [role=option]", has_text=WORK_B_TITLE).first).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.locator(".prks-tile--secondary")).to_be_focused()
 
     def test_a_split_fits_at_1280_beside_a_work_or_a_folder(self):
         from playwright.sync_api import expect

@@ -1367,7 +1367,7 @@
 
         /** A split that does not fit changes no layout: `tab` stays an ordinary parked tab. */
         function refuseNarrowSplit(tab) {
-            paint();
+            paintAndRestore(state.focusedTabId);
             announce('', 'narrow');
             return Promise.resolve(copyTab(tab));
         }
@@ -2941,7 +2941,8 @@
             const tile = active.closest && active.closest('.prks-tile[data-prks-tab-id]');
             if (tile) {
                 if (tile.getAttribute('data-prks-tab-id') === String(tabId)) return;
-            } else if (active.closest && active.closest('#prks-command-palette')) return;
+            // A palette that has just closed keeps its input as the active element until the next frame.
+            } else if (active.closest && active.closest('#prks-command-palette:not([hidden])')) return;
             else if (active.closest && active.closest('.prks-workspace-menu')) return;
             else {
                 const tabWrap = active.closest && active.closest('.prks-workspace-tab[data-tab-id]');
