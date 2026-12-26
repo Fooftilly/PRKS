@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from backend.api_contract.boundary import omittable
 from backend.api_contract.organization import Revision
@@ -37,7 +37,7 @@ class RoleCreditRequest(BaseModel):
     person_id: str
     role_type: str
     credit_name: Optional[str] = omittable("The new credit; left out or null: none.")
-    order_index: Optional[Union[int, str]] = omittable("Checked to be an integer, else ignored.")
+    order_index: Optional[Union[StrictInt, str]] = omittable("Checked to be an integer, else ignored.")
 
 
 class RoleAdded(BaseModel):

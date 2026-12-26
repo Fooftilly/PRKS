@@ -104,9 +104,9 @@ def work_state(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict
 # -- writes -------------------------------------------------------------------------
 
 def create(db: Database, ctx: RequestContext, title: Any, description: Any = "",
-           parent_id: Any = None) -> str:
+           parent_id: Optional[str] = None) -> str:
     """The new Folder's id; a missing parent is ``ValueError``."""
-    pid = None if parent_id in (None, "", False) else str(parent_id).strip()
+    pid = (parent_id or "").strip() or None
     folder_id = generate(ID_PREFIX)
 
     def run(scope: LibraryScope) -> str:
@@ -138,7 +138,7 @@ def update(db: Database, ctx: RequestContext, folder_id: str, fields: dict[str, 
         for field in ("title", "parent_id", "description", "private_notes"):
             if field in updates:
                 value = updates[field]
-                folders.set_field(scope, folder_id, field, "" if value in (None, False) else str(value))
+                folders.set_field(scope, folder_id, field, "" if value is None else value)
 
     _command_deciding_titles(db, ctx, run)
 

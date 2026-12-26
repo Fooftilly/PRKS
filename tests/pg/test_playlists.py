@@ -520,7 +520,7 @@ class AnswerTests(AnswerAssertions, PlaylistTestCase):
         for fields in ({"title": "Renamed", "description": " About ", "original_url": "", "ignored": "x"},
                        {"title": " Renamed "}, {}):
             self.assertIsNone(playlist_commands.update(db, ctx, course, fields))
-        playlist_commands.update(db, ctx, bare, {"description": None, "original_url": False})
+        playlist_commands.update(db, ctx, bare, {"description": None, "original_url": None})
         self.assert_refused(lambda: playlist_commands.update(db, ctx, _MISSING_PLAYLIST, {"title": "X"}), "Playlist not found.")
         self.assert_refused(lambda: playlist_commands.update(db, ctx, course, {"title": "x" * 301}), "title exceeds 300 bytes.")
         self.assert_refused(lambda: playlist_commands.create(db, ctx, "x" * 301), "title exceeds 300 bytes.")

@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Any, Optional
 from urllib.parse import unquote
 
-from backend.api.common import revalidated
+from backend.api.common import revalidated, typed_body
 from backend.api_contract.operation import Operation, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import (
@@ -109,7 +109,9 @@ def work_state(req: Request) -> Response:
 def update(req: Request) -> Response:
     from backend.domain.organization import folder_commands
 
-    data = req.data
+    data, refused = typed_body(req, FolderPatch)
+    if refused is not None:
+        return refused
     f_id = req.params["folder_id"]
     # A rename stales every member Work's cached detail (it embeds
     # folder_title), so collect the members BEFORE the write and report
@@ -125,7 +127,9 @@ def update(req: Request) -> Response:
 def create(req: Request) -> Response:
     from backend.domain.organization import folder_commands
 
-    data = req.data
+    data, refused = typed_body(req, FolderCreateRequest)
+    if refused is not None:
+        return refused
     try:
         f_id = folder_commands.create(
             *req.actor,
