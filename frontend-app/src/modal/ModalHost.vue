@@ -15,7 +15,7 @@ import {
   restoreDialog,
   showDialog,
 } from './dialogs'
-import { restoreConfirmFocus, tabbableIn } from './focus'
+import { restoreConfirmFocus, tabbableIn, takeWaitingOpener } from './focus'
 import type {
   ModalConfirmOptions,
   ModalPromptOptions,
@@ -79,7 +79,8 @@ function text(value: unknown, fallback: string): string {
 
 function rememberConfirmOpener(): void {
   const active = document.activeElement
-  confirmOpener = active instanceof HTMLElement && active !== document.body ? active : null
+  const owed = takeWaitingOpener()
+  confirmOpener = active instanceof HTMLElement && active !== document.body ? active : owed
   confirmOwnerTabId = ''
   const drawer = confirmOpener?.closest('[data-prks-role="pdf-annotation-drawer"]')
   const ownerTabId = drawer?.getAttribute('data-prks-owner-tab-id')

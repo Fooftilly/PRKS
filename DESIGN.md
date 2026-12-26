@@ -1199,6 +1199,8 @@ Minimum-width philosophy: components adapt instead of shrinking their desktop in
 
 Every clickable non-native interaction must be keyboard-operable.
 
+`/` focuses the filter of the page in the focused pane, and `?` opens **Keyboard shortcuts**, which the command palette also opens. The filter is the first visible `input[type="search"]`, or an input marked `data-prks-page-filter`. A page without one leaves the key alone. Neither key acts while a dialog is open, or while focus is in a field, the Notes editor or the PDF viewer. The dialog has a switch that turns both off in this browser, as WCAG 2.1.4 requires of single-character shortcuts. List each new application shortcut in that dialog.
+
 ### Focus
 
 Always visible with keyboard navigation. The focus-visible contract above is mandatory for interactive primitives.

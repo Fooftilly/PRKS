@@ -28,6 +28,7 @@
         'group-modal': true,
         'role-modal': true,
         'settings-modal': true,
+        'shortcuts-modal': true,
     };
 
     const CONTEXT_ACTIONS = {
@@ -424,6 +425,15 @@
             keywords: ['preferences', 'theme', 'backup'],
             icon: 'settings',
             modalId: 'settings-modal',
+            section: 'actions',
+        },
+        {
+            id: 'shortcuts',
+            kind: 'modal',
+            get label() { return T('palette.command.shortcuts'); },
+            keywords: ['keys', 'hotkeys', 'help'],
+            icon: 'keyboard',
+            modalId: 'shortcuts-modal',
             section: 'actions',
         },
     ];
