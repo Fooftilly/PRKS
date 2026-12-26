@@ -74,6 +74,8 @@
             const base = byId.get(workId) ||
                 (entry.op.local_context && entry.op.local_context.recent_item);
             if (!base || base.id !== workId) return;
+            // The server keeps the latest open, so a later one it told of stays.
+            if (byId.has(workId) && String(base.last_opened_at || '') >= entry.at) return;
             byId.set(workId, Object.assign({}, base, { last_opened_at: entry.at }));
         });
         return order(Array.from(byId.values()));

@@ -119,6 +119,24 @@
         return out;
     }
 
+    /** `folder id -> title` for every rename this device has not synchronized. */
+    function pendingFolderTitles(operations) {
+        const titles = new Map();
+        unsettled(operations, 'SET_FOLDER_FIELD', null).forEach(function (op) {
+            if (!op.payload || op.payload.field !== 'title' || titles.has(op.entity_id)) return;
+            const values = pendingFieldValues(operations, op.entity_id);
+            if (values.has('title')) titles.set(op.entity_id, values.get('title') || DEFAULT_TITLE);
+        });
+        return titles;
+    }
+
+    /** `row` naming its folder as this device renamed it. */
+    function withPendingFolderTitle(row, titles) {
+        const title = row && row.folder_id ? titles.get(row.folder_id) : undefined;
+        return title === undefined || title === row.folder_title
+            ? row : Object.assign({}, row, { folder_title: title });
+    }
+
     /* ---- which folder a Work is in ---- */
 
     /** `work id -> desired folder id` for every unsynchronized filing. */
@@ -260,11 +278,12 @@
         if (!work || typeof work !== 'object') return work;
         const filings = pendingWorkFolders(operations);
         const deleted = pendingDeletions(operations);
-        if (!filings.has(work.id) && !deleted.size) return work;
         const desired = filings.has(work.id)
             ? filings.get(work.id)
             : (deleted.has(work.folder_id) ? '' : work.folder_id);
-        if (desired === work.folder_id) return work;
+        if ((desired || null) === (work.folder_id || null)) {
+            return withPendingFolderTitle(work, pendingFolderTitles(operations));
+        }
         const row = (Array.isArray(catalogue) ? catalogue : [])
             .find(entry => entry && entry.id === desired);
         return Object.assign({}, work, {
@@ -276,9 +295,8 @@
     /** The same overlay across catalogue rows that name a folder. */
     function effectiveWorkFolderRows(rows, operations, catalogue) {
         if (!Array.isArray(rows)) return rows;
-        const filings = pendingWorkFolders(operations);
-        const deleted = pendingDeletions(operations);
-        if (!filings.size && !deleted.size) return rows;
+        if (!pendingWorkFolders(operations).size && !pendingDeletions(operations).size &&
+            !pendingFolderTitles(operations).size) return rows;
         return rows.map(row => effectiveWorkFolder(row, operations, catalogue));
     }
 
@@ -289,6 +307,7 @@
      * an overlay that had to await the store could only correct itself after
      * the first paint -- which is the flicker hydration exists to prevent. */
     let pendingMoves = new Map();
+    let pendingTitles = new Map();
 
     function setPendingWorkFolders(operations, catalogue) {
         const next = new Map();
@@ -301,6 +320,7 @@
             });
         });
         pendingMoves = next;
+        pendingTitles = pendingFolderTitles(operations);
         return pendingMoves.size;
     }
 
@@ -321,17 +341,16 @@
         return operations;
     }
 
-    /** A pending filing applied to rows that name a Work's folder. */
+    /** Pending filings and folder renames applied to rows that name a Work's folder. */
     function applyPendingWorkFolders(rows) {
-        if (!Array.isArray(rows) || !rows.length || !pendingMoves.size) return rows;
+        if (!Array.isArray(rows) || !rows.length || !(pendingMoves.size || pendingTitles.size)) return rows;
         let changed = false;
         const out = rows.map(function (row) {
             const patch = pendingMoves.get(row && row.id);
-            if (!patch) return row;
-            if (row.folder_id === patch.folder_id &&
-                row.folder_title === patch.folder_title) return row;
-            changed = true;
-            return Object.assign({}, row, patch);
+            const next = patch && !(row.folder_id === patch.folder_id && row.folder_title === patch.folder_title)
+                ? Object.assign({}, row, patch) : withPendingFolderTitle(row, patch ? new Map() : pendingTitles);
+            if (next !== row) changed = true;
+            return next;
         });
         return changed ? out : rows;
     }
@@ -465,6 +484,7 @@
     async function saveFolderFieldsDurably(folderId, changes, base) {
         const runtime = sync();
         const written = await runtime.store.saveFolderFields(folderId, changes, base);
+        await refreshPendingWorkFolders();
         if (typeof runtime.changed === 'function') runtime.changed();
         return written;
     }

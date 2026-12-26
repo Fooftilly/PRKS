@@ -100,6 +100,10 @@ async function overlay() {
     assert.equal(effective[0].last_opened_at, '2026-09-11 13:00:00.000');
     assert.equal(base[1].last_opened_at, '2026-09-11 11:00:00.000', 'the cached list is not rewritten');
 
+    const later = [row('W-A', '2026-09-11 12:00:00.000'), row('W-B', '2026-09-11 13:00:00.250')];
+    assert.deepEqual(globalThis.prksEffectiveRecent(later, await store.listOperations()).map(r => r.last_opened_at),
+        ['2026-09-11 13:00:00.250', '2026-09-11 12:00:00.000'], 'a later open from another device stays');
+
     // A Work the list does not carry needs its own bounded display snapshot.
     await store.recordWorkOpened('W-C', '2026-09-11T14:00:00.000Z',
         { recent_item: row('W-C', '2026-09-11 14:00:00.000') });

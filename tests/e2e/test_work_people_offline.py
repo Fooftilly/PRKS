@@ -389,6 +389,24 @@ class OfflineWorkPeopleTests(unittest.TestCase):
         self.assertIn('Mark Twain', require(self.db_for(server).run(person_commands.detail, server.ids['jane']))['aliases'],
                       'and the override became a Person alias, as it always has')
 
+    def test_browse_cards_show_a_waiting_credit_after_a_reload(self):
+        """A reload empties the page's maps, so each list reads the queue
+        before it paints, not only after a Work page did."""
+        server, page, context = self.start()
+        work = server.ids['people_work']
+        o._drain_durable(page, message='The Work open did not retire before Recent was warmed')
+        page.evaluate("() => { void prksNavigate('#/recent'); }")
+        o._wait_list_cached(page, 'recent:index')
+        self.open_work(page, PEOPLE_WORK_TITLE)
+        self.manage_people(page, work)
+        self.offline(page, context)
+        self.link(page, JANE_DISPLAY, credit='Mark Twain')
+        self.pending(page, 1)
+        for route in (self.BROWSE, '#/recent', '#/types/article'):
+            with self.subTest(route=route):
+                page.evaluate("r => { history.replaceState(null, '', r); location.reload(); }", route)
+                self.wait_browse_credit(page, work, 'Mark Twain')
+
     # ---- 6: Research Graph --------------------------------------------------
 
     def test_a_pending_author_link_draws_its_graph_edge(self):

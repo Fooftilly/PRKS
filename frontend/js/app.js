@@ -2078,7 +2078,7 @@ async function prksOfflineWorksBrowseFetch(signal, options) {
 /* Acknowledged browse rows + pending Work-field edits, through that
  * projection's own transforms. Every consumer of a cached list goes through
  * here so none of them interprets durable operations itself. The caller must
- * have hydrated the pending map first (see prksRefreshPendingWorkMetadata). */
+ * have hydrated the pending maps first (prksHydratePendingWorkMetadata). */
 /* Cached Folder, Person and Playlist details embed Work SUMMARIES, and those
  * rows are overlaid at render time by `prksEffectiveWorkSummaries()`. That
  * overlay reads a map hydrated from the durable queue, so a route that renders
@@ -3794,10 +3794,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // missing snapshot stays missing: one open event is not a
                 // Recent page. Reconstructed from prks-local-v1, so it survives
                 // a reload rather than living in this tab's memory.
-                if (typeof prksRefreshPendingWorkMetadata === 'function') {
-                    await prksRefreshPendingWorkMetadata();
-                    if (stale()) return;
-                }
+                await prksHydratePendingWorkMetadata();
+                if (stale()) return;
                 // Two overlays compose: pending metadata edits change what each
                 // row SAYS, pending open events change where it SITS.
                 const rows = prksEffectiveBrowseRows(base, 'recent');
@@ -3942,10 +3940,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // own derivation. Vue filters these effective rows. It does not
                 // read the cache or the durable queue, and the cached catalog
                 // itself is never rewritten.
-                if (typeof prksRefreshPendingWorkMetadata === 'function') {
-                    await prksRefreshPendingWorkMetadata();
-                    if (stale()) return;
-                }
+                await prksHydratePendingWorkMetadata();
+                if (stale()) return;
                 const works = prksEffectiveBrowseRows(base, 'works-browse');
                 publishSidebar({ status });
                 if (stale()) return;
@@ -4045,10 +4041,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'types': {
                 const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
                 if (stale()) return;
-                if (typeof prksRefreshPendingWorkMetadata === 'function') {
-                    await prksRefreshPendingWorkMetadata();
-                    if (stale()) return;
-                }
+                await prksHydratePendingWorkMetadata();
+                if (stale()) return;
                 const works = prksEffectiveBrowseRows(
                     prksResolveOfflineWorksBrowse(offlineBrowse), 'works-browse');
                 if (!works) {
@@ -4075,10 +4069,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'type-detail': {
                 const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });
                 if (stale()) return;
-                if (typeof prksRefreshPendingWorkMetadata === 'function') {
-                    await prksRefreshPendingWorkMetadata();
-                    if (stale()) return;
-                }
+                await prksHydratePendingWorkMetadata();
+                if (stale()) return;
                 const works = prksEffectiveBrowseRows(
                     prksResolveOfflineWorksBrowse(offlineBrowse), 'works-browse');
                 if (!works) {
