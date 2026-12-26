@@ -163,8 +163,10 @@ export interface MessageParams {
   'bulk.load.tagsFailed': never
   'bulk.markStatus': { files: string | number; status: string | number }
   'bulk.moveToFolder': never
+  'bulk.noAnswer': never
   'bulk.noFolder': never
   'bulk.noTagMatches': never
+  'bulk.offline': never
   'bulk.removeTags': never
   'bulk.review': { files: string | number }
   'bulk.select': never
@@ -321,6 +323,7 @@ export interface MessageParams {
   'components.workspace.saveError': never
   'components.workspace.saving': never
   'components.workspace.tabs': never
+  'concepts.detail.addParent': never
   'concepts.detail.aliasCount': { count: number }
   'concepts.detail.aliases': never
   'concepts.detail.back': never
@@ -333,6 +336,7 @@ export interface MessageParams {
   'concepts.detail.notFound': never
   'concepts.detail.parentCount': { count: number }
   'concepts.detail.parents': never
+  'concepts.detail.removeParent': { name: string | number }
   'concepts.detail.subconcepts': never
   'concepts.detail.topLevel': never
   'concepts.detail.unavailable': never
@@ -346,12 +350,13 @@ export interface MessageParams {
   'concepts.dialog.couldNotSaveDefinition': never
   'concepts.dialog.couldNotSaveParents': never
   'concepts.dialog.deleteMessage': never
+  'concepts.dialog.deleteParentMessage': { count: number }
   'concepts.dialog.deleteTitle': never
   'concepts.dialog.markdown': never
   'concepts.dialog.offline': never
-  'concepts.dialog.parentHint': never
+  'concepts.dialog.pickParent': { name: string | number }
   'concepts.dialog.renameTitle': never
-  'concepts.dialog.stillReferenced': never
+  'concepts.dialog.stillMentioned': { count: number }
   'concepts.index.autoHint': { syntax: string | number }
   'concepts.index.couldNotCreate': never
   'concepts.index.couldNotCreateFallback': never
@@ -1013,9 +1018,11 @@ export interface MessageParams {
   'graph.edge.subconceptOf': never
   'graph.emptyHelp': never
   'graph.emptyLinks': never
+  'graph.failure.coreOffline': never
   'graph.failure.load': never
   'graph.failure.offline': never
   'graph.failure.offlineHint': never
+  'graph.failure.peopleOffline': never
   'graph.failure.tooLarge': never
   'graph.failure.tooLargeShort': never
   'graph.failure.variantOffline': never
@@ -1032,6 +1039,7 @@ export interface MessageParams {
   'graph.filterChanges': { count: string | number }
   'graph.filteredEmpty': never
   'graph.filters': never
+  'graph.filtersReset': never
   'graph.find': never
   'graph.findPlaceholder': never
   'graph.fit': never
@@ -3194,10 +3202,10 @@ export interface MessageParams {
   'sync.tagEditor.useServer': never
   'sync.tagEditor.waitingRetry': never
   'tags.aliasHelp': never
-  'tags.aliasTitle': never
   'tags.deleteConfirm.message': never
   'tags.deleteConfirm.title': { name: string | number }
   'tags.deleteTag': never
+  'tags.editTitle': never
   'tags.empty': never
   'tags.error.delete': never
   'tags.error.merge': never
@@ -3219,8 +3227,10 @@ export interface MessageParams {
   'tags.noMatch': never
   'tags.noResults': never
   'tags.remaining': never
+  'tags.renameHelp': never
   'tags.searchTags': never
   'tags.title': never
+  'tags.unused': never
   'tags.usage': { files: string | number; folders: string | number }
   'tags.vocabulary.addFailed': never
   'tags.vocabulary.attachFailedFolder': { name: string | number }
@@ -3385,6 +3395,7 @@ export interface MessageParams {
   'work.meta.year': never
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
+  'work.notes.ambiguousLink': { count: string | number }
   'work.notes.argument': never
   'work.notes.closeFind': never
   'work.notes.collapse': never
@@ -3403,6 +3414,28 @@ export interface MessageParams {
   'work.notes.findPosition': { count: string | number; index: string | number }
   'work.notes.goToMatch': never
   'work.notes.headings': never
+  'work.notes.help.annotation': { markup: string | number }
+  'work.notes.help.annotationLabel': { markup: string | number }
+  'work.notes.help.argument': { markup: string | number }
+  'work.notes.help.argumentUnknown': never
+  'work.notes.help.arguments': never
+  'work.notes.help.autocomplete': never
+  'work.notes.help.clickAnnotation': never
+  'work.notes.help.clickRecord': never
+  'work.notes.help.concept': { markup: string | number }
+  'work.notes.help.conceptType': { markup: string | number }
+  'work.notes.help.concepts': never
+  'work.notes.help.openLastName': { markup: string | number }
+  'work.notes.help.openPerson': { markup: string | number }
+  'work.notes.help.openWork': { markup: string | number }
+  'work.notes.help.openWorkLabel': { markup: string | number }
+  'work.notes.help.pdf': never
+  'work.notes.help.peopleLinks': never
+  'work.notes.help.preview': never
+  'work.notes.help.typeAnnotation': { markup: string | number }
+  'work.notes.help.typeConcept': { markup: string | number }
+  'work.notes.help.typeName': { markup: string | number }
+  'work.notes.help.workLinks': never
   'work.notes.helpFallback': never
   'work.notes.helpTitle': never
   'work.notes.helpTooltip': never
@@ -3410,6 +3443,7 @@ export interface MessageParams {
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
   'work.notes.nextMatch': never
+  'work.notes.personHint': { name: string | number }
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never

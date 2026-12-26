@@ -167,6 +167,21 @@ class HarnessTests(PostgresTestCase):
             self.assertEqual(locale, ("b", "PG_UNICODE_FAST"))
         self.assertEqual(self.harness.marker_of(second), self.harness.marker)
 
+    def test_the_statement_statistics_count_only_the_runtime_role(self) -> None:
+        from scripts.pg_stat_profile import _WORKLOAD_ROLES_SQL
+
+        def oid(conninfo: str) -> int:
+            with psycopg.connect(conninfo) as conn:
+                row = conn.execute("SELECT oid FROM pg_roles WHERE rolname = current_user").fetchone()
+                assert row is not None
+                return int(row[0])
+
+        with psycopg.connect(self.harness.admin_conninfo(self.database_name)) as conn:
+            counted = {int(row[0]) for row in conn.execute(_WORKLOAD_ROLES_SQL).fetchall()}
+        self.assertIn(oid(self.harness.conninfo(self.database_name)), counted)
+        self.assertNotIn(oid(self.harness.owner_conninfo(self.database_name)), counted)
+        self.assertNotIn(oid(self.harness.admin_conninfo(self.database_name)), counted)
+
 
 if __name__ == "__main__":
     unittest.main()

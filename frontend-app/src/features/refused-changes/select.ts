@@ -19,8 +19,8 @@ interface Family {
   readonly detail?: readonly [string, string]
   /** A detail page also shows refused creates placed inside it. */
   readonly nests?: boolean
-  /** The operation whose refused renames the pages show. */
-  readonly rename?: string
+  /** The operations whose refused edits the pages show. */
+  readonly edits?: readonly string[]
 }
 
 const FAMILIES: readonly Family[] = [
@@ -32,7 +32,7 @@ const FAMILIES: readonly Family[] = [
     index: ['people-groups'],
     detail: ['person-group-detail', 'groupId'],
     nests: true,
-    rename: 'SET_PERSON_GROUP_FIELD',
+    edits: ['SET_PERSON_GROUP_FIELD'],
   },
   { create: 'CREATE_PLAYLIST', remove: 'DELETE_PLAYLIST', index: ['playlists'], detail: ['playlist-detail', 'playlistId'] },
   { create: 'CREATE_TAG', remove: 'DELETE_TAG', index: ['tags'] },
@@ -41,7 +41,7 @@ const FAMILIES: readonly Family[] = [
     remove: 'DELETE_CONCEPT',
     index: ['concepts'],
     detail: ['concept-detail', 'conceptId'],
-    rename: 'SET_CONCEPT_IDENTITY',
+    edits: ['SET_CONCEPT_IDENTITY', 'SET_CONCEPT_PARENTS'],
   },
   { create: 'CREATE_POSITION', remove: 'DELETE_POSITION', index: ['positions'], detail: ['position-detail', 'positionId'] },
   { create: 'CREATE_ARGUMENT', remove: 'DELETE_ARGUMENT', index: ['arguments'], detail: ['argument-detail', 'argumentId'] },
@@ -49,20 +49,20 @@ const FAMILIES: readonly Family[] = [
   { create: 'CREATE_PROJECT', remove: 'DELETE_PROJECT', index: ['projects'] },
 ]
 
-function windowRefusedRename(op: RefusedOperation): boolean {
-  const rule = typeof window === 'undefined' ? undefined : window.prksRefusedRename
+function windowRefusedEdit(op: RefusedOperation): boolean {
+  const rule = typeof window === 'undefined' ? undefined : window.prksRefusedEdit
   return typeof rule === 'function' && rule(op)
 }
 
 /**
- * The refused creates, deletes and renames a page must name: those of the
+ * The refused creates, deletes and edits a page must name: those of the
  * family the route lists, or of the one entity it shows. Order is the queue's
  * order.
  */
 export function refusedForRoute(
   hash: string,
   operations: readonly RefusedOperation[],
-  refusedRename: (op: RefusedOperation) => boolean = windowRefusedRename,
+  refusedEdit: (op: RefusedOperation) => boolean = windowRefusedEdit,
 ): RefusedOperation[] {
   const route = parseRoute(hash)
   const family = FAMILIES.find((f) => f.index.includes(route.name) || f.detail?.[0] === route.name)
@@ -71,8 +71,8 @@ export function refusedForRoute(
   const id = family.detail?.[0] === route.name ? String(params[family.detail[1]] ?? '') : null
   return operations.filter((op) => {
     if (!op || op.status !== 'conflict') return false
-    const rename = op.operation === family.rename && refusedRename(op)
-    if (op.operation !== family.create && op.operation !== family.remove && !rename) return false
+    const edit = !!family.edits?.includes(op.operation) && refusedEdit(op)
+    if (op.operation !== family.create && op.operation !== family.remove && !edit) return false
     if (id === null || op.entity_id === id) return true
     return !!family.nests && op.operation === family.create && op.payload?.parent_id === id
   })

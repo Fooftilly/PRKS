@@ -11,6 +11,7 @@ import {
 } from './session'
 
 afterEach(() => {
+  sessionStorage.clear()
   resetPositionsSessionForTests()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()

@@ -934,8 +934,9 @@
     }
 
     function shouldIgnoreShortcut(e) {
-        const target = e && (e.target || (doc() && doc().activeElement));
-        return isEditableTarget(target);
+        // On a Mac, Ctrl+K in a text field deletes to the end of the line; Cmd+K is the shortcut there.
+        if (!e || !e.ctrlKey || !isMacPlatform()) return false;
+        return isEditableTarget(e.target || (doc() && doc().activeElement));
     }
 
     const SECTION_KEYS = {

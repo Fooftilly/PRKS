@@ -76,6 +76,32 @@ it('a new subfolder starts in the open folder, and the focus goes back to its bu
   expect(document.activeElement).toBe(opener)
 })
 
+it('New Folder on a Folder page starts in that Folder, and the parent can be cleared', async () => {
+  ctx.beginRoute({ name: 'folder-detail', params: { folderId: 'F1' } })
+  ctx.setEntity('folder', { id: 'F1', title: 'Surveys' })
+  call('openModal', 'folder-modal')
+  await ready('folder')
+  expect([field('folder-parent-id').value, field('folder-parent-search').value]).toEqual(['F1', 'Surveys'])
+  document.querySelector<HTMLElement>('.prks-parent-clear')!.click()
+  expect([field('folder-parent-id').value, field('folder-parent-search').value]).toEqual(['', ''])
+  call('closeModals')
+  call('openModal', 'folder-modal')
+  await ready('folder')
+  expect(call('requestModalClose', 'button')).not.toBe(false)
+  expect(shown('folder')).toBe(false)
+})
+
+it.each([
+  ['another page', { name: 'folders', params: {} }],
+  ['a Folder that is still loading', { name: 'folder-detail', params: { folderId: 'F2' } }],
+])('New Folder starts at the top level on %s', async (_page, route) => {
+  ctx.beginRoute(route)
+  ctx.setEntity('folder', { id: 'F1', title: 'Surveys' })
+  call('openModal', 'folder-modal')
+  await ready('folder')
+  expect([field('folder-parent-id').value, field('folder-parent-search').value]).toEqual(['', ''])
+})
+
 it('a group made on the Groups page opens there, and the next one made elsewhere does not', () => {
   ctx.beginRoute({ name: 'people-groups' })
   const target = () => call('prksTakePersonGroupCreateNavigation')

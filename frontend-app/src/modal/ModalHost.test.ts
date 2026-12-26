@@ -319,6 +319,80 @@ describe('Vue modal host', () => {
     })
   })
 
+  describe('a multi-line prompt', () => {
+    const area = () => document.querySelector<HTMLTextAreaElement>('.prks-modal-prompt__input--multiline')!
+    async function open(options: { unsaved?: boolean } = {}) {
+      install()
+      const answer = host().prompt({ title: 'Definition', defaultValue: 'old', multiline: true, ...options })
+      await settleFocus()
+      return { answer, dialog: document.getElementById('prks-modal-unsaved-confirm')! }
+    }
+    async function type(value: string) {
+      area().value = value
+      area().dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+
+    for (const way of ['escape', 'scrim', 'cancel'] as const) {
+      it(`asks before ${way} drops typed text, and keeps it on Cancel`, async () => {
+        const { answer, dialog } = await open()
+        await type('new')
+        const leave = () => (way === 'escape' ? pressEscape()
+          : document.getElementById(`prks-modal-confirm-${way}`)!.click())
+        leave()
+        await settleFocus()
+        expect(dialog.classList.contains('hidden')).toBe(false)
+        expect(document.activeElement?.id).toBe('prks-modal-unsaved-confirm-cancel')
+        pressTab()
+        expect(dialog.contains(document.activeElement)).toBe(true)
+        pressEscape()
+        await nextTick()
+        expect(dialog.classList.contains('hidden')).toBe(true)
+        expect(area().value).toBe('new')
+        expect(document.activeElement).toBe(area())
+        leave()
+        await settleFocus()
+        document.getElementById('prks-modal-unsaved-confirm-discard')!.click()
+        await expect(answer).resolves.toBeNull()
+        expect(host().isConfirmOpen()).toBe(false)
+      })
+    }
+
+    it('closes without a question when nothing changed', async () => {
+      const { answer } = await open()
+      await type(' old ')
+      pressEscape()
+      await expect(answer).resolves.toBeNull()
+      expect(host().isUnsavedConfirmOpen()).toBe(false)
+    })
+
+    it('asks about a draft that was unsaved when it opened', async () => {
+      const { answer } = await open({ unsaved: true })
+      pressEscape()
+      expect(host().isUnsavedConfirmOpen()).toBe(true)
+      document.getElementById('prks-modal-unsaved-confirm-discard')!.click()
+      await expect(answer).resolves.toBeNull()
+    })
+
+    it.each([{ ctrlKey: true }, { metaKey: true }])('saves on Enter with %o', async (modifier) => {
+      const { answer } = await open()
+      await type('new')
+      area().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...modifier }))
+      await expect(answer).resolves.toBe('new')
+    })
+
+    it('takes its question with it when another dialog replaces it', async () => {
+      const { answer } = await open()
+      await type('new')
+      pressEscape()
+      const next = host().confirm({ title: 'Other' })
+      await expect(answer).resolves.toBeNull()
+      expect(host().isUnsavedConfirmOpen()).toBe(false)
+      document.getElementById('prks-modal-confirm-ok')!.click()
+      await expect(next).resolves.toBe(true)
+    })
+  })
+
   it('stacks unsaved dismissal above a feature modal and focuses Cancel', async () => {
     install()
     const opener = document.createElement('button')

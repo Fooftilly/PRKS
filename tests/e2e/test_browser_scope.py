@@ -166,6 +166,10 @@ _TAB_TEXT_NAMES = [
     "prks-folder-library-filter",
     "prks-folder-library-files-filter",
     "prks-people-library-filter",
+    "prks-concept-index-filter",
+    "prks-position-index-filter",
+    "prks-argument-index-filter",
+    "prks-project-index-filter",
     "prks.routeStates.v1",
 ]
 

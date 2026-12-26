@@ -16,7 +16,8 @@ provide(conceptIntentsKey, {
   remove: (concept) => current.value.remove(concept),
   editDefinition: (concept) => current.value.editDefinition(concept),
   editAliases: (concept) => current.value.editAliases(concept),
-  editParents: (concept) => current.value.editParents(concept),
+  addParent: (concept) => current.value.addParent(concept),
+  removeParent: (concept, parentId) => current.value.removeParent(concept, parentId),
   viewGraph: (concept) => current.value.viewGraph(concept),
 })
 </script>

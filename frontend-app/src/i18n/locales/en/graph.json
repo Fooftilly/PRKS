@@ -1,6 +1,7 @@
 {
   "shownLinks": "Connections shown · {{shown}} of {{total}}",
   "filterChanges": "Changed filters · {{count}}",
+  "filtersReset": "Reset filters",
   "connections": "Connections",
   "mapView": "Map",
   "searchLinks": "Find a connection",
@@ -91,6 +92,8 @@
     "tooLarge": "This graph is too large to render as a single snapshot.",
     "variantOffline": "Research Graph variant unavailable offline",
     "offline": "Research Graph not available offline",
+    "peopleOffline": "People-inclusive graph is not available offline on this device.",
+    "coreOffline": "Core graph is not available offline on this device.",
     "offlineHint": "Open the Research Graph while connected to cache this snapshot."
   },
   "noMatches": "No matching nodes."

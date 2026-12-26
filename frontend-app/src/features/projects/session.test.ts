@@ -28,6 +28,7 @@ import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } fr
 installProjectState()
 
 afterEach(() => {
+  sessionStorage.clear()
   resetRouteSurfaceForTests()
   resetPrksQueryClientForTests()
   document.body.innerHTML = ''

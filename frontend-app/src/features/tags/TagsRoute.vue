@@ -58,16 +58,17 @@ const results = computed(() => directoryMatches(aliasesOnly.value ? aliased.valu
 // so focus restoration after alias and merge dialogs stays unambiguous.
 const groups = computed(() => {
   const { matches, needle } = results.value
-  const usageCount = ({ row }: (typeof matches)[number]) => row.workCount + row.folderCount
-  const frequent = aliasesOnly.value || needle || matches.length < 6 ? [] : matches
-    .filter((item) => usageCount(item) > 1)
-    .sort((a, b) => usageCount(b) - usageCount(a))
+  if (aliasesOnly.value || needle) return [{ label: '', items: matches }]
+  const used = matches.filter(({ row }) => row.total > 0)
+  const frequent = used.length < 6 ? [] : used
+    .filter(({ row }) => row.total > 1)
+    .sort((a, b) => b.row.total - a.row.total)
     .slice(0, 3)
-  if (!frequent.length) return [{ label: '', items: matches }]
   return [
     { label: t('tags.frequent'), items: frequent },
-    { label: t('tags.remaining'), items: matches.filter((item) => !frequent.includes(item)) },
-  ]
+    { label: frequent.length ? t('tags.remaining') : '', items: used.filter((item) => !frequent.includes(item)) },
+    { label: t('tags.unused'), items: matches.filter(({ row }) => !row.total) },
+  ].filter(({ items }) => items.length)
 })
 const mergeResults = computed(() =>
   directoryMatches(rows.value, mergeFilter.value, mergeSourceId.value ?? undefined),
@@ -413,7 +414,7 @@ onUnmounted(() => {
           </span>
           <PrksIconButton
             :label="t('aliases.editFor', { name: row.name })"
-            :title="t('aliases.aliases')"
+            :title="t('tags.editTitle')"
             :data-tag-alias-edit="row.id"
             @click="openAlias(row, $event)"
           >
@@ -447,7 +448,7 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="tags-page-alias-heading">{{ t('tags.aliasTitle') }}</h3>
+          <h3 id="tags-page-alias-heading">{{ t('tags.editTitle') }}</h3>
           <PrksIconButton
             id="tags-page-alias-modal-close"
             class="close-btn"
@@ -499,7 +500,7 @@ onUnmounted(() => {
             {{ aliasAddError() }}
           </PrksInlineMessage>
           <div class="tags-page-alias-records">
-            <p class="modal-helper">{{ t('tags.aliasHelp') }}</p>
+            <p class="modal-helper">{{ t('tags.aliasHelp') }} {{ t('tags.renameHelp') }}</p>
             <ul id="tags-page-alias-list" class="tags-page-alias-list">
               <li v-if="!aliasTag.aliases.length" class="tags-page-alias-list__none">{{ t('aliases.none') }}</li>
               <li v-for="alias in aliasTag.aliases" :key="alias" class="tags-page-alias-list__item">

@@ -573,6 +573,33 @@ class PersonGraphFocusTests(_BrowserE2E):
             and e["target"] == work_node
         ]
         self.assertEqual(len(authors), 1, topo["edges"])
+        page.wait_for_function(
+            """(id) => {
+                const cy = window.prksGetResearchGraphDebug().cy;
+                const box = cy.getElementById(id).closedNeighborhood().renderedBoundingBox();
+                return !cy.animated() && cy.zoom() <= 1 &&
+                    box.x1 >= 0 && box.y1 >= 0 && box.x2 <= cy.width() && box.y2 <= cy.height();
+            }""",
+            arg=person_node,
+        )
+        page.locator('[data-prks-role="graph-filters-toggle"]').click()
+        page.locator('[data-graph-filter="concepts"]').uncheck()
+        page.locator('[data-graph-filter="mentions"]').uncheck()
+        page.locator("#prks-graph-open").click()
+        page.wait_for_function("() => location.hash.indexOf('#/people/') === 0")
+        page.go_back()
+        page.wait_for_function("() => location.hash.indexOf('#/graph') === 0")
+        page.wait_for_function(_GRAPH_HAS_NODES)
+        page.locator("#prks-graph-inspector-title", has_text=PERSON_DISPLAY).wait_for()
+        page.locator('[data-prks-role="graph-filters-toggle"]').click()
+        self.assertEqual(
+            page.locator("[data-graph-filter]").evaluate_all(
+                "els => els.filter(el => !el.checked).map(el => el.dataset.graphFilter)"
+            ),
+            ["concepts", "projects", "mentions"],
+        )
+        page.locator('[data-prks-role="graph-filters-reset"]').click()
+        self.assertTrue(page.locator('[data-graph-filter="concepts"]').is_checked())
         page.locator('#sidebar a.nav-link[href="#/folders"]').click()
         page.wait_for_function("() => location.hash === '#/folders'")
         page.wait_for_function(_GRAPH_DESTROYED)

@@ -28,10 +28,11 @@ from backend.db.errors import DatabaseUnavailableError
 from backend.db.migrate import SCHEMA_DIR, migrate
 from backend.db.role_expiry import LOGIN_REFUSED
 from backend.domain.identity import root_pairing
+from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.jobs import diagnostics, prune, queue
 from backend.jobs import worker as worker_module
 from backend.jobs.handlers import HandlerRegistry
-from backend.jobs.runner import JobRun, run_job
+from backend.jobs.runner import MAINTENANCE_DELAY, JobRun, run_job
 from backend.jobs.worker import EXIT_OK, EXIT_REFUSED, Worker, WorkerSettings, main
 from backend.storage import root_binding, root_marker
 from backend.storage.config import StorageConfig
@@ -117,6 +118,64 @@ class WakeupTests(WorkerTestCase):
         # Inserted without NOTIFY, as if the notification had been lost.
         self.run_sql("INSERT INTO prks.jobs (kind) VALUES ('test.instance')")
         self.assertTrue(ran.wait(WAIT))
+
+    def test_a_job_refused_by_a_library_in_maintenance_does_not_wait_out_the_poll(self) -> None:
+        ran = threading.Event()
+        refusals = [AccessRefused(Refusal.MAINTENANCE)]
+
+        def handler(_run: JobRun) -> None:
+            if refusals:
+                raise refusals.pop()
+            ran.set()
+
+        self.registry.register("test.instance", handler)
+        worker = self.start_worker(poll=timedelta(hours=1))
+        self.assertTrue(worker.idle.wait(WAIT))
+        self.enqueue_instance()
+        self.assertTrue(ran.wait(WAIT))
+        wait_until(lambda: worker.stats.snapshot()["succeeded"] == 1, "the success to be counted")
+        self.assertEqual(worker.stats.snapshot()["released"], 1)
+
+    def test_a_notification_before_the_refused_job_is_due_does_not_send_it_back_to_the_poll(self) -> None:
+        ran, refused = threading.Event(), threading.Event()
+
+        def handler(_run: JobRun) -> None:
+            if not refused.is_set():
+                refused.set()
+                raise AccessRefused(Refusal.MAINTENANCE)
+            ran.set()
+
+        self.registry.register("test.instance", handler)
+        worker = self.start_worker(poll=timedelta(hours=1))
+        self.assertTrue(worker.idle.wait(WAIT))
+        self.enqueue_instance()
+        wait_until(lambda: worker.stats.snapshot()["released"] == 1 and worker.idle.is_set(),
+                   "the worker to wait for the refused job")
+        self.run_sql("SELECT pg_notify('prks_jobs', '')")
+        self.assertTrue(ran.wait(WAIT))
+
+    def test_idle_work_that_outlasts_the_delay_of_a_refused_job_is_followed_by_a_claim(self) -> None:
+        ran, refused = threading.Event(), threading.Event()
+
+        def handler(_run: JobRun) -> None:
+            if not refused.is_set():
+                refused.set()
+                raise AccessRefused(Refusal.MAINTENANCE)
+            ran.set()
+
+        self.registry.register("test.instance", handler)
+        worker = self.start_worker(poll=timedelta(hours=1))
+        self.assertTrue(worker.idle.wait(WAIT))
+        idle_tick = worker._idle_tick
+
+        def slow_idle_tick() -> None:
+            idle_tick()
+            if worker.stats.snapshot()["released"] and not ran.is_set():
+                time.sleep(MAINTENANCE_DELAY.total_seconds() + 0.1)
+
+        with mock.patch.object(worker, "_idle_tick", slow_idle_tick):
+            self.enqueue_instance()
+            self.assertTrue(ran.wait(WAIT))
 
     def test_jobs_run_one_after_another_and_are_counted(self) -> None:
         def fail(_run: JobRun) -> None:

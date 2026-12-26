@@ -212,6 +212,7 @@ onBeforeUnmount(() => {
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="sources" checked> <span>{{ t('graph.filter.sources') }}</span></label>
         <label class="prks-filter-toggle"><input type="checkbox" data-graph-filter="mentions" checked> <span>{{ t('graph.filter.mentions') }}</span></label>
       </div>
+      <PrksButton v-if="filterChanges" variant="ghost" size="sm" data-prks-role="graph-filters-reset">{{ t('graph.filtersReset') }}</PrksButton>
     </div>
     <div
       :id="chrome?.legendPanelId || undefined"
@@ -339,7 +340,7 @@ onBeforeUnmount(() => {
 }
 @container graph-filters (min-width: 30rem) and (max-width: 43rem) {
   .research-graph__filters:first-child { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .research-graph__filters:last-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .research-graph__filters:nth-child(2) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-height: 32rem) {
   .research-graph .prks-page-header {

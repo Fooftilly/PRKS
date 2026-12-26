@@ -166,7 +166,7 @@ async function check(operations, catalogueExpected, options = {}) {
 
     // A refused rename drops the shared Concept name overlay before any
     // mounted surface repaints, and a mounted Graph reloads from it.
-    const refusedStart = source.indexOf('function initPrksRefusedRenameRepaint(');
+    const refusedStart = source.indexOf('function initPrksRefusedEditRepaint(');
     const refusedEnd = source.indexOf('/** Whether unsettled Concept parent edits', refusedStart);
     assert.ok(refusedStart > 0 && refusedEnd > refusedStart);
     const calls = [];
@@ -189,7 +189,7 @@ async function check(operations, catalogueExpected, options = {}) {
     const refusedSandbox = {
         window: {},
         prksSync: { subscribe: fn => { listener = fn; } },
-        prksRefusedRename: () => true,
+        prksRefusedEdit: () => true,
         prksRefreshPendingConceptNames: async () => {
             await Promise.resolve();
             calls.push('names');
@@ -206,7 +206,7 @@ async function check(operations, catalogueExpected, options = {}) {
     };
     vm.createContext(refusedSandbox);
     vm.runInContext(source.slice(refusedStart, refusedEnd), refusedSandbox);
-    refusedSandbox.initPrksRefusedRenameRepaint();
+    refusedSandbox.initPrksRefusedEditRepaint();
     listener({ refused: { operation: 'SET_CONCEPT_IDENTITY', entity_id: 'C-child' } });
     for (let i = 0; i < 5; i++) await Promise.resolve();
     assert.deepEqual(calls, ['names', 'graph', 'render #/concepts', 'detail'],
@@ -296,7 +296,7 @@ async function check(operations, catalogueExpected, options = {}) {
     for (const [paintedGeneration, expected] of [[1, ['chips Kept,Other']], [2, []]]) {
         const loading = Object.assign({}, person, { generation: 1, lastResolvedRoute: null });
         calls.length = 0;
-        refusedSandbox.prksRepaintRefusedRenameIn(loading, refusal);
+        refusedSandbox.prksRepaintRefusedEditIn(loading, refusal);
         for (let i = 0; i < 10; i++) await Promise.resolve();
         assert.deepEqual(calls, [], 'nothing repaints a route still reading');
         loading.lastResolvedRoute = person.lastResolvedRoute;
@@ -308,7 +308,7 @@ async function check(operations, catalogueExpected, options = {}) {
     const loadingGroup = { route: { name: 'person-group-detail' }, lastResolvedRoute: null, generation: 3,
         getEntity: kind => (kind === 'personGroup' ? { id: 'G-child' } : null) };
     calls.length = 0;
-    refusedSandbox.prksRepaintRefusedRenameIn(loadingGroup, refusal);
+    refusedSandbox.prksRepaintRefusedEditIn(loadingGroup, refusal);
     assert.deepEqual(calls, [], 'a Group detail still reading waits');
     loadingGroup.lastResolvedRoute = loadingGroup.route;
     refusedSandbox.prksFlushDeferredRefusalRepaints(loadingGroup, 3);

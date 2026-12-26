@@ -69,7 +69,7 @@ export interface NewFileWindow {
   // Catalogues
   fetchPersons?: () => Promise<PersonRow[] | null>
   fetchFolders?: () => Promise<FolderRow[] | null>
-  fetchTags?: (options?: { used?: boolean }) => Promise<TagRow[] | null>
+  fetchTags?: (options?: { usage?: boolean }) => Promise<TagRow[] | null>
   fetchPlaylists?: () => Promise<PlaylistRow[] | null>
   allPersons?: PersonRow[]
   prksSetPersonCatalogue?: (persons: PersonRow[]) => void

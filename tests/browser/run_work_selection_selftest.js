@@ -834,33 +834,33 @@ root.prksWorkSelectionSubmitPayload({
     try { await apiContext.fetchTags(strict); } catch (_e) { rejected = true; }
     assert('invalid HTTP Tag JSON is not a valid empty catalogue', rejected);
 
-    // Direct HTTP is used for used:true and when the index reader is absent.
+    // Direct HTTP is used for usage:true and when the index reader is absent.
     // withSource must never silently revert to an array-only result.
     const tagRows = [{id:'T-1',name:'Topic'}];
     apiContext.prksReportClientError = () => {};
     apiContext.prksApiErrorSource = () => 'tags';
     evaluateReader(apiSource, 'async function prksParseJsonResponse(', apiContext);
     apiContext.prksRequest = async () => ({ok:true,json:async()=>tagRows});
-    received = await apiContext.fetchTags({used:true,withSource:true});
+    received = await apiContext.fetchTags({usage:true,withSource:true});
     assert('used Tags with source returns provenance alongside rows',
         received.source === 'network' && received.rows.length === 1);
-    received = await apiContext.fetchTags({used:true});
+    received = await apiContext.fetchTags({usage:true});
     assert('used Tags without source retain the legacy array shape',
         Array.isArray(received) && received.length === 1);
     apiContext.prksRequest = async () => ({ok:false,status:503,json:async()=>({})});
-    received = await apiContext.fetchTags({used:true,withSource:true});
+    received = await apiContext.fetchTags({usage:true,withSource:true});
     assert('non-strict HTTP failure has explicitly unavailable provenance',
         received.source === 'unavailable' && received.rows.length === 0);
     apiContext.prksRequest = async () => ({ok:true,status:200,
         json:async()=>{ throw new SyntaxError('Truncated Tag JSON'); }});
-    received = await apiContext.fetchTags({used:true,withSource:true});
+    received = await apiContext.fetchTags({usage:true,withSource:true});
     assert('malformed HTTP 200 Tag JSON is unavailable rather than empty network data',
         received.source === 'unavailable' && received.rows.length === 0);
-    received = await apiContext.fetchTags({used:true});
+    received = await apiContext.fetchTags({usage:true});
     assert('malformed HTTP 200 keeps legacy array fallback',
         Array.isArray(received) && received.length === 0);
     apiContext.prksRequest = async () => { throw new Error('Network offline'); };
-    received = await apiContext.fetchTags({used:true,withSource:true});
+    received = await apiContext.fetchTags({usage:true,withSource:true});
     assert('non-strict Tags transport failure keeps the source envelope',
         received.source === 'unavailable' && received.rows.length === 0);
 

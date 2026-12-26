@@ -8392,23 +8392,6 @@ export interface components {
              */
             status: "deleted";
         };
-        /** @description ``GET /api/tags?used=1``: a Tag linked to a Work or a Folder, with the counts. */
-        TagInUse: {
-            /** Aliases */
-            aliases: string[];
-            /** Color */
-            color: string | null;
-            /** Created At */
-            created_at: string;
-            /** Folder Count */
-            folder_count: number;
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Work Count */
-            work_count: number;
-        };
         TagLinkRequest: {
             /** Tag Id */
             tag_id: string;
@@ -8437,6 +8420,23 @@ export interface components {
             source_tag_id: string;
             /** Target Tag Id */
             target_tag_id: string;
+        };
+        /** @description ``GET /api/tags?usage=1``: a Tag with the counts of the Works and Folders that carry it. */
+        TagUsage: {
+            /** Aliases */
+            aliases: string[];
+            /** Color */
+            color: string | null;
+            /** Created At */
+            created_at: string;
+            /** Folder Count */
+            folder_count: number;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Work Count */
+            work_count: number;
         };
         TargetInput: {
             /** Id */
@@ -9708,10 +9708,10 @@ export type TagAliasRequest = components['schemas']['TagAliasRequest'];
 export type TagCreated = components['schemas']['TagCreated'];
 export type TagCreateRequest = components['schemas']['TagCreateRequest'];
 export type TagDeleted = components['schemas']['TagDeleted'];
-export type TagInUse = components['schemas']['TagInUse'];
 export type TagLinkRequest = components['schemas']['TagLinkRequest'];
 export type TagMerged = components['schemas']['TagMerged'];
 export type TagMergeRequest = components['schemas']['TagMergeRequest'];
+export type TagUsage = components['schemas']['TagUsage'];
 export type TargetInput = components['schemas']['TargetInput'];
 export type TextRebuildQueued = components['schemas']['TextRebuildQueued'];
 export type TextRebuildRequest = components['schemas']['TextRebuildRequest'];
@@ -17726,8 +17726,8 @@ export interface operations {
     listTags: {
         parameters: {
             query?: {
-                /** @description Only the Tags linked to a Work or a Folder, with the counts. */
-                used?: "1" | "true" | "yes";
+                /** @description Adds how many Works and how many Folders carry each Tag. */
+                usage?: "1" | "true" | "yes";
             };
             header?: {
                 /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
@@ -17738,7 +17738,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every Tag; with ``used`` the Tags in use and their counts. */
+            /** @description Every Tag; with ``usage`` the counts too. */
             200: {
                 headers: {
                     /** @description Opaque representation token for conditional GETs. */
@@ -17746,7 +17746,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TagInUse"][] | components["schemas"]["Tag"][];
+                    "application/json": components["schemas"]["TagUsage"][] | components["schemas"]["Tag"][];
                 };
             };
             /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */

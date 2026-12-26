@@ -43,8 +43,8 @@ def all_tags(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
     return library_query(db, ctx, tags.all_tags)
 
 
-def in_use(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
-    return library_query(db, ctx, tags.tags_in_use)
+def usage(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
+    return library_query(db, ctx, tags.tag_usage)
 
 
 def create(db: Database, ctx: RequestContext, name: Optional[str],

@@ -9068,6 +9068,9 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     padding: var(--space-xl);
     box-sizing: border-box;
 }
+.prks-modal-unsaved-confirm--over-prompt {
+    z-index: calc(var(--z-modal-confirm) + 1);
+}
 .prks-modal-unsaved-confirm:not(.hidden),
 .prks-modal-confirm:not(.hidden) {
     display: flex !important;

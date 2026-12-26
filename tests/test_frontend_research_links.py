@@ -28,6 +28,7 @@ class FrontendResearchLinksTests(unittest.TestCase):
             "const prksI18n = { t: (key) => key };",
             function("prksEscapeHtmlLite"),
             function("prksEscapeAttr"),
+            function("prksWikiLinkTarget"),
             function("prksReplaceWikiMarkersWithLinks"),
             "process.stdout.write(prksReplaceWikiMarkersWithLinks(",
             "  'See [[Odd|label]]. [[concept:C-1|C]] [[concept-encoded:C%2D1]] [[argument:A-1|A]] [[pdf:p=3]]', { odd: 'w\" data-x=\"1&#' }));",
