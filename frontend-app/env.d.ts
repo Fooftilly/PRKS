@@ -663,7 +663,7 @@ interface PrksClassicGlobals {
     options: { aliasesEdit: import('./src/features/concepts/types').ConceptAliasesEdit },
   ) => Promise<unknown>
   changeConceptParents?: (id: string, change: { add?: string; remove?: string }) => Promise<unknown>
-  fetchArgumentUsage?: (id: string) => Promise<{ mentions: number; responses: number } | null>
+  fetchArgumentUsage?: (argument: import('./src/features/arguments/types').ArgumentDetail) => Promise<{ mentions: number; responses: number }>
   /** The effective Arguments that cite a Work, or null when this device has no list of them. */
   prksQueuedArgumentChanges?: () => Promise<string>
   prksArgumentsCitingWork?: (workId: string) => Promise<unknown[] | null>

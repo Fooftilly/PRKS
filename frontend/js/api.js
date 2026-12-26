@@ -1576,12 +1576,21 @@ async function fetchArguments(kind) {
     } catch (_e) { return []; }
 }
 
-/** What keeps an Argument from being deleted, read from the server: null without an answer. */
-async function fetchArgumentUsage(id) {
+/**
+ * What keeps an Argument from being deleted. Without an answer from the server it is what the page shows,
+ * but not the mention in a note with an unsent change: that change can remove it, and the server decides.
+ */
+async function fetchArgumentUsage(argument) {
     try {
-        const res = await prksRequest('/api/arguments/' + encodeURIComponent(id) + '/usage');
-        return res.ok ? await res.json() : null;
-    } catch (_e) { return null; }
+        const res = await prksRequest('/api/arguments/' + encodeURIComponent(argument.id) + '/usage');
+        if (res.ok) return await res.json();
+    } catch (_e) { /* No connection. */ }
+    const operations = await Promise.resolve(prksSync.store.listOperations()).catch(() => []);
+    const unsent = new Set(operations.filter(op => op.operation === 'SET_WORK_RESEARCH_NOTE').map(op => op.entity_id));
+    return {
+        mentions: argument.mentions.filter(row => !unsent.has(row.work_id)).length,
+        responses: argument.responses.length,
+    };
 }
 
 /* --- Durable Argument mutations ------------------------------------------

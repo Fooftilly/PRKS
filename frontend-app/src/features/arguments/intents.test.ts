@@ -221,7 +221,7 @@ describe('Argument intents', () => {
     })
   })
 
-  it('names what blocks a delete before it starts, from the server when it answers', async () => {
+  it('names what blocks a delete before it starts', async () => {
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksConfirmDestructive = vi.fn(async () => true)
     window.prksAlertDialog = vi.fn(async () => undefined)
@@ -238,7 +238,7 @@ describe('Argument intents', () => {
     })
     expect(window.prksNavigate).toHaveBeenLastCalledWith('#/arguments/A1', { replace: true, tabId: 'tab-main' })
     vi.mocked(window.prksNavigate).mockClear()
-    window.fetchArgumentUsage = vi.fn(async () => null)
+    window.fetchArgumentUsage = vi.fn(async () => ({ mentions: 1, responses: 0 }))
     await browserArgumentIntents(detailOwner(), 1).remove(mentioned)
     expect(window.prksAlertDialog).toHaveBeenCalledTimes(2)
     expect(window.prksNavigate).not.toHaveBeenCalled()

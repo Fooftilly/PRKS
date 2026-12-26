@@ -16,7 +16,7 @@ globalThis.window = globalThis;
     const { loadFrontendFunctions } = require("./lib/top_level_function.js");
     loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
     loadFrontendFunctions("js/api.js", ["prksArgumentSaveMessage", "prksArgumentBaseUnavailable",
-        "createArgument", "updateArgument", "deleteArgument", "putArgumentSources", "putArgumentTargets"]);
+        "createArgument", "updateArgument", "deleteArgument", "putArgumentSources", "putArgumentTargets", "fetchArgumentUsage"]);
 }
 
 let sequence = 0;
@@ -1514,6 +1514,28 @@ async function targetingRowsShowUnsentTargets() {
     assert.deepEqual(await names(), [[renamed, "Renamed", "qualifies"], [created.entity_id, "New", "opposes"]]);
 }
 
+/* The server counts what blocks a delete. Offline, a note with an unsent change can have lost its mention. */
+async function theUsageOfAnArgumentComesFromTheServerFirst() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    const request = globalThis.prksRequest;
+    const argument = { id: "A 1", mentions: [{ work_id: "W-1" }, { work_id: "W-2" }], responses: [{ id: "A-2" }] };
+    const usage = () => globalThis.fetchArgumentUsage(argument);
+    globalThis.prksRequest = async url => {
+        assert.equal(url, "/api/arguments/A%201/usage");
+        return { ok: true, json: async () => ({ mentions: 0, responses: 0 }) };
+    };
+    assert.deepEqual(await usage(), { mentions: 0, responses: 0 });
+    globalThis.prksRequest = async () => { throw new Error("offline"); };
+    assert.deepEqual(await usage(), { mentions: 2, responses: 1 });
+    await store.saveWorkNote("W-1", "SET_WORK_RESEARCH_NOTE", "No mention.", { value: "[[argument:A 1]]", revision: 1 });
+    assert.deepEqual(await usage(), { mentions: 1, responses: 1 });
+    globalThis.prksSync = { store: { listOperations: async () => { throw new Error("IndexedDB is unavailable."); } } };
+    assert.deepEqual(await usage(), { mentions: 2, responses: 1 });
+    globalThis.prksRequest = request;
+    delete globalThis.prksSync;
+}
+
 /* The Arguments of a Work are read again only when this value changes. */
 async function theChangesOfArgumentRowsAreIdentified() {
     const store = newStore();
@@ -1561,6 +1583,7 @@ async function main() {
     await theCanonicalWrappersQueueTheirIntent();
     await targetingRowsShowUnsentTargets();
     await theChangesOfArgumentRowsAreIdentified();
+    await theUsageOfAnArgumentComesFromTheServerFirst();
     console.log("All " + checks + " argument checks passed");
 }
 
