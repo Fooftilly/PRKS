@@ -33,7 +33,7 @@ from scripts.ci import github_api  # noqa: E402
 from scripts.ci.scheduled_report import Client, GitHubClient  # noqa: E402
 
 WORKFLOW = "test-gate.yml"
-ARTIFACTS = frozenset({"sonar-coverage-unit", *(f"sonar-coverage-pg-{shard}" for shard in range(1, 5))})
+ARTIFACTS = frozenset({"sonar-coverage-unit", *(f"sonar-coverage-pg-{shard}" for shard in range(1, 6))})
 POLL_SECONDS = 60
 # The Test Gate's master run takes about 10 minutes.
 WAIT_SECONDS = 45 * 60

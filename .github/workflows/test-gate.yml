@@ -263,13 +263,13 @@ jobs:
        needs.docs-only-plan.outputs.docs_only != 'true')
     permissions:
       contents: read
-    name: PostgreSQL helpers (${{ matrix.shard }}/4)
+    name: PostgreSQL helpers (${{ matrix.shard }}/5)
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
 
     # Disposable PostgreSQL 18 with the builtin locale (docs/postgresql-architecture.md
     # §13.1). The harness only uses its `postgres` maintenance database to create
@@ -329,7 +329,7 @@ jobs:
       - name: Run PostgreSQL helper and harness tests
         env:
           PRKS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
-          PRKS_PG_SHARD: ${{ matrix.shard }}/4
+          PRKS_PG_SHARD: ${{ matrix.shard }}/5
           PRKS_INTERACTION_EVIDENCE: ${{ runner.temp }}/interaction-evidence.jsonl
           # The runner has systemd and sudo: the systemd credential tests must run, not skip.
           PRKS_REQUIRE_SYSTEMD_CREDENTIALS: "1"

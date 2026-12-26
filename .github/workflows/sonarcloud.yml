@@ -160,7 +160,7 @@ jobs:
         run: |
           set -euo pipefail
           # Every job of the run MUST have measured, or coverage drops unseen.
-          for part in unit pg-1 pg-2 pg-3 pg-4; do
+          for part in unit pg-1 pg-2 pg-3 pg-4 pg-5; do
             if ! compgen -G "$COVERAGE_ROOT/sonar-coverage-$part/.coverage.*" > /dev/null; then
               echo "::error::The Test Gate run uploaded no coverage for $part."
               exit 1
