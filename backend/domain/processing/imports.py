@@ -31,6 +31,7 @@ SELECT title, status_draft, published_date, abstract, source_url, author_text, y
        edition, journal, volume, issue, pages, isbn, doi, doc_type, private_notes, thumb_page, target_folder_id
 FROM prks.processing_item_drafts WHERE library_id = %(library_id)s AND item_id = %(item_id)s
 """
+_WORK_TITLE_SQL: LiteralString = "SELECT title FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s"
 _ITEM_SQL: LiteralString = """
 SELECT original_filename, object_locator, sha256, byte_size FROM prks.processing_items
 WHERE library_id = %(library_id)s AND id = %(item_id)s
@@ -106,6 +107,7 @@ class Imported:
 
     item_id: str
     work_id: str
+    title: str
     created: bool
 
 
@@ -164,7 +166,9 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         # Another import of the same revision (the queue's, or another form's) is not this form's.
         if chosen.revision is not None and locked["imported_choice"] != chosen.digest():
             raise items.Refused(items.REVISION_CONFLICT, items.item(scope, item_id))
-        return Imported(item_id, str(locked["imported_work_id"]), False)
+        work_id = str(locked["imported_work_id"])
+        title = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id}).fetchone()["title"]
+        return Imported(item_id, work_id, str(title), False)
     row = scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone()
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
@@ -183,7 +187,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         raise items.Refused(items.PERSON_NOT_FOUND, items.item(scope, item_id))
     if not set(chosen.tag_ids) <= {str(tag["tag_id"]) for tag in staged_tags}:
         raise items.Refused(items.TAG_NOT_FOUND, items.item(scope, item_id))
-    work_id = commands.create_work(scope, _new_work(ids, dict(row), dict(draft)), objects=storage)
+    new = _new_work(ids, dict(row), dict(draft))
+    work_id = commands.create_work(scope, new, objects=storage)
     if work_id is None:  # pragma: no cover - only an ``if_absent`` create returns None
         raise RuntimeError("the Work create returned no id")
     roles.insert_initial_roles(scope, work_id, [
@@ -196,7 +201,7 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     folders.file_new_work(scope, work_id, filed)
     scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
     scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": chosen.digest()})
-    return Imported(item_id, work_id, True)
+    return Imported(item_id, work_id, new.title, True)
 
 
 def imported_from(scope: LibraryScope, work_id: str) -> tuple[str, ...]:

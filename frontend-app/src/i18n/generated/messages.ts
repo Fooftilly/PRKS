@@ -1786,7 +1786,7 @@ export interface MessageParams {
   'processing.card.saved': never
   'processing.card.saving': never
   'processing.card.select': { file: string | number }
-  'processing.card.titlePlaceholder': never
+  'processing.card.titleFallback': { title: string | number }
   'processing.card.type': never
   'processing.card.unknownFolder': never
   'processing.card.unsaved': never
@@ -1839,6 +1839,7 @@ export interface MessageParams {
   'processing.queue.importSelected': { count: string | number }
   'processing.queue.imported': { work: string | number }
   'processing.queue.importedFiles': { count: string | number }
+  'processing.queue.importedLatest': { count: string | number; work: string | number }
   'processing.queue.importing': never
   'processing.queue.leaveMessage': never
   'processing.queue.leaveTitle': never
@@ -1863,7 +1864,6 @@ export interface MessageParams {
   'processing.queue.search': never
   'processing.queue.selectAll': never
   'processing.queue.selected': never
-  'processing.queue.theWork': never
   'processing.queue.thisWork': never
   'processing.queue.title': never
   'processing.queue.unsaved': never

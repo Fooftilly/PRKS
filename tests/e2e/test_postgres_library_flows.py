@@ -301,6 +301,8 @@ class ProcessingQueueTests(unittest.TestCase):
         self.review(page, "archive.pdf")
 
     def test_upload_preview_edit_import_and_remove(self):
+        from playwright.sync_api import expect
+
         server, page, context = _start(self, seed_queue_library)
         pdf = MINIMAL_PDF.read_bytes()
         # Distinct bytes per file, so only the one the test means is a duplicate.
@@ -391,21 +393,26 @@ class ProcessingQueueTests(unittest.TestCase):
         one.wait_for()
         self.assertEqual(one.locator('[data-field="title"]').input_value(), "Queue One Title")
 
-        # Single import: the item leaves the queue and its Work opens.
+        # Single import: the item leaves the queue, and focus is on the link of its Work.
         one.locator("[data-processing-import]").click()
-        link = page.locator("[data-processing-imported] a", has_text="queue-one.pdf")
-        link.wait_for()
+        page.wait_for_selector("[data-processing-imported] a:focus")
+        link = page.locator("[data-processing-imported] a:focus", has_text="Imported “Queue One Title”.")
+        expect(link).to_be_in_viewport()
+        expect(page.locator("[data-processing-activity-status]")).to_contain_text("Imported “Queue One Title”.")
         self.assertEqual(self.card(page, "queue-one.pdf").count(), 0)
         work_id = link.get_attribute("href").rsplit("/", 1)[-1]
         work = _api(page, "GET", "/api/works/%s" % work_id)
         self.assertEqual((work["status"], work["body"]["title"], work["body"]["year"]), (200, "Queue One Title", "2001"))
 
-        # Batch import: two selected items, a result each.
+        # Batch import: two selected items without a title, a result each under the name the card showed.
         for name in ("queue-two.pdf", "queue-three.pdf"):
-            self.review(page, name).locator("[data-processing-select]").check()
+            queued = self.review(page, name)
+            expect(queued).to_contain_text("“%s”" % name.removesuffix(".pdf"))
+            queued.locator("[data-processing-select]").check()
         page.locator("[data-processing-import-selected]").click()
-        page.locator("[data-processing-imported] a", has_text="queue-three.pdf").wait_for()
-        page.locator("[data-processing-imported] a", has_text="queue-two.pdf").wait_for()
+        for title in ("queue-three", "queue-two"):
+            page.locator("[data-processing-imported] a", has_text="Imported “%s”." % title).wait_for()
+        page.wait_for_selector("[data-processing-imported] a:focus")
         self.assertEqual(self.card(page, "queue-two.pdf").count(), 0)
 
         # Remove the duplicate: it is gone from the queue, also after a reload.
