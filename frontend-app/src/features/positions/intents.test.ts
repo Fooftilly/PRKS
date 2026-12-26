@@ -157,6 +157,17 @@ describe('browserPositionIntents', () => {
     expect(update).toHaveBeenLastCalledWith('P1', { description: 'My draft' }, { shown: { description: 'Their text' } })
   })
 
+  it('keeps the typed text when the save is refused', async () => {
+    const prompt = answerPrompts('My draft', 'My draft')
+    const update = vi.fn()
+      .mockRejectedValueOnce(new Error('Try again shortly.'))
+      .mockResolvedValueOnce({ id: 'P1' })
+    window.updatePosition = update
+    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Old' }))
+    expect(prompt.mock.calls[1]![0]).toMatchObject({ defaultValue: 'My draft', message: 'Try again shortly.' })
+    expect(update).toHaveBeenLastCalledWith('P1', { description: 'My draft' }, { shown: { description: 'Old' } })
+  })
+
   it('shows the newer value on the page when the conflicting edit is cancelled', async () => {
     answerPrompts('Mine', null)
     window.updatePosition = vi.fn(async () => { throw changedElsewhere('Theirs') })

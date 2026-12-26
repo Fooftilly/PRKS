@@ -104,16 +104,14 @@ export function browserPositionIntents(
         refreshDetail(position.id)
         return
       } catch (err) {
+        draft = next
         const latest = changedElsewhere(err)
         if (latest == null) {
-          await openWhenFree(current, async () => {
-            await window.prksAlertDialog?.({ title: copy.failure, message: messageOf(err) || copy.failure })
-          })
-          return
+          message = messageOf(err) || copy.failure
+          continue
         }
         reopened = true
         shown = latest
-        draft = next
         message = changedNotice(latest)
       }
     }
