@@ -66,8 +66,7 @@ names the operation those commands took over. Refusals are SQLite's
   key, ``ambiguous_concept`` is never answered.
 - A delete leaves every scope the Concept owned one revision on (its
   definition, identity and parents, never-edited ones too) and advances
-  ``concept-parents`` of each Concept on the other end of an edge (SQLite
-  advances the identity and those neighbours), so a base observed before
+  ``concept-parents`` of each child, whose parent set lost it, so a base observed before
   the delete is stale on a Concept created again under the id.
 - Aliases with equal ``LOWER()`` are ordered by spelling, and the parents
   and children of a command's answer by name and then id (SQLite gives

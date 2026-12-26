@@ -2657,13 +2657,14 @@ aliases -- so a stale identity base conflicts whatever it carries.
 Two devices that chose the same parents made the same decision, whatever order
 they wrote them in -- so a stale hierarchy base whose SET matches converges.
 
-### An edge moves both ends
+### The hierarchy revision covers a Concept's own parents only
 
-A parent renders its children from the same table, so
-`SET_CONCEPT_PARENTS` advances the hierarchy revision of every Concept that
-joined or left the set as well as the child's own. Deleting a Concept advances
-the hierarchy revision of everything it was joined to, for the same reason. A
-device holding one of those pages has to be able to discover it was overtaken.
+`SET_CONCEPT_PARENTS` advances the hierarchy revision of the child it edits.
+A parent that joined or left the set keeps its revision: its own parents did not
+change, so a waiting edit of them is not a conflict. Deleting a Concept advances
+the revision of each of its children, because each one lost a parent. A parent
+still shows its children from the same edges, so the acknowledgement drops the
+cached page of both ends.
 
 ### There is no placeholder name
 

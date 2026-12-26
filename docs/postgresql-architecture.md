@@ -1160,7 +1160,12 @@ that runs later finds the Work gone and writes nothing. The rule "the derived in
 authority for destructive mutation" is unchanged.
 
 Concept resolution uses the `concept_keys` unique index instead of scanning
-every Concept in Python.
+every Concept in Python. A command that gives a Concept a name or alias, or
+takes one away, enqueues the reindex of each Research Note that names that key.
+It finds them without a new index: it parses only the notes already indexed as
+naming the Concept, and the notes with more references than indexed mentions,
+where a name resolves to nothing. Such a command and a reindex exclude each
+other through the Library's Concept key lock.
 
 ### 8.5 Saved Views
 

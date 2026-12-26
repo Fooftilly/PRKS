@@ -30,6 +30,11 @@ invisible to it, so each change gets a job that runs after it.
    wrote the older note, and that command's own job follows);
 4. the mentions and the note state are replaced in the same transaction.
 
+References resolve under the Library's Concept key lock, shared: a command
+that moves a name or alias key (:mod:`~backend.domain.research.concepts`)
+enqueues the Works whose notes name it, and a reindex that still reads the old
+keys commits before that command looks for them.
+
 Whichever reindex of a Work runs last therefore reads the latest note, in
 whatever order duplicate or retried jobs run, and running one again changes
 nothing. Concept references resolve through the ``concept_keys`` index in
@@ -68,6 +73,10 @@ KIND = "research.reindex_work"
 _LOCK_SQL: LiteralString = (
     "SELECT pg_advisory_xact_lock("
     "hashtextextended('prks.research_reindex:' || %(library_id)s || ':' || %(work_id)s, 0))"
+)
+# The shared side of ``concepts.lock_keys``.
+_KEYS_LOCK_SQL: LiteralString = (
+    "SELECT pg_advisory_xact_lock_shared(hashtextextended('prks.concept_keys:' || %(library_id)s, 0))"
 )
 _WORK_SQL: LiteralString = (
     "SELECT id FROM prks.works WHERE library_id = %(library_id)s AND id = %(work_id)s FOR KEY SHARE"
@@ -225,6 +234,8 @@ def reindex_work(scope: LibraryScope, work_id: str) -> bool:
     """
     params = {"work_id": work_id}
     scope.execute(_LOCK_SQL, params)
+    # Before the note is held: a note command that creates a Concept takes this lock, then its note row.
+    scope.execute(_KEYS_LOCK_SQL)
     gone = scope.execute(_WORK_SQL, params).fetchone() is None
     for statement in _CLEAR_SQL:
         scope.execute(statement, params)

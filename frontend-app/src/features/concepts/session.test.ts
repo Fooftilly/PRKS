@@ -368,6 +368,40 @@ describe('Concepts route bridge', () => {
     expect(routeHost.querySelector('[data-prks-concepts-index-view]')).toBeNull()
   })
 
+  it('unmounts on leave after a retained refresh that never presented again', () => {
+    window.prksPageHeaderIconHtml = () => ''
+    window.prksIcon = () => ''
+    window.prksRefreshIcons = () => {}
+    const cleanups = new Set<() => void>()
+    const pane = {
+      tabId: 'coord',
+      isCurrent: () => true,
+      registerCleanup(fn: () => void) {
+        cleanups.add(fn)
+        return () => {
+          cleanups.delete(fn)
+        }
+      },
+      [CONCEPTS_RETAIN_SURFACE_KEY]: false,
+    }
+    const drain = () => {
+      const armed = Array.from(cleanups)
+      cleanups.clear()
+      armed.forEach((fn) => fn())
+    }
+    const routeHost = document.createElement('div')
+    document.body.appendChild(routeHost)
+    presentConceptsIndex({ owner: pane, host: routeHost, items: [], generation: 1 })
+
+    pane[CONCEPTS_RETAIN_SURFACE_KEY] = true
+    drain()
+    pane[CONCEPTS_RETAIN_SURFACE_KEY] = false
+    expect(routeHost.querySelector('[data-prks-concepts-index-view]')).not.toBeNull()
+
+    drain()
+    expect(routeHost.querySelector('[data-prks-concepts-index-view]')).toBeNull()
+  })
+
   it('presenter leaves contentDiv sibling provenance banners alone', async () => {
     // Banner clear is owned by app.js prksOfflinePrependBanner on unavailable /
     // not-found (see coordinator E2E). Vue present must not wipe contentDiv.

@@ -23,16 +23,16 @@ What moves:
 - **Acyclicity** needs the whole hierarchy, so a parent change takes the
   Library's Concept hierarchy lock and checks the ancestors of the new
   parents in one recursive query. A delete takes the lock too, because it
-  removes edges and advances the scopes of the Concepts on their other
-  end: every writer of a ``concept-parents`` scope holds the lock, so a
+  removes edges and advances the scopes of its children: every writer of a ``concept-parents`` scope holds the lock, so a
   revision read under it is final.
 - **A deleted Concept** has its parent and child edges removed first
   (SQLite cascades them; here the keys are NO ACTION) and leaves every
   scope it owns one revision on, a never-edited one too, plus the
-  ``concept-parents`` scope of every Concept on the other end of an edge
-  (SQLite advances only the identity and those neighbours). A
+  ``concept-parents`` scope of each child, whose parent set lost it. A
   client-minted id can be created again, and a base observed before the
   delete is then stale.
+- **A key that changes hands** changes what a stored note names: the
+  Research Notes that name it are reindexed (:func:`_reindex_notes_naming`).
 - **Orderings** SQLite leaves to storage (aliases with one ``LOWER``,
   parents and children of ``get_concept_on_conn``) are broken by spelling
   and id.
@@ -46,6 +46,7 @@ from typing import Any, LiteralString, Optional, Sequence
 
 import backend.domain.research.constraints  # noqa: F401  (registers the lane's constraints)
 from backend.domain.research import concept_rules as rules
+from backend.domain.research import reindex
 from backend.domain.research import rules as research_rules
 from backend.domain.research.research_markup import canonical_concept_name
 from backend.domain.identity.library_scope import LibraryScope
@@ -240,6 +241,23 @@ JOIN prks.concepts c ON c.library_id = k.library_id AND c.id = k.concept_id
 WHERE k.library_id = %(library_id)s AND k.key = ANY(%(keys)s)
 ORDER BY c.id COLLATE "C" FOR KEY SHARE OF c
 """
+_HELD_KEYS_SQL: LiteralString = """
+SELECT key FROM prks.concept_keys WHERE library_id = %(library_id)s AND concept_id = %(concept_id)s
+"""
+# The notes a key of the Concept can appear in: those indexed as naming the
+# Concept, and those with more references than indexed mentions, where one
+# resolves to nothing. ``[[concept`` opens both reference forms.
+_NOTES_NAMING_SQL: LiteralString = """
+SELECT n.work_id, n.body
+FROM prks.work_notes n
+LEFT JOIN LATERAL (
+  SELECT count(*) AS indexed, coalesce(bool_or(m.concept_id = %(concept_id)s), false) AS names_it
+  FROM derived.concept_mentions m WHERE m.library_id = n.library_id AND m.work_id = n.work_id
+) m ON true
+WHERE n.library_id = %(library_id)s AND n.kind = 'research' AND strpos(n.body, '[[concept') > 0
+  AND (m.names_it OR (length(n.body) - length(replace(n.body, '[[concept', ''))) / length('[[concept') > m.indexed)
+ORDER BY n.work_id COLLATE "C"
+"""
 _REFERENCED_SQL: LiteralString = """
 SELECT 1 AS found FROM prks.concept_keys
 WHERE library_id = %(library_id)s AND concept_id = %(concept_id)s
@@ -326,6 +344,24 @@ def resolve(scope: LibraryScope, name: str) -> Optional[str]:
     return None if found is None else str(found["concept_id"])
 
 
+def _reindex_notes_naming(scope: LibraryScope, concept_id: str, keys: set[str]) -> None:
+    """Enqueue the reindex of each Research Note that names one of ``keys``, which the Concept took or gave up.
+
+    The caller holds :func:`lock_keys`: a reindex resolves names under the
+    same lock, so each one that read the old keys is visible here, and each
+    later one reads the new keys.
+    """
+    names = {str(note["work_id"]): _reference_names(str(note["body"]))
+             for note in scope.execute(_NOTES_NAMING_SQL, {"concept_id": concept_id})}
+    spelled = sorted({name for found in names.values() for name in found})
+    if not spelled:
+        return
+    affected = {name for name, key in zip(spelled, _keys(scope, spelled)) if key in keys}
+    for work_id, found in names.items():
+        if not affected.isdisjoint(found):
+            reindex.enqueue(scope, work_id)
+
+
 # -- the state a client measures against ----------------------------------------
 
 
@@ -380,6 +416,16 @@ def insert(scope: LibraryScope, concept_id: str, name: Any, description: Any = "
     holds as name or alias, with nothing inserted, and
     :class:`ForeignConceptId` for an id of another Library.
     """
+    lock_keys(scope)
+    key = _insert(scope, concept_id, name, description)
+    if key is None:
+        return False
+    _reindex_notes_naming(scope, concept_id, {key})
+    return True
+
+
+def _insert(scope: LibraryScope, concept_id: str, name: Any, description: Any = "") -> Optional[str]:
+    """:func:`insert` without the reindex; the key taken, or None when the id is already a Concept here."""
     clean = research_rules._concept_name(name)
     text = research_rules._optional_markdown(description, max_len=research_rules.CONCEPT_DEFINITION_MAX)
     values = {"concept_id": concept_id, "name": clean, "description": text}
@@ -390,10 +436,11 @@ def insert(scope: LibraryScope, concept_id: str, name: Any, description: Any = "
     for _ in range(2):
         if scope.execute(_INSERT_SQL, values).fetchone() is None:
             if share(scope, [concept_id]):
-                return False
+                return None
             continue
-        if scope.execute(_INSERT_NAME_KEY_SQL, {"concept_id": concept_id}).fetchone() is not None:
-            return True
+        taken = scope.execute(_INSERT_NAME_KEY_SQL, {"concept_id": concept_id}).fetchone()
+        if taken is not None:
+            return str(taken["key"])
         # Another Concept holds the key (a concurrent writer may have committed
         # it while this insert waited): give the Concept up.
         scope.execute(_DELETE_SQL, {"concept_id": concept_id})
@@ -511,6 +558,7 @@ def set_identity(scope: LibraryScope, concept_id: str, name: Any, aliases: Seque
         raise _refuse(_ALIAS_CONFLICT)
     before = identity(scope, concept_id)
     params = {"concept_id": concept_id}
+    held = {str(row["key"]) for row in scope.execute(_HELD_KEYS_SQL, params)}
     # The aliases go first: the new name may take the key one of them held.
     scope.execute(_DELETE_ALIASES_SQL, params)
     if new_name != old_name:
@@ -521,6 +569,9 @@ def set_identity(scope: LibraryScope, concept_id: str, name: Any, aliases: Seque
         scope.execute(_INSERT_ALIAS_KEYS_SQL, params)
     if identity(scope, concept_id) == before:
         return False, _revision(scope, IDENTITY_SCOPE_TYPE, concept_id)
+    moved = held ^ {new_key, *(key for _, key in wanted)}
+    if moved:
+        _reindex_notes_naming(scope, concept_id, moved)
     revisions.lock(scope, IDENTITY_SCOPE_TYPE, concept_id)
     return True, revisions.advance(scope, IDENTITY_SCOPE_TYPE, concept_id)
 
@@ -560,8 +611,8 @@ def apply_identity_operation(scope: LibraryScope, concept_id: str, payload: dict
 def set_parents(scope: LibraryScope, concept_id: str, raw_parent_ids: Sequence[Any]) -> tuple[bool, int]:
     """``set_parents_on_conn``: rewrite the whole parent set; acyclicity under the hierarchy lock.
 
-    Advances the Concept's ``concept-parents`` and that of every parent
-    added or removed: a parent's ``children`` are read from the same edges.
+    Advances the Concept's ``concept-parents`` only: the parent set of a
+    parent added or removed is unchanged, and no edit of it is stale.
     """
     lock_hierarchy(scope)
     if lock(scope, concept_id) is None:
@@ -579,15 +630,13 @@ def set_parents(scope: LibraryScope, concept_id: str, raw_parent_ids: Sequence[A
     if wanted and scope.execute(_CYCLE_SQL, {"concept_id": concept_id, "parent_ids": wanted}).fetchone():
         raise _refuse(_CYCLE)
     present = {str(row["id"]) for row in scope.execute(_PARENT_IDS_SQL, {"concept_id": concept_id})}
-    moved = present ^ set(wanted)
-    if not moved:
+    if present == set(wanted):
         return False, _revision(scope, PARENTS_SCOPE_TYPE, concept_id)
-    locked = revisions.lock_many(scope, [(PARENTS_SCOPE_TYPE, other) for other in moved | {concept_id}])
+    revisions.lock(scope, PARENTS_SCOPE_TYPE, concept_id)
     params = {"concept_id": concept_id, "parent_ids": wanted}
     scope.execute(_UNLINK_PARENTS_SQL, params)
     scope.execute(_LINK_PARENTS_SQL, params)
-    revisions.advance_many(scope, locked)
-    return True, locked[(PARENTS_SCOPE_TYPE, concept_id)] + 1
+    return True, revisions.advance(scope, PARENTS_SCOPE_TYPE, concept_id)
 
 
 def apply_parents_operation(scope: LibraryScope, concept_id: str, desired: list[str],
@@ -675,14 +724,20 @@ def ensure_referenced(scope: LibraryScope, text: str) -> None:
         # takes its keys, or a rename taking two of them in the other order
         # would deadlock with this note on the key index.
         lock_keys(scope)
+    created: dict[str, str] = {}
     while missing:
         for key in missing:
+            concept_id = generate_id("C")
             try:
-                insert(scope, generate_id("C"), first[key])
+                if _insert(scope, concept_id, first[key]) is not None:
+                    created[key] = concept_id
             except ResearchError as exc:
                 if exc.code != _EXISTS[0]:
                     raise
         missing = sorted(set(missing) - _share_keys(scope, missing))
+    if created:
+        # Any of the new ids: no note is indexed as naming one yet.
+        _reindex_notes_naming(scope, next(iter(created.values())), set(created))
 
 
 def _referenced_by_notes(scope: LibraryScope, concept_id: str) -> bool:
@@ -705,8 +760,8 @@ def delete(scope: LibraryScope, concept_id: str) -> tuple[bool, Optional[str]]:
 
     A Concept a Research Note still names is ``CONCEPT_IN_USE``. Otherwise
     its edges go first (its children are not reparented), every scope it
-    owns and the ``concept-parents`` of each Concept on the other end of an
-    edge advance once, and the Concept, its aliases and its keys go.
+    owns and the ``concept-parents`` of each child advance once, and the
+    Concept, its aliases and its keys go.
     """
     lock_hierarchy(scope)
     if lock(scope, concept_id, key=True) is None:
@@ -714,13 +769,12 @@ def delete(scope: LibraryScope, concept_id: str) -> tuple[bool, Optional[str]]:
     if _referenced_by_notes(scope, concept_id):
         return False, "CONCEPT_IN_USE"
     params = {"concept_id": concept_id}
-    related = {str(row["id"]) for query in (_PARENT_IDS_SQL, _CHILD_IDS_SQL)
-               for row in scope.execute(query, params)}
+    children = {str(row["id"]) for row in scope.execute(_CHILD_IDS_SQL, params)}
     owned = [(FIELD_SCOPE_TYPE, rules.scope_key(concept_id, field)) for field in rules.FIELDS]
     owned += [(IDENTITY_SCOPE_TYPE, concept_id), (PARENTS_SCOPE_TYPE, concept_id)]
     # A scope no edit touched has no row and reads as revision 0, the base a
     # recreated Concept starts from: ensured here, it advances with the rest.
-    locked = revisions.lock_many(scope, owned + [(PARENTS_SCOPE_TYPE, other) for other in related])
+    locked = revisions.lock_many(scope, owned + [(PARENTS_SCOPE_TYPE, child) for child in children])
     scope.execute(_UNLINK_ALL_SQL, params)
     revisions.advance_many(scope, locked)
     scope.execute(_DELETE_SQL, params)

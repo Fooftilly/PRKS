@@ -165,14 +165,14 @@ class HierarchyTests(ConceptTestCase):
         self.assertEqual([child["id"] for child in require(concept_commands.detail(self.db, self.ctx, a))["children"]], [b, c])
         self.assertEqual(concept_commands.catalog(self.db, self.ctx)[0]["subconcept_count"], 2)
 
-    def test_both_ends_of_an_edge_advance(self) -> None:
+    def test_only_the_concept_whose_parents_change_advances(self) -> None:
         a, b, c = self.concept("A"), self.concept("B"), self.concept("C")
         concept_commands.replace_parents(self.db, self.ctx, c, [a])
-        self.assertEqual(self.revisions("concept-parents"), {c: 1, a: 1})
+        self.assertEqual(self.revisions("concept-parents"), {c: 1})
         concept_commands.replace_parents(self.db, self.ctx, c, [b])
-        self.assertEqual(self.revisions("concept-parents"), {c: 2, a: 2, b: 1})
+        self.assertEqual(self.revisions("concept-parents"), {c: 2})
         concept_commands.replace_parents(self.db, self.ctx, c, [b])
-        self.assertEqual(self.revisions("concept-parents"), {c: 2, a: 2, b: 1})
+        self.assertEqual(self.revisions("concept-parents"), {c: 2})
 
 
 class DeleteTests(ConceptTestCase):
@@ -212,7 +212,7 @@ class DeleteTests(ConceptTestCase):
         concept_commands.delete(self.db, self.ctx, middle)
         after = self.revisions("concept-parents")
         self.assertEqual({key: after[key] - before.get(key, 0) for key in after},
-                         {parent: 1, middle: 1, child: 1})
+                         {middle: 1, child: 1})
         self.assertEqual(self.revisions("concept-identity"), {middle: 2})
         self.assertEqual(self.revisions("concept-field"), {f'["{middle}","description"]': 1})
         # Its child is not reparented.
@@ -557,9 +557,8 @@ class AnswerTests(AnswerAssertions, ConceptTestCase):
                                                   "parents": []})
         self.answer(concept_commands.detail(self.db, self.ctx, b), {"children": [{"id": "<C C>", "name": "C"}],
                                                   "parents": [{"id": "<C A>", "name": "A"}]})
-        # The edges of a Concept's children are its scope too: A moved on with B's and C's changes.
         self.answer([concept_commands.sync_state(self.db, self.ctx, concept) for concept in (a, b, c)], [
-            concept_state("<C A>", "A", parents_revision=2), concept_state("<C B>", "B", parent_ids=["<C A>"], parents_revision=2),
+            concept_state("<C A>", "A"), concept_state("<C B>", "B", parent_ids=["<C A>"], parents_revision=1),
             concept_state("<C C>", "C", parent_ids=["<C A>", "<C B>"], parents_revision=1)])
         self.answer(concept_commands.catalog(self.db, self.ctx), [{"id": "<C A>", "subconcept_count": 2}, {"id": "<C B>"},
                                                    {"id": "<C C>"}])
@@ -580,7 +579,7 @@ class AnswerTests(AnswerAssertions, ConceptTestCase):
         self.answer([concept_commands.detail(self.db, self.ctx, a), concept_commands.detail(self.db, self.ctx, c)], [
             {"id": "<C A>", "children": [], "parents": []}, {"id": "<C C>", "children": [], "parents": []}])
         self.answer([concept_commands.sync_state(self.db, self.ctx, a), concept_commands.sync_state(self.db, self.ctx, c)], [
-            concept_state("<C A>", "A", parents_revision=2), concept_state("<C C>", "C", parents_revision=2)])
+            concept_state("<C A>", "A"), concept_state("<C C>", "C", parents_revision=2)])
         self.answer(concept_commands.catalog(self.db, self.ctx), [{"id": "<C A>", "subconcept_count": 0},
                                                    {"id": "<C C>", "subconcept_count": 0}])
 
