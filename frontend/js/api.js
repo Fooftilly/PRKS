@@ -1579,10 +1579,8 @@ async function fetchArguments(kind) {
 /** What keeps an Argument from being deleted, read from the server: null without an answer. */
 async function fetchArgumentUsage(id) {
     try {
-        const res = await prksRequest('/api/arguments/' + encodeURIComponent(id));
-        if (!res.ok) return null;
-        const argument = await res.json();
-        return { mentions: argument.mentions.length, responses: argument.responses.length };
+        const res = await prksRequest('/api/arguments/' + encodeURIComponent(id) + '/usage');
+        return res.ok ? await res.json() : null;
     } catch (_e) { return null; }
 }
 

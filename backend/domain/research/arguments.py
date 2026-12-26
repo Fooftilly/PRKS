@@ -897,11 +897,18 @@ def share_referenced(scope: LibraryScope, text: str) -> None:
         share(scope, [ref.argument_id for ref in parse_research_markup(text).argument_refs])
 
 
-def _referenced_by_notes(scope: LibraryScope, argument_id: str) -> bool:
-    """``_canonical_notes_reference_argument``, read from the notes themselves, never the derived mentions."""
-    return any(ref.argument_id == argument_id
-               for note in scope.execute(_RESEARCH_NOTES_SQL, {"argument_id": argument_id})
-               for ref in parse_research_markup(str(note["body"])).argument_refs)
+def _naming_notes(scope: LibraryScope, argument_id: str) -> int:
+    """How many Research Notes name the Argument, read from the notes themselves, never the derived mentions."""
+    return sum(any(ref.argument_id == argument_id for ref in parse_research_markup(str(note["body"])).argument_refs)
+               for note in scope.execute(_RESEARCH_NOTES_SQL, {"argument_id": argument_id}))
+
+
+def usage(scope: LibraryScope, argument_id: str) -> Optional[dict[str, int]]:
+    """What :func:`delete` refuses on, counted; None when absent."""
+    if not _usable(argument_id) or _fields(scope, argument_id) is None:
+        return None
+    return {"mentions": _naming_notes(scope, argument_id),
+            "responses": len(scope.execute(_RESPONSES_SQL, {"argument_id": argument_id}).fetchall())}
 
 
 def delete(scope: LibraryScope, argument_id: str) -> tuple[bool, Optional[str]]:
@@ -913,7 +920,7 @@ def delete(scope: LibraryScope, argument_id: str) -> tuple[bool, Optional[str]]:
     """
     if not lock(scope, argument_id, key=True):
         return False, None
-    if _referenced_by_notes(scope, argument_id):
+    if _naming_notes(scope, argument_id):
         return False, "ARGUMENT_IN_USE"
     if scope.execute(_TARGETED_SQL, {"argument_id": argument_id}).fetchone() is not None:
         return False, "ARGUMENT_TARGETED"

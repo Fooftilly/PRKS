@@ -13519,6 +13519,7 @@ class WorkspaceTilingTests(_BrowserE2E):
                 }""",
                 timeout=15000,
             )
+            page.locator("#panel-content [data-prks-work-arguments]").locator("p, a").first.wait_for(state="attached")
             before = page.evaluate(
                 """() => ({
                     owner: document.getElementById('panel-content').dataset.prksOwnerTabId,

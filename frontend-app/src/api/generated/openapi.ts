@@ -366,6 +366,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/arguments/{argument_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                argument_id: string;
+            };
+            cookie?: never;
+        };
+        /** What keeps an Argument from being deleted */
+        get: operations["getArgumentUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/content": {
         parameters: {
             query?: never;
@@ -3450,6 +3469,19 @@ export interface components {
              * @description The whole target list, in order.
              */
             targets: components["schemas"]["TargetInput"][];
+        };
+        /** @description ``GET /api/arguments/{id}/usage``: a delete is refused while a count is not 0. */
+        ArgumentUsage: {
+            /**
+             * Mentions
+             * @description Research Notes that name the Argument.
+             */
+            mentions: number;
+            /**
+             * Responses
+             * @description Arguments and Stances that respond to it.
+             */
+            responses: number;
         };
         /** @description ``GET /api/assets/{id}/pages``: what a capture on the file names and checks its pages against. */
         AssetPages: {
@@ -9406,6 +9438,7 @@ export type ArgumentSourcesRequest = components['schemas']['ArgumentSourcesReque
 export type ArgumentState = components['schemas']['ArgumentState'];
 export type ArgumentTarget = components['schemas']['ArgumentTarget'];
 export type ArgumentTargetsRequest = components['schemas']['ArgumentTargetsRequest'];
+export type ArgumentUsage = components['schemas']['ArgumentUsage'];
 export type AssetPages = components['schemas']['AssetPages'];
 export type AssignedTag = components['schemas']['AssignedTag'];
 export type BackupFailed = components['schemas']['BackupFailed'];
@@ -11260,6 +11293,40 @@ export interface operations {
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    getArgumentUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                argument_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counted from the Research Notes and the Arguments, not from the Research index. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArgumentUsage"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No Argument with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     getAssetContent: {

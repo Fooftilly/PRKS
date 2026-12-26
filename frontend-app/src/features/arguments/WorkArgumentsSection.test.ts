@@ -7,26 +7,24 @@ const alienation = {
   targets: [{ type: 'position', id: 'P1', name: 'Materialism', verdict_id: 'supports', verdict_label: '' }],
   sources: [{ work_id: 'W2', pages: '1' }, { work_id: 'W1', pages: '7' }],
 }
-/** null: IndexedDB cannot be read. */
-let queue: object[] | null = []
+let queue = ''
 let emit: (event?: unknown) => void = () => {}
 const stop = vi.fn()
 const read = vi.fn<(workId: string) => Promise<unknown[] | null>>()
 
 function open(workId = 'W1') {
   window.prksArgumentsCitingWork = read
-  window.prksSync = {
-    subscribe: (listener) => { emit = listener; return stop },
-    store: { listOperations: async () => { if (!queue) throw new Error('IndexedDB is unavailable.'); return queue } },
-  }
+  window.prksQueuedArgumentChanges = async () => queue
+  window.prksSync = { subscribe: (listener) => { emit = listener; return stop } }
   return mount(WorkArgumentsSection, { props: { workId } })
 }
 
 afterEach(() => {
-  queue = []
+  queue = ''
   read.mockReset()
   stop.mockReset()
   delete window.prksArgumentsCitingWork
+  delete window.prksQueuedArgumentChanges
   delete window.prksSync
 })
 
@@ -38,14 +36,6 @@ describe('the Arguments of a Work', () => {
     const row = section.get('a')
     expect(row.attributes('href')).toBe('#/arguments/A1')
     expect(row.findAll('span span span').map((part) => part.text())).toEqual(['Alienation', 'Stance', 'Supports · Materialism', 'pp. 7'])
-  })
-
-  it('shows the acknowledged rows when the queue of this device cannot be read', async () => {
-    read.mockResolvedValue([alienation])
-    queue = null
-    const section = open()
-    await flushPromises()
-    expect(section.findAll('a')).toHaveLength(1)
   })
 
   it('tells an empty list from one that this device does not have', async () => {
@@ -64,22 +54,17 @@ describe('the Arguments of a Work', () => {
     read.mockResolvedValue([])
     const section = open()
     await flushPromises()
-    queue = [{ op_id: 'o1', operation: 'SET_WORK_NOTES', status: 'pending' }]
-    emit({})
+    emit({ acknowledged: {}, operation: 'SET_WORK_NOTES' })
     await flushPromises()
     expect(read).toHaveBeenCalledTimes(1)
     read.mockResolvedValue([alienation])
-    queue = [{ op_id: 'o2', operation: 'SET_ARGUMENT_SOURCES', status: 'pending' }]
+    queue = 'o2 pending'
     emit({})
     await flushPromises()
     expect(section.findAll('a')).toHaveLength(1)
-    queue = [{ op_id: 'o2', operation: 'SET_ARGUMENT_SOURCES', status: 'pending', payload: { sources: [] } }]
-    emit({})
-    await flushPromises()
-    expect(read).toHaveBeenCalledTimes(3)
     emit({ relayed: { acknowledged: {}, operation: 'DELETE_ARGUMENT' } })
     await flushPromises()
-    expect(read).toHaveBeenCalledTimes(4)
+    expect(read).toHaveBeenCalledTimes(3)
     section.unmount()
     expect(stop).toHaveBeenCalledOnce()
   })

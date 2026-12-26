@@ -147,6 +147,7 @@ class PositionAndArgumentRouteTests(ResearchHttpTestCase):
         reply = self.ok(self.send("POST", "/api/arguments", {
             "name": "Reply", "kind": "stance",
             "targets": [{"type": "argument", "id": aid, "verdict_id": "opposes"}]}), 201)
+        self.assertEqual(self.ok(self.get(f"/api/arguments/{aid}/usage")), {"mentions": 0, "responses": 1})
         self.refused(self.send("DELETE", f"/api/arguments/{aid}"), 409, "argument_targeted")
         self.ok(self.send("PUT", f"/api/arguments/{reply['id']}/targets", {"targets": []}))
 
@@ -212,6 +213,19 @@ class ResearchNoteRouteTests(ResearchHttpTestCase):
         # The note blocks the deletes, as on SQLite.
         self.refused(self.send("DELETE", f"/api/concepts/{ethics}"), 409, "concept_in_use")
         self.refused(self.send("DELETE", f"/api/arguments/{claim}"), 409, "argument_in_use")
+
+    def test_argument_usage_counts_the_notes_before_the_reindex_runs(self) -> None:
+        claim = self.ok(self.send("POST", "/api/arguments", {"name": "Claim", "kind": "argument"}), 201)["id"]
+        work = self.work("Commentary")
+        usage = f"/api/arguments/{claim}/usage"
+        self.ok(self.note(work, f"[[argument:{claim}|it]] and [[argument:{claim}|again]]"))
+        self.assertEqual(self.ok(self.get(usage)), {"mentions": 1, "responses": 0})
+        self.run_jobs()
+        self.ok(self.note(work, "Nothing."))
+        self.assertEqual(len(self.ok(self.get(f"/api/arguments/{claim}"))["mentions"]), 1)
+        self.assertEqual(self.ok(self.get(usage)), {"mentions": 0, "responses": 0})
+        self.ok(self.send("DELETE", f"/api/arguments/{claim}"))
+        self.assertEqual(self.get(usage).status, 404)
 
     def test_a_note_names_new_concepts_and_refuses_bad_bodies(self) -> None:
         work = self.work("W")

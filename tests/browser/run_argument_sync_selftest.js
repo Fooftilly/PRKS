@@ -1514,6 +1514,24 @@ async function targetingRowsShowUnsentTargets() {
     assert.deepEqual(await names(), [[renamed, "Renamed", "qualifies"], [created.entity_id, "New", "opposes"]]);
 }
 
+/* The Arguments of a Work are read again only when this value changes. */
+async function theChangesOfArgumentRowsAreIdentified() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    const changes = globalThis.prksQueuedArgumentChanges;
+    const pages = value => [{ work_id: "W-1", pages: value }];
+    await store.deletePlaylist("PL-1", "Queue");
+    assert.equal(await changes(), "", "another record changes no Argument");
+    await store.setArgumentSources("A-" + "E".repeat(32), pages("1"), sourcesBase([], 1));
+    const first = await changes();
+    await store.setArgumentSources("A-" + "E".repeat(32), pages("2"), sourcesBase([], 1));
+    assert.equal((await operations(store)).length, 2, "the second edit keeps the queued row");
+    assert.notEqual(await changes(), first, "an edit in place counts");
+    globalThis.prksSync = { store: { listOperations: async () => { throw new Error("IndexedDB is unavailable."); } } };
+    assert.equal(await changes(), "", "without a readable queue the acknowledged rows still show");
+    delete globalThis.prksSync;
+}
+
 async function main() {
     argumentDetailUsesGuardedOfflineRead();
     await constructionAndDependencies();
@@ -1542,6 +1560,7 @@ async function main() {
     await theSessionFollowsTheEditItShowed();
     await theCanonicalWrappersQueueTheirIntent();
     await targetingRowsShowUnsentTargets();
+    await theChangesOfArgumentRowsAreIdentified();
     console.log("All " + checks + " argument checks passed");
 }
 

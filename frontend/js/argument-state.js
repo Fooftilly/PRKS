@@ -295,6 +295,17 @@
         return operations;
     }
 
+    /** Identifies the waiting changes that decide which Arguments there are and what a row of them says. */
+    async function queuedArgumentChanges() {
+        let operations = [];
+        try {
+            operations = await root.prksSync.store.listOperations();
+        } catch (_e) { /* Without a readable queue the acknowledged rows still show. */ }
+        return operations.filter(op => /ARGUMENT|POSITION/.test(op.operation))
+            // A later edit can replace the payload of a queued row in place.
+            .map(op => op.op_id + ' ' + op.status + ' ' + JSON.stringify(op.payload)).join('\n');
+    }
+
     /** A pending rename applied to any `{id, name}`-shaped rows. */
     function applyPendingArgumentNames(rows) {
         if (!Array.isArray(rows) || !rows.length || !pendingNames.size) return rows;
@@ -1050,6 +1061,7 @@
         prksEffectiveArgumentDetail: effectiveArgumentDetail,
         prksEffectiveTargetingRows: effectiveTargetingRows,
         prksSetPendingArgumentNames: setPendingArgumentNames,
+        prksQueuedArgumentChanges: queuedArgumentChanges,
         prksRefreshPendingArgumentNames: refreshPendingArgumentNames,
         prksApplyPendingArgumentNames: applyPendingArgumentNames,
         prksApplyPendingArgumentNamesToTargets: applyPendingArgumentNamesToTargets,

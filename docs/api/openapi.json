@@ -2296,6 +2296,64 @@
         ]
       }
     },
+    "/api/arguments/{argument_id}/usage": {
+      "parameters": [
+        {
+          "name": "argument_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getArgumentUsage",
+        "summary": "What keeps an Argument from being deleted",
+        "tags": [
+          "arguments"
+        ],
+        "responses": {
+          "200": {
+            "description": "Counted from the Research Notes and the Arguments, not from the Research index.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArgumentUsage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No Argument with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/assets/{asset_id}/content": {
       "parameters": [
         {
@@ -19256,6 +19314,27 @@
         },
         "required": [
           "targets"
+        ],
+        "type": "object"
+      },
+      "ArgumentUsage": {
+        "additionalProperties": false,
+        "description": "``GET /api/arguments/{id}/usage``: a delete is refused while a count is not 0.",
+        "properties": {
+          "mentions": {
+            "description": "Research Notes that name the Argument.",
+            "title": "Mentions",
+            "type": "integer"
+          },
+          "responses": {
+            "description": "Arguments and Stances that respond to it.",
+            "title": "Responses",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mentions",
+          "responses"
         ],
         "type": "object"
       },
