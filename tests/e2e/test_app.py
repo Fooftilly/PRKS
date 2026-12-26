@@ -15162,59 +15162,69 @@ class WorkspaceTilingTests(_BrowserE2E):
         self.assertTrue(status.is_visible())
         self.assertIn("wider workspace", (status.inner_text() or "").lower())
 
-    def test_narrow_split_visible_status_on_explicit_tile(self):
-        """Canvas under the narrow threshold: Open in split view parks the tab and shows
-        visible + SR feedback; no side-by-side tiles."""
+    def test_a_split_that_does_not_fit_leaves_an_ordinary_tab(self):
+        from playwright.sync_api import expect
+
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 740, "height": 800})
+        page.evaluate("id => prksNavigate('#/works/' + id)", server.ids["work_a"])
+        page.locator(".prks-tile--main .document-view--work").wait_for()
+        page.get_by_role("button", name="Open split view").click()
+        page.locator("#prks-command-palette-input").fill(WORK_B_TITLE)
+        expect(page.locator("#prks-command-palette [role=option]", has_text=WORK_B_TITLE).first).to_be_visible()
+        page.keyboard.press("Enter")
+
+        status = page.locator("#prks-workspace-status")
+        expect(status).to_contain_text("wider workspace")
+        expect(page.locator(".prks-tile--main")).to_be_focused()
+        expect(page.locator("#prks-workspace-live")).to_contain_text("wider workspace")
+        parked = page.locator(".prks-workspace-tab").nth(1)
+        expect(parked).to_contain_text(WORK_B_TITLE)
+        snap = page.evaluate("() => { const s = prksWorkspaceSnapshot(); return [s.mode, s.secondaryTree]; }")
+        self.assertEqual(snap, ["stacked", None])
+
+        # A Work card gives its title too.
+        page.evaluate("() => prksNavigate('#/recent')")
+        page.locator(".prks-tile--main .work-card__link", has_text=WORK_A_TITLE).first.click(modifiers=["Alt"])
+        expect(page.locator(".prks-workspace-tab").nth(2)).to_contain_text(WORK_A_TITLE)
+
+        # The next page is a normal single pane, and a wider window brings no split back.
+        page.evaluate("() => prksNavigate('#/publishers')")
+        split = page.locator("#prks-workspace-tile-layout")
+        expect(split).to_have_attribute("aria-label", "Open split view")
+        page.set_viewport_size({"width": 1280, "height": 800})
+        expect(page.locator(".prks-tile")).to_have_count(1)
+        page.reload(wait_until="domcontentloaded")
+        expect(parked).to_contain_text(WORK_B_TITLE)
+        expect(split).to_have_attribute("aria-label", "Open split view")
+
+        split.click()
+        page.locator("#prks-command-palette-input").fill(WORK_B_TITLE)
+        expect(page.locator("#prks-command-palette [role=option]", has_text=WORK_B_TITLE).first).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.locator(".prks-tile--secondary")).to_be_focused()
+
+    def test_a_split_fits_at_1280_beside_a_work_or_a_folder(self):
+        from playwright.sync_api import expect
+
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1280, "height": 800})
-        work_b = server.ids["work_b"]
-        _open_work_from_home(page, WORK_A_TITLE)
-        # Keep Details open so the workspace canvas matches the reported ~706px case.
-        page.evaluate(
-            """() => {
-                const app = document.getElementById('app-container');
-                if (app) app.classList.remove('app-container--hide-right-panel');
-            }"""
-        )
-        page.wait_for_function(
-            """() => {
-                const c = document.querySelector('.prks-workspace-canvas');
-                return !!(c && c.clientWidth > 0 && c.clientWidth < 720);
-            }"""
-        )
-        page.evaluate(
-            """(id) => window.prksNavigate('#/works/' + id, { target: 'tile' })""",
-            arg=work_b,
-        )
-        page.wait_for_function("() => window.prksWorkspaceSnapshot().mode === 'tiled'")
-        page.wait_for_function("() => window.prksWorkspaceVisualTiled() === false")
-        page.wait_for_function(
-            """() => {
-                const live = document.getElementById('prks-workspace-live');
-                const status = document.getElementById('prks-workspace-status');
-                return !!(live && live.textContent.indexOf('wider workspace') !== -1
-                    && status && !status.hidden
-                    && status.textContent.indexOf('wider workspace') !== -1);
-            }"""
-        )
-        snap = page.evaluate(
-            """() => {
-                const s = window.prksWorkspaceSnapshot();
-                const debug = window.prksTabContextDebugSnapshot && window.prksTabContextDebugSnapshot();
-                return {
-                    mode: s.mode,
-                    visual: window.prksWorkspaceVisualTiled(),
-                    secondary: !!(s.secondaryTree),
-                    mounted: debug ? debug.mountedCount : null,
-                    canvasWidth: (document.querySelector('.prks-workspace-canvas') || {}).clientWidth || 0,
-                };
-            }"""
-        )
-        self.assertEqual(snap["mode"], "tiled")
-        self.assertFalse(snap["visual"])
-        self.assertTrue(snap["secondary"])
-        self.assertEqual(snap["mounted"], 1)
-        self.assertLess(snap["canvasWidth"], 720)
+        canvas = "() => document.querySelector('.prks-workspace-canvas').clientWidth"
+        widths = []
+        for start in ("#/works/" + server.ids["work_a"], "#/folders"):
+            with self.subTest(start=start):
+                page.evaluate("hash => prksNavigate(hash)", start)
+                if start != "#/folders":
+                    page.wait_for_function("() => document.querySelector('.prks-workspace-canvas').clientWidth < 720")
+                page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", server.ids["work_b"])
+                expect(page.locator(".prks-tile--secondary")).to_be_visible()
+                expect(page.locator("#prks-workspace-status")).to_be_hidden()
+                page.wait_for_function("() => document.querySelector('.prks-workspace-canvas').clientWidth > 1100")
+                widths.append(page.evaluate(canvas))
+                page.locator("#prks-workspace-tile-layout").click()
+                expect(page.locator(".prks-tile--secondary")).to_have_count(0)
+                page.evaluate("id => prksWorkspaceCloseTab(id)", page.evaluate("() => prksWorkspaceSnapshot().tabs[1].id"))
+        self.assertEqual(widths[0], widths[1])
 
     def test_wide_split_tiles_without_narrow_warning(self):
         server, page, _collector = self._start_app()
