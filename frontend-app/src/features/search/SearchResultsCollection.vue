@@ -39,6 +39,7 @@ useWorkCardCollection(collectionEl, {
   <PrksState v-if="projection.failure" kind="error" :message="projection.failure.message()" data-prks-search-failed>
     <PrksButton
       v-if="projection.failure.canRetry"
+      class="search-retry"
       icon="rotate-ccw"
       :busy="retrying"
       :busy-label="t('common.status.loading')"
@@ -63,3 +64,9 @@ useWorkCardCollection(collectionEl, {
     />
   </div>
 </template>
+
+<style scoped>
+@media (max-width: 900px), (any-pointer: coarse) {
+  .search-retry { min-height: 44px; }
+}
+</style>
