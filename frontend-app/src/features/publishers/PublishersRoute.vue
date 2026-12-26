@@ -4,6 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import DirectoryAliasScope from '../DirectoryAliasScope.vue'
 import DirectoryAliasNames from '../DirectoryAliasNames.vue'
+import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
@@ -371,35 +372,39 @@ onUnmounted(() => {
           </PrksIconButton>
         </div>
         <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
-          <div class="tags-page-alias-add">
-            <input
-              id="publishers-page-name-input"
-              v-model="nameDraft"
-              type="text"
-              class="prks-input"
-              maxlength="200"
-              enterkeyhint="done"
-              autocomplete="off"
-              :aria-label="t('publishers.name')"
-              :aria-invalid="renameError() ? 'true' : undefined"
-              :aria-describedby="renameError() ? 'publishers-page-rename-error publishers-page-rename-help' : 'publishers-page-rename-help'"
-              @keydown.enter="onAddEnter($event, 'rename', renamePublisher)"
-            >
-            <PrksButton
-              id="publishers-page-rename-btn"
-              variant="secondary"
-              :busy="actionBusy('rename')"
-              :disabled="actionBlocked('rename') || !nameChanged"
-              :busy-label="t('common.status.saving')"
-              @click="renamePublisher"
-            >
-              {{ t('publishers.rename') }}
-            </PrksButton>
-          </div>
-          <PrksInlineMessage v-if="renameError()" id="publishers-page-rename-error" tone="error" status>
-            {{ renameError() }}
-          </PrksInlineMessage>
-          <p id="publishers-page-rename-help" class="modal-helper publishers-page-rename-help">{{ t('publishers.renameHelp') }}</p>
+          <PrksField
+            v-slot="{ labelledBy, describedBy }"
+            :label="t('publishers.name')"
+            for-id="publishers-page-name-input"
+            :help="t('publishers.renameHelp')"
+            :error="renameError()"
+          >
+            <div class="publishers-page-rename">
+              <input
+                id="publishers-page-name-input"
+                v-model="nameDraft"
+                type="text"
+                class="prks-input"
+                maxlength="200"
+                enterkeyhint="done"
+                autocomplete="off"
+                :aria-labelledby="labelledBy"
+                :aria-describedby="describedBy"
+                :aria-invalid="renameError() ? 'true' : undefined"
+                @keydown.enter="onAddEnter($event, 'rename', renamePublisher)"
+              >
+              <PrksButton
+                id="publishers-page-rename-btn"
+                variant="secondary"
+                :busy="actionBusy('rename')"
+                :disabled="actionBlocked('rename') || !nameChanged"
+                :busy-label="t('common.status.saving')"
+                @click="renamePublisher"
+              >
+                {{ t('publishers.rename') }}
+              </PrksButton>
+            </div>
+          </PrksField>
           <div class="tags-page-alias-add">
             <input
               id="publishers-page-alias-input"
@@ -497,5 +502,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.publishers-page-rename-help { margin-top: var(--space-sm); }
+.publishers-page-rename { display: flex; align-items: center; gap: var(--space-sm); }
+.publishers-page-rename .prks-input { flex: 1; min-width: 0; }
 </style>

@@ -483,20 +483,21 @@ describe('Publishers route surface', () => {
     const input = el.querySelector<HTMLInputElement>('#publishers-page-name-input')!
     const button = el.querySelector<HTMLButtonElement>('#publishers-page-rename-btn')!
     expect([input.value, button.disabled]).toEqual(['Oxford University Press', true])
+    expect(input.labels?.[0]?.textContent?.trim()).toBe('Publisher name')
 
     server.refuse('PATCH /api/publishers/p1', { status: 400, body: { error: 'publisher name is already used' } })
     typeInto(el, '#publishers-page-name-input', 'Cambridge')
     await nextTick()
     button.click()
     await flush()
-    expect(el.querySelector('#publishers-page-rename-error')?.textContent).toContain('publisher name is already used')
+    expect(el.querySelector('#publishers-page-name-input-error')?.textContent).toBe('publisher name is already used')
     expect(input.value).toBe('Cambridge')
 
     typeInto(el, '#publishers-page-name-input', ' Oxford Press ')
     await nextTick()
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
     await flush()
-    expect(el.querySelector('#publishers-page-rename-error')).toBeNull()
+    expect(el.querySelector('#publishers-page-name-input-error')?.textContent).toBe('')
     expect([input.value, button.disabled]).toEqual(['Oxford Press', true])
     expect(el.querySelector('.publishers-page__name')?.textContent).toBe('Oxford Press')
     expect(el.querySelector('[data-publisher-alias-remove="OUP"]')).not.toBeNull()

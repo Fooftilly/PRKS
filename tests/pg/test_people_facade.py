@@ -761,7 +761,8 @@ class PublisherCatalogTests(CatalogTestCase):
         oup = self.publisher("OUP", "Oxford UP")
         self.publisher("Verso", "Verso Books")
         before = self.by_id()
-        for name, message in (("VERSO", "already used"), ("verso books", "another publisher's alias"), (" ", "empty")):
+        for name, message in (("VERSO", "publisher name is already used"),
+                              ("verso books", "matches another publisher's alias"), (" ", "empty")):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
                 publisher_commands.rename(self.db, self.ctx, oup, name)
         self.assertIsNone(publisher_commands.rename(self.db, self.ctx, "R-" + "0" * 32, "Nobody"))
