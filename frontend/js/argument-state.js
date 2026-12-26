@@ -173,7 +173,7 @@
         });
         const out = [];
         byId.forEach(function (row) {
-            if (row) out.push(applyFields(row, pendingFieldValues(operations, row.id)));
+            if (row) out.push(effectiveArgumentDetail(row, operations));
         });
         pendingDeletions(operations).forEach(function (argumentId) {
             for (let i = out.length - 1; i >= 0; i -= 1) {
@@ -191,7 +191,7 @@
         });
     }
 
-    /** One Argument's detail, with its pending fields and aggregates applied. */
+    /** One Argument, as a detail or as a row of the list, with its pending fields and aggregates applied. */
     function effectiveArgumentDetail(argument, operations) {
         if (!argument || typeof argument !== 'object') return argument;
         const out = applyFields(argument, pendingFieldValues(operations, argument.id));
@@ -256,7 +256,7 @@
             const base = byId.get(row.type + ':' + row.id);
             return Object.assign({}, base || {}, {
                 type: row.type, id: row.id, verdict_id: row.verdict_id,
-            });
+            }, base && base.verdict_id !== row.verdict_id ? { verdict_label: '' } : {});
         });
     }
 

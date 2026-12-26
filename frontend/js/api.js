@@ -1576,6 +1576,16 @@ async function fetchArguments(kind) {
     } catch (_e) { return []; }
 }
 
+/** What keeps an Argument from being deleted, read from the server: null without an answer. */
+async function fetchArgumentUsage(id) {
+    try {
+        const res = await prksRequest('/api/arguments/' + encodeURIComponent(id));
+        if (!res.ok) return null;
+        const argument = await res.json();
+        return { mentions: argument.mentions.length, responses: argument.responses.length };
+    } catch (_e) { return null; }
+}
+
 /* --- Durable Argument mutations ------------------------------------------
  * Construction is one atomic operation carrying scalar state, sources and
  * targets. Later fields and the two ordered aggregates are independent
@@ -1770,6 +1780,7 @@ window.createPosition = createPosition;
 window.updatePosition = updatePosition;
 window.deletePosition = deletePosition;
 window.fetchArguments = fetchArguments;
+window.fetchArgumentUsage = fetchArgumentUsage;
 window.createArgument = createArgument;
 window.updateArgument = updateArgument;
 window.deleteArgument = deleteArgument;

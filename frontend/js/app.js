@@ -1647,6 +1647,21 @@ async function prksNameArgumentSources(sources) {
     });
 }
 
+/** The Arguments and Stances that cite a Work, with this device's pending changes; null when it has no list. */
+async function prksArgumentsCitingWork(workId) {
+    const ops = await prksDurableOperationsOrNone();
+    prksSetPendingArgumentNames(ops);
+    const listed = prksResolveOfflineArgumentIndex(await prksOfflineListFetch(
+        PRKS_ARGUMENTS_LIST_KEY, '/api/arguments', undefined,
+        { domain: PRKS_ARGUMENTS_DOMAIN, validate: prksIsArgumentIndexShape }));
+    const citing = (await prksEffectiveArgumentRows(listed || [], ops))
+        .filter(row => (row.sources || []).some(source => source.work_id === workId));
+    if (!listed && !citing.length) return null;
+    return await Promise.all(citing.map(async row => Object.assign({}, row, {
+        targets: prksApplyPendingArgumentNamesToTargets(await prksNameArgumentRows(row.targets, ops)),
+    })));
+}
+
 /** Full safe detail for an Argument that exists only in CREATE_ARGUMENT. */
 function prksPendingCreatedArgument(argumentId, ops) {
     if (typeof prksPendingArgumentCreates !== 'function') return null;

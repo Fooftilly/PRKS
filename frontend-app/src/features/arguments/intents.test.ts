@@ -221,6 +221,32 @@ describe('Argument intents', () => {
     })
   })
 
+  it('names what blocks a delete before it starts, from the server when it answers', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    window.prksAlertDialog = vi.fn(async () => undefined)
+    window.deleteArgument = vi.fn(async () => ({ status: 'deleted' }))
+    window.prksNavigate = vi.fn()
+    const mentioned = argument({ mentions: [{ work_id: 'W1', title: 'Notes' }] })
+
+    window.fetchArgumentUsage = vi.fn(async () => ({ mentions: 1, responses: 2 }))
+    await browserArgumentIntents(detailOwner(), 1).remove(argument())
+    expect(window.prksAlertDialog).toHaveBeenLastCalledWith({
+      title: 'Cannot delete',
+      message: '2 Arguments or Stances respond to “Base”. Remove it from “Responds to” in each one first. ' +
+        '1 research note mentions “Base”. Remove that mention first. This page lists them.',
+    })
+    window.fetchArgumentUsage = vi.fn(async () => null)
+    await browserArgumentIntents(detailOwner(), 1).remove(mentioned)
+    expect(window.prksAlertDialog).toHaveBeenCalledTimes(2)
+    expect(window.deleteArgument).not.toHaveBeenCalled()
+
+    window.fetchArgumentUsage = vi.fn(async () => ({ mentions: 0, responses: 0 }))
+    await browserArgumentIntents(detailOwner(), 1).remove(mentioned)
+    expect(window.deleteArgument).toHaveBeenCalledOnce()
+    delete window.fetchArgumentUsage
+  })
+
   it('excludes the Argument being edited from the target picker and uses the Work picker for sources', async () => {
     const items = argumentTargetPickerItems(
       [

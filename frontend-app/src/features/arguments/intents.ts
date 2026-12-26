@@ -257,6 +257,22 @@ export function browserArgumentIntents(
     }),
 
     async remove(argument) {
+      // The page can be older than the last response or note that was saved.
+      const usage = await window.fetchArgumentUsage?.(argument.id) ??
+        { mentions: argument.mentions.length, responses: argument.responses.length }
+      if (!ownsDetail(owner, generation, argument.id)) return
+      if (usage.mentions || usage.responses) {
+        const { name } = argument
+        await window.prksAlertDialog?.({
+          title: t('arguments.dialog.cannotDelete'),
+          message: [
+            usage.responses ? t('arguments.dialog.hasResponses', { count: usage.responses, name }) : '',
+            usage.mentions ? t('arguments.dialog.hasMentions', { count: usage.mentions, name }) : '',
+            t('arguments.dialog.blockersListed'),
+          ].filter(Boolean).join(' '),
+        })
+        return
+      }
       const confirmFn = window.prksConfirmDestructive
       const ok =
         typeof confirmFn === 'function'

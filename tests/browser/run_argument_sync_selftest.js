@@ -137,6 +137,16 @@ async function deletionAndImmutability() {
         { status: "conflict", server_result: { code: "ARGUMENT_TARGETED" } });
     assert.deepEqual(globalThis.prksEffectiveArguments(canonical, await operations(store)).map(x => x.id), [id],
         "conflicted delete restores visibility");
+
+    const sources = (work_id) => ({ entity_type: "argument", entity_id: id, operation: "SET_ARGUMENT_SOURCES",
+        status: "pending", payload: { sources: [{ work_id, pages: "" }] } });
+    const targets = { entity_type: "argument", entity_id: id, operation: "SET_ARGUMENT_TARGETS", status: "pending",
+        payload: { targets: [{ type: "position", id: "P1", verdict_id: "opposes" }] } };
+    const named = [{ id, name: "A", kind: "argument", sources: [],
+        targets: [{ type: "position", id: "P1", name: "P", verdict_id: "supports", verdict_label: "Supports" }] }];
+    const [row] = globalThis.prksEffectiveArguments(named, [sources("W1"), targets]);
+    assert.deepEqual([row.sources.map(x => x.work_id), row.targets[0].name, row.targets[0].verdict_label],
+        [["W1"], "P", ""], "the list has the pending sources and targets, without the label of the old verdict");
 }
 
 async function validation() {

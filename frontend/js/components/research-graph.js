@@ -372,6 +372,7 @@
             respondsTo: [],
             responses: [],
             sources: [],
+            citingArguments: [],
             mentionedConcepts: [],
             mentionedArguments: [],
             noteLinkedWorks: [],
@@ -398,6 +399,8 @@
                 groups.responses.push({ id: e.source, edge: e });
             } else if (e.type === 'argument_source' && e.source === nodeId) {
                 groups.sources.push({ id: e.target, edge: e });
+            } else if (e.type === 'argument_source' && e.target === nodeId) {
+                groups.citingArguments.push({ id: e.source, edge: e });
             } else if (e.type === 'mentions_concept' && e.source === nodeId) {
                 groups.mentionedConcepts.push({ id: e.target, edge: e });
             } else if (e.type === 'mentions_argument' && e.source === nodeId) {
@@ -459,10 +462,11 @@
             stats.push({ label: T('graph.inspector.arguments'), value: g.responses.length });
         } else if (node.type === 'work') {
             const researchConnections =
-                g.sources.length +
+                g.citingArguments.length +
                 g.mentionedConcepts.length +
                 g.mentionedArguments.length +
-                g.authors.length;
+                g.authors.length +
+                g.projects.length;
             stats.push({ label: T('graph.inspector.researchConnections'), value: researchConnections });
         } else if (node.type === 'person') {
             stats.push({ label: T('graph.inspector.authoredWorks'), value: g.authoredWorks.length });
@@ -488,6 +492,7 @@
         pushList(T('graph.inspector.subconcepts'), g.subconcepts);
         pushList(T('graph.edge.respondsTo'), g.respondsTo);
         pushList(T('graph.inspector.sources'), g.sources);
+        pushList(T('graph.inspector.citingArguments'), g.citingArguments);
         pushList(T('graph.inspector.mentionedConcepts'), g.mentionedConcepts);
         pushList(T('graph.inspector.mentionedArguments'), g.mentionedArguments);
         pushList(T('graph.inspector.responses'), g.responses);
