@@ -6019,7 +6019,7 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
 }
 
 /* The page at its own size (560 px wide), or as high as the window allows. */
-.modal--work-preview {
+.modal.modal--work-preview {
     width: fit-content;
     min-width: min(20rem, 90vw);
 }

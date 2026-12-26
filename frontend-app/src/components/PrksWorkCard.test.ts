@@ -291,6 +291,16 @@ describe('PrksWorkCard preview', () => {
     expect(openModal).not.toHaveBeenCalled()
   })
 
+  it('opens nothing for a thumbnail URL that may not load', async () => {
+    const openModal = stubPreview()
+    vi.stubGlobal('prksSafeWorkThumbSrc', () => '')
+    const wrapper = mount(PrksWorkCard, { props: { work } })
+    await wrapper.get('.work-card__preview-btn').trigger('click')
+    await wrapper.get('.work-card__link').trigger('keydown', { key: 'p' })
+    expect(openModal).not.toHaveBeenCalled()
+    expect(workPreview.value).toBeNull()
+  })
+
   it('has no preview without a thumbnail', () => {
     const wrapper = mount(PrksWorkCard, { props: { work: { id: 'W-1', title: 'Alpha' } } })
     expect(wrapper.find('.work-card__preview-btn').exists()).toBe(false)
