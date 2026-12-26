@@ -1973,14 +1973,14 @@
 
         /** @type {Promise<IDBDatabase> | null} */
         let dbPromise = null;
-        // The live connection, so a durable reset can close OUR handle before
-        // deleting. IndexedDB blocks a delete on any open connection --
-        // including this store's own.
         /** @type {IDBDatabase | null} */
         let openDbHandle = null;
         // Bumped when the scope retires: an open still in flight then closes
         // its connection on arrival instead of handing it to its caller.
         let openGeneration = 0;
+        // The generation whose open waits for another tab's connection.
+        /** @type {number | null} */
+        let blockedOpen = null;
 
         /** @returns {void} */
         function closeHandle() {
@@ -2029,6 +2029,10 @@
         /** @type {string | null} */
         let orderScope = null;
 
+        function blockedError() {
+            return localStoreError('blocked', 'Local storage is blocked by another tab.');
+        }
+
         /**
          * Opens the durable database. Unlike the offline cache this REJECTS
          * when storage is unusable: a caller about to record a user's change
@@ -2038,6 +2042,7 @@
         function openDb() {
             if (dbPromise) return dbPromise;
             const generation = openGeneration;
+            if (blockedOpen === generation) return Promise.reject(blockedError());
             dbPromise = resolveDbName().then(/** @returns {Promise<IDBDatabase>} */ function (dbName) { return new Promise(function (resolve, reject) {
                 if (!dbName) {
                     reject(absentStoreError('Sign in to keep changes on this device.'));
@@ -2067,6 +2072,8 @@
                     ensureStores(req.result);
                 };
                 req.onsuccess = function () {
+                    const wasBlocked = blockedOpen === generation;
+                    if (wasBlocked) blockedOpen = null;
                     const db = req.result;
                     if (!db) {
                         reject(localStoreError('unavailable', 'Could not open local storage.'));
@@ -2093,21 +2100,27 @@
                         if (openDbHandle === db) openDbHandle = null;
                         dbPromise = null;
                     };
+                    if (wasBlocked) dbPromise = Promise.resolve(db);
                     resolve(db);
                 };
                 req.onerror = function () {
+                    if (blockedOpen === generation) blockedOpen = null;
                     reject(localStoreError('unavailable', 'Could not open local storage.'));
                 };
                 req.onblocked = function () {
-                    reject(localStoreError('blocked', 'Local storage is blocked by another tab.'));
+                    // The request stays live and answers once the other tab
+                    // closes, so this call fails and no second one is made.
+                    blockedOpen = generation;
+                    reject(blockedError());
                 };
             }); });
             // A failed open must not be cached forever: a later attempt (after
-            // the blocking tab closes, or quota is freed) should retry.
-            dbPromise.catch(function () {
-                dbPromise = null;
+            // quota is freed) should retry.
+            const opened = dbPromise;
+            opened.catch(function () {
+                if (dbPromise === opened) dbPromise = null;
             });
-            return dbPromise;
+            return opened;
         }
 
         /**
@@ -8072,57 +8085,6 @@
             );
         }
 
-        /**
-         * Destroys ALL durable local state. Never called by "Clear offline
-         * cache" -- that clears the disposable cache only. Reserved for an
-         * explicit, separately-confirmed user action.
-         * @returns {Promise<boolean>}
-         */
-        function resetDurableLocalState() {
-            return resolveDbName().then(function (dbName) { return new Promise(function (resolve, reject) {
-                if (!dbName) {
-                    reject(localStoreError('unavailable', 'Sign in to reset this device\'s changes.'));
-                    return;
-                }
-                if (!idbFactory) {
-                    reject(localStoreError('unavailable', 'IndexedDB is unavailable.'));
-                    return;
-                }
-                // Close this store's own connection FIRST. IndexedDB blocks a
-                // deleteDatabase() on every open connection, and PRKS's own is
-                // the one connection we can be sure exists -- leaving it open
-                // means the delete hangs or reports `blocked` against
-                // ourselves. A connection in ANOTHER tab is still a legitimate
-                // `blocked`, which the caller must handle.
-                if (openDbHandle) {
-                    try {
-                        openDbHandle.close();
-                    } catch (_e) {
-                        /* a close failure must not stop the delete attempt */
-                    }
-                    openDbHandle = null;
-                }
-                dbPromise = null;
-                /** @type {IDBOpenDBRequest} */
-                let req;
-                try {
-                    req = idbFactory.deleteDatabase(dbName);
-                } catch (e) {
-                    reject(localStoreError('unavailable', 'Could not reset local state.'));
-                    return;
-                }
-                req.onsuccess = function () {
-                    resolve(true);
-                };
-                req.onerror = function () {
-                    reject(localStoreError('write_failed', 'Could not reset local state.'));
-                };
-                req.onblocked = function () {
-                    reject(localStoreError('blocked', 'Local state is in use by another tab.'));
-                };
-            }); });
-        }
-
         return /** @satisfies {PrksPageLocalStore & Record<string, unknown>} */ ({
             getOrCreateDeviceId: getOrCreateDeviceId,
             readWatermark: readWatermark,
@@ -8185,7 +8147,6 @@
             listRestored: listRestored,
             discardRestored: discardRestored,
             isAvailable: isAvailable,
-            resetDurableLocalState: resetDurableLocalState,
         });
     }
 

@@ -29,7 +29,7 @@ class FrontendLocalStoreTests(unittest.TestCase):
             with self.subTest(module=name):
                 self.assertNotRegex(
                     _code(name),
-                    r"createPrksLocalStore|resetDurableLocalState|prks-local|dbName\('local'\)",
+                    r"createPrksLocalStore|prks-local|dbName\('local'\)",
                 )
 
     def test_the_durable_store_only_persists(self):

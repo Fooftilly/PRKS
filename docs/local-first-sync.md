@@ -392,6 +392,11 @@ The coordinator names no family: adding one is a registration.
   operation. Web Locks coordinate browser tabs, or claim leases where they are
   absent; IDB claims arbitrate edits.
 
+Another tab's connection can only delay an open (`blocked`). The cache then reads
+as empty and a local change is refused; both stores make no second request and
+use the connection when the browser gives it. No page code deletes the queue: only
+removing the account's data from the device does (`browser-scope.js`).
+
 ## Canonical server state
 
 | Table | Purpose |

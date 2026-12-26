@@ -33,6 +33,7 @@ const {
     FakeIDBDatabase,
     FakeIDBKeyRange,
     FakeIDBRequest,
+    createBlockedOpenFactory,
     createFakeIndexedDBFactory,
     installFakeIdbGlobals,
 } = require(path.join(rootDir, 'tests/browser/lib/fake_indexeddb.js'));
@@ -300,14 +301,41 @@ async function run() {
         assertEq('forceError put leaves no unhandled rejection from tx.done', unhandled, 0);
     }
 
-    /* ---- deleteDatabase discards only the disposable cache, resolves cleanly ---- */
+    /* ---- an open another tab blocks answers "no cache" now and works once that tab closes ---- */
     {
         const idb = createFakeIndexedDBFactory();
-        const store = mod.createPrksOfflineStore(withIdb({ indexedDB: idb  }));
-        await store.putEntity('work', 'W-1', { title: 'x' }, '');
-        const ok = await store.deleteDatabase();
-        assert('deleteDatabase resolves true', ok === true);
-        assertEq('database removed from the fake factory registry', idb.__databases.has('prks-offline-v2:test'), false);
+        const blocked = createBlockedOpenFactory(idb);
+        const store = mod.createPrksOfflineStore(withIdb({ indexedDB: blocked }));
+        assertEq('a blocked open is not available', await store.isAvailable(), false);
+        assertEq('a write degrades to false meanwhile', await store.putEntity('work', 'W-1', { title: 'x' }, ''), false);
+        assertEq('one request waits, however many calls', blocked.opened, 1);
+        await blocked.release();
+        assertEq('the cache is available once the other tab closed', await store.isAvailable(), true);
+        assertEq('writes work again', await store.putEntity('work', 'W-1', { title: 'x' }, ''), true);
+        assertEq('reads work again', (await store.getEntity('work', 'W-1')).value, { title: 'x' });
+        assertEq('on the connection of that one request',
+            [blocked.opened, idb.__databases.get('prks-offline-v2:test')._openConnections], [1, 1]);
+    }
+    {
+        const blocked = createBlockedOpenFactory(createFakeIndexedDBFactory());
+        const store = mod.createPrksOfflineStore(withIdb({ indexedDB: blocked }));
+        await store.isAvailable();
+        await blocked.release(new Error('Simulated open failure'));
+        assertEq('a blocked open that then fails is not retried', [await store.isAvailable(), blocked.opened], [false, 1]);
+    }
+    {
+        const idb = createFakeIndexedDBFactory();
+        const blocked = createBlockedOpenFactory(idb);
+        let retire = null;
+        const scope = {
+            dbName: async () => 'prks-offline-v2:scoped', pageEpoch: () => '1', subscribe: fn => { retire = fn; },
+        };
+        const store = mod.createPrksOfflineStore({ idb: idbApi, scope, indexedDB: blocked });
+        await store.isAvailable();
+        retire({ type: 'retired' });
+        await blocked.release();
+        assertEq('a late open after the scope retired is closed',
+            idb.__databases.get('prks-offline-v2:scoped')._openConnections, 0);
     }
 
     /* ---- getEntitiesByKind: every cached row of one kind, and only that kind ---- */

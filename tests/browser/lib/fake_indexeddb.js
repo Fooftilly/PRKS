@@ -575,7 +575,46 @@ function createFakeIndexedDBFactory(options) {
     };
 }
 
+/* Opens as they run while another tab holds an older version: `blocked`
+ * first, and the real answer only after `release()` (`release(error)` fails
+ * them). `opened` counts the requests a store made. */
+function createBlockedOpenFactory(idb) {
+    const waiting = [];
+    const factory = {
+        opened: 0,
+        open: function (name, version) {
+            factory.opened += 1;
+            const req = new FakeIDBRequest();
+            waiting.push(function (error) {
+                if (error) {
+                    req.error = error;
+                    req._emit('error', { target: req, type: 'error' });
+                    return;
+                }
+                const real = idb.open(name, version);
+                real.onupgradeneeded = function () {
+                    req.result = real.result;
+                    req.transaction = real.transaction;
+                    req._emit('upgradeneeded', { target: req, type: 'upgradeneeded' });
+                };
+                real.onsuccess = function () {
+                    req.result = real.result;
+                    req._emit('success', { target: req, type: 'success' });
+                };
+            });
+            setImmediate(function () { req._emit('blocked', { target: req, type: 'blocked' }); });
+            return req;
+        },
+        release: async function (error) {
+            waiting.splice(0).forEach(function (answer) { answer(error); });
+            for (let i = 0; i < 10; i += 1) await new Promise(function (resolve) { setImmediate(resolve); });
+        },
+    };
+    return factory;
+}
+
 module.exports = {
+    createBlockedOpenFactory: createBlockedOpenFactory,
     keyOf: keyOf,
     keyEquals: keyEquals,
     compareKeys: compareKeys,
