@@ -513,6 +513,7 @@ export function createPdfAnnotationCatchUp(deps) {
                 // Markup stays read-only until a newer snapshot is projected,
                 // through failed reads too.
                 staleSnapshot = true;
+                runtime._annotationCatchUpLocks = (Number(runtime._annotationCatchUpLocks) || 0) + 1;
                 runtime._annotationCatchUpBlocksMutation = true;
                 return;
             }
@@ -522,6 +523,7 @@ export function createPdfAnnotationCatchUp(deps) {
             // viewer projection are fail-closed from here: do not unlock user
             // mutation until effective ack+pending is successfully visible.
             acceptedSnapshot = true;
+            runtime._annotationCatchUpLocks = (Number(runtime._annotationCatchUpLocks) || 0) + 1;
             runtime._annotationCatchUpBlocksMutation = true;
             try {
                 await publishSnapshot(snapBody, snapMark);
@@ -722,13 +724,17 @@ export function createPdfAnnotationCatchUp(deps) {
      * until a catch-up shows the set.
      */
     async function showBaseForEditing() {
+        const seen = runtime._annotationCatchUpLocks;
         if (runtime.annotationDocumentReplaced || !await refreshPendingBestEffort()) return;
         try {
             await restoreEffectiveViewerAnnotations({ required: true });
         } catch (_e) {
             return;
         }
-        if (stillLive() && !runtime._annotationStaleBaseOwed) runtime._annotationCatchUpBlocksMutation = false;
+        // A catch-up that locked the page meanwhile unlocks it itself.
+        if (stillLive() && !runtime._annotationStaleBaseOwed && seen === runtime._annotationCatchUpLocks) {
+            runtime._annotationCatchUpBlocksMutation = false;
+        }
     }
 
     async function openCachedBaseForEditing() {

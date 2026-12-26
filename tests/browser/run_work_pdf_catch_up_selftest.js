@@ -688,6 +688,27 @@ const MARKUP_PER_DOCUMENT = {
 const adoptedIds = (world) => world.sent('adopt').map((request) => (
     JSON.parse(request.init.body).viewer_annotations.map((item) => item.id).join()));
 
+async function aCachedSetShownLateLeavesTheLockToTheCatchUp() {
+    const files = {};
+    const world = await open({ cachedBase: true, files, on: { snapshot: () => refused(503) } });
+    const { whenAnnotationsLoaded, show } = slowViewer();
+    world.viewer.whenAnnotationsLoaded = whenAnnotationsLoaded;
+    connect('offline');
+    await settle();
+    replaceElsewhere(world);
+    delete world.on.snapshot;
+    connect('online');
+    await wait(100);
+    await show();
+    await wait(1000);
+    assert.equal(world.runtime.viewer, world.viewer, 'the new file does not open yet');
+    assert.equal(world.viewer.enabled, false, 'the old pages have no base');
+    files[NEW_FILE] = DOCUMENT_B;
+    await wait(60000);
+    assert.equal(world.viewers.length, 2);
+    assert.equal(world.runtime.viewer.enabled, true);
+}
+
 async function markupOfAReplacedDocumentIsNotAdopted() {
     const world = await open({ ...MARKUP_PER_DOCUMENT, server: { path: NEW_FILE, source: OTHER_SOURCE } });
     assert.deepEqual(adoptedIds(world), ['in-new-file']);
@@ -978,6 +999,7 @@ void run('Work PDF catch-up', [
     aRenderRefusedForItsDocumentReadsTheSetAgain,
     aNewFileOfTheSameDocumentKeepsTheViewer,
     aCommentStartedLateKeepsTheOldDocument,
+    aCachedSetShownLateLeavesTheLockToTheCatchUp,
     markupOfAReplacedDocumentIsNotAdopted,
     markupInADocumentThatOpensLaterIsAdopted,
     aRefusedAdoptionKeepsMarkupLockedUntilTheNextDocumentOpens,
