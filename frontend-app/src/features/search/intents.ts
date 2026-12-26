@@ -20,6 +20,7 @@ export type UpdateViewOutcome =
   | { status: 'quiet' }
   /** Changed elsewhere since it was read. Updating `current` replaces that change knowingly. */
   | { status: 'conflict'; current: SavedView }
+  | { status: 'deleted' }
   | { status: 'error'; message: LiveText }
 
 export interface SearchIntents {
@@ -122,9 +123,11 @@ export function browserSearchIntents(
         await records.update(view.id, { name: view.name, search: { ...search } }, view.revision)
       } catch (err) {
         if (err instanceof SavedViewOfflineRefusal || !still()) return { status: 'quiet' }
+        if (err instanceof PrksApiError && err.status === 404) return { status: 'deleted' }
         if (err instanceof PrksApiError && err.status === 409 && err.code === SAVED_VIEW_REVISION_CONFLICT) {
-          const current = await records.get(view.id).catch(() => null)
+          const current = await records.get(view.id).catch(() => undefined)
           if (!still()) return { status: 'quiet' }
+          if (current === null) return { status: 'deleted' }
           if (current) return sameSearch(current.search, search) ? showView(view.id) : { status: 'conflict', current }
         }
         const explained = records.actionMessage(err, '')

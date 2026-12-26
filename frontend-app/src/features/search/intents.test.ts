@@ -146,4 +146,12 @@ describe('updating the Saved View of a search', () => {
     expect(await intents.updateView(view, applied)).toEqual({ status: 'quiet' })
     expect(navigate).not.toHaveBeenCalled()
   })
+
+  it('tells a deleted view from a refusal, also when the deletion follows a conflict', async () => {
+    const { records, intents } = setup()
+    records.update.mockRejectedValueOnce(new PrksApiError('Not found.', 404)).mockRejectedValueOnce(conflict)
+    records.get.mockResolvedValueOnce(null)
+    expect(await intents.updateView(view, applied)).toEqual({ status: 'deleted' })
+    expect(await intents.updateView(view, applied)).toEqual({ status: 'deleted' })
+  })
 })

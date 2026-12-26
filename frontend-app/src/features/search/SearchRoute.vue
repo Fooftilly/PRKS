@@ -82,6 +82,10 @@ function updateView(): void {
   void withBusy('update-view', async () => {
     updateError.value = NO_TEXT
     const outcome = await props.intents.updateView(view, request.value)
+    if (outcome.status === 'deleted') {
+      sourceView.value = null
+      sourceStatus.value = 'deleted'
+    }
     if (outcome.status === 'error') updateError.value = outcome.message
     if (outcome.status !== 'conflict') return
     const { current } = outcome

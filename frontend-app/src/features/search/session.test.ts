@@ -558,6 +558,11 @@ describe('Search route bridge', () => {
     expect(form?.hasAttribute('inert')).toBe(false)
 
     view = null
+    update?.click()
+    await vi.waitFor(() => expect(el.querySelector('[data-search-source-view]')?.textContent).toContain('was deleted'))
+    expect(el.querySelector('[data-search-update-view]')).toBeNull()
+    expect(el.querySelector('#search-q-input')).not.toBeNull()
+
     await present({ q: 'b', view: 'SV1' })
     expect(el.querySelector('[data-search-source-view]')?.textContent).toBe('The Saved View of this search was deleted.')
     expect(el.querySelector('[data-search-update-view]')).toBeNull()
