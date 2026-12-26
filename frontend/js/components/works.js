@@ -1528,7 +1528,12 @@ function prksNotesMoreTools(toolbar) {
         menu.style.maxHeight = (below ? window.innerHeight - at.bottom : at.top) - 8 + 'px';
     });
     menu.addEventListener('toggle', (event) => {
-        if (event.newState !== 'open' || document.activeElement !== more) return;
+        if (event.newState !== 'open') {
+            // The tab stop can be on a tool that the closed menu hides.
+            prksNotesToolbarTabStop(toolbar);
+            return;
+        }
+        if (document.activeElement !== more) return;
         const first = tools.find((tool) => tool.parentNode === menu && !tool.disabled && !tool.inert);
         if (first) first.focus();
     });
