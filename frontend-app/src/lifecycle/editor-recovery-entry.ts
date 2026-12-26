@@ -38,6 +38,38 @@ function browserScope(): BrowserScopeLike | null {
   return (globalThis as { prksBrowserScope?: BrowserScopeLike }).prksBrowserScope || null
 }
 
+interface RemovalMarks {
+  prksScopeRemovalGeneration?: (key: string) => number | null
+  PRKS_SCOPE_REMOVED_PREFIX?: string
+}
+
+/** How many times every store of scope `scopeKey` was removed (`frontend/js/browser-scope.js`), or null. */
+function removalGeneration(scopeKey: string): number | null {
+  const read = (globalThis as RemovalMarks).prksScopeRemovalGeneration
+  if (typeof read !== 'function') return null
+  const generation = read(scopeKey)
+  return typeof generation === 'number' ? generation : null
+}
+
+/** True once the scope's stores were removed after `start`, also after the account signed in again. */
+function removedSince(scopeKey: string, start: number | null): boolean {
+  const now = removalGeneration(scopeKey)
+  return start !== null && now !== null && now > start
+}
+
+let watchingRemoval = false
+
+/** Another tab's removal stops this page's writers at once, not at their next retry. */
+function watchRemoval(scopeKey: string): void {
+  const prefix = (globalThis as RemovalMarks).PRKS_SCOPE_REMOVED_PREFIX
+  if (watchingRemoval || typeof prefix !== 'string' || typeof globalThis.addEventListener !== 'function') return
+  watchingRemoval = true
+  globalThis.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key !== prefix + scopeKey || event.newValue === null || !pageRuntime) return
+    if (pageRuntime.checkRemoved()) retirePage()
+  })
+}
+
 /**
  * Retires the page's recovery (#629): explicit sign-out of this account, or
  * another account signing in under this page. The runtime, its store, its
@@ -121,7 +153,13 @@ export function runtime(): EditorRecoveryRuntime | null {
   const scopeKey = confirmedScopeKey()
   if (!scopeKey) return null
   watchScope(browserScope())
-  pageRuntime = createEditorRecoveryRuntime({ names: recoveryNames(scopeKey), epoch: pageEpochOf(browserScope()) })
+  watchRemoval(scopeKey)
+  const start = removalGeneration(scopeKey)
+  pageRuntime = createEditorRecoveryRuntime({
+    names: recoveryNames(scopeKey),
+    epoch: pageEpochOf(browserScope()),
+    removed: () => removedSince(scopeKey, start),
+  })
   return pageRuntime
 }
 

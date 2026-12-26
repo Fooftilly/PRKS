@@ -209,3 +209,212 @@ describe('recovery retires with its browser scope (#629)', () => {
     expect((await again.getBody('d-orphan'))!.body).toBe('Orphan text')
   })
 })
+
+describe('another tab removed every store of this account (#1784)', () => {
+  const prefixes = [TEST_NAMES.emergencyPrefix, TEST_NAMES.reservationPrefix, TEST_NAMES.closedPagePrefix,
+    TEST_NAMES.supersededPrefix, TEST_NAMES.deletedWorkPrefix]
+  const heldKeys = (local: ReturnType<typeof memoryStorage>) =>
+    [...local.map.keys()].filter((key) => prefixes.some((prefix) => key.startsWith(prefix)))
+
+  function loadMarked(idb: ReturnType<typeof createFakeIdb>, local: ReturnType<typeof memoryStorage>,
+    scheduler: ReturnType<typeof createManualScheduler>, mark: { on: boolean }, page = 'b') {
+    const browser = createFakeBrowser()
+    return createEditorRecoveryRuntime({
+      names: TEST_NAMES,
+      epoch: TEST_EPOCH,
+      store: { indexedDB: idb.factory },
+      identity: { sessionStorage: browser.sessionStorageWith(), locks: null, createChannel: browser.channelFor(page), claimWaitMs: 5 },
+      writers: { scheduler, window: null, document: null },
+      emergencyStorage: local,
+      retireWaitMs: 20,
+      removed: () => mark.on,
+    })
+  }
+
+  /** The other tab's `prksRemoveScopeStores`: the mark first, then every store. */
+  async function removeAccount(idb: ReturnType<typeof createFakeIdb>, local: ReturnType<typeof memoryStorage>, mark: { on: boolean }) {
+    mark.on = true
+    for (const key of heldKeys(local)) local.removeItem(key)
+    await new Promise<void>((resolve) => {
+      const req = idb.factory.deleteDatabase(TEST_NAMES.dbName)
+      req.onsuccess = () => resolve()
+    })
+  }
+
+  async function retiringWithUncommittedText(idb: ReturnType<typeof createFakeIdb>, rt: ReturnType<typeof loadMarked>) {
+    await rt.start()
+    const writer = rt.writers.openWriter({ kind: 'work-research-note', entityType: 'work', entityId: 'w1', paneId: 'tab-1', base: UNKNOWN_BASE })
+    idb.failCommits = 1_000_000
+    writer.edit(1, 'z'.repeat(LARGE_BODY_CHARS + 1))
+    expect(await rt.retire()).toBe('pending')
+  }
+
+  it('stores nothing again when a write it retries after the removal commits', async () => {
+    const idb = createFakeIdb()
+    const local = memoryStorage()
+    const scheduler = createManualScheduler()
+    const mark = { on: false }
+    const rt = loadMarked(idb, local, scheduler, mark)
+    await retiringWithUncommittedText(idb, rt)
+    await removeAccount(idb, local, mark)
+    idb.failCommits = 0
+    for (let i = 0; i < 20; i++) {
+      scheduler.advance(60_000)
+      await settle()
+    }
+    expect(idb.has(TEST_NAMES.dbName)).toBe(false)
+    expect(heldKeys(local)).toEqual([])
+    expect(rt.writers.writers()).toEqual([])
+    expect(rt.writers.leaveGuardActive()).toBe(false)
+    expect(await rt.retire()).toBe('closed')
+  })
+
+  it('stops its writers and the leave guard as soon as it reads the mark', async () => {
+    const idb = createFakeIdb()
+    const local = memoryStorage()
+    const scheduler = createManualScheduler()
+    const mark = { on: false }
+    const rt = loadMarked(idb, local, scheduler, mark)
+    await retiringWithUncommittedText(idb, rt)
+    expect(rt.checkRemoved()).toBe(false)
+    await removeAccount(idb, local, mark)
+    expect(rt.checkRemoved()).toBe(true)
+    await settle()
+    expect(rt.writers.writers()).toEqual([])
+    expect(rt.writers.leaveGuardActive()).toBe(false)
+    expect(await rt.retire()).toBe('closed')
+    expect(await refusedCode(rt.store.listAll())).toBe('retired')
+    idb.failCommits = 0
+    scheduler.advance(60_000)
+    await settle()
+    expect(idb.has(TEST_NAMES.dbName)).toBe(false)
+  })
+
+  it('takes back a draft that commits as the removal begins', async () => {
+    const idb = createFakeIdb()
+    const local = memoryStorage()
+    const scheduler = createManualScheduler()
+    const mark = { on: false }
+    const rt = loadMarked(idb, local, scheduler, mark)
+    await rt.start()
+    const writer = rt.writers.openWriter({ kind: 'work-research-note', entityType: 'work', entityId: 'w1', paneId: 'tab-1', base: UNKNOWN_BASE })
+    idb.onCommit = () => {
+      mark.on = true
+    }
+    writer.edit(1, 'Typed as the other tab removed the data')
+    await writer.flush().catch(() => undefined)
+    await settle()
+    expect(idb.rows(TEST_NAMES.dbName, 'drafts')).toEqual([])
+    expect(idb.rows(TEST_NAMES.dbName, 'bodies')).toEqual([])
+    expect(rt.isRetired()).toBe(true)
+    expect(rt.writers.leaveGuardActive()).toBe(false)
+  })
+
+  /** A page of the account's later session, whose start already counts the removal, with one saved draft. */
+  async function laterSession(idb: ReturnType<typeof createFakeIdb>, local: ReturnType<typeof memoryStorage>,
+    scheduler: ReturnType<typeof createManualScheduler>) {
+    const later = loadMarked(idb, local, scheduler, { on: false }, 'c')
+    await later.start()
+    const writer = later.writers.openWriter({ kind: 'work-research-note', entityType: 'work', entityId: 'w2', paneId: 'tab-2', base: UNKNOWN_BASE })
+    writer.edit(1, 'Typed in the later session')
+    await writer.flush()
+    await settle()
+    return later
+  }
+
+  const bodies = (idb: ReturnType<typeof createFakeIdb>) => idb.rows(TEST_NAMES.dbName, 'bodies').map((row) => row.body)
+
+  it("leaves a later session's drafts when it reads the removal late", async () => {
+    const idb = createFakeIdb()
+    const local = memoryStorage()
+    const scheduler = createManualScheduler()
+    const mark = { on: false }
+    const rt = loadMarked(idb, local, scheduler, mark)
+    await retiringWithUncommittedText(idb, rt)
+    await removeAccount(idb, local, mark)
+    idb.failCommits = 0
+    const later = await laterSession(idb, local, scheduler)
+    // The suspended tab resumes.
+    expect(rt.checkRemoved()).toBe(true)
+    for (let i = 0; i < 5; i++) {
+      scheduler.advance(60_000)
+      await settle()
+    }
+    expect(bodies(idb)).toEqual(['Typed in the later session'])
+    later.dispose()
+  })
+
+  it("takes back only its own draft that commits as the removal begins, never a later session's", async () => {
+    const idb = createFakeIdb()
+    const local = memoryStorage()
+    const scheduler = createManualScheduler()
+    const mark = { on: false }
+    const rt = loadMarked(idb, local, scheduler, mark)
+    await rt.start()
+    const writer = rt.writers.openWriter({ kind: 'work-research-note', entityType: 'work', entityId: 'w1', paneId: 'tab-1', base: UNKNOWN_BASE })
+    const later = await laterSession(idb, local, scheduler)
+    idb.onCommit = () => {
+      mark.on = true
+    }
+    writer.edit(1, 'Typed as the other tab removed the data')
+    await writer.flush().catch(() => undefined)
+    idb.onCommit = null
+    await settle()
+    expect(bodies(idb)).toEqual(['Typed in the later session'])
+    expect(rt.isRetired()).toBe(true)
+    later.dispose()
+  })
+
+  it('takes back an emergency copy written as the removal begins', async () => {
+    const idb = createFakeIdb()
+    const scheduler = createManualScheduler()
+    const mark = { on: false }
+    const marking = memoryStorage()
+    const storage = Object.assign(marking, {
+      setItem: (key: string, value: string) => {
+        marking.map.set(key, value)
+        if (key.startsWith(TEST_NAMES.emergencyPrefix)) mark.on = true
+      },
+    })
+    const rt = loadMarked(idb, storage, scheduler, mark)
+    await rt.start()
+    const writer = rt.writers.openWriter({ kind: 'work-research-note', entityType: 'work', entityId: 'w1', paneId: 'tab-1', base: UNKNOWN_BASE })
+    idb.failCommits = 1_000_000
+    writer.edit(1, 'Typed as the other tab removed the data')
+    try {
+      rt.writers.writeEmergencyNow()
+    } catch {
+      /* refused once the mark is read */
+    }
+    await settle()
+    expect(mark.on).toBe(true)
+    expect([...marking.map.keys()].filter((key) => key.startsWith(TEST_NAMES.emergencyPrefix))).toEqual([])
+    expect(rt.writers.leaveGuardActive()).toBe(false)
+  })
+
+  it('deletes its own emergency copy written before it could read the removal, and leaves a later page\'s', async () => {
+    // Another process's localStorage shows the generation late: the copy written at the sign-out broadcast passes the check.
+    const idb = createFakeIdb()
+    const scheduler = createManualScheduler()
+    const mark = { on: false }
+    const local = memoryStorage()
+    const rt = loadMarked(idb, local, scheduler, mark)
+    await rt.start()
+    const writer = rt.writers.openWriter({ kind: 'work-research-note', entityType: 'work', entityId: 'w1', paneId: 'tab-1', base: UNKNOWN_BASE })
+    idb.failCommits = 1_000_000
+    writer.edit(1, 'Typed before the other tab removed the data')
+    rt.writers.writeEmergencyNow()
+    const own = (prefix: string) => [...local.map.keys()].filter((key) => key.startsWith(prefix))
+    expect(own(TEST_NAMES.emergencyPrefix)).toHaveLength(1)
+    expect(own(TEST_NAMES.reservationPrefix)).toHaveLength(1)
+    const later = emergencyKeyOf(TEST_NAMES, 'later-page')
+    local.setItem(later, 'a later session')
+
+    mark.on = true
+    expect(rt.checkRemoved()).toBe(true)
+    await settle()
+    expect(own(TEST_NAMES.emergencyPrefix)).toEqual([later])
+    expect(own(TEST_NAMES.reservationPrefix)).toEqual([])
+    expect(rt.writers.leaveGuardActive()).toBe(false)
+  })
+})
