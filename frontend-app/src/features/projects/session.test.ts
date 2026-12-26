@@ -1100,6 +1100,39 @@ describe('Research Projects session', () => {
     expect(titles().map((text) => (text ?? '').includes('Kafka'))).toEqual([true, false])
   })
 
+  it('says that a list or a Project without a copy is not available offline, and reads it after the reconnect', async () => {
+    let answers = false
+    fakeServer({
+      'GET /api/projects': () => answers ? { status: 200, body: [] } : { status: 400, body: { error: 'No answer.' } },
+      'GET /api/projects/p-1': () => answers ? { status: 404, body: { error: 'Gone.' } } : { status: 400, body: { error: 'No answer.' } },
+    })
+    fakeQueue()
+    const listeners: ((state: string) => void)[] = []
+    window.prksOfflineRuntimeState = () => (answers ? 'online' : 'offline') as never
+    window.prksOfflineRuntimeSubscribe = ((listener: (state: string) => void) => {
+      listeners.push(listener)
+      return () => undefined
+    }) as never
+    const list = host()
+    presentProjectsIndex({ owner: owner('projects'), host: list, generation: 1 })
+    const detail = host()
+    presentProjectDetail({ owner: owner('project-detail'), host: detail, projectId: 'p-1', generation: 1 })
+    await flush();
+    expect(list.querySelector('h2')?.textContent).toContain('Research Projects not available offline')
+    expect(list.querySelector('[data-prks-projects-unavailable]')).not.toBeNull()
+    expect(list.textContent).not.toContain('Could not load')
+    expect(list.textContent).not.toContain('No Research Projects yet')
+    expect(detail.querySelector('h2')?.textContent).toBe('Research Project not available offline')
+    expect(detail.textContent).not.toContain('Could not load')
+
+    answers = true
+    for (const listener of listeners) listener('online')
+    await flush()
+    expect(list.querySelector('[data-prks-projects-unavailable]')).toBeNull()
+    expect(list.textContent).toContain('No Research Projects yet')
+    expect(detail.querySelector('h2')?.textContent).toBe('Research Project not found.')
+  })
+
   it('lists a Project made on this device while PRKS does not answer', async () => {
     fakeServer({ 'GET /api/projects': () => ({ status: 503, body: { error: 'Unavailable.' } }) })
     fakeQueue()

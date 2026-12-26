@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlparse
 from tests.e2e.fixtures import (
     EXTERNAL_STAMP_COMMENT,
     EXTERNAL_UNDERLINE_COMMENT,
+    FOLDER_TAG_NAME,
     IMPORTED_HIGHLIGHT_COMMENT,
     MINIMAL_PDF,
     OUTLINE_PDF,
@@ -21,6 +22,7 @@ from tests.e2e.fixtures import (
     WORK_B_TITLE,
     seed_graph_context_library,
     seed_external_markup_library,
+    seed_folders_library,
     seed_imported_highlight_library,
     seed_library,
     seed_person_profile_draft_library,
@@ -237,6 +239,71 @@ class _BrowserE2E(unittest.TestCase):
 
 
 class AppShellAndNavigationTests(_BrowserE2E):
+    def test_details_belongs_to_the_page_in_the_main_area(self):
+        server, page, collector = self._start_app(seed_fn=seed_folders_library)
+        ids = server.ids
+
+        def go(path):
+            # The navigation is not awaited: some reads below stay unanswered.
+            page.evaluate("hash => { prksNavigate(hash); }", "#/" + path)
+
+        panel = page.locator("#right-panel")
+        content = page.locator("#panel-content")
+        held = []
+        page.route("**/api/persons*", held.append)
+        page.route("**/api/persons/**", held.append)
+
+        def answer_with_500():
+            while held:
+                held.pop().fulfill(status=500, content_type="application/json", body='{"error": "Unavailable."}')
+
+        # A read can be asked for again before the page gives up on it.
+        def fail_the_page():
+            deadline = time.monotonic() + 20
+            while page.locator(".prks-tile--main #prks-route-retry").count() == 0:
+                self.assertLess(time.monotonic(), deadline, "The page did not report the failed read")
+                answer_with_500()
+                page.evaluate("() => new Promise(requestAnimationFrame)")
+
+        folder = "folders/" + ids["folder_parent"]
+        go(folder)
+        content.get_by_text(FOLDER_TAG_NAME).wait_for()
+        go("people")
+        page.locator(".prks-route-loading").wait_for()
+        self.assertFalse(panel.is_visible())
+        self.assertEqual(content.text_content(), "")
+        fail_the_page()
+        self.assertFalse(panel.is_visible())
+        self.assertNotIn(FOLDER_TAG_NAME, content.text_content())
+
+        page.go_back()
+        content.get_by_text(FOLDER_TAG_NAME).wait_for()
+        self.assertTrue(panel.is_visible())
+        go("people/any")
+        page.locator(".prks-route-loading").wait_for()
+        self.assertTrue(panel.is_visible())
+        self.assertEqual(content.text_content(), "")
+        fail_the_page()
+        self.assertFalse(panel.is_visible())
+
+        go(folder)
+        content.get_by_text(FOLDER_TAG_NAME).wait_for()
+        go("no-such-page")
+        page.locator(".prks-not-found-path").wait_for()
+        self.assertFalse(panel.is_visible())
+        self.assertNotIn(FOLDER_TAG_NAME, content.text_content())
+
+        go("people")
+        page.locator(".prks-route-loading").wait_for()
+        page.reload(wait_until="domcontentloaded")
+        self.assertFalse(panel.is_visible())
+        page.locator(".prks-route-loading").wait_for()
+        self.assertFalse(panel.is_visible())
+        self.assertTrue(all("status of 500" in line for line in collector.console_errors), collector.console_errors)
+        self.assertTrue(all("/api/persons" in line for line in collector.http_5xx), collector.http_5xx)
+        collector.console_errors.clear()
+        collector.http_5xx.clear()
+
     def test_app_loads_and_real_navigation(self):
         server, page, _collector = self._start_app()
         page.wait_for_selector("#sidebar")

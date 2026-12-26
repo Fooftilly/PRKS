@@ -117,6 +117,31 @@ class ProjectsOfflineTests(unittest.TestCase):
         self.assertIn("Adorno on Beethoven",
                       other.locator(f"{MAIN} [data-prks-role='project-purpose']").inner_text())
 
+    def test_pages_without_a_copy_say_so_and_load_when_the_connection_returns(self):
+        _server, page, context = self.start()
+        self.offline(page, context)
+        main = page.locator(MAIN)
+        for route, title in (
+            ("tags", "Tags not available offline"),
+            ("projects", "Research Projects not available offline"),
+            ("projects/unknown", "Research Project not available offline"),
+        ):
+            page.evaluate("hash => prksNavigate(hash)", f"#/{route}")
+            main.get_by_role("heading", name=title).wait_for()
+            self.assertNotIn("Could not load", main.inner_text())
+            self.assertNotIn("yet", main.inner_text())
+            self.assertFalse(page.locator("#right-panel").is_visible())
+
+        page.evaluate("() => prksNavigate('#/projects')")
+        main.locator("[data-prks-projects-unavailable]").wait_for()
+        self.reconnect(page, context)
+        main.get_by_text("No Research Projects yet.").wait_for()
+        self.offline(page, context)
+        page.evaluate("() => prksNavigate('#/tags')")
+        main.locator("[data-prks-role='offline-unavailable']").wait_for()
+        self.reconnect(page, context)
+        main.get_by_text("No tags yet.").wait_for()
+
     def test_a_renamed_project_names_its_tab_and_is_found_in_the_palette_offline(self):
         _server, page, context = self.start()
         self.index(page)

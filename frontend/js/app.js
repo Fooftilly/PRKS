@@ -3456,6 +3456,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             window.prksVueDismissRoute(ctx);
         }
         prksRenderRouteLoading(contentDiv, route.hash);
+        const sameRecord = !!prevRoute && prevRoute.canonicalHash === route.canonicalHash;
+        if (!sameRecord && typeof prksEmptyRightPanelForLoad === 'function') prksEmptyRightPanelForLoad(ctx);
     } else if (sameFolderWorkspace) {
         contentDiv.setAttribute('aria-busy', 'true');
         // aria-busy alone does not block activation. Retained Delete (in main),
@@ -4077,9 +4079,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (projectTitle) {
                     titleOpts = { entityTitle: projectTitle };
                 } else {
+                    const offline = typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online';
+                    const failedTitle = offline ? 'projects.detail.unavailable' : 'projects.detail.loadError';
                     titleOpts = {
                         notFound: true,
-                        notFoundTitle: prksI18n.t(projectReadFailed ? 'projects.detail.loadError' : 'projects.detail.notFound'),
+                        notFoundTitle: prksI18n.t(projectReadFailed ? failedTitle : 'projects.detail.notFound'),
                     };
                 }
                 break;
@@ -4170,7 +4174,17 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'tags': {
                 // The coordinator loads every tag with its counts. Vue paints
                 // the lists and the edit and merge controls. It does not fetch.
-                const rawTags = await fetchTags({ usage: true, signal: routeSignal });
+                let rawTags;
+                try {
+                    rawTags = await fetchTags({ usage: true, signal: routeSignal, requireAvailable: true });
+                } catch (err) {
+                    if (stale()) return;
+                    if (typeof prksOfflineRuntimeState !== 'function' || prksOfflineRuntimeState() === 'online') throw err;
+                    const unavailable = prksI18n.t('tags.unavailable');
+                    prksOfflineRenderUnavailable(contentDiv, unavailable);
+                    titleOpts = { notFound: true, notFoundTitle: unavailable };
+                    break;
+                }
                 if (stale()) return;
                 const tags = await prksEffectiveTagUsage(rawTags);
                 if (stale()) return;
@@ -5287,6 +5301,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             prksRenderRouteError(contentDiv, ctx, route.canonicalHash || route.hash, generation);
         }
         else contentDiv.innerHTML = '<p class="prks-inline-message">' + prksEscapeHtmlLite(prksI18n.t('routes.unknown.loadFailed')) + '</p>';
+        if (typeof prksTabContextIsFocused === 'function' ? prksTabContextIsFocused(ctx) : true) updatePanelContent('details');
         if (typeof prksFinishRouteRender === 'function') {
             prksFinishRouteRender(ctx, route, generation, contentDiv, titleOpts);
         } else {

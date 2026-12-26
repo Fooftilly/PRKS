@@ -1937,6 +1937,7 @@ export interface MessageParams {
   'projects.detail.searchLinks': never
   'projects.detail.state': never
   'projects.detail.title': never
+  'projects.detail.unavailable': never
   'projects.edit.clearedElsewhere': never
   'projects.edit.draft': never
   'projects.edit.keepOnSave': never
@@ -1973,6 +1974,7 @@ export interface MessageParams {
   'projects.index.title': never
   'projects.index.titlePrompt': never
   'projects.index.tryAgain': never
+  'projects.index.unavailable': never
   'projects.leave.message': never
   'projects.leave.title': never
   'projects.link.addContrary': never
@@ -3226,6 +3228,7 @@ export interface MessageParams {
   'tags.renameHelp': never
   'tags.searchTags': never
   'tags.title': never
+  'tags.unavailable': never
   'tags.unused': never
   'tags.usage': { files: string | number; folders: string | number }
   'tags.vocabulary.addFailed': never
