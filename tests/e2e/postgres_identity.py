@@ -182,13 +182,15 @@ def derive_seeded_pdfs(library: PostgresLibrary, ctx: RequestContext) -> None:
 
     Otherwise every server starts one child process per PDF for its text and
     one per thumbnail, for the same few fixture files. A PDF that cannot be
-    read is left to the server.
+    read is left to the server, and so is every PDF where no confined child
+    can run (macOS, or none is free).
     """
     from backend.domain.identity.authorization import Capability
     from backend.domain.identity.library_scope import library_command
     from backend.domain.search import text
     from backend.media.derived_cache_publish import publish_derived_cache_bytes
     from backend.media.derived_caches import prks_thumb_cache_stem
+    from backend.runtime.restricted_process import ChildBusy, ProcessingUnavailable
 
     storage = library.storage
     assert storage is not None
@@ -198,7 +200,10 @@ def derive_seeded_pdfs(library: PostgresLibrary, ctx: RequestContext) -> None:
             name = asset["storage_locator"]
             with open(os.path.join(storage.pdfs_dir, name), "rb") as stored:
                 pdf = stored.read()
-            found = _pdf_text(pdf)
+            try:
+                found, thumbnail = _pdf_text(pdf), _pdf_thumbnail(pdf, asset["page"])
+            except (ProcessingUnavailable, ChildBusy):
+                continue
             if found is None:
                 continue
             body, truncated = found
@@ -206,7 +211,6 @@ def derive_seeded_pdfs(library: PostgresLibrary, ctx: RequestContext) -> None:
                 text.write_text(scope, asset["id"], asset["content_sha256"], "indexed", body, truncated)
             else:
                 text.write_text(scope, asset["id"], asset["content_sha256"], "empty", "", truncated)
-            thumbnail = _pdf_thumbnail(pdf, asset["page"])
             if thumbnail.status == "ok" and thumbnail.page_count >= asset["page"]:
                 stem = prks_thumb_cache_stem(asset["work_id"], asset["page"], asset["id"], source=name)
                 publish_derived_cache_bytes(storage.thumbs_dir, f"{stem}.{thumbnail.subtype}", thumbnail.image)

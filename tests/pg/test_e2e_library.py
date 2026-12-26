@@ -129,6 +129,22 @@ class SeededPdfTests(ServerApiTestCase):
                 self.assertEqual(self.get(f"/api/works/{work}/thumbnail").status, 200)
         self.assertEqual(self.sql("SELECT status, text FROM derived.asset_text"), text)
 
+    def test_a_host_without_confined_children_leaves_the_pdfs_to_the_server(self) -> None:
+        from tests.e2e import fixtures
+
+        assert self.storage is not None
+        for cached in (postgres_identity._pdf_text, postgres_identity._pdf_thumbnail):  # noqa: SLF001
+            cached.cache_clear()
+        with self.acting(), fixtures.seeding_into(self.facade):
+            fixtures.seed_library(self.storage.root)
+            with mock.patch.object(restricted_process, "run",
+                                   return_value=restricted_process.Outcome("unconfined")):
+                postgres_identity.derive_seeded_pdfs(self.facade, current_context())
+        self.assertEqual(self.sql("SELECT status FROM derived.asset_text"), [])
+        self.run_jobs()
+        self.assertEqual([row["status"] for row in self.sql("SELECT status FROM derived.asset_text")],
+                         ["indexed", "indexed"])
+
 
 if __name__ == "__main__":
     unittest.main()
