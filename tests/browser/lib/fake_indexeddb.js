@@ -197,6 +197,7 @@ class FakeIDBDatabase extends FakeEventTarget {
         // including the deleting page's own. Modelling that is what makes a
         // "close your handle before deleting" regression meaningful.
         this._openConnections = 0;
+        this._blockedDeletes = [];
         this._live = [];
         this.objectStoreNames = {
             contains: (n) => this._stores.has(n),
@@ -323,6 +324,7 @@ class FakeIDBDatabase extends FakeEventTarget {
     }
     close() {
         if (this._openConnections > 0) this._openConnections -= 1;
+        if (this._openConnections === 0) this._blockedDeletes.splice(0).forEach((finish) => fireAsync(finish));
     }
 }
 
@@ -559,15 +561,19 @@ function createFakeIndexedDBFactory(options) {
         },
         deleteDatabase: function (name) {
             const req = makeRequest();
+            const finish = function () {
+                databases.delete(name);
+                req._emit('success', { target: req, type: 'success' });
+            };
             fireAsync(function () {
                 const db = databases.get(name);
                 if (db && db._openConnections > 0) {
                     // A caller that never closed its own handle blocks itself.
+                    db._blockedDeletes.push(finish);
                     req._emit('blocked', { target: req, type: 'blocked' });
                     return;
                 }
-                databases.delete(name);
-                req._emit('success', { target: req, type: 'success' });
+                finish();
             });
             return req;
         },

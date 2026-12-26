@@ -159,7 +159,7 @@
         const PERMANENT = ['changed', 'logged_out', 'unbound'];
         /** @type {string | null} */
         let held = null;
-        let running = false, wakeAgain = false, recovered = false;
+        let running = false, wakeAgain = false, recovered = false, stopped = false;
         // Transport failures since the server last answered.
         let failures = 0;
         /** @type {number | undefined} */
@@ -245,6 +245,7 @@
         /** @param {number} ms */
         function schedule(ms) {
             clearTimeout(timer);
+            if (stopped) return;
             timer = setTimeout(wake, Math.min(ms, MAX_TIMER_MS));
         }
         /* One startup pass over residue an interrupted process left behind:
@@ -282,7 +283,7 @@
                 else freed = true;
             }
             clearTimeout(leaseTimer);
-            if (next !== Infinity) leaseTimer = setTimeout(wake, Math.min(next - now() + Math.random() * 500, MAX_TIMER_MS));
+            if (next !== Infinity && !stopped) leaseTimer = setTimeout(wake, Math.min(next - now() + Math.random() * 500, MAX_TIMER_MS));
             return freed;
         }
         /* The server's `sync_operations` ledger is the durable idempotency
@@ -715,7 +716,7 @@
         }
         return { wake, settled, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             store, resolveConflict, changed() { emit(); void wake(); },
-            stop() { clearTimeout(timer); clearTimeout(leaseTimer); if (stopConflictRelay) stopConflictRelay(); },
+            stop() { stopped = true; clearTimeout(timer); clearTimeout(leaseTimer); if (stopConflictRelay) stopConflictRelay(); },
             discarded: () => discarded.slice(), held: () => held };
     }
     /* Reachability is OBSERVED, never assumed. The offline runtime starts in a
