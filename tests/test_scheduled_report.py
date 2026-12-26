@@ -34,8 +34,6 @@ NOT_TEST_RUNS = (
     "codeql.yml", "zizmor.yml",
     # Its own schedule is the weekly CI report, not a test run.
     "scheduled-report.yml",
-    # Its hourly schedule sets pull request statuses; it runs no tests.
-    "integration-freshness.yml",
     # It re-runs deferred pull request runs; it runs no tests.
     "review-aware-ci-resume.yml",
 )
@@ -584,7 +582,7 @@ class CIReportTests(unittest.TestCase):
         _ci(gh)
         body = _sticky(gh)
         self.assertIn("| review-aware-ci-resume.yml | - | 0 (1 unread, stopped: primary-rate-limit) |", body)
-        self.assertIn("| integration-freshness.yml | - | - | not read: primary-rate-limit |", body)
+        self.assertIn("| test-gate.yml | - | - | not read: primary-rate-limit |", body)
 
     def test_api_usage_sampling_leaves_the_publication_reserve(self):
         gh = FakeCI()

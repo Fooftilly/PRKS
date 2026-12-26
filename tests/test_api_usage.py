@@ -82,15 +82,14 @@ class ReadTests(unittest.TestCase):
         self.assertFalse(any("check-runs/12/" in path or "check-runs/31/" in path for path in fake.paths))
         self.assertIn("created=%3E%3D2026-11-23T06%3A00%3A00Z", fake.paths[0])
 
-    def test_both_freshness_jobs_count_and_a_skipped_record_job_is_left_out(self):
-        fresh = next(source for source in api_usage.SOURCES if source.workflow == "integration-freshness.yml")
+    def test_every_named_job_counts_and_a_skipped_one_is_left_out(self):
+        source = api_usage.Source("two-jobs.yml", ("first", "second"))
         fake = Fake()
-        fake.add(fresh.workflow, 2, {
-            1: [(11, "Record the tested master", "success", [_record(2)]), (12, "Freshness check", "success",
-                                                                             [_record(5)])],
-            2: [(21, "Record the tested master", "skipped", []), (22, "Freshness check", "success", [_record(3)])],
+        fake.add(source.workflow, 2, {
+            1: [(11, "first", "success", [_record(2)]), (12, "second", "success", [_record(5)])],
+            2: [(21, "first", "skipped", []), (22, "second", "success", [_record(3)])],
         })
-        usage = api_usage.read_source(fake.request, fresh, SINCE)
+        usage = api_usage.read_source(fake.request, source, SINCE)
         self.assertEqual((usage.sampled, usage.requests), (2, 10))
 
     def test_a_refused_read_is_unread_never_zero(self):
@@ -188,8 +187,7 @@ class ReadTests(unittest.TestCase):
         self.assertEqual((usage.sampled, usage.requests), (1, 4))
 
     def test_every_source_job_exists_and_runs_a_script_that_emits_usage(self):
-        emitters = ("review_gate.py", "integration_freshness.py", "master_ci.py", "sonar_coverage_source.py",
-                    "scheduled_report.py", "ci_stats.py")
+        emitters = ("review_gate.py", "master_ci.py", "sonar_coverage_source.py", "scheduled_report.py", "ci_stats.py")
         for source in api_usage.SOURCES:
             flow = yaml.safe_load((ROOT / ".github/workflows" / source.workflow).read_text(encoding="utf-8"))
             jobs = {job.get("name"): job for job in flow["jobs"].values()}
