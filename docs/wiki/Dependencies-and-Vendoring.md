@@ -66,11 +66,12 @@ Installation/remediation commands shown to users should account for the platform
 ## Maintainer dependency-update helpers
 
 CI installs Python dependencies through `python scripts/ci/install_pinned_python.py PROFILE`
-(`runtime`, `unit`, `postgres`, `plan`, or `e2e`). The helper reads only exact
+(for example `unit`, `postgres` or `e2e`). The helper reads only exact
 `name==version` declarations in `requirements.txt` and `requirements-dev.txt`,
 selects the intended subset, and installs those pins with an argument-list
-subprocess and binary-only policy. The workflow files must never maintain
-second copies of those version strings.
+subprocess and binary-only policy. pip installs the pinned `uv`, and uv installs
+the rest: a job needs about 2 s and no pip cache. The workflow files must never
+maintain second copies of those version strings.
 
 Dependabot opens one weekly pull request for every ecosystem (pip, each npm
 directory, Docker, GitHub Actions), majors included; security updates arrive
