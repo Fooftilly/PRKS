@@ -887,12 +887,15 @@
                 // Only explicitly cancellable, non-durable background writes
                 // honor a caller's signal. Durable sync operations retain their
                 // existing cannot-cancel-on-navigation semantics.
-                const signal = job.cancellable ? job.fetchOptions.signal : undefined;
+                let signal = job.cancellable ? job.fetchOptions.signal : undefined;
+                const body = !signal && job.bodySignal ? new AbortController() : null;
+                if (body) signal = body.signal;
                 if (signal && signal.aborted) throw makeAbortError();
                 let issuedAtGeneration = reachabilityGeneration();
                 response = await fetchImpl(job.href, networkInit(job.fetchOptions, signal),
                     () => { issuedAtGeneration = reachabilityGeneration(); });
                 if (signal && signal.aborted) throw makeAbortError();
+                if (body) job.bodySignal.addEventListener('abort', () => body.abort(), { once: true });
                 if (!isManagedPdfHref(job.href)) reportPrksReachable(issuedAtGeneration);
             } catch (err) {
                 error = err;
@@ -968,6 +971,8 @@
                         // Opt in only for best-effort writes such as PDF-byte
                         // adoption. Never abort durable queue submissions.
                         cancellable: pol.cancellableMutation === true,
+                        // Ends the answer's download, never the wait for it.
+                        bodySignal: pol.bodySignal || null,
                         waiters: [{ resolve: resolve, reject: reject }],
                     });
                 });

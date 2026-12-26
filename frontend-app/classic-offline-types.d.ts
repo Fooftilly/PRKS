@@ -164,6 +164,8 @@ interface PrksRequestPolicy {
   dedupe?: boolean
   retry?: boolean
   reportReachability?: boolean
+  /** Ends the download of a mutation's answer, not the wait for the answer. */
+  bodySignal?: AbortSignal
   /** Handed to a caller that joins this request (prksSharedResponseStart). */
   startEvidence?: PrksServerRead
 }
