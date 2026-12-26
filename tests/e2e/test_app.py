@@ -15092,6 +15092,11 @@ class WorkspaceTilingTests(_BrowserE2E):
         snap = page.evaluate("() => { const s = prksWorkspaceSnapshot(); return [s.mode, s.secondaryTree]; }")
         self.assertEqual(snap, ["stacked", None])
 
+        # A Work card gives its title too.
+        page.evaluate("() => prksNavigate('#/recent')")
+        page.locator(".prks-tile--main .work-card__link", has_text=WORK_A_TITLE).first.click(modifiers=["Alt"])
+        expect(page.locator(".prks-workspace-tab").nth(2)).to_contain_text(WORK_A_TITLE)
+
         # The next page is a normal single pane, and a wider window brings no split back.
         page.evaluate("() => prksNavigate('#/publishers')")
         split = page.locator("#prks-workspace-tile-layout")

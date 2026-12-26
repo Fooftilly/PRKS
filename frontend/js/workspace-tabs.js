@@ -3097,8 +3097,9 @@
         e.preventDefault();
         e.stopPropagation();
         const ownerTabId = ownerTabIdFromEvent(e);
+        const title = navEl.getAttribute('data-prks-record-title') || undefined;
         if (intent === 'background') {
-            void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false });
+            void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title });
             return;
         }
         // A route that is already active changes no hash, so nothing else closes Settings.
@@ -3106,7 +3107,7 @@
         if (navEl.closest && navEl.closest('#settings-modal') &&
             typeof root.requestModalClose === 'function' && root.requestModalClose('navigate') === false) return;
         if (intent === 'tile') {
-            void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId });
+            void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId, title: title });
             return;
         }
         void prksWorkspaceNavigate(hash, { target: 'current', tabId: ownerTabId });
