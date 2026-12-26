@@ -22559,7 +22559,7 @@
                 "type": "null"
               }
             ],
-            "description": "The last change of a record. null: none yet.",
+            "description": "The newest date of a stored record. A deletion does not move it. null: no records.",
             "title": "Changed At"
           }
         },

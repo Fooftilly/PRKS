@@ -510,12 +510,13 @@ it('compares the library with the backup before the word can be typed', async ()
   expect(dialog.find('#prks-restore-backup-download-btn').text()).toBe('Download a backup of the library as it is now')
 })
 
-it('warns of no loss when the backup is newer and has as much', async () => {
+it('still warns of later changes when the backup is newer and has as much', async () => {
   serveOverview({ last_backup: null, library: NOW })
   const { dialog } = await openRestoreDialog({ created_at: '2026-12-26T20:00:00Z', works: 4, pdf_files: 3, persons: 1, annotations: 0 })
   await flushPromises()
   expect(dialog.find('#prks-restore-compare').exists()).toBe(true)
-  expect(dialog.find('#prks-restore-loss').exists()).toBe(false)
+  // A deletion after the backup moves neither the last change nor a count of the backup below the library's.
+  expect(dialog.get('#prks-restore-loss').text()).toMatch(/^Everything changed after Dec 26, 2026, .* will be lost\.$/)
 })
 
 it('takes no word while the library cannot be read, and tries again on request', async () => {

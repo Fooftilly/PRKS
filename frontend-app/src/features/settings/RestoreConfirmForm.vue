@@ -10,7 +10,7 @@ import { prksQueryKeys } from '../../query/keys'
 import { focusField } from '../create-forms/keyboard'
 import BackupDownload from './BackupDownload.vue'
 import { forgetBackupOutcome } from './backup-download'
-import { contentsText, fewerText, formatBackupCreated, isOlder } from './backup-format'
+import { contentsText, fewerText, formatBackupCreated } from './backup-format'
 import { RESTORE_CONFIRM_WORD, confirmReady, requestRestore, resetRestoreConfirm, restoreSession } from './restore-session'
 
 /**
@@ -45,7 +45,6 @@ const libraryText = computed(() => (library.value
   ? contents({ ...library.value }, 'settings.restore.contentsChanged', formatBackupCreated(library.value.changed_at)) : ''))
 const made = computed(() => formatBackupCreated(backup.value.created_at))
 const backupText = computed(() => contents(backup.value, 'settings.restore.contentsMade', made.value))
-const older = computed(() => !!library.value && isOlder(backup.value.created_at, library.value.changed_at))
 const fewer = computed(() => (library.value ? fewerText({ ...library.value }, backup.value) : ''))
 
 function onSubmit(): void {
@@ -74,8 +73,9 @@ useDialogLifecycle({
       <div><dt>{{ t('settings.restore.now') }}</dt><dd>{{ libraryText }}</dd></div>
       <div><dt>{{ t('settings.restore.backup') }}</dt><dd>{{ backupText }}</dd></div>
     </dl>
-    <PrksInlineMessage v-if="older || fewer" id="prks-restore-loss" tone="warning">
-      <span v-if="older">{{ t('settings.restore.older', { time: made }) }}</span>
+    <PrksInlineMessage v-if="made || fewer" id="prks-restore-loss" tone="warning">
+      <!-- Always shown: a deletion after the backup leaves no date and no lower count. -->
+      <span v-if="made">{{ t('settings.restore.older', { time: made }) }}</span>
       {{ ' ' }}
       <span v-if="fewer">{{ t('settings.restore.fewer', { list: fewer }) }}</span>
     </PrksInlineMessage>

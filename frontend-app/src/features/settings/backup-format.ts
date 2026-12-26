@@ -56,10 +56,6 @@ export function fewerText(library: Contents, backup: Contents): string {
   }))
 }
 
-export function isOlder(backupCreated: unknown, libraryChanged: unknown): boolean {
-  return Date.parse(String(backupCreated)) < Date.parse(String(libraryChanged))
-}
-
 export function backupSummaryRows(summary: Record<string, unknown> | null | undefined): Array<{ label: string; value: string }> {
   const source = summary && typeof summary === 'object' ? summary : {}
   const pdfs = source.pdf_files ?? source.managed_pdfs ?? ''

@@ -4749,7 +4749,7 @@ export interface components {
             annotations: number;
             /**
              * Changed At
-             * @description The last change of a record. null: none yet.
+             * @description The newest date of a stored record. A deletion does not move it. null: no records.
              */
             changed_at: string | null;
             /** Pdf Files */

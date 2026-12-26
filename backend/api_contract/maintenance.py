@@ -79,7 +79,7 @@ class LibraryContents(BaseModel):
     pdf_files: int
     persons: int
     annotations: int
-    changed_at: Optional[str] = Field(description="The last change of a record. null: none yet.")
+    changed_at: Optional[str] = Field(description="The newest date of a stored record. A deletion does not move it. null: no records.")
 
 
 class BackupOverview(BaseModel):

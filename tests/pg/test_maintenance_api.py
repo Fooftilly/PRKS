@@ -18,6 +18,7 @@ from typing import Any
 from unittest import mock
 
 import psycopg
+from psycopg import sql
 
 from backend.api import maintenance
 from backend.api_contract.maintenance import BackupOverview
@@ -93,6 +94,14 @@ class MaintenanceApiTests(unittest.TestCase):
         BackupOverview.model_validate(shown)
         self.assertEqual(shown["last_backup"], {"created_at": "2026-12-25T10:00:00+00:00", "created_by": name[0]})
         self.assertEqual((shown["library"]["persons"], shown["library"]["changed_at"]), (1, "2026-12-26T19:00:00+00:00"))
+        # A change that only one table of the backup records.
+        with psycopg.connect(self.harness.fixture_conninfo(self.db_name), autocommit=True) as conn:
+            for table, title, prefix, moment in (("positions", "name", "P", "2026-12-27"),
+                                                 ("research_projects", "title", "RP", "2026-12-28")):
+                conn.execute(sql.SQL("INSERT INTO prks.{} (id, library_id, {}, updated_at) VALUES (%s, %s, 'Later', %s)").format(
+                    sql.Identifier(table), sql.Identifier(title)), (f"{prefix}-{uuid.uuid4().hex.upper()}", ctx.library_id, moment))
+                changed = library_overview(self.db, ctx)["library"]["changed_at"]
+                self.assertTrue(changed.startswith(moment), (table, changed))
 
     def test_a_staged_token_is_bound_to_the_user_who_uploaded_it(self) -> None:
         token = "a" * 32
