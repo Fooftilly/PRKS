@@ -10,6 +10,8 @@ interface PrksPromptTextOptions {
   message?: string
   defaultValue?: string
   multiline?: boolean
+  /** See `ModalPromptOptions`. */
+  unsaved?: boolean
   okLabel?: string
 }
 

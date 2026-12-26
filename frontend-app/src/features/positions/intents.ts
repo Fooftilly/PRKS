@@ -91,6 +91,7 @@ export function browserPositionIntents(
         message,
         defaultValue: draft,
         multiline: copy.multiline,
+        unsaved: draft !== shown,
         okLabel: t('common.action.save'),
       }))
       if (!current()) return

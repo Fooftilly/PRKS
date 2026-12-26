@@ -164,7 +164,7 @@ describe('browserPositionIntents', () => {
       .mockResolvedValueOnce({ id: 'P1' })
     window.updatePosition = update
     await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Old' }))
-    expect(prompt.mock.calls[1]![0]).toMatchObject({ defaultValue: 'My draft', message: 'Try again shortly.' })
+    expect(prompt.mock.calls[1]![0]).toMatchObject({ defaultValue: 'My draft', message: 'Try again shortly.', unsaved: true })
     expect(update).toHaveBeenLastCalledWith('P1', { description: 'My draft' }, { shown: { description: 'Old' } })
   })
 
