@@ -102,10 +102,10 @@ jobs:
         with:
           path: .playwright-browsers
           key: >-
-            playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt',
+            playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-dev.txt',
             'tests/e2e/install_browser.py') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install runtime and E2E dependencies
         run: python scripts/ci/install_pinned_python.py e2e

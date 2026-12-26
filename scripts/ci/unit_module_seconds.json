@@ -31,8 +31,6 @@
  "test_ci_workflow_lint_scope": 1.0,
  "test_classic_distribution": 0.7,
  "test_classic_script_bundle": 0.2,
- "test_compare_e2e_gates": 0.1,
- "test_compare_packaged_e2e": 0.1,
  "test_config_reference": 1.5,
  "test_contract_check": 0.1,
  "test_contract_parity": 0.3,

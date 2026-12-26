@@ -556,12 +556,9 @@ class CIFrontendBuildTests(unittest.TestCase):
                     uses = [step.get("uses") for step in parsed["jobs"][job]["steps"]]
                     self.assertIn("./.github/actions/frontend-build", uses)
 
-    def test_the_e2e_gate_builds_only_for_a_plan_that_runs_browser_tests(self) -> None:
+    def test_the_e2e_gate_builds_beside_the_plan_and_before_the_browsers(self) -> None:
         jobs = yaml.safe_load((ROOT / ".github/workflows/e2e-gate.yml").read_text(encoding="utf-8"))["jobs"]
-        build = jobs["frontend-build"]
-        self.assertIn("e2e-plan", build["needs"])
-        self.assertIn("needs.e2e-plan.result == 'success'", build["if"])
-        self.assertIn("needs.e2e-plan.outputs.run == 'true'", build["if"])
+        self.assertEqual(jobs["frontend-build"]["needs"], "review-gate")
         for consumer in ("e2e", "e2e-pointer"):
             with self.subTest(job=consumer):
                 self.assertIn("needs.frontend-build.result == 'success'", jobs[consumer]["if"])

@@ -84,7 +84,7 @@ jobs:
 
   docs-only-plan:
     name: PostgreSQL docs-only scope
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -120,7 +120,7 @@ jobs:
     permissions:
       contents: read
     name: Unit / API / contract tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     # Three full suites take longer than the single required PR/master run.
     timeout-minutes: ${{ github.event_name == 'schedule' && 45 || 20 }}
 
@@ -264,7 +264,7 @@ jobs:
     permissions:
       contents: read
     name: PostgreSQL helpers (${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -282,9 +282,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up PostgreSQL
+      - name: Start PostgreSQL
         uses: ./.github/actions/postgres
         with:
+          wait: "false"
           initdb-args: --locale-provider=builtin --builtin-locale=C.UTF-8 --set fsync=off --set synchronous_commit=off --set full_page_writes=off
 
       - name: Set up Python
@@ -321,6 +322,9 @@ jobs:
           sudo chmod 0755 /usr/sbin/policy-rc.d
           sudo apt-get install --yes --no-install-recommends qpdf clamav-daemon
           sudo rm /usr/sbin/policy-rc.d
+
+      - name: Wait for PostgreSQL
+        uses: ./.github/actions/postgres/ready
 
       - name: Run PostgreSQL helper and harness tests
         env:
@@ -367,7 +371,7 @@ jobs:
     permissions:
       contents: read
     name: Interaction report
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Checkout repository
@@ -397,7 +401,7 @@ jobs:
     permissions:
       contents: read
     name: PostgreSQL helper tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Defer expensive tests

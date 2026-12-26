@@ -68,7 +68,6 @@ class DocsOnlyVueGateTests(unittest.TestCase):
         workflow = STATIC.read_text(encoding="utf-8")
         job = workflow.split("\n  vue:\n", 1)[1]
         self.assertIn("name: Vue typecheck, test, and build", job)
-        self.assertIn("runs-on: ubuntu-latest", job)
         self.assertNotRegex(job, r"(?m)^    if:")
         self.assertNotIn("  push:", workflow)  # master runs come from master-ci.yml
         self.assertIn("  pull_request:", workflow)

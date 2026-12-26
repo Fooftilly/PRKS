@@ -70,7 +70,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .playwright-browsers
-          key: playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt', 'tests/e2e/install_browser.py') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements-dev.txt', 'tests/e2e/install_browser.py') }}
 
       - name: Install existing pinned E2E prerequisites
         run: python scripts/ci/install_pinned_python.py e2e

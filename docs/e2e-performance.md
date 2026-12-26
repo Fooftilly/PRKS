@@ -81,13 +81,34 @@ The gate does not read the map. It is evidence for deciding whether it should. N
 
 `.github/workflows/e2e-classic-distribution-gate.yml` (not required) re-runs browser tests on the bundled production frontend. Its `packaged-plan` job (`tests/e2e/run.py --packaged-plan`, rules in `plan_packaged_e2e` in `tests/e2e/policy.py`) picks the set:
 
-- a pull request that changes a `PACKAGED_FULL_PATHS` file (packaging scripts, `Dockerfile`, `frontend/sw.source.js`, the shell page, the manifest, the frontend build recipe (`scripts/build_frontend.py`, `scripts/dependency_gate.py`, `frontend-app/scripts/**`, `vite.config.*`, `tsconfig*.json`, `frontend-app/package.json` and `package-lock.json`, because a runtime package can also be a build tool's dependency), the npm vendor islands under `tools/`, the gate itself, `tests/e2e/run.py` or `tests/e2e/policy.py`) runs every test on 8 shards. Git holds no build outputs, so no output diff decides the plan;
+- a pull request that changes a `PACKAGED_FULL_PATHS` file (packaging scripts, `Dockerfile`, `frontend/sw.source.js`, the shell page, the manifest, the frontend build recipe (`scripts/build_frontend.py`, `scripts/dependency_gate.py`, `frontend-app/scripts/**`, `vite.config.*`, `tsconfig*.json`, `frontend-app/package.json` and `package-lock.json`, because a runtime package can also be a build tool's dependency), the npm vendor islands under `tools/`, the gate itself, `tests/e2e/run.py` or `tests/e2e/policy.py`) runs every test on `PACKAGED_FULL_SHARDS` shards. Git holds no build outputs, so no output diff decides the plan;
 - any other pull request that matches the gate's `paths` filter runs only the `packaged-smoke` job (the 9 curated smoke tests plus 5 packaged PDF, offline and Graph boundaries). The required Full E2E gate already runs every test on the source tree, and an audit of three weeks of runs (November 2026) found no packaged-only failure outside the Docker build, which still runs on every such pull request with the service worker upgrade/rollback job;
 - manual `full` and `compare` runs, including the nightly master CI (`master-ci.yml`, which dispatches `full`), run every test, so the rest of the suite still runs on the packaged frontend once per night after merges. Manual `smoke` runs only the smoke job; manual `compare` runs both.
 
+## Shards and runners
+
+A pull request MUST get its full result in about four minutes. The browser suite sets that time, so both E2E gates split it into `FULL_GATE_EXTERNAL_SHARDS` shards (`tests/e2e/policy.py`, currently 20).
+
+- **Width.** Setup costs each shard about 30 s, so a wider matrix spends more runner time. GitHub runs a limited number of an account's jobs at one time; the rest wait. A width that fills that limit makes the gate slower.
+- **Order.** The shards wait for the plan and the frontend build only. They do not wait for the Test Gate: its result comes at about the same time as theirs.
+- **Setup.** PostgreSQL starts in the background (`wait: "false"` of `.github/actions/postgres`) while the job installs its packages. `.github/actions/postgres/ready` then waits for it and shows its log.
+- **Architecture.** Pull requests run the browser, unit, PostgreSQL and Vitest jobs on `ubuntu-24.04-arm`. Master CI runs the same jobs on x64 every night.
+
+Measured in December 2026 on one commit, the test step of one of 8 shards at 3 workers:
+
+| Runner CPU | Test step |
+| --- | ---: |
+| Arm Neoverse V3 | 186-206 s |
+| Intel Xeon 6975P | 289 s |
+| Arm Neoverse N2 | 294-332 s |
+| AMD EPYC 9V45 | 317 s |
+| AMD EPYC 7763 | 390 s |
+
+A gate waits for its slowest shard. The slowest Arm CPU is faster than the slowest x64 CPU.
+
 ## Local workers per CI shard
 
-Each of the 8 shards of both E2E gates runs `FULL_GATE_SHARD_JOBS` local workers (`tests/e2e/policy.py`, currently 3). The planner writes it into each matrix row as `jobs`.
+Each shard of both E2E gates runs `FULL_GATE_SHARD_JOBS` local workers (`tests/e2e/policy.py`, currently 3). The planner writes it into each matrix row as `jobs`. On Arm Neoverse N2, 4 workers gave no material gain (283-327 s against 294-332 s).
 
 Measured in December 2026 on one commit, with the full suite (936 tests) on 8 shards of `ubuntu-latest`:
 
@@ -106,7 +127,7 @@ What the runner gives and what limits it:
 - Memory is not a limit: the peak is below 4.5 GB at 4 workers. Disk I/O and PostgreSQL are not limits: at most 24 connections of 100, no lock waits and no deadlocks.
 - Fixed job cost is about 40 s (containers, checkout, Python, packages, Chromium cache). Workers inside one shard finish within 15 s of each other.
 
-A shard job takes 4.0-5.5 min on a fast CPU and 6.0-6.5 min on a slow one. A shorter slowest shard on every CPU needs less CPU per test, not more workers.
+With 8 shards, a shard job took 4.0-5.5 min on a fast x64 CPU and 6.0-6.5 min on a slow one.
 
 To measure again, run **PRKS Full E2E Gate** manually:
 
