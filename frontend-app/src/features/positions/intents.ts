@@ -3,7 +3,7 @@ import type { InjectionKey } from 'vue'
 import { chooseForSameName } from '../../research-index/sameName'
 import { argumentCreateFailure, createArgumentEntry } from '../arguments/create'
 import type { ArgumentKind } from '../arguments/types'
-import { openWhenFree } from '../concepts/intents'
+import { oneDialogPerOwner, openWhenFree } from '../concepts/intents'
 import type { PositionDetail } from './types'
 
 /** Owning TabContext fields Position intents need. Not a second route model. */
@@ -135,7 +135,10 @@ export function browserPositionIntents(
     window.prksNavigate?.(`#/positions/${encodeURIComponent(positionId)}`, { replace: true, tabId: owner?.tabId })
   }
 
-  return {
+  /* A finished edit navigates, which ends this generation and any dialog of it still open. */
+  const alone = (run: () => Promise<void>) => oneDialogPerOwner(owner, generation, run)
+
+  const intents: PositionIntents = {
     rename: position => edit(position, 'name', {
       title: t('positions.dialog.renameTitle'),
       failure: t('positions.dialog.couldNotRename'),
@@ -244,5 +247,12 @@ export function browserPositionIntents(
         window.prksNavigate(hash, { tabId: owner.tabId })
       }
     },
+  }
+  return {
+    ...intents,
+    rename: position => alone(() => intents.rename(position)),
+    editDescription: position => alone(() => intents.editDescription(position)),
+    remove: position => alone(() => intents.remove(position)),
+    createArgument: (position, kind) => alone(() => intents.createArgument(position, kind)),
   }
 }

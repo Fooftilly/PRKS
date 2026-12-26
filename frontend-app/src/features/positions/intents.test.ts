@@ -192,6 +192,25 @@ describe('browserPositionIntents', () => {
     expect(owner.ui.positionEditing).toBe(false)
   })
 
+  it('opens no second dialog until the preceding save settles', async () => {
+    const owner = detailOwner()
+    let settle = () => {}
+    const prompt = vi.fn<() => Promise<string | null>>(async () => null).mockResolvedValueOnce('Two')
+    window.prksPromptTextDialog = prompt
+    window.updatePosition = vi.fn(() => new Promise<{ id?: string }>(resolve => { settle = () => resolve({}) }))
+    const intents = browserPositionIntents(owner, 1)
+    const first = intents.editDescription(position())
+    await vi.waitFor(() => expect(window.updatePosition).toHaveBeenCalledTimes(1))
+    await intents.rename(position())
+    await intents.createArgument(position(), 'argument')
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(owner.ui.positionEditing).toBe(true)
+    settle()
+    await first
+    await intents.rename(position())
+    expect(prompt).toHaveBeenCalledTimes(2)
+  })
+
   it('explains why a targeted Position cannot be deleted, and does not ask', async () => {
     const alert = vi.fn(async (_options: ModalConfirmOptions) => {})
     window.prksAlertDialog = alert

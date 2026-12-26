@@ -168,8 +168,8 @@ function requireDurableApi<T>(fn: T | undefined, label: string): T {
  * intent checks its ownership before it opens or writes anything. */
 const busyOwners = new WeakMap<object, Set<number>>()
 
-async function oneDialogPerOwner(
-  owner: ConceptIntentOwner | null | undefined,
+export async function oneDialogPerOwner(
+  owner: object | null | undefined,
   generation: number,
   run: () => Promise<void>,
 ): Promise<void> {
