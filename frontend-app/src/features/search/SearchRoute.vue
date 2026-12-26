@@ -248,7 +248,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       </div>
       <PrksInlineMessage v-if="updateError()" tone="error" status data-search-update-error>{{ updateError() }}</PrksInlineMessage>
       <!-- A finished update leaves this page, so a draft typed meanwhile would be lost. -->
-      <div v-if="showForm" class="search-advanced" :inert="actionBusy('update-view')" :class="{ 'search-advanced--all': any }" role="search">
+      <div v-if="showForm" class="search-advanced" :inert="actionBusy('update-view') || undefined" :class="{ 'search-advanced--all': any }" role="search">
         <div
           class="prks-segmented prks-segmented--normal search-advanced__mode"
           role="group"

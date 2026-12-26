@@ -554,6 +554,7 @@ describe('Search route bridge', () => {
     await vi.waitFor(() => expect(refuse).toBeDefined())
     refuse?.()
     await vi.waitFor(() => expect(el.querySelector('[data-search-update-error]')?.textContent).toContain('Could not update Saved View.'))
+    await nextTick()
     expect(form?.hasAttribute('inert')).toBe(false)
 
     view = null
