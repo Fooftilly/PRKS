@@ -79,6 +79,12 @@ The gate does not read the map. It is evidence for deciding whether it should. N
 - any other pull request that matches the gate's `paths` filter runs only the `packaged-smoke` job (the 9 curated smoke tests plus 5 packaged PDF, offline and Graph boundaries). The required Full E2E gate already runs every test on the source tree, and an audit of three weeks of runs (November 2026) found no packaged-only failure outside the Docker build, which still runs on every such pull request with the service worker upgrade/rollback job;
 - manual `full` and `compare` runs, including the nightly master CI (`master-ci.yml`, which dispatches `full`), run every test, so the rest of the suite still runs on the packaged frontend once per night after merges. Manual `smoke` runs only the smoke job; manual `compare` runs both.
 
+## Push set
+
+A pull request push runs one job of the Full E2E Gate workflow: the push set (`tests/e2e/push-set.json`). The label `full-e2e` starts the full suite, which a merge requires. The rules are in `tests/e2e/AGENTS.md`.
+
+The set has 75 of 1,140 tests. In the coverage map of 26 December 2026, those tests ran 92% of the source lines that the full suite ran (the nine smoke tests: 53%). A line that ran is not a behavior that was checked, so the push set never replaces the full suite. On that day, 371 of the 956 runner minutes of the full suite went to pushes that a newer push of the same pull request replaced.
+
 ## Shards and runners
 
 A pull request MUST get its full result in about four minutes. The browser suite sets that time, so both E2E gates split it into `FULL_GATE_EXTERNAL_SHARDS` shards (`tests/e2e/policy.py`, currently 20).

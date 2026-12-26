@@ -289,29 +289,40 @@ External CI sharding. `--shard INDEX/TOTAL` (1-based) selects one bucket from
 the same LPT partition used by `--jobs TOTAL`. The authoritative GitHub Actions
 E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 `python tests/e2e/run.py --ci-plan --base <ref>` with
-`PRKS_E2E_CI_FRONTEND_FULL=1`:
+`PRKS_E2E_CI_COMPLETE=1`:
 
 | Mode | When | Matrix |
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
-| `affected` | selected backend/E2E feature changes without frontend impact | features ∪ smoke; shard count from selected test size |
-| `full` | frontend production/source/build dependency changes, high-risk/shared/unmapped, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
+| push set (`affected`, feature `push`) | a pull request without the label `full-e2e`, in place of each `full` plan | one runner; the check `Full E2E gate` stays missing |
+| `full` | any other change, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
-Browser-affecting changes under `frontend/**`, `frontend-app/**`, or
-`tools/frontend-vendor/**` / `tools/research-graph/**` always run full CI,
+The label `full-e2e` starts the plan of the whole change on the current head,
+and each later push runs it again. A merge needs it, because the ruleset
+requires `Full E2E gate`. Dependabot pull requests need no label. Add the label
+only when the work is complete, every review thread is resolved and the other
+checks pass. Remove it when review sends the pull request back to work.
+
+The push set is `tests/e2e/push-set.json`: the smoke tests and the tests that
+add the most covered lines per second, as long as one full-suite shard. When you
+rename or delete a test in it, correct the file. To choose it again, download
+the shard maps of one coverage map run and use
+`python -m tests.e2e.coverage_map push-set MAP...`.
+
+The plan is `full` for each browser-affecting change under `frontend/**`,
+`frontend-app/**`, or `tools/frontend-vendor/**` / `tools/research-graph/**`,
 except docs, frontend-only unit/specs, and Storybook catalog files. The separate
 maintainer-only PDF viewer does not on its own require full browser E2E.
-Local affected selection (without the CI flag) still uses the existing feature
-mapping; changes to unrelated/backend areas retain their previous CI policy.
+Local affected selection (without the CI flag) uses the feature mapping. CI
+does not: a backend change that maps to a few features also plans `full`.
 
 Pointer capture runs **in parallel** with the matrix (both need only the plan
-and the frontend build) when mode is `full`, or when affected features intersect tiling /
-workspace-drag / pdf-annotations. Chromium installs share a GHA cache keyed on
+and the frontend build) when mode is `full`. Chromium installs share a GHA cache keyed on
 `requirements-dev.txt` + `install_browser.py`. Plan `reason` / features reach
 the aggregator via `env:` (`PLAN_REASON`, …); `e2e-result` calls
 `python tests/e2e/run.py --ci-aggregate` (`aggregate_ci_gate_outcome`) so Bash
 does not reimplement the gate decision. An unresolvable comparison base fails
-closed to **full**. Rename/copy discovery keeps both path images so a
+closed to a `full` plan. Rename/copy discovery keeps both path images so a
 production→docs move cannot look docs-only.
 
 The parent fails the gate if any worker fails, errors, crashes, or exits without

@@ -31,6 +31,8 @@ Before modifying an API/DB/UI field, trace:
 
 Prefer unit/API/structural/Node tests while iterating. Run a relevant E2E feature/module after the vertical slice is complete when browser behavior matters. Use the full E2E gate as a final regression check rather than the inner development loop.
 
+A pull request push runs a small browser set in one job. When the pull request is ready, add the label `full-e2e`: it runs the full browser suite. A merge requires that result on the current head. While it is missing, GitHub shows `Full E2E gate` as expected.
+
 See [Testing](Testing.md) and `AGENTS.md` for the exact current policy.
 
 ## Documentation updates

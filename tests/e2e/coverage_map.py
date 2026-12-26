@@ -40,6 +40,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parents[2]
+from tests.e2e import policy
 from tests.e2e.policy import COVERAGE_MAP_ENV as ENV
 FORMAT = 1
 # The served path prefix and the repository directory it maps to.
@@ -740,7 +741,6 @@ def select_for_diff(
     message catalogue that only gains keys, select nothing.
     ``maps`` are the shard maps of one recording run (disjoint tests).
     """
-    from tests.e2e import policy
 
     all_ids = list(all_ids)
     known = set(all_ids)
@@ -816,6 +816,50 @@ def select_for_diff(
     return {"mode": "subset", "tests": len(tests), "total": len(all_ids), "selected": sorted(tests), "files": files}
 
 
+def choose_push_set(maps: Sequence[Mapping[str, Any]], seconds: Mapping[str, float], budget: float) -> list[str]:
+    """The smoke tests, then the test that adds the most lines per second, until ``budget`` seconds are used."""
+    ran: dict[tuple[str, int], tuple[frozenset[str], ...]] = {}
+    for coverage_map in maps:
+        tests = coverage_map["tests"]
+        sets = [frozenset(tests[i] for i in members) for members in coverage_map["sets"]]
+        for rel, runs in coverage_map["files"].items():
+            for first, last, set_id in runs:
+                for number in range(first, last + 1):
+                    ran[rel, number] = ran.get((rel, number), ()) + (sets[set_id],)
+    # Lines that the same tests ran count together.
+    weights: dict[tuple[frozenset[str], ...], int] = {}
+    for key in ran.values():
+        weights[key] = weights.get(key, 0) + 1
+    groups: dict[str, set[int]] = {}
+    for index, key in enumerate(weights):
+        for test in frozenset().union(*key):
+            groups.setdefault(test, set()).add(index)
+    weight = list(weights.values())
+    chosen: list[str] = []
+    covered: set[int] = set()
+    used = 0.0
+
+    def add(test: str) -> None:
+        nonlocal used
+        chosen.append(test)
+        covered.update(groups.pop(test, ()))
+        used += seconds[test]
+
+    for test in policy.SMOKE_TEST_IDS:
+        add(test)
+    while groups:
+        gain, test = max(
+            (sum(weight[i] for i in members - covered) / seconds[test], test) for test, members in groups.items()
+        )
+        if not gain:
+            break
+        if used + seconds[test] > budget:
+            del groups[test]
+        else:
+            add(test)
+    return chosen
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -827,6 +871,8 @@ def main(argv: list[str] | None = None) -> int:
     select.add_argument("maps", type=Path, nargs="+", help="the shard maps of one recording run")
     select.add_argument("--base", required=True)
     select.add_argument("--head", default="HEAD")
+    push = sub.add_parser("push-set", help="write the tests a pull request push runs, as long as one full-suite shard")
+    push.add_argument("maps", type=Path, nargs="+", help="the shard maps of one recording run")
     check = sub.add_parser("check-run", help="whether a failed recording run still counts (exit 0) or not")
     check.add_argument("records", type=Path, help="the recording directory")
     args = parser.parse_args(argv)
@@ -834,11 +880,20 @@ def main(argv: list[str] | None = None) -> int:
         ok, why = check_run(args.records)
         print(why)
         return 0 if ok else 1
+    maps = []
+    for path in getattr(args, "maps", ()):
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            maps.append(json.load(fh))
+    if args.command == "push-set":
+        from tests.e2e.sharding import estimate_seconds
+
+        baseline = json.loads((REPO / "tests/e2e/timing-baseline.json").read_text(encoding="utf-8"))
+        seconds = {test: estimate_seconds(test, baseline) for coverage_map in maps for test in coverage_map["tests"]}
+        chosen = choose_push_set(maps, seconds, sum(seconds.values()) / policy.FULL_GATE_EXTERNAL_SHARDS)
+        policy.PUSH_SET_PATH.write_text(json.dumps(sorted(chosen), indent=1) + "\n", encoding="utf-8")
+        print(f"{len(chosen)} tests, {sum(seconds[test] for test in chosen):.0f} s")
+        return 0
     if args.command == "select":
-        maps = []
-        for path in args.maps:
-            with gzip.open(path, "rt", encoding="utf-8") as fh:
-                maps.append(json.load(fh))
         from tests.e2e.run import discover_test_ids
 
         result = select_for_diff(maps, repo=REPO, base=args.base, head=args.head, all_ids=discover_test_ids())

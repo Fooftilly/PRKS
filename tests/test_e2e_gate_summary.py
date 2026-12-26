@@ -68,6 +68,14 @@ class E2EGateSummaryTests(unittest.TestCase):
         self.assertIn("Unverified: inconsistent or unknown selection", report)
         self.assertIn("| Pointer capture planned | unknown |", report)
 
+    def test_a_push_set_names_the_label_for_the_full_suite(self):
+        report = format_e2e_gate_summary({
+            "PLAN_RUN": "true", "PLAN_MODE": "affected", "PLAN_RESULT": "success", "PLAN_FEATURES": '["push"]',
+            "PLAN_COUNT": "73", "PLAN_POINTER": "false", "E2E_RESULT": "success", "POINTER_RESULT": "skipped",
+        }, passed=True)
+        self.assertIn("**Selection:** Push set only — NOT the full E2E suite", report)
+        self.assertIn("The label `full-e2e` runs the full suite", report)
+
     def test_untrusted_plan_metadata_cannot_inject_markdown(self):
         report = format_e2e_gate_summary({
             "PLAN_RUN": "true", "PLAN_MODE": "affected", "PLAN_RESULT": "success",
@@ -84,11 +92,10 @@ class E2EGateSummaryTests(unittest.TestCase):
         self.assertIn("| Pointer capture planned | unknown |", report)
         self.assertIn("| Pointer job | unknown |", report)
 
-    def test_aggregate_runner_writes_summary_without_changing_required_check(self):
+    def test_aggregate_runner_writes_the_summary(self):
         runner = (ROOT / "tests/e2e/run.py").read_text(encoding="utf-8")
         workflow = (ROOT / ".github/workflows/e2e-gate.yml").read_text(encoding="utf-8")
         self.assertIn("format_e2e_gate_summary(os.environ, passed=ok)", runner)
-        self.assertIn('name: Full E2E gate', workflow)
         self.assertIn('run: python tests/e2e/run.py --ci-aggregate', workflow)
 
 
