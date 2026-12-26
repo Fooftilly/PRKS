@@ -491,6 +491,7 @@ class PullPostgresTests(unittest.TestCase):
                 # 3 s deadline + 2 s kill grace; without the deadline one call alone takes 10 s.
                 self.assertLess(elapsed, 8)
 
+    @unittest.skipUnless(shutil.which("setsid"), "background.sh runs on Linux runners, which have setsid")
     def test_a_background_start_reports_its_output_and_result_where_the_job_waits(self):
         action = ROOT / ".github/actions/postgres"
         for script, status, said in (("sleep 0.5; echo pulled\n", 0, "pulled"),

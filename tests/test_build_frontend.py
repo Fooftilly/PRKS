@@ -522,7 +522,6 @@ class CIFrontendBuildTests(unittest.TestCase):
         "e2e-classic-distribution-gate.yml": (
             "frontend-build", "worker-upgrade-rollback", "packaged-frontend", "packaged-smoke",
         ),
-        "visual-regression-pilot.yml": ("visual",),
         "axe-playwright-advisory.yml": ("axe-smoke",),
         "cross-browser-smoke.yml": ("browser-portability",),
         "performance-benchmarks.yml": ("benchmarks",),

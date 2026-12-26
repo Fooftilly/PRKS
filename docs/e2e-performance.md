@@ -53,7 +53,7 @@ Profiled runs never write timing or last-failed history (`policy.benchmark_modes
 - `PRKS_E2E_CHROMIUM_RECYCLE_EVERY` relaunches Chromium lazily after N contexts in heavy service-worker modules (default 1 for Offline Work metadata, `0` off). Contexts stay per-test either way.
 - `PRKS_E2E_REDUCED_MOTION=1` opts into `prefers-reduced-motion` for motion experiments; it stays off for the gate because it changes layout that scroll-restore assertions depend on.
 
-## Coverage map (shadow mode)
+## Coverage map
 
 `.github/workflows/e2e-coverage-map.yml` (weekly and manual) runs the full suite with `PRKS_E2E_COVERAGE_MAP_DIR` set. `tests/e2e/coverage_map.py` then records, per test, the Python lines its server ran (coverage.py) the `frontend/js/**` lines its pages ran (Chromium precise coverage; a line counts when its innermost function ran), and the `frontend-app/src/**` lines behind the parts of the Vue bundle and of the classic scripts built from `frontend-app/src` (such as `frontend/js/editor-recovery.js`) that ran. For the last, the job builds the frontend, then hidden source maps of the bundle and scripts, and refuses a map unless its rebuilt file is byte-identical to the built one. `PRKS_CLASSIC_SOURCE_MAP_DIR` makes `build-classic-script.mjs` write a script and its map there instead of to `frontend/js`. Each shard uploads `e2e-coverage-map-N.json.gz`.
 
@@ -66,12 +66,6 @@ Profiled runs never write timing or last-failed history (`policy.benchmark_modes
 - an English message catalogue (`frontend-app/src/i18n/locales/**.json`) that only gains keys selects nothing: a new key reaches a page only through code that names it, and that code is a changed line of its own. A changed or removed message keeps the planner's rule;
 - every other file keeps the planner's rule, and one that would run the full suite keeps the whole selection full;
 - smoke is always added.
-
-On every pull request, `.github/workflows/e2e-selection-shadow.yml` (advisory, not required) runs `scripts/ci/e2e_selection_shadow.py`: it takes the newest complete map recorded on master and writes both what the map would run and what the gate plan runs to the job summary, and to the `e2e-selection-shadow` artifact (kept 90 days) for later comparison with the gate's failures.
-
-Daily, `.github/workflows/e2e-selection-accuracy.yml` (advisory) runs `scripts/ci/e2e_selection_accuracy.py`: for each pull request head of the last 7 days (gate failure logs keep 7 days), it compares the gate's failed tests with that head's shadow selection. The standing issue **E2E selection accuracy** (label `e2e-selection-report`) keeps one summary comment, edited in place, of the tests the gate planned against the tests the map would have selected (planned counts, not timings). New comments list each gate failure the map would not have run, once, so each miss can be checked as a real regression or a flake. When GitHub refuses an artifact download (for example, the account's artifact egress is over its limit), that head's row says so, the summary counts it, and the next daily run tries it again. A miss that a later run finds for the same gate run gets its own new comment.
-
-A gate run that review-aware CI held back ran no tests. The report counts it on its own line and does not compare it.
 
 What limits the selection (measured in December 2026 on 99 pull request heads against a map of the same week): 41% of the executed `frontend/js` lines, 51% of the executed Python lines and 23% of the executed Vue and TypeScript lines run in at least 95% of the tests. They run when the server imports its modules (route tables, definitions) or when the shell mounts (components that every page mounts). A pull request that changes such a line selects nearly every test: of the 33 heads with a subset selection, 27 selected 931 of 949 tests and the other 6 selected 669. A newer map does not change this. A narrower selection would need the recorder to tell load-time lines from the lines a test's own actions run, and a rule for a changed load-time line.
 

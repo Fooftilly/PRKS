@@ -80,15 +80,12 @@ from scripts.perf import results as bench_results  # noqa: E402
 FAILURE_LABEL = "scheduled-check"
 MUTATION_LABEL = "mutation-report"
 MUTATION_TITLE = "Mutation testing report"
-# The E2E selection accuracy report (scripts/ci/e2e_selection_accuracy.py).
-ACCURACY_LABEL = "e2e-selection-report"
 CI_LABEL = "ci-report"
 CI_TITLE = "CI cost and failure report"
 MASTER_CI = "Master CI after merges"
 # Only the workflow token's own comments are state; anyone else's marker is ignored.
 REPORTER_LOGIN = "github-actions[bot]"
-_LABEL_COLORS = {FAILURE_LABEL: "d73a4a", MUTATION_LABEL: "fbca04", ACCURACY_LABEL: "0e8a16",
-                 CI_LABEL: "5319e7"}
+_LABEL_COLORS = {FAILURE_LABEL: "d73a4a", MUTATION_LABEL: "fbca04", CI_LABEL: "5319e7"}
 _FOOTER = "\n\n---\n_Posted by `scripts/ci/scheduled_report.py`._"
 _TARGET = re.compile(r"[a-z0-9-]{1,40}\Z")
 _STATE = re.compile(r"<!-- mutation-report:([a-z0-9-]+) survived=(\d+) -->")
@@ -613,10 +610,6 @@ def parse_axe(raw: bytes) -> set[Finding]:
     }
 
 
-def parse_visual(raw: bytes) -> set[Finding]:
-    return {_finding("visual-diff", scene) for scene, entry in json.loads(raw).items() if not entry["passed"]}
-
-
 def parse_knip(raw: bytes) -> set[Finding]:
     found: set[Finding] = set()
     for row in json.loads(raw)["issues"]:
@@ -660,8 +653,6 @@ ADVISORIES = (
     Advisory("schemathesis-mutations", "schemathesis-mutations.yml", "schemathesis-mutations-summary",
              "prks-schemathesis-summary.json", parse_schemathesis, private=True),
     Advisory("axe", "axe-playwright-advisory.yml", "synthetic-axe-advisory", "prks-axe-advisory.json", parse_axe),
-    Advisory("visual", "visual-regression-pilot.yml", "synthetic-local-visual",
-             "prks-visual-results.json", parse_visual),
     Advisory("knip", "static-analysis.yml", "knip-advisory", "prks-knip.json", parse_knip,
              job="Knip unused code (advisory)"),
     Advisory("import-linter", "static-analysis.yml", "import-linter-advisory",

@@ -1240,8 +1240,6 @@ class CIReportTests(unittest.TestCase):
             "axe": (json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]},
                                              {"surface": "settings-dialog", "violations": []}]}),
                     {("region", "shell")}),
-            "visual": (json.dumps({"shell": {"passed": True}, "work-detail": {"passed": False}}),
-                       {("visual-diff", "work-detail")}),
             "knip": (json.dumps({"issues": [{"file": "src/a.ts", "owners": [], "exports": [{"name": "x"}],
                                              "enumMembers": [{"namespace": "E", "name": "A"}],
                                              "files": [{"name": "src/a.ts"}], "duplicates": [[{"name": "a"},
@@ -1539,7 +1537,6 @@ class WorkflowWiringTests(unittest.TestCase):
             "schemathesis-readonly-pilot.yml": "282bbe46bc787654",
             "schemathesis-mutations.yml": "03ad31022bd2fee8",
             "axe-playwright-advisory.yml": "80bf868d1d51bbd9",
-            "visual-regression-pilot.yml": "6f781630742b0585",
             "static-analysis.yml": "adb2a74a12191981",
         }
         self.assertEqual(sorted(frozen), sorted({advisory.workflow for advisory in report.ADVISORIES}))

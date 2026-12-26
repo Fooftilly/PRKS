@@ -104,7 +104,7 @@ class DocsScopeActionTests(unittest.TestCase):
                             "test-gate.yml", "docs-only-plan", None
                         )
                         self.assertEqual(step["id"], "unit-scope" if second else "docs-scope")
-        self.assertEqual(len(users), 10)
+        self.assertEqual(len(users), 9)
         self.assertEqual([u for u in users if u[2]], [("test-gate.yml", "docs-only-plan", {"scope": "postgres"})])
 
     def _assert_no_write_scoped_local_actions(self, directory: Path) -> None:

@@ -57,7 +57,6 @@ UNMEASURED = (
     "artifact actions (upload-artifact, download-artifact)",
     "actions/github-script steps (noisy bot comment minimizer, issue dependency writer)",
     "gh CLI steps (release, wiki publishing)",
-    "scripts/ci/e2e_selection_accuracy.py (E2E selection accuracy report)",
 )
 # Runs read per workflow. Each costs a jobs read and, where the job ran, an annotations read.
 SAMPLE = 6

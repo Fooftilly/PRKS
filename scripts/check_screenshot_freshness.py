@@ -11,8 +11,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs" / "screenshots" / "manifest.json"
 
-# Keep in sync with .github/workflows/screenshot-freshness.yml path filters
-# (tests/test_screenshot_freshness.py asserts parity).
 AFFECTING_PATHS = {
     "DESIGN.md",
     "backend/api/works.py",
