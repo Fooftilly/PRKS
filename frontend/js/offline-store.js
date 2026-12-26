@@ -347,7 +347,9 @@
                         /* Corrupt/blocked upgrade: fail closed. */
                     }
                 }
-                bindOpenRequestLifecycle(req, onUpgrade, markUnavailable);
+                // Another tab's connection only delays this request. Callers get
+                // no cache until it answers, and none asks again meanwhile.
+                bindOpenRequestLifecycle(req, onUpgrade, function () { finish(null); });
                 wrap(req)
                     .then(function (db) {
                         if (!db) {
@@ -375,6 +377,7 @@
                             if (openDbHandle === raw) openDbHandle = null;
                             dbPromise = null;
                         });
+                        if (settled) dbPromise = Promise.resolve(db);
                         finish(db);
                     })
                     .catch(markUnavailable);
@@ -1201,41 +1204,6 @@
             });
         }
 
-        /** Discards only the disposable offline cache. Canonical PRKS data is never touched. */
-        function deleteDatabase() {
-            if (openDbHandle) {
-                try {
-                    openDbHandle.close();
-                } catch (_e) {
-                    /* a close failure must not stop the delete attempt */
-                }
-                openDbHandle = null;
-            }
-            dbPromise = null;
-            return resolveDbName().then(function (dbName) { return new Promise(function (resolve) {
-                if (!dbName || !idbFactory) {
-                    resolve(true);
-                    return;
-                }
-                let req;
-                try {
-                    req = idbFactory.deleteDatabase(dbName);
-                } catch (_e) {
-                    resolve(false);
-                    return;
-                }
-                req.onsuccess = function () {
-                    resolve(true);
-                };
-                req.onerror = function () {
-                    resolve(false);
-                };
-                req.onblocked = function () {
-                    resolve(false);
-                };
-            }); });
-        }
-
         /* Deletion marks take space but are not cached items. */
         function tally(storeName) {
             return runRequest(storeName, function (store) {
@@ -1278,7 +1246,6 @@
             clearAll: clearAll,
             readClock: readClock,
             unit: unit,
-            deleteDatabase: deleteDatabase,
             stats: stats,
         };
     }

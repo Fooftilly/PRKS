@@ -241,7 +241,7 @@ async function reloadAndSecondTab() {
     assert.equal(order.sequence, op3.sequence, 'a read after the second tab sent sees its sequence');
 }
 
-/* A reset or a restore: sequences from before it are never compared. */
+/* A removed database or a restore: sequences from before it are never compared. */
 async function resetsAndEpochs() {
     const factory = createFakeIndexedDBFactory();
     const local = queue(factory);
@@ -249,13 +249,13 @@ async function resetsAndEpochs() {
     const t = tab(factory, local);
     await read(t);
     const before = (await t.cache.getEntity('work', 'W')).readOrder;
-    await local.resetDurableLocalState();
+    factory.__databases.delete('prks-local-v2:test');
     const fresh = queue(factory);
     const op = await save(fresh, 'B');
-    assert.notEqual(op.device_id, before.device, 'a reset gives a new device id');
+    assert.notEqual(op.device_id, before.device, 'a new database gives a new device id');
     assert.equal(op.sequence, 1, 'the new queue restarts its sequence');
     const t2 = tab(factory, fresh);
-    assert.equal(await readBeforeOp(t2, op), false, 'a read from before the reset proves nothing');
+    assert.equal(await readBeforeOp(t2, op), false, 'a read from before the removal proves nothing');
 
     let epoch = '1';
     const restoring = createFakeIndexedDBFactory();

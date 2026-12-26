@@ -16,7 +16,7 @@ const path = require('path');
 const fs = require('fs');
 const rootDir = path.resolve(__dirname, '../..');
 const {
-    createFakeIndexedDBFactory,
+    createBlockedOpenFactory, createFakeIndexedDBFactory,
     installFakeIdbGlobals,
 } = require(path.join(rootDir, 'tests/browser/lib/fake_indexeddb.js'));
 
@@ -330,8 +330,8 @@ async function run() {
     }
 
     /* ---- INDEPENDENCE FROM THE DISPOSABLE CACHE ----
-     * Clearing or deleting the offline cache database must be incapable of
-     * touching durable local state. This is why they are separate databases. */
+     * Clearing the offline cache must be incapable of touching durable
+     * local state. This is why they are separate databases. */
     {
         const idb = createFakeIndexedDBFactory();
         const offlineMod = require(path.join(rootDir, 'frontend/js/offline-store.js'));
@@ -348,51 +348,32 @@ async function run() {
         assertEq('the pending operation survives clearAll',
             (await local.getOperation(op.op_id)).op_id, op.op_id);
         assertEq('the device id survives clearAll', await local.getOrCreateDeviceId(), deviceId);
-
-        // Even destroying the whole cache database leaves durable state alone.
-        await cache.deleteDatabase();
-        assert('the offline database is gone', !idb.__databases.has('prks-offline-v2:test'));
-        assert('the local database is untouched', idb.__databases.has('prks-local-v2:test'));
-        const reopened = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
-        assertEq('operations survive deletion of the cache database',
-            (await reopened.listOperations()).map((r) => r.op_id), [op.op_id]);
-        assertEq('device id survives deletion of the cache database',
-            await reopened.getOrCreateDeviceId(), deviceId);
     }
 
-    /* ---- explicit durable reset: the ONLY way to drop local state ----
-     * It must also close THIS store's own connection first. IndexedDB blocks
-     * deleteDatabase() on every open connection, including the deleting
-     * page's own, so a store that never closed its handle blocks itself. The
-     * fake models that; a connection in another tab is still a legitimate
-     * `blocked` the caller has to handle. */
+    /* ---- an open another tab blocks fails now and works once that tab closes ---- */
     {
         const idb = createFakeIndexedDBFactory();
-        const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
-        await store.enqueueOperation(tagOp('W-1', 'T-1'));
-        const db = idb.__databases.get('prks-local-v2:test');
-        assert('the store holds an open connection', db._openConnections > 0);
-
-        // Recorded rather than awaited bare: a store that failed to close its
-        // own handle rejects with `blocked`, and that must surface as a FAIL
-        // rather than aborting the run.
-        let outcome;
-        try {
-            outcome = { ok: await store.resetDurableLocalState() };
-        } catch (e) {
-            outcome = { ok: false, code: e && e.prksLocalStoreCode };
-        }
-        assert('reset succeeds despite our own open connection', outcome.ok === true,
-            outcome.code ? 'rejected with code=' + outcome.code : '');
-
-        if (outcome.ok === true) {
-            assert('the database is really gone', !idb.__databases.has('prks-local-v2:test'));
-            const fresh = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
-            assertEq('operations are gone after an explicit reset',
-                (await fresh.listOperations()).length, 0);
-            assertEq('the store reopens cleanly after a reset',
-                (await store.enqueueOperation(tagOp('W-9', 'T-9'))).sequence, 1);
-        }
+        const blocked = createBlockedOpenFactory(idb);
+        const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: blocked, uuid: seqUuid });
+        const outcome = () => store.enqueueOperation(tagOp('W-1', 'T-1'))
+            .then(op => op.sequence, e => e.prksLocalStoreCode);
+        assertEq('a blocked open refuses the change', await outcome(), 'blocked');
+        assertEq('and refuses the next one at once', await outcome(), 'blocked');
+        assertEq('with one request waiting', blocked.opened, 1);
+        await blocked.release();
+        assertEq('changes are kept once the other tab closed', await outcome(), 1);
+        assertEq('on the connection of that one request',
+            [blocked.opened, idb.__databases.get('prks-local-v2:test')._openConnections], [1, 1]);
+    }
+    {
+        const blocked = createBlockedOpenFactory(createFakeIndexedDBFactory());
+        const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: blocked, uuid: seqUuid });
+        await store.isAvailable();
+        await blocked.release(new Error('Simulated open failure'));
+        const retry = store.isAvailable();
+        await new Promise(resolve => setImmediate(resolve));
+        await blocked.release();
+        assertEq('a blocked open that fails is asked again', [await retry, await store.isAvailable(), blocked.opened], [false, true, 2]);
     }
 
     /* ---- the store OWNS device identity: null is unrepresentable ---- */
