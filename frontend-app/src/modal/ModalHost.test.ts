@@ -266,6 +266,59 @@ describe('Vue modal host', () => {
     await expect(multiline).resolves.toBeNull()
   })
 
+  describe('from a button whose action is still running', () => {
+    function busyButton(): HTMLButtonElement {
+      const button = document.createElement('button')
+      document.body.appendChild(button)
+      button.focus()
+      return button
+    }
+
+    async function closePrompt(button: HTMLButtonElement): Promise<void> {
+      const pending = host().prompt({ title: 'New Argument' })
+      button.disabled = true
+      await settleFocus()
+      pressEscape()
+      await pending
+    }
+
+    it('gives focus back once the button is enabled', async () => {
+      install()
+      const button = busyButton()
+      await closePrompt(button)
+      expect(document.activeElement).toBe(document.body)
+      button.disabled = false
+      await settleFocus()
+      expect(document.activeElement).toBe(button)
+    })
+
+    it('leaves focus where the user moved it meanwhile', async () => {
+      install()
+      const button = busyButton()
+      const other = document.createElement('button')
+      document.body.appendChild(other)
+      await closePrompt(button)
+      other.focus()
+      button.disabled = false
+      await settleFocus()
+      expect(document.activeElement).toBe(other)
+    })
+
+    it('gives focus back after the alert that follows the prompt', async () => {
+      install()
+      const button = busyButton()
+      await closePrompt(button)
+      const alert = host().confirm({ title: 'Could not create', alertOnly: true })
+      await settleFocus()
+      button.disabled = false
+      await settleFocus()
+      expect(document.activeElement?.id).toBe('prks-modal-confirm-ok')
+      pressEscape()
+      await alert
+      expect(document.activeElement).toBe(button)
+    })
+  })
+
   it('stacks unsaved dismissal above a feature modal and focuses Cancel', async () => {
     install()
     const opener = document.createElement('button')

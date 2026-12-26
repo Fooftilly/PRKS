@@ -1,0 +1,136 @@
+<script setup lang="ts">
+import { t, type PlainMessageKey } from '../../i18n'
+import { useDialogLifecycle } from '../../modal/dialogs'
+import SettingsSwitch from '../settings/SettingsSwitch.vue'
+import { setSingleKeyShortcuts, singleKeyShortcuts } from './shortcuts'
+
+const SWITCH_ID = 'prks-setting-single-key-shortcuts'
+useDialogLifecycle({ focusInitial: () => document.getElementById(SWITCH_ID)?.focus() })
+
+const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+const MOD = mac ? '⌘' : 'Ctrl'
+const ALT = mac ? '⌥' : 'Alt'
+const enter = t('shortcuts.key.enter')
+const click = t('shortcuts.key.click')
+
+interface Shortcut {
+  /** Alternatives; each is the keys pressed together. */
+  keys: string[][]
+  action: PlainMessageKey
+}
+
+const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
+  {
+    name: 'shortcuts.group.page',
+    rows: [
+      { keys: [[MOD, 'K']], action: 'shortcuts.action.palette' },
+      { keys: [['/']], action: 'shortcuts.action.filter' },
+      { keys: [['?']], action: 'shortcuts.action.help' },
+      { keys: [[t('shortcuts.key.escape')]], action: 'shortcuts.action.escape' },
+      { keys: [[MOD, enter]], action: 'shortcuts.action.save' },
+      { keys: [['P']], action: 'shortcuts.action.preview' },
+      { keys: [[MOD, ALT, ']']], action: 'shortcuts.action.workspaceNext' },
+      { keys: [[MOD, ALT, '[']], action: 'shortcuts.action.workspacePrevious' },
+      { keys: [[t('shortcuts.key.arrows')]], action: 'shortcuts.action.divider' },
+    ],
+  },
+  {
+    name: 'shortcuts.group.links',
+    rows: [
+      { keys: [[MOD, click], [t('shortcuts.key.middleClick')]], action: 'shortcuts.action.newTab' },
+      { keys: [[ALT, click]], action: 'shortcuts.action.split' },
+    ],
+  },
+  {
+    name: 'shortcuts.group.palette',
+    rows: [
+      { keys: [[enter]], action: 'shortcuts.action.open' },
+      { keys: [[MOD, enter]], action: 'shortcuts.action.newTab' },
+      { keys: [[ALT, enter]], action: 'shortcuts.action.split' },
+    ],
+  },
+  { name: 'shortcuts.group.file', rows: [{ keys: [[MOD, 'F']], action: 'shortcuts.action.find' }] },
+  {
+    name: 'shortcuts.group.notes',
+    rows: [
+      { keys: [[MOD, 'B']], action: 'shortcuts.action.bold' },
+      { keys: [[MOD, 'I']], action: 'shortcuts.action.italic' },
+      { keys: [[MOD, 'H']], action: 'shortcuts.action.heading' },
+      { keys: [[MOD, 'K']], action: 'shortcuts.action.link' },
+      { keys: [[MOD, 'P']], action: 'shortcuts.action.togglePreview' },
+      { keys: [['F9']], action: 'shortcuts.action.sideBySide' },
+      { keys: [['F11']], action: 'shortcuts.action.fullscreen' },
+    ],
+  },
+]
+</script>
+
+<template>
+  <SettingsSwitch
+    :id="SWITCH_ID"
+    :on="singleKeyShortcuts"
+    :label="t('shortcuts.singleKey')"
+    labelled-by="prks-lbl-single-key"
+    described-by="prks-hint-single-key"
+    @click="setSingleKeyShortcuts(!singleKeyShortcuts)"
+  >{{ t('shortcuts.singleKeyHint') }}</SettingsSwitch>
+  <section v-for="group in groups" :key="group.name" class="shortcuts">
+    <h4>{{ t(group.name) }}</h4>
+    <dl>
+      <div v-for="row in group.rows" :key="row.action" class="shortcuts__row">
+        <dt>{{ t(row.action) }}</dt>
+        <dd>
+          <template v-for="(combo, at) in row.keys" :key="at">
+            <span v-if="at > 0" class="meta-row">{{ t('shortcuts.or') }}</span>
+            <span class="shortcuts__combo"><kbd v-for="key in combo" :key="key">{{ key }}</kbd></span>
+          </template>
+        </dd>
+      </div>
+    </dl>
+  </section>
+</template>
+
+<style scoped>
+.shortcuts h4 {
+  margin: var(--space-lg) 0 var(--space-xs);
+  font-size: var(--text-sm);
+}
+
+.shortcuts dl {
+  margin: 0;
+}
+
+.shortcuts__row {
+  display: flex;
+  gap: var(--space-md);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.shortcuts__row dd {
+  display: flex;
+  flex: none;
+  gap: var(--space-xs);
+  align-items: center;
+  margin: 0;
+}
+
+.shortcuts__combo {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.shortcuts kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: var(--font-family);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+</style>

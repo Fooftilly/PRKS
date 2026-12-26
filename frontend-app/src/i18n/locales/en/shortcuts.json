@@ -1,0 +1,42 @@
+{
+  "title": "Keyboard shortcuts",
+  "singleKey": "Use / and ? as shortcuts",
+  "singleKeyHint": "Turn this off if speech input or a switch device types these keys by accident. Saved in this browser.",
+  "or": "or",
+  "key": {
+    "enter": "Enter",
+    "escape": "Esc",
+    "click": "click",
+    "middleClick": "middle click",
+    "arrows": "Arrow keys"
+  },
+  "group": {
+    "page": "Anywhere",
+    "links": "On a link",
+    "palette": "In Search or jump",
+    "file": "In a file",
+    "notes": "In Research Notes"
+  },
+  "action": {
+    "palette": "Search or jump",
+    "filter": "Filter the page you are on",
+    "help": "Show this list",
+    "escape": "Close the open menu or dialog",
+    "save": "Save the open form",
+    "workspaceNext": "Next saved workspace",
+    "workspacePrevious": "Previous saved workspace",
+    "divider": "Move the divider that has focus. Hold Shift for a larger step",
+    "newTab": "Open in a new tab",
+    "split": "Open in split view",
+    "preview": "Show a larger thumbnail of the focused file",
+    "open": "Open the selected result",
+    "find": "Find in the document",
+    "bold": "Bold",
+    "italic": "Italic",
+    "heading": "Heading",
+    "link": "Create a link",
+    "togglePreview": "Show or hide the preview",
+    "sideBySide": "Show the text and the preview together",
+    "fullscreen": "Fill the screen"
+  }
+}

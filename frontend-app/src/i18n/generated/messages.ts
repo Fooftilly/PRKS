@@ -1231,6 +1231,7 @@ export interface MessageParams {
   'palette.command.researchGraph': never
   'palette.command.savedViews': never
   'palette.command.settings': never
+  'palette.command.shortcuts': never
   'palette.command.tags': never
   'palette.command.types': never
   'palette.command.workspaceNext': never
@@ -2768,6 +2769,40 @@ export interface MessageParams {
   'shell.tabs.showSplitView': never
   'shell.tabs.split': never
   'shell.tabs.splitUnavailable': never
+  'shortcuts.action.bold': never
+  'shortcuts.action.divider': never
+  'shortcuts.action.escape': never
+  'shortcuts.action.filter': never
+  'shortcuts.action.find': never
+  'shortcuts.action.fullscreen': never
+  'shortcuts.action.heading': never
+  'shortcuts.action.help': never
+  'shortcuts.action.italic': never
+  'shortcuts.action.link': never
+  'shortcuts.action.newTab': never
+  'shortcuts.action.open': never
+  'shortcuts.action.palette': never
+  'shortcuts.action.preview': never
+  'shortcuts.action.save': never
+  'shortcuts.action.sideBySide': never
+  'shortcuts.action.split': never
+  'shortcuts.action.togglePreview': never
+  'shortcuts.action.workspaceNext': never
+  'shortcuts.action.workspacePrevious': never
+  'shortcuts.group.file': never
+  'shortcuts.group.links': never
+  'shortcuts.group.notes': never
+  'shortcuts.group.page': never
+  'shortcuts.group.palette': never
+  'shortcuts.key.arrows': never
+  'shortcuts.key.click': never
+  'shortcuts.key.enter': never
+  'shortcuts.key.escape': never
+  'shortcuts.key.middleClick': never
+  'shortcuts.or': never
+  'shortcuts.singleKey': never
+  'shortcuts.singleKeyHint': never
+  'shortcuts.title': never
   'sidebar.group.counts': { counts: string | number }
   'sidebar.group.fallback': never
   'sidebar.group.lede': never

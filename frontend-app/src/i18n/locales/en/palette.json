@@ -38,7 +38,8 @@
     "newPerson": "New Person",
     "newGroup": "New Group",
     "linkPerson": "Link Person to Work",
-    "settings": "Settings"
+    "settings": "Settings",
+    "shortcuts": "Keyboard shortcuts"
   },
   "search": {
     "all": "Search all fields for “{{query}}”",
