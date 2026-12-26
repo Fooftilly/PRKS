@@ -12,6 +12,10 @@ const current = computed(() => browserPositionIntents(props.owner, props.generat
 
 provide(positionIntentsKey, {
   create: () => current.value.create(),
+  rename: (position) => current.value.rename(position),
+  editDescription: (position) => current.value.editDescription(position),
+  remove: (position) => current.value.remove(position),
+  createArgument: (position, kind) => current.value.createArgument(position, kind),
   viewGraph: (position) => current.value.viewGraph(position),
 })
 </script>

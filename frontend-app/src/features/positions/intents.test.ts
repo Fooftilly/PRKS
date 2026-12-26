@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { browserPositionIntents } from './intents'
+import type { ModalConfirmOptions, ModalPromptOptions } from '../../modal/types'
 import type { PositionDetail } from './types'
 
 afterEach(() => {
@@ -9,6 +10,14 @@ afterEach(() => {
   delete window.prksNavigate
   delete window.prksGraphFocusHash
   delete window.createPosition
+  delete window.updatePosition
+  delete window.deletePosition
+  delete window.fetchPositions
+  delete window.fetchArguments
+  delete window.createArgument
+  delete window.prksConfirmDialog
+  delete window.prksConfirmDestructive
+  delete window.prksNormalizeConceptKey
 })
 
 function position(partial?: Partial<PositionDetail>): PositionDetail {
@@ -28,6 +37,19 @@ function indexOwner(current = true) {
     lastResolvedRoute: { name: 'positions' as const },
   }
 }
+
+function detailOwner(owned: () => boolean = () => true) {
+  return { tabId: 'tab-main', isCurrent: owned, lastResolvedRoute: { name: 'position-detail' as const } }
+}
+
+function answerPrompts(...answers: (string | null)[]) {
+  const prompt = vi.fn(async (_options: ModalPromptOptions) => answers.shift() ?? null)
+  window.prksPromptTextDialog = prompt
+  return prompt
+}
+
+const changedElsewhere = (current: string) =>
+  Object.assign(new Error('Changed elsewhere.'), { code: 'changed_elsewhere', current })
 
 describe('browserPositionIntents', () => {
   it('creates a Position and navigates the owning tab', async () => {
@@ -86,5 +108,152 @@ describe('browserPositionIntents', () => {
     window.prksNavigate = navigate
     browserPositionIntents(indexOwner(), 1).viewGraph(position({ id: 'P9' }))
     expect(navigate).toHaveBeenCalledWith('#/graph?focus=position:P9', { tabId: 'tab-main' })
+  })
+
+  it('saves a rename against the name the prompt showed and refreshes the page', async () => {
+    const prompt = answerPrompts('Two')
+    const update = vi.fn(async () => ({ id: 'P1' }))
+    window.updatePosition = update
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    await browserPositionIntents(detailOwner(), 1).rename(position())
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ defaultValue: 'One' }))
+    expect(update).toHaveBeenCalledWith('P1', { name: 'Two' }, { shown: { name: 'One' } })
+    expect(navigate).toHaveBeenCalledWith('#/positions/P1', { replace: true, tabId: 'tab-main' })
+  })
+
+  it.each([['the same name', 'One'], ['a blank name', '   '], ['Cancel', null]])(
+    'writes nothing for %s', async (_case, answer) => {
+      answerPrompts(answer)
+      const update = vi.fn()
+      window.updatePosition = update
+      await browserPositionIntents(detailOwner(), 1).rename(position())
+      expect(update).not.toHaveBeenCalled()
+    })
+
+  it('clears a description', async () => {
+    answerPrompts('')
+    const update = vi.fn(async () => ({ id: 'P1' }))
+    window.updatePosition = update
+    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Body' }))
+    expect(update).toHaveBeenCalledWith('P1', { description: '' }, { shown: { description: 'Body' } })
+  })
+
+  it('keeps the draft and shows the newer text when the description changed elsewhere', async () => {
+    const prompt = answerPrompts('My draft', 'My draft')
+    const update = vi.fn()
+      .mockRejectedValueOnce(changedElsewhere('Their text'))
+      .mockResolvedValueOnce({ id: 'P1' })
+    window.updatePosition = update
+    await browserPositionIntents(detailOwner(), 1).editDescription(position({ description: 'Old' }))
+    const again = prompt.mock.calls[1]![0]
+    expect(again.defaultValue).toBe('My draft')
+    expect(again.message).toContain('Their text')
+    expect(update).toHaveBeenLastCalledWith('P1', { description: 'My draft' }, { shown: { description: 'Their text' } })
+  })
+
+  it('shows the newer value on the page when the conflicting edit is cancelled', async () => {
+    answerPrompts('Mine', null)
+    window.updatePosition = vi.fn(async () => { throw changedElsewhere('Theirs') })
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    await browserPositionIntents(detailOwner(), 1).rename(position())
+    expect(window.updatePosition).toHaveBeenCalledTimes(1)
+    expect(navigate).toHaveBeenCalledWith('#/positions/P1', { replace: true, tabId: 'tab-main' })
+  })
+
+  it('writes nothing when the page changed while the prompt was open', async () => {
+    let owned = true
+    window.prksPromptTextDialog = vi.fn(async () => { owned = false; return 'Two' })
+    const update = vi.fn()
+    window.updatePosition = update
+    await browserPositionIntents(detailOwner(() => owned), 1).rename(position())
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('explains why a targeted Position cannot be deleted, and does not ask', async () => {
+    const alert = vi.fn(async (_options: ModalConfirmOptions) => {})
+    window.prksAlertDialog = alert
+    const confirm = vi.fn()
+    window.prksConfirmDestructive = confirm
+    const row = { id: 'A1', name: 'Reply', kind: 'argument' as const, verdict_id: 'supports', verdict_label: 'supports' }
+    await browserPositionIntents(detailOwner(), 1).remove(position({ arguments: [row] }))
+    expect(alert.mock.calls[0]![0].message).toContain('1')
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('deletes only after the confirmation, then opens the list', async () => {
+    const remove = vi.fn(async () => ({}))
+    window.deletePosition = remove as unknown as typeof window.deletePosition
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    window.prksConfirmDestructive = vi.fn(async () => false)
+    await browserPositionIntents(detailOwner(), 1).remove(position())
+    expect(remove).not.toHaveBeenCalled()
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    await browserPositionIntents(detailOwner(), 1).remove(position())
+    expect(remove).toHaveBeenCalledWith('P1', 'One')
+    expect(navigate).toHaveBeenCalledWith('#/positions', { replace: true, tabId: 'tab-main' })
+  })
+
+  it.each([
+    ['argument' as const, 'supports'],
+    ['stance' as const, 'holds'],
+  ])('creates a new %s that already targets the Position', async (kind, verdict) => {
+    answerPrompts(' Reply ')
+    const create = vi.fn(async () => ({ id: 'A9' }))
+    window.createArgument = create as unknown as typeof window.createArgument
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    await browserPositionIntents(detailOwner(), 1).createArgument(position(), kind)
+    expect(create).toHaveBeenCalledWith({
+      name: 'Reply', kind, targets: [{ type: 'position', id: 'P1', verdict_id: verdict }],
+    })
+    expect(navigate).toHaveBeenCalledWith('#/arguments/A9', { tabId: 'tab-main' })
+  })
+
+  describe('with a Position that has the same name', () => {
+    function sameName(answer: 'open' | 'another' | 'cancel') {
+      answerPrompts(' ONE ')
+      window.prksNormalizeConceptKey = value => String(value).trim().toLowerCase()
+      window.fetchPositions = vi.fn(async () => [{ id: 'P1', name: 'One' }]) as unknown as typeof window.fetchPositions
+      window.prksConfirmDialog = vi.fn(async (options: ModalConfirmOptions) => {
+        if (answer === 'another') options.onAlternative?.()
+        return answer === 'open'
+      })
+      const create = vi.fn(async () => ({ id: 'P2' }))
+      window.createPosition = create as unknown as typeof window.createPosition
+      const navigate = vi.fn()
+      window.prksNavigate = navigate
+      return { create, navigate }
+    }
+
+    it('opens it', async () => {
+      const { create, navigate } = sameName('open')
+      await browserPositionIntents(indexOwner(), 1).create()
+      expect(create).not.toHaveBeenCalled()
+      expect(navigate).toHaveBeenCalledWith('#/positions/P1', { tabId: 'tab-main' })
+    })
+
+    it('creates another on request', async () => {
+      const { create, navigate } = sameName('another')
+      await browserPositionIntents(indexOwner(), 1).create()
+      expect(create).toHaveBeenCalledWith({ name: 'ONE' })
+      expect(navigate).toHaveBeenCalledWith('#/positions/P2', { tabId: 'tab-main' })
+    })
+
+    it('does nothing on Cancel', async () => {
+      const { create, navigate } = sameName('cancel')
+      await browserPositionIntents(indexOwner(), 1).create()
+      expect(create).not.toHaveBeenCalled()
+      expect(navigate).not.toHaveBeenCalled()
+    })
+
+    it('creates when the list cannot be read', async () => {
+      const { create } = sameName('cancel')
+      window.fetchPositions = vi.fn(async () => { throw new Error('offline') })
+      await browserPositionIntents(indexOwner(), 1).create()
+      expect(create).toHaveBeenCalled()
+    })
   })
 })

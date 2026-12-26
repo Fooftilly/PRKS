@@ -83,6 +83,8 @@ export interface MessageParams {
   'arguments.dialog.newResponse': never
   'arguments.dialog.pickSource': never
   'arguments.dialog.pickTarget': never
+  'arguments.dialog.sameNameMessage': { name: string | number }
+  'arguments.dialog.sameNameTitle': never
   'arguments.form.addSource': never
   'arguments.form.addTarget': never
   'arguments.form.choose': never
@@ -116,6 +118,10 @@ export interface MessageParams {
   'arguments.kind.position': never
   'arguments.kind.stance': never
   'arguments.kind.work': never
+  'arguments.verdict.holds': never
+  'arguments.verdict.opposes': never
+  'arguments.verdict.qualifies': never
+  'arguments.verdict.supports': never
   'bulk.addTags': never
   'bulk.apply': never
   'bulk.cite.bibFile': never
@@ -296,6 +302,8 @@ export interface MessageParams {
   'components.refusedChanges.more': { count: number }
   'components.refusedChanges.notSaved': never
   'components.refusedChanges.review': never
+  'components.sameName.another': never
+  'components.sameName.open': never
   'components.scopeLine.matching': { shown: string | number; total: string | number }
   'components.scopeLine.matchingOnly': { count: string | number }
   'components.scopeLine.total': { count: string | number; label: string | number }
@@ -1748,13 +1756,28 @@ export interface MessageParams {
   'positions.detail.arguments': never
   'positions.detail.back': never
   'positions.detail.description': never
+  'positions.detail.newArgument': never
+  'positions.detail.newStance': never
   'positions.detail.noArguments': never
   'positions.detail.noDescription': never
   'positions.detail.notFound': never
   'positions.detail.targeting': { count: number }
   'positions.detail.unavailable': never
+  'positions.dialog.cannotDelete': never
+  'positions.dialog.changedElsewhere': { current: string | number }
+  'positions.dialog.changedElsewhereEmpty': never
   'positions.dialog.couldNotCreate': never
   'positions.dialog.couldNotCreateFallback': never
+  'positions.dialog.couldNotDelete': never
+  'positions.dialog.couldNotRename': never
+  'positions.dialog.couldNotSaveDescription': never
+  'positions.dialog.deleteMessage': never
+  'positions.dialog.deleteTitle': never
+  'positions.dialog.markdown': never
+  'positions.dialog.renameTitle': never
+  'positions.dialog.sameNameMessage': { name: string | number }
+  'positions.dialog.sameNameTitle': never
+  'positions.dialog.stillTargeted': { count: number }
   'positions.index.empty': never
   'positions.index.new': never
   'positions.index.noMatch': { query: string | number }

@@ -307,6 +307,22 @@ async function anOfflineBaseIsThePairReadTogether() {
     await assert.rejects(globalThis.updatePosition(id, { name: "Typed" }), /changed elsewhere/,
         "a Save of a field with no known pair is refused");
 
+    /* The editor opened on a value that is not the acknowledged one any more. */
+    const store = newStore();
+    globalThis.prksSync = { store };
+    cache.source = "server";
+    cache.state = state(3);
+    await assert.rejects(
+        globalThis.updatePosition(id, { name: "Typed" }, { shown: { name: "Read together" } }),
+        error => error.code === "changed_elsewhere" && error.current === "Read later");
+    assert.equal((await store.listOperations()).length, 0, "and nothing is queued");
+    await globalThis.updatePosition(id, { name: "Typed" }, { shown: { name: "Read later" } });
+    await assert.rejects(
+        globalThis.updatePosition(id, { name: "Again" }, { shown: { name: "Read later" } }),
+        error => error.code === "changed_elsewhere" && error.current === "Typed",
+        "this device's unsent rename is the current value");
+    delete globalThis.prksSync;
+
     /* Online, a revision that moves during the record read leaves no pair. */
     cache.source = "server";
     cache.state = state(4);

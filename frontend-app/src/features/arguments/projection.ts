@@ -1,3 +1,4 @@
+import { verdictLabelFor } from './verdicts'
 import type {
   ArgumentDetail,
   ArgumentDetailAvailability,
@@ -132,7 +133,7 @@ function asTargets(value: unknown): ArgumentTargetRef[] {
         name: asString(row.name).trim() || id,
         kind: asString(row.kind),
         verdict_id: asString(row.verdict_id),
-        verdict_label: asString(row.verdict_label),
+        verdict_label: verdictLabelFor(asString(row.verdict_id), asString(row.verdict_label)),
       }
     })
     .filter((entry): entry is ArgumentTargetRef => entry != null)
@@ -169,7 +170,7 @@ function asResponses(value: unknown): ArgumentResponseRef[] {
         name: asString(row.name).trim() || id,
         kind: asString(row.kind),
         verdict_id: asString(row.verdict_id),
-        verdict_label: asString(row.verdict_label),
+        verdict_label: verdictLabelFor(asString(row.verdict_id), asString(row.verdict_label)),
       }
     })
     .filter((entry): entry is ArgumentResponseRef => entry != null)

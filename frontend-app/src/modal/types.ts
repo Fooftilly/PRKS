@@ -7,6 +7,9 @@ export interface ModalConfirmOptions {
   cancelLabel?: string
   danger?: boolean
   alertOnly?: boolean
+  /** A third choice between Cancel and the confirm action. The dialog answers false and calls `onAlternative` first. */
+  alternativeLabel?: string
+  onAlternative?: () => void
 }
 
 /** Options the classic `prksPromptTextDialog` bridge forwards unchanged. */

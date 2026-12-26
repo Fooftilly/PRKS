@@ -50,6 +50,7 @@ interface PrksClassicGlobals {
   prksParseResearchMarkup: (text: string) => {
     conceptRefs: { start: number; end: number; name: string }[]
   }
+  prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
   prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
@@ -624,6 +625,13 @@ interface PrksClassicGlobals {
     onClose?: () => void
   }) => void
   createPosition?: (body: { name: string; description?: string }) => Promise<{ id?: string } | null>
+  /** `shown` is what the editor opened on; another value by now throws `changed_elsewhere` with `current`. */
+  updatePosition?: (
+    id: string,
+    body: { name?: string; description?: string },
+    options: { shown: { name?: string; description?: string } },
+  ) => Promise<{ id?: string }>
+  deletePosition?: (id: string, label?: string) => Promise<{ status?: string } | unknown>
   /** A body with `name` needs the Rename prompt's `identityEdit` session. */
   updateConcept?: {
     (
@@ -692,7 +700,7 @@ interface PrksClassicGlobals {
   prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksConfirmCreateAnotherPerson?: (name: string, stillApplies?: () => boolean) => Promise<boolean>
-  prksConfirmDialog?: (options: { title: string; message: string; confirmLabel: string; cancelLabel?: string; danger: boolean }) => Promise<boolean>
+  prksConfirmDialog?: (options: import('./src/modal/types').ModalConfirmOptions & { title: string; message: string; confirmLabel: string; danger: boolean }) => Promise<boolean>
   prksConfirmUnsavedRouteLeave?: (options: { title: string; message: string }) => Promise<boolean> | boolean
   prksCopyTextToClipboard?: (text: string) => Promise<void>
   prksCreatePersonDurably?: unknown

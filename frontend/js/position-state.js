@@ -493,6 +493,7 @@
         prksPositionRowFromOp: catalogRowFromOp,
         prksPendingPositionCreates: pendingCreates,
         prksPendingPositionDeletions: pendingDeletions,
+        prksPendingPositionFieldValues: pendingFieldValues,
         prksEffectivePositions: effectivePositions,
         prksEffectivePositionDetail: effectivePositionDetail,
         prksSetPendingPositionNames: setPendingPositionNames,

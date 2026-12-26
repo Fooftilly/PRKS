@@ -49,7 +49,7 @@ const DIALOG_POLL_MS = 100
 /* Opens in the same turn as the checks that the route owner is still current
  * and no dialog is open. An owner that stops being current while it waits
  * opens nothing, and the wait ends, releasing its single-flight hold. */
-async function openWhenFree<T>(current: () => boolean, open: () => Promise<T>): Promise<T | null> {
+export async function openWhenFree<T>(current: () => boolean, open: () => Promise<T>): Promise<T | null> {
   for (;;) {
     if (!current()) return null
     if (!anotherDialogOpen()) return open()
