@@ -78,11 +78,14 @@ export function createPdfAnnotationCatchUp(deps) {
         }
     }
 
+    /** False when the queue could not be read: the overlay can miss an edit. */
     async function refreshPendingBestEffort() {
-        if (typeof window.prksRefreshPendingPdfAnnotations !== 'function') return;
+        if (typeof window.prksRefreshPendingPdfAnnotations !== 'function') return false;
         try {
-            await window.prksRefreshPendingPdfAnnotations();
-        } catch (_e) { /* best-effort */ }
+            return await window.prksRefreshPendingPdfAnnotations() !== null;
+        } catch (_e) {
+            return false;
+        }
     }
 
     function applyAnnotationSnapshotToRuntime(snapBody, docId, fence) {
@@ -189,7 +192,6 @@ export function createPdfAnnotationCatchUp(deps) {
 
     async function hydrateAnnotationBaseFromServer() {
         if (!stillLive() || !isOnlineRuntime()) return false;
-        if (runtime.annotationBaseReady) return true;
         try {
             const { response: snapRes, mark: snapMark, fence: snapFence } =
                 await prksRequestAnnotationSnapshot(workId, runtime);
@@ -197,6 +199,9 @@ export function createPdfAnnotationCatchUp(deps) {
             if (!snapRes || !snapRes.ok) return false;
             const snapBody = await snapRes.json();
             if (!stillLive()) return false;
+            // A cached base can have landed meanwhile, and be shown and edited.
+            if (runtime.annotationBaseReady) return false;
+            runtime._annotationCatchUpBlocksMutation = true;
             if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) return false;
             await publishSnapshot(snapBody, snapMark);
             return true;
@@ -243,7 +248,8 @@ export function createPdfAnnotationCatchUp(deps) {
                     const ok = await hydrateAnnotationBaseFromServer();
                     if (!stillLive()) return;
                     if (ok) {
-                        await refreshPendingBestEffort();
+                        await showBaseForEditing();
+                        if (!stillLive()) return;
                         await applyCapability();
                         void showAcknowledgedAnnotations();
                         return;
@@ -364,6 +370,7 @@ export function createPdfAnnotationCatchUp(deps) {
     async function projectIntoSetupViewer(viewer) {
         if (typeof window.prksReconcileViewerAnnotations !== 'function') return true;
         if (runtime.annotationDocumentReplaced) return true;
+        let shown = await refreshPendingBestEffort();
         try {
             await window.prksReconcileViewerAnnotations(viewer, effectiveAnnotations, {
                 isManaged: isManaged,
@@ -371,7 +378,9 @@ export function createPdfAnnotationCatchUp(deps) {
             });
         } catch (_e) {
             // Projection failure must not block viewing.
+            shown = false;
         }
+        if (!shown && runtime.annotationBaseReady) runtime._annotationCatchUpBlocksMutation = true;
         return setupEligible();
     }
 
@@ -707,18 +716,25 @@ export function createPdfAnnotationCatchUp(deps) {
         })();
     }
 
-    /** The cached set can be newer than the open file: it is shown before it can be edited. */
-    async function openCachedBaseForEditing() {
-        if (!await hydrateAnnotationBaseFromCache({ blockEdits: true })) return;
-        await refreshPendingBestEffort();
+    /**
+     * Shows a base that landed after the setup, and only then opens it for
+     * editing: it can be newer than the open file. A failure stays read-only
+     * until a catch-up shows the set.
+     */
+    async function showBaseForEditing() {
+        if (runtime.annotationDocumentReplaced || !await refreshPendingBestEffort()) return;
         try {
             await restoreEffectiveViewerAnnotations({ required: true });
         } catch (_e) {
-            // Stays read-only. The catch-up after a reconnect shows the set and unlocks.
             return;
         }
+        if (stillLive() && !runtime._annotationStaleBaseOwed) runtime._annotationCatchUpBlocksMutation = false;
+    }
+
+    async function openCachedBaseForEditing() {
+        if (!await hydrateAnnotationBaseFromCache({ blockEdits: true })) return;
+        await showBaseForEditing();
         if (!stillLive()) return;
-        runtime._annotationCatchUpBlocksMutation = false;
         await applyCapability();
         renderSyncIndicator();
     }

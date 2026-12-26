@@ -213,6 +213,54 @@ async function aNewerCachedSetIsShownBeforeItIsEdited() {
     }
 }
 
+async function anUnreadableQueueKeepsTheCachedSetReadOnly() {
+    const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
+    const list = world.store.listOperations;
+    world.store.listOperations = async () => { throw new Error('unreadable'); };
+    connect('offline');
+    await settle();
+    assert.equal(world.viewer.enabled, false, 'a change of another tab can be missing');
+    world.store.listOperations = list;
+    delete world.on.snapshot;
+    connect('online');
+    await wait(400);
+    assert.equal(world.viewer.enabled, true);
+}
+
+async function aRecoveredSetIsShownBeforeItIsEdited() {
+    for (const shows of [true, false]) {
+        const world = await open({ on: { snapshot: () => refused(503) } });
+        changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2 });
+        const { whenAnnotationsLoaded, show } = slowViewer();
+        world.viewer.whenAnnotationsLoaded = shows ? whenAnnotationsLoaded
+            : async () => { throw new Error('not drawn'); };
+        let reads = 0;
+        world.on.snapshot = () => (reads++ ? refused(503) : ok(snapshotOf(world.server)));
+        await wait(400);
+        assert.equal(world.viewer.enabled, false, 'no edit before the set shows');
+        if (shows) await show();
+        await settle();
+        assert.equal(world.viewer.enabled, shows, 'the read after the recovered one fails');
+        if (shows) assert.equal(world.viewer.text('a'), 'theirs');
+    }
+}
+
+async function aCachedSetThatDoesNotShowAtTheFirstOpenIsReadOnly() {
+    const viewer = { whenAnnotationsLoaded: async () => { throw new Error('not drawn'); } };
+    const world = await open({
+        viewer,
+        cachedBase: true,
+        beforeTimer: () => connect('offline'),
+        on: { snapshot: () => { throw new TypeError('Failed to fetch'); } },
+    });
+    assert.equal(world.viewer.enabled, false);
+    delete world.on.snapshot;
+    world.viewer.whenAnnotationsLoaded = async () => {};
+    connect('online');
+    await wait(400);
+    assert.equal(world.viewer.enabled, true);
+}
+
 async function markupOfAnOlderFileIsNotAdopted() {
     const imported = [highlight('imported', 'from the file')];
     assert.equal((await open({ imported })).sent('adopt').length, 1, 'a file that holds the set');
@@ -906,6 +954,9 @@ void run('Work PDF catch-up', [
     anAnswerWithoutASetIsNoBase,
     aRefusedReadThenOfflineEditsTheCachedSet,
     aNewerCachedSetIsShownBeforeItIsEdited,
+    anUnreadableQueueKeepsTheCachedSetReadOnly,
+    aRecoveredSetIsShownBeforeItIsEdited,
+    aCachedSetThatDoesNotShowAtTheFirstOpenIsReadOnly,
     markupOfAnOlderFileIsNotAdopted,
     anAnnotationDeletedElsewhereLeavesThePage,
     theExportHoldsTheAcknowledgedSet,
