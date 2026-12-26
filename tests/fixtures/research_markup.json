@@ -515,5 +515,28 @@
     "text": "``x`[[concept:A]]``",
     "concepts": [],
     "arguments": []
+  },
+  {
+    "id": "inline-code-unclosed-run-reopens-shorter",
+    "text": "a ``` [[concept:A]] `` [[concept:B]] `x` [[concept:C]]",
+    "concepts": [
+      "B",
+      "C"
+    ],
+    "arguments": []
+  },
+  {
+    "id": "legacy-backtick-name-then-inline-code",
+    "text": "See [[concept:it`s]] and `x`.",
+    "concepts": [],
+    "arguments": []
+  },
+  {
+    "id": "encoded-backtick-name-then-inline-code",
+    "text": "See [[concept-encoded:it%60s]] and `x`.",
+    "concepts": [
+      "it`s"
+    ],
+    "arguments": []
   }
 ]
