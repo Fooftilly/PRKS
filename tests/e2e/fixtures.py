@@ -737,15 +737,19 @@ def seed_long_lists_library(storage_root: str) -> dict:
     folder = folder_commands.create(db.database, ctx, "Long folder", "", None)
     group = group_commands.create(db.database, ctx, "Long group")
     playlist = playlist_commands.create(db.database, ctx, "Long playlist", "")
+    works: list[str] = []
+    videos: list[str] = []
     for number in range(1, LONG_LIST_LENGTH + 1):
         name = "%02d" % number
         work = works_fixtures.add_work(db.database, ctx, db.storage, "Long work " + name, status="Not Started", doc_type="article")
+        works.append(work)
         folder_commands.file_work(db.database, ctx, folder, work)
         video_id = "longlist0%s" % name
         video = works_fixtures.add_work(
             db.database, ctx, db.storage, "Long video " + name, doc_type="online", source_kind="video",
             source_url="https://www.youtube.com/watch?v=" + video_id, provider="youtube", provider_id=video_id,
         )
+        videos.append(video)
         playlist_commands.add_item(db.database, ctx, playlist, video)
         person = people_fixtures.add_person(db.database, ctx, "Long", "Person " + name)
         group_commands.add_member(db.database, ctx, group, person)
@@ -758,4 +762,4 @@ def seed_long_lists_library(storage_root: str) -> dict:
         concept_commands.create(db.database, ctx, "Concept " + name)
         position_commands.create(db.database, ctx, "Position " + name)
         argument_commands.create(db.database, ctx, name="Argument " + name, kind="argument")
-    return {"folder": folder, "group": group, "playlist": playlist, "work_without_file": work, "video": video}
+    return {"folder": folder, "group": group, "playlist": playlist, "work_without_file": works[-1], "video": videos[-1]}
