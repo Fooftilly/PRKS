@@ -118,7 +118,7 @@ class ProjectsOfflineTests(unittest.TestCase):
                       other.locator(f"{MAIN} [data-prks-role='project-purpose']").inner_text())
 
     def test_pages_without_a_copy_say_so_and_load_when_the_connection_returns(self):
-        _server, page, context = self.start()
+        server, page, context = self.start()
         self.offline(page, context)
         main = page.locator(MAIN)
         for route, title in (
@@ -139,6 +139,9 @@ class ProjectsOfflineTests(unittest.TestCase):
         self.offline(page, context)
         page.evaluate("() => prksNavigate('#/tags')")
         main.locator("[data-prks-role='offline-unavailable']").wait_for()
+        # The page loads also when another pane has the focus.
+        page.evaluate("id => prksNavigate('#/people/' + id, { target: 'tile' })", server.ids["person"])
+        page.locator(".prks-tile--focused:not(.prks-tile--main) [data-prks-role='offline-unavailable']").wait_for()
         self.reconnect(page, context)
         main.get_by_text("No tags yet.").wait_for()
 

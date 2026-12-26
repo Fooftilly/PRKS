@@ -2615,28 +2615,29 @@ function prksOfflineRenderUnavailable(container, label) {
 /* How long a reconnect refresh waits for the queue to send its offline edits. */
 const PRKS_RECONNECT_SETTLE_MS = 5000;
 
-/** After reconnecting, quietly refresh only a focused, cache-served route -- never an in-progress edit.
- * The read waits for the queue: one that lands between sending an edit and
+/** After reconnecting, quietly refresh each pane that offline kept from the server's answer -- never an in-progress edit. */
+function prksOfflineRefreshPanes() {
+    prksForEachMountedTabContext(ctx => { void prksOfflineMaybeRefreshRoute(ctx); });
+}
+
+/** The read waits for the queue: one that lands between sending an edit and
  * its acknowledgement cannot prove that ACK, which then drops the cached copy. */
-async function prksOfflineMaybeRefreshFocusedRoute() {
-    const before = prksOfflineRefreshableRoute();
-    if (!before) return;
-    const hash = before.lastResolvedRoute.canonicalHash;
+async function prksOfflineMaybeRefreshRoute(ctx) {
+    if (!prksOfflineRouteIsRefreshable(ctx)) return;
+    const hash = ctx.lastResolvedRoute.canonicalHash;
     const sync = window.prksSync;
     if (sync && typeof sync.settled === 'function') await sync.settled(PRKS_RECONNECT_SETTLE_MS);
-    const ctx = prksOfflineRefreshableRoute();
-    if (ctx !== before || ctx.lastResolvedRoute.canonicalHash !== hash) return;
+    if (!prksOfflineRouteIsRefreshable(ctx) || ctx.lastResolvedRoute.canonicalHash !== hash) return;
     if (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online') return;
     void prksRenderTabRoute(ctx, hash, { leaveApproved: true, internalRefresh: true });
 }
 
-function prksOfflineRefreshableRoute() {
-    if (typeof prksGetFocusedTabContext !== 'function' || typeof prksRenderTabRoute !== 'function') return null;
-    const ctx = prksGetFocusedTabContext();
-    if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute) return null;
-    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return null;
-    const banner = ctx.root.querySelector('[data-prks-role="offline-provenance-banner"], [data-prks-role="offline-unavailable"]');
-    return banner ? ctx : null;
+/** A cached copy is replaced only in the focused pane. A page that has nothing to show loads in every pane. */
+function prksOfflineRouteIsRefreshable(ctx) {
+    if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute || typeof prksRenderTabRoute !== 'function') return false;
+    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
+    if (ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
+    return prksGetFocusedTabContext() === ctx && !!ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]');
 }
 
 let __prksOfflinePrevState = 'online';
@@ -2656,7 +2657,7 @@ function initPrksConnectivityIndicator() {
         prksOfflineRuntimeSubscribe(function (state) {
             prksRenderConnectivityIndicator(state);
             if (state === 'online' && __prksOfflinePrevState !== 'online') {
-                void prksOfflineMaybeRefreshFocusedRoute();
+                prksOfflineRefreshPanes();
             }
             __prksOfflinePrevState = state;
         });
