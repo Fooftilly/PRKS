@@ -1336,16 +1336,46 @@ async function deleteConcept(id, label) {
 
 /** The whole parent set, as one structural judgement. */
 async function putConceptParents(id, parentIds) {
+    return prksSaveConceptParents(id, parentIds || []);
+}
+
+async function prksSaveConceptParents(id, parents) {
     const ops = typeof prksDurableOperationsOrNone === 'function'
         ? await prksDurableOperationsOrNone() : [];
     const observed = await prksAcknowledgedConceptParents(id, ops);
     if (!observed) throw prksConceptBaseUnavailable();
     try {
-        await prksSetConceptParentsDurably(id, parentIds || [], observed);
+        await prksSetConceptParentsDurably(id, parents, observed);
     } catch (error) {
         throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.reparent'));
     }
     return { id: id };
+}
+
+/**
+ * Put a Concept under one more parent, or take it from one. The change applies
+ * to the parents it has now, so an edit made elsewhere since the page opened
+ * is kept.
+ */
+async function changeConceptParents(id, change) {
+    return prksSaveConceptParents(id, now => now.filter(parentId => parentId !== change.remove)
+        .concat(change.add && now.indexOf(change.add) === -1 ? [change.add] : []));
+}
+
+/** The Research Notes the server knows that name this Concept, or `null` when it cannot say. */
+async function fetchConceptMentionCount(id) {
+    try {
+        const res = await prksRequest('/api/concepts/' + encodeURIComponent(id));
+        return res.ok ? Number((await res.json()).mention_count) || 0 : null;
+    } catch (_e) { return null; }
+}
+
+/** The Concepts that `id` can go under besides those it is under now. */
+async function fetchConceptParentChoices(id) {
+    const [rows, ops] = await Promise.all([fetchConcepts(), prksDurableOperationsOrNone()]);
+    const own = rows.find(row => row.id === id);
+    const now = prksPendingConceptParents(ops).get(id) || ((own && own.parents) || []).map(p => p.id);
+    return prksConceptParentChoices(rows, ops, id, now);
 }
 
 /**
@@ -1701,6 +1731,9 @@ window.createConcept = createConcept;
 window.updateConcept = updateConcept;
 window.deleteConcept = deleteConcept;
 window.putConceptParents = putConceptParents;
+window.changeConceptParents = changeConceptParents;
+window.fetchConceptParentChoices = fetchConceptParentChoices;
+window.fetchConceptMentionCount = fetchConceptMentionCount;
 window.putConceptAliases = putConceptAliases;
 window.fetchPositions = fetchPositions;
 window.createPosition = createPosition;

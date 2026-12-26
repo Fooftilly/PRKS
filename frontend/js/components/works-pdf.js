@@ -2550,6 +2550,7 @@ window.prksBeginPdfPassageRegion = async function (tabId, generation, workId, as
             message: message,
             defaultValue: text,
             multiline: true,
+            unsaved: text !== '',
             okLabel: okLabel,
         });
         if (typed === null || !String(typed).trim()) return 'cancelled';

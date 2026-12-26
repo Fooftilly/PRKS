@@ -508,7 +508,7 @@ interface PrksClassicGlobals {
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string; requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
-  prksRefusedRename?: (op: unknown) => boolean
+  prksRefusedEdit?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
   prksCreateConceptFlow?: (
     initialName?: string,
@@ -652,7 +652,9 @@ interface PrksClassicGlobals {
     aliases: string[],
     options: { aliasesEdit: import('./src/features/concepts/types').ConceptAliasesEdit },
   ) => Promise<unknown>
-  putConceptParents?: (id: string, parentIds: string[]) => Promise<unknown>
+  changeConceptParents?: (id: string, change: { add?: string; remove?: string }) => Promise<unknown>
+  fetchConceptMentionCount?: (id: string) => Promise<number | null>
+  fetchConceptParentChoices?: (id: string) => Promise<import('./src/features/concepts/types').ConceptParentChoice[]>
   __prksPendingPlaylistAttach?: import('./src/features/create-forms/submit').PlaylistPending | null
   __prksPendingWorkFolderAttach?: import('./src/features/create-forms/folder-effects').PendingAttach | null
   __prksReturnToWorkModalAfterPlaylist?: boolean
