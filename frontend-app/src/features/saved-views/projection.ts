@@ -38,7 +38,7 @@ export interface SavedViewDetailProjection {
   readonly availability: SavedViewDetailAvailability
   readonly view: SavedViewRecord | null
   readonly viewId: string
-  /** `hashFromDefinition(view.search, view.id)`, computed by the coordinator. */
+  /** `hashFromDefinition(view.search, view)`, computed by the coordinator. */
   readonly searchHash: string
   readonly results: SearchResultsProjection
   readonly generation: number

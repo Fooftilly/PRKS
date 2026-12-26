@@ -192,6 +192,11 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         expect(main.get_by_role("button", name="Save as new view")).to_be_visible()
         expect(update).to_have_count(0)
 
+        # Another device renames the view and changes its search before these criteria are submitted.
+        page.evaluate("""view => prksRequest('/api/saved-views/' + view.id, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'Kinship', search: { ...view.search, q: 'Elsewhere' }, base_revision: view.revision }),
+        })""", view)
         query.fill("Related Work")
         query.press("Enter")
         expect(update).to_be_enabled()
@@ -199,11 +204,6 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         expect(update).to_be_disabled()
         query.fill("Related Work")
 
-        # Another device renames the view and changes its search first.
-        page.evaluate("""view => prksRequest('/api/saved-views/' + view.id, {
-            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: 'Kinship', search: { ...view.search, q: 'Elsewhere' }, base_revision: view.revision }),
-        })""", view)
         update.click()
         expect(main.locator("[data-search-update-error]")).to_contain_text("It now searches for Keywords: Elsewhere.")
         expect(main.locator("[data-search-source-view] a")).to_have_text("Kinship")
@@ -331,7 +331,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.assertEqual(page.evaluate(_MAIN_RESULT_IDS, ".saved-view-detail"), search_ids)
         self.assertEqual(
             page.locator(".prks-tile--main .saved-view-detail a", has_text="Open as Search").get_attribute("href"),
-            "#/search?q=Related+Work&view=" + page.evaluate("() => location.hash.split('/').pop()"),
+            "#/search?q=Related+Work&view=" + page.evaluate("() => location.hash.split('/').pop()") + "&rev=0",
         )
 
         actions = page.locator(".prks-tile--main .saved-view-detail .page-header__actions")

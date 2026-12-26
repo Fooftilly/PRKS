@@ -9,6 +9,7 @@
  * is the only hash parser. A search definition is already-parsed route params.
  */
 import { t } from '../../i18n'
+import type { SearchSource } from './types'
 
 export const SEARCH_UNSAVABLE_MESSAGE = (): string => t('search.unsavable')
 
@@ -101,11 +102,17 @@ export function definitionFromRoute(route: unknown): SearchDefinitionResult {
   }
 }
 
+export function setSource(params: URLSearchParams, source: SearchSource | null): void {
+  if (!source) return
+  params.set('view', source.id)
+  if (source.revision !== null) params.set('rev', String(source.revision))
+}
+
 /**
  * Definition → canonical `#/search?...`. Parameter order follows mode.
- * `viewId` names the Saved View the search refines.
+ * `source` is the Saved View the search refines.
  */
-export function hashFromDefinition(definition: unknown, viewId = ''): string {
+export function hashFromDefinition(definition: unknown, source: SearchSource | null = null): string {
   const d = recordOf(definition)
   const p = new URLSearchParams()
   const mode = String(d.mode || '')
@@ -125,7 +132,7 @@ export function hashFromDefinition(definition: unknown, viewId = ''): string {
     if (author) p.set('author', author)
     if (publisher) p.set('publisher', publisher)
   }
-  if (viewId) p.set('view', viewId)
+  setSource(p, source)
   return '#/search?' + p.toString()
 }
 

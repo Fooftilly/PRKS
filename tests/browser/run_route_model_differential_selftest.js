@@ -47,12 +47,13 @@ const POST_PORT_FOCUS = {
     },
 };
 
-// The Search parameter added after the port. The oracle leaves it out.
+// The Search parameters added after the port. The oracle leaves them out.
 function withPostPortParams(want) {
     if (!want || want.name !== 'search') return want;
     const query = want.hash.slice((want.hash + '?').indexOf('?') + 1);
-    const view = new URLSearchParams(query).get('view') || '';
-    return Object.assign({}, want, { params: Object.assign({}, want.params, { view: view }) });
+    const usp = new URLSearchParams(query);
+    const added = { view: usp.get('view') || '', rev: usp.get('rev') || '' };
+    return Object.assign({}, want, { params: Object.assign({}, want.params, added) });
 }
 
 function record(name, ok, detail) {
@@ -91,7 +92,7 @@ function generate(corpus) {
         '', 'x', '12', 'a%20b', '%E0%A4', '..', '/', 'abc/def', 'People', 'Author', 'author', 'Mentioned',
         'In%20Progress', 'in-progress', 'completed', 'concept:abc', 'work:1.2-x', 'bad:1', '?', '?q=1',
         '?status=Planned', '?status=%E0%A4', '?focus=concept:a1', '?focus=bad:1', '?kind=objection',
-        '?q=a&author=b&sort=x&tag=1&tag=2&publisher=p&any=1', '?q=a&view=SV%201',
+        '?q=a&author=b&sort=x&tag=1&tag=2&publisher=p&any=1', '?q=a&view=SV%201&rev=3',
     ];
     const bases = [
         '#/', '#/folders/', '#/works/', '#/people/', '#/people/role/', '#/people/groups/', '#/progress/',

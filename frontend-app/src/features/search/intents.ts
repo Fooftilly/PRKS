@@ -2,9 +2,9 @@ import { PrksApiError } from '../../api/http'
 import { SAVED_VIEW_REVISION_CONFLICT, type SavedView } from '../../api/saved-views'
 import { t, type LiveText } from '../../i18n'
 import { savedViewRecords, SavedViewOfflineRefusal, type SavedViewRecords } from '../saved-views/records'
-import { definitionFromRoute, hashFromDefinition } from './codec'
+import { definitionFromRoute, hashFromDefinition, setSource } from './codec'
 import { sameSearch } from './projection'
-import type { SearchFormDraft, SearchRequest } from './types'
+import type { SearchFormDraft, SearchRequest, SearchSource } from './types'
 
 /** Owning TabContext fields Search intents need. Not a second route model. */
 export interface SearchIntentOwner {
@@ -66,11 +66,11 @@ export function browserSearchIntents(
   owner: SearchIntentOwner | null,
   generation: number,
   canonicalHash: string,
-  viewId = '',
+  source: SearchSource | null = null,
   records: SavedViewRecords = savedViewRecords(),
 ): SearchIntents {
   function go(params: URLSearchParams): void {
-    if (viewId) params.set('view', viewId)
+    setSource(params, source)
     const query = params.toString()
     window.prksNavigate?.(query ? `#/search?${query}` : '#/search', { tabId: owner?.tabId })
   }
@@ -87,7 +87,7 @@ export function browserSearchIntents(
       if (!definition) return false
       const navigate = window.prksNavigate
       if (typeof navigate !== 'function') return false
-      navigate(hashFromDefinition(definition, viewId), { tabId: owner.tabId })
+      navigate(hashFromDefinition(definition, source), { tabId: owner.tabId })
       return true
     },
     removeCriterion(applied, field) {

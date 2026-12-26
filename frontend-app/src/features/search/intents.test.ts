@@ -91,13 +91,13 @@ describe('search intents', () => {
   it('keeps the Saved View that the search refines through every change of the criteria', () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate
-    const intents = browserSearchIntents(owner({ generation: 1 }), 1, '#/search?q=a&view=SV+1', 'SV 1')
+    const intents = browserSearchIntents(owner({ generation: 1 }), 1, '#/search?q=a&view=SV+1&rev=3', { id: 'SV 1', revision: 3 })
     const applied = { any: false, q: 'a', tag: '', author: 'b', publisher: '' }
     intents.run({ any: false, q: 'a', author: '', publisher: 'c' })
     intents.removeCriterion(applied, 'author')
     intents.clear()
     expect(navigate.mock.calls.map(([hash]) => hash)).toEqual([
-      '#/search?q=a&publisher=c&view=SV+1', '#/search?q=a&view=SV+1', '#/search?view=SV+1',
+      '#/search?q=a&publisher=c&view=SV+1&rev=3', '#/search?q=a&view=SV+1&rev=3', '#/search?view=SV+1&rev=3',
     ])
   })
 })
@@ -114,7 +114,7 @@ describe('updating the Saved View of a search', () => {
     const records = { ...savedViewRecords(), update: vi.fn(), get: vi.fn() }
     const navigate = vi.fn()
     window.prksNavigate = navigate
-    return { records, navigate, state, intents: browserSearchIntents(owner(state), 1, '#/search', view.id, records) }
+    return { records, navigate, state, intents: browserSearchIntents(owner(state), 1, '#/search', view, records) }
   }
 
   it('saves the criteria under the name and revision that were read, then shows the view', async () => {

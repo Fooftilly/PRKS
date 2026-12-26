@@ -9,7 +9,7 @@ import {
 } from '../../route-surface/lifecycle'
 import SearchRoute from './SearchRoute.vue'
 import { browserSearchIntents, type SearchIntentOwner } from './intents'
-import { acceptSearchRequest, acceptSearchViewId, buildSearchRouteProjection } from './projection'
+import { acceptSearchRequest, acceptSearchSource, buildSearchRouteProjection } from './projection'
 import type { SearchRouteInstance } from './route'
 
 type SearchOwner = RouteSurfaceOwner & SearchIntentOwner & {
@@ -93,7 +93,7 @@ export function presentSearch(input: SearchPresentInput): void {
       createVNode(SearchRoute, {
         refreshing: searchRefreshState(owner),
         projection: buildSearchRouteProjection({ request: input.request, canonicalHash, rows, folders, error, generation }),
-        intents: browserSearchIntents(owner, generation, canonicalHash, acceptSearchViewId(input.request)),
+        intents: browserSearchIntents(owner, generation, canonicalHash, acceptSearchSource(input.request)),
       }),
   })
 }

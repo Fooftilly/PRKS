@@ -67,7 +67,7 @@ const clearQueryLabel = computed(() => t('search.removeFilter', {
 const canBroaden = computed(() => showForm.value && !request.value.any && !!request.value.q &&
   !failed.value && !scopeTotal.value && !busy.value && !changed.value)
 
-const { status: sourceStatus, view: sourceView, reload: reloadSource } = useSourceView(() => props.projection.viewId)
+const { status: sourceStatus, view: sourceView, reload: reloadSource } = useSourceView(() => props.projection.source)
 const updateError = shallowRef<LiveText>(NO_TEXT)
 const applied = computed(() => {
   const parsed = definitionFromRoute(request.value)
@@ -160,7 +160,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 <template>
   <div ref="rootEl" data-prks-search-view>
     <div class="prks-page-header page-header page-header--search">
-      <div v-if="projection.viewId" class="meta-row search-source" role="status" data-search-source-view>
+      <div v-if="projection.source" class="meta-row search-source" role="status" data-search-source-view>
         <template v-if="sourceStatus === 'deleted'">{{ t('search.fromViewDeleted') }}</template>
         <template v-else-if="sourceStatus === 'failed'">
           {{ t('savedViews.loadFailed') }}

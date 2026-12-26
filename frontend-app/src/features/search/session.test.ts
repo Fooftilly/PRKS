@@ -542,16 +542,22 @@ describe('Search route bridge', () => {
     expect(el.querySelector('[data-search-update-view]')).toBeNull()
     expect(el.querySelector('#prks-save-view-btn')?.textContent?.trim()).toBe('Save as new view')
 
-    await present({ q: 'b', view: 'SV1' })
+    await present({ q: 'b', view: 'SV1', rev: '0' })
     const update = el.querySelector<HTMLButtonElement>('[data-search-update-view]')
     expect(update?.textContent).toContain('Update view')
     let refuse: (() => void) | undefined
-    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(new Error('lost')) }))
+    let sent: unknown
+    vi.mocked(fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      sent = JSON.parse(String(init?.body))
+      refuse = () => reject(new Error('lost'))
+    }))
     update?.click()
     await nextTick()
     const form = el.querySelector('.search-advanced')
     expect(form?.hasAttribute('inert')).toBe(true)
     await vi.waitFor(() => expect(refuse).toBeDefined())
+    // The revision that was opened, not the later one that this page read.
+    expect(sent).toMatchObject({ base_revision: 0 })
     refuse?.()
     await vi.waitFor(() => expect(el.querySelector('[data-search-update-error]')?.textContent).toContain('Could not update Saved View.'))
     await nextTick()

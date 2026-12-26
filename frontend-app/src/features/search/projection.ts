@@ -1,6 +1,6 @@
 import { t, type LiveText } from '../../i18n'
 import { hashFromDefinition } from './codec'
-import type { SearchFailure, SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
+import type { SearchFailure, SearchRequest, SearchResultRow, SearchResultsProjection, SearchSource } from './types'
 
 export const SEARCH_NO_RESULTS = (): string => t('search.noResults')
 const SEARCH_NO_TAGGED_FILES = (): string => t('search.noTaggedFiles')
@@ -27,8 +27,11 @@ export function acceptSearchRequest(params: unknown): SearchRequest {
   }
 }
 
-export function acceptSearchViewId(params: unknown): string {
-  return params && typeof params === 'object' ? text((params as Record<string, unknown>).view) : ''
+export function acceptSearchSource(params: unknown): SearchSource | null {
+  if (!params || typeof params !== 'object') return null
+  const { view, rev } = params as Record<string, unknown>
+  const id = text(view)
+  return id ? { id, revision: /^\d+$/.test(text(rev)) ? Number(rev) : null } : null
 }
 
 export function searchTitle(request: SearchRequest): string {
@@ -99,8 +102,7 @@ export function searchResultCount(results: SearchResultsProjection): number {
 
 export interface SearchRouteProjection {
   readonly request: SearchRequest
-  /** The Saved View this search was opened from, or an empty string. */
-  readonly viewId: string
+  readonly source: SearchSource | null
   readonly canonicalHash: string
   readonly canOfferSave: boolean
   readonly results: SearchResultsProjection
@@ -118,7 +120,7 @@ export function buildSearchRouteProjection(input: {
   const request = acceptSearchRequest(input.request)
   return {
     request,
-    viewId: acceptSearchViewId(input.request),
+    source: acceptSearchSource(input.request),
     canonicalHash: input.canonicalHash,
     canOfferSave: searchCanOfferSave(request),
     results: buildSearchResultsProjection({
