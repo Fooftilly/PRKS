@@ -119,7 +119,7 @@ The report job has a 20-minute limit. The timing section adds at most 60 annotat
 ### What it measures
 
 - **Start**: first start, and three restarts to a ready server.
-- **API**: catalogue, browse, folder detail and tree, tags, recent, search (keyword, author, any field), Work detail, Research Graph, projects and project detail. Per call: wall time, SQL statement count and SQL execution time (`pg_stat_statements` on the disposable cluster, reset around each call).
+- **API**: catalogue, browse, folder detail and tree, tags, recent, search (keyword, author, any field), Work detail, Research Graph, projects and project detail. Per call: wall time, SQL statement count and SQL execution time (`pg_stat_statements` on the disposable cluster, reset around each call). Only statements of the runtime role count, the role the server connects as; a scenario with 0 counted statements fails.
 - **PDF**: page labels, annotations, content and a byte range of a seeded PDF.
 - **Notes autosave**, and the **offline queue**: ten queued sync operations sent in one drain.
 - **Jobs**: three imports of one fixed 500-entry batch, each until its jobs settle, and the seed backlog. The imports run last, so the Works they add change no other metric; each run of a tier adds the same Works in the same order.
