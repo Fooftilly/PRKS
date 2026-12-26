@@ -80,7 +80,7 @@
      *
      * Durable startup is special: hydrate + bridge install run while mode is
      * still preview (`online_awaiting_base` / `*_awaiting_bridge`). Those
-     * reasons must remain eligible online (or offline_awaiting_bridge with a
+     * reasons must remain eligible online (or `offline_awaiting_*` with a
      * cached base) so setMutationEnabled(true) can happen only after the
      * bridge is ready — never earlier. `online_read_only` stays eligible
      * online too: the setup loads and shows the saved annotations.
@@ -96,7 +96,8 @@
             reason === 'online_read_only';
         // An unreadable viewer stays read-only, but the page still lists the saved set.
         if (runtime.annotationMutationDurable === true || onlineOnly ||
-            reason === 'offline_awaiting_bridge' || reason === 'annotations_unreadable') {
+            reason === 'offline_awaiting_base' || reason === 'offline_awaiting_bridge' ||
+            reason === 'annotations_unreadable') {
             if (onlineOnly) {
                 if (typeof root.prksOfflineRuntimeState === 'function' &&
                     root.prksOfflineRuntimeState() !== 'online') {

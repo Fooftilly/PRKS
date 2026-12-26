@@ -176,6 +176,89 @@ async function aFailedFirstReadIsTriedAgain() {
 async function anAnswerWithoutASetIsNoBase() {
     const world = await open({ on: { snapshot: () => ok({}) } });
     assert.equal(world.viewer.enabled, false);
+    delete world.on.snapshot;
+    await wait(400);
+    assert.equal(world.viewer.enabled, true, 'the read is tried again');
+}
+
+async function aRefusedReadThenOfflineEditsTheCachedSet() {
+    for (const cachedBase of [true, false]) {
+        const world = await open({ cachedBase, on: { snapshot: () => refused(503) } });
+        assert.equal(world.viewer.enabled, false, 'no edit before a base is held');
+        connect('offline');
+        await settle();
+        assert.equal(world.viewer.enabled, cachedBase, 'offline, with a cached set: ' + cachedBase);
+        if (!cachedBase) continue;
+        await world.save('a', 'edited offline');
+        const [edit] = await world.store.listOperations();
+        assert.equal(edit.operation, 'SET_PDF_ANNOTATION', 'an existing annotation is not created again');
+        assert.equal(edit.base_revision, 1);
+    }
+}
+
+async function aNewerCachedSetIsShownBeforeItIsEdited() {
+    for (const shows of [true, false]) {
+        const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
+        changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2 });
+        const { whenAnnotationsLoaded, show } = slowViewer();
+        world.viewer.whenAnnotationsLoaded = shows ? whenAnnotationsLoaded
+            : async () => { throw new Error('not drawn'); };
+        connect('offline');
+        await settle();
+        assert.equal(world.viewer.enabled, false, 'no edit before the set shows');
+        if (shows) await show();
+        await settle();
+        assert.equal(world.viewer.enabled, shows);
+        if (shows) assert.equal(world.viewer.text('a'), 'theirs');
+    }
+}
+
+async function anUnreadableQueueKeepsTheCachedSetReadOnly() {
+    const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
+    const list = world.store.listOperations;
+    world.store.listOperations = async () => { throw new Error('unreadable'); };
+    connect('offline');
+    await settle();
+    assert.equal(world.viewer.enabled, false, 'a change of another tab can be missing');
+    world.store.listOperations = list;
+    delete world.on.snapshot;
+    connect('online');
+    await wait(400);
+    assert.equal(world.viewer.enabled, true);
+}
+
+async function aRecoveredSetIsShownBeforeItIsEdited() {
+    for (const shows of [true, false]) {
+        const world = await open({ on: { snapshot: () => refused(503) } });
+        changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2 });
+        const { whenAnnotationsLoaded, show } = slowViewer();
+        world.viewer.whenAnnotationsLoaded = shows ? whenAnnotationsLoaded
+            : async () => { throw new Error('not drawn'); };
+        let reads = 0;
+        world.on.snapshot = () => (reads++ ? refused(503) : ok(snapshotOf(world.server)));
+        await wait(400);
+        assert.equal(world.viewer.enabled, false, 'no edit before the set shows');
+        if (shows) await show();
+        await settle();
+        assert.equal(world.viewer.enabled, shows, 'the read after the recovered one fails');
+        if (shows) assert.equal(world.viewer.text('a'), 'theirs');
+    }
+}
+
+async function aCachedSetThatDoesNotShowAtTheFirstOpenIsReadOnly() {
+    const viewer = { whenAnnotationsLoaded: async () => { throw new Error('not drawn'); } };
+    const world = await open({
+        viewer,
+        cachedBase: true,
+        beforeTimer: () => connect('offline'),
+        on: { snapshot: () => { throw new TypeError('Failed to fetch'); } },
+    });
+    assert.equal(world.viewer.enabled, false);
+    delete world.on.snapshot;
+    world.viewer.whenAnnotationsLoaded = async () => {};
+    connect('online');
+    await wait(400);
+    assert.equal(world.viewer.enabled, true);
 }
 
 async function markupOfAnOlderFileIsNotAdopted() {
@@ -605,6 +688,27 @@ const MARKUP_PER_DOCUMENT = {
 const adoptedIds = (world) => world.sent('adopt').map((request) => (
     JSON.parse(request.init.body).viewer_annotations.map((item) => item.id).join()));
 
+async function aCachedSetShownLateLeavesTheLockToTheCatchUp() {
+    const files = {};
+    const world = await open({ cachedBase: true, files, on: { snapshot: () => refused(503) } });
+    const { whenAnnotationsLoaded, show } = slowViewer();
+    world.viewer.whenAnnotationsLoaded = whenAnnotationsLoaded;
+    connect('offline');
+    await settle();
+    replaceElsewhere(world);
+    delete world.on.snapshot;
+    connect('online');
+    await wait(100);
+    await show();
+    await wait(1000);
+    assert.equal(world.runtime.viewer, world.viewer, 'the new file does not open yet');
+    assert.equal(world.viewer.enabled, false, 'the old pages have no base');
+    files[NEW_FILE] = DOCUMENT_B;
+    await wait(60000);
+    assert.equal(world.viewers.length, 2);
+    assert.equal(world.runtime.viewer.enabled, true);
+}
+
 async function markupOfAReplacedDocumentIsNotAdopted() {
     const world = await open({ ...MARKUP_PER_DOCUMENT, server: { path: NEW_FILE, source: OTHER_SOURCE } });
     assert.deepEqual(adoptedIds(world), ['in-new-file']);
@@ -869,6 +973,11 @@ void run('Work PDF catch-up', [
     theReadSetIsKeptForAnOfflineReload,
     aFailedFirstReadIsTriedAgain,
     anAnswerWithoutASetIsNoBase,
+    aRefusedReadThenOfflineEditsTheCachedSet,
+    aNewerCachedSetIsShownBeforeItIsEdited,
+    anUnreadableQueueKeepsTheCachedSetReadOnly,
+    aRecoveredSetIsShownBeforeItIsEdited,
+    aCachedSetThatDoesNotShowAtTheFirstOpenIsReadOnly,
     markupOfAnOlderFileIsNotAdopted,
     anAnnotationDeletedElsewhereLeavesThePage,
     theExportHoldsTheAcknowledgedSet,
@@ -890,6 +999,7 @@ void run('Work PDF catch-up', [
     aRenderRefusedForItsDocumentReadsTheSetAgain,
     aNewFileOfTheSameDocumentKeepsTheViewer,
     aCommentStartedLateKeepsTheOldDocument,
+    aCachedSetShownLateLeavesTheLockToTheCatchUp,
     markupOfAReplacedDocumentIsNotAdopted,
     markupInADocumentThatOpensLaterIsAdopted,
     aRefusedAdoptionKeepsMarkupLockedUntilTheNextDocumentOpens,

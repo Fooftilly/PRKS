@@ -78,11 +78,14 @@ export function createPdfAnnotationCatchUp(deps) {
         }
     }
 
+    /** False when the queue could not be read: the overlay can miss an edit. */
     async function refreshPendingBestEffort() {
-        if (typeof window.prksRefreshPendingPdfAnnotations !== 'function') return;
+        if (typeof window.prksRefreshPendingPdfAnnotations !== 'function') return false;
         try {
-            await window.prksRefreshPendingPdfAnnotations();
-        } catch (_e) { /* best-effort */ }
+            return await window.prksRefreshPendingPdfAnnotations() !== null;
+        } catch (_e) {
+            return false;
+        }
     }
 
     function applyAnnotationSnapshotToRuntime(snapBody, docId, fence) {
@@ -162,21 +165,13 @@ export function createPdfAnnotationCatchUp(deps) {
                 } else if (!runtime.annotationBaseReady) {
                     runtime._annotationBaseHydrationNeedsRetry = true;
                 }
-            } else if (snapRes && !snapRes.ok) {
-                // Transient non-OK must not strand online_awaiting_base forever.
+            } else {
+                // A refused or malformed answer must not strand online_awaiting_base forever.
                 runtime._annotationBaseHydrationNeedsRetry = true;
             }
         } catch (_e) {
-            // Offline reopen: try disposable coherent snapshot as acknowledged base.
-            if (typeof window.prksLoadAcknowledgedPdfAnnotationSnapshot === 'function') {
-                try {
-                    const snapBody = await window.prksLoadAcknowledgedPdfAnnotationSnapshot(String(workId));
-                    if (!stillLive()) return false;
-                    if (isSnapshotShape(snapBody)) {
-                        applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
-                    }
-                } catch (_e2) {}
-            }
+            await hydrateAnnotationBaseFromCache();
+            if (!stillLive()) return false;
             if (!runtime.annotationBaseReady) {
                 runtime._annotationBaseHydrationNeedsRetry = true;
             }
@@ -184,9 +179,19 @@ export function createPdfAnnotationCatchUp(deps) {
         return setupEligible();
     }
 
+    /** Offline, the last snapshot this device read is the acknowledged base. */
+    async function hydrateAnnotationBaseFromCache({ blockEdits = false } = {}) {
+        if (typeof window.prksLoadAcknowledgedPdfAnnotationSnapshot !== 'function') return false;
+        const snapBody = await window.prksLoadAcknowledgedPdfAnnotationSnapshot(String(workId))
+            .catch(function () { return null; });
+        // A server read may have landed meanwhile.
+        if (!stillLive() || runtime.annotationBaseReady || !isSnapshotShape(snapBody)) return false;
+        if (blockEdits) runtime._annotationCatchUpBlocksMutation = true;
+        return applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
+    }
+
     async function hydrateAnnotationBaseFromServer() {
         if (!stillLive() || !isOnlineRuntime()) return false;
-        if (runtime.annotationBaseReady) return true;
         try {
             const { response: snapRes, mark: snapMark, fence: snapFence } =
                 await prksRequestAnnotationSnapshot(workId, runtime);
@@ -194,6 +199,9 @@ export function createPdfAnnotationCatchUp(deps) {
             if (!snapRes || !snapRes.ok) return false;
             const snapBody = await snapRes.json();
             if (!stillLive()) return false;
+            // A cached base can have landed meanwhile, and be shown and edited.
+            if (runtime.annotationBaseReady) return false;
+            runtime._annotationCatchUpBlocksMutation = true;
             if (!applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) return false;
             await publishSnapshot(snapBody, snapMark);
             return true;
@@ -240,7 +248,8 @@ export function createPdfAnnotationCatchUp(deps) {
                     const ok = await hydrateAnnotationBaseFromServer();
                     if (!stillLive()) return;
                     if (ok) {
-                        await refreshPendingBestEffort();
+                        await showBaseForEditing();
+                        if (!stillLive()) return;
                         await applyCapability();
                         void showAcknowledgedAnnotations();
                         return;
@@ -361,6 +370,7 @@ export function createPdfAnnotationCatchUp(deps) {
     async function projectIntoSetupViewer(viewer) {
         if (typeof window.prksReconcileViewerAnnotations !== 'function') return true;
         if (runtime.annotationDocumentReplaced) return true;
+        let shown = await refreshPendingBestEffort();
         try {
             await window.prksReconcileViewerAnnotations(viewer, effectiveAnnotations, {
                 isManaged: isManaged,
@@ -368,7 +378,9 @@ export function createPdfAnnotationCatchUp(deps) {
             });
         } catch (_e) {
             // Projection failure must not block viewing.
+            shown = false;
         }
+        if (!shown && runtime.annotationBaseReady) runtime._annotationCatchUpBlocksMutation = true;
         return setupEligible();
     }
 
@@ -501,6 +513,7 @@ export function createPdfAnnotationCatchUp(deps) {
                 // Markup stays read-only until a newer snapshot is projected,
                 // through failed reads too.
                 staleSnapshot = true;
+                runtime._annotationCatchUpLocks = (Number(runtime._annotationCatchUpLocks) || 0) + 1;
                 runtime._annotationCatchUpBlocksMutation = true;
                 return;
             }
@@ -510,6 +523,7 @@ export function createPdfAnnotationCatchUp(deps) {
             // viewer projection are fail-closed from here: do not unlock user
             // mutation until effective ack+pending is successfully visible.
             acceptedSnapshot = true;
+            runtime._annotationCatchUpLocks = (Number(runtime._annotationCatchUpLocks) || 0) + 1;
             runtime._annotationCatchUpBlocksMutation = true;
             try {
                 await publishSnapshot(snapBody, snapMark);
@@ -704,13 +718,44 @@ export function createPdfAnnotationCatchUp(deps) {
         })();
     }
 
+    /**
+     * Shows a base that landed after the setup, and only then opens it for
+     * editing: it can be newer than the open file. A failure stays read-only
+     * until a catch-up shows the set.
+     */
+    async function showBaseForEditing() {
+        const seen = runtime._annotationCatchUpLocks;
+        if (runtime.annotationDocumentReplaced || !await refreshPendingBestEffort()) return;
+        try {
+            await restoreEffectiveViewerAnnotations({ required: true });
+        } catch (_e) {
+            return;
+        }
+        // A catch-up that locked the page meanwhile unlocks it itself.
+        if (stillLive() && !runtime._annotationStaleBaseOwed && seen === runtime._annotationCatchUpLocks) {
+            runtime._annotationCatchUpBlocksMutation = false;
+        }
+    }
+
+    async function openCachedBaseForEditing() {
+        if (!await hydrateAnnotationBaseFromCache({ blockEdits: true })) return;
+        await showBaseForEditing();
+        if (!stillLive()) return;
+        await applyCapability();
+        renderSyncIndicator();
+    }
+
     /** A connectivity change. */
     function onConnectivityChange() {
         if (!stillLive()) return;
         renderSyncIndicator();
-        if (!runtime.annotationBaseReady && isOnlineRuntime()) {
-            runtime._annotationBaseHydrationNeedsRetry = true;
-            scheduleAnnotationBaseHydrationRetry();
+        if (!runtime.annotationBaseReady) {
+            if (isOnlineRuntime()) {
+                runtime._annotationBaseHydrationNeedsRetry = true;
+                scheduleAnnotationBaseHydrationRetry();
+            } else {
+                void openCachedBaseForEditing();
+            }
         }
         // Reconnect catch-up: stale PDF materialization must not
         // depend solely on a live ACK that already fired. Always

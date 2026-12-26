@@ -19,9 +19,11 @@
     const CONTENT_KEYS = ['contents', 'content', 'comment', 'text', 'body'];
     const PAGE_KEYS = ['pageIndex', 'page', 'pageNumber', 'page_index'];
     const STRIP = new Set(ID_KEYS.concat(TYPE_KEYS, CONTENT_KEYS, PAGE_KEYS, ['color', 'work_id']));
+    // Keep in line with _FIDELITY_GEOMETRY_KEYS (backend/pdf/pdf_annotations.py).
     const FIDELITY_KEYS = [
         'rect', 'segmentRects', 'inkList', 'vertices',
         'strokeColor', 'opacity', 'blendMode', 'custom',
+        'strokeWidth', 'linePoints', 'lineEndings',
     ];
 
     function firstText(item, keys) {
@@ -101,6 +103,8 @@
             color: n.color,
         };
         FIDELITY_KEYS.forEach(function (key) {
+            // Text markup has no stroke: the engine reports a width that no write sets.
+            if (key === 'strokeWidth' && n.geometry.segmentRects && n.geometry.segmentRects.length) return;
             if (Object.prototype.hasOwnProperty.call(n.geometry, key)) {
                 view[key] = n.geometry[key];
             }
@@ -309,25 +313,14 @@
     }
 
     /**
-     * Safe offline/online base requires the coherent snapshot (items +
-     * revisions together). A list alone must never imply revision 0.
+     * An edit is measured from the values and revisions this reader holds. A
+     * snapshot that is only in the cache is no base: each existing annotation
+     * would look new.
      */
-    async function hasAcknowledgedAnnotationBase(workId, runtime) {
-        if (!workId) return false;
-        if (runtime && runtime.annotationBaseReady === true &&
-            runtime.annotationState && isAnnotationsStateShape(runtime.annotationState) &&
-            runtime.annotationCache && Array.isArray(runtime.annotationCache.items)) {
-            return true;
-        }
-        if (!root.prksOfflinePeekEntity || typeof root.prksOfflinePeekEntity !== 'function') {
-            return false;
-        }
-        try {
-            const snap = await root.prksOfflinePeekEntity('work-annotations-snapshot', workId);
-            return isAnnotationsSnapshotShape(snap);
-        } catch (_e) {
-            return false;
-        }
+    function holdsAnnotationBase(runtime) {
+        return !!runtime && runtime.annotationBaseReady === true &&
+            isAnnotationsStateShape(runtime.annotationState) &&
+            !!runtime.annotationCache && Array.isArray(runtime.annotationCache.items);
     }
 
     /**
@@ -372,7 +365,7 @@
             return { mode: 'preview', durable: false, reason: online ? 'online_read_only' : 'durable_unavailable' };
         }
         if (online) {
-            if (!(await hasAcknowledgedAnnotationBase(workId, runtime))) {
+            if (!holdsAnnotationBase(runtime)) {
                 // Durable store is up, but coherent snapshot is missing — never
                 // invent base_revision 0, and never enable mutation yet.
                 return { mode: 'preview', durable: false, reason: 'online_awaiting_base' };
@@ -385,8 +378,9 @@
         if (!(await hasCachedManagedPdf(filePath))) {
             return { mode: 'preview', durable: false, reason: 'pdf_bytes_unavailable' };
         }
-        if (!(await hasAcknowledgedAnnotationBase(workId, runtime))) {
-            return { mode: 'preview', durable: false, reason: 'annotation_base_unavailable' };
+        if (!holdsAnnotationBase(runtime)) {
+            const cached = await loadAcknowledgedAnnotationSnapshot(workId);
+            return { mode: 'preview', durable: false, reason: cached ? 'offline_awaiting_base' : 'annotation_base_unavailable' };
         }
         if (runtime && runtime.annotationDurableBridgeReady !== true) {
             return { mode: 'preview', durable: true, reason: 'offline_awaiting_bridge' };
@@ -981,7 +975,6 @@
         prksPdfAnnotationBaseUnavailable: pdfAnnotationBaseUnavailable,
         prksSavePdfAnnotationDurably: savePdfAnnotationDurably,
         prksHasCachedManagedPdf: hasCachedManagedPdf,
-        prksHasAcknowledgedAnnotationBase: hasAcknowledgedAnnotationBase,
         prksResolvePdfAnnotationMutationCapability: resolvePdfAnnotationMutationCapability,
         prksPublishAcknowledgedPdfAnnotations: publishAcknowledgedAnnotations,
         prksLoadAcknowledgedPdfAnnotationState: loadAcknowledgedAnnotationState,
