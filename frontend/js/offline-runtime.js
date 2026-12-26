@@ -3729,23 +3729,27 @@
                             ? Object.assign({}, row, { name: name, aliases: aliases.slice() }) : row))
                             .sort(byName), reconcileCore.observedOrder(rows));
                     })) return false;
-                if (!await patchProvenEntity('concept', id, ackRevision, op,
-                    concept => concept.id === id && holds(concept),
-                    function (concept) {
-                        if (!concept || concept.id !== id) return null;
-                        return Object.assign({}, concept, { name: name, aliases: aliases.slice() });
-                    })) return false;
-                if (!result.changed) return true;
+                if (!result.changed) {
+                    return patchProvenEntity('concept', id, ackRevision, op,
+                        concept => concept.id === id && holds(concept),
+                        function (concept) {
+                            if (!concept || concept.id !== id) return null;
+                            return Object.assign({}, concept, { name: name, aliases: aliases.slice() });
+                        });
+                }
                 /* Every OTHER Concept's cached detail may name this one as a parent
                  * or a child, and this device cannot know which without reading
                  * them all -- so the domain's entities go stale while the
                  * catalogue, whose exact new row is known, is kept. */
-                const dropped = await invalidateConceptNeighbours(id);
-                /* A name or alias decides which notes name the Concept, so the
-                 * Graph's edges can change too. This device cannot compute them. */
+                const neighboursDropped = await invalidateConceptNeighbours(id);
+                /* A name or alias decides which notes name the Concept, so its own
+                 * mentions and the Graph's edges can change too. This device cannot
+                 * compute them. */
+                const dropped = await dropStaleEntity('concept', id);
                 markResearchGraphCoreChanged();
                 markResearchGraphPeopleChanged();
-                return dropped;
+                const swept = await Promise.all(GRAPH_KINDS.map(domainSweep));
+                return neighboursDropped && dropped && swept.every(Boolean);
             }
 
             /** Cached Concept details other than `id`, any of which may embed its

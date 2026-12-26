@@ -2702,10 +2702,11 @@ On acknowledgement the vocabulary is PATCHED: a creation and a rename both state
 the stored row exactly. A definition or identity acknowledgement patches the
 catalogue and the detail only where it proves them current. A catalogue or
 detail read after the operation may hold a newer value (#1425), and is dropped
-instead. A reparent does not -- its answer names ids, not the
-names a rendered hierarchy needs -- so the affected Concept *details* are
-dropped while the catalogue is kept, because an offline device must not lose its
-Concept list to a reparent.
+instead. A new name or alias set can change which Research Notes name the
+Concept, so it drops the Concept's own detail too: the detail lists those notes.
+A reparent answers with ids, not the names a rendered hierarchy needs, so the
+affected Concept *details* are dropped too. Both keep the catalogue, because an
+offline device must not lose its Concept list to them.
 
 **Graph is a projection, and is treated as one.** A new name or alias set can
 change which Research Notes name the Concept, so it fences the snapshot: only
