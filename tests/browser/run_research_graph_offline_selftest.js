@@ -56,6 +56,7 @@ function environment() {
     vm.runInContext(read('frontend/js/sync-reconcile.js'),ctx);
     vm.runInContext(runtime,ctx);
     vm.runInContext(api,ctx);
+    vm.runInContext(read('frontend/js/research-graph-layout.js'),ctx);
     vm.runInContext(read('frontend/js/components/research-graph.js'),ctx);
     vm.runInContext(app.slice(app.indexOf('async function prksOfflineDetailFetch'),app.indexOf('const PRKS_CONCEPTS_LIST_KEY')),ctx);
     return {ctx,entities,store,setRequest:fn=>request=fn,setSweep:fn=>sweep=fn,setLayer:fn=>layerRequest=fn};

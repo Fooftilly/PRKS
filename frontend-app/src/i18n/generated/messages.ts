@@ -1043,6 +1043,8 @@ export interface MessageParams {
   'graph.find': never
   'graph.findPlaceholder': never
   'graph.fit': never
+  'graph.hierarchy': never
+  'graph.hierarchyTitle': never
   'graph.inspector.arguments': never
   'graph.inspector.authoredWorks': never
   'graph.inspector.authors': never
@@ -1073,6 +1075,7 @@ export interface MessageParams {
   'graph.kind.work': never
   'graph.legend': never
   'graph.legendLabel': never
+  'graph.loose': { count: string | number }
   'graph.mapView': never
   'graph.noMatches': never
   'graph.nodes': never
@@ -1080,10 +1083,8 @@ export interface MessageParams {
   'graph.openConcepts': never
   'graph.projectsUnavailable': never
   'graph.relation.author': never
-  'graph.relation.hierarchy': never
   'graph.relation.mention': never
   'graph.relation.project': never
-  'graph.relation.response': never
   'graph.relation.source': never
   'graph.relations': never
   'graph.reset': never
@@ -1092,6 +1093,10 @@ export interface MessageParams {
   'graph.sparseSummary': { edges: string | number; nodes: string | number }
   'graph.title': never
   'graph.unavailable': never
+  'graph.verdict.holds': never
+  'graph.verdict.opposes': never
+  'graph.verdict.qualifies': never
+  'graph.verdict.supports': never
   'localSave.argument.cycle': never
   'localSave.argument.deleted': never
   'localSave.argument.failed.create': never

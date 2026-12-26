@@ -97,6 +97,27 @@ function finishSearch(): void {
 }
 
 const graphUnavailable = ref(false)
+
+// The lines and arrowheads that cytoscapeStyle() in research-graph.js draws.
+const HEADS = {
+  vee: 'M23 1L35 6L23 11L26 6Z',
+  triangle: 'M24 1L35 6L24 11Z',
+  tee: 'M33 0V12',
+  diamond: 'M23 6L29 1L35 6L29 11Z',
+  circle: 'M25 6A4.5 4.5 0 1 1 34 6A4.5 4.5 0 1 1 25 6Z',
+}
+const DASHES = { solid: undefined, dashed: '6 3', dotted: '1.5 3' }
+const legendLines = computed<{ key: string; label: string; head: keyof typeof HEADS; dash?: keyof typeof DASHES }[]>(() => [
+  { key: 'supports', label: t('graph.verdict.supports'), head: 'triangle' },
+  { key: 'opposes', label: t('graph.verdict.opposes'), head: 'tee' },
+  { key: 'qualifies', label: t('graph.verdict.qualifies'), head: 'diamond', dash: 'dashed' },
+  { key: 'holds', label: t('graph.verdict.holds'), head: 'circle' },
+  { key: 'hierarchy', label: t('graph.edge.subconceptOf'), head: 'vee' },
+  { key: 'source', label: t('graph.edge.madeIn'), head: 'triangle', dash: 'dashed' },
+  { key: 'mentions', label: t('graph.relation.mention'), head: 'vee', dash: 'dotted' },
+  { key: 'author', label: t('graph.relation.author'), head: 'triangle', dash: 'dashed' },
+  { key: 'project', label: t('graph.relation.project'), head: 'triangle', dash: 'dashed' },
+])
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('share-2') ?? '')
 
 function legendIcon(name: string): string {
@@ -174,6 +195,11 @@ onBeforeUnmount(() => {
       <PrksButton v-show="!list" icon="maximize" :title="t('graph.fit')" data-prks-role="graph-fit">
         <span class="research-graph__tool-label">{{ t('graph.fit') }}</span>
       </PrksButton>
+      <PrksButton
+        v-show="!list" icon="network" :title="t('graph.hierarchyTitle')" aria-pressed="false" data-prks-role="graph-layout"
+      >
+        <span class="research-graph__tool-label">{{ t('graph.hierarchy') }}</span>
+      </PrksButton>
       <PrksButton v-show="!list" icon="rotate-ccw" data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
     </div>
     <div
@@ -236,12 +262,13 @@ onBeforeUnmount(() => {
       <div class="research-graph__legend-group">
         <span class="research-graph__filter-group">{{ t('graph.relations') }}</span>
         <ul>
-          <li><span class="research-graph__line research-graph__line--hierarchy"></span> {{ t('graph.relation.hierarchy') }}</li>
-          <li><span class="research-graph__line research-graph__line--responds"></span> {{ t('graph.relation.response') }}</li>
-          <li><span class="research-graph__line research-graph__line--source"></span> {{ t('graph.relation.source') }}</li>
-          <li><span class="research-graph__line research-graph__line--mentions"></span> {{ t('graph.relation.mention') }}</li>
-          <li><span class="research-graph__line research-graph__line--author"></span> {{ t('graph.relation.author') }}</li>
-          <li><span class="research-graph__line research-graph__line--project"></span> {{ t('graph.relation.project') }}</li>
+          <li v-for="line in legendLines" :key="line.key">
+            <svg class="research-graph__edge" :class="`research-graph__edge--${line.key}`" viewBox="0 0 36 12" aria-hidden="true">
+              <path :d="line.head === 'tee' ? 'M1 6H32' : 'M1 6H25'" :stroke-dasharray="DASHES[line.dash ?? 'solid']" />
+              <path :d="HEADS[line.head]" :class="{ 'research-graph__edge-head': line.head !== 'tee' }" />
+            </svg>
+            {{ line.label }}
+          </li>
         </ul>
       </div>
     </div>
@@ -297,6 +324,18 @@ onBeforeUnmount(() => {
   outline-offset: -2px;
 }
 .research-graph__toolbar { container: graph-toolbar / inline-size; }
+@container graph-toolbar (max-width: 47rem) {
+  .research-graph__toolbar [data-prks-role="graph-find"] { flex-basis: 9rem; }
+  [data-prks-role="graph-fit"]:has(svg) .research-graph__tool-label,
+  [data-prks-role="graph-layout"]:has(svg) .research-graph__tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 /* Wait for Lucide so an unavailable icon leaves a usable text action. */
 @container graph-toolbar (max-width: 36rem) {
   button:has(svg) .research-graph__tool-label {
@@ -328,6 +367,13 @@ onBeforeUnmount(() => {
 /* Both graph views use the same row of controls in a narrow pane. */
 .graph-links__search { flex: 1 1 12rem; min-width: 0; }
 .graph-links__search :deep(input) { width: 100%; min-width: 0; }
+.research-graph__edge { flex: none; width: 36px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; }
+.research-graph__edge-head { fill: currentColor; stroke: none; }
+.research-graph__edge--supports, .research-graph__edge--holds { color: var(--status-completed-border); }
+.research-graph__edge--opposes { color: var(--status-paused-border); }
+.research-graph__edge--qualifies { color: var(--status-progress-border); }
+.research-graph__edge--source { color: var(--accent); }
+.research-graph__edge--project { color: var(--text-primary); }
 .graph-filter-count { color: var(--accent-text); font-weight: var(--weight-semibold); }
 .research-graph__filters-panel { container: graph-filters / inline-size; }
 .research-graph__aux-panel { flex: none; max-height: 44dvh; overflow-y: auto; }

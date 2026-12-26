@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import cytoscapeSource from '../../../../frontend/vendor/cytoscape/cytoscape.min.js?raw'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import researchGraphSource from '../../../../frontend/js/components/research-graph.js?raw'
+import graphLayoutSource from '../../../../frontend/js/research-graph-layout.js?raw'
 import researchLinksSource from '../../../../frontend/js/research-links.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import { nextTick } from 'vue'
@@ -12,8 +13,12 @@ type Drawn = {
   hasClass: (name: string) => boolean
   style: (name: string) => string
   emit: (event: string) => void
+  length: number
+  position: (place?: Place) => Place
+  data: (name: string) => unknown
 }
-type Map = { destroyed: () => boolean; getElementById: (id: string) => Drawn; fit: () => void; layout: (options: object) => { run: () => void } }
+type Place = { x: number; y: number }
+type Map = { destroyed: () => boolean; getElementById: (id: string) => Drawn; fit: () => void }
 type Ctx = RouteSurfaceOwner & { root: HTMLElement; generation: number; beginRoute: (route: object) => number }
 
 const page = window as unknown as {
@@ -40,7 +45,7 @@ const load = vi.fn<(people: boolean, signal?: AbortSignal) => Promise<unknown>>(
 const refreshPanel = vi.fn()
 
 beforeAll(() => {
-  for (const source of [cytoscapeSource, researchLinksSource, ownerResourceSource, tabContextSource, researchGraphSource]) page.eval(source)
+  for (const source of [cytoscapeSource, researchLinksSource, ownerResourceSource, tabContextSource, graphLayoutSource, researchGraphSource]) page.eval(source)
 })
 
 const settled = () => new Promise((resolve) => setTimeout(resolve))
@@ -66,6 +71,8 @@ beforeEach(() => {
   refreshPanel.mockClear()
   const draw = page.cytoscape
   vi.stubGlobal('cytoscape', (options: object) => draw({ ...options, container: undefined, headless: true, styleEnabled: true }))
+  localStorage.clear()
+  vi.stubGlobal('prksBrowserScope', { current: () => ({ key: 'i.l.u' }) })
   vi.stubGlobal('prksGetFocusedTabContext', () => ctx)
   vi.stubGlobal('prksRefreshFocusedRightPanelVisibility', refreshPanel)
 })
@@ -112,14 +119,85 @@ describe('the Filters and Legend panels', () => {
 })
 
 describe('the map', () => {
-  it('fits and lays out again from the toolbar', async () => {
-    const map = await openGraph()
-    const fit = vi.spyOn(map, 'fit')
-    const layout = vi.spyOn(map, 'layout')
-    role('graph-fit').click()
-    expect(fit).toHaveBeenCalledOnce()
+  const places = (map: Map) => snapshot.nodes.map(({ id }) => ({ ...map.getElementById(id).position() }))
+  const drag = (map: Map, id: string, place: Place) => {
+    map.getElementById(id).position(place)
+    map.getElementById(id).emit('dragfree')
+  }
+
+  it('keeps a record where a person puts it, until Reset layout gives the same arrangement again', async () => {
+    let map = await openGraph()
+    const first = places(map)
+    expect(new Set(first.map(({ x, y }) => `${x} ${y}`)).size).toBe(3)
+    drag(map, 'concept:C1', { x: 900, y: -40 })
+
+    map = await reopen()
+    expect(places(map)).toEqual([{ x: 900, y: -40 }, first[1], first[2]])
     role('graph-reset').click()
-    expect(layout).toHaveBeenCalledOnce()
+    expect(places(map)).toEqual(first)
+    expect(places(await reopen())).toEqual(first)
+  })
+
+  it('arranges a hierarchy, with places of its own', async () => {
+    let map = await openGraph()
+    drag(map, 'concept:C1', { x: 900, y: -40 })
+    expect(role('graph-layout').getAttribute('aria-pressed')).toBe('false')
+    role('graph-layout').click()
+    const [child, parent] = places(map)
+    expect([parent.x, parent.y < child.y]).toEqual([child.x, true])
+
+    map = await reopen()
+    expect(role('graph-layout').getAttribute('aria-pressed')).toBe('true')
+    expect(places(map)[0]).toEqual(child)
+    role('graph-layout').click()
+    expect(places(map)[0]).toEqual({ x: 900, y: -40 })
+  })
+
+  it('puts the records without a relationship in one block, which goes with them', async () => {
+    let map = await openGraph()
+    const block = () => map.getElementById('graph-loose')
+    expect(block().data('ids')).toEqual(['work:W1'])
+    expect(block().data('label')).toBe('Without relationships · 1')
+    filter('works').click()
+    expect(block().style('display')).toBe('none')
+    filter('works').click()
+    expect(block().style('display')).toBe('element')
+    map = await reopen('', { ...snapshot, nodes: snapshot.nodes.slice(0, 2) })
+    expect(block().length).toBe(0)
+  })
+
+  it('writes the full name of the chosen record and the meaning of each of its relationships', async () => {
+    const target = { source: 'argument:A1', target: 'position:P1' }
+    const verdicts = ['supports', 'opposes', 'qualifies', 'holds']
+    const map = await openGraph({
+      ...snapshot,
+      nodes: [
+        { id: 'argument:A1', type: 'argument', label: 'The regress argument for basic beliefs' },
+        { id: 'position:P1', type: 'position', label: 'Foundationalism' },
+        ...snapshot.nodes,
+      ],
+      edges: [
+        ...verdicts.map((id) => ({ id, type: 'argument_position', ...target, verdict_id: id, verdict_label: `${id}!` })),
+        ...snapshot.edges,
+      ],
+    })
+    const looks = verdicts.map((id) => ['line-style', 'target-arrow-shape'].map((name) => map.getElementById(id).style(name)).join(' '))
+    expect(new Set(looks).size).toBe(4)
+
+    expect(map.getElementById('argument:A1').style('text-wrap')).toBe('ellipsis')
+    map.getElementById('argument:A1').emit('tap')
+    expect(map.getElementById('argument:A1').style('text-wrap')).toBe('wrap')
+    expect([...verdicts, 'e1'].map((id) => map.getElementById(id).style('label'))).toEqual([...verdicts.map((id) => `${id}!`), ''])
+    // Parallel labels stand on lines of their own.
+    expect(new Set(verdicts.map((id) => map.getElementById(id).style('text-margin-y'))).size).toBe(4)
+  })
+
+  it('shows every verdict line in the legend', async () => {
+    await openGraph()
+    const lines = [...role('graph-legend-panel').querySelectorAll('li:has(.research-graph__edge)')]
+    expect(lines.slice(0, 4).map((line) => line.textContent?.trim())).toEqual(['Supports', 'Opposes', 'Qualifies', 'Holds'])
+    const drawings = lines.slice(0, 4).map((line) => [...line.querySelectorAll('path')].map((path) => path.getAttribute('d')).join())
+    expect(new Set(drawings).size).toBe(4)
   })
 
   it('hides the records that a filter turns off', async () => {
@@ -132,11 +210,11 @@ describe('the map', () => {
   })
 
   const shown = (map: Map, id: string) => map.getElementById(id).style('display')
-  async function reopen(focus = '') {
+  async function reopen(focus = '', data: object = snapshot) {
     dismissRouteSurface(ctx)
     ctx.beginRoute({ name: 'concepts', params: {} })
     ctx.beginRoute({ name: 'research-graph', params: {} })
-    return openGraph(snapshot, focus)
+    return openGraph(data, focus)
   }
 
   it('has the filters of the tab again after another page, until they are reset', async () => {

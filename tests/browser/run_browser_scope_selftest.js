@@ -1569,15 +1569,21 @@ async function testRemoval() {
         b.session.setItem('prks-folder-library-filter', 'Jane Doe');
         b.session.setItem('prks.routeStates.v1', '{}');
         const saved = { prksEditorRecovery: global.prksEditorRecovery, prksWorkspaceStoredNames: global.prksWorkspaceStoredNames,
-            prksNavigationStoredNames: global.prksNavigationStoredNames, prksLibraryFilterStoredNames: global.prksLibraryFilterStoredNames };
+            prksNavigationStoredNames: global.prksNavigationStoredNames, prksLibraryFilterStoredNames: global.prksLibraryFilterStoredNames,
+            prksResearchGraphStoredNames: global.prksResearchGraphStoredNames };
         global.prksEditorRecovery = { storedNames: recoveryNames };
         global.prksWorkspaceStoredNames = owners.workspaces.names;
         global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
         global.prksLibraryFilterStoredNames = () => ({ keys: ['prks-folder-library-filter'] });
+        require('../../frontend/js/research-graph-layout.js');
+        b.local.setItem('prks.researchGraph.layout.v1:' + KEY_A, '{}');
+        b.local.setItem('prks.researchGraph.layout.v1:' + KEY_B, '{}');
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: undefined }));
         record('the default owners include the tab\'s filters and visited routes',
             result.removed === true && b.session.getItem('prks-folder-library-filter') === null && b.session.getItem('prks.routeStates.v1') === null,
             JSON.stringify(result));
+        record('the default owners include the account\'s graph layout, not another account\'s',
+            b.local.getItem('prks.researchGraph.layout.v1:' + KEY_A) === null && b.local.getItem('prks.researchGraph.layout.v1:' + KEY_B) === '{}');
         global.prksWorkspaceSavedNames = (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] });
         const ended = await browser();
         const kept = await scopeApi.prksRemoveScopeStores(KEY_A, env(ended, { owners: undefined, keepDurable: true }));

@@ -1,0 +1,121 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import source from '../../../../frontend/js/research-graph-layout.js?raw'
+
+type Place = { x: number; y: number }
+type Node = { id: string; type: string; label: string }
+type Edge = { type: string; source: string; target: string }
+interface Layout {
+  arrange: (nodes: Node[], edges: Edge[], mode: string, force: (ids: string[], start: Map<string, Place>) => Map<string, Place>) =>
+    { places: Map<string, Place>; loose: { ids: string[]; x: number; y: number; width: number; height: number } | null }
+  mode: () => string
+  setMode: (mode: string) => void
+  moved: (mode: string) => Map<string, Place>
+  move: (mode: string, id: string, place: Place) => void
+  forgetMoved: (mode: string) => void
+}
+const page = window as unknown as { eval: (code: string) => void; prksResearchGraphLayout: Layout }
+page.eval(source)
+const layout = page.prksResearchGraphLayout
+
+const nodes = (...ids: string[]) => ids.map((id) => ({ id, type: 'concept', label: id }))
+const under = (source: string, target: string) => ({ type: 'concept_parent', source, target })
+const start = (_ids: string[], places: Map<string, Place>) => places
+const tree = (list: Node[], edges: Edge[]) => layout.arrange(list, edges, 'hierarchy', start)
+const row = (places: Map<string, Place>, ...ids: string[]) => ids.map((id) => places.get(id)!.y)
+
+describe('the hierarchy', () => {
+  it('puts each record below everything it belongs to', () => {
+    const { places } = tree(nodes('root', 'a', 'b', 'leaf'), [under('a', 'root'), under('b', 'a'), under('leaf', 'root'), under('leaf', 'b')])
+    const [root, a, b, leaf] = row(places, 'root', 'a', 'b', 'leaf')
+    expect(root < a && a < b && b < leaf).toBe(true)
+  })
+
+  it('puts a source below the Argument that cites it, and a reply below the Argument it answers', () => {
+    const { places } = tree(nodes('position', 'argument', 'reply', 'work'), [
+      { type: 'argument_position', source: 'argument', target: 'position' },
+      { type: 'argument_argument', source: 'reply', target: 'argument' },
+      { type: 'argument_source', source: 'reply', target: 'work' },
+      { type: 'mentions_argument', source: 'work', target: 'argument' },
+    ])
+    expect(row(places, 'position', 'argument', 'reply', 'work')).toEqual([0, 130, 260, 390])
+  })
+
+  it('takes Arguments that answer each other', () => {
+    const { places } = tree(nodes('a', 'b'), [
+      { type: 'argument_argument', source: 'a', target: 'b' }, { type: 'argument_argument', source: 'b', target: 'a' },
+    ])
+    expect(new Set(row(places, 'a', 'b')).size).toBe(2)
+  })
+
+  it('keeps the records of one row apart', () => {
+    const list = nodes('root', 'a', 'b', 'c', 'd', 'e')
+    const { places } = tree(list, list.slice(1).map(({ id }) => under(id, 'root')))
+    const xs = ['a', 'b', 'c', 'd', 'e'].map((id) => places.get(id)!.x).sort((a, b) => a - b)
+    expect(xs.slice(1).every((x, i) => x - xs[i] >= 150)).toBe(true)
+    expect(places.get('root')!.x).toBeCloseTo(xs[2])
+  })
+})
+
+describe.each(['network', 'hierarchy'])('the %s arrangement', (mode) => {
+  const list = nodes('a', 'b', 'c', 'd', 'x', 'y')
+  const edges = [under('a', 'b'), under('c', 'd')]
+
+  it('depends on the data, not on its order', () => {
+    const places = (input: Node[], links: Edge[]) => [...layout.arrange(input, links, mode, start).places].sort()
+    expect(places([...list].reverse(), [...edges].reverse())).toEqual(places(list, edges))
+  })
+
+  it('keeps the unconnected parts and the block of loose records apart', () => {
+    const { places, loose } = layout.arrange(list, edges, mode, start)
+    expect(new Set([...places.values()].map(({ x, y }) => `${x} ${y}`)).size).toBe(6)
+    expect(loose!.ids).toEqual(['x', 'y'])
+    const inside = ({ x, y }: Place) => Math.abs(x - loose!.x) <= loose!.width / 2 && Math.abs(y - loose!.y) <= loose!.height / 2
+    expect(list.filter(({ id }) => inside(places.get(id)!)).map(({ id }) => id)).toEqual(['x', 'y'])
+  })
+})
+
+it('has no block when every record has a relationship, and only the block when none has', () => {
+  expect(tree(nodes('a', 'b'), [under('a', 'b')]).loose).toBeNull()
+  expect(tree(nodes('a', 'b'), []).loose!.ids).toEqual(['a', 'b'])
+  expect(tree([], [])).toEqual({ places: new Map(), loose: null })
+})
+
+describe('what a person moved', () => {
+  let key: string | null
+  beforeEach(() => {
+    localStorage.clear()
+    key = 'one'
+    vi.stubGlobal('prksBrowserScope', { current: () => (key ? { key } : null) })
+  })
+
+  it('stays with the account and the layout', () => {
+    layout.move('network', 'a', { x: 1.4, y: 2 })
+    layout.setMode('hierarchy')
+    expect([layout.mode(), layout.moved('network').get('a'), layout.moved('hierarchy').size]).toEqual(['hierarchy', { x: 1, y: 2 }, 0])
+    key = 'two'
+    expect([layout.mode(), layout.moved('network').size]).toEqual(['network', 0])
+    key = 'one'
+    layout.forgetMoved('network')
+    expect([layout.mode(), layout.moved('network').size]).toEqual(['hierarchy', 0])
+  })
+
+  it('is not kept without an account', () => {
+    key = null
+    layout.move('network', 'a', { x: 1, y: 2 })
+    expect([localStorage.length, layout.moved('network').size]).toEqual([0, 0])
+  })
+
+  it.each(['no JSON', '[]', '{"mode":"other","moved":{"network":{"a":[1],"b":["x",2],"c":[3,4]}}}'])('ignores damage in %s', (text) => {
+    localStorage.setItem('prks.researchGraph.layout.v1:one', text)
+    expect(layout.mode()).toBe('network')
+    expect([...layout.moved('network').keys()].filter((id) => id !== 'c')).toEqual([])
+  })
+
+  it('survives a browser that denies storage', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied') })
+    expect(() => layout.move('network', 'a', { x: 1, y: 2 })).not.toThrow()
+    expect(layout.mode()).toBe('network')
+    vi.restoreAllMocks()
+  })
+})
