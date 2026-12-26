@@ -158,6 +158,20 @@ describe('the map', () => {
     expect([filter('works').checked, shown(map, 'work:W1')]).toEqual([true, 'element'])
   })
 
+  it('resets the other filters when the map without people cannot be read', async () => {
+    await openGraph()
+    filter('people').click()
+    await settled()
+    const map = page.prksGetResearchGraphDebug('main')!.cy
+    filter('concepts').click()
+    expect(shown(map, 'concept:C1')).toBe('none')
+    await nextTick()
+    load.mockRejectedValueOnce(new Error('offline'))
+    role('graph-filters-reset').click()
+    await settled()
+    expect([filter('people').checked, filter('concepts').checked, shown(map, 'concept:C1')]).toEqual([true, true, 'element'])
+  })
+
   it('shows a focused record of a kind that is filtered out', async () => {
     await openGraph()
     filter('works').click()

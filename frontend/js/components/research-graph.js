@@ -1518,8 +1518,8 @@
             tabFilters.delete(ctx);
             filters = Object.assign({}, routeFilters, { people: filters.people });
             syncFilterInputs();
+            showFilteredGraph();
             if (filters.people !== routeFilters.people) void reloadGraph(routeFilters.people);
-            else showFilteredGraph();
         }
 
         function graphStageMarkup() {
