@@ -10,6 +10,7 @@ import re
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import yaml
@@ -330,7 +331,7 @@ class PushSetTests(unittest.TestCase):
     def test_a_manual_run_can_ask_for_the_push_set_of_a_stacked_pull_request(self):
         steps = {step.get("id"): step for step in self.jobs["e2e-plan"]["steps"]}
         env = steps["plan"]["env"]
-        manual = {"event": "workflow_dispatch", "action": ""}
+        manual: dict[str, Any] = {"event": "workflow_dispatch", "action": ""}
         self.assertEqual(evaluate(env["PRKS_E2E_CI_PUSH_SET"], **manual, dispatched_push_set=True), "1")
         # The planner refuses a manual width for a plan that is not a forced full one.
         width = env["PRKS_E2E_CI_MANUAL_SHARDS"]
