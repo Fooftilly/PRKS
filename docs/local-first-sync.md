@@ -1299,7 +1299,9 @@ to pending, then retries the same ID. The lock is held for a whole send, so
 such a row belongs to a tab that is gone. Startup also clears `acknowledged`
 residue a crash left behind rather than resending it. Without Web Locks (LAN) every tab sends, so a
 claim carries its runtime as owner and a two-minute lease. A sender waits for its
-request and its response body, however slow, and sends nothing more meanwhile.
+request, however slow, and sends nothing more meanwhile. Once the headers are
+there the server has answered, so the body gets 20 seconds: after that the row
+returns to pending and the ledger answers the same `op_id` again.
 A Web Lock leader holds the lock for that wait. A request still live when the
 lease lapses is the one case where two requests for one operation can be in
 flight; server idempotency applies it once. Another tab recovers a `syncing` row only after its lease
@@ -1311,10 +1313,13 @@ either would move a never-sent operation's attempt count off zero, and a
 possibly-sent operation can no longer be coalesced or canceled locally. So the
 queue stays shut until the first real reachability result arrives. Transient
 failures use bounded exponential backoff with jitter; components own no retry
-loops. An attempt stamped ahead of the clock (the clock was set back) is due at
-once. Transport faults, malformed bodies and unexpected 2xx payloads all
-return the row to retryable pending under its original ID; only recognized
-protocol errors are terminal.
+loops. While one row waits for its retry, a later independent edit of another
+Work or Person (`independent` in the runtime's registry) may go first; every
+other pair keeps the queue's order. A wake during a drain runs the drain again.
+An attempt stamped ahead of the clock (the clock was set back) is due at once.
+Transport faults, malformed bodies and unexpected 2xx payloads all return the row
+to retryable pending under its original ID; only recognized protocol errors are
+terminal.
 
 On ACK, the coordinator first reconciles existing Work and tag-options cache
 snapshots, fencing older in-flight reads with coherence generations. Only after

@@ -192,6 +192,8 @@ type PrksMergedIds = Readonly<Record<string, string>>
 interface PrksSyncRuntimeDeps {
   readonly store: PrksSyncStore
   readonly handlers?: Readonly<Record<string, PrksSyncHandler>>
+  /** Operations that may pass an earlier one of another entity while it waits for a retry. */
+  readonly independent?: ReadonlySet<string>
   online(): boolean
   request(url: string, init: RequestInit): Promise<PrksSyncResponse>
   readonly session?: PrksSyncSession | null

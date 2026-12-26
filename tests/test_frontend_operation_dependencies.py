@@ -48,6 +48,14 @@ class OperationDependencyTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn('sync claim lease checks passed', proc.stdout)
 
+    def test_turn_selftests(self):
+        # #510 #512 #559 #1089: which queued change goes next, and what a stalled answer costs.
+        proc = subprocess.run(
+            ['node', str(ROOT / 'tests' / 'browser' / 'run_sync_turns_selftest.js')],
+            cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('ok aFailingEditDoesNotTakeEveryTurn', proc.stdout)
+
     def test_the_server_and_client_agree_on_the_refusal_code(self):
         # The envelope refuses malformed dependencies; the ledger in
         # protocol.py refuses unsatisfied ones (UNSATISFIED_DEPENDENCY).

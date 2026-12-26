@@ -116,6 +116,22 @@
         if (a.length !== b.length) return a.length > b.length;
         return a > b;
     }
+    // The coordinator hands the answer over at its headers and does not pass
+    // the request's signal on, so the body has a deadline of its own.
+    const BODY_DEADLINE_MS = 20000;
+    /** The parsed body, or null when it is not JSON. Rejects when it stalls.
+     * @param {PrksSyncResponse} response
+     * @returns {Promise<unknown>} */
+    async function readBody(response) {
+        /** @type {ReturnType<typeof setTimeout> | undefined} */
+        let timer;
+        const stalled = new Promise((_resolve, reject) => {
+            timer = setTimeout(() => reject(new Error('answer_stalled')), BODY_DEADLINE_MS);
+        });
+        try {
+            return await Promise.race([response.json().catch(() => null), stalled]);
+        } finally { clearTimeout(timer); }
+    }
     const SETTLE_POLL_MS = 100;
     // A browser runs a timer with a longer delay at once.
     const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -138,7 +154,9 @@
         const PERMANENT = ['changed', 'logged_out', 'unbound'];
         /** @type {string | null} */
         let held = null;
-        let running = false, recovered = false;
+        let running = false, wakeAgain = false, recovered = false;
+        // Transport failures since the server last answered.
+        let failures = 0;
         /** @type {number | undefined} */
         let timer;
         /** @type {number | undefined} */
@@ -259,13 +277,8 @@
                 else freed = true;
             }
             clearTimeout(leaseTimer);
-            if (next !== Infinity) leaseTimer = setTimeout(leaseDue, Math.min(next - now() + Math.random() * 500, MAX_TIMER_MS));
+            if (next !== Infinity) leaseTimer = setTimeout(wake, Math.min(next - now() + Math.random() * 500, MAX_TIMER_MS));
             return freed;
-        }
-        // wake() drops a call while a drain runs, so a lease that lapses mid-send retries.
-        function leaseDue() {
-            if (running) { leaseTimer = setTimeout(leaseDue, 250); return; }
-            void wake();
         }
         /* The server's `sync_operations` ledger is the durable idempotency
          * history; the browser keeps no record of completed operations. A
@@ -419,6 +432,44 @@
                 }
             }
         }
+        /** @param {number} failed */
+        function backoffMs(failed) {
+            return Math.min(60000, 1000 * 2 ** Math.min(failed, 6));
+        }
+        /** How long `op` still waits after its last attempt.
+         * @param {PrksSyncOperation} op */
+        function retryWaitMs(op) {
+            if (!op.attempt_count) return 0;
+            const elapsed = now() - Date.parse(op.last_attempt_at || '1970-01-01');
+            // A stamp ahead of the clock measures nothing (the clock was
+            // set back). The row is due; its claim stamps it afresh.
+            return elapsed >= 0 ? Math.max(0, backoffMs(op.attempt_count) - elapsed) : 0;
+        }
+        /* An operation passes an earlier one that waits for its retry only
+         * when both are independent edits of different entities. Any other
+         * pair keeps the queue's order: one may free the name, empty the
+         * folder or drop the mention that the other needs. Of those that may
+         * go now, the least attempted goes first, so one that always fails
+         * cannot take every turn. */
+        /** @param {readonly PrksSyncOperation[]} ready in queue order */
+        function chooseNext(ready) {
+            /** @type {PrksSyncOperation | null} */
+            let next = null;
+            let waitMs = Infinity;
+            /** @type {Set<string>} */
+            const passed = new Set();
+            for (const op of ready) {
+                const free = !!deps.independent && deps.independent.has(op.operation);
+                if (!free && passed.size) break;
+                if (passed.has(op.entity_id)) continue;
+                passed.add(op.entity_id);
+                const wait = retryWaitMs(op);
+                if (wait > 0) waitMs = Math.min(waitMs, wait);
+                else if (!next || (op.attempt_count || 0) < (next.attempt_count || 0)) next = op;
+                if (!free || (next && !next.attempt_count)) break;
+            }
+            return { next, waitMs };
+        }
         async function drain() {
             if (permanentlyHeld()) return;
             if (deps.session) {
@@ -436,13 +487,11 @@
                 const pending = all.filter(op => op.status === 'pending');
                 if (!pending.length) break;
                 const byId = new Map(all.map(op => [op.op_id, op]));
-                const candidate = pending.find(op => dependenciesReady(op, byId));
-                if (!candidate) break;
-                const backoff = Math.min(60000, 1000 * 2 ** Math.min(candidate.attempt_count, 6));
-                const elapsed = now() - Date.parse(candidate.last_attempt_at || '1970-01-01');
-                // A stamp ahead of the clock measures nothing (the clock was
-                // set back). The row is due; its claim stamps it afresh.
-                if (candidate.attempt_count && elapsed >= 0 && elapsed < backoff) { schedule(backoff - elapsed + Math.random() * 500); break; }
+                const { next: candidate, waitMs } = chooseNext(pending.filter(op => dependenciesReady(op, byId)));
+                if (!candidate) {
+                    if (waitMs !== Infinity) schedule(waitMs + Math.random() * 500);
+                    break;
+                }
                 // Checked before the claim, so a held row's attempt count
                 // stays where it was.
                 if (!await sessionAllowsSend()) break;
@@ -500,7 +549,7 @@
                         });
                     } finally { clearTimeout(timeout); }
                     if (response.status >= 500) throw new Error('server_unavailable');
-                    const parsed = await response.json().catch(() => null);
+                    const parsed = await readBody(response);
                     const data = isAnswer(parsed) ? parsed : null;
                     const heldBy = admissionHold(response, data);
                     if (heldBy) {
@@ -517,6 +566,7 @@
                         break;
                     }
                     if (data === null) throw new Error('invalid_response');
+                    failures = 0;
                     const merged = mergedRefusal(response, data);
                     if (merged) {
                         // Another device merged it: what this device cached of
@@ -564,7 +614,8 @@
                 } catch (_) {
                     await store.updateOperationSyncState(op.op_id, { status: 'pending', last_error: 'Sync failed; retry scheduled.' }, op);
                     emit();
-                    schedule(backoff + Math.random() * 500);
+                    schedule(backoffMs(failures) + Math.random() * 500);
+                    failures += 1;
                     break;
                 }
             }
@@ -582,8 +633,17 @@
             return true;
         }
         async function wake() {
-            if (running) return;
+            // A drain that already read the queue would miss what this call is about.
+            if (running) { wakeAgain = true; return; }
             running = true;
+            try {
+                do {
+                    wakeAgain = false;
+                    await lead();
+                } while (wakeAgain);
+            } finally { running = false; }
+        }
+        async function lead() {
             try {
                 // One leader across browser tabs; recovery cannot reset a live
                 // sender's syncing row. The IDB claim also arbitrates UI races.
@@ -594,7 +654,6 @@
                 }
                 else await drain();
             } catch (_) { schedule(5000); }
-            finally { running = false; }
         }
         /** Resolves once no operation this page can send is waiting or in
          * flight, or after `timeoutMs`: a read taken after it sees the
@@ -714,6 +773,13 @@
             ? root.prksOfflineReconcileMergedWork(result, op) : true,
         reconcilePersonMerged: (result, op) => typeof root.prksOfflineReconcileMergedPerson === 'function'
             ? root.prksOfflineReconcileMergedPerson(result, op) : true,
+        // Edits of one Work or Person that mean the same whatever another one's
+        // edit does. A playlist append and every create, move and delete is
+        // left out: those keep their place in the queue.
+        independent: new Set(['MARK_WORK_OPENED', 'SET_WORK_METADATA_FIELD', 'SET_WORK_SOURCE',
+            'SET_WORK_RESEARCH_NOTE', 'SET_WORK_PRIVATE_NOTE', 'ADD_WORK_TAG', 'REMOVE_WORK_TAG', 'SET_WORK_FOLDER',
+            'ADD_WORK_PERSON_ROLE', 'REMOVE_WORK_PERSON_ROLE', 'SET_WORK_PERSON_ROLE_CREDIT',
+            'CREATE_PDF_ANNOTATION', 'SET_PDF_ANNOTATION', 'DELETE_PDF_ANNOTATION', 'SET_PERSON_METADATA_FIELD']),
         // The registry, in one readable place. Families share a handler
         // when they share meaning, not when they share a code path.
         handlers: {
