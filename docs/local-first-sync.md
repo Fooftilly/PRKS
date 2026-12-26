@@ -3296,6 +3296,12 @@ annotation base on this device, and a writable durable store. Connectivity
 alone must not disable editing when those hold, and must not enable it when
 they do not. Pending `DELETE_WORK` refuses new annotation edits.
 
+An acknowledged set is a write base only after the viewer shows it together
+with the pending edits. This holds for a set from the server and for the cached
+set, which the reader uses when it is offline or the server read fails. While
+the viewer refuses the set, or the durable queue cannot be read, the PDF stays
+readable and its markup is read-only. The next catch-up tries again.
+
 PDF bytes are never placed in a durable operation. Semantic ACK must not wait
 on a multi-MB PDF upload. Per-Work
 `canonical_annotation_set_revision` vs `materialized_pdf_annotation_revision`
