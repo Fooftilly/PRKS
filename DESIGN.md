@@ -1029,6 +1029,8 @@ An empty state contains at most: optional icon, short heading, short explanation
 
 One visual family: modal, confirm, destructive confirm, alert.
 
+An alert that arrives while another confirmation, prompt or alert is open waits until that one closes, so typed text is never lost. Alerts that wait show one after another.
+
 They share scrim, panel, header, body, actions, focus behavior, and spacing.
 
 Do not maintain visually separate systems for normal modal, confirmation, unsaved confirmation, or feature-specific modal unless behavior truly differs.
