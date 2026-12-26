@@ -125,7 +125,7 @@ KiB/s; another arriving fragment cannot renew that deadline. A body that is
 not a JSON object answers
 `400 {"error": "JSON object body required", "code": "invalid_request"}`;
 text that is not JSON (including `NaN`, `Infinity`, numbers past the float
-range and lone surrogates) answers `400 {"error": "invalid_json", "code":
+range, NUL and lone surrogates) answers `400 {"error": "invalid_json", "code":
 "invalid_request"}`; a missing or other media type is 415 and a body past the
 limit 413, as before. A body sent with `Transfer-Encoding` is
 `411 {"error": "length_required"}`: PRKS does not read chunked JSON. A body
