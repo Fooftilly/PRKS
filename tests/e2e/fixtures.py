@@ -758,4 +758,4 @@ def seed_long_lists_library(storage_root: str) -> dict:
         concept_commands.create(db.database, ctx, "Concept " + name)
         position_commands.create(db.database, ctx, "Position " + name)
         argument_commands.create(db.database, ctx, name="Argument " + name, kind="argument")
-    return {"folder": folder, "group": group, "playlist": playlist}
+    return {"folder": folder, "group": group, "playlist": playlist, "work_without_file": work, "video": video}

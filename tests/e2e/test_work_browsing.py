@@ -439,8 +439,21 @@ class LongPageScrollTests(unittest.TestCase):
             view = page.viewport_size
             assert box is not None and view is not None
             # Right of the Folder tree, which is a list of its own.
-            page.mouse.move(box["x"] + box["width"] * 0.7, view["height"] * 0.6)
-            in_view = """name => {
+            pointer = [box["x"] + box["width"] * 0.7, view["height"] * 0.6]
+            page.mouse.move(*pointer)
+            # A list inside a page scrolls first, and the page after it.
+            next_box = """([x, y]) => {
+                let box = document.elementFromPoint(x, y);
+                while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY) &&
+                    box.scrollTop + box.clientHeight < box.scrollHeight - 1)) box = box.parentElement;
+                return box;
+            }"""
+            while scroller := page.evaluate_handle(next_box, pointer).as_element():
+                page.mouse.wheel(0, 100000)
+                page.wait_for_function(
+                    "box => box.scrollTop + box.clientHeight >= box.scrollHeight - 1", arg=scroller, timeout=5000
+                )
+            in_view = page.evaluate("""name => {
                 const pane = document.querySelector('.prks-tile--main .prks-tile__body');
                 const shell = document.querySelector('#main-content').getBoundingClientRect();
                 const end = Math.min(pane.getBoundingClientRect().bottom, shell.bottom);
@@ -448,14 +461,17 @@ class LongPageScrollTests(unittest.TestCase):
                     !row.childElementCount && row.textContent.includes(name) && row.getBoundingClientRect().height);
                 const last = rows.at(-1).getBoundingClientRect();
                 return last.top >= shell.top && last.top < end;
-            }"""
-            # A list inside a page scrolls first, and the page after it.
-            for _ in range(3):
-                page.mouse.wheel(0, 100000)
-                page.wait_for_timeout(150)
-                if page.evaluate(in_view, name):
-                    return
-            self.fail(f"The last {name.strip()} stays out of view")
+            }""", name)
+            self.assertTrue(in_view, f"The last {name.strip()} stays out of view")
+
+        def least_margin():
+            return page.evaluate("""() => Math.min(...['main', 'secondary'].map((pane) => {
+                const body = document.querySelector(`.prks-tile--${pane} .prks-tile__body`);
+                const left = body.getBoundingClientRect().left;
+                const text = [...body.querySelectorAll('h2, h3, a, button')]
+                    .map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
+                return Math.min(...text.map((box) => box.left - left));
+            }))""")
 
         for width, height in ((1440, 900), (390, 844)):
             page.set_viewport_size({"width": width, "height": height})
@@ -471,16 +487,13 @@ class LongPageScrollTests(unittest.TestCase):
         for route, name in pages.items():
             with self.subTest(route=route.split("/")[1], split=True):
                 scroll_to_the_end(route, name)
-                if route.startswith("#/folders/"):
-                    continue
-                margins = page.evaluate("""() => ['main', 'secondary'].map((pane) => {
-                    const body = document.querySelector(`.prks-tile--${pane} .prks-tile__body`);
-                    const left = body.getBoundingClientRect().left;
-                    const text = [...body.querySelectorAll('h2, h3, a, button')]
-                        .map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
-                    return Math.min(...text.map((box) => box.left - left));
-                })""")
-                self.assertGreaterEqual(min(margins), 12)
+                if not route.startswith("#/folders/"):
+                    self.assertGreaterEqual(least_margin(), 12)
+        for work in ("work_without_file", "video"):
+            with self.subTest(work=work):
+                page.evaluate("id => prksNavigate('#/works/' + id)", ids[work])
+                page.wait_for_selector(".prks-tile--main .work-notes-pane", timeout=15000)
+                self.assertGreaterEqual(least_margin(), 12)
 
 
 class WorkCitationTests(unittest.TestCase):

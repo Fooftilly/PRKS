@@ -1710,7 +1710,7 @@ body.prks-workspace-dragging * {
 
 /* A split takes the page padding off #main-content, so each page brings its own.
  * The PDF, the Graph and the Folder tree reach the pane border on purpose. */
-.prks-workspace-canvas--tiled .prks-tile__body > .prks-tab-root:not(:has(.work-detail, .research-graph, .prks-folder-detail)) {
+.prks-workspace-canvas--tiled .prks-tile__body > .prks-tab-root:not(:has([data-prks-role="pdf-viewer"], .research-graph, .prks-folder-detail)) {
     padding: var(--space-sm) var(--space-md) var(--space-md);
 }
 
