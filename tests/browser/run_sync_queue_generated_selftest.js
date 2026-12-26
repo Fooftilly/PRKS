@@ -2479,14 +2479,14 @@ const REGRESSIONS = {
         { kind: 'drain', fault: 'cache_kind_fails', cache: 'concepts:index', queued: 1, pending: true },
         { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
-    // #1509: only the Graph label write of an identity ACK fails.
+    // #1509: only the Graph drop of an identity ACK fails.
     identity_graph_kind_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
         { kind: 'drain', fault: 'cache_kind_fails', cache: 'research-graph-core', queued: 1, pending: true },
         { kind: 'drain', fault: 'none', queued: 0, clean: true },
     ],
-    // #1509: the detail already shows the name, so only the child detail drop fails.
+    // #1509: the detail already shows the name, so only the detail drops fail.
     identity_neighbour_drop_fails: [
         { kind: 'read' },
         { kind: 'edit', scope: 'concept:identity', choice: 0.4 },
