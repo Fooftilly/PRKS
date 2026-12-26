@@ -892,7 +892,7 @@ function prksRenderResearchNotesLinks(plainText, refs, titleLowerToId) {
  * only appears in the new marker, never in an existing Concept key. */
 function prksFormatConceptMarkup(name) {
     const value = String(name == null ? '' : name);
-    return /(?:\[\[|\]\]|\\|\]$)/.test(value)
+    return /(?:\[\[|\]\]|\\|`|\]$)/.test(value)
         ? '[[concept-encoded:' + encodeURIComponent(value) + ']]'
         : '[[concept:' + value + ']]';
 }
