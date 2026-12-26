@@ -70,7 +70,31 @@ class BodyTypeTests(ServerApiTestCase):
         for group_ids in ("a", [5], [None], {"x": 1}):
             with self.subTest(group_ids=group_ids):
                 self.refused(self.send("PATCH", person, {"group_ids": group_ids}), 400)
+        for position in (True, False, ["a"], {"x": 1}):
+            with self.subTest(position=position):
+                self.refused(self.send("POST", f"{playlist}/items", {"work_id": self.work, "position": position}), 400)
         self.assertEqual(self.stored(), before)
+
+    def test_a_credit_with_an_order_index_that_is_no_integer_is_refused(self) -> None:
+        role = {"person_id": self.person, "role_type": "Author"}
+        self.ok(self.send("POST", "/api/roles", {**role, "work_id": self.work, "credit_name": "A. Example"}))
+        work = f"/api/works/{self.work}"
+        before = self.ok(self.get(work))
+        for order_index in (True, False, 1.5, "1.5", "first", ["a"], {"x": 1}):
+            with self.subTest(order_index=order_index):
+                self.refused(self.send("PATCH", f"{work}/roles",
+                                       {**role, "credit_name": "Changed", "order_index": order_index}), 400)
+        self.assertEqual(self.ok(self.get(work)), before)
+        for order_index in (0, "0", "", None):
+            with self.subTest(order_index=order_index):
+                self.ok(self.send("PATCH", f"{work}/roles",
+                                  {**role, "credit_name": "A. Example", "order_index": order_index}))
+
+    def test_a_position_that_is_not_a_number_still_files_the_work_last(self) -> None:
+        second = str(self.ok(self.send("POST", "/api/works", {"title": "Second"}))["id"])
+        items = f"/api/playlists/{self.playlist}/items"
+        for work_id, position in ((self.work, "end"), (second, 0), (second, None)):
+            self.ok(self.send("POST", items, {"work_id": work_id, "position": position}))
 
     def test_null_still_clears_an_optional_field(self) -> None:
         for path, field in ((f"/api/person-groups/{self.group}", "description"),

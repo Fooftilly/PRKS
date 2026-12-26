@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.api.common import revalidated, text_field
+from backend.api.common import revalidated, text_field, typed_body
 from backend.api_contract.operation import Operation, Param, body, error, ok
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.people import RoleAddRequest, RoleAdded, RoleCreditRequest, RoleDone, WorkPeopleState
@@ -67,6 +67,9 @@ def update_credit(req: Request) -> Response:
     credit_name = data.get("credit_name", "")
     if credit_name is not None and not isinstance(credit_name, str):
         return json_response(req, 400, {"error": "credit_name must be a string"})
+    _, refused = typed_body(req, RoleCreditRequest)
+    if refused is not None:
+        return refused
     try:
         updated = role_commands.update_credit(*req.actor, req.params["work_id"], person_id, role_type,
                                               credit_name or "")

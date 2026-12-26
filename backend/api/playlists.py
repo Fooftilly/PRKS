@@ -132,6 +132,9 @@ def post_item(req: Request) -> Response:
     w_id = raw.strip() if isinstance(raw, str) else ""
     if not w_id:
         return json_response(req, 400, {"error": "work_id is required"})
+    data, refused = typed_body(req, PlaylistItemRequest)
+    if refused is not None:
+        return refused
     try:
         add_item(req, req.params["playlist_id"], w_id, _position(data))
     except ValueError as e:

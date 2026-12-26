@@ -27408,10 +27408,10 @@
           "position": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "number"
               },
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
