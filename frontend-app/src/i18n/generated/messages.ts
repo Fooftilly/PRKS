@@ -65,6 +65,7 @@ export interface MessageParams {
   'arguments.detail.sources': never
   'arguments.detail.sourcesHelp': never
   'arguments.detail.unavailable': never
+  'arguments.dialog.blockersListed': never
   'arguments.dialog.cannotDelete': never
   'arguments.dialog.couldNotCreate.argument': never
   'arguments.dialog.couldNotCreate.stance': never
@@ -80,6 +81,8 @@ export interface MessageParams {
   'arguments.dialog.deleteMessage': never
   'arguments.dialog.deleteTitle.argument': never
   'arguments.dialog.deleteTitle.stance': never
+  'arguments.dialog.hasMentions': { count: number; name: string | number }
+  'arguments.dialog.hasResponses': { count: number; name: string | number }
   'arguments.dialog.newResponse': never
   'arguments.dialog.pickSource': never
   'arguments.dialog.pickTarget': never
@@ -122,6 +125,9 @@ export interface MessageParams {
   'arguments.verdict.opposes': never
   'arguments.verdict.qualifies': never
   'arguments.verdict.supports': never
+  'arguments.work.none': never
+  'arguments.work.target': { name: string | number; verdict: string | number }
+  'arguments.work.title': never
   'bulk.addTags': never
   'bulk.apply': never
   'bulk.cite.bibFile': never
@@ -1057,6 +1063,7 @@ export interface MessageParams {
   'graph.inspector.arguments': never
   'graph.inspector.authoredWorks': never
   'graph.inspector.authors': never
+  'graph.inspector.citingArguments': never
   'graph.inspector.clearSelection': never
   'graph.inspector.linkedRecords': never
   'graph.inspector.links': never

@@ -11940,6 +11940,8 @@ class TabContextHostRootTests(_BrowserE2E):
                 page.evaluate("() => document.getElementById('panel-content').dataset.prksOwnerTabId"),
                 work_b_tab_id,
             )
+            # The citing Arguments are read after the panel is shown.
+            page.locator("#panel-content [data-prks-work-arguments]").locator("p, a").first.wait_for(state="attached")
             before = page.evaluate(
                 """(id) => {
                     const ctx = window.prksGetTabContext(id);
@@ -13760,6 +13762,7 @@ class WorkspaceTilingTests(_BrowserE2E):
                 }""",
                 timeout=15000,
             )
+            page.locator("#panel-content [data-prks-work-arguments]").locator("p, a").first.wait_for(state="attached")
             before = page.evaluate(
                 """() => ({
                     owner: document.getElementById('panel-content').dataset.prksOwnerTabId,

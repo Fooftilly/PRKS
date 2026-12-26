@@ -1724,11 +1724,38 @@ async function prksNameArgumentRows(rows, ops) {
 async function prksNameArgumentSources(sources) {
     if (!Array.isArray(sources) || sources.every(row => !row || row.work_title)) return sources;
     let works = [];
-    try { works = await fetchWorks({ errorOwner: {} }) || []; } catch (_e) { works = []; }
+    try {
+        await prksHydratePendingWorkMetadata();
+        works = prksEffectiveBrowseRows(
+            prksResolveOfflineWorksBrowse(await prksOfflineWorksBrowseFetch()), 'works-browse') || [];
+    } catch (_e) { works = []; }
     return sources.map(row => {
         const known = row && !row.work_title && works.find(work => work && work.id === row.work_id);
         return known ? Object.assign({}, row, { work_title: known.title }) : row;
     });
+}
+
+/** List rows whose sources and targets all have the names that this device knows. */
+async function prksNameArgumentLinks(rows, ops) {
+    prksSetPendingArgumentNames(ops);
+    prksSetPendingPositionNames(ops);
+    return await Promise.all(rows.map(async row => Object.assign({}, row, {
+        targets: prksApplyPendingPositionNamesToTargets(prksApplyPendingArgumentNamesToTargets(
+            await prksNameArgumentRows(row.targets, ops))),
+        sources: await prksNameArgumentSources(row.sources),
+    })));
+}
+
+/** The Arguments and Stances that cite a Work, with this device's pending changes; null when it has no list. */
+async function prksArgumentsCitingWork(workId) {
+    const ops = await prksDurableOperationsOrNone();
+    const listed = prksResolveOfflineArgumentIndex(await prksOfflineListFetch(
+        PRKS_ARGUMENTS_LIST_KEY, '/api/arguments', undefined,
+        { domain: PRKS_ARGUMENTS_DOMAIN, validate: prksIsArgumentIndexShape }));
+    const citing = (await prksEffectiveArgumentRows(listed || [], ops))
+        .filter(row => (row.sources || []).some(source => source.work_id === workId));
+    if (!listed && !citing.length) return null;
+    return await prksNameArgumentLinks(citing, ops);
 }
 
 /** Full safe detail for an Argument that exists only in CREATE_ARGUMENT. */
@@ -4933,9 +4960,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'arguments': {
                 const kind = route.params.kind || '';
                 const argumentOps = await prksDurableOperationsOrNone();
-                if (typeof prksSetPendingArgumentNames === 'function') {
-                    prksSetPendingArgumentNames(argumentOps);
-                }
                 if (stale()) return;
                 // Always the COMPLETE collection: one cache key holds the whole
                 // list and every ?kind= route derives its subset locally, so a
@@ -4948,8 +4972,9 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 );
                 if (stale()) return;
                 const cachedArguments = prksResolveOfflineArgumentIndex(offlineArguments);
-                const allArguments = await prksEffectiveArgumentRows(
-                    cachedArguments || [], argumentOps);
+                const allArguments = await prksNameArgumentLinks(await prksEffectiveArgumentRows(
+                    cachedArguments || [], argumentOps), argumentOps);
+                if (stale()) return;
                 if (!cachedArguments && !(allArguments && allArguments.length)) {
                     prksPresentVueRoute(ctx, contentDiv, 'arguments', {
                         availability: 'unavailable',

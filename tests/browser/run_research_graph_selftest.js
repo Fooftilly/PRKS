@@ -434,6 +434,20 @@ assertEq(rows, 'find no match', none.length, 0);
     assertEq(rows, 'project node class', el.classes, 'graph-node graph-node--project');
 }
 
+{
+    const cited = g.inspectorModel({
+        nodes: [
+            { id: 'work:W-7', type: 'work', label: 'Cited' },
+            { id: 'argument:A-7', type: 'argument', label: 'Uses it' },
+        ],
+        edges: [{ id: 'cites', type: 'argument_source', source: 'argument:A-7', target: 'work:W-7' }],
+    }, 'work:W-7');
+    assert(rows, 'a Work counts the Arguments that cite it',
+        cited.stats.some((s) => s.label === 'Research connections' && s.value === 1));
+    assert(rows, 'a Work lists the Arguments that cite it',
+        cited.lists.length === 1 && cited.lists[0].title === 'Cited by' && cited.lists[0].items[0].id === 'argument:A-7');
+}
+
 const insp = g.inspectorModel(fixture, 'concept:C-1');
 assertEq(rows, 'inspector type', insp.typeLabel, 'Concept');
 assertEq(rows, 'inspector label', insp.label, 'Culture Industry');
