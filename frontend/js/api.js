@@ -1336,12 +1336,16 @@ async function deleteConcept(id, label) {
 
 /** The whole parent set, as one structural judgement. */
 async function putConceptParents(id, parentIds) {
+    return prksSaveConceptParents(id, parentIds || []);
+}
+
+async function prksSaveConceptParents(id, parents) {
     const ops = typeof prksDurableOperationsOrNone === 'function'
         ? await prksDurableOperationsOrNone() : [];
     const observed = await prksAcknowledgedConceptParents(id, ops);
     if (!observed) throw prksConceptBaseUnavailable();
     try {
-        await prksSetConceptParentsDurably(id, parentIds || [], observed);
+        await prksSetConceptParentsDurably(id, parents, observed);
     } catch (error) {
         throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.reparent'));
     }
@@ -1354,13 +1358,8 @@ async function putConceptParents(id, parentIds) {
  * is kept.
  */
 async function changeConceptParents(id, change) {
-    const ops = await prksDurableOperationsOrNone();
-    const observed = await prksAcknowledgedConceptParents(id, ops);
-    if (!observed) throw prksConceptBaseUnavailable();
-    const now = prksPendingConceptParents(ops).get(id) || observed.parent_ids;
-    const next = now.filter(parentId => parentId !== change.remove);
-    if (change.add && next.indexOf(change.add) === -1) next.push(change.add);
-    return putConceptParents(id, next);
+    return prksSaveConceptParents(id, now => now.filter(parentId => parentId !== change.remove)
+        .concat(change.add && now.indexOf(change.add) === -1 ? [change.add] : []));
 }
 
 /** The Concepts that `id` can go under besides those it is under now. */

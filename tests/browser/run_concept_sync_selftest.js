@@ -35,6 +35,7 @@ globalThis.window = globalThis;
         "updateConcept",
         "putConceptAliases",
         "putConceptParents",
+        "prksSaveConceptParents",
         "changeConceptParents",
     ]);
 }
@@ -797,6 +798,30 @@ async function aParentChangeKeepsTheOtherParents() {
     assert.deepEqual(await queued(), [], "back to the acknowledged set");
 }
 
+async function parentChangesFromTwoTabsAreBothKept() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "C-" + "F".repeat(31) + "2";
+    const cached = (parent_ids, parentsRevision) =>
+        installCachedConcept(id, { description: "", descriptionRevision: 0, parent_ids, parentsRevision });
+    cached(["C-1"], 5);
+    const read = globalThis.prksOfflineReadEntity;
+    globalThis.prksOfflineReadEntity = async (kind, entityId) => {
+        const state = await read(kind, entityId);
+        await store.setConceptParents(id, ["C-1", "C-2"], parentsBase(["C-1"], 5));
+        return state;
+    };
+    await globalThis.changeConceptParents(id, { add: "C-3" });
+    const queued = async () => (await rowsFor(store, "SET_CONCEPT_PARENTS"))
+        .map(r => [r.payload.parent_ids, r.base_revision]);
+    assert.deepEqual(await queued(), [[["C-1", "C-2", "C-3"], 5]], "the other tab's parent stays");
+
+    cached(["C-1", "C-4"], 6);
+    await globalThis.changeConceptParents(id, { remove: "C-2" });
+    assert.deepEqual(await queued(), [[["C-1", "C-3"], 5]],
+        "on the base it was chosen on, so the server refuses to drop C-4");
+}
+
 /* Same as definition cancel: the deleted E2E called putConceptParents. Store
  * same-set arithmetic is necessary but not sufficient — exercise the real
  * api.js wrapper against a cached acknowledged parent set. */
@@ -1521,6 +1546,7 @@ async function main() {
     await refusedParentsShowNowhere();
     await onlyParentsTheServerCanAcceptAreOffered();
     await aParentChangeKeepsTheOtherParents();
+    await parentChangesFromTwoTabsAreBothKept();
     await aConceptCannotBeItsOwnParent();
     await aPendingHierarchyShowsAtBothEnds();
     await deletingCancelsWhatWasNeverSent();

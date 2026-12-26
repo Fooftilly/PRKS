@@ -5843,46 +5843,61 @@
          * server has heard of it, so this waits for every such creation -- the
          * server cannot put a Concept under a parent it does not have.
          *
+         * `parents` is the set, or a function from the set the Concept has now
+         * (the unsent one before the acknowledged one). It runs in the
+         * transaction, so a change another tab queued meanwhile stays. The
+         * result keeps the base that unsent set was chosen on: the server then
+         * refuses it, rather than drop a parent added there since.
          * `observed` is `{parent_ids, revision}`.
          * @param {unknown} conceptId
-         * @param {readonly unknown[]} parentIds
+         * @param {readonly unknown[] | ((now: readonly string[]) => readonly unknown[])} parents
          * @param {{parent_ids: readonly string[], revision: number}} observed
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function setConceptParents(conceptId, parentIds, observed) {
-            if (!isNonBlankString(conceptId) || !Array.isArray(parentIds) ||
+        function setConceptParents(conceptId, parents, observed) {
+            if (!isNonBlankString(conceptId) || !(Array.isArray(parents) || typeof parents === 'function') ||
                 !isPlainObject(observed) || !Array.isArray(observed.parent_ids) ||
                 !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
                 return Promise.reject(localStoreError('invalid_envelope',
                     'Invalid concept parents.'));
             }
-            if (parentIds.length > CONCEPT_MAX_PARENTS) {
-                return Promise.reject(localStoreError('invalid_envelope',
-                    'That is too many parents.'));
-            }
-            /** @type {string[]} */
-            const desired = [];
-            for (const raw of parentIds) {
-                if (!isNonBlankString(raw)) {
-                    return Promise.reject(localStoreError('invalid_envelope',
-                        'Each parent id must be a string.'));
+            /**
+             * @param {readonly unknown[]} parentIds
+             * @returns {string[]}
+             */
+            const checked = parentIds => {
+                if (parentIds.length > CONCEPT_MAX_PARENTS) {
+                    throw localStoreError('invalid_envelope', 'That is too many parents.');
                 }
-                const pid = raw.trim();
-                if (pid === conceptId) {
-                    return Promise.reject(localStoreError('invalid_envelope',
-                        'A concept cannot be its own parent.'));
+                /** @type {string[]} */
+                const ids = [];
+                for (const raw of parentIds) {
+                    if (!isNonBlankString(raw)) {
+                        throw localStoreError('invalid_envelope', 'Each parent id must be a string.');
+                    }
+                    const pid = raw.trim();
+                    if (pid === conceptId) {
+                        throw localStoreError('invalid_envelope', 'A concept cannot be its own parent.');
+                    }
+                    if (ids.indexOf(pid) === -1) ids.push(pid);
                 }
-                if (desired.indexOf(pid) === -1) desired.push(pid);
-            }
-            /* A SET, so order is not part of the decision -- two devices that
-             * chose the same parents made the same choice. */
-            /** @param {unknown} list */
-            const sameSet = list => Array.isArray(list) && list.length === desired.length &&
-                desired.every(id => list.indexOf(id) !== -1);
+                return ids;
+            };
             return runIntent(
                 async (request, setResult) => {
                     const rows = await request(STORE_OPERATIONS, s => s.getAll());
                     assertConceptIsNotBeingDeleted(rows, conceptId, 'reparented');
+                    const parentRows = rows.filter(r => r.operation === 'SET_CONCEPT_PARENTS' &&
+                        r.entity_type === 'concept' && r.entity_id === conceptId &&
+                        r.status !== STATUS_ACKNOWLEDGED);
+                    const existing = parentRows.find(r => !refusedEdit(r));
+                    const now = existing ? /** @type {string[]} */ (existing.payload.parent_ids || []) : observed.parent_ids;
+                    const desired = checked(typeof parents === 'function' ? parents(now) : parents);
+                    /* A SET, so order is not part of the decision -- two devices that
+                     * chose the same parents made the same choice. */
+                    /** @param {unknown} list */
+                    const sameSet = list => Array.isArray(list) && list.length === desired.length &&
+                        desired.every(id => list.indexOf(id) !== -1);
                     const waitFor = [];
                     const createOp = conceptCreationDependency(rows, conceptId,
                         'it cannot be reparented');
@@ -5895,10 +5910,6 @@
                             waitFor.push(parentOp.op_id);
                         }
                     }
-                    const parentRows = rows.filter(r => r.operation === 'SET_CONCEPT_PARENTS' &&
-                        r.entity_type === 'concept' && r.entity_id === conceptId &&
-                        r.status !== STATUS_ACKNOWLEDGED);
-                    const existing = parentRows.find(r => !refusedEdit(r));
                     if (existing) {
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy',
@@ -5911,13 +5922,17 @@
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                     }
                     await replaceRefusedEdits(request, rows, parentRows.filter(refusedEdit));
-                    if (sameSet(observed.parent_ids)) { setResult(null); return; }
+                    const unsentBase = typeof parents === 'function' && existing && existing.local_context
+                        ? existing.local_context.observed_parent_ids : null;
+                    const base = existing && Array.isArray(unsentBase)
+                        ? { parent_ids: unsentBase, revision: existing.base_revision } : observed;
+                    if (sameSet(base.parent_ids)) { setResult(null); return; }
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'SET_CONCEPT_PARENTS', entity_type: 'concept',
                         entity_id: conceptId, payload: { parent_ids: desired },
-                        base_revision: observed.revision,
+                        base_revision: base.revision,
                         depends_on: waitFor,
-                    }, { observed_parent_ids: observed.parent_ids.map(id => String(id).trim()) }));
+                    }, { observed_parent_ids: base.parent_ids.map(id => String(id).trim()) }));
                 });
         }
 

@@ -699,9 +699,9 @@
         return op;
     }
 
-    async function setConceptParentsDurably(conceptId, parentIds, observed) {
+    async function setConceptParentsDurably(conceptId, parents, observed) {
         const runtime = sync();
-        const op = await runtime.store.setConceptParents(conceptId, parentIds, observed);
+        const op = await runtime.store.setConceptParents(conceptId, parents, observed);
         if (typeof runtime.changed === 'function') runtime.changed();
         return op;
     }
