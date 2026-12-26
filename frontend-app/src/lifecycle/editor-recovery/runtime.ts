@@ -13,9 +13,11 @@ import { mayHoldUnreadable, mergeEmergencyEntries, readEmergencyKeys, releaseDea
 import { createPageIdentity, type IdentityEnv, type PageIdentity, type RuntimeClaim } from './identity'
 import { classifyLineage, isAdoptable, type LineageClass } from './lineage'
 import {
+  emergencyKeyOf,
   entityKeyOf,
   isEarlierLibrary,
   isSupportedRecord,
+  reservationKeyOf,
   type DraftEntityType,
   type DraftKind,
   type DraftOwner,
@@ -241,8 +243,26 @@ export function createEditorRecoveryRuntime(options: EditorRecoveryRuntimeOption
       identity.dispose()
       rawStore.retire()
       retiring = Promise.resolve('closed')
+      forgetOwnKeys()
     })
     return true
+  }
+
+  /**
+   * Deletes this page's emergency copy and reservation. In another process
+   * the generation can show after the copy written at the sign-out broadcast
+   * passed its check, so the removing tab's sweep may have missed it. The
+   * names hold this page's id: a later session's keys stay.
+   */
+  function forgetOwnKeys(): void {
+    if (!rawEmergencyStorage) return
+    for (const key of [emergencyKeyOf(names, identity.pageInstanceId), reservationKeyOf(names, identity.pageInstanceId)]) {
+      try {
+        rawEmergencyStorage.removeItem(key)
+      } catch {
+        /* a denied storage holds no key of this page */
+      }
+    }
   }
 
   /**

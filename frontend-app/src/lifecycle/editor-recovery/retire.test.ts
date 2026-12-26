@@ -391,4 +391,30 @@ describe('another tab removed every store of this account (#1784)', () => {
     expect([...marking.map.keys()].filter((key) => key.startsWith(TEST_NAMES.emergencyPrefix))).toEqual([])
     expect(rt.writers.leaveGuardActive()).toBe(false)
   })
+
+  it('deletes its own emergency copy written before it could read the removal, and leaves a later page\'s', async () => {
+    // Another process's localStorage shows the generation late: the copy written at the sign-out broadcast passes the check.
+    const idb = createFakeIdb()
+    const scheduler = createManualScheduler()
+    const mark = { on: false }
+    const local = memoryStorage()
+    const rt = loadMarked(idb, local, scheduler, mark)
+    await rt.start()
+    const writer = rt.writers.openWriter({ kind: 'work-research-note', entityType: 'work', entityId: 'w1', paneId: 'tab-1', base: UNKNOWN_BASE })
+    idb.failCommits = 1_000_000
+    writer.edit(1, 'Typed before the other tab removed the data')
+    rt.writers.writeEmergencyNow()
+    const own = (prefix: string) => [...local.map.keys()].filter((key) => key.startsWith(prefix))
+    expect(own(TEST_NAMES.emergencyPrefix)).toHaveLength(1)
+    expect(own(TEST_NAMES.reservationPrefix)).toHaveLength(1)
+    const later = emergencyKeyOf(TEST_NAMES, 'later-page')
+    local.setItem(later, 'a later session')
+
+    mark.on = true
+    expect(rt.checkRemoved()).toBe(true)
+    await settle()
+    expect(own(TEST_NAMES.emergencyPrefix)).toEqual([later])
+    expect(own(TEST_NAMES.reservationPrefix)).toEqual([])
+    expect(rt.writers.leaveGuardActive()).toBe(false)
+  })
 })

@@ -1660,7 +1660,10 @@ account's queued intents or recovered drafts to another. Recommendation:
   later session's drafts in the same database stay). A page of a later
   session starts with the higher generation and writes. The
   generation's `storage` event stops those writers and their leave guard
-  at once. A generation the browser refuses to store is reported as kept.
+  at once, and the page deletes its own emergency key and reservation:
+  another tab's localStorage can show the generation only after the
+  emergency copy written at the sign-out broadcast passed its check, so
+  the removing tab's sweep can miss that key. A generation the browser refuses to store is reported as kept.
   It holds a count under the scope key, never content, and stays in the
   browser. Before it, Settings shows the counts of unsent changes
   (queued, and kept for review after a restore) and recovery copies
