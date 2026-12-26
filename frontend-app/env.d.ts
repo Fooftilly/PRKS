@@ -653,6 +653,7 @@ interface PrksClassicGlobals {
     options: { aliasesEdit: import('./src/features/concepts/types').ConceptAliasesEdit },
   ) => Promise<unknown>
   changeConceptParents?: (id: string, change: { add?: string; remove?: string }) => Promise<unknown>
+  fetchConceptMentionCount?: (id: string) => Promise<number | null>
   fetchConceptParentChoices?: (id: string) => Promise<import('./src/features/concepts/types').ConceptParentChoice[]>
   __prksPendingPlaylistAttach?: import('./src/features/create-forms/submit').PlaylistPending | null
   __prksPendingWorkFolderAttach?: import('./src/features/create-forms/folder-effects').PendingAttach | null

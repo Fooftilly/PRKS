@@ -23,6 +23,7 @@ afterEach(() => {
   delete window.prksBeginConceptAliasesEdit
   delete window.putConceptAliases
   delete window.changeConceptParents
+  delete window.fetchConceptMentionCount
   delete window.fetchConceptParentChoices
   delete window.prksOpenResearchPicker
   delete window.prksIsModalConfirmOpen
@@ -89,6 +90,22 @@ describe('browserConceptIntents', () => {
     expect(window.deleteConcept).not.toHaveBeenCalled()
   })
 
+  it('counts the mentions again before it answers, as the page can be old', async () => {
+    const owner = { tabId: 't1', isCurrent: () => true }
+    const confirm = vi.fn(async () => false)
+    window.prksConfirmDestructive = confirm
+    const alert = vi.fn(async () => {})
+    window.prksAlertDialog = alert
+    window.prksNavigate = vi.fn()
+    window.fetchConceptMentionCount = vi.fn(async () => 0)
+    await browserConceptIntents(owner, 1).remove(concept({ mention_count: 2 }))
+    expect([confirm.mock.calls.length, alert.mock.calls.length]).toEqual([1, 0])
+    window.fetchConceptMentionCount = vi.fn(async () => 1)
+    await browserConceptIntents(owner, 1).remove(concept())
+    expect([confirm.mock.calls.length, alert.mock.calls.length]).toEqual([1, 1])
+    expect(window.prksNavigate).toHaveBeenCalledWith('#/concepts/C1', { replace: true, tabId: 't1' })
+  })
+
   it('says what a delete does to the subconcepts', async () => {
     const confirm = vi.fn(async (_opts: { message: string }) => false)
     window.prksConfirmDestructive = confirm as unknown as typeof window.prksConfirmDestructive
@@ -120,11 +137,15 @@ describe('browserConceptIntents', () => {
       expect(window.prksNavigate).toHaveBeenCalledWith('#/concepts/C1', { replace: true, tabId: 't1' })
     })
 
-    it('changes nothing when the picker closes', async () => {
+    it('changes nothing when the picker closes, and gives the focus back', async () => {
       const change = setup()
-      window.prksOpenResearchPicker = opts => opts.onClose?.()
+      const opener = document.body.appendChild(document.createElement('button'))
+      opener.focus()
+      window.prksOpenResearchPicker = opts => { opener.blur(); opts.onClose?.() }
       await browserConceptIntents(owner, 1).addParent(concept())
       expect(change).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(opener)
+      opener.remove()
     })
 
     it("does not open over another pane's dialog", async () => {

@@ -278,12 +278,16 @@ export function browserConceptIntents(
     },
 
     async remove(concept) {
-      if (concept.mention_count > 0) {
+      // The page can be older than the last note that was saved.
+      const mentions = await window.fetchConceptMentionCount?.(concept.id) ?? concept.mention_count
+      if (owner?.isCurrent?.(generation) !== true) return
+      if (mentions > 0) {
         if (anotherDialogOpen()) return
         await window.prksAlertDialog?.({
           title: t('concepts.dialog.cannotDelete'),
-          message: t('concepts.dialog.stillMentioned', { count: concept.mention_count }),
+          message: t('concepts.dialog.stillMentioned', { count: mentions }),
         })
+        if (mentions !== concept.mention_count) refreshDetail(owner, generation, concept.id)
         return
       }
       const confirmFn = window.prksConfirmDestructive
@@ -467,6 +471,7 @@ export function browserConceptIntents(
 
     async addParent(concept) {
       const current = () => ownsDetail(owner, generation, concept.id)
+      const opener = document.activeElement
       const open = window.prksOpenResearchPicker
       if (typeof open !== 'function') return
       let choices: ConceptParentChoice[]
@@ -489,6 +494,7 @@ export function browserConceptIntents(
         onPick: resolve,
         onClose: () => resolve(null),
       }))
+      if (current() && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
       if (parentId) await changeParents(concept, { add: parentId })
     },
 

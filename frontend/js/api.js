@@ -1362,6 +1362,14 @@ async function changeConceptParents(id, change) {
         .concat(change.add && now.indexOf(change.add) === -1 ? [change.add] : []));
 }
 
+/** The Research Notes the server knows that name this Concept, or `null` when it cannot say. */
+async function fetchConceptMentionCount(id) {
+    try {
+        const res = await prksRequest('/api/concepts/' + encodeURIComponent(id));
+        return res.ok ? Number((await res.json()).mention_count) || 0 : null;
+    } catch (_e) { return null; }
+}
+
 /** The Concepts that `id` can go under besides those it is under now. */
 async function fetchConceptParentChoices(id) {
     const [rows, ops] = await Promise.all([fetchConcepts(), prksDurableOperationsOrNone()]);
@@ -1725,6 +1733,7 @@ window.deleteConcept = deleteConcept;
 window.putConceptParents = putConceptParents;
 window.changeConceptParents = changeConceptParents;
 window.fetchConceptParentChoices = fetchConceptParentChoices;
+window.fetchConceptMentionCount = fetchConceptMentionCount;
 window.putConceptAliases = putConceptAliases;
 window.fetchPositions = fetchPositions;
 window.createPosition = createPosition;
