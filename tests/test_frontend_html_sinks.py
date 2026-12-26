@@ -50,7 +50,7 @@ HTML_OPTION_USES: dict[str, tuple[str, ...]] = {
     "frontend/js/components/works.js": (
         "const extra = opts.extraHtml",
         "? '<div class=\"prks-research-picker__actions-start\">' + opts.extraHtml + '</div>'",
-        "messageHtml: prksNotesHelpHtml,",
+        "messageHtml: prksNotesHelpHtml(),",
     ),
     "frontend-app/src/modal/ModalHost.vue": (
         "messageHtml: string",

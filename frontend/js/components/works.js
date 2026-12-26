@@ -935,17 +935,19 @@ function prksPreviewResearchRefs(ctx, work) {
     };
 }
 
-/** Saving a note creates the Concepts it names first: read the Concepts again when the note names one the editor lacks. */
+/** Saving a note creates the Concepts it names first: an open preview is painted again with them. */
 async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
     const known = new Set();
     prksPreviewResearchRefs(ctx, work).concepts.forEach(function (concept) {
         [concept.name].concat(concept.aliases || []).forEach(name => known.add(prksNormalizeConceptKey(name || '')));
     });
     const named = prksParseResearchMarkup(notes.editor.value()).conceptRefs;
-    if (named.every(ref => known.has(prksNormalizeConceptKey(ref.name)))) return;
-    const concepts = await fetchConcepts();
-    if (!concepts.length || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
-    ctx.setResource('conceptHintList', concepts);
+    if (!named.length) return;
+    if (!named.every(ref => known.has(prksNormalizeConceptKey(ref.name)))) {
+        const concepts = await fetchConcepts();
+        if (!concepts.length || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
+        ctx.setResource('conceptHintList', concepts);
+    }
     const wrap = ctx.query('.work-notes-editor-wrap');
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
     if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
@@ -1489,6 +1491,44 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
     return typeof ctx.getResource === 'function' && ctx.getResource('workNotes') === notes;
 }
 
+/** The syntax samples are part of the note format and are not translated. */
+function prksNotesHelpHtml() {
+    const sample = markup => ({ markup: '<code>' + prksEscapeHtmlLite(markup) + '</code>' });
+    return [
+        [prksTHtml('work.notes.help.workLinks'), [
+            prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
+            prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
+        ]],
+        [prksTHtml('work.notes.help.peopleLinks'), [
+            prksTHtml('work.notes.help.openPerson', sample('[[First Last]]')),
+            prksTHtml('work.notes.help.openLastName', sample('[[Last]]')),
+        ]],
+        [prksTHtml('work.notes.help.concepts'), [
+            prksTHtml('work.notes.help.concept', sample('[[concept:Culture Industry]]')),
+            prksTHtml('work.notes.help.conceptType', sample('[[concept:')),
+        ]],
+        [prksTHtml('work.notes.help.arguments'), [
+            prksTHtml('work.notes.help.argument', sample('[[argument:A-123|Label]]')),
+            prksTHtml('work.notes.help.argumentUnknown'),
+        ]],
+        [prksTHtml('work.notes.help.pdf'), [
+            prksTHtml('work.notes.help.annotation', sample('[[pdf:<annotationId>]]')),
+            prksTHtml('work.notes.help.annotationLabel', sample('[[pdf:<annotationId>|Label]]')),
+        ]],
+        [prksTHtml('work.notes.help.autocomplete'), [
+            prksTHtml('work.notes.help.typeName', sample('[[')),
+            prksTHtml('work.notes.help.typeConcept', sample('[[concept:')),
+            prksTHtml('work.notes.help.typeAnnotation', sample('[[pdf:')),
+        ]],
+        [prksTHtml('work.notes.help.preview'), [
+            prksTHtml('work.notes.help.clickRecord'),
+            prksTHtml('work.notes.help.clickAnnotation'),
+        ]],
+    ].map(([title, lines]) =>
+        '<div class="prks-help-section"><div class="prks-help-title">' + title + '</div><ul>' +
+        lines.map(line => '<li>' + line + '</li>').join('') + '</ul></div>').join('');
+}
+
 /**
  * Builds the pane-local EasyMDE session and registers it as the `workNotes`
  * owner resource with `ticket`, captured when the Work paint began. The
@@ -1500,58 +1540,6 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
 function initEasyMDE(ctx, work, ticket) {
     if (!ctx || !work || !ctx.resourceRegistry || !ctx.resourceRegistry.accepts(ticket)) return;
     const titleLowerToId = (ctx && ctx.getResource ? ctx.getResource('wikiTitleMap') : null) || {};
-    const prksNotesHelpHtml = `
-<div class="prks-help-section">
-  <div class="prks-help-title">Work links</div>
-  <ul>
-    <li><code>[[Work Title]]</code> open work</li>
-    <li><code>[[Work Title|Label]]</code> open work with label</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">People links</div>
-  <ul>
-    <li><code>[[First Last]]</code> open person; a file with the same title comes first</li>
-    <li><code>[[Last]]</code> works when one person has that last name</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">Concepts</div>
-  <ul>
-    <li><code>[[concept:Culture Industry]]</code> Concept link (created on save if new)</li>
-    <li>Type <code>[[concept:</code> for name/alias suggestions</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">Arguments / Stances</div>
-  <ul>
-    <li><code>[[argument:A-123|Label]]</code> stable Argument link</li>
-    <li>Unknown Argument IDs stay unresolved; they are not created</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">PDF annotation links</div>
-  <ul>
-    <li><code>[[pdf:&lt;annotationId&gt;]]</code> jump inside PDF viewer</li>
-    <li><code>[[pdf:&lt;annotationId&gt;|Label]]</code> jump with label</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">Autocomplete</div>
-  <ul>
-    <li>Type <code>[[</code> then work and person suggestions</li>
-    <li>Type <code>[[concept:</code> then Concept suggestions</li>
-    <li>Type <code>[[pdf:</code> then annotation suggestions</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">Preview</div>
-  <ul>
-    <li>Click work, person, Concept, or Argument link to open that record</li>
-    <li>Click pdf link to jump to annotation</li>
-  </ul>
-</div>
-`.trim();
     try {
         localStorage.removeItem('smde_work-notes-' + work.id);
     } catch (_e) {
@@ -1614,7 +1602,7 @@ function initEasyMDE(ctx, work, ticket) {
                     if (typeof prksAlertDialog === 'function') {
                         void prksAlertDialog({
                             title: prksI18n.t('work.notes.helpTitle'),
-                            messageHtml: prksNotesHelpHtml,
+                            messageHtml: prksNotesHelpHtml(),
                             okLabel: prksI18n.t('common.action.close'),
                         });
                         return;

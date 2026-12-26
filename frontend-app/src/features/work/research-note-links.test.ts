@@ -7,6 +7,7 @@ const page = window as unknown as {
   eval: (code: string) => void
   prksBuildWikiPersonMap: (persons: object[]) => unknown
   prksBuildWikiAutocompletePersonList: (persons: object[]) => Row[]
+  prksLoadConceptsNamedByNote: (ctx: object, notes: object, work: object, generation: number) => Promise<void>
   prksRenderResearchNotesLinks: (text: string, refs: object, titles: object, persons?: unknown) => string
 }
 
@@ -29,6 +30,19 @@ function link(text: string, titles = {}) {
   host.innerHTML = page.prksRenderResearchNotesLinks(text, {}, titles, page.prksBuildWikiPersonMap(people))
   return host.querySelector<HTMLElement>('.wiki-link-internal, .wiki-link-unresolved')!
 }
+
+it('paints an open preview again when another reader already brought the new Concept', async () => {
+  const read = vi.fn()
+  vi.stubGlobal('fetchConcepts', read)
+  const wrap = document.createElement('div')
+  wrap.innerHTML = '<div class="editor-preview-active">[[concept:Care]]</div>'
+  const work = { id: 'W1', research_refs: { concepts: [{ id: 'C1', name: 'Care' }] } }
+  const ctx = { getEntity: () => work, getResource: () => null, query: () => wrap }
+  const notes = { editor: { value: () => '[[concept:Care]]', options: { previewRender: () => '<a>Care</a>' } } }
+  await page.prksLoadConceptsNamedByNote(ctx, notes, work, 1)
+  expect(wrap.querySelector('a')?.textContent).toBe('Care')
+  expect(read).not.toHaveBeenCalled()
+})
 
 describe('a [[name]] link in Research Notes', () => {
   it.each([
