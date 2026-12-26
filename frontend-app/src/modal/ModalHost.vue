@@ -115,8 +115,19 @@ function confirmFocusTarget(): HTMLElement | null {
   return el instanceof HTMLElement ? el : null
 }
 
+/** Alerts that wait for the open dialog: they need no answer, and it may hold typed text. */
+const waitingAlerts: (() => void)[] = []
+
+function showWaitingAlert(): void {
+  if (!session.value) waitingAlerts.shift()?.()
+}
+
 function confirm(options: ModalConfirmOptions = {}): Promise<boolean> {
   return new Promise((resolve) => {
+    if (options.alertOnly === true && session.value) {
+      waitingAlerts.push(() => void confirm(options).then(resolve))
+      return
+    }
     displace()
     rememberConfirmOpener()
     session.value = {
@@ -173,6 +184,7 @@ function finish(confirmed: boolean): void {
   session.value = null
   promptValue.value = ''
   restoreConfirmFocus(opener, ownerTabId)
+  void nextTick(showWaitingAlert)
   if (mode === 'prompt') {
     if (promptDone) promptDone(confirmed ? textValue : null)
     return
