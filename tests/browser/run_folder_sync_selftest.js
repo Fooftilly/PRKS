@@ -454,6 +454,32 @@ async function aPendingFilingShowsWhereTheFileWillBe() {
     assert.equal(rows[1].folder_title, "Old", "and an untouched file stays put");
 }
 
+async function aRenamedFolderIsNamedOnItsWorks() {
+    const store = newStore();
+    await store.saveFolderFields("F-1", { title: "Research" }, { title: { value: "Drafts", revision: 2 } });
+    await store.setWorkFolder("W-3", "F-1", { folder_id: "F-2", revision: 1 });
+    const ops = await store.listOperations();
+    const works = [
+        { id: "W-1", folder_id: "F-1", folder_title: "Drafts" },
+        { id: "W-2", folder_id: "F-2", folder_title: "Other" },
+        { id: "W-3", folder_id: "F-2", folder_title: "Other" },
+        { id: "W-4", folder_id: null, folder_title: "" },
+    ];
+    const catalogue = globalThis.prksEffectiveFolders(
+        [{ id: "F-1", title: "Drafts" }, { id: "F-2", title: "Other" }], ops);
+    const shown = ["Research", "Other", "Research", ""];
+    assert.deepEqual(globalThis.prksEffectiveWorkFolderRows(works, ops, catalogue).map(w => w.folder_title), shown);
+    globalThis.prksSetPendingWorkFolders(ops, catalogue);
+    assert.deepEqual(globalThis.prksApplyPendingWorkFolders(works).map(w => w.folder_title), shown,
+        "a card painted from the hydrated map names it the same");
+    assert.equal(works[0].folder_title, "Drafts", "the acknowledged record is never written through");
+
+    await store.saveFolderFields("F-1", { title: "Drafts" }, { title: { value: "Drafts", revision: 2 } });
+    globalThis.prksSetPendingWorkFolders((await store.listOperations())
+        .filter(op => op.operation === "SET_FOLDER_FIELD"), catalogue);
+    assert.equal(globalThis.prksApplyPendingWorkFolders(works), works, "a withdrawn rename changes nothing");
+}
+
 /* ---- destruction ---- */
 
 async function aPendingFilingShowsOnTheFolderPage() {
@@ -649,6 +675,7 @@ async function main() {
     await movingIsAFieldEditThatWaitsForALocalParent();
     await aWorksFolderIsAScalarThatCancels();
     await aPendingFilingShowsWhereTheFileWillBe();
+    await aRenamedFolderIsNamedOnItsWorks();
     await aPendingFilingShowsOnTheFolderPage();
     await deletingCancelsWhatWasNeverSent();
     await deletingAFolderCreatedHereFoldsItAway();

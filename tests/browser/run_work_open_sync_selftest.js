@@ -17,6 +17,7 @@ globalThis.prksIsRecentIndexShape = rows => Array.isArray(rows) && rows.every(gl
 
 require('../../frontend/js/work-tag-state.js');
 require('../../frontend/js/work-open-state.js');
+require('../../frontend/js/work-role-state.js');
 require('../../frontend/js/sync-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 const readOrder = require('./lib/read_order.js');
@@ -99,6 +100,10 @@ async function overlay() {
     assert.deepEqual(effective.map(r => r.id), ['W-B', 'W-A']);
     assert.equal(effective[0].last_opened_at, '2026-09-11 13:00:00.000');
     assert.equal(base[1].last_opened_at, '2026-09-11 11:00:00.000', 'the cached list is not rewritten');
+
+    const later = [row('W-A', '2026-09-11 12:00:00.000'), row('W-B', '2026-09-11 13:00:00.250')];
+    assert.deepEqual(globalThis.prksEffectiveRecent(later, await store.listOperations()).map(r => r.last_opened_at),
+        ['2026-09-11 13:00:00.250', '2026-09-11 12:00:00.000'], 'a later open from another device stays');
 
     // A Work the list does not carry needs its own bounded display snapshot.
     await store.recordWorkOpened('W-C', '2026-09-11T14:00:00.000Z',
@@ -379,9 +384,28 @@ async function pageOpen() {
         const large = (await store.listOperations()).find(op => op.entity_id === 'W-2');
         assert(large, 'a snapshot that is too large costs the snapshot, not the event');
 
+        const opened = async (id, roles) => {
+            await globalThis.prksRecordWorkOpened({ id, title: 'Seen', roles });
+            return (await store.listOperations()).find(op => op.entity_id === id).local_context.recent_item;
+        };
+        const jane = { id: 'P-1', first_name: 'Jane', last_name: 'Doe', role_type: 'Author', order_index: 0, credit_name: '' };
+        const card = await opened('W-4', [jane]);
+        assert.deepEqual(card.linked_people, [{ person_id: 'P-1', role_type: 'Author', order_index: 0,
+            canonical_name: 'Jane Doe', credit_name: '', display_name: 'Jane Doe' }]);
+        assert.equal(card.primary_author, 'Jane Doe');
+        globalThis.prksSetPendingWorkRoles([{ operation: 'SET_WORK_PERSON_ROLE_CREDIT', entity_type: 'work', entity_id: 'W-4',
+            status: 'pending', payload: { person_id: 'P-1', role_type: 'Author', credit_name: 'J. D.' } }]);
+        const [shown] = globalThis.prksEffectiveWorkRolesRows(globalThis.prksEffectiveRecent([], await store.listOperations())
+            .filter(item => item.id === 'W-4'));
+        assert.equal(shown.primary_author, 'J. D.', 'a waiting credit reaches a card Recent does not list');
+        globalThis.prksSetPendingWorkRoles([]);
+        const crowded = await opened('W-5', Array.from({ length: 60 }, (_, i) => ({ ...jane, id: 'P-' + i, role_type: 'Reader' })));
+        assert.equal(crowded.title, 'Seen', 'too many links cost the links, not the card');
+        assert.equal('linked_people' in crowded, false);
+
         globalThis.prksSync.store = { recordWorkOpened: async () => { throw new Error('quota'); } };
         assert.equal(await globalThis.prksRecordWorkOpened({ id: 'W-3' }), false, 'a failed write resolves');
-        assert.equal(woken, 2);
+        assert.equal(woken, 4);
     } finally {
         console.warn = warn;
         delete globalThis.prksSync;

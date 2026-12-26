@@ -555,7 +555,9 @@ rather than living in a tab's memory.
 
 A Work the cached list does not already carry needs a display row; the event's
 own bounded `local_context` snapshot supplies one, derived from the Work that
-was actually rendered. With neither, the event is skipped rather than rendered
+was actually rendered. It carries the Work's people, and every other overlay
+applies after it, so the row shows its waiting edits. Links that do not fit
+are left out. With neither, the event is skipped rather than rendered
 as a fabricated card. Without a cached Recent snapshot at all, Recent stays
 honestly unavailable offline -- one open event is not a Recent page -- and the
 durable event still synchronizes later.
