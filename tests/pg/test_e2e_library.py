@@ -7,13 +7,17 @@ import shutil
 from typing import LiteralString
 import tempfile
 import unittest
+from unittest import mock
 
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.domain.identity import passwords
 from backend.domain.identity.errors import RootPairingRefused
+from backend.runtime import restricted_process
+from tests.acting_context import current_context
 from tests.e2e import postgres_identity
 from tests.pg.harness import fixture_rows, get_harness
+from tests.pg.server_api_fixtures import ServerApiTestCase
 
 
 class E2ELibraryTests(unittest.TestCase):
@@ -107,6 +111,23 @@ class E2ELibraryTests(unittest.TestCase):
     def _drop_quietly(self, library: postgres_identity.E2ELibrary) -> None:
         if self.harness.exists(library.database):
             library.drop()
+
+
+class SeededPdfTests(ServerApiTestCase):
+    def test_the_server_derives_nothing_again_for_a_seeded_pdf(self) -> None:
+        from tests.e2e import fixtures
+
+        assert self.storage is not None
+        with self.acting(), fixtures.seeding_into(self.facade):
+            ids = fixtures.seed_library(self.storage.root)
+            postgres_identity.derive_seeded_pdfs(self.facade, current_context())
+        text = self.sql("SELECT status, text FROM derived.asset_text")
+        self.assertEqual([row["status"] for row in text], ["indexed", "indexed"])
+        with mock.patch.object(restricted_process, "run", side_effect=AssertionError("a child started")):
+            self.assertEqual({outcome.name for outcome in self.run_jobs()}, {"SUCCEEDED"})
+            for work in (ids["work_a"], ids["work_b"]):
+                self.assertEqual(self.get(f"/api/works/{work}/thumbnail").status, 200)
+        self.assertEqual(self.sql("SELECT status, text FROM derived.asset_text"), text)
 
 
 if __name__ == "__main__":

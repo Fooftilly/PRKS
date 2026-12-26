@@ -18,16 +18,21 @@ and the embedded worker runs the jobs the seed queued.
 from __future__ import annotations
 
 import base64
+import functools
 import json
 import os
+import tempfile
 import threading
 from contextlib import contextmanager
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 # The planner imports this module without the runtime dependencies.
 if TYPE_CHECKING:
+    from backend.domain.identity.request_context import RequestContext
+    from backend.library import PostgresLibrary
+    from backend.media.pdf_thumbnail import Thumbnail
     from tests.software_authenticator import SoftwareAuthenticator
 
 
@@ -128,14 +133,85 @@ def seed_postgres_library(seed_fn, storage_root: str, library: E2ELibrary) -> di
     with the bound :class:`~backend.library.PostgresLibrary`'s database and
     :func:`tests.acting_context.current_context`, a session of the bootstrap
     owner. Managed PDFs are copied into the root first and adopted by the
-    create.
+    create, and their text and thumbnails are already derived when the server
+    starts.
     """
     from tests.acting_context import acting_as
     from tests.e2e.fixtures import seeding_into
 
     with owner_library(library, storage_root) as (handle, ctx):
         with acting_as(ctx), seeding_into(handle):
-            return seed_fn(storage_root) or {}
+            ids = seed_fn(storage_root) or {}
+        derive_seeded_pdfs(handle, ctx)
+        return ids
+
+
+@functools.lru_cache(maxsize=32)
+def _pdf_text(pdf: bytes) -> Optional[tuple[str, bool]]:
+    from backend.domain.search import text
+    from backend.pdf.pdf_text import PDFTextExtractionError
+
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as copy:
+        copy.write(pdf)
+        copy.flush()
+        try:
+            return text.extract_pdf(copy.name)
+        except PDFTextExtractionError:
+            return None
+
+
+@functools.lru_cache(maxsize=32)
+def _pdf_thumbnail(pdf: bytes, page: int) -> Thumbnail:
+    from backend.media import pdf_thumbnail
+
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as copy:
+        copy.write(pdf)
+        copy.flush()
+        return pdf_thumbnail.render_bounded(copy.name, page)
+
+
+_SEEDED_PDFS: LiteralString = """
+SELECT id, work_id, storage_locator, content_sha256, coalesce(thumb_page, 1) AS page
+FROM prks.assets
+WHERE library_id = %(library_id)s AND kind = 'managed_file' AND content_sha256 IS NOT NULL
+"""
+
+
+def derive_seeded_pdfs(library: PostgresLibrary, ctx: RequestContext) -> None:
+    """Store the text and thumbnails of the seeded PDFs, each read once per test process.
+
+    Otherwise every server starts one child process per PDF for its text and
+    one per thumbnail, for the same few fixture files. A PDF that cannot be
+    read is left to the server.
+    """
+    from backend.domain.identity.authorization import Capability
+    from backend.domain.identity.library_scope import library_command
+    from backend.domain.search import text
+    from backend.media.derived_cache_publish import publish_derived_cache_bytes
+    from backend.media.derived_caches import prks_thumb_cache_stem
+
+    storage = library.storage
+    assert storage is not None
+
+    def derive(scope) -> None:
+        for asset in scope.execute(_SEEDED_PDFS, {}).fetchall():
+            name = asset["storage_locator"]
+            with open(os.path.join(storage.pdfs_dir, name), "rb") as stored:
+                pdf = stored.read()
+            found = _pdf_text(pdf)
+            if found is None:
+                continue
+            body, truncated = found
+            if body.strip():
+                text.write_text(scope, asset["id"], asset["content_sha256"], "indexed", body, truncated)
+            else:
+                text.write_text(scope, asset["id"], asset["content_sha256"], "empty", "", truncated)
+            thumbnail = _pdf_thumbnail(pdf, asset["page"])
+            if thumbnail.status == "ok" and thumbnail.page_count >= asset["page"]:
+                stem = prks_thumb_cache_stem(asset["work_id"], asset["page"], asset["id"], source=name)
+                publish_derived_cache_bytes(storage.thumbs_dir, f"{stem}.{thumbnail.subtype}", thumbnail.image)
+
+    library_command(library.database, ctx, Capability.EDIT_LIBRARY, derive)
 
 
 def require_server() -> None:
