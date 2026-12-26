@@ -77,12 +77,15 @@ const workApi = require('../../frontend/js/components/works.js');
 for (const name of ['Category]] Theory',
     'Math [A] ' + String.fromCharCode(92) + ' Slash ]] name',
     'Odd]] [[concept:Synthetic Memory Systems|pipe 1022',
-    'Foucault [1977]', 'Set]', 'Foo\\Bar\u0091',
+    'Foucault [1977]', 'Set]', 'Foo\\Bar\u0091', 'it`s', '`quoted`',
     'Ordinary Concept']) {
     const marker = workApi.prksFormatConceptMarkup(name);
     const parsed = api.prksParseResearchMarkup(marker).conceptRefs;
     record('picker round-trips name: ' + name,
         parsed.length === 1 && parsed[0].name === name && parsed[0].raw === marker);
+    const besideCode = api.prksParseResearchMarkup('See `a`, ' + marker + ' and `x`.').conceptRefs;
+    record('picker reference survives inline code around it: ' + name,
+        besideCode.length === 1 && besideCode[0].name === name);
     if (name.indexOf(']]') >= 0) {
         record('picker avoids truncated Concept for ' + name,
             marker.startsWith('[[concept-encoded:') && !marker.includes('[[concept:' ));
