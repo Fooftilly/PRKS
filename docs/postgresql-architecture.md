@@ -1648,9 +1648,24 @@ account's queued intents or recovered drafts to another. Recommendation:
   a database another tab keeps open, or a failed call is reported as kept,
   never as removed. This page's recovery writers stop first
   (`prksEditorRecovery.retirement`); while one still retries, recovery is
-  kept. Recovery writers of other tabs retire on the broadcast and are not
-  waited for, so a write one of them retries after the removal can store
-  its copy again. Before it, Settings shows the counts of unsent changes
+  kept. Once every owner's writers stopped, the removal first counts up
+  the scope's removal generation in localStorage
+  (`prksScopeRemovalGeneration`, `prks.scope.removed.v1:<scope key>`),
+  then deletes. Recovery writers of other tabs retire on the broadcast and
+  are not waited for. Each page's recovery reads the generation when it
+  starts, and again before and after every write: once a higher one is
+  stored, a write retried after the removal stores nothing, also after the
+  account signed in again, and one that landed as the removal began is
+  taken back (its emergency key and the draft it stored are deleted; a
+  later session's drafts in the same database stay). A page of a later
+  session starts with the higher generation and writes. The
+  generation's `storage` event stops those writers and their leave guard
+  at once, and the page deletes its own emergency key and reservation:
+  another tab's localStorage can show the generation only after the
+  emergency copy written at the sign-out broadcast passed its check, so
+  the removing tab's sweep can miss that key. A generation the browser refuses to store is reported as kept.
+  It holds a count under the scope key, never content, and stays in the
+  browser. Before it, Settings shows the counts of unsent changes
   (queued, and kept for review after a restore) and recovery copies
   (unknown counts as unsent), so the user sends, copies or deletes them on
   purpose.

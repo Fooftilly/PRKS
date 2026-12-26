@@ -137,7 +137,7 @@ class HierarchyTests(FolderTestCase):
         folder_id = self.add("Folder", description="About")
         before = folder_commands.detail(self.db, self.ctx, folder_id)
         folder_commands.update(self.db, self.ctx, folder_id, {"description": " About ", "title": "Folder",
-                                                        "parent_id": None, "private_notes": False})
+                                                        "parent_id": None, "private_notes": None})
         self.assertEqual(self.field_revisions(folder_id), dict.fromkeys(("description", "parent_id",
                                                                          "private_notes", "title"), 0))
         self.assertEqual(self.revisions("folder-field"), {})

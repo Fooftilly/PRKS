@@ -6540,7 +6540,7 @@ export interface components {
              * Position
              * @description Where the Work goes; left out, null, blank or not a number: the end.
              */
-            position?: string | number | null;
+            position?: number | string | null;
             /** Work Id */
             work_id: string;
         };
@@ -19387,7 +19387,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoleDone"];
                 };
             };
-            /** @description A missing person_id or role_type, or a bad order_index. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A missing person_id or role_type, an unknown role_type, or a bad order_index. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

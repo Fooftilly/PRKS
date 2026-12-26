@@ -16,6 +16,7 @@ export {
   applyAnnotationAck,
   applyOwnerAck,
   awaitedEditOps,
+  canStillSend,
   carryObservation,
   compareRevisions,
   decideAck,

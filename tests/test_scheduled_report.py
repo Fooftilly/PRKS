@@ -34,8 +34,6 @@ NOT_TEST_RUNS = (
     "codeql.yml", "zizmor.yml",
     # Its own schedule is the weekly CI report, not a test run.
     "scheduled-report.yml",
-    # Its hourly schedule sets pull request statuses; it runs no tests.
-    "integration-freshness.yml",
     # It re-runs deferred pull request runs; it runs no tests.
     "review-aware-ci-resume.yml",
 )
@@ -584,7 +582,7 @@ class CIReportTests(unittest.TestCase):
         _ci(gh)
         body = _sticky(gh)
         self.assertIn("| review-aware-ci-resume.yml | - | 0 (1 unread, stopped: primary-rate-limit) |", body)
-        self.assertIn("| integration-freshness.yml | - | - | not read: primary-rate-limit |", body)
+        self.assertIn("| test-gate.yml | - | - | not read: primary-rate-limit |", body)
 
     def test_api_usage_sampling_leaves_the_publication_reserve(self):
         gh = FakeCI()
@@ -1240,8 +1238,6 @@ class CIReportTests(unittest.TestCase):
             "axe": (json.dumps({"surfaces": [{"surface": "shell", "violations": [{"rule": "region"}]},
                                              {"surface": "settings-dialog", "violations": []}]}),
                     {("region", "shell")}),
-            "visual": (json.dumps({"shell": {"passed": True}, "work-detail": {"passed": False}}),
-                       {("visual-diff", "work-detail")}),
             "knip": (json.dumps({"issues": [{"file": "src/a.ts", "owners": [], "exports": [{"name": "x"}],
                                              "enumMembers": [{"namespace": "E", "name": "A"}],
                                              "files": [{"name": "src/a.ts"}], "duplicates": [[{"name": "a"},
@@ -1539,7 +1535,6 @@ class WorkflowWiringTests(unittest.TestCase):
             "schemathesis-readonly-pilot.yml": "282bbe46bc787654",
             "schemathesis-mutations.yml": "03ad31022bd2fee8",
             "axe-playwright-advisory.yml": "80bf868d1d51bbd9",
-            "visual-regression-pilot.yml": "6f781630742b0585",
             "static-analysis.yml": "adb2a74a12191981",
         }
         self.assertEqual(sorted(frozen), sorted({advisory.workflow for advisory in report.ADVISORIES}))

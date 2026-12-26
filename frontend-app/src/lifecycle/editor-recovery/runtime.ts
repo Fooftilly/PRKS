@@ -13,16 +13,18 @@ import { mayHoldUnreadable, mergeEmergencyEntries, readEmergencyKeys, releaseDea
 import { createPageIdentity, type IdentityEnv, type PageIdentity, type RuntimeClaim } from './identity'
 import { classifyLineage, isAdoptable, type LineageClass } from './lineage'
 import {
+  emergencyKeyOf,
   entityKeyOf,
   isEarlierLibrary,
   isSupportedRecord,
+  reservationKeyOf,
   type DraftEntityType,
   type DraftKind,
   type DraftOwner,
   type DraftRecord,
   type RecoveryNames,
 } from './schema'
-import { createRecoveryStore, forkedDraftId, RecoveryStoreError, type AdoptOutcome, type DeleteOutcome, type RecoveryStore, type RecoveryStoreOptions } from './store'
+import { createRecoveryStore, forkedDraftId, RecoveryStoreError, type AdoptOutcome, type DeleteOutcome, type RecoveryStore, type RecoveryStoreOptions, type WriteOutcome } from './store'
 import { createWriterRegistry, type WriterEvent, type WriterRegistry, type WriterRegistryOptions } from './writer'
 
 /** What a reviewer saw of one record; an action on it applies only while it still holds. */
@@ -73,6 +75,13 @@ export interface EditorRecoveryRuntimeOptions {
   emergencyStorage?: EmergencyStorage | null
   /** How long `retire()` waits before reporting writes still pending. Default 10 s. */
   retireWaitMs?: number
+  /**
+   * True once every store of this scope was removed on purpose, in any tab,
+   * after this page started (`prksScopeRemovalGeneration`). Read before and
+   * after each write: nothing is written after it, and a write that landed
+   * meanwhile is taken back.
+   */
+  removed?: () => boolean
   /**
    * The Library epoch the page loaded (#629, `prksBrowserScope.pageEpoch()`).
    * Writers stamp it on every base; drafts of any other epoch are review-only.
@@ -155,6 +164,14 @@ export interface EditorRecoveryRuntime {
    * write is still uncommitted.
    */
   retire(): Promise<RetireOutcome>
+  /**
+   * Reads whether the scope's stores were removed (`removed`). Once they
+   * were, the runtime retires at once without finishing any write: the
+   * writers, their retries and the leave guard stop. A draft this runtime
+   * wrote as the removal began is deleted again; what a later session wrote
+   * stays. True from then on.
+   */
+  checkRemoved(): boolean
   isRetired(): boolean
   dispose(): void
 }
@@ -169,24 +186,27 @@ export function createEditorRecoveryRuntime(options: EditorRecoveryRuntimeOption
   const epoch = options.epoch ?? null
   const rawStore = createRecoveryStore({ ...options.store, name: names.dbName })
   // What everything but the writers uses: refused from the moment of retirement.
-  const store = retirableStore(rawStore, () => retired)
+  const store = retirableStore(rawStore, () => retired || checkRemoved(), takeBack)
+  // The writers finish the text typed before a retirement, but never after a removal.
+  const writerStore = retirableStore(rawStore, checkRemoved, takeBack)
   const identity = createPageIdentity({ ...options.identity, names })
   /** Retired: nothing outside the writers' last writes reads or writes this scope. */
   let retired = false
   /** The writers' last writes are done: nothing reads or writes this scope. */
   let closed = false
+  let removed = false
   let retiring: Promise<RetireOutcome> | null = null
   const rawEmergencyStorage =
     options.emergencyStorage !== undefined ? options.emergencyStorage : (options.writers?.emergencyStorage ?? defaultLocalStorage())
-  const emergencyStorage = rawEmergencyStorage ? retirableStorage(rawEmergencyStorage, () => retired) : null
-  const writerStorage = rawEmergencyStorage ? retirableStorage(rawEmergencyStorage, () => closed) : null
+  const emergencyStorage = rawEmergencyStorage ? retirableStorage(rawEmergencyStorage, () => retired || checkRemoved()) : null
+  const writerStorage = rawEmergencyStorage ? retirableStorage(rawEmergencyStorage, () => closed || checkRemoved()) : null
   const writerListeners = new Set<(event: WriterEvent) => void>()
   const ownEvent = options.writers?.onEvent
   const writers = createWriterRegistry({
     ...options.writers,
     // The writers finish the text typed before a retirement, so they keep the
     // store until then; they take no new edit once it begins.
-    store: rawStore,
+    store: writerStore,
     identity,
     emergencyStorage: writerStorage,
     epoch,
@@ -203,6 +223,57 @@ export function createEditorRecoveryRuntime(options: EditorRecoveryRuntimeOption
   })
   let started: Promise<{ claim: RuntimeClaim; merged: MergeReport[] }> | null = null
   let lastScan: Promise<unknown> = Promise.resolve()
+
+  function checkRemoved(): boolean {
+    if (removed) return true
+    let marked = false
+    try {
+      marked = options.removed ? options.removed() === true : false
+    } catch {
+      /* an unreadable mark is no removal */
+    }
+    if (!marked) return false
+    removed = true
+    retired = true
+    closed = true
+    writerListeners.clear()
+    // Read inside a guard, maybe while the writers are being made: they stop once that call returns.
+    void Promise.resolve().then(() => {
+      writers.dispose()
+      identity.dispose()
+      rawStore.retire()
+      retiring = Promise.resolve('closed')
+      forgetOwnKeys()
+    })
+    return true
+  }
+
+  /**
+   * Deletes this page's emergency copy and reservation. In another process
+   * the generation can show after the copy written at the sign-out broadcast
+   * passed its check, so the removing tab's sweep may have missed it. The
+   * names hold this page's id: a later session's keys stay.
+   */
+  function forgetOwnKeys(): void {
+    if (!rawEmergencyStorage) return
+    for (const key of [emergencyKeyOf(names, identity.pageInstanceId), reservationKeyOf(names, identity.pageInstanceId)]) {
+      try {
+        rawEmergencyStorage.removeItem(key)
+      } catch {
+        /* a denied storage holds no key of this page */
+      }
+    }
+  }
+
+  /**
+   * Deletes a draft this runtime wrote as the removal began. Its own
+   * connection, as this runtime's store is retired by then; the database is
+   * named by the account alone, so a later session's drafts in it stay.
+   */
+  function takeBack(draftId: string): void {
+    const own = createRecoveryStore({ ...options.store, name: names.dbName })
+    void own.discard(draftId).catch(() => undefined).then(() => own.close())
+  }
 
   // Serialized so two scans never apply the same key's entries concurrently.
   function merge(definiteOnly: boolean): Promise<MergeReport[]> {
@@ -397,6 +468,7 @@ export function createEditorRecoveryRuntime(options: EditorRecoveryRuntimeOption
       retiring = settledWithin(closing, options.retireWaitMs ?? RETIRE_WAIT_MS)
       return retiring
     },
+    checkRemoved,
     isRetired: () => retired,
     dispose() {
       writerListeners.clear()
@@ -438,21 +510,30 @@ function retiredError(): RecoveryStoreError {
 /**
  * `store`, refusing every operation once `isRetired()` holds, and refusing
  * the result of one that was in flight then: nothing read before a
- * retirement is handed out after it.
+ * retirement is handed out after it. A draft written as it began to hold
+ * goes to `takeBack`.
  */
-function retirableStore(store: RecoveryStore, isRetired: () => boolean): RecoveryStore {
-  function guard<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+function retirableStore(store: RecoveryStore, isRetired: () => boolean, takeBack: (draftId: string) => void): RecoveryStore {
+  function guard<A extends unknown[], R>(
+    fn: (...args: A) => Promise<R>,
+    written?: (value: R, ...args: A) => string | null,
+  ): (...args: A) => Promise<R> {
     return (...args: A) => {
       if (isRetired()) return Promise.reject(retiredError())
       return fn(...args).then((value) => {
-        if (isRetired()) throw retiredError()
+        if (isRetired()) {
+          const draftId = written ? written(value, ...args) : null
+          if (draftId) takeBack(draftId)
+          throw retiredError()
+        }
         return value
       })
     }
   }
+  const ownWrite = (outcome: WriteOutcome, input: { draftId: string }) => (outcome === 'ok' ? input.draftId : null)
   return {
-    writeGeneration: guard(store.writeGeneration),
-    updateLineage: guard(store.updateLineage),
+    writeGeneration: guard(store.writeGeneration, ownWrite),
+    updateLineage: guard(store.updateLineage, ownWrite),
     adopt: guard(store.adopt),
     get: guard(store.get),
     getBody: guard(store.getBody),
@@ -463,7 +544,10 @@ function retirableStore(store: RecoveryStore, isRetired: () => boolean): Recover
     discard: guard(store.discard),
     clearTombstone: guard(store.clearTombstone),
     tombstoneIfAbsent: guard(store.tombstoneIfAbsent),
-    applyEmergencyEntry: guard(store.applyEmergencyEntry),
+    applyEmergencyEntry: guard(store.applyEmergencyEntry, (outcome, _payload, entry) => {
+      if (outcome === 'written' || outcome === 'created') return entry.draftId
+      return outcome === 'forked' ? forkedDraftId(entry.draftId, entry.generation) : null
+    }),
     lastDurability: () => store.lastDurability(),
     close: () => store.close(),
     retire: () => store.retire(),
@@ -471,7 +555,7 @@ function retirableStore(store: RecoveryStore, isRetired: () => boolean): Recover
   }
 }
 
-/** `storage`, refusing every access once `isRetired()` holds. */
+/** `storage`, refusing every access once `isRetired()` holds, and taking back a value set as it began to hold. */
 function retirableStorage(storage: EmergencyStorage, isRetired: () => boolean): EmergencyStorage {
   function guard(): EmergencyStorage {
     if (isRetired()) throw new Error('This account is signed out of recovery storage.')
@@ -483,7 +567,16 @@ function retirableStorage(storage: EmergencyStorage, isRetired: () => boolean): 
     },
     key: (index: number) => guard().key(index),
     getItem: (key: string) => guard().getItem(key),
-    setItem: (key: string, value: string) => guard().setItem(key, value),
+    setItem: (key: string, value: string) => {
+      guard().setItem(key, value)
+      if (!isRetired()) return
+      try {
+        storage.removeItem(key)
+      } catch {
+        /* the removal that marked the scope reports what it could not delete */
+      }
+      throw new Error('This account is signed out of recovery storage.')
+    },
     removeItem: (key: string) => guard().removeItem(key),
   }
 }

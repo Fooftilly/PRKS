@@ -382,18 +382,25 @@ class BrowserScopeTests(unittest.TestCase):
         return key
 
     def held_names(self, page, key):
-        """Every database, cache and localStorage name in this browser that carries scope `key`."""
+        """Every database, cache and localStorage name in this browser that holds data of scope `key`.
+
+        The removal generation holds no data: it stays so that a tab of the ended session stores nothing again.
+        """
         return page.evaluate(
             """async (key) => {
                 const carries = (name) => name.includes(key);
                 return {
                     databases: (await indexedDB.databases()).map((d) => d.name).filter(carries).sort(),
                     caches: (await caches.keys()).filter(carries).sort(),
-                    keys: Object.keys(localStorage).filter(carries).sort(),
+                    keys: Object.keys(localStorage)
+                        .filter((name) => carries(name) && name !== PRKS_SCOPE_REMOVED_PREFIX + key).sort(),
                 };
             }""",
             key,
         )
+
+    def removal_generation(self, page, key):
+        return page.evaluate("(key) => prksScopeRemovalGeneration(key)", key)
 
     def test_sign_out_with_removal_deletes_this_accounts_data_and_keeps_anothers(self):
         self.sign_in(READER)
@@ -441,7 +448,9 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(page.evaluate(_SERVER_SESSION), 401, "the removal left the server session")
         self.assertEqual(self.held_names(page, owner_key), {"databases": [], "caches": [], "keys": []},
                          "the owner's data must be gone from this browser")
+        self.assertEqual(self.removal_generation(page, owner_key), 1, "open tabs of the owner must stop writing")
         self.assertEqual(self.held_names(page, reader_key), reader_held, "another account's data must stay")
+        self.assertEqual(self.removal_generation(page, reader_key), 0, "the reader's tabs keep writing")
         self.assertIsNone(page.evaluate("() => prksLastConfirmedScopeKey()"))
         self.assertEqual(
             page.evaluate("(names) => names.filter((name) => sessionStorage.getItem(name) !== null)", _TAB_TEXT_NAMES),
@@ -1385,6 +1394,7 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
         self.assertEqual(self.held_names(page, key), {"databases": [], "caches": [], "keys": []},
                          "the account's data must be gone from this shared device")
+        self.assertEqual(self.removal_generation(page, key), 1, "open tabs of the account must stop writing")
 
     def test_a_shared_device_whose_session_ended_keeps_the_unsent_work_and_the_saved_workspaces(self):
         self.sign_in(OWNER_LOGIN, trusted=False)

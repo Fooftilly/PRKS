@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
+from pydantic import BaseModel
+
+from backend.api_contract.boundary import parse_request
 from backend.web.etags import etag_for_representation
 from backend.web.http import Request, Response, json_response
 
@@ -32,3 +35,11 @@ def text_field(data: dict[str, Any], name: str) -> str:
     """``data[name]`` stripped when it is a string, else ``""`` (a missing or mistyped field)."""
     value = data.get(name)
     return value.strip() if isinstance(value, str) else ""
+
+
+def typed_body(req: Request, model: type[BaseModel]) -> tuple[dict[str, Any], Optional[Response]]:
+    """The body's fields as sent once ``model`` accepts their types, else the 400 that refuses it."""
+    parsed, refusal = parse_request(model, req.data)
+    if parsed is None:
+        return {}, json_response(req, 400, refusal)
+    return parsed.model_dump(exclude_unset=True), None

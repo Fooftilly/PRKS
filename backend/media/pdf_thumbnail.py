@@ -3,7 +3,8 @@
 :func:`render_bounded` runs ``python -m backend.media.pdf_thumbnail`` through
 ``backend.runtime.restricted_process``: MuPDF and Pillow never parse a Work's
 PDF in the web process. The child reads the one PDF, writes the encoded image
-to its scratch and reports the subtype and its render and encode times.
+to its scratch and reports the subtype, its render and encode times and the
+page count.
 """
 
 from __future__ import annotations
@@ -32,6 +33,12 @@ class Thumbnail:
     subtype: str = ""
     render_ns: int = 0
     encode_ns: int = 0
+    page_count: int = 0
+
+
+def shown_page(page: int, page_count: int) -> int:
+    """The 1-based page rendered for ``page``: page 1 when it is past the end."""
+    return page if 1 <= page <= page_count else 1
 
 
 #: Card width the page is scaled to, and the scale bounds.
@@ -180,16 +187,14 @@ def _prks_thumbnail_bytes_from_pixmap(pix, lossless: bool) -> tuple[bytes, str]:
     return pix.tobytes("png"), "png"
 
 
-def render(pdf_path: str, page: int, lossless: bool) -> tuple[bytes, str, int, int]:
-    """The 1-based ``page`` (page 1 when past the end) encoded: ``(bytes, subtype, render_ns, encode_ns)``."""
+def render(pdf_path: str, page: int, lossless: bool) -> tuple[bytes, str, int, int, int]:
+    """:func:`shown_page` encoded: ``(bytes, subtype, render_ns, encode_ns, page_count)``."""
     import pymupdf as fitz  # PyMuPDF
 
     started = time.perf_counter_ns()
     with fitz.open(pdf_path) as doc:
-        page_index = page - 1
-        if page_index < 0 or page_index >= doc.page_count:
-            page_index = 0
-        pg = doc.load_page(page_index)
+        page_count = doc.page_count
+        pg = doc.load_page(shown_page(page, page_count) - 1)
         rect = pg.rect
         width = float(rect.width) if rect and rect.width else 612.0
         scale = TARGET_WIDTH / width if width > 0 else 1.0
@@ -197,7 +202,7 @@ def render(pdf_path: str, page: int, lossless: bool) -> tuple[bytes, str, int, i
         pix = pg.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
         rendered = time.perf_counter_ns()
         image, subtype = _prks_thumbnail_bytes_from_pixmap(pix, lossless)
-    return image, subtype, rendered - started, time.perf_counter_ns() - rendered
+    return image, subtype, rendered - started, time.perf_counter_ns() - rendered, page_count
 
 
 def render_bounded(pdf_path: str, page: int, lossless: bool = False,
@@ -215,13 +220,16 @@ def render_bounded(pdf_path: str, page: int, lossless: bool = False,
         result = outcome.result
         if outcome.status != "ok" or outcome.output is None:
             return Thumbnail("unavailable" if result.get("unavailable") else "failed")
-        subtype = str(result.get("subtype", ""))
-        if subtype not in SUBTYPES or os.path.getsize(target) > _MAX_IMAGE_BYTES:
+        subtype = result.get("subtype")
+        numbers = [value for value in map(result.get, ("render_ns", "encode_ns", "page_count"))
+                   if type(value) is int and value >= 0]
+        if not isinstance(subtype, str) or subtype not in SUBTYPES \
+                or len(numbers) != 3 \
+                or os.path.getsize(target) > _MAX_IMAGE_BYTES:
             return Thumbnail("failed")
         with open(target, "rb") as handle:
             image = handle.read()
-    return Thumbnail("ok" if image else "failed", image, subtype,
-                     int(result.get("render_ns", 0)), int(result.get("encode_ns", 0)))
+    return Thumbnail("ok" if image else "failed", image, subtype, *numbers)
 
 
 def _child_main(argv: list[str]) -> None:
@@ -237,10 +245,11 @@ def _child_main(argv: list[str]) -> None:
     if not restricted_process.confine_child():
         return
     try:
-        image, subtype, render_ns, encode_ns = render(argv[0], int(argv[1]), argv[2] == "1")
+        image, subtype, render_ns, encode_ns, page_count = render(argv[0], int(argv[1]), argv[2] == "1")
         with open(restricted_process.OUTPUT_NAME, "wb") as handle:
             handle.write(image)
-        result = {"subtype": subtype, "render_ns": render_ns, "encode_ns": encode_ns}
+        result = {"subtype": subtype, "render_ns": render_ns, "encode_ns": encode_ns,
+                  "page_count": page_count}
     except Exception:
         result = {"failed": True}
     restricted_process.write_result(result)

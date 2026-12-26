@@ -37,9 +37,8 @@ class Source:
 
 SOURCES = (
     Source("review-aware-ci-resume.yml", ("Resume deferred tests",)),
-    Source("integration-freshness.yml", ("Record the tested master", "Freshness check")),
     Source("test-gate.yml", ("Review-aware CI",)),
-    Source("e2e-gate.yml", ("Review-aware CI", "Wait for Test Gate")),
+    Source("e2e-gate.yml", ("Review-aware CI",)),
     Source("deployment-validation.yml", ("Review-aware CI",)),
     Source("e2e-classic-distribution-gate.yml", ("Review-aware CI",)),
     Source("master-ci.yml", ("Run the full workflows on master",)),
@@ -57,7 +56,6 @@ UNMEASURED = (
     "artifact actions (upload-artifact, download-artifact)",
     "actions/github-script steps (noisy bot comment minimizer, issue dependency writer)",
     "gh CLI steps (release, wiki publishing)",
-    "scripts/ci/e2e_selection_accuracy.py (E2E selection accuracy report)",
 )
 # Runs read per workflow. Each costs a jobs read and, where the job ran, an annotations read.
 SAMPLE = 6

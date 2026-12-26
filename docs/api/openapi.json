@@ -17581,7 +17581,7 @@
             }
           },
           "400": {
-            "description": "A missing person_id or role_type, or a bad order_index. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A missing person_id or role_type, an unknown role_type, or a bad order_index. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -27440,10 +27440,10 @@
           "position": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "number"
               },
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"

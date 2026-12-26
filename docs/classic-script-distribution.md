@@ -17,7 +17,7 @@ Three same-runner ABBA experiments on 40 selected E2E tests each measured
 The corrected diagnostic [six-shard full E2E canary](https://github.com/Fooftilly/PRKS/actions/runs/39028440166)
 passed **837/837 tests**, including offline reload. These observations do
 **not** directly measure real user page speed or the Docker distribution.
-The dedicated **E2E Classic Production Distribution Gate** runs all eight shards
+The dedicated **E2E Classic Production Distribution Gate** runs every shard
 against the actual generated files in this PR, not the diagnostic candidate.
 
 ### Packaged E2E runs
@@ -27,14 +27,14 @@ Docker bundle/rollback image checks and the real Chromium service-worker
 upgrade/offline-boot/downgrade test as separate jobs. Its browser tests depend
 on the change (`plan_packaged_e2e` in `tests/e2e/policy.py`):
 
-- a pull request that changes a packaging path runs all eight packaged shards;
+- a pull request that changes a packaging path runs every packaged shard;
 - any other matching pull request runs only the smoke job, which stages the
   same deterministic production frontend, runs the nine curated real-Chromium
   smoke cases (shell, Work, offline cache and durable store), and additionally
   tests divider reload prevention, PDF annotation and offline PDF reopening,
   and offline Graph navigation;
 - manual `packaged_mode=full` (which the nightly master CI dispatches) runs all
-  eight shards, `smoke` runs the smoke job alone, and `compare` runs both on
+  shards, `smoke` runs the smoke job alone, and `compare` runs both on
   one commit.
 
 Baseline from [PR #742](https://github.com/Fooftilly/PRKS/pull/742)
@@ -44,10 +44,9 @@ used about **53.8 summed runner-minutes**, while
 used **52.3 summed runner-minutes**. Both executed 843 E2E tests. These
 numbers sum log start/end times, excluding queue time, billed-minute rounding,
 the Docker/SW jobs, and other workflows. No manual smoke runtime or
-equivalence claim has been established yet. These baseline runs used the
-earlier six-shard width; since November 2026 both gates run eight shards, and
-`scripts/ci/compare_e2e_gates.py` and `compare_packaged_e2e.py` only accept
-eight-shard runs, so compare new runs against a new eight-shard baseline.
+equivalence claim has been established yet. These baseline runs used six
+shards. Both gates now run `FULL_GATE_EXTERNAL_SHARDS` shards
+(`tests/e2e/policy.py`), so these sums do not compare with a new run.
 
 Since November 2026 (maintainer decision), routine pull requests run only the
 packaged smoke job, beside the Docker build and service worker upgrade/rollback

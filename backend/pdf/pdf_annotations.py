@@ -115,7 +115,13 @@ def normalize_annotation_list(items: Any) -> list[dict]:
 
 
 def normalize_annotation(item: dict[str, Any]) -> dict[str, Any]:
-    """Return first-class columns plus leftover geometry for one annotation."""
+    """Return first-class columns plus leftover geometry for one incoming annotation."""
+    normalized = _normalize(item)
+    parse_digits(normalized["type"].strip().removeprefix("-"), "Annotation type is invalid.")
+    return normalized
+
+
+def _normalize(item: dict[str, Any]) -> dict[str, Any]:
     if _holds_non_finite(item):
         # The id, type and colour are kept as text: str() made NaN "nan".
         raise WorkAnnotationError(_MALFORMED, "Annotation contains non-JSON fields.")
@@ -197,9 +203,10 @@ def semantic_annotation_view(item: dict) -> dict:
     """Stable, comparable view of one annotation for fidelity equality.
 
     Compares canonical identity + PRKS-relevant geometry. Ignores viewer-only
-    bookkeeping (created timestamps, authors, engine-private keys).
+    bookkeeping (created timestamps, authors, engine-private keys). A stored
+    annotation is compared as it is, also when its type is refused as input.
     """
-    normalized = normalize_annotation(item)
+    normalized = _normalize(item)
     geom = normalized["geometry"]
     view: dict[str, Any] = {
         "id": normalized["id"],
@@ -251,9 +258,7 @@ def _canonical_type(item: dict) -> str:
     if value is None:
         return ""
     if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    if isinstance(value, int):
-        return str(value)
+        value = int(value)
     return str(value)
 
 
@@ -297,6 +302,24 @@ def _geometry_payload(item: dict) -> dict:
     return geometry
 
 
+#: More digits than any page index or annotation type has.
+_MAX_DIGITS = 18
+
+
+def parse_digits(text: str, error: str) -> Optional[int]:
+    """The integer an all-digit ``text`` spells; None when it is not digits.
+
+    ``str.isdigit`` also accepts digits ``int`` refuses (superscripts) or reads
+    from other scripts: those and over-long runs are malformed, never a type
+    name.
+    """
+    if not text.isdigit():
+        return None
+    if not text.isascii() or len(text) > _MAX_DIGITS:
+        raise WorkAnnotationError(_MALFORMED, error)
+    return int(text)
+
+
 def _parse_page_index(value: Any) -> Optional[int]:
     if value is None:
         return None
@@ -314,11 +337,9 @@ def _parse_page_index(value: Any) -> Optional[int]:
         text = value.strip()
         if not text:
             return None
-        if text.startswith("-"):
-            raise WorkAnnotationError(_MALFORMED, "Annotation page index is invalid.")
-        if not text.isdigit():
-            raise WorkAnnotationError(_MALFORMED, "Annotation page index is invalid.")
-        return int(text)
+        page = parse_digits(text, "Annotation page index is invalid.")
+        if page is not None:
+            return page
     raise WorkAnnotationError(_MALFORMED, "Annotation page index is invalid.")
 
 
@@ -360,6 +381,10 @@ def _restore_type(stored: Any) -> Any:
     text = str(stored)
     if not text:
         return ""
-    if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
-        return int(text)
+    digits = text.removeprefix("-")
+    if digits.isdecimal():
+        try:
+            return int(text)
+        except ValueError:  # longer than Python converts
+            pass
     return text

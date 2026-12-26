@@ -141,6 +141,16 @@ class ExtractionTests(TextTestCase):
         self.assertEqual(self.run_jobs(), [Outcome.SUCCEEDED])
         self.assertEqual([(r["status"], r["text"]) for r in self.rows(work)], [("failed", "")])
 
+    def test_a_malformed_extractor_result_is_failed_not_retried(self) -> None:
+        from backend.runtime import restricted_process
+
+        for number, result in enumerate(({}, {"text": "\ud800", "empty": False, "truncated": False})):
+            work = self.pdf_work("Malformed", f"words {number}", f"m{number}.pdf")
+            with self.subTest(result=result), mock.patch.object(
+                    restricted_process, "run", return_value=restricted_process.Outcome("ok", result)):
+                self.assertEqual(self.run_jobs(), [Outcome.SUCCEEDED])
+            self.assertEqual([(r["status"], r["text"]) for r in self.rows(work)], [("failed", "")])
+
     def test_a_missing_extractor_records_no_outcome(self) -> None:
         work = self.pdf_work("Paper", "words")
         self.fake = PDFTextExtractorUnavailable()

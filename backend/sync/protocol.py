@@ -57,8 +57,10 @@ operation raises :class:`~backend.library.NotPortedError` (answered 501).
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, LiteralString, Optional
@@ -224,18 +226,27 @@ def _unstorable(value: object) -> bool:
     Python's ``json`` reads ``NaN`` and ``Infinity``, which ``jsonb`` refuses
     and a text column would keep as the word ``nan``.
     """
-    if isinstance(value, str):
-        return "\x00" in value or _SURROGATE.search(value) is not None
-    if isinstance(value, float):
-        return not math.isfinite(value)
-    if rules.is_dict(value):
-        return any(_unstorable(key) or _unstorable(item) for key, item in value.items())
-    if rules.is_list(value):
-        return any(_unstorable(item) for item in value)
+    # Iterative: a payload may be nested deeper than Python recurses.
+    stack: list[Iterator[object]] = [iter((value,))]
+    while stack:
+        item = next(stack[-1], _WALK_DONE)
+        if item is _WALK_DONE:
+            stack.pop()
+        elif isinstance(item, str):
+            if "\x00" in item or _SURROGATE.search(item) is not None:
+                return True
+        elif isinstance(item, float):
+            if not math.isfinite(item):
+                return True
+        elif rules.is_dict(item):
+            stack.append(itertools.chain.from_iterable(item.items()))
+        elif rules.is_list(item):
+            stack.append(iter(item))
     return False
 
 
 _SURROGATE = re.compile("[\ud800-\udfff]")
+_WALK_DONE = object()
 
 
 def _stored(scope: LibraryScope, ctx: RequestContext, op: dict[str, Any]) -> Optional[dict[str, Any]]:

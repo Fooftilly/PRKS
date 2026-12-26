@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat
 
 from backend.api_contract.boundary import omittable
 from backend.api_contract.works import WorkSummary, WorkTag
@@ -301,7 +301,7 @@ class PlaylistItemRequest(BaseModel):
     model_config = _IGNORE
 
     work_id: str
-    position: Optional[Union[float, str]] = omittable(
+    position: Optional[Union[StrictFloat, str]] = omittable(
         "Where the Work goes; left out, null, blank or not a number: the end.")
 
 

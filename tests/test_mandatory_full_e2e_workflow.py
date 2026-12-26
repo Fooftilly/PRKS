@@ -10,7 +10,11 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
+from scripts.ci import master_ci
 from tests.e2e import policy
+from tests.e2e.sharding import parse_shard
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +61,7 @@ class FrontendCISelectionTests(unittest.TestCase):
         self.assertIn('PRKS_E2E_CI_FRONTEND_FULL: "1"', source)
         self.assertIn('plan="$(python tests/e2e/run.py --ci-plan --base "$base")"', source)
         self.assertIn('if [[ "${{ steps.base.outputs.force }}" == "1" ]]; then', source)
-        self.assertIn("needs: [e2e-plan, review-gate, test-gate-wait, e2e, e2e-pointer]", source)
+        self.assertIn("needs: [e2e-plan, review-gate, e2e, e2e-pointer]", source)
         self.assertIn("github.event_name != 'workflow_dispatch'", source)
         self.assertIn("PRKS_E2E_CI_MANUAL_SHARDS:", source)
 
@@ -92,7 +96,7 @@ class FrontendCISelectionTests(unittest.TestCase):
             raise AssertionError(f"CI planning failed: {result}")
         return json.loads(output.getvalue().strip())
 
-    def test_frontend_feature_change_uses_all_six_shards_and_pointer(self):
+    def test_frontend_feature_change_uses_every_shard_and_pointer(self):
         # Previously this mapped feature was affected-only; CI now forces full.
         plan = self._plan(["frontend/js/components/folders.js"])
         self.assertEqual(plan["mode"], "full")
@@ -117,7 +121,12 @@ class FrontendCISelectionTests(unittest.TestCase):
                 self.assertEqual(plan["mode"], "skip")
                 self.assertFalse(plan["run"])
 
-    def test_manual_full_shard_pilot_emits_exact_six_or_eight_rows(self):
+    def test_the_runner_accepts_every_width_that_ci_can_plan(self):
+        for total in {policy.FULL_GATE_EXTERNAL_SHARDS, *map(int, policy.MANUAL_CI_SHARD_COUNTS)}:
+            with self.subTest(total=total):
+                self.assertEqual(parse_shard(f"{total}/{total}"), (total - 1, total))
+
+    def test_a_manual_width_emits_exactly_its_rows(self):
         # The CLI plan is the exact JSON consumed by the GitHub workflow.
         # Ordinary frontend PR selection uses the full-gate width; only
         # force-full manual runs are allowed to request a different width.
@@ -128,7 +137,8 @@ class FrontendCISelectionTests(unittest.TestCase):
                 policy.FULL_GATE_EXTERNAL_SHARDS, policy.FULL_GATE_SHARD_JOBS
             ),
         )
-        for requested, count in (("6", 6), ("8", 8)):
+        for requested in policy.MANUAL_CI_SHARD_COUNTS:
+            count = int(requested)
             with self.subTest(requested=requested):
                 plan = self._plan(
                     ["docs/testing.md"], manual_shards=requested, force_full=True
@@ -185,13 +195,13 @@ class FrontendCISelectionTests(unittest.TestCase):
         self.assertEqual(
             plan["matrix"]["include"],
             [
-                {"shard": 2, "total": 8, "jobs": 3},
-                {"shard": 7, "total": 8, "jobs": 3},
+                {"shard": 2, "total": policy.FULL_GATE_EXTERNAL_SHARDS, "jobs": 3},
+                {"shard": 7, "total": policy.FULL_GATE_EXTERNAL_SHARDS, "jobs": 3},
             ],
         )
         full = self._plan(["docs/testing.md"], manual_jobs="2", force_full=True)
         self.assertNotIn("benchmark_shards", full)
-        self.assertEqual(full["matrix"]["include"], policy.ci_matrix_include(8, 2))
+        self.assertEqual(full["matrix"]["include"], policy.ci_matrix_include(policy.FULL_GATE_EXTERNAL_SHARDS, 2))
 
     def test_manual_local_jobs_and_subset_reject_bad_inputs(self):
         with self.assertRaisesRegex(AssertionError, "CI planning failed: 2"):
@@ -200,7 +210,7 @@ class FrontendCISelectionTests(unittest.TestCase):
             self._plan(["frontend/js/app.js"], subset="1")
         for jobs, subset in (
             ("5", ""), ("0", ""), (" 2", ""),
-            ("", "9"), ("", "0"), ("", "1,1"), ("", "1, 2"), ("", "x"), ("", "1,"),
+            ("", str(policy.FULL_GATE_EXTERNAL_SHARDS + 1)), ("", "0"), ("", "1,1"), ("", "1, 2"), ("", "x"), ("", "1,"),
         ):
             with self.subTest(jobs=jobs, subset=subset):
                 with self.assertRaisesRegex(AssertionError, "CI planning failed: 2"):
@@ -212,7 +222,7 @@ class FrontendCISelectionTests(unittest.TestCase):
                     )
         with self.assertRaisesRegex(AssertionError, "CI planning failed: 2"):
             self._plan(
-                ["docs/testing.md"], manual_shards="6", subset="7", force_full=True
+                ["docs/testing.md"], manual_shards="8", subset="9", force_full=True
             )
 
     def test_policy_input_keeps_the_shard_jobs_default(self):
@@ -267,6 +277,23 @@ class FrontendCISelectionTests(unittest.TestCase):
             policy.plan_ci_e2e(["frontend/js/components/folders.js"])["mode"],
             "affected",
         )
+
+
+class RunnerArchitectureTests(unittest.TestCase):
+    def test_what_pull_requests_run_on_arm_master_ci_runs_on_x64(self):
+        on_arm = set()
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+                if "arm" not in str(job.get("runs-on")):
+                    continue
+                on_arm.add(path.name)
+                with self.subTest(workflow=path.name, job=name):
+                    self.assertEqual(
+                        job["runs-on"],
+                        "${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}",
+                    )
+        self.assertTrue(on_arm)
+        self.assertLessEqual(on_arm, set(master_ci.WORKFLOWS))
 
 
 class GateConcurrencyTests(unittest.TestCase):

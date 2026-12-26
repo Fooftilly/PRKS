@@ -92,6 +92,14 @@
  * device choice is trusted (`trusted`; false for an account the copy names
  * newly until a page learns the choice), so a shared device restores nothing
  * before its session read.
+ *
+ * A removal of every store of a scope (not one that keeps unsent work) first
+ * counts up the scope's removal generation in localStorage
+ * (`prksScopeRemovalGeneration()`). A tab still open on the ended session can
+ * retry a write after the removal, also after the account signed in again. An
+ * owner that writes for the scope reads the generation when its page starts;
+ * while a higher one is stored, it writes nothing and takes back a write that
+ * landed meanwhile. A page of a later session starts with the higher one.
  */
 (function (root) {
     'use strict';
@@ -123,6 +131,7 @@
     const RECONNECT_POLL_MS = 5000;
     const CHANNEL_NAME = 'prks-browser-scope';
     const MIRROR_KEY = 'prks.scope.v1';
+    const REMOVED_PREFIX = 'prks.scope.removed.v1:';
     const BIND_MESSAGE = 'prks-scope-bind';
     const UNREACHABLE_STATUSES = [502, 503, 504];
     // Reads in a row that a newer read (in any tab) outranked before the page
@@ -258,6 +267,40 @@
         } catch (_e) {
             // Storage refused: the page names no such store until a later copy succeeds.
         }
+    }
+
+    /** How many times every store of `key` was removed here: 0 for never, null when it cannot be read. */
+    function readGeneration(storage, key) {
+        if (!storage || storage === DENIED) return null;
+        let value;
+        try {
+            value = storage.getItem(REMOVED_PREFIX + key);
+        } catch (_e) {
+            return null;
+        }
+        if (value === null) return 0;
+        const generation = Number(value);
+        return Number.isSafeInteger(generation) && generation > 0 ? generation : null;
+    }
+
+    function markRemoved(storage, key) {
+        // A refused storage is already named in `kept`.
+        if (!storage || storage === DENIED) return true;
+        const generation = readGeneration(storage, key);
+        try {
+            storage.setItem(REMOVED_PREFIX + key, String((generation || 0) + 1));
+            return true;
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    /**
+     * The removal generation of scope `key` (`readGeneration`). An owner that writes for the scope MUST read it
+     * when its page starts, and before and after each write: a higher one means its stores were removed.
+     */
+    function removalGeneration(key, storage) {
+        return readGeneration(arguments.length > 1 ? storage : defaultStorage(), key);
     }
 
     /** Copies the device choice of `key` into the copy, while the copy still names `key`. */
@@ -421,6 +464,8 @@
      * With `env.keepDurable`, the stores that hold what the user made and the server lacks (the operation
      * queue, every `durable` owner's stores and every owner's `durableNames`) are left alone and are not
      * named in `kept`: only the caches and the autosaved layouts go.
+     * Without it, and once every owner's writers stopped, the scope's removal generation counts up
+     * (`removalGeneration`) before anything is deleted; a count the browser refuses is named in `kept`.
      */
     function removeScopeStores(key, env) {
         const e = env || {};
@@ -445,6 +490,9 @@
         return Promise.all(ownerNames.map(function (owner) {
             return settledOwner(owners[owner], key, !!e.keepDurable);
         })).then(function (lists) {
+            // A mark would stop writers this removal waits for and delete what it reports as kept.
+            const stillWriting = ownerNames.some(function (name, i) { return !lists[i] && owners[name]; });
+            if (!e.keepDurable && !stillWriting && !markRemoved(local, key)) kept.push(REMOVED_PREFIX + key);
             lists.forEach(function (names, i) {
                 if (!names) {
                     kept.push(ownerNames[i]);
@@ -1212,6 +1260,8 @@
         prksWatchBrowserScopeLifecycle: watchLifecycle,
         prksLastConfirmedScopeKey: lastConfirmedScopeKey,
         prksLastConfirmedScope: lastConfirmedScope,
+        prksScopeRemovalGeneration: removalGeneration,
+        PRKS_SCOPE_REMOVED_PREFIX: REMOVED_PREFIX,
         PRKS_SCOPE_MIRROR_KEY: MIRROR_KEY,
         PRKS_SCOPE_BIND_MESSAGE: BIND_MESSAGE,
         PRKS_SCOPE_CLIENTS_STORE: CLIENTS_STORE,

@@ -91,7 +91,7 @@ def update(db: Database, ctx: RequestContext, playlist_id: str, fields: dict[str
         for field in playlist_rules.FIELDS:
             if field in updates:
                 value = updates[field]
-                playlists.set_field(scope, playlist_id, field, "" if value in (None, False) else str(value))
+                playlists.set_field(scope, playlist_id, field, "" if value is None else value)
 
     _command(db, ctx, run)
 

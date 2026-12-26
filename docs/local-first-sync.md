@@ -183,7 +183,10 @@ The coordinator names no family: adding one is a registration.
   changes kept for review after a restore, recovery copies and saved
   workspaces, and after the
   sign-out retired the scope, `prksRemoveScopeStores` deletes every store of
-  that scope (§10.3 of `postgresql-architecture.md`). Work that appeared
+  that scope (§10.3 of `postgresql-architecture.md`). It counts up the
+  scope's removal generation first, so a recovery write that another tab of
+  the ended session retries afterwards stores nothing, and that tab deletes
+  its own emergency copy once it reads the generation. Work that appeared
   after the question opened, or that could not be read then and is readable
   now, or a shown change or recovery copy whose content changed since, asks
   again first. Admission refusals of a sent operation (401, 403, 400
@@ -451,7 +454,7 @@ JSON keys and UTC timestamps.
 The dispatcher refuses a body it cannot take before any envelope exists, with
 400 and `code: "invalid_request"`. Its `error` says whether a retry can help:
 
-- `invalid_json`: PRKS read the body and cannot store it (a lone surrogate).
+- `invalid_json`: PRKS read the body and cannot store it (NUL or a lone surrogate).
   The answer is final. The coordinator settles the operation as
   `INVALID_ENVELOPE` and the queue goes on.
 - Any other reason, such as `request_read_failed`: the operation stays pending
@@ -1291,9 +1294,10 @@ local display snapshot preserves the intent's label after catalog changes.
 
 ## Coordinator recovery and acknowledgement
 
-Startup recovers interrupted `syncing` rows to pending under the coordinator
-lock, then retries the same ID, and clears `acknowledged` residue a crash left
-behind rather than resending it. Without Web Locks (LAN) every tab sends, so a
+Each wake that holds the coordinator lock recovers interrupted `syncing` rows
+to pending, then retries the same ID. The lock is held for a whole send, so
+such a row belongs to a tab that is gone. Startup also clears `acknowledged`
+residue a crash left behind rather than resending it. Without Web Locks (LAN) every tab sends, so a
 claim carries its runtime as owner and a two-minute lease. A sender waits for its
 request and its response body, however slow, and sends nothing more meanwhile.
 A Web Lock leader holds the lock for that wait. A request still live when the
@@ -1307,7 +1311,8 @@ either would move a never-sent operation's attempt count off zero, and a
 possibly-sent operation can no longer be coalesced or canceled locally. So the
 queue stays shut until the first real reachability result arrives. Transient
 failures use bounded exponential backoff with jitter; components own no retry
-loops. Transport faults, malformed bodies and unexpected 2xx payloads all
+loops. An attempt stamped ahead of the clock (the clock was set back) is due at
+once. Transport faults, malformed bodies and unexpected 2xx payloads all
 return the row to retryable pending under its original ID; only recognized
 protocol errors are terminal.
 
@@ -2306,8 +2311,9 @@ The client cancels never-sent *Work-owned* operations. Independently authored
 Argument/Stance constructions and source replacements are not disposable merely
 because they cite the Work: a never-attempted envelope retains its original op
 id, name/body, other citations, targets and dependent edits, while only that
-Work citation is removed. A never-sent `CREATE_WORK` still folds away entirely
-without discarding those independent Argument operations.
+Work citation is removed. A never-sent `CREATE_WORK` still folds away entirely,
+with the Project links to it, without discarding those independent Argument
+operations.
 
 For a server-existing Work, a possibly-sent Argument construction and a source
 replacement affecting its source revision must settle before the Work delete.
@@ -2527,7 +2533,9 @@ playlist" can discover it was overtaken.
 
 Deleting cancels every unsynchronized operation naming the playlist that was
 never attempted -- including a video added TO it, which is work the deletion
-would only undo.
+would only undo. A new Work that waits for the creation of an unsent Playlist
+is not cancelled: the creation is sent, then the Work, then the deletion. The
+deletion is held only while such a Work can still be sent.
 
 The client finds the released members the same way as for a rename: the
 cached detail, and every cached Work or membership revision that names the
@@ -2677,7 +2685,7 @@ prerequisite, so a conflicted, discarded or replaced set, or one stuck behind a
 refused prerequisite, does not hold the deletion back. A stuck set stays
 queued for the user to resolve. When the deleted Concept was created on this device
 and never sent, the set only loses that parent, and a set left equal to its
-base is cancelled.
+base is cancelled. A Project link to that Concept is cancelled with it.
 
 ### What a pending change reaches, and what an acknowledgement does
 
@@ -2751,7 +2759,9 @@ entity TYPE is registered with the operation rather than inferred.
 
 `POSITION_IN_USE` is unchanged: a Position an Argument still targets is refused,
 because deleting it would leave that Argument aimed at nothing. The deletion is
-a tombstone, so a refusal makes the Position visible again.
+a tombstone, so a refusal makes the Position visible again. A queued Argument
+that targets the Position is sent first, and the deletion is held only while
+such an Argument can still be sent.
 
 ### What a pending change reaches
 
