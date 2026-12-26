@@ -142,8 +142,8 @@ def canonical_field(field: str, value: Any) -> str:
     """
     if field not in rules.SYNCED_FIELDS:
         raise ValueError("unsupported synchronized field: %s" % field)
-    wire = "" if value is None else str(value)
-    if "\x00" in wire or not rules.is_valid_field_value(field, wire):
+    wire = "" if value is None else value
+    if not rules.is_valid_field_value(field, wire) or "\x00" in wire:
         raise ValueError("%s is not a valid value for %s" % (value, field))
     try:
         return rules.canonical_wire(field, wire)
