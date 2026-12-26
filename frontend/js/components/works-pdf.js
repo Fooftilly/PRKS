@@ -2040,16 +2040,20 @@ function prksPdfDesiredMode(runtime) {
 /**
  * Resolve offline/online annotation mutation capability onto `runtime` and
  * apply setMutationEnabled without recreating the viewer.
+ *
+ * The latest call decides: an offline answer needs cache reads, so it can
+ * arrive after the answer of a reconnect. An overtaken call ends with the
+ * latest one.
  */
-async function prksApplyPdfAnnotationCapability(ctx, runtime, work) {
-    if (!runtime || runtime._destroyed) return null;
-    const turn = { applied: null };
-    runtime._capabilityTurn = turn;
-    turn.applied = resolvePdfAnnotationCapability(ctx, runtime, work, turn);
-    return turn.applied;
+function prksApplyPdfAnnotationCapability(ctx, runtime, work) {
+    if (!runtime || runtime._destroyed) return Promise.resolve(null);
+    const call = (runtime._capabilityCall || 0) + 1;
+    runtime._capabilityCall = call;
+    runtime._capabilityApplied = prksResolveAndApplyPdfCapability(ctx, runtime, work, call);
+    return runtime._capabilityApplied;
 }
 
-async function resolvePdfAnnotationCapability(ctx, runtime, work, turn) {
+async function prksResolveAndApplyPdfCapability(ctx, runtime, work, call) {
     const target = work || { id: runtime.workId, file_path: runtime.filePath };
     let cap = { mode: 'preview', durable: false, reason: 'unresolved' };
     if (typeof window.prksResolvePdfAnnotationMutationCapability === 'function') {
@@ -2066,8 +2070,7 @@ async function resolvePdfAnnotationCapability(ctx, runtime, work, turn) {
         };
     }
     if (runtime._destroyed) return cap;
-    // The connection can change while an answer resolves: only the newest question decides.
-    if (runtime._capabilityTurn !== turn) return runtime._capabilityTurn.applied;
+    if (runtime._capabilityCall !== call) return runtime._capabilityApplied;
     runtime.annotationMutationAllowed = cap.mode === 'work';
     runtime.annotationMutationDurable = !!cap.durable;
     runtime.annotationMutationReason = cap.reason || '';
