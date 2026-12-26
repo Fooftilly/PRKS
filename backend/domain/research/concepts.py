@@ -14,12 +14,12 @@ What moves:
   every alias share one namespace, ``concept_keys`` (``PRIMARY KEY
   (library_id, key)``), so resolution is one index lookup instead of
   SQLite's scan of every Concept in Python, and two Concepts can never
-  share a key (SQLite's ``ambiguous_concept`` cannot arise). A create
-  inserts its key with ``ON CONFLICT DO NOTHING``: a concurrent writer of
-  the key makes it wait, and the conflict then names the owner. A rename or
-  an alias write inserts plainly; losing a race fails on
-  :data:`KEY_INDEX`, and the caller decides once more with the winner
-  visible (``CONCEPT_EXISTS`` or ``ALIAS_CONFLICT``).
+  share a key (SQLite's ``ambiguous_concept`` cannot arise). Each
+  key writer takes :func:`lock_keys` first, so it decides with the last
+  winner visible (``CONCEPT_EXISTS`` or ``ALIAS_CONFLICT``). A create
+  inserts its key with ``ON CONFLICT DO NOTHING``. A rename or an alias
+  write inserts plainly; a key taken without the lock fails it on
+  :data:`KEY_INDEX`, and the caller decides once more.
 - **Acyclicity** needs the whole hierarchy, so a parent change takes the
   Library's Concept hierarchy lock and checks the ancestors of the new
   parents in one recursive query. A delete takes the lock too, because it
@@ -527,8 +527,8 @@ def set_identity(scope: LibraryScope, concept_id: str, name: Any, aliases: Seque
     A rename keeps the old name as an alias unless the request already
     places its key. Refusals are SQLite's, decided by the key index: a new
     name another Concept holds is ``concept_exists``, an alias another
-    Concept holds as name or alias ``alias_conflict``. A key a concurrent
-    writer took after the check fails on :data:`KEY_INDEX`.
+    Concept holds as name or alias ``alias_conflict``. A key taken
+    without :func:`lock_keys` after the check fails on :data:`KEY_INDEX`.
     """
     old_name = lock(scope, concept_id)
     if old_name is None:
